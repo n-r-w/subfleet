@@ -17,14 +17,22 @@ import (
 // selectRecord restricts the immutable definition and progress to the owner.
 const selectRecord = `SELECT id,initiator,cwd,physical_cwd,git_common_dir,description,revision,status,updated_at_ms,
  last_ground,last_basis,reason,successor_id,definition_json,route_json,visited_json
- FROM workflow_runs WHERE session_id IS ? AND orchestrator_id IS ? AND id=?`
+ FROM workflow_runs WHERE session_id IS ? AND orchestrator_id IS ?`
+
+// ActiveStandalone selects the current revision in Execution's admission transaction.
+func (*Service) ActiveStandalone(ctx context.Context, tx *sql.Tx, id string) (mo.Option[workflow.Run], error) {
+	const query = selectRecord + " AND status=?"
+	record, err := readRecord(tx.QueryRowContext(ctx, query, nil, id, workflow.Active))
+	v, ok := record.Get()
+	return mo.TupleToOption(v.Run, ok), err
+}
 
 // Read loads the addressed task under the verified owner check.
 func (s *Service) Read(ctx context.Context, owner usecase.Owner, id string) (mo.Option[usecase.Record], error) {
 	return readRecord(
 		s.db.Reader.QueryRowContext(
 			ctx,
-			selectRecord,
+			selectRecord+` AND id=?`,
 			owner.SessionID.ToPointer(),
 			owner.OrchestratorID.ToPointer(),
 			id,

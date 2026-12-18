@@ -6,6 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
@@ -35,6 +36,7 @@ const (
 	Output                                     // Output carries normalized progress after acknowledgment.
 	TurnSettled                                // TurnSettled carries the observed terminal result.
 	ProcessExit                                // ProcessExit reports a reaped leader and its exit diagnostic.
+	CapabilitiesChanged                        // CapabilitiesChanged replaces session options, never proving execution.
 	ObservationLost                            // ObservationLost reports a lost stream without proof of process exit.
 )
 
@@ -49,6 +51,7 @@ type DriverState struct {
 
 // DriverEvent carries one variant and an optional durability barrier.
 type DriverEvent struct {
+	Capabilities chat.Capabilities
 	// ItemID scopes normalized managed output to an attempt. A full snapshot replaces prior deltas.
 	ItemID        string
 	Delta         bool
@@ -74,6 +77,7 @@ func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 		ItemID:        "",
 		Delta:         false,
 		Kind:          kind,
+		Capabilities:  chat.Capabilities{},
 		HandleEpoch:   epoch,
 		AttemptID:     0,
 		Ack:           make(chan error, 1),
@@ -115,6 +119,7 @@ func NewOutputEvent(epoch uint64, progress execution.Progress) DriverEvent {
 		ItemID:        "",
 		Delta:         false,
 		Kind:          Output,
+		Capabilities:  chat.Capabilities{},
 		HandleEpoch:   epoch,
 		AttemptID:     0,
 		Ack:           nil,
@@ -136,6 +141,7 @@ func NewSettlementEvent(epoch uint64, result execution.Settlement) DriverEvent {
 		ItemID:        "",
 		Delta:         false,
 		Kind:          TurnSettled,
+		Capabilities:  chat.Capabilities{},
 		HandleEpoch:   epoch,
 		AttemptID:     0,
 		Ack:           nil,
@@ -170,6 +176,7 @@ func newDriverFailure(kind DriverEventKind, epoch uint64, cause error) DriverEve
 		HandleEpoch:   epoch,
 		AttemptID:     0,
 		Ack:           nil,
+		Capabilities:  chat.Capabilities{},
 		BackendID:     mo.None[string](),
 		Binding:       PreparedLaunch{},
 		Progress:      mo.None[execution.Progress](),

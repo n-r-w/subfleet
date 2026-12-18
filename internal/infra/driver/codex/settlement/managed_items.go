@@ -9,6 +9,9 @@ import (
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// Attempt identifies the ordinary attempt bound to the current native turn.
+func (t *ObservedTurn) Attempt() int64 { return t.attempt }
+
 // StartManagedTurn attributes every observation to the acknowledged ordinary input.
 func (t *ObservedTurn) StartManagedTurn(id string, attempt int64) {
 	t.StartTurn(id)

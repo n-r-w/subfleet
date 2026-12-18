@@ -91,19 +91,26 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 
 func change(r ManagedRecord) ManagedChange {
 	return ManagedChange{
-		Record:      r,
-		Bind:        "",
-		Title:       "",
-		Revoke:      false,
-		Event:       "",
-		Item:        chat.Item{},
-		FinishOpen:  "",
-		FinishInput: "",
+		Record:       r,
+		Uploads:      nil,
+		Bind:         "",
+		Title:        "",
+		Revoke:       false,
+		Event:        "",
+		Item:         chat.Item{},
+		FinishOpen:   "",
+		FinishInput:  "",
+		Following:    mo.None[ManagedRecord](),
+		Pending:      mo.None[chat.Message](),
+		Remove:       false,
+		ActionResult: "",
+		ActionError:  "",
+		Workflow:     mo.None[workflow.Run](),
 	}
 }
 
 // CommandChat orders open and input admission with handle installation and retirement.
-func (s *Service) CommandChat(ctx context.Context, i chat.Intent, text string) (chat.Receipt, error) {
+func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Request) (chat.Receipt, error) {
 	if err := s.enterChat(); err != nil {
 		return chat.Receipt{}, err
 	}
@@ -122,7 +129,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, text string) (
 			c := change(r)
 			switch i.Kind {
 			case chat.Rename:
-				c.Title = strings.TrimSpace(text)
+				c.Title = strings.TrimSpace(req.Text)
 			case chat.Open:
 				if v.Status == chat.Starting && a != nil {
 					return ManagedChange{}, nil
@@ -134,10 +141,11 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, text string) (
 				c.Bind = proof.Verifier
 				c.Record.State.Status = chat.Starting
 				c.Record.State.Diagnostic = ""
-			case chat.Send:
-				return admitInput(r, a, text)
+				c.Record.State.Controls.Capabilities = chat.Capabilities{}
 			default:
-				return ManagedChange{}, unavailable(v)
+				admitted, err := m.admit(r, a, i, req)
+				admitted.Uploads = req.Images
+				return admitted, err
 			}
 			return c, nil
 		},
@@ -152,27 +160,11 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, text string) (
 		s.startChat(ctx, i.Target, receipt.Epoch, proof)
 	} else {
 		s.live.ExecutionCommitted(i.Target)
-		if i.Kind == chat.Send {
-			a.input <- struct{}{}
+		if i.Kind == chat.Send || i.Kind == chat.Resume || i.Kind == chat.Steer || i.Kind == chat.Native {
+			a.wake()
 		}
 	}
 	return receipt, nil
-}
-
-func admitInput(r ManagedRecord, a *chatActor, text string) (ManagedChange, error) {
-	v := r.State
-	if !v.CanSend() || a == nil || a.epoch != v.Epoch {
-		return ManagedChange{}, unavailable(v)
-	}
-	c := change(r)
-	next := &c.Record.State
-	next.Status = chat.Working
-	next.Version.AttemptID++
-	next.Delivery = execution.Preparing
-	next.Outcome = mo.None[execution.Outcome]()
-	next.Diagnostic = ""
-	c.Record.Prompt = text
-	return c, nil
 }
 
 // startChat is called under the managed admission lock. A prior generation
@@ -265,6 +257,7 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 				c := change(r)
 				c.Bind = proof.Verifier
 				c.Record.State.Status = chat.Starting
+				c.Record.State.Controls.Capabilities = chat.Capabilities{}
 				return c, nil
 			},
 		)
@@ -281,6 +274,8 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 func releaseChat(r ManagedRecord) ManagedChange {
 	c := change(r)
 	c.Record.State.Status = chat.Released
+	c.Record.State.Controls.Capabilities = chat.Capabilities{}
+	abandonAction(&c)
 	c.Revoke = true
 	if r.NativeID == "" && r.State.Delivery != "" {
 		c.Record.State.Blocked = true

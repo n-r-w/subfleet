@@ -29,6 +29,7 @@ type Transport struct {
 	AnswerRequest func(method string) map[string]any
 	OnLoss        func(error)
 	nextID        uint64
+	controls      sessionControls
 }
 
 // Call sends one native request and consumes frames in wire order until its matching response.
@@ -146,6 +147,9 @@ func (t *Transport) Dispatch(
 		return nil
 	}
 	if len(frame.ID) == 0 {
+		if frame.Method == settingsUpdated && t.controls.thread != "" {
+			return t.observeSettings(ctx, frame)
+		}
 		return observe(frame)
 	}
 	if kind := frame.ID.Kind(); kind == jsontext.KindNumber || kind == jsontext.KindString {
@@ -219,11 +223,7 @@ func Acquire(
 		return "", err
 	}
 	if managed {
-		// Codex materializes a fresh rollout only on user input, not thread/start.
-		if policyErr := checkThread(raw, req.PhysicalCWD, plan.Model); policyErr != nil {
-			return "", policyErr
-		}
-		return id, t.checkTools(ctx, id, bridge)
+		return id, t.qualify(ctx, id, raw, req, plan, events)
 	}
 	if saved == "" {
 		bound := executionuc.NewBackendBoundEvent(req.Epoch, id).ForAttempt(req.AttemptID)

@@ -26,6 +26,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+	"github.com/n-r-w/subfleet/internal/testutil/upload"
 )
 
 // TestWebMonitorDefaultLocalOnlyMode verifies default config reuses the primary loopback listener for Web UI and APIs.
@@ -274,15 +275,11 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 	require.Equal(t, snapshot.Task.Id, snapshot.Sessions[0].RootOrchestratorId)
 	require.Nil(t, snapshot.Chat)
 	// Act with a valid managed command against an external task on the trusted LAN.
-	send, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		taskURL+"/messages",
-		strings.NewReader(`{"operation_id":"external","text":"ignored"}`),
-	)
+	media, body := upload.Body(t, map[string]string{"operation_id": "external", "text": "ignored"})
+	send, err := http.NewRequestWithContext(ctx, http.MethodPost, taskURL+"/messages", body)
 	require.NoError(t, err)
 	send.Host = lanHost
-	send.Header.Set("Content-Type", "application/json")
+	send.Header.Set("Content-Type", media)
 	blocked, err := client.Do(send)
 	require.NoError(t, err)
 	closeBody(t, blocked)

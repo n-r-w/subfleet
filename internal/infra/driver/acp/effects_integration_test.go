@@ -126,6 +126,7 @@ done
 	for _, id := range []int64{71, 82} {
 		require.NoError(t, h.Submit(ctx, executionuc.Input{
 			AttemptID: id,
+			Images:    nil,
 			Text:      "task",
 			Context:   "",
 		}, id != 71))
@@ -142,6 +143,7 @@ done
 	// Act: retire the next guided dispatch before it reaches the peer.
 	err = h.Submit(ctx, executionuc.Input{
 		AttemptID: 93,
+		Images:    nil,
 		Text:      "blocked",
 		Context:   "guide",
 	}, true)
@@ -158,6 +160,7 @@ done
 	// Act: withhold the next permission ACK until Stop takes over.
 	require.NoError(t, h.Submit(ctx, executionuc.Input{
 		AttemptID: 104,
+		Images:    nil,
 		Text:      "last",
 		Context:   "",
 	}, true))

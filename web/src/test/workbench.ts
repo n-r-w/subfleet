@@ -1,0 +1,68 @@
+import 'fake-indexeddb/auto';
+import { EditorView } from '@codemirror/view';
+import { act, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, vi } from 'vitest';
+import { detail, page, StubEventSource, task } from './shell';
+
+// jsdom does not measure text ranges for CodeMirror.
+Range.prototype.getClientRects ??= vi.fn(() => [] as unknown as DOMRectList);
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+
+const originalFetch = globalThis.fetch;
+beforeEach(() => {
+  StubEventSource.instances = [];
+  vi.stubGlobal('EventSource', StubEventSource);
+});
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  vi.unstubAllGlobals();
+});
+const options = {
+  configurations: ['Review', 'Plan'],
+  revision: 'r',
+  directories: ['/alias'],
+  workflows: ['audit'],
+};
+export const managedTask = {
+  ...task,
+  kind: 'managed',
+  configuration: 'Plan',
+  physical_cwd: '/actual',
+  status: 'active',
+};
+export const ready = { status: 'ready', revision: 1, epoch: 1, can_send: true, can_open: false };
+export const managed = { ...detail, task: managedTask, chat: ready, timeline: [] as unknown[] };
+export function typeText(field: HTMLElement, text: string) {
+  const view = EditorView.findFromDOM(field);
+  if (!view) throw Error('Expected composer editor');
+  act(() =>
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: text },
+      selection: { anchor: text.length },
+      userEvent: 'input.type',
+    }),
+  );
+}
+export function peer(
+  handle: (path: string, body: Record<string, string>) => Response | Promise<Response> | undefined,
+) {
+  localStorage.clear();
+  sessionStorage.clear();
+  globalThis.fetch = vi.fn(async (input, init) => {
+    const path = String(input).split('/web/')[1] ?? '';
+    if (path.endsWith('/messages')) expect(init?.body).toBeInstanceOf(FormData);
+    const body = init?.body instanceof FormData ? init.body.get('metadata') : init?.body;
+    const response = handle(path, JSON.parse(String(body ?? '{}')));
+    if (response) return response;
+    if (path === 'launch-options') return Response.json(options);
+    if (path === 'tasks/outcomes') return Response.json({ outcomes: [] });
+    if (path.startsWith('tasks?')) return Response.json(page);
+    if (path === 'tasks/orch-alpha') return Response.json(managed);
+    throw new Error(`Unexpected ${path}`);
+  });
+}
+export async function connect() {
+  await waitFor(() => expect(StubEventSource.instances.at(-1)).toBeDefined());
+  act(() => StubEventSource.instances.at(-1)?.emitOpen());
+  await screen.findByText('Live');
+}

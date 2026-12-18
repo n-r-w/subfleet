@@ -1,0 +1,227 @@
+package execution
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
+)
+
+func rejected(v chat.State, field string, cause error) (ManagedChange, error) {
+	return ManagedChange{}, workbench.ConflictError{
+		Cause:   cause,
+		Field:   field,
+		Current: mo.Some(v),
+	}
+}
+
+func (m *managedRuntime) admit(r ManagedRecord, a *chatActor, i chat.Intent, req chat.Request) (ManagedChange, error) {
+	if fault, ok := m.services.Signals.ChatFaults()[r.State.ID]; ok && fault.Version == r.State.Version {
+		return rejected(fault, "task", errors.New(fault.Diagnostic))
+	}
+	c := change(r)
+	v := &c.Record.State
+	if i.Kind != chat.Edit && i.Kind != chat.Withdraw && (a == nil || a.epoch != v.Epoch) {
+		return ManagedChange{}, unavailable(*v)
+	}
+	images, err := v.ResolveImages(i.Kind, req)
+	if err != nil {
+		return rejected(*v, "images", err)
+	}
+	switch i.Kind {
+	case chat.Send:
+		if !v.CanSend() {
+			return ManagedChange{}, unavailable(*v)
+		}
+		msg := v.NewMessage(req.Text, images)
+		c.Record = begin(c.Record, msg, false)
+	case chat.Queue, chat.Withdraw, chat.Edit, chat.Resume:
+		return queueCommand(r, i, req, images)
+	case chat.Settings:
+		if !v.Select(req) {
+			return rejected(*v, "settings", errors.New("stale or unsupported model and thinking selection"))
+		}
+	case chat.Native, chat.Steer:
+		return admitAction(r, i, req, images)
+	case chat.Workflow:
+		return m.selectWorkflow(r, req)
+	default:
+		return ManagedChange{}, unavailable(*v)
+	}
+	return c, nil
+}
+
+func (m *managedRuntime) selectWorkflow(r ManagedRecord, req chat.Request) (ManagedChange, error) {
+	if !r.State.CanSend() {
+		return ManagedChange{}, unavailable(r.State)
+	}
+	def, err := m.services.Catalog.ManagedDefinition(req.Workflow, req.CatalogRevision)
+	if err != nil {
+		return rejected(r.State, "workflow", err)
+	}
+	c := change(r)
+	prior, ok := r.Run.Get()
+	if ok {
+		if prior.ID != req.RunID || prior.Revision != req.Revision {
+			return rejected(
+				r.State,
+				"workflow",
+				fmt.Errorf(
+					"confirm replacement of active workflow %s (%s revision %d)",
+					prior.Definition.ID,
+					prior.ID,
+					prior.Revision,
+				),
+			)
+		}
+		if prior.Definition.ID == req.Workflow {
+			return rejected(r.State, "workflow", workflow.ErrSameWorkflow)
+		}
+		c.Workflow = mo.Some(prior.Replace(def))
+		c.Record.Run = mo.Some(prior)
+	} else {
+		if req.RunID != "" || req.Revision != 0 {
+			return rejected(r.State, "workflow", workflow.ErrRunUnavailable)
+		}
+		c.Workflow = mo.Some(m.services.Workflows.PrepareWorkflow(def))
+	}
+	return c, nil
+}
+
+func begin(r ManagedRecord, msg chat.Message, queued bool) ManagedRecord {
+	v := &r.State
+	v.Status = chat.Working
+	v.Version.AttemptID++
+	v.Delivery = execution.Preparing
+	v.Outcome = mo.None[execution.Outcome]()
+	v.Diagnostic = ""
+	r.Message = msg
+	r.Queued = queued
+	r.Selection = NextSettings{
+		Choice:   v.Controls.Desired,
+		Revision: v.Controls.SettingsRevision,
+	}
+	r.Evidence = false
+	return r
+}
+
+func (a *chatActor) wake() {
+	select {
+	case a.input <- struct{}{}:
+	default:
+	}
+}
+
+func abandonAction(c *ManagedChange) {
+	if c.Record.State.Active.IsSome() {
+		c.Record.State.Active = mo.None[chat.Action]()
+		c.ActionResult = chat.Uncertain
+		c.ActionError = "lost session before native delivery was confirmed"
+	}
+}
+
+func finishAction(r ManagedRecord, disposition, diagnostic string) ManagedChange {
+	c := change(r)
+	action := r.State.Active.OrEmpty()
+	c.Record.State.Active = mo.None[chat.Action]()
+	c.ActionResult = disposition
+	c.ActionError = diagnostic
+	if disposition == chat.Done && action.Kind == chat.Steer {
+		c.Event = execution.TurnSteered
+		c.Item.AttemptID = action.AttemptID
+		c.Item.ID = action.ID
+		c.Item.Text = action.Text
+	}
+	return c
+}
+
+func (a *chatActor) runAction(ctx context.Context, r ManagedRecord, h AgentHandle, action chat.Action) error {
+	if action.CapabilityRevision != r.State.Controls.Capabilities.Revision {
+		return RefusalError{Cause: ErrStaleHandle}
+	}
+	if action.Kind == chat.Steer {
+		if steer, ok := h.(ManagedSteerer); ok {
+			images, err := a.loadImages(ctx, action.Images)
+			if err != nil {
+				return RefusalError{Cause: err}
+			}
+			return steer.Steer(ctx, action, images)
+		}
+	} else if native, ok := h.(ManagedCommander); ok {
+		return native.Command(ctx, action)
+	}
+	return RefusalError{Cause: errors.New("native operation unavailable")}
+}
+
+func (a *chatActor) settleAction(ctx context.Context, id string, err error) {
+	_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
+		action, ok := r.State.Active.Get()
+		if !ok || action.ID != id {
+			return ManagedChange{}, nil
+		}
+		if err == nil && action.Kind == chat.Native {
+			return finishAction(r, chat.Done, ""), nil
+		}
+		if err == nil {
+			return ManagedChange{}, nil
+		}
+		if _, refused := errors.AsType[RefusalError](err); refused {
+			return finishAction(r, chat.Failed, err.Error()), nil
+		}
+		return finishAction(r, chat.Uncertain, err.Error()), nil
+	})
+}
+
+func admitAction(r ManagedRecord, i chat.Intent, req chat.Request, images []chat.Image) (ManagedChange, error) {
+	c := change(r)
+	v := &c.Record.State
+	if !v.Current(req) {
+		return rejected(*v, "capabilities", chat.ErrUnavailable)
+	}
+	if i.Kind == chat.Steer {
+		if !v.CanSteer() || req.AttemptID != v.Version.AttemptID {
+			return rejected(*v, "steer_attempt", chat.ErrUnavailable)
+		}
+	} else if !v.CanSend() || !v.Controls.Capabilities.Advertises(req.Text, req.Command) {
+		return rejected(*v, "command", chat.ErrUnavailable)
+	}
+	v.Active = mo.Some(chat.Action{
+		ID:                 i.ID,
+		Images:             images,
+		Kind:               i.Kind,
+		Text:               req.Text,
+		AttemptID:          req.AttemptID,
+		CapabilityRevision: req.CapabilityRevision,
+	})
+	return c, nil
+}
+
+func queueCommand(r ManagedRecord, i chat.Intent, req chat.Request, images []chat.Image) (ManagedChange, error) {
+	c := change(r)
+	v := &c.Record.State
+	switch i.Kind {
+	case chat.Queue, chat.Withdraw, chat.Edit:
+		msg, ok := v.MutateQueue(i.Kind, req, images)
+		if !ok {
+			return rejected(*v, "queue", chat.ErrUnavailable)
+		}
+		c.Pending = mo.Some(msg)
+		c.Remove = i.Kind == chat.Withdraw
+	case chat.Resume:
+		if req.Revision != v.Controls.QueueRevision {
+			return rejected(*v, "queue", chat.ErrUnavailable)
+		}
+		msg, ok := v.Claim(true)
+		if !ok {
+			return rejected(*v, "queue", chat.ErrUnavailable)
+		}
+		c.Record = begin(c.Record, msg, true)
+	}
+	return c, nil
+}

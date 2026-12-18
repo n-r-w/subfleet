@@ -1,0 +1,148 @@
+import {
+  acceptCompletion,
+  autocompletion,
+  type CompletionContext,
+  closeCompletion,
+  completionStatus,
+  startCompletion,
+} from '@codemirror/autocomplete';
+import { history, historyKeymap, insertNewline } from '@codemirror/commands';
+import { Prec, Transaction } from '@codemirror/state';
+import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view';
+import { type RefObject, useLayoutEffect, useRef } from 'react';
+import type { Controls } from '../api/types';
+
+interface Props {
+  text: string;
+  change: (text: string) => void;
+  submit: () => void;
+  cancel?: () => void;
+  commands?: Controls['commands'];
+  attach: (files: File[]) => void;
+  editor?: RefObject<EditorView | null>;
+}
+
+export function insertSlash(view: EditorView | null) {
+  if (!view) return;
+  view.focus();
+  view.dispatch(view.state.replaceSelection('/'), { userEvent: 'input.type' });
+  startCompletion(view);
+}
+
+export function DraftEditor(props: Props) {
+  const node = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const latest = useRef(props);
+  useLayoutEffect(() => {
+    const parent = node.current;
+    if (!parent) return;
+    const { editor, cancel, text } = latest.current;
+    const trigger = /\/[^\s/]*$/;
+    function commands(context: CompletionContext) {
+      const word = context.matchBefore(trigger);
+      if (!word) return null;
+      return {
+        from: word.from,
+        options: latest.current.commands?.map((c) => ({ label: c.name, detail: c.source })) ?? [],
+      };
+    }
+    const cm = new EditorView({
+      parent,
+      doc: text,
+      extensions: [
+        EditorView.contentAttributes.of({
+          'aria-label': cancel ? 'Queued message' : 'Instruction',
+          'aria-multiline': 'true',
+        }),
+        EditorView.lineWrapping,
+        placeholder(cancel ? 'Add text or remove this message' : 'Write an instruction…'),
+        history(),
+        keymap.of(historyKeymap),
+        cancel
+          ? []
+          : [
+              tooltips({ parent: document.body }),
+              autocompletion({
+                override: [commands],
+                aboveCursor: true,
+                activateOnTypingDelay: 0,
+                interactionDelay: 0,
+              }),
+            ],
+        Prec.highest(
+          EditorView.domEventHandlers({
+            keydown(event, view) {
+              if (event.key !== 'Enter') return false;
+              if (event.isComposing || event.keyCode === 229 || view.composing || event.repeat)
+                return true;
+              return false;
+            },
+            paste(event) {
+              const files = Array.from(event.clipboardData?.files ?? []);
+              if (!files.length) return false;
+              latest.current.attach(files);
+              return true;
+            },
+          }),
+        ),
+        Prec.highest(
+          keymap.of([
+            {
+              key: 'Enter',
+              run(view) {
+                const status = completionStatus(view.state);
+                // CodeMirror also starts a pending query on ordinary typing.
+                const { head } = view.state.selection.main;
+                if (
+                  status === 'active' ||
+                  (status === 'pending' &&
+                    trigger.test(view.state.sliceDoc(view.state.doc.lineAt(head).from, head)))
+                )
+                  acceptCompletion(view);
+                else latest.current.submit();
+                return true;
+              },
+            },
+            { key: 'Shift-Enter', run: insertNewline },
+            {
+              key: 'Escape',
+              run(view) {
+                if (closeCompletion(view)) return true;
+                latest.current.cancel?.();
+                return !!latest.current.cancel;
+              },
+            },
+          ]),
+        ),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) {
+            const text = update.state.doc.toString();
+            if (text !== latest.current.text) latest.current.change(text);
+          }
+        }),
+      ],
+    });
+    view.current = cm;
+    if (editor) editor.current = cm;
+    if (cancel) cm.focus();
+    return () => {
+      if (editor) editor.current = null;
+      view.current = null;
+      cm.destroy();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const cm = view.current;
+    const old = latest.current;
+    latest.current = props;
+    if (!cm) return;
+    if (cm.state.doc.toString() !== props.text) {
+      cm.dispatch({
+        changes: { from: 0, to: cm.state.doc.length, insert: props.text },
+        annotations: Transaction.addToHistory.of(false),
+      });
+    }
+    if (old.commands !== props.commands && completionStatus(cm.state)) closeCompletion(cm);
+  });
+  return <div ref={node} className="sf-draft" />;
+}

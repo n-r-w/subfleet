@@ -1,0 +1,153 @@
+import { Button } from 'antd';
+import { useCallback, useEffect, useState } from 'react';
+import { imageUrl } from '../api/client';
+import type { ImageLimits } from '../api/types';
+import type { Attachment } from '../state/useWorkbench';
+
+type Dimensions = { width: number; height: number };
+type Props = {
+  task: string;
+  images: Attachment[];
+  remove?: (index: number) => void;
+  measured?: (id: string, size: Dimensions) => void;
+};
+
+// Browsers can preview other formats even when a file claims to be PNG.
+async function matchesType(file: File) {
+  const signature = file.type === 'image/png' ? [137, 80, 78, 71, 13, 10, 26, 10] : [255, 216, 255];
+  const bytes = new Uint8Array(await file.slice(0, signature.length).arrayBuffer());
+  return signature.every((v, i) => bytes[i] === v);
+}
+
+function Preview({
+  task,
+  image,
+  index,
+  remove,
+  measured,
+}: Omit<Props, 'images'> & { image: Attachment; index: number }) {
+  const file = 'file' in image ? image.file : undefined;
+  const [url, setUrl] = useState<string>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!file || !['image/png', 'image/jpeg'].includes(file.type)) return;
+    let active = true;
+    let src: string | undefined;
+    void matchesType(file)
+      .catch(() => false)
+      .then((valid) => {
+        if (!active) return;
+        if (!valid) {
+          setError(true);
+          measured?.(image.id, { width: 0, height: 0 });
+          return;
+        }
+        src = URL.createObjectURL(file);
+        setUrl(src);
+      });
+    return () => {
+      active = false;
+      if (src) URL.revokeObjectURL(src);
+    };
+  }, [file, image.id, measured]);
+  const src = file ? url : imageUrl(task, image.id);
+  return (
+    <div className="sf-preview">
+      {src && !error ? (
+        <a href={src} target="_blank" rel="noreferrer">
+          <img
+            src={src}
+            alt={`Attachment ${index + 1}`}
+            title={file?.name}
+            onLoad={({ currentTarget: el }) => {
+              if (file) measured?.(image.id, { width: el.naturalWidth, height: el.naturalHeight });
+            }}
+            onError={() => {
+              setError(true);
+              if (file) measured?.(image.id, { width: 0, height: 0 });
+            }}
+          />
+        </a>
+      ) : (
+        <span>
+          {file?.name ?? 'Image'}
+          {error ? ' · preview failed' : ''}
+        </span>
+      )}
+      {remove && (
+        <Button size="small" aria-label={`Remove image ${index + 1}`} onClick={() => remove(index)}>
+          ×
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function Attachments({ images, ...props }: Props) {
+  return images.length ? (
+    <div className="sf-images">
+      {images.map((image, index) => (
+        <Preview key={image.id} image={image} index={index} {...props} />
+      ))}
+    </div>
+  ) : null;
+}
+
+export function uploads(images: Attachment[]) {
+  return images.flatMap((part) => ('file' in part ? [part.file] : []));
+}
+
+// Measure through the actual preview. A late decode can only report on
+// its own immutable attachment, never the item replacing it in the editor.
+export function useImages(
+  task: string,
+  images: Attachment[],
+  update: (next: Attachment[]) => void,
+) {
+  const [sizes, setSizes] = useState<Record<string, Dimensions>>({});
+  const measured = useCallback(
+    (id: string, size: Dimensions) => setSizes((old) => ({ ...old, [id]: size })),
+    [],
+  );
+  function problem(limits?: ImageLimits) {
+    if (!images.length) return;
+    if (!limits) return 'Images unavailable. Remove images or change the model.';
+    if (images.length > limits.max_count)
+      return `Remove extra images (maximum ${limits.max_count}).`;
+    let total = 0;
+    for (const part of images) {
+      const size = 'file' in part ? part.file.size : part.size;
+      const type = 'file' in part ? part.file.type : part.media_type;
+      if (!limits.media_types.includes(type))
+        return `Replace unsupported image. Choose ${limits.media_types.join(' or ')}.`;
+      if (size > limits.max_bytes) return `Choose an image under ${limits.max_bytes} bytes.`;
+      total += size;
+      if (total > limits.max_total_bytes)
+        return `Remove images to stay within ${limits.max_total_bytes} bytes.`;
+      const dimensions = 'file' in part ? sizes[part.id] : part;
+      if (!dimensions) return 'Checking image…';
+      const pixels = dimensions.width * dimensions.height;
+      if (!pixels) return 'Cannot read image. Remove or replace it.';
+      if (pixels > limits.max_pixels)
+        return `Choose a smaller image (maximum ${limits.max_pixels} pixels).`;
+    }
+  }
+  function attach(files: File[]) {
+    update([
+      ...images,
+      ...files.map((file) => ({ file, id: crypto.getRandomValues(new Uint32Array(4)).join('-') })),
+    ]);
+  }
+  return {
+    problem,
+    attach,
+    previews: (
+      <Attachments
+        task={task}
+        images={images}
+        remove={(i) => update(images.filter((_, index) => index !== i))}
+        measured={measured}
+      />
+    ),
+  };
+}

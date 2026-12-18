@@ -231,6 +231,10 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 			next,
 			a.view.NextPrompt(a.saved.PromptNumber),
 		); err != nil {
+			if errors.Is(err, mcp.ErrStaleCall) {
+				a.replyStart(err)
+				return
+			}
 			const admission execution.EventKind = "admission"
 			a.writeFailed(ctx, a.update(admission), err)
 			return

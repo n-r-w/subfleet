@@ -2,8 +2,9 @@ import { Button } from 'antd';
 import { useState } from 'react';
 import type { TaskSnapshot, WebSessionStatus } from '../api/types';
 import type { Workbench } from '../state/useWorkbench';
+import { Composer } from './Composer';
 import { ActivityItem, History, type HistoryPositions } from './History';
-import { Instruction, ManageChat } from './ManagedControls';
+import { ManageChat } from './ManagedControls';
 import { SessionsPane } from './SessionsPane';
 
 interface ActivityProps {
@@ -143,7 +144,7 @@ export function Timeline({
           ) : (
             <div className="sf-empty-pad sf-history">No messages yet</div>
           )}
-          <Instruction id={task.id} work={work} chat={chat} current={current} />
+          <Composer snapshot={snapshot} work={work} chat={chat} current={current} />
         </>
       ) : (
         <div className="sf-scroll sf-timeline">

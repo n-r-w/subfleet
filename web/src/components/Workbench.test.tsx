@@ -1,33 +1,10 @@
-import 'fake-indexeddb/auto';
+import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { browse, detail, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
+import { describe, expect, it, vi } from 'vitest';
+import { browse, PRIOR_DAY_ISO, StubEventSource, task } from '../test/shell';
+import { connect, managed, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed workbench', () => {
-  const originalFetch = globalThis.fetch;
-  beforeEach(() => {
-    StubEventSource.instances = [];
-    vi.stubGlobal('EventSource', StubEventSource);
-  });
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-    vi.unstubAllGlobals();
-  });
-  const options = {
-    configurations: ['Review', 'Plan'],
-    revision: 'r',
-    directories: ['/alias'],
-    workflows: ['audit'],
-  };
-  const managedTask = {
-    ...task,
-    kind: 'managed',
-    configuration: 'Plan',
-    physical_cwd: '/actual',
-    status: 'active',
-  };
-  const ready = { status: 'ready', revision: 1, epoch: 1, can_send: true, can_open: false };
-  const managed = { ...detail, task: managedTask, chat: ready, timeline: [] as unknown[] };
   const activity = (
     cursor: number,
     kind: string,
@@ -41,31 +18,6 @@ describe('Managed workbench', () => {
     created_at: PRIOR_DAY_ISO,
     chat: { attempt_id: attempt, item_id: item, text, delta },
   });
-  function peer(
-    handle: (
-      path: string,
-      body: Record<string, string>,
-    ) => Response | Promise<Response> | undefined,
-  ) {
-    localStorage.clear();
-    sessionStorage.clear();
-    globalThis.fetch = vi.fn(async (input, init) => {
-      const path = String(input).split('/web/')[1] ?? '';
-      const response = handle(path, JSON.parse(String(init?.body ?? '{}')));
-      if (response) return response;
-      if (path === 'launch-options') return Response.json(options);
-      if (path === 'tasks/outcomes') return Response.json({ outcomes: [] });
-      if (path.startsWith('tasks?')) return Response.json(page);
-      if (path === 'tasks/orch-alpha') return Response.json(managed);
-      throw new Error(`Unexpected ${path}`);
-    });
-  }
-  async function connect() {
-    await waitFor(() => expect(StubEventSource.instances.at(-1)).toBeDefined());
-    act(() => StubEventSource.instances.at(-1)?.emitOpen());
-    await screen.findByText('Live');
-  }
-
   it('reviews host resolution and permitted workflow before launch, retaining choices on rejection', async () => {
     const launches: Record<string, string>[] = [];
     peer((path, body) => {
@@ -137,7 +89,7 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     const field = await screen.findByLabelText('Instruction');
     await connect();
-    fireEvent.change(field, { target: { value: 'draft' } });
+    typeText(field, 'draft');
     expect(screen.getByRole('button', { name: /Send/ })).toBeDisabled();
     fireEvent.click(screen.getByText('Retry launch'));
     await waitFor(() => expect(commands).toHaveLength(1));
@@ -154,7 +106,7 @@ describe('Managed workbench', () => {
         { title: 'New title', operation_id: expect.any(String) },
       ]),
     );
-    expect(field).toHaveValue('draft');
+    expect(field.textContent).toBe('draft');
   });
 
   it('reconciles lost Send by ID across disconnect and reload without replay or erasing later edits', async () => {
@@ -187,22 +139,28 @@ describe('Managed workbench', () => {
     const first = browse('/tasks/orch-alpha');
     const input = await screen.findByLabelText('Instruction');
     await connect();
-    fireEvent.change(input, { target: { value: 'first' } });
+    typeText(input, 'first');
+    await waitFor(() => expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled());
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
     fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+    expect(input.querySelectorAll('.cm-line')).toHaveLength(2);
+    typeText(input, 'first');
     fireEvent.keyDown(input, { key: 'Enter' });
     await screen.findByText(/unconfirmed/i);
-    expect(sent).toEqual([{ operation_id: expect.any(String), text: 'first' }]);
+    // Pending state renders before IndexedDB has committed and permitted the POST.
+    await waitFor(() =>
+      expect(sent).toEqual([{ operation_id: expect.any(String), text: 'first' }]),
+    );
     act(() => StubEventSource.instances.at(-1)?.emitError());
     expect(screen.getByText('Reconnect')).toBeVisible();
     expect(screen.getByRole('button', { name: /Send/ })).toBeDisabled();
-    fireEvent.change(input, { target: { value: 'second' } });
+    typeText(input, 'second');
     first.unmount();
     found = true;
     browse('/tasks/orch-alpha');
     await screen.findByLabelText('Instruction');
     await connect();
-    await waitFor(() => expect(screen.getByLabelText('Instruction')).toHaveValue('second'));
+    await waitFor(() => expect(screen.getByLabelText('Instruction').textContent).toBe('second'));
     await waitFor(() => expect(checks.at(-1)).toBe(`operations/${sent[0]?.operation_id}`));
     await waitFor(() => expect(screen.getByText('first')).toBeVisible());
     await waitFor(() => expect(screen.queryByText(/unconfirmed/i)).toBeNull());
@@ -218,7 +176,7 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     const field = await screen.findByLabelText('Instruction');
     await connect();
-    fireEvent.change(field, { target: { value: 'important' } });
+    typeText(field, 'important');
     await waitFor(() => expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled());
     const storage = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
       throw new Error('disk full');
@@ -226,7 +184,7 @@ describe('Managed workbench', () => {
     try {
       fireEvent.click(screen.getByRole('button', { name: /Send/ }));
       expect(await screen.findByText(/disk full/)).toBeVisible();
-      expect(field).toHaveValue('important');
+      expect(field.textContent).toBe('important');
       expect(screen.queryByText(/unconfirmed/i)).toBeNull();
       expect(sent).toHaveLength(0);
     } finally {
@@ -256,14 +214,14 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     const field = await screen.findByLabelText('Instruction');
     await connect();
-    fireEvent.change(field, { target: { value: 'lost' } });
+    typeText(field, 'lost');
     fireEvent.click(screen.getByRole('button', { name: /Send/ }));
     await waitFor(() => expect(sent).toHaveLength(1));
     act(() => StubEventSource.instances.at(-1)?.emitError());
     restored = true;
     fireEvent.click(screen.getByText('Reconnect'));
     await connect();
-    await waitFor(() => expect(field).toHaveValue(''));
+    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
     expect(sent).toHaveLength(1);
   });
 
@@ -287,15 +245,15 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     const field = await screen.findByLabelText('Instruction');
     await connect();
-    fireEvent.change(field, { target: { value: 'original draft' } });
+    typeText(field, 'original draft');
     fireEvent.click(screen.getByRole('button', { name: /Send/ }));
     const retry = await screen.findByText('Retry original request');
-    fireEvent.change(field, { target: { value: 'new draft' } });
+    typeText(field, 'new draft');
     expect(screen.getByText('original draft')).toBeInTheDocument();
     fireEvent.click(retry);
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toEqual(sent[0]);
-    expect(field).toHaveValue('new draft');
+    expect(field.textContent).toBe('new draft');
   });
 
   it('restores the submitted text on refusal even when a new draft was typed', async () => {
@@ -321,15 +279,15 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     const field = await screen.findByLabelText('Instruction');
     await connect();
-    fireEvent.change(field, { target: { value: 'first draft' } });
+    typeText(field, 'first draft');
     fireEvent.click(screen.getByRole('button', { name: /Send/ }));
     await screen.findByText(/awaiting outcome/);
-    fireEvent.change(field, { target: { value: 'revised draft' } });
+    typeText(field, 'revised draft');
     act(() => StubEventSource.instances.at(-1)?.emitError());
     refused = true;
     await connect();
     expect(await screen.findByText(/not accepted/)).toBeVisible();
-    expect(field).toHaveValue('revised draft');
+    expect(field.textContent).toBe('revised draft');
     expect(screen.getByText('first draft')).toBeInTheDocument();
   });
 

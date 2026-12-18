@@ -1,0 +1,88 @@
+package submission
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
+)
+
+// Guidance belongs only to the targeted turn and never replaces its ordinary input.
+type Guidance struct {
+	delivery        userDelivery
+	operation, turn string
+}
+
+// Steer requires both an active local attempt and the matching native turn.
+func (s *State) Steer(
+	handleCtx, ctx context.Context,
+	action chat.Action,
+	images []chat.ImageInput,
+	attempt int64,
+) error {
+	turn := s.Callbacks.ActiveTurnID()
+	if turn == "" || attempt != action.AttemptID {
+		return uc.RefusalError{Cause: uc.ErrStaleHandle}
+	}
+	client, err := uuid.NewRandom()
+	if err != nil {
+		return err
+	}
+	delivery := userDelivery{
+		ClientID:  client.String(),
+		Content:   inputParts(action.Text, images),
+		AttemptID: attempt,
+	}
+	method, params := s.turnRequest(delivery, turn)
+	if len(images) > 0 {
+		if err = checkFrame(params); err != nil {
+			return uc.RefusalError{Cause: err}
+		}
+	}
+	barrier := uc.NewBarrierEvent(uc.TurnEffect, s.Request.Epoch).ForAttempt(attempt)
+	barrier.ItemID = action.ID
+	if err = barrier.Publish(ctx, s.Events); err != nil {
+		return uc.RefusalError{Cause: err}
+	}
+	var early earlyNotifications
+	raw, err := s.Transport.Call(ctx, method, params, early.collectManaged)
+	if err == nil {
+		_, err = acceptedID(s.Seen, method, turn, raw)
+	}
+	if err == nil {
+		s.Guidance = Guidance{
+			operation: action.ID,
+			turn:      turn,
+			delivery:  delivery,
+		}
+	} else {
+		const internalError = -32603
+		if rpc, ok := errors.AsType[framing.RPCError](err); ok && *rpc.Code != internalError {
+			err = uc.RefusalError{Cause: err}
+		}
+	}
+	return errors.Join(err, s.flush(handleCtx, early.frames))
+}
+
+// ObserveGuidance treats a steer acknowledgement as queued until the user item appears.
+func (s *State) ObserveGuidance(ctx context.Context, frame framing.Envelope) error {
+	g := s.Guidance
+	if g.turn == "" {
+		return nil
+	}
+	if g.turn != s.Callbacks.ActiveTurnID() {
+		s.Guidance = Guidance{}
+		return nil
+	}
+	if !g.delivery.matches(frame, *s.Thread, g.turn) {
+		return nil
+	}
+	s.Guidance = Guidance{}
+	event := uc.NewBarrierEvent(uc.SteeringDelivered, s.Request.Epoch).ForAttempt(g.delivery.AttemptID)
+	event.ItemID = g.operation
+	return event.Publish(ctx, s.Events)
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
@@ -25,15 +26,24 @@ func (s *State) SubmitManaged(handleCtx, ctx context.Context, input executionuc.
 	delivery := userDelivery{
 		AttemptID: input.AttemptID,
 		ClientID:  client.String(),
-		Prompt:    input.Text,
+		Content:   inputParts(input.Text, input.Images),
 	}
-	method, params := s.turnRequest(input.Text, "", "")
+	method, params := s.turnRequest(delivery, "")
 	const application = "application"
 	params["clientUserMessageId"] = delivery.ClientID
 	params["additionalContext"] = map[string]any{
 		launch.ServerName: map[string]string{"kind": application, "value": input.Context},
 	}
-	if barrierErr := s.publishBarrier(ctx, input.AttemptID, executionuc.GuidedInputSent); barrierErr != nil {
+	if len(input.Images) > 0 {
+		if decodeErr := checkFrame(params); decodeErr != nil {
+			return decodeErr
+		}
+	}
+	// A fresh thread may have no rollout yet. Save its identity before a tool
+	// can run, but let execution evidence authorize continuation.
+	sent := executionuc.NewBarrierEvent(executionuc.GuidedInputSent, s.Request.Epoch).ForAttempt(input.AttemptID)
+	sent.BackendID = mo.Some(*s.Thread)
+	if barrierErr := sent.Publish(ctx, s.Events); barrierErr != nil {
 		return barrierErr
 	}
 	return s.startManaged(handleCtx, ctx, method, params, delivery)
@@ -52,6 +62,8 @@ func (s *State) startManaged(
 			n, ok := framing.DecodeNotification(frame.Params)
 			if ok && delivery.matches(frame, *s.Thread, n.TurnID) {
 				turn = n.TurnID
+				// Do not buffer duplicate, potentially large image echoes as assistant output.
+				return nil
 			}
 		}
 		return pending.collectManaged(frame)
@@ -104,13 +116,6 @@ func (p *earlyNotifications) ended(thread, id string) bool {
 func (s *State) acceptManaged(ctx context.Context, d userDelivery, id string, pending earlyNotifications) error {
 	if _, seen := s.Seen[id]; seen {
 		return fmt.Errorf("managed Codex reused turn %q", id)
-	}
-	// A fresh Codex thread has no durable rollout until the first user item.
-	if s.Request.BackendID == "" && len(s.Seen) == 0 {
-		bound := executionuc.NewBackendBoundEvent(s.Request.Epoch, *s.Thread).ForAttempt(d.AttemptID)
-		if err := bound.Publish(ctx, s.Events); err != nil {
-			return err
-		}
 	}
 	if err := s.publishBarrier(ctx, d.AttemptID, executionuc.TurnAccepted); err != nil {
 		return err

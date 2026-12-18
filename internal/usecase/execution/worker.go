@@ -46,6 +46,7 @@ func submitWork(
 	}
 	input := Input{
 		AttemptID: attemptID,
+		Images:    nil,
 		Text:      cmd.prompt,
 		Context:   "",
 	}

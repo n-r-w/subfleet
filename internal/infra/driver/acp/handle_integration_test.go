@@ -168,6 +168,7 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 	start := time.Now()
 	submitErr := h.Submit(t.Context(), executionuc.Input{
 		AttemptID: 71,
+		Images:    nil,
 		Text:      "hello",
 		Context:   "",
 	}, false)
@@ -339,6 +340,7 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 	// Act: Submit prompt; peer streams one chunk then crashes.
 	require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 		AttemptID: 71,
+		Images:    nil,
 		Text:      "go",
 		Context:   "",
 	}, false))

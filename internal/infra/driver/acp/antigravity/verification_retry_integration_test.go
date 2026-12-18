@@ -297,6 +297,7 @@ done
 		// Act: submit a prompt and wait for final settlement.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "do full task",
 			Context:   "",
 		}, false))
@@ -327,6 +328,7 @@ done
 		// Act: submit a prompt and wait for settlement.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "solve task",
 			Context:   "",
 		}, false))
@@ -355,6 +357,7 @@ done
 		// Act: submit a prompt and wait for settlement.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "blocked task",
 			Context:   "",
 		}, false))
@@ -380,6 +383,7 @@ done
 		// Act: submit a prompt and wait for settlement.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "escalating block",
 			Context:   "",
 		}, false))
@@ -405,6 +409,7 @@ done
 		// Act: submit a prompt and wait for settlement after all attempts fail.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "persistent glitch",
 			Context:   "",
 		}, false))
@@ -453,6 +458,7 @@ done
 			defer cancel()
 			require.NoError(t, h.Submit(ctx, executionuc.Input{
 				AttemptID: 71,
+				Images:    nil,
 				Text:      "solve task",
 				Context:   "",
 			}, false))
@@ -498,6 +504,7 @@ done
 		defer cancel()
 		require.NoError(t, h.Submit(ctx, executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      strings.Repeat("x", 256<<10),
 			Context:   "",
 		}, false))
@@ -551,6 +558,7 @@ done
 		// Act: submit prompt, wait for retry scheduling signal, then interrupt immediately.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "cancel me",
 			Context:   "",
 		}, false))
@@ -610,6 +618,7 @@ done
 			go func() {
 				submitted <- h.Submit(ctx, executionuc.Input{
 					AttemptID: 71,
+					Images:    nil,
 					Text:      "initial",
 					Context:   "",
 				}, false)
@@ -630,6 +639,7 @@ done
 			go func() {
 				submitted <- h.Submit(submitCtx, executionuc.Input{
 					AttemptID: 82,
+					Images:    nil,
 					Text:      "replace",
 					Context:   "",
 				}, false)
@@ -720,6 +730,7 @@ done
 		// Act: submit prompt, wait for retry diagnostic, then steer immediately.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "initial",
 			Context:   "",
 		}, false))
@@ -732,6 +743,7 @@ done
 		start := time.Now()
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 82,
+			Images:    nil,
 			Text:      "steered prompt",
 			Context:   "",
 		}, false))
@@ -769,6 +781,7 @@ done
 		// Act: submit prompt and wait for settlement after Attempt 2 completes with empty output and poisoned log.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "do work",
 			Context:   "",
 		}, false))
@@ -811,6 +824,7 @@ done
 		start := time.Now()
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "crash during wait",
 			Context:   "",
 		}, false))
@@ -852,6 +866,7 @@ done
 		// Act: wait until Attempt 1 is active on the peer, then interrupt.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "interrupt me",
 			Context:   "",
 		}, false))

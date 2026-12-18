@@ -3,6 +3,7 @@ package execution
 import (
 	"context"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -113,6 +114,7 @@ type LaunchRequest struct {
 
 // Input keeps task context separate until the backend recognizes native commands.
 type Input struct {
+	Images    []chat.ImageInput
 	AttemptID int64
 	Text      string
 	Context   string

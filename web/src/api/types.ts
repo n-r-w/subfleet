@@ -6,10 +6,21 @@ export type Resolution = components['schemas']['WebResolution'];
 export type Receipt = components['schemas']['WebReceipt'];
 export type Activity = components['schemas']['WebTaskActivity'];
 export type Chat = components['schemas']['WebChat'];
+export type Controls = NonNullable<Chat['controls']>;
+export type PendingMessage = components['schemas']['WebPendingMessage'];
+export type ImagePart = components['schemas']['WebImage'];
+export type ImageLimits = components['schemas']['WebImageLimits'];
+type Body<T extends keyof components['schemas']> = Omit<components['schemas'][T], 'operation_id'>;
 export type Intent =
   | { kind: 'create'; body: Omit<components['schemas']['WebCreateTask'], 'operation_id'> }
   | { kind: 'rename'; task: string; body: Omit<components['schemas']['WebTitle'], 'operation_id'> }
-  | { kind: 'send'; task: string; body: Omit<components['schemas']['WebMessage'], 'operation_id'> }
+  | { kind: 'send' | 'steer' | 'command'; task: string; body: Body<'WebMessage'>; images: File[] }
+  | { kind: 'queue'; task: string; body: Body<'WebQueuedMessage'>; images: File[] }
+  | { kind: 'edit'; task: string; item: number; body: Body<'WebEditMessage'>; images: File[] }
+  | { kind: 'withdraw'; task: string; item: number; body: { revision: number } }
+  | { kind: 'resume'; task: string; body: Body<'WebResumeQueue'> }
+  | { kind: 'settings'; task: string; body: Body<'WebSettings'> }
+  | { kind: 'workflow'; task: string; body: Body<'WebWorkflowChoice'> }
   | { kind: 'open'; task: string; body?: never };
 export type TaskCard = components['schemas']['WebTask'];
 export type TaskPage = components['schemas']['WebTasksResponse'];

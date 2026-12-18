@@ -30,6 +30,7 @@ type (
 // Inspection reads workspace origins and operation receipts.
 type Inspection interface {
 	KnownDirectories(context.Context) ([]string, error)
+	ReadImage(context.Context, string, string) ([]byte, error)
 	ReadReceipt(context.Context, string) (chat.Intent, chat.Receipt, error)
 }
 
@@ -42,5 +43,5 @@ type Create struct {
 // Execution owns durable admission and handle lifetimes.
 type Execution interface {
 	CreateChat(context.Context, chat.Intent, Create) (chat.Receipt, error)
-	CommandChat(context.Context, chat.Intent, string) (chat.Receipt, error)
+	CommandChat(context.Context, chat.Intent, chat.Request) (chat.Receipt, error)
 }

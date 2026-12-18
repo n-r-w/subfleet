@@ -18,7 +18,7 @@ import (
 const (
 	cspHeader = "Content-Security-Policy"
 	cspValue  = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-		"img-src 'self' data:; font-src 'self' data:; connect-src 'self'; " +
+		"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; " +
 		"object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 	contentTypeOptsHdr  = "X-Content-Type-Options"
 	contentTypeOptsVal  = "nosniff"
@@ -106,7 +106,7 @@ func newWithAssets(
 	webapi.HandlerWithOptions(webapi.NewStrictHandler(s, nil), webapi.StdHTTPServerOptions{
 		BaseURL:          "",
 		BaseRouter:       apiMux,
-		Middlewares:      nil,
+		Middlewares:      []webapi.MiddlewareFunc{limitUploads},
 		ErrorHandlerFunc: writeBindingError,
 	})
 	return s

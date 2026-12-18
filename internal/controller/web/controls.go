@@ -1,0 +1,227 @@
+package web
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/samber/lo"
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+)
+
+func mapSelection(value mo.Option[chat.Selection]) *webapi.WebSelection {
+	v, ok := value.Get()
+	if !ok {
+		return nil
+	}
+	return &webapi.WebSelection{
+		Model:    v.Model,
+		Thinking: v.Thinking,
+	}
+}
+
+func mapControls(s chat.State) *webapi.WebControls {
+	c := s.Controls
+	caps := c.Capabilities
+	effective := caps.Effective.OrEmpty()
+	return &webapi.WebControls{
+		Images:             imageLimits(caps.ImageBudget(c.Desired.OrElse(effective), false)),
+		SteerImages:        imageLimits(caps.ImageBudget(effective, true)),
+		ActiveOperation:    mo.EmptyableToOption(s.Active.OrEmpty().ID).ToPointer(),
+		CanQueue:           s.InFlight(),
+		CanResume:          s.CanResume(),
+		CanSelectWorkflow:  s.CanSend(),
+		CanSteer:           s.CanSteer(),
+		CapabilityRevision: caps.Revision,
+		Steer:              caps.Steer,
+		Pending:            c.Pending(),
+		Paused:             c.Paused,
+		QueueRevision:      c.QueueRevision,
+		SettingsRevision:   c.SettingsRevision,
+		Effective:          mapSelection(caps.Effective),
+		Desired:            mapSelection(c.Desired),
+		Models: lo.Map(caps.Models, func(m chat.Model, _ int) webapi.WebModelChoice {
+			return webapi.WebModelChoice{
+				Model:    m.Name,
+				Thinking: m.Thinking,
+				Images:   m.Images,
+			}
+		}),
+		Commands: lo.Map(caps.Commands, func(v chat.Command, _ int) webapi.WebNativeCommand {
+			return webapi.WebNativeCommand{
+				Name:   v.Name,
+				Source: v.Source,
+			}
+		}),
+		Queue: lo.Map(s.Queue, func(v chat.Message, _ int) webapi.WebPendingMessage {
+			return webapi.WebPendingMessage{
+				Images:   mapImages(v.Images),
+				Id:       v.ID,
+				Text:     v.Text,
+				Revision: v.Revision,
+			}
+		}),
+	}
+}
+
+// QueueMessage admits one versioned operator request.
+func (s *Service) QueueMessage(
+	ctx context.Context,
+	req webapi.QueueMessageRequestObject,
+) (webapi.QueueMessageResponseObject, error) {
+	var b webapi.WebQueuedMessage
+	if err := readMetadata(req.Body, &b); err != nil {
+		return webapi.QueueMessage400JSONResponse(uploadError(fieldMetadata, err)), nil
+	}
+	cmd := taskCommand(chat.Queue, b.OperationId, req.Id, b.Text)
+	if issue := cmd.readImages(req.Body, nil); issue != nil {
+		return webapi.QueueMessage400JSONResponse(*issue), nil
+	}
+	receipt, err := s.workbench.Execute(ctx, cmd)
+	if err == nil {
+		return webapi.QueueMessage202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.QueueMessage400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.QueueMessage409JSONResponse(detail), nil
+	default:
+		return webapi.QueueMessage500JSONResponse(detail), nil
+	}
+}
+
+// EditQueuedMessage admits one versioned operator request.
+func (s *Service) EditQueuedMessage(
+	ctx context.Context,
+	req webapi.EditQueuedMessageRequestObject,
+) (webapi.EditQueuedMessageResponseObject, error) {
+	var b webapi.WebEditMessage
+	if err := readMetadata(req.Body, &b); err != nil {
+		return webapi.EditQueuedMessage400JSONResponse(uploadError(fieldMetadata, err)), nil
+	}
+	cmd := taskCommand(chat.Edit, b.OperationId, req.Id, b.Text)
+	cmd.ItemID = req.Item
+	cmd.Revision = b.Revision
+	if issue := cmd.readImages(req.Body, b.ImageIds); issue != nil {
+		return webapi.EditQueuedMessage400JSONResponse(*issue), nil
+	}
+	receipt, err := s.workbench.Execute(ctx, cmd)
+	if err == nil {
+		return webapi.EditQueuedMessage202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.EditQueuedMessage400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.EditQueuedMessage409JSONResponse(detail), nil
+	default:
+		return webapi.EditQueuedMessage500JSONResponse(detail), nil
+	}
+}
+
+// WithdrawMessage admits one versioned operator request.
+func (s *Service) WithdrawMessage(
+	ctx context.Context,
+	req webapi.WithdrawMessageRequestObject,
+) (webapi.WithdrawMessageResponseObject, error) {
+	b := req.Params
+	cmd := taskCommand(chat.Withdraw, b.OperationId, req.Id, "")
+	cmd.ItemID = req.Item
+	cmd.Revision = b.Revision
+	receipt, err := s.workbench.Execute(ctx, cmd)
+	if err == nil {
+		return webapi.WithdrawMessage202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.WithdrawMessage400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.WithdrawMessage409JSONResponse(detail), nil
+	default:
+		return webapi.WithdrawMessage500JSONResponse(detail), nil
+	}
+}
+
+// ResumeQueue admits one versioned operator request.
+func (s *Service) ResumeQueue(
+	ctx context.Context,
+	req webapi.ResumeQueueRequestObject,
+) (webapi.ResumeQueueResponseObject, error) {
+	b := req.Body
+	cmd := taskCommand(chat.Resume, b.OperationId, req.Id, "")
+	cmd.Revision = b.Revision
+	receipt, err := s.workbench.Execute(ctx, cmd)
+	if err == nil {
+		return webapi.ResumeQueue202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.ResumeQueue400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.ResumeQueue409JSONResponse(detail), nil
+	default:
+		return webapi.ResumeQueue500JSONResponse(detail), nil
+	}
+}
+
+// ChangeSettings admits one versioned operator request.
+func (s *Service) ChangeSettings(
+	ctx context.Context,
+	req webapi.ChangeSettingsRequestObject,
+) (webapi.ChangeSettingsResponseObject, error) {
+	b := req.Body
+	cmd := taskCommand(chat.Settings, b.OperationId, req.Id, "")
+	cmd.Revision = b.Revision
+	cmd.Epoch = b.Epoch
+	cmd.CapabilityRevision = b.CapabilityRevision
+	cmd.Choice = chat.Selection{
+		Model:    b.Model,
+		Thinking: b.Thinking,
+	}
+	receipt, err := s.workbench.Execute(ctx, cmd)
+	if err == nil {
+		return webapi.ChangeSettings202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.ChangeSettings400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.ChangeSettings409JSONResponse(detail), nil
+	default:
+		return webapi.ChangeSettings500JSONResponse(detail), nil
+	}
+}
+
+// SelectWorkflow admits one versioned operator request.
+func (s *Service) SelectWorkflow(
+	ctx context.Context,
+	req webapi.SelectWorkflowRequestObject,
+) (webapi.SelectWorkflowResponseObject, error) {
+	b := req.Body
+	cmd := taskCommand(chat.Workflow, b.OperationId, req.Id, "")
+	cmd.Workflow = b.Workflow
+	cmd.CatalogRevision = b.CatalogRevision
+	cmd.RunID = lo.FromPtr(b.RunId)
+	cmd.Revision = lo.FromPtr(b.Revision)
+	receipt, err := s.workbench.Execute(ctx, cmd)
+	if err == nil {
+		return webapi.SelectWorkflow202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.SelectWorkflow400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.SelectWorkflow409JSONResponse(detail), nil
+	default:
+		return webapi.SelectWorkflow500JSONResponse(detail), nil
+	}
+}

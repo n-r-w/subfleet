@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 )
 
@@ -36,14 +37,22 @@ func TestSteerDeliveryRequiresMatchingUserItem(t *testing.T) {
 	t.Parallel()
 	// Arrange the flat shape used by both supported releases and a lookalike replay.
 	const thread, turn = "thread", "turn"
+	img := chat.Image{
+		MediaType: chat.PNG,
+		Size:      1,
+		ID:        "image",
+		Width:     1,
+		Height:    1,
+	}
 	delivery := userDelivery{
 		AttemptID: 47,
 		ClientID:  "unique",
-		Prompt:    "same input",
+		Content:   inputParts("same input", []chat.ImageInput{{Image: img, Data: []byte{0}}}),
 	}
+	const imagePart = `,{"type":"image","url":"data:image/png;base64,AA=="}`
 	const base = `{"threadId":"thread","turnId":"turn","item":{
 		"type":"userMessage","id":"item","clientId":"unique","startedAtMs":15,
-		"content":[{"type":"text","text":"same input","text_elements":[]}]}}`
+		"content":[{"type":"text","text":"same input","text_elements":[]}` + imagePart + `]}}`
 	for _, tc := range []struct {
 		name   string
 		method string
@@ -56,6 +65,8 @@ func TestSteerDeliveryRequiresMatchingUserItem(t *testing.T) {
 		{name: "different thread", method: framing.ItemStarted, old: `"thread"`, value: `"other"`, want: false},
 		{name: "different native turn", method: framing.ItemStarted, old: `"turn"`, value: `"other"`, want: false},
 		{name: "repeated text", method: framing.ItemStarted, old: `"unique"`, value: `"previous"`, want: false},
+		{name: "different image", method: framing.ItemStarted, old: "AA==", value: "AQ==", want: false},
+		{name: "image omitted", method: framing.ItemCompleted, old: imagePart, value: "", want: false},
 		{name: "different payload", method: framing.ItemStarted, old: `"same input"`, value: `"other"`, want: false},
 		{name: "missing item identity", method: framing.ItemStarted, old: `"id":"item"`, value: `"id":""`, want: false},
 		{name: "not a live item event", method: framing.TurnCompleted, old: "", value: "", want: false},

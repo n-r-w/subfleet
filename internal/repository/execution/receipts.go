@@ -3,6 +3,7 @@ package execution
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 
@@ -17,7 +18,7 @@ import (
 func (s *Service) change(
 	ctx context.Context,
 	intent mo.Option[chat.Intent],
-	apply func(*sql.Tx) (chat.State, error),
+	apply func(*sql.Tx, *chat.Receipt) (chat.State, error),
 ) (chat.Receipt, bool, error) {
 	i, web := intent.Get()
 	var receipt chat.Receipt
@@ -38,22 +39,48 @@ func (s *Service) change(
 			}
 			receipt.OperationID = i.ID
 		}
-		state, err := apply(tx)
+		state, err := apply(tx, &receipt)
 		if err != nil || !web {
 			return err
 		}
 		receipt.TaskID = state.ID
 		receipt.Epoch = state.Epoch
 		receipt.Kind = i.Kind
-		receipt.Disposition = chat.Admitted
-		if i.Kind == chat.Send {
+		receipt.Disposition = chat.Done
+		var capabilityRevision int64
+		switch i.Kind {
+		case chat.Create, chat.Open:
+			receipt.Disposition = chat.Admitted
+		case chat.Send, chat.Resume:
+			receipt.Disposition = chat.Admitted
 			receipt.AttemptID = state.Version.AttemptID
+			receipt.Delivery = state.Delivery
+
+			if i.Kind == chat.Resume {
+				receipt.Revision = state.Controls.QueueRevision
+			}
+		case chat.Native, chat.Steer:
+			action := state.Active.OrEmpty()
+			receipt.Text = action.Text
+			receipt.Images = action.Images
+			receipt.AttemptID = action.AttemptID
+			capabilityRevision = action.CapabilityRevision
+			receipt.Disposition = chat.Admitted
+		case chat.Settings:
+			receipt.Revision = state.Controls.SettingsRevision
 		}
-		if i.Kind == chat.Rename {
-			receipt.Disposition = chat.Done
+		images, err := json.Marshal(receipt.Images)
+		if err != nil {
+			return err
 		}
-		const insert = `INSERT INTO managed_operations(id,kind,target,digest,owner,epoch,attempt_id,disposition)
- VALUES(?,?,?,?,?,?,nullif(?,0),?)`
+		// A non-null empty string identifies an image-only steer as an action, not an ordinary attempt.
+		var actionText mo.Option[string]
+		if i.Kind == chat.Native || i.Kind == chat.Steer {
+			actionText = mo.Some(receipt.Text)
+		}
+		const insert = `INSERT INTO managed_operations(id,kind,target,digest,owner,epoch,attempt_id,
+ disposition,item_id,revision,run_id,input,capability_revision,images)
+ VALUES(?,?,?,?,?,?,nullif(?,0),?,nullif(?,0),nullif(?,0),nullif(?,''),?,?,?)`
 		_, err = tx.ExecContext(
 			ctx,
 			insert,
@@ -65,6 +92,12 @@ func (s *Service) change(
 			state.Epoch,
 			receipt.AttemptID,
 			receipt.Disposition,
+			receipt.ItemID,
+			receipt.Revision,
+			receipt.RunID,
+			actionText,
+			capabilityRevision,
+			string(images),
 		)
 		return err
 	})
@@ -91,7 +124,7 @@ func finishReceipts(ctx context.Context, tx *sql.Tx, c uc.ManagedChange) error {
 	}
 	if c.FinishInput != "" {
 		const update = `UPDATE managed_operations SET disposition=?,diagnostic=nullif(?,'')
- WHERE owner=? AND disposition=? AND attempt_id=?`
+ WHERE owner=? AND disposition=? AND attempt_id=? AND input IS NULL`
 		_, err := tx.ExecContext(ctx, update, c.FinishInput, v.Diagnostic, v.ID, chat.Admitted, v.Version.AttemptID)
 		return err
 	}

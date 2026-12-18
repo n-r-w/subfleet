@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -24,14 +25,15 @@ import (
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/app"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/testutil/upload"
 )
 
 // TestWorkbenchCodex exercises the generated client, daemon and bound stdio bridge against an app-server peer.
 func TestWorkbenchCodex(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
-		"resume", "wrong-thread", "inventory", "policy", "approval",
-		"refusal", "wrong-client", "interrupted", "active", "lost-reply", "failed", "aborted",
+		"tool-disconnect", "confirmation", "controls", "clamp", "resume", "wrong-thread", "inventory", "policy", "approval",
+		"text-only", "refusal", "wrong-client", "interrupted", "active", "lost-reply", "failed", "aborted",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchCodex(t, scenario) })
 	}
@@ -98,7 +100,7 @@ orchestrator:
 	require.NoError(t, err)
 	require.NotNil(t, created.JSON202, string(created.Body))
 	id := created.JSON202.TaskId
-	snapshot := func() *operator.WebTaskResponse {
+	waitFor := func(ready func(*operator.WebTaskResponse) bool) *operator.WebTaskResponse {
 		stream, e := client.GetWebStream(ctx, &operator.GetWebStreamParams{
 			Task:        &id,
 			AfterSeq:    new(int64),
@@ -115,12 +117,17 @@ orchestrator:
 			current, getErr := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
 			require.NoError(t, getErr)
 			require.NotNil(t, current.JSON200)
-			if status := current.JSON200.Chat.Status; status != "working" && status != "starting" {
+			if ready(current.JSON200) {
 				return current.JSON200
 			}
 		}
 		t.Fatalf("missing workbench update: %v", scanner.Err())
 		return nil
+	}
+	snapshot := func() *operator.WebTaskResponse {
+		return waitFor(func(v *operator.WebTaskResponse) bool {
+			return v.Chat.Status != "working" && v.Chat.Status != "starting"
+		})
 	}
 	view := snapshot()
 	require.Len(t, view.Workflows, 1)
@@ -139,19 +146,66 @@ orchestrator:
 		t.Fatal(*view.Chat.Error)
 	}
 	require.True(t, view.Chat.CanSend)
+	// Arrange a crash boundary immediately after the first native confirmation commit.
+	var cutoff *sql.DB
+	if scenario == "confirmation" {
+		cutoff, err = sql.Open("sqlite", filepath.Join(dir, "subfleet.db"))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, cutoff.Close()) }()
+		_, err = cutoff.ExecContext(ctx, `CREATE TRIGGER cutoff BEFORE UPDATE ON managed_conversations
+ WHEN OLD.native_id IS NOT NULL BEGIN SELECT RAISE(ABORT,'after confirmation'); END`)
+		require.NoError(t, err)
+	}
 	// Act with a multiline instruction, keeping launch and workflow context out of the visible text.
 	message := operator.WebMessage{
-		OperationId: "send",
-		Text:        "  Hello\n\n**world**\n",
+		OperationId:        "send",
+		SteerAttempt:       nil,
+		Command:            nil,
+		Epoch:              nil,
+		CapabilityRevision: nil,
+		Text:               "  Hello\n\n**world**\n",
 	}
-	sent, err := client.SendMessageWithResponse(ctx, id, message)
+	var images [][]byte
+	if scenario == "refusal" {
+		images = append(images, screenshot(t, "jpeg"))
+	}
+	if scenario == "resume" {
+		message.Text = ""
+		images = append(images, screenshot(t, "png"))
+	}
+	sent, err := upload.SendMessage(ctx, t, client, id, message, images...)
 	require.NoError(t, err)
 	require.NotNil(t, sent.JSON202, string(sent.Body))
+	if scenario == "controls" || scenario == "clamp" || scenario == "text-only" {
+		checkCodexControls(t, ctx, client, id, waitFor, scenario)
+		return
+	}
 	view = snapshot()
+	if scenario == "confirmation" {
+		// Act by recovering the durable state with no opportunity for a second commit.
+		require.NotNil(t, view.Chat.Error)
+		require.Contains(t, *view.Chat.Error, "after confirmation")
+		stop()
+		stop = nil
+		_, err = cutoff.ExecContext(ctx, "DROP TRIGGER cutoff")
+		require.NoError(t, err)
+		client, stop = start()
+		view = snapshot()
+	}
 	// Assert that a negative reply, a foreign echo and an interrupted answer have distinct evidence.
 	require.NotNil(t, view.Chat.Delivery)
+	if scenario == "refusal" {
+		// Assert a rejected image remains recoverable without accepting it as a message.
+		receipt, e := client.GetOperationWithResponse(ctx, "send")
+		require.NoError(t, e)
+		require.NotNil(t, receipt.JSON200.Images)
+		verifyPart(t, ctx, client, id, (*receipt.JSON200.Images)[0].Id, images[0])
+	}
 	if scenario == "refusal" || scenario == "wrong-client" {
-		require.Equal(t, "failed", view.Chat.Status)
+		require.Equal(t, "failed", string(*view.Chat.Outcome))
+		require.Equal(t, scenario == "refusal", view.Chat.CanSend)
+		require.False(t, view.Chat.CanOpen)
+		require.Equal(t, map[string]string{"refusal": "ready", "wrong-client": "failed"}[scenario], view.Chat.Status)
 		require.Equal(
 			t,
 			map[string]string{"refusal": "refused", "wrong-client": "uncertain"}[scenario],
@@ -163,6 +217,13 @@ orchestrator:
 	var messages []string
 	var instructions int
 	for _, ev := range view.Timeline {
+		if ev.Kind == "input_sent" && scenario == "resume" {
+			instructions++
+			require.NotNil(t, ev.Chat.Images)
+			require.Nil(t, ev.Chat.Text)
+			require.NotEmpty(t, view.Task.Title)
+			continue
+		}
 		if ev.Chat == nil || ev.Chat.Text == nil {
 			continue
 		}
@@ -180,34 +241,55 @@ orchestrator:
 	}
 	require.Equal(t, 1, instructions)
 	if scenario == "interrupted" || scenario == "lost-reply" || scenario == "failed" || scenario == "aborted" {
-		require.True(t, view.Chat.CanOpen)
+		require.Equal(t, "failed", string(*view.Chat.Outcome))
 		if scenario == "failed" || scenario == "aborted" {
 			require.Contains(t, *view.Chat.Error, "native failure")
+			require.True(t, view.Chat.CanSend)
+			require.Equal(t, "ready", view.Chat.Status)
+		} else {
+			require.True(t, view.Chat.CanOpen)
+			require.Equal(t, "failed", view.Chat.Status)
 		}
-		require.Equal(t, "failed", view.Chat.Status)
 		require.Equal(t, []string{"part"}, messages)
 		return
 	}
-	require.Equal(t, "ready", view.Chat.Status)
-	require.Equal(t, "completed", string(*view.Chat.Outcome))
-	require.Len(t, view.Sessions, 1)
-	require.Equal(t, []string{"part", "complete", "complete"}, messages)
-	// Act after shutdown with a new loopback address, excluding all replay from history.
-	stop()
-	stop = nil
-	client, stop = start()
+	if scenario == "confirmation" || scenario == "tool-disconnect" {
+		// Assert recovery recognizes execution without requiring subsequent output or a client echo.
+		require.Equal(t, "failed", string(*view.Chat.Outcome))
+		require.True(t, view.Chat.CanOpen)
+		require.Empty(t, messages)
+	} else {
+		require.Equal(t, "ready", view.Chat.Status)
+		require.Equal(t, "completed", string(*view.Chat.Outcome))
+		require.Equal(t, []string{"part", "complete", "complete"}, messages)
+	}
+	if scenario == "confirmation" {
+		require.Empty(t, view.Sessions)
+	} else {
+		require.Len(t, view.Sessions, 1)
+		stop()
+		stop = nil
+		client, stop = start()
+	}
+	// Act after restart with a new loopback address, excluding all replay from history.
 	resumed, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
 	require.NoError(t, e)
 	require.NotNil(t, resumed.JSON202, string(resumed.Body))
 	after := snapshot()
 	// Assert only verified native continuation restores a ready handle.
-	require.Equal(t, map[string]string{"resume": "ready", "wrong-thread": "failed"}[scenario], after.Chat.Status)
 	if scenario == "wrong-thread" {
+		require.Equal(t, "failed", after.Chat.Status)
 		require.Contains(t, *after.Chat.Error, "wrong-id")
+	} else {
+		require.Equal(t, "ready", after.Chat.Status)
 	}
 	require.Equal(t, view.Workflows, after.Workflows)
-	require.Len(t, after.Sessions, 1)
+	require.Len(t, after.Sessions, len(view.Sessions))
 	for _, ev := range after.Timeline {
+		if scenario == "resume" && ev.Kind == "input_sent" {
+			require.NotNil(t, ev.Chat.Images)
+			verifyPart(t, ctx, client, id, (*ev.Chat.Images)[0].Id, screenshot(t, "png"))
+		}
 		if ev.Chat != nil && ev.Chat.Text != nil {
 			require.NotEqual(t, "replayed", *ev.Chat.Text)
 		}
@@ -295,12 +377,15 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 						"cwd":    p["cwd"],
 						"status": map[string]string{"type": status},
 					},
-					"approvalPolicy": policy,
-					"cwd":            p["cwd"],
-					"sandbox":        map[string]string{"type": "workspaceWrite"},
-					"model":          "fixture",
+					"approvalPolicy":  policy,
+					"cwd":             p["cwd"],
+					"sandbox":         map[string]string{"type": "workspaceWrite"},
+					"model":           "fixture",
+					"reasoningEffort": "high",
 				},
 			)
+		case "model/list", "thread/settings/update", "turn/steer":
+			replyControl(t, scenario, req.ID, req.Method, p, reply, write, line)
 		case "mcpServerStatus/list":
 			require.Equal(t, "native", p["threadId"])
 			require.Equal(t, "subfleet", p["serverName"])
@@ -326,17 +411,56 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 				},
 			)
 		case "turn/start":
+			if (scenario == "controls" || scenario == "text-only") &&
+				p["input"].([]any)[0].(map[string]any)["text"] == "B" {
+				assertNativeImage(t, p["input"].([]any)[1], "jpeg")
+				assertNativeImage(t, p["input"].([]any)[2], "png")
+				if scenario == "text-only" {
+					require.Equal(t, "fixture", p["model"])
+					require.Equal(t, "high", p["effort"])
+				} else {
+					require.Equal(t, "next", p["model"])
+					require.Equal(t, "low", p["effort"])
+				}
+				reply(map[string]any{"turn": map[string]string{"id": "second", "status": "inProgress"}})
+				write(
+					map[string]any{
+						"method": "item/started",
+						"params": map[string]any{
+							"threadId": "native",
+							"turnId":   "second",
+							"item": map[string]any{
+								"type":     "userMessage",
+								"id":       "second",
+								"clientId": p["clientUserMessageId"],
+								"content":  p["input"],
+							},
+						},
+					},
+				)
+				if scenario == "text-only" {
+					line(
+						`{"method":"turn/completed","params":{"threadId":"native","turn":{"id":"second","status":"completed"}}}`,
+					)
+				}
+				continue
+			}
 			// Assert content, client identity and current guidance travel on separate channels.
 			require.Equal(t, "high", p["effort"])
 			require.Equal(t, "never", p["approvalPolicy"])
 			require.NotEmpty(t, p["additionalContext"])
 			require.NotEmpty(t, p["clientUserMessageId"])
-			require.Equal(t, "  Hello\n\n**world**\n", p["input"].([]any)[0].(map[string]any)["text"])
+			if scenario == "resume" {
+				require.Len(t, p["input"], 1)
+				assertNativeImage(t, p["input"].([]any)[0], "png")
+			} else {
+				require.Equal(t, "  Hello\n\n**world**\n", p["input"].([]any)[0].(map[string]any)["text"])
+			}
 			if scenario == "refusal" {
 				write(map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": "denied"}})
 				continue
 			}
-			if scenario == "resume" || scenario == "wrong-thread" {
+			if scenario == "resume" || scenario == "wrong-thread" || scenario == "tool-disconnect" {
 				init := managedCall(t, t.Context(), client, "init", map[string]any{})
 				require.Equal(t, "managed", init["orchestrator_token"])
 				managedCall(
@@ -346,6 +470,9 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 					"subagent_start",
 					map[string]any{"subagent": "worker", "cwd": p["cwd"], "description": "Child", "prompt": "continue"},
 				)
+				if scenario == "tool-disconnect" {
+					os.Exit(1)
+				}
 				managedCall(t, t.Context(), client, "subagent_wait", map[string]any{"session_ids": []string{"sf-1"}})
 			}
 			ack := func() { reply(map[string]any{"turn": map[string]string{"id": "turn", "status": "inProgress"}}) }
@@ -383,6 +510,9 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 				os.Exit(1)
 			}
 			ack()
+			if scenario == "controls" || scenario == "clamp" || scenario == "text-only" {
+				continue
+			}
 			if scenario == "interrupted" {
 				os.Exit(1)
 			}

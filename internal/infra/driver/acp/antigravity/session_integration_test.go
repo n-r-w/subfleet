@@ -205,7 +205,7 @@ done
 				case executionuc.TurnSettled:
 					close(settled)
 					return
-				case executionuc.PrepareEffect,
+				case executionuc.CapabilitiesChanged, executionuc.PrepareEffect,
 					executionuc.DispatchEffect,
 					executionuc.TurnEffect,
 					executionuc.RetryInput,
@@ -232,6 +232,7 @@ done
 		// Act: submit the first prompt, triggering startup retry recovery.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "hello",
 			Context:   "",
 		}, false))
@@ -266,6 +267,7 @@ done
 		// Act: submit fails in ApplyOptions without retrying or binding a backend session.
 		err := h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "hello",
 			Context:   "",
 		}, false)
@@ -292,6 +294,7 @@ done
 		// Act: submit runs once and fails immediately without sleeping.
 		err := h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "hello",
 			Context:   "",
 		}, false)
@@ -319,6 +322,7 @@ done
 		// Act: submit retries once after attempt 1's timeout, then stops on attempt 2 and fails in ApplyOptions.
 		err := h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "hello",
 			Context:   "",
 		}, false)
@@ -352,6 +356,7 @@ done
 		// Act: let the real startup timer expire.
 		err := h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
+			Images:    nil,
 			Text:      "hello",
 			Context:   "",
 		}, false)
@@ -456,6 +461,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 	// Act: submit Turn 1, stream a suppressed failure notice, queue a steer, cross usage_update, then settle Turn 2.
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
 		AttemptID: 71,
+		Images:    nil,
 		Text:      "turn 1",
 		Context:   "",
 	}, false))
@@ -465,6 +471,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 	), st.Active())
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
 		AttemptID: 82,
+		Images:    nil,
 		Text:      "steered turn 2",
 		Context:   "",
 	}, false))
@@ -588,6 +595,7 @@ done
 	require.NoError(t, err)
 	require.NoError(t, h1.Submit(t.Context(), executionuc.Input{
 		AttemptID: 71,
+		Images:    nil,
 		Text:      "hi",
 		Context:   "",
 	}, false))

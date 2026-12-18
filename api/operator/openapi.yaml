@@ -860,6 +860,46 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - web
+  /api/v1/web/tasks/{id}/images/{part}:
+    get:
+      operationId: GetMessageImage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: part
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
   /api/v1/web/tasks/{id}/messages:
     post:
       operationId: SendMessage
@@ -899,9 +939,12 @@ paths:
       requestBody:
         required: true
         content:
-          application/json:
+          multipart/form-data:
             schema:
-              $ref: '#/components/schemas/WebMessage'
+              $ref: '#/components/schemas/WebUpload<WebMessage>'
+            encoding:
+              metadata:
+                contentType: application/json
   /api/v1/web/tasks/{id}/open:
     post:
       operationId: OpenTask
@@ -944,6 +987,282 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/WebIntent'
+  /api/v1/web/tasks/{id}/queue:
+    post:
+      operationId: QueueMessage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/WebUpload<WebQueuedMessage>'
+            encoding:
+              metadata:
+                contentType: application/json
+  /api/v1/web/tasks/{id}/queue/resume:
+    post:
+      operationId: ResumeQueue
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebResumeQueue'
+  /api/v1/web/tasks/{id}/queue/{item}:
+    patch:
+      operationId: EditQueuedMessage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: item
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/WebUpload<WebEditMessage>'
+            encoding:
+              metadata:
+                contentType: application/json
+    delete:
+      operationId: WithdrawMessage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: item
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: operation_id
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: revision
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+          explode: false
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+  /api/v1/web/tasks/{id}/settings:
+    patch:
+      operationId: ChangeSettings
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebSettings'
+  /api/v1/web/tasks/{id}/workflow:
+    post:
+      operationId: SelectWorkflow
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebWorkflowChoice'
   /api/v1/web/workspace-resolution:
     post:
       operationId: ResolveWorkspace
@@ -2113,6 +2432,8 @@ components:
         - can_send
         - can_open
       properties:
+        controls:
+          $ref: '#/components/schemas/WebControls'
         status:
           type: string
         epoch:
@@ -2140,9 +2461,17 @@ components:
         - attempt_id
         - item_id
       properties:
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebImage'
         attempt_id:
           type: integer
           format: int64
+        message_id:
+          type: integer
+          format: int64
+          description: Stable identity of the original direct or queued instruction.
         item_id:
           type: string
         text:
@@ -2174,6 +2503,72 @@ components:
           type: string
         current:
           $ref: '#/components/schemas/WebChat'
+    WebControls:
+      type: object
+      required:
+        - queue
+        - queue_revision
+        - paused
+        - can_resume
+        - can_queue
+        - can_steer
+        - steer
+        - can_select_workflow
+        - capability_revision
+        - models
+        - commands
+        - pending
+        - settings_revision
+      properties:
+        images:
+          allOf:
+            - $ref: '#/components/schemas/WebImageLimits'
+          description: Available for ordinary input on the desired (otherwise effective) model.
+        steer_images:
+          allOf:
+            - $ref: '#/components/schemas/WebImageLimits'
+          description: Steering uses the active model, independent of pending settings.
+        queue:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebPendingMessage'
+        queue_revision:
+          type: integer
+          format: int64
+        paused:
+          type: boolean
+        can_resume:
+          type: boolean
+        can_queue:
+          type: boolean
+        can_steer:
+          type: boolean
+        steer:
+          type: boolean
+        can_select_workflow:
+          type: boolean
+        capability_revision:
+          type: integer
+          format: int64
+        models:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebModelChoice'
+        commands:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebNativeCommand'
+        effective:
+          $ref: '#/components/schemas/WebSelection'
+        desired:
+          $ref: '#/components/schemas/WebSelection'
+        pending:
+          type: boolean
+        settings_revision:
+          type: integer
+          format: int64
+        active_operation:
+          type: string
     WebCreateTask:
       type: object
       required:
@@ -2188,6 +2583,22 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebWorkspace'
+    WebEditMessage:
+      type: object
+      required:
+        - image_ids
+        - revision
+      properties:
+        image_ids:
+          type: array
+          items:
+            type: string
+          description: 'Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all.'
+        revision:
+          type: integer
+          format: int64
+      allOf:
+        - $ref: '#/components/schemas/WebQueuedMessage'
     WebFileErrorCode:
       type: string
       enum:
@@ -2293,6 +2704,53 @@ components:
         - WebGroupFeed
         - WebGroupActivity
         - WebGroupProject
+    WebImage:
+      type: object
+      required:
+        - id
+        - media_type
+        - size
+        - width
+        - height
+      properties:
+        id:
+          type: string
+        media_type:
+          type: string
+        size:
+          type: integer
+          format: int32
+        width:
+          type: integer
+          format: int32
+        height:
+          type: integer
+          format: int32
+    WebImageLimits:
+      type: object
+      required:
+        - max_count
+        - max_bytes
+        - max_total_bytes
+        - max_pixels
+        - media_types
+      properties:
+        max_count:
+          type: integer
+          format: int32
+        max_bytes:
+          type: integer
+          format: int32
+        max_total_bytes:
+          type: integer
+          format: int32
+        max_pixels:
+          type: integer
+          format: int32
+        media_types:
+          type: array
+          items:
+            type: string
     WebIntent:
       type: object
       required:
@@ -2324,13 +2782,23 @@ components:
             type: string
     WebMessage:
       type: object
-      required:
-        - text
       properties:
-        text:
+        steer_attempt:
+          type: integer
+          format: int64
+          description: Supplying a target requests Steer, never a new turn.
+        command:
           type: string
+          description: Advertised command name including the slash. Mutually exclusive with steer_attempt.
+        epoch:
+          type: integer
+          format: int64
+          description: Required with capability_revision for commands and Steer.
+        capability_revision:
+          type: integer
+          format: int64
       allOf:
-        - $ref: '#/components/schemas/WebIntent'
+        - $ref: '#/components/schemas/WebQueuedMessage'
     WebMode:
       type: string
       enum:
@@ -2340,6 +2808,60 @@ components:
       x-enum-varnames:
         - WebModeLocal
         - WebModeLAN
+    WebModelChoice:
+      type: object
+      required:
+        - model
+        - thinking
+        - images
+      properties:
+        model:
+          type: string
+        thinking:
+          type: array
+          items:
+            type: string
+        images:
+          type: boolean
+    WebNativeCommand:
+      type: object
+      required:
+        - name
+        - source
+      properties:
+        name:
+          type: string
+        source:
+          type: string
+    WebPendingMessage:
+      type: object
+      required:
+        - images
+        - id
+        - revision
+        - text
+      properties:
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebImage'
+        id:
+          type: integer
+          format: int64
+        revision:
+          type: integer
+          format: int64
+        text:
+          type: string
+    WebQueuedMessage:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebIntent'
     WebReceipt:
       type: object
       required:
@@ -2348,6 +2870,10 @@ components:
         - epoch
         - disposition
       properties:
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebImage'
         task_id:
           type: string
         kind:
@@ -2360,7 +2886,20 @@ components:
           format: int64
         disposition:
           type: string
+        delivery:
+          type: string
+          description: Native delivery of an ordinary Send or resumed item, independent of its final result.
         error:
+          type: string
+        item_id:
+          type: integer
+          format: int64
+        revision:
+          type: integer
+          format: int64
+        run_id:
+          type: string
+        text:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebIntent'
@@ -2379,6 +2918,26 @@ components:
             type: string
       allOf:
         - $ref: '#/components/schemas/WebWorkspace'
+    WebResumeQueue:
+      type: object
+      required:
+        - revision
+      properties:
+        revision:
+          type: integer
+          format: int64
+      allOf:
+        - $ref: '#/components/schemas/WebIntent'
+    WebSelection:
+      type: object
+      required:
+        - model
+        - thinking
+      properties:
+        model:
+          type: string
+        thinking:
+          type: string
     WebSessionDetail:
       type: object
       required:
@@ -2561,6 +3120,30 @@ components:
         context_only:
           type: boolean
       description: Session summary row displayed in the selected project's session list.
+    WebSettings:
+      type: object
+      required:
+        - epoch
+        - capability_revision
+        - revision
+        - model
+        - thinking
+      properties:
+        epoch:
+          type: integer
+          format: int64
+        capability_revision:
+          type: integer
+          format: int64
+        revision:
+          type: integer
+          format: int64
+        model:
+          type: string
+        thinking:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebIntent'
     WebStreamFleetChanged:
       type: object
       required:
@@ -2836,6 +3419,60 @@ components:
       properties:
         title:
           type: string
+      allOf:
+        - $ref: '#/components/schemas/WebIntent'
+    WebUpload<WebEditMessage>:
+      type: object
+      properties:
+        metadata:
+          $ref: '#/components/schemas/WebEditMessage'
+        images:
+          type: array
+          items:
+            type: string
+            format: binary
+      required:
+        - metadata
+    WebUpload<WebMessage>:
+      type: object
+      properties:
+        metadata:
+          $ref: '#/components/schemas/WebMessage'
+        images:
+          type: array
+          items:
+            type: string
+            format: binary
+      required:
+        - metadata
+    WebUpload<WebQueuedMessage>:
+      type: object
+      properties:
+        metadata:
+          $ref: '#/components/schemas/WebQueuedMessage'
+        images:
+          type: array
+          items:
+            type: string
+            format: binary
+      required:
+        - metadata
+    WebWorkflowChoice:
+      type: object
+      required:
+        - workflow
+        - catalog_revision
+      properties:
+        workflow:
+          type: string
+        catalog_revision:
+          type: string
+        run_id:
+          type: string
+          description: Both fields are required to confirm replacement.
+        revision:
+          type: integer
+          format: int64
       allOf:
         - $ref: '#/components/schemas/WebIntent'
     WebWorkspace:

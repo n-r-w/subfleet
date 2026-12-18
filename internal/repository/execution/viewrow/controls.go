@@ -1,0 +1,55 @@
+package viewrow
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+)
+
+// Controls reads pending work on the same snapshot as the conversation.
+func Controls(ctx context.Context, tx *sql.Tx, state *chat.State) (err error) {
+	const query = `SELECT controls FROM managed_chats WHERE orchestrator_id=?`
+	var raw []byte
+	if readErr := tx.QueryRowContext(ctx, query, state.ID).Scan(&raw); readErr != nil {
+		return readErr
+	}
+	if readErr := json.Unmarshal(raw, &state.Controls); readErr != nil {
+		return readErr
+	}
+	const action = `SELECT id,kind,input,coalesce(attempt_id,0),capability_revision,images FROM managed_operations
+ WHERE owner=? AND disposition=? AND input IS NOT NULL`
+	var a chat.Action
+	var images []byte
+	err = tx.QueryRowContext(ctx, action, state.ID, chat.Admitted).
+		Scan(&a.ID, &a.Kind, &a.Text, &a.AttemptID, &a.CapabilityRevision, &images)
+	if err == nil {
+		if decodeErr := json.Unmarshal(images, &a.Images); decodeErr != nil {
+			return decodeErr
+		}
+		state.Active = mo.Some(a)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	const pending = `SELECT id,revision,body,images FROM managed_messages WHERE owner=? AND pending=1 ORDER BY id`
+	rows, err := tx.QueryContext(ctx, pending, state.ID)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var m chat.Message
+		if readErr := rows.Scan(&m.ID, &m.Revision, &m.Text, &images); readErr != nil {
+			return readErr
+		}
+		if decodeErr := json.Unmarshal(images, &m.Images); decodeErr != nil {
+			return decodeErr
+		}
+		state.Queue = append(state.Queue, m)
+	}
+	return rows.Err()
+}

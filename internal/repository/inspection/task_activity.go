@@ -3,6 +3,7 @@ package inspection
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -134,7 +135,9 @@ func taskSlice(
 	const query = `SELECT a.cursor,a.session_id,coalesce(x.prompt_number,a.prompt_number),
  coalesce(m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
  ` + "coalesce(m.outcome," + settlementOutcome + `),m.id,coalesce(m.attempt_id,0),coalesce(m.item_id,''),
- coalesce(CASE WHEN m.kind='input_sent' THEN i.prompt ELSE m.body END,''),
+ coalesce(CASE WHEN m.kind='input_sent' THEN msg.body ELSE m.body END,''),
+ CASE WHEN m.kind='input_sent' THEN msg.id ELSE 0 END,
+ CASE WHEN m.kind='input_sent' THEN msg.images ELSE op.images END,
  coalesce(i.delivery,''),coalesce(m.delta,0),coalesce(m.call_id,''),coalesce(t.tool,m.tool,''),
  coalesce(t.target_id,''),coalesce(m.diagnostic,''),` + eventrow.Columns + `
  FROM session_activity a
@@ -142,6 +145,9 @@ func taskSlice(
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
  LEFT JOIN managed_events m ON m.id=a.managed_event
  LEFT JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id
+ LEFT JOIN managed_operations op ON m.kind='` + string(execution.TurnSteered) + `'
+ AND op.id=m.item_id AND op.owner=m.owner
+ LEFT JOIN managed_messages msg ON msg.owner=i.owner AND msg.id=i.message_id
  LEFT JOIN managed_calls t ON t.id=m.call_id
  WHERE a.task_id=? AND (m.id IS NOT NULL OR a.run_id IS NOT NULL OR x.kind IN ` + settlementKinds + `
  OR x.kind IN ('` + string(execution.SessionCreated) + `','` + string(execution.TurnAccepted) + `',
@@ -167,6 +173,7 @@ func taskSlice(
 		}
 		var item webmonitor.ActivityRow
 		var fact chat.Item
+		var images []byte
 		var eventID mo.Option[int64]
 		var ms int64
 		event, scanErr := eventrow.Scan(
@@ -180,7 +187,7 @@ func taskSlice(
 			&eventID,
 			&fact.AttemptID,
 			&fact.ID,
-			&fact.Text,
+			&fact.Text, &fact.MessageID, &images,
 			&fact.Delivery,
 			&fact.Delta,
 			&fact.CallID,
@@ -193,6 +200,11 @@ func taskSlice(
 		}
 		item.CreatedAt = time.UnixMilli(ms).UTC()
 		item.Workflow = event
+		if len(images) > 0 {
+			if decodeErr := json.Unmarshal(images, &fact.Images); decodeErr != nil {
+				return nil, false, decodeErr
+			}
+		}
 		item.Chat = mo.TupleToOption(fact, eventID.IsSome())
 		timeline = append(timeline, item)
 	}

@@ -17,6 +17,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -50,6 +51,14 @@ func managedWorkspace(t *testing.T) (dir, flows, cfgPath string) {
 			0o600,
 		),
 	)
+	require.NoError(
+		t,
+		os.WriteFile(
+			filepath.Join(flows, "build.yml"),
+			[]byte("description: Build\nstages: [{id: work, initial: true, final: true, goal: Build, prompt: Build}]"),
+			0o600,
+		),
+	)
 	cfgPath = filepath.Join(dir, "subfleet.yaml")
 	require.NoError(t, os.WriteFile(cfgPath, fmt.Appendf(nil, `server: {port: 0, state_dir: state}
 workflows_dir: %q
@@ -59,7 +68,7 @@ backends:
 agents: {worker: {backend: fake, description: Worker}}
 orchestrator:
   agents: [worker]
-  workflows: [audit]
+  workflows: [audit, build]
   managed: {review: {backend: root, model: test, instructions: Shared}}
 `, flows, writeFakePiCLI(t, dir)), 0o600))
 
@@ -74,6 +83,25 @@ func managedPeer(
 	ctrl := gomock.NewController(t)
 	peer = NewMockManagedDriver(ctrl)
 	handle := NewMockAgentHandle(ctrl)
+	var live uc.AgentHandle = handle
+	if scenario == "commands" {
+		native := NewMockManagedCommander(ctrl)
+		live = struct {
+			*MockAgentHandle
+			*MockManagedCommander
+		}{
+			MockAgentHandle:      handle,
+			MockManagedCommander: native,
+		}
+		native.EXPECT().Command(gomock.Any(), chat.Action{
+			ID:                 "native",
+			Images:             []chat.Image{},
+			Kind:               chat.Native,
+			Text:               "/ping foo",
+			AttemptID:          0,
+			CapabilityRevision: 2,
+		}).Return(nil).Times(1)
+	}
 	prepared := uc.PreparedLaunch{
 		Driver:           driver.CodexAppServer,
 		HandlerID:        "fixture",
@@ -109,11 +137,17 @@ func managedPeer(
 					return nil, err
 				}
 			}
-			return handle, nil
+			return live, nil
 		}).
 		AnyTimes()
 	handle.EXPECT().Close().Return(nil).AnyTimes()
 	submissions := 1
+	if scenario == "fifo" {
+		submissions = 3
+	}
+	if scenario == "pause" {
+		submissions = 5
+	}
 	if scenario == "unsent" {
 		submissions++
 	}

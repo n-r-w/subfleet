@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	codexsession "github.com/n-r-w/subfleet/internal/infra/driver/codex/session"
@@ -29,7 +30,11 @@ type handle struct {
 	endErr   error // endErr is published by closing done.
 }
 
-var _ executionuc.AgentHandle = (*handle)(nil)
+var (
+	_ executionuc.AgentHandle     = (*handle)(nil)
+	_ executionuc.ManagedSteerer  = (*handle)(nil)
+	_ executionuc.ManagedSelector = (*handle)(nil)
+)
 
 // command holds one worker operation and an ordered reply after its observations.
 type command struct {
@@ -37,6 +42,8 @@ type command struct {
 	kind      commandKind
 	backendID string
 	input     executionuc.Input
+	action    chat.Action
+	selection chat.Selection
 	result    chan commandResult
 }
 
@@ -44,9 +51,11 @@ type command struct {
 type commandKind uint8
 
 const (
-	resumeCommand    commandKind = iota // resumeCommand negotiates and verifies a saved thread.
-	submitCommand                       // submitCommand acquires as needed and submits the prompt.
-	interruptCommand                    // interruptCommand drains an identified active turn.
+	resumeCommand commandKind = iota // resumeCommand negotiates and verifies a saved thread.
+	submitCommand                    // submitCommand acquires as needed and submits the prompt.
+	steerCommand
+	settingsCommand
+	interruptCommand // interruptCommand drains an identified active turn.
 )
 
 // commandResult carries the final drain and original cause back to the worker.
@@ -104,6 +113,34 @@ func (h *handle) Submit(ctx context.Context, input executionuc.Input, _ bool) er
 	return h.execute(ctx, submitCommand, "", input).err
 }
 
+// Steer never competes with the ordinary submission path.
+func (h *handle) Steer(ctx context.Context, action chat.Action, images []chat.ImageInput) error {
+	var input executionuc.Input
+	input.Images = images
+	return h.runCommand(ctx, command{
+		kind:      steerCommand,
+		action:    action,
+		selection: chat.Selection{},
+		ctx:       ctx,
+		backendID: "",
+		input:     input,
+		result:    nil,
+	}).err
+}
+
+// SelectSettings serializes native changes on the idle thread.
+func (h *handle) SelectSettings(ctx context.Context, choice chat.Selection) error {
+	return h.runCommand(ctx, command{
+		kind:      settingsCommand,
+		selection: choice,
+		action:    chat.Action{},
+		ctx:       ctx,
+		backendID: "",
+		input:     executionuc.Input{},
+		result:    nil,
+	}).err
+}
+
 // Interrupt drains final observations separately from its control acknowledgment.
 func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, error) {
 	result := h.execute(ctx, interruptCommand, "", executionuc.Input{})
@@ -126,15 +163,22 @@ func (h *handle) execute(
 	backendID string,
 	input executionuc.Input,
 ) commandResult {
+	return h.runCommand(ctx, command{
+		kind:      kind,
+		input:     input,
+		backendID: backendID,
+		selection: chat.Selection{},
+		action:    chat.Action{},
+		ctx:       ctx,
+		result:    nil,
+	})
+}
+
+func (h *handle) runCommand(ctx context.Context, cmd command) commandResult {
 	ctx, cancel := context.WithTimeout(ctx, framing.RPCTimeout)
 	defer cancel()
-	cmd := command{
-		ctx:       ctx,
-		kind:      kind,
-		backendID: backendID,
-		input:     input,
-		result:    make(chan commandResult, 1),
-	}
+	cmd.ctx = ctx
+	cmd.result = make(chan commandResult, 1)
 	select {
 	case h.commands <- cmd:
 		return <-cmd.result
@@ -198,6 +242,7 @@ func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 	}
 	s.submission = submission.State{
 		Transport: &s.transport,
+		Guidance:  submission.Guidance{},
 		Plan:      plan.Snapshot,
 		Request:   h.request,
 		Events:    h.events,
@@ -241,6 +286,10 @@ func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 				}
 			case submitCommand:
 				err = s.ops.submit(&s, ctx, cmd.ctx, cmd.input)
+			case steerCommand:
+				err = s.submission.Steer(ctx, cmd.ctx, cmd.action, cmd.input.Images, s.active.Attempt())
+			case settingsCommand:
+				err = s.selectSettings(cmd.ctx, cmd.selection)
 			case interruptCommand:
 				s.draining = true
 				err = s.ops.interrupt(&s, cmd.ctx)
@@ -254,6 +303,18 @@ func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 		}
 	}
 	h.endErr = errors.Join(s.loss, ctx.Err())
+}
+
+func (s *protocol) selectSettings(ctx context.Context, choice chat.Selection) error {
+	if s.active.ActiveTurnID() != "" {
+		return executionuc.ErrStaleHandle
+	}
+	if err := s.transport.Select(ctx, choice); err != nil {
+		return err
+	}
+	s.submission.Plan.Model = choice.Model
+	s.submission.Plan.Effort = choice.Thinking
+	return nil
 }
 
 // dispatchIdle treats an unrecoverable server-request response fault as loss of the protocol.

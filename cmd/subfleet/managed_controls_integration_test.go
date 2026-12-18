@@ -1,0 +1,278 @@
+//go:build integration
+
+package main
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/testutil/upload"
+)
+
+// checkCodexControls observes a correlated steer, a late acknowledgement and a queued model change.
+func checkCodexControls(
+	t *testing.T,
+	ctx context.Context,
+	c *operator.ClientWithResponses,
+	id string,
+	wait func(func(*operator.WebTaskResponse) bool) *operator.WebTaskResponse,
+	scenario string,
+) {
+	t.Helper()
+	// Arrange an active turn and a queued turn on the same thread.
+	v := wait(func(v *operator.WebTaskResponse) bool { return v.Chat.Controls.CanSteer })
+	a := v.Chat
+	controls := a.Controls
+	require.Len(t, controls.Models, 2)
+	require.Equal(t, "fixture", controls.Effective.Model)
+	require.NotNil(t, controls.Images)
+	checkImageEdit(t, ctx, c, id)
+	q, e := c.GetOperationWithResponse(ctx, "images")
+	require.NoError(t, e)
+	require.NotNil(t, q.JSON200)
+	// Act during A. Invalid pairs and stale tabs must not replace the selection.
+	choice := operator.WebSettings{
+		OperationId:        "settings",
+		Epoch:              a.Epoch,
+		CapabilityRevision: controls.CapabilityRevision,
+		Revision:           controls.SettingsRevision,
+		Model:              "next",
+		Thinking:           "high",
+	}
+	r, e := c.ChangeSettingsWithResponse(ctx, id, choice)
+	require.NoError(t, e)
+	require.NotNil(t, r.JSON409)
+	choice.Thinking = "low"
+	r, e = c.ChangeSettingsWithResponse(ctx, id, choice)
+	require.NoError(t, e)
+	require.NotNil(t, r.JSON202, string(r.Body))
+	choice.OperationId = "stale"
+	r, e = c.ChangeSettingsWithResponse(ctx, id, choice)
+	require.NoError(t, e)
+	require.NotNil(t, r.JSON409)
+	steer := func(text string) *operator.SendMessageResponse {
+		var images [][]byte
+		if text == "guide" {
+			images = append(images, screenshot(t, "png"))
+		}
+		r, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
+			OperationId:        text,
+			Text:               text,
+			SteerAttempt:       a.AttemptId,
+			Command:            nil,
+			Epoch:              &a.Epoch,
+			CapabilityRevision: &controls.CapabilityRevision,
+		}, images...)
+		require.NoError(t, err)
+		return r
+	}
+	// Assert an attested delivery does not consume pending settings.
+	require.NotNil(t, steer("guide").JSON202)
+	read := func(op string) *operator.WebReceipt {
+		receipt, err := c.GetOperationWithResponse(ctx, op)
+		require.NoError(t, err)
+		require.NotNil(t, receipt.JSON200)
+		return receipt.JSON200
+	}
+	first := wait(func(v *operator.WebTaskResponse) bool { return read("guide").Disposition == "completed" })
+	require.True(t, first.Chat.Controls.Pending)
+	require.Equal(t, "fixture", first.Chat.Controls.Effective.Model)
+	if scenario == "text-only" {
+		// Act with a text-only next model. Only Steer can still carry an image on the current turn.
+		require.Nil(t, first.Chat.Controls.Images)
+		require.NotNil(t, first.Chat.Controls.SteerImages)
+		blocked, err := upload.QueueMessage(ctx, t, c, id, operator.WebQueuedMessage{
+			OperationId: "blocked",
+			Text:        "do not split",
+		}, screenshot(t, "png"))
+		require.NoError(t, err)
+		require.NotNil(t, blocked.JSON409)
+		require.Equal(t, "images", *blocked.JSON409.Field)
+	}
+	// Act on an explicit refusal. The user input stays recoverable and A remains steerable.
+	require.NotNil(t, steer("decline").JSON202)
+	wait(func(v *operator.WebTaskResponse) bool {
+		return v.Chat.Controls.CanSteer && read("decline").Disposition == "failed"
+	})
+	require.Equal(t, "decline", *read("decline").Text)
+	// Act with a steer acknowledged before the turn ends but never delivered.
+	require.NotNil(t, steer("late").JSON202)
+	if scenario == "controls" {
+		// Act during B against the same handle and current settings, but still targeting A.
+		second := wait(
+			func(v *operator.WebTaskResponse) bool { return v.Chat.Controls.CanSteer && *v.Chat.AttemptId == 2 },
+		)
+		controls = second.Chat.Controls
+		require.NotNil(t, steer("stale-turn").JSON409)
+		a = second.Chat
+		require.NotNil(t, steer("finish").JSON202)
+	}
+	after := wait(func(v *operator.WebTaskResponse) bool { return v.Chat.CanSend && *v.Chat.AttemptId == 2 })
+	// Assert no fallback, no write to B and native readback only on B.
+	require.NotNil(t, steer("obsolete").JSON409)
+	require.Equal(t, "failed", read("late").Disposition)
+	require.Equal(t, "late", *read("late").Text)
+	if scenario == "clamp" || scenario == "text-only" {
+		require.True(t, after.Chat.Controls.Pending)
+		require.True(t, after.Chat.Controls.Paused)
+		require.NotNil(t, after.Chat.Error)
+		require.Equal(t, "fixture", after.Chat.Controls.Effective.Model)
+		require.Len(t, after.Chat.Controls.Queue, 1)
+		require.Equal(t, "B", after.Chat.Controls.Queue[0].Text)
+		require.Len(t, after.Chat.Controls.Queue[0].Images, 2)
+		require.Equal(t, "refused", *after.Chat.Delivery)
+		// Assert a tab that missed the failed claim cannot mutate the returned item.
+		stale, err := upload.EditQueuedMessage(ctx, t, c, id, *q.JSON200.ItemId, operator.WebEditMessage{
+			ImageIds:    []string{},
+			OperationId: "old-edit",
+			Revision:    *q.JSON200.Revision,
+			Text:        "obsolete",
+		})
+		require.NoError(t, err)
+		require.NotNil(t, stale.JSON409)
+		if scenario == "text-only" {
+			// Act by correcting the model and resuming the held claim without uploading again.
+			choice.Model, choice.Thinking, choice.OperationId = "fixture", "high", "correct"
+			choice.Revision = after.Chat.Controls.SettingsRevision
+			correction, changeErr := c.ChangeSettingsWithResponse(ctx, id, choice)
+			require.NoError(t, changeErr)
+			require.NotNil(t, correction.JSON202)
+			resumed, resumeErr := c.ResumeQueueWithResponse(ctx, id, operator.WebResumeQueue{
+				OperationId: "resume-images",
+				Revision:    after.Chat.Controls.QueueRevision,
+			})
+			require.NoError(t, resumeErr)
+			require.NotNil(t, resumed.JSON202)
+			complete := wait(func(v *operator.WebTaskResponse) bool { return v.Chat.CanSend && *v.Chat.AttemptId == 3 })
+			// Assert the queued message and both original image identities survived the refused claim.
+			require.Equal(t, "completed", string(*complete.Chat.Outcome))
+			require.Empty(t, complete.Chat.Controls.Queue)
+			var seen int
+			for _, event := range complete.Timeline {
+				if event.Kind == "input_sent" && event.Chat.AttemptId == 3 {
+					seen++
+					require.Equal(t, after.Chat.Controls.Queue[0].Images, *event.Chat.Images)
+				}
+			}
+			require.Equal(t, 1, seen)
+		}
+		return
+	}
+	require.Equal(t, "completed", read("finish").Disposition)
+	var delivered []string
+	for _, event := range after.Timeline {
+		if event.Kind == "turn_steered" {
+			delivered = append(delivered, *event.Chat.Text)
+			if *event.Chat.Text == "guide" {
+				require.NotNil(t, event.Chat.Images)
+				require.Len(t, *event.Chat.Images, 1)
+			}
+		}
+	}
+	require.Equal(t, []string{"guide", "finish"}, delivered)
+	require.Equal(t, "next", after.Chat.Controls.Effective.Model)
+	require.False(t, after.Chat.Controls.Pending)
+}
+
+// replyControl drives delivery both before and after the acknowledgement.
+func replyControl(
+	t *testing.T,
+	scenario string,
+	id int,
+	method string,
+	p map[string]any,
+	reply, write func(any),
+	line func(string),
+) {
+	t.Helper()
+	switch method {
+	case "model/list":
+		next := []string{"text"}
+		if scenario != "text-only" {
+			next = append(next, "image")
+		}
+		reply(
+			map[string]any{
+				"data": []any{
+					map[string]any{
+						"model":                     "fixture",
+						"inputModalities":           []string{"text", "image"},
+						"supportedReasoningEfforts": []any{map[string]string{"reasoningEffort": "high"}},
+					},
+					map[string]any{
+						"model":                     "next",
+						"inputModalities":           next,
+						"supportedReasoningEfforts": []any{map[string]string{"reasoningEffort": "low"}},
+					},
+				},
+			},
+		)
+	case "thread/settings/update":
+		require.NotEqual(t, "text-only", scenario)
+		require.Equal(t, "next", p["model"])
+		require.Equal(t, "low", p["effort"])
+		actual := "next"
+		if scenario == "clamp" {
+			actual = "fixture"
+		}
+		line(`{"method":"thread/settings/updated","params":{"threadId":"native",` +
+			`"threadSettings":{"model":"` + actual + `","effort":"low"}}}`)
+		reply(struct{}{})
+	case "turn/steer":
+		text := p["input"].([]any)[0].(map[string]any)["text"]
+		if text == "guide" {
+			assertNativeImage(t, p["input"].([]any)[1], "png")
+		}
+		if text == "decline" {
+			write(map[string]any{"id": id, "error": map[string]any{"code": -32602, "message": "denied"}})
+			return
+		}
+		if text == "finish" {
+			require.Equal(t, "second", p["expectedTurnId"])
+			// Confirm via an early user item, before the RPC response.
+			write(map[string]any{"method": "item/started", "params": map[string]any{
+				"threadId": "native",
+				"turnId":   "second",
+				"item": map[string]any{
+					"type":     "userMessage",
+					"id":       "last",
+					"clientId": p["clientUserMessageId"],
+					"content":  p["input"],
+				},
+			}})
+			reply(map[string]string{"turnId": "second"})
+			line(
+				`{"method":"turn/completed","params":{"threadId":"native","turn":{"id":"second","status":"completed"}}}`,
+			)
+			return
+		}
+		require.Equal(t, "turn", p["expectedTurnId"])
+		if text == "late" {
+			reply(map[string]string{"turnId": "turn"})
+			line(
+				`{"method":"turn/completed","params":{"threadId":"native","turn":{"id":"turn","status":"completed"}}}`,
+			)
+			return
+		}
+		reply(map[string]string{"turnId": "turn"})
+		write(
+			map[string]any{
+				"method": "item/started",
+				"params": map[string]any{
+					"threadId": "native",
+					"turnId":   "turn",
+					"item": map[string]any{
+						"type":     "userMessage",
+						"id":       "steered",
+						"clientId": p["clientUserMessageId"],
+						"content":  p["input"],
+					},
+				},
+			},
+		)
+
+	}
+}

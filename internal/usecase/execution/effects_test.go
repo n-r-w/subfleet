@@ -66,11 +66,13 @@ func TestRetryOwnership(t *testing.T) {
 	flows.EXPECT().Guidance(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(2)
 	handle.EXPECT().Submit(gomock.Any(), Input{
 		AttemptID: 2,
+		Images:    nil,
 		Text:      "refused",
 		Context:   "",
 	}, true)
 	handle.EXPECT().Submit(gomock.Any(), Input{
 		AttemptID: 3,
+		Images:    nil,
 		Text:      "queued",
 		Context:   "",
 	}, true)

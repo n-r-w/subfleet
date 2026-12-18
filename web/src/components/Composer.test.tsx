@@ -1,0 +1,493 @@
+import { EditorView } from '@codemirror/view';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { browse, PRIOR_DAY_ISO, StubEventSource, task } from '../test/shell';
+import { connect, managed, managedTask, peer, ready, typeText } from '../test/workbench';
+
+describe('Managed composer', () => {
+  const image = { id: 'a/b', size: 50, width: 10, height: 20, media_type: 'image/png' };
+  const item = { id: 5, revision: 7, text: 'Review', images: [image] };
+  const limits = {
+    max_count: 2,
+    max_bytes: 1024,
+    max_total_bytes: 1536,
+    max_pixels: 1000,
+    media_types: ['image/png'],
+  };
+  const controls = {
+    queue: [item, { ...item, id: 6, text: 'Later', images: [] }],
+    can_queue: true,
+    can_resume: false,
+    steer: true,
+    can_steer: true,
+    paused: false,
+    queue_revision: 9,
+    settings_revision: 3,
+    capability_revision: 4,
+    models: [{ model: 'Vision', thinking: ['low', 'high'] }],
+    effective: { model: 'Vision', thinking: 'low' },
+    commands: [
+      { name: '/explain', source: 'reviewer' },
+      { name: '/new', source: 'bad' },
+    ],
+    images: limits,
+  };
+  const working = { ...ready, status: 'working', can_send: false, attempt_id: 11, controls };
+  const changed = () => act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+
+  it('keeps queue edits inline and versioned, rejecting a stale edit from another tab', async () => {
+    let version = 7;
+    const mutations: unknown[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...working,
+            controls: { ...controls, queue: [{ ...item, revision: version }, controls.queue[1]] },
+          },
+        });
+      if (body.operation_id || path.includes('?operation_id=')) {
+        mutations.push([path, body]);
+        return Response.json({
+          task_id: task.id,
+          disposition: 'completed',
+          operation_id: body.operation_id,
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const edit = () =>
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0] as HTMLElement);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Edit' })[0]).toBeEnabled());
+    edit();
+    expect(screen.getByText('Later')).toBeVisible();
+    const field = screen.getByLabelText('Queued message');
+    typeText(field, 'Replace');
+    version++;
+    changed();
+    expect(await screen.findByText(/changed in another tab/i)).toBeVisible();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(mutations).toHaveLength(0);
+    fireEvent.keyDown(field, { key: 'Escape' });
+    edit();
+    const second = screen.getByLabelText('Queued message');
+    typeText(second, '');
+    fireEvent.click(screen.getByLabelText('Remove image 1'));
+    expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+    fireEvent.keyDown(second, { key: 'Escape' });
+    edit();
+    const third = screen.getByLabelText('Queued message');
+    typeText(third, 'Edit');
+    fireEvent.keyDown(third, { key: 'Enter' });
+    await waitFor(() =>
+      expect(mutations[0]).toEqual([
+        'tasks/orch-alpha/queue/5',
+        { operation_id: expect.any(String), text: 'Edit', revision: 8, image_ids: ['a/b'] },
+      ]),
+    );
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Remove' })[0]).toBeEnabled());
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(mutations[1]).toEqual([
+        expect.stringMatching(/^tasks\/orch-alpha\/queue\/5\?operation_id=.+&revision=8$/),
+        {},
+      ]),
+    );
+  });
+
+  it('isolates an edit reopened during a slow image upload and releases the cancelled preview', async () => {
+    let finish!: (value: Response) => void;
+    const reply = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const sent: unknown[] = [];
+    const revoke = vi.fn();
+    class BlobURLs extends URL {
+      static createObjectURL() {
+        return 'blob:upload';
+      }
+      static revokeObjectURL = revoke;
+    }
+    vi.stubGlobal('URL', BlobURLs);
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') return Response.json({ ...managed, chat: working });
+      if (body.operation_id) {
+        sent.push(body);
+        return reply;
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const edit = () => screen.getAllByRole('button', { name: 'Edit' })[0] as HTMLElement;
+    await waitFor(() => expect(edit()).toBeEnabled());
+    fireEvent.click(edit());
+    const field = screen.getByLabelText('Queued message');
+    typeText(field, 'Replace');
+    const pngHeader = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+    const file = new File([pngHeader], 'test.png', { type: 'image/png' });
+    fireEvent.paste(field, { clipboardData: { files: [file] } });
+    const preview = await screen.findByRole('img', { name: 'Attachment 2' });
+    expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+    Object.defineProperties(preview, { naturalWidth: { value: 10 }, naturalHeight: { value: 10 } });
+    fireEvent.load(preview);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() =>
+      expect(sent[0]).toEqual({
+        operation_id: expect.any(String),
+        text: 'Replace',
+        revision: 7,
+        image_ids: ['a/b', ''],
+      }),
+    );
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(revoke).toHaveBeenCalledWith('blob:upload');
+    expect(edit()).toBeEnabled();
+    fireEvent.click(edit());
+    typeText(screen.getByLabelText('Queued message'), 'Other');
+    finish(Response.json({ task_id: task.id, disposition: 'completed', kind: 'edit' }));
+    await waitFor(() => expect(screen.queryByText(/Unconfirmed/)).toBeNull());
+    expect(screen.getByLabelText('Queued message').textContent).toBe('Other');
+    expect(screen.queryByRole('img', { name: 'Attachment 2' })).toBeNull();
+  });
+
+  it.each(['acknowledged', 'uncertain'])(
+    'does not present %s delivery as refusal when a turn fails',
+    async (delivery) => {
+      peer((_path, body) => {
+        if (body.operation_id)
+          return Response.json({
+            task_id: task.id,
+            kind: 'send',
+            disposition: 'failed',
+            delivery,
+            error: 'interrupted',
+          });
+      });
+      browse('/tasks/orch-alpha');
+      await connect();
+      const field = await screen.findByLabelText('Instruction');
+      typeText(field, 'Start');
+      await waitFor(() => expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled());
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(await screen.findByText(/interrupted/)).toBeVisible();
+      expect(screen.queryByText(/Not delivered/)).toBeNull();
+      if (delivery === 'uncertain') expect(screen.getByText(/Delivery uncertain/)).toBeVisible();
+      expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(
+        delivery === 'acknowledged' ? '' : 'Start',
+      );
+    },
+  );
+
+  it('allows a follow-up during native delivery without duplicating the submitted draft or losing a later refusal', async () => {
+    const sent: string[] = [];
+    let active = false;
+    let refused = false;
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha' && active)
+        return Response.json({ ...managed, chat: { ...working, delivery: 'dispatching' } });
+      if (path.startsWith('operations/'))
+        return Response.json({
+          task_id: task.id,
+          disposition: refused ? 'failed' : 'admitted',
+          error: refused ? 'Native refusal' : undefined,
+          attempt_id: 11,
+        });
+      if (body.operation_id) {
+        active = true;
+        sent.push(body.text ?? '');
+        return Response.json({
+          task_id: task.id,
+          operation_id: body.operation_id,
+          attempt_id: 11,
+          disposition: path.endsWith('messages') ? 'admitted' : 'completed',
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    typeText(field, 'First');
+    await waitFor(() => expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled());
+    fireEvent.keyDown(field, { key: 'Enter' });
+    const queue = await screen.findByRole('button', { name: 'Queue ↵' });
+    expect(queue).toBeDisabled();
+    typeText(field, 'Second');
+    await waitFor(() => expect(queue).toBeEnabled());
+    fireEvent.click(queue);
+    await waitFor(() => expect(sent).toEqual(['First', 'Second']));
+    act(() => StubEventSource.instances.at(-1)?.emitError());
+    refused = true;
+    await connect();
+    expect(await screen.findByText(/Native refusal/)).toBeVisible();
+    expect(screen.getByText('First')).toBeInTheDocument();
+  });
+
+  it('allows direct correction during pause, queues during admitted Send and resumes by queue revision', async () => {
+    const paused = {
+      ...ready,
+      controls: { ...controls, paused: true, can_queue: false, can_resume: true },
+    };
+    let active = false;
+    const sent: string[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: active
+            ? { ...working, delivery: 'acknowledged', controls: { ...controls, paused: true } }
+            : paused,
+        });
+      if (path.startsWith('operations/'))
+        return Response.json({ task_id: task.id, disposition: 'admitted', attempt_id: 11 });
+      if (body.operation_id) {
+        sent.push(path);
+        if (path.endsWith('/messages')) active = true;
+        if (path.endsWith('/resume')) expect(body.revision).toBe(9);
+        return Response.json({
+          task_id: task.id,
+          operation_id: body.operation_id,
+          attempt_id: 11,
+          disposition: active && path.endsWith('/messages') ? 'admitted' : 'completed',
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    typeText(field, 'Fix');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume queue' })).toBeEnabled());
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
+    expect(screen.getByRole('button', { name: 'Resume queue' })).toBeDisabled();
+    typeText(field, 'Append');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Queue ↵' })).toBeEnabled());
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(sent).toHaveLength(2));
+    active = false;
+    changed();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume queue' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Resume queue' }));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        'tasks/orch-alpha/messages',
+        'tasks/orch-alpha/queue',
+        'tasks/orch-alpha/queue/resume',
+      ]),
+    );
+  });
+
+  it('never retargets a held Steer or converts a rejected correction to queue', async () => {
+    let attempt = 11;
+    const sent: unknown[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...working,
+            attempt_id: attempt,
+            controls: { ...controls, can_steer: attempt !== 12 },
+          },
+        });
+      if (body.operation_id) {
+        sent.push([path, body]);
+        return Response.json({
+          task_id: task.id,
+          operation_id: body.operation_id,
+          disposition: 'failed',
+          error: 'Turn ended',
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    typeText(field, 'Focus');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer' })).toBeEnabled());
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Steer' }));
+    attempt = 12;
+    changed();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer' })).toBeDisabled());
+    attempt = 13;
+    changed();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Steer' }), { detail: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Steer' }));
+    expect(await screen.findByText(/Turn ended/)).toBeVisible();
+    expect(sent).toEqual([
+      [
+        'tasks/orch-alpha/messages',
+        {
+          operation_id: expect.any(String),
+          text: 'Focus',
+          epoch: 1,
+          capability_revision: 4,
+          steer_attempt: 13,
+        },
+      ],
+    ]);
+    expect(field.textContent).toBe('Focus');
+  });
+
+  it('keeps effective thinking until confirmed, routes local commands before images and requires workflow replacement confirmation', async () => {
+    let active = true;
+    const sent: unknown[] = [];
+    const run = {
+      run_id: 'r1',
+      workflow_id: 'plan',
+      revision: 4,
+      status: 'active',
+      stage_id: 'test',
+    };
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          task: { ...managedTask, workflow: run },
+          workflows: [run],
+          chat: {
+            ...(active ? working : ready),
+            controls: { ...controls, can_queue: active, can_select_workflow: !active },
+          },
+        });
+      if (body.operation_id) {
+        sent.push([path, body]);
+        return Response.json({
+          task_id: task.id,
+          disposition: 'completed',
+          operation_id: body.operation_id,
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    await waitFor(() => expect(screen.getByLabelText('Thinking')).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Thinking'), { target: { value: 'high' } });
+    await waitFor(() =>
+      expect(sent[0]).toEqual([
+        'tasks/orch-alpha/settings',
+        {
+          operation_id: expect.any(String),
+          model: 'Vision',
+          thinking: 'high',
+          epoch: 1,
+          capability_revision: 4,
+          revision: 3,
+        },
+      ]),
+    );
+    expect(screen.getByLabelText('Thinking')).toHaveValue('low');
+    fireEvent.paste(field, {
+      clipboardData: { files: [new File(['bad'], 'bad.gif', { type: 'image/gif' })] },
+    });
+    typeText(field, '/workflow');
+    expect(screen.getByRole('button', { name: /Choose workflow/ })).toBeDisabled();
+    active = false;
+    changed();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Choose workflow/ })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Choose workflow/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'audit' }));
+    expect(sent).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Replace workflow' }));
+    await waitFor(() =>
+      expect(sent[1]).toEqual([
+        'tasks/orch-alpha/workflow',
+        {
+          operation_id: expect.any(String),
+          workflow: 'audit',
+          catalog_revision: 'r',
+          run_id: 'r1',
+          revision: 4,
+        },
+      ]),
+    );
+    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
+    typeText(field, '/new');
+    fireEvent.click(screen.getByRole('button', { name: /New chat.*↵/ }));
+    expect(await screen.findByLabelText('Workspace path')).toHaveValue('/actual');
+    expect(screen.getByLabelText('Remove image 1')).toBeInTheDocument();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('filters commands at the caret and selects before executing, even for a colliding name', async () => {
+    const sent: string[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') return Response.json({ ...managed, chat: working });
+      if (body.operation_id) sent.push(path);
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    fireEvent.click(screen.getByLabelText('Add'));
+    fireEvent.click(await screen.findByText('Commands'));
+    await waitFor(() => expect(field.textContent).toBe('/'));
+    expect(field).toHaveFocus();
+    expect(await screen.findByText('reviewer')).toBeVisible();
+    typeText(field, '/ne');
+    await waitFor(() => expect(screen.queryByText('reviewer')).toBeNull());
+    expect(screen.queryByText('bad')).toBeNull();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(field.textContent).toBe('/new'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('previews accepted images and gates unsupported images, runs only advertised commands as such', async () => {
+    const sent: unknown[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: { ...ready, controls: { ...controls, can_queue: false, queue: [] } },
+          timeline: [
+            {
+              cursor: 1,
+              kind: 'input_sent',
+              created_at: PRIOR_DAY_ISO,
+              chat: { attempt_id: 1, item_id: 'i', images: [image] },
+            },
+          ],
+        });
+      if (body.operation_id) {
+        sent.push(body);
+        return Response.json({
+          task_id: task.id,
+          operation_id: body.operation_id,
+          disposition: 'completed',
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    expect(await screen.findByRole('img', { name: 'Attachment 1' })).toHaveAttribute(
+      'src',
+      '/api/v1/web/tasks/orch-alpha/images/a%2Fb',
+    );
+    expect(screen.queryByLabelText('Copy message')).toBeNull();
+    typeText(field, '/explain details');
+    fireEvent.paste(field, {
+      clipboardData: { files: [new File(['bad'], 'bad.gif', { type: 'image/gif' })] },
+    });
+    expect(screen.getByRole('button', { name: /Run command/ })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Remove image 1'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Run command/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /Run command/ }));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        {
+          operation_id: expect.any(String),
+          text: '/explain details',
+          command: '/explain',
+          epoch: 1,
+          capability_revision: 4,
+        },
+      ]),
+    );
+  });
+});

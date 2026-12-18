@@ -10,6 +10,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
@@ -178,6 +179,12 @@ func (s *Service) ReadTask(
 	tasks, err := scanTasks(rows)
 	if err != nil || len(tasks) == 0 {
 		return webmonitor.TaskRecord{}, false, err
+	}
+	if state, ok := tasks[0].Chat.Get(); ok {
+		if readErr := viewrow.Controls(ctx, tx, &state); readErr != nil {
+			return webmonitor.TaskRecord{}, false, readErr
+		}
+		tasks[0].Chat = mo.Some(state)
 	}
 	sessions, err := taskSessions(ctx, tx, query.ID)
 	if err != nil {

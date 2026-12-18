@@ -86,12 +86,56 @@ export function resolveWorkspace(workspace: Workspace, signal: AbortSignal) {
   });
 }
 
+export function messageBody(metadata: unknown, images: readonly Blob[] = []) {
+  const body = new FormData();
+  body.append('metadata', JSON.stringify(metadata));
+  for (const image of images) body.append('images', image);
+  return body;
+}
+
+export function imageUrl(task: string, part: string) {
+  return `${tasksUrl}/${encodeURIComponent(task)}/images/${encodeURIComponent(part)}`;
+}
+
 export function submit(intent: Intent, operation_id: string) {
   const task = intent.kind === 'create' ? '' : `/${encodeURIComponent(intent.task)}`;
-  const action = intent.kind === 'open' ? '/open' : intent.kind === 'send' ? '/messages' : '';
-  return requestJson<Receipt>(tasksUrl + task + action, {
-    ...jsonBody({ ...intent.body, operation_id }, intent.kind === 'rename' ? 'PATCH' : 'POST'),
-    signal: AbortSignal.timeout(15000),
+  const url = tasksUrl + task;
+  const metadata = { ...intent.body, operation_id };
+  if ('images' in intent) {
+    const action =
+      intent.kind === 'edit'
+        ? `/queue/${intent.item}`
+        : intent.kind === 'queue'
+          ? '/queue'
+          : '/messages';
+    return requestJson<Receipt>(url + action, {
+      method: intent.kind === 'edit' ? 'PATCH' : 'POST',
+      body: messageBody(metadata, intent.images),
+      signal: AbortSignal.timeout(65000),
+    });
+  }
+  const signal = AbortSignal.timeout(15000);
+  if (intent.kind === 'withdraw') {
+    const query = new URLSearchParams({ operation_id, revision: String(intent.body.revision) });
+    return requestJson<Receipt>(`${url}/queue/${intent.item}?${query}`, {
+      method: 'DELETE',
+      signal,
+    });
+  }
+  const action = {
+    create: '',
+    rename: '',
+    open: '/open',
+    resume: '/queue/resume',
+    settings: '/settings',
+    workflow: '/workflow',
+  }[intent.kind];
+  return requestJson<Receipt>(url + action, {
+    ...jsonBody(
+      metadata,
+      intent.kind === 'rename' || intent.kind === 'settings' ? 'PATCH' : 'POST',
+    ),
+    signal,
   });
 }
 

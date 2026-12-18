@@ -17,6 +17,7 @@ type WorkbenchUsecase interface {
 	ResolveWorkspace(context.Context, Workspace) (Resolution, error)
 	Execute(context.Context, Command) (chat.Receipt, error)
 	Operation(context.Context, string) (chat.Receipt, error)
+	MessageImage(context.Context, string, string) ([]byte, error)
 }
 
 // LaunchOptions combines the current catalog and known host locations.
@@ -42,8 +43,9 @@ type Command struct {
 	ID, Kind, Target string
 
 	// Workspace identifies the selection under review.
-	Workspace                   Workspace
-	PhysicalCWD, Workflow, Text string
+	Workspace   Workspace
+	PhysicalCWD string
+	chat.Request
 }
 
 // CommandError describes a rejected request, not a post-admission failure.

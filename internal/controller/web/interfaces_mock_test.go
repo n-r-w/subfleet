@@ -73,6 +73,21 @@ func (mr *MockWorkbenchUsecaseMockRecorder) LaunchOptions(arg0 any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LaunchOptions", reflect.TypeOf((*MockWorkbenchUsecase)(nil).LaunchOptions), arg0)
 }
 
+// MessageImage mocks base method.
+func (m *MockWorkbenchUsecase) MessageImage(arg0 context.Context, arg1, arg2 string) ([]byte, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MessageImage", arg0, arg1, arg2)
+	ret0, _ := ret[0].([]byte)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// MessageImage indicates an expected call of MessageImage.
+func (mr *MockWorkbenchUsecaseMockRecorder) MessageImage(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MessageImage", reflect.TypeOf((*MockWorkbenchUsecase)(nil).MessageImage), arg0, arg1, arg2)
+}
+
 // Operation mocks base method.
 func (m *MockWorkbenchUsecase) Operation(arg0 context.Context, arg1 string) (chat.Receipt, error) {
 	m.ctrl.T.Helper()

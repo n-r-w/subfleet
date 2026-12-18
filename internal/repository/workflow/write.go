@@ -181,6 +181,54 @@ func (s *Service) Save(
 	change usecase.Change,
 	next mo.Option[usecase.Successor],
 ) (bool, error) {
+	var changed bool
+	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
+		var saveErr error
+		changed, saveErr = saveRun(ctx, tx, owner, record, change, next)
+		return saveErr
+	})
+	return changed && err == nil, err
+}
+
+// ReplaceStandalone uses the same revision check and history writes as an MCP replacement.
+func (*Service) ReplaceStandalone(
+	ctx context.Context,
+	tx *sql.Tx,
+	id string,
+	origin delegation.Origin,
+	prior, next workflow.Run,
+) error {
+	changed, err := saveRun(ctx, tx, usecase.Owner{
+		SessionID:      mo.None[string](),
+		OrchestratorID: mo.Some(id),
+	},
+		usecase.Record{
+			Origin:      origin,
+			Description: "",
+			Run:         prior,
+		},
+		usecase.Change{
+			Event:    workflow.NewReplaceEvent(prior, next),
+			Resident: false,
+		},
+		mo.Some(usecase.Successor{
+			Run:         next,
+			Description: "",
+		}))
+	if err == nil && !changed {
+		return workflow.ErrRunUnavailable
+	}
+	return err
+}
+
+func saveRun(
+	ctx context.Context,
+	tx *sql.Tx,
+	owner usecase.Owner,
+	record usecase.Record,
+	change usecase.Change,
+	next mo.Option[usecase.Successor],
+) (bool, error) {
 	const update = `UPDATE workflow_runs SET route_json=?,visited_json=?,stage_id=?,revision=?,status=?,
  last_ground=?,last_basis=?,reason=?,successor_id=?,updated_at_ms=?
  WHERE id=? AND session_id IS ? AND orchestrator_id IS ? AND status='` + workflow.Active + `' AND revision=?`
@@ -189,61 +237,57 @@ func (s *Service) Save(
 	if err != nil {
 		return false, err
 	}
-	var changed bool
-	err = s.db.Transact(ctx, func(tx *sql.Tx) error {
-		res, execErr := tx.ExecContext(
-			ctx,
-			update,
-			route,
-			visited,
-			run.Stage().ID,
-			run.Revision,
-			run.Status,
-			run.LastGround.ToPointer(),
-			run.LastBasis.ToPointer(),
-			run.Reason.ToPointer(),
-			run.Successor.ToPointer(),
-			run.UpdatedAt.UnixMilli(),
-			run.ID,
-			owner.SessionID.ToPointer(),
-			owner.OrchestratorID.ToPointer(),
-			run.Revision-1,
-		)
-		if execErr != nil {
-			return fmt.Errorf("update workflow run: %w", execErr)
+	res, execErr := tx.ExecContext(
+		ctx,
+		update,
+		route,
+		visited,
+		run.Stage().ID,
+		run.Revision,
+		run.Status,
+		run.LastGround.ToPointer(),
+		run.LastBasis.ToPointer(),
+		run.Reason.ToPointer(),
+		run.Successor.ToPointer(),
+		run.UpdatedAt.UnixMilli(),
+		run.ID,
+		owner.SessionID.ToPointer(),
+		owner.OrchestratorID.ToPointer(),
+		run.Revision-1,
+	)
+	if execErr != nil {
+		return false, fmt.Errorf("update workflow run: %w", execErr)
+	}
+	n, countErr := res.RowsAffected()
+	if countErr != nil || n == 0 {
+		return false, countErr
+	}
+
+	if effectErr := activity.Effect(ctx, tx, owner.OrchestratorID.OrEmpty(), run.ID); effectErr != nil {
+		return false, effectErr
+	}
+	if eventErr := appendChange(ctx, tx, owner, change); eventErr != nil {
+		return false, eventErr
+	}
+	if successor, ok := next.Get(); ok {
+		created, writeErr := insert(ctx, tx, owner, record.Origin, successor.Description, successor.Run)
+		if writeErr != nil {
+			return false, writeErr
 		}
-		n, countErr := res.RowsAffected()
-		if countErr != nil || n == 0 {
-			return countErr
+		if !created {
+			return false, errors.New("replacement workflow was not inserted")
 		}
-		changed = true
-		if effectErr := activity.Effect(ctx, tx, owner.OrchestratorID.OrEmpty(), run.ID); effectErr != nil {
-			return effectErr
+		event := workflow.NewStartEvent(successor.Run, workflow.EventActivate)
+		// A delegated replacement already identifies its successor in session history.
+		if owner.SessionID.IsSome() {
+			return true, insertEvent(ctx, tx, event)
 		}
-		if eventErr := appendChange(ctx, tx, owner, change); eventErr != nil {
-			return eventErr
-		}
-		if successor, ok := next.Get(); ok {
-			created, writeErr := insert(ctx, tx, owner, record.Origin, successor.Description, successor.Run)
-			if writeErr != nil {
-				return writeErr
-			}
-			if !created {
-				return errors.New("replacement workflow was not inserted")
-			}
-			event := workflow.NewStartEvent(successor.Run, workflow.EventActivate)
-			// A delegated replacement already identifies its successor in session history.
-			if owner.SessionID.IsSome() {
-				return insertEvent(ctx, tx, event)
-			}
-			return appendChange(ctx, tx, owner, usecase.Change{
-				Event:    event,
-				Resident: change.Resident,
-			})
-		}
-		return nil
-	})
-	return changed && err == nil, err
+		return true, appendChange(ctx, tx, owner, usecase.Change{
+			Event:    event,
+			Resident: change.Resident,
+		})
+	}
+	return true, nil
 }
 
 // encodeProgress serializes the route separately from all visits.

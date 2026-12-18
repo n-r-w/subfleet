@@ -26,10 +26,21 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
   const data = options.data;
   const error = work.errors.create;
   const field = error instanceof ApiError ? error.field : undefined;
-  const blocked = !work.enabled || !!work.local.pending.create || checking || options.isFetching;
+  const blocked = !work.enabled || !!work.pending('create') || checking || options.isFetching;
   const approved = review && review.revision === data?.revision ? review : undefined;
 
   useEffect(() => () => request.current?.abort(), []);
+  const { launchIn, setLaunchIn } = work;
+  useEffect(() => {
+    if (!launchIn) return;
+    request.current?.abort();
+    setChecking(false);
+    setReview(undefined);
+    setWorkflow('');
+    setCwd(launchIn);
+    setOpen(true);
+    setLaunchIn(undefined);
+  }, [launchIn, setLaunchIn]);
   function clear() {
     request.current?.abort();
     setChecking(false);
@@ -105,7 +116,7 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
         icon={<PlusOutlined />}
         onClick={() => setOpen(true)}
       />
-      {!open && work.local.pending.create && <small>Launch pending</small>}
+      {!open && work.pending('create') && <small>Launch pending</small>}
       {!open && recovered}
       <Modal open={open} title="New chat" onCancel={close} footer={null}>
         <div className="sf-launch">

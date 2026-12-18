@@ -44,6 +44,7 @@ type ManagedSettings struct {
 
 // ManagedCatalog selects one reviewed launch and optional permitted definition.
 type ManagedCatalog interface {
+	ManagedDefinition(string, string) (workflow.Definition, error)
 	ManagedLaunch(string, string, string) (ManagedSettings, mo.Option[workflow.Definition], error)
 }
 
@@ -55,11 +56,23 @@ type ManagedWorkflow interface {
 
 // ManagedRecord is read on the writer at decision time, including tool effects.
 type ManagedRecord struct {
-	State                 chat.State
-	CWD, NativeID, Prompt string
-	Settings              ManagedSettings
-	Prepared              PreparedLaunch
-	Evidence              bool
+	State         chat.State
+	CWD, NativeID string
+	ProvisionalID mo.Option[string] // Input target, not a resume target until execution is proven.
+	Message       chat.Message
+	Queued        bool
+	Selection     NextSettings
+	Run           mo.Option[workflow.Run]
+	GitCommonDir  mo.Option[string]
+	Settings      ManagedSettings
+	Prepared      PreparedLaunch
+	Evidence      bool
+}
+
+// NextSettings freezes the desired pair at the claim boundary.
+type NextSettings struct {
+	Revision int64
+	Choice   mo.Option[chat.Selection]
 }
 
 // Reservation combines everything required by the creation commit.
@@ -73,12 +86,18 @@ type Reservation struct {
 // ManagedChange describes one ordered execution commit. Mutating a borrowed
 // record without returning a successful change cannot advance durable state.
 type ManagedChange struct {
-	Record                  ManagedRecord
-	Bind, Title             string
-	Revoke                  bool
-	Event                   execution.EventKind
-	Item                    chat.Item
-	FinishOpen, FinishInput string
+	Uploads                   []chat.ImageInput
+	Record                    ManagedRecord
+	Bind, Title               string
+	Revoke                    bool
+	Event                     execution.EventKind
+	Item                      chat.Item
+	FinishOpen, FinishInput   string
+	Following                 mo.Option[ManagedRecord]
+	Pending                   mo.Option[chat.Message]
+	Remove                    bool
+	ActionResult, ActionError string
+	Workflow                  mo.Option[workflow.Run]
 }
 type (
 
@@ -89,6 +108,7 @@ type (
 	ManagedRepository interface {
 		ReserveChat(context.Context, chat.Intent, Reservation, string) (chat.Receipt, bool, error)
 		ChangeChat(context.Context, string, mo.Option[chat.Intent], ChatDecision) (chat.Receipt, bool, error)
+		ReadImage(context.Context, string, string) ([]byte, error)
 		ActiveChats(context.Context) ([]string, error)
 	}
 )
@@ -107,6 +127,7 @@ type ManagedServices struct {
 type ChatSignals interface {
 	CallCommitted(string)
 	PublishChatFault(chat.State)
+	ChatFaults() map[string]chat.State
 	SubscribeHistory(string) (<-chan struct{}, func())
 }
 

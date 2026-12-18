@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"testing"
 	"time"
 
@@ -16,24 +17,36 @@ import (
 
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
+	"github.com/n-r-w/subfleet/internal/testutil/upload"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
+	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // TestManagedFirstTurn exercises real binding discovery, operator receipts, ordered activity and cold recovery.
 func TestManagedFirstTurn(t *testing.T) {
 	t.Parallel()
+	// Arrange one migrated empty state. Copy only after closing the writer:
+	// parallel scenarios need isolated stores, not concurrent full schema upgrades.
+	empty := t.TempDir()
+	db, err := sqlite.New(t.Context(), empty)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
 	for _, scenario := range []string{
 		"tool", "discovery", "output", "storage", "refusal", "restart", "unsent",
-		"lost", "prepare", "workflow", "invalid", "rollback", "rebind",
+		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
 	} {
-		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario) })
+		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario, empty) })
 	}
 }
 
-func checkManagedTurn(t *testing.T, scenario string) {
+func checkManagedTurn(t *testing.T, scenario, empty string) {
 	t.Helper()
 	// Arrange an isolated state directory, a real MCP child process fixture and a managed peer.
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
@@ -42,6 +55,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 	load := func() (cfg config.Config, err error) { return LoadConfig(cfgPath) }
 	cfg, err := load()
 	require.NoError(t, err)
+	require.NoError(t, os.CopyFS(cfg.StateDir, os.DirFS(empty)))
 	peer, opened, submitted, submittedDone := managedPeer(t, dir, scenario)
 	start := func() (*Service, *operator.ClientWithResponses, func()) {
 		daemon, e := New(ctx, cfg, load, new(slog.LevelVar), "test")
@@ -72,7 +86,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, resolution.JSON200)
-	require.Equal(t, []string{"audit"}, resolution.JSON200.Workflows)
+	require.Equal(t, []string{"audit", "build"}, resolution.JSON200.Workflows)
 	create := operator.WebCreateTask{
 		OperationId:   "launch",
 		Configuration: "review",
@@ -135,10 +149,14 @@ func checkManagedTurn(t *testing.T, scenario string) {
 	}
 	require.Len(t, snapshot().Workflows, 1)
 	message := operator.WebMessage{
-		OperationId: "send",
-		Text:        "  Hello\n\n**world**\n",
+		OperationId:        "send",
+		SteerAttempt:       nil,
+		Command:            nil,
+		Epoch:              nil,
+		CapabilityRevision: nil,
+		Text:               "  Hello\n\n**world**\n",
 	}
-	early, err := client.SendMessageWithResponse(ctx, id, message)
+	early, err := upload.SendMessage(ctx, t, client, id, message)
 	require.NoError(t, err)
 	require.NotNil(t, early.JSON409)
 	// Act by listing tools and observing readiness on the task stream before Send.
@@ -175,14 +193,20 @@ func checkManagedTurn(t *testing.T, scenario string) {
 	}
 	open := connect()
 	watch(0, "ready")
-	sent, err := client.SendMessageWithResponse(ctx, id, message)
+	if scenario == "commands" {
+		checkCommands(t, ctx, client, id, open, snapshot)
+	}
+	if scenario == "selection" {
+		checkSelection(t, ctx, client, id, snapshot, options.JSON200.Revision)
+	}
+	sent, err := upload.SendMessage(ctx, t, client, id, message)
 	require.NoError(t, err)
 	require.NotNil(t, sent.JSON202, string(sent.Body))
-	replay, err := client.SendMessageWithResponse(ctx, id, message)
+	replay, err := upload.SendMessage(ctx, t, client, id, message)
 	require.NoError(t, err)
 	require.Equal(t, sent.JSON202, replay.JSON202)
 	message.Text = "conflicting"
-	conflict, err := client.SendMessageWithResponse(ctx, id, message)
+	conflict, err := upload.SendMessage(ctx, t, client, id, message)
 	require.NoError(t, err)
 	require.NotNil(t, conflict.JSON409)
 	var input uc.Input
@@ -199,6 +223,12 @@ func checkManagedTurn(t *testing.T, scenario string) {
 			Publish(ctx, open.events)
 	}
 	if scenario == "storage" {
+		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			OperationId: "hold",
+			Text:        "hold",
+		})
+		require.NoError(t, e)
+		require.NotNil(t, queued.JSON202)
 		inject(
 			`CREATE TRIGGER reject_write BEFORE INSERT ON session_activity BEGIN SELECT RAISE(ABORT,'storage denied'); END`,
 		)
@@ -206,6 +236,17 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.NotNil(t, snapshot().Chat.Error)
 		require.Contains(t, *snapshot().Chat.Error, "storage denied")
 		inject(`DROP TRIGGER reject_write`)
+		// Act from another tab after the failed barrier.
+		edit, e := upload.EditQueuedMessage(ctx, t, client, id, *queued.JSON202.ItemId, operator.WebEditMessage{
+			ImageIds:    []string{},
+			OperationId: "late-edit",
+			Text:        "changed",
+			Revision:    1,
+		})
+		require.NoError(t, e)
+		// Assert a controls mutation cannot retire a version-scoped durability fault.
+		require.NotNil(t, edit.JSON409)
+		require.Contains(t, *snapshot().Chat.Error, "storage denied")
 		return
 	}
 	if scenario == "rebind" {
@@ -232,6 +273,10 @@ func checkManagedTurn(t *testing.T, scenario string) {
 			uc.ErrStaleHandle,
 		)
 	}
+	if scenario == "fifo" || scenario == "pause" {
+		checkQueue(t, ctx, client, id, open, submitted, submittedDone, snapshot, scenario)
+		return
+	}
 	if scenario == "rollback" {
 		// Arrange a verified start whose reservation fails *after* allocation and effect linkage.
 		inject(`CREATE TRIGGER reject_child BEFORE INSERT ON session_events BEGIN SELECT RAISE(ABORT,'no child'); END`)
@@ -248,6 +293,24 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.Empty(t, snapshot().Sessions)
 	}
 	exerciseManagedCalls(t, ctx, scenario, dir, open, snapshot, barrier)
+	const delayed = "delayed-send"
+	if scenario == "tool" {
+		// Arrange a verified follow-up still pending when the parent's transport is lost.
+		journal := executionrepo.New(daemon.db, runstore.New(daemon.db))
+		_, e := journal.BeginCall(ctx, delegation.ManagedBinding{
+			Owner: id,
+			Epoch: snapshot().Chat.Epoch,
+		}, delayed, "subagent_send")
+		require.NoError(t, e)
+	}
+	if scenario == "restart" {
+		pending, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			OperationId: "hold",
+			Text:        "held",
+		})
+		require.NoError(t, e)
+		require.NotNil(t, pending.JSON202)
+	}
 	if scenario == "restart" || scenario == "unsent" || scenario == "lost" {
 		// Arrange a crash image before graceful shutdown can reconcile input or release the binding.
 		crashDir := t.TempDir()
@@ -308,7 +371,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		watch(0, "ready")
 	} else if scenario == "refusal" {
 		submittedDone <- uc.RefusalError{Cause: errors.New("denied")}
-		watch(0, "failed")
+		watch(0, "ready")
 	} else {
 		submittedDone <- errors.New("lost transport")
 		watch(0, "failed")
@@ -319,6 +382,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 	receipt, err := client.GetOperationWithResponse(ctx, "send")
 	require.NoError(t, err)
 	require.NotNil(t, receipt.JSON200)
+	require.Equal(t, view.Chat.Delivery, receipt.JSON200.Delivery)
 	if scenario == "output" {
 		require.Equal(t, "completed", receipt.JSON200.Disposition)
 	} else {
@@ -326,10 +390,11 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.NotNil(t, receipt.JSON200.Error)
 	}
 	switch scenario {
-	case "discovery", "lost", "prepare", "invalid", "rollback":
+	case "discovery", "lost", "prepare", "invalid", "rollback", "selection", "commands":
 		require.Equal(t, "uncertain", *view.Chat.Delivery)
 	case "refusal":
 		require.Equal(t, "refused", *view.Chat.Delivery)
+		require.Equal(t, new(input.Text), receipt.JSON200.Text)
 	default:
 		require.Equal(t, "acknowledged", *view.Chat.Delivery)
 		require.Equal(t, "Hello", view.Task.Title)
@@ -356,8 +421,18 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.Positive(t, instruction)
 		require.Greater(t, call, instruction)
 	}
+	if scenario == "tool" {
+		// Act after the parent retired but before the child admitted the queued send.
+		child := view.Sessions[0]
+		err = daemon.executor.Send(mcpuc.WithCall(ctx, delayed), id, child.LocalId, "stale")
+		// Assert only the stale command failed. No fault, lost result or detached child.
+		require.ErrorIs(t, err, mcpuc.ErrStaleCall)
+		require.Equal(t, view.Sessions, snapshot().Sessions)
+		require.NoError(t, daemon.executor.Send(ctx, id, child.LocalId, "next"))
+	}
 	if scenario == "output" {
 		verifyTaskStream(t, ctx, daemon, client, id, view)
+		require.True(t, view.Chat.CanSend)
 	}
 	if scenario == "restart" {
 		resumed, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
@@ -367,6 +442,17 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.Equal(t, "native", next.request.Request.BackendID)
 		require.NotEqual(t, open.request.Proof, next.request.Proof)
 		watch(0, "ready")
-		require.Len(t, snapshot().Workflows, 1)
+		held := snapshot()
+		require.Len(t, held.Workflows, 1)
+		require.True(t, held.Chat.Controls.Paused)
+		require.Len(t, held.Chat.Controls.Queue, 1)
+		last := held.Chat.Controls.Queue[0]
+		removed, e := client.WithdrawMessageWithResponse(ctx, id, last.Id, &operator.WithdrawMessageParams{
+			OperationId: "last",
+			Revision:    last.Revision,
+		})
+		require.NoError(t, e)
+		require.NotNil(t, removed.JSON202)
+		require.False(t, snapshot().Chat.Controls.Paused)
 	}
 }

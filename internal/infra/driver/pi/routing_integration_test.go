@@ -319,6 +319,7 @@ done
 	require.NoError(t, h.ConfirmResume(t.Context(), req))
 	require.NoError(t, h.Submit(t.Context(), executionuc.Input{
 		AttemptID: 17,
+		Images:    nil,
 		Text:      "hello",
 		Context:   "",
 	}, false))
@@ -350,6 +351,7 @@ done
 	submit := func(ctx context.Context, id int64, prompt string) error {
 		return h.Submit(ctx, executionuc.Input{
 			AttemptID: id,
+			Images:    nil,
 			Text:      prompt,
 			Context:   "",
 		}, true)

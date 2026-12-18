@@ -6,6 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -19,6 +20,23 @@ import (
 //go:generate go tool mockgen -destination=handle_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution AgentHandle,AttachableHandle
 
 //go:generate go tool mockgen -destination=publisher_mock_test.go -package=execution -build_constraint=!integration . LivePublisher,WorkflowSupport
+
+// ManagedSteerer must verify the active attempt immediately before the native
+// write and publish SteeringDelivered with the operation ID only on proof.
+type ManagedSteerer interface {
+	Steer(context.Context, chat.Action, []chat.ImageInput) error
+}
+
+// ManagedCommander handles advertised standalone commands without ordinary turn context.
+type ManagedCommander interface {
+	Command(context.Context, chat.Action) error
+}
+
+// ManagedSelector updates an idle session. Publish the confirmed capability
+// snapshot before returning, including any clamped effective pair.
+type ManagedSelector interface {
+	SelectSettings(context.Context, chat.Selection) error
+}
 
 // BindingIssuer supplies one launch-scoped bridge proof for a managed open.
 type BindingIssuer interface {

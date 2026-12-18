@@ -11,9 +11,11 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/activity"
+	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -29,7 +31,7 @@ func (s *Service) ReserveChat(
 	if encodeErr != nil {
 		return chat.Receipt{}, false, encodeErr
 	}
-	return s.change(ctx, mo.Some(i), func(tx *sql.Tx) (chat.State, error) {
+	return s.change(ctx, mo.Some(i), func(tx *sql.Tx, receipt *chat.Receipt) (chat.State, error) {
 		origin := r.Origin
 		id, err := registration.CreateManaged(ctx, tx, origin.CWD, origin.PhysicalCWD, origin.GitCommonDir, time.Now())
 		if err != nil {
@@ -45,6 +47,8 @@ func (s *Service) ReserveChat(
 			return chat.State{}, err
 		}
 		if run, ok := r.Run.Get(); ok {
+			receipt.RunID = run.ID
+			receipt.Revision = run.Revision
 			origin.CWD = origin.PhysicalCWD
 			if writeErr := s.assignments.CreateStandalone(ctx, tx, id, origin, run); writeErr != nil {
 				return chat.State{}, writeErr
@@ -63,6 +67,9 @@ func (s *Service) ReserveChat(
 			Outcome:    mo.None[execution.Outcome](),
 			Diagnostic: "",
 			Blocked:    false,
+			Controls:   chat.Controls{},
+			Queue:      nil,
+			Active:     mo.None[chat.Action](),
 		}, err
 	})
 }
@@ -75,10 +82,16 @@ func (s *Service) ChangeChat(
 	i mo.Option[chat.Intent],
 	decide uc.ChatDecision,
 ) (chat.Receipt, bool, error) {
-	return s.change(ctx, i, func(tx *sql.Tx) (chat.State, error) {
+	return s.change(ctx, i, func(tx *sql.Tx, receipt *chat.Receipt) (chat.State, error) {
 		r, err := readChat(ctx, tx, id)
 		if err != nil {
 			return chat.State{}, err
+		}
+		if i.OrEmpty().Kind == chat.Workflow {
+			r.Run, err = s.assignments.ActiveStandalone(ctx, tx, id)
+			if err != nil {
+				return chat.State{}, err
+			}
 		}
 		c, err := decide(r)
 		if err != nil {
@@ -87,32 +100,71 @@ func (s *Service) ChangeChat(
 		if c.Record.State.ID == "" {
 			return r.State, nil
 		}
+		if next, ok := c.Workflow.Get(); ok {
+			origin := delegation.Origin{
+				Initiator:    config.Orchestrator,
+				CWD:          r.CWD,
+				PhysicalCWD:  r.CWD,
+				GitCommonDir: r.GitCommonDir,
+			}
+			if prior, replacing := c.Record.Run.Get(); replacing {
+				err = s.assignments.ReplaceStandalone(ctx, tx, id, origin, prior, next)
+			} else {
+				err = s.assignments.CreateStandalone(ctx, tx, id, origin, next)
+			}
+			if err != nil {
+				return chat.State{}, err
+			}
+			receipt.RunID = next.ID
+			receipt.Revision = next.Revision
+		}
+		if c.Record.State.Version.AttemptID > r.State.Version.AttemptID {
+			receipt.ItemID = c.Record.Message.ID
+		}
+		if pending, ok := c.Pending.Get(); ok {
+			receipt.ItemID = pending.ID
+			receipt.Revision = pending.Revision
+		}
 		return storeChat(ctx, tx, r, c)
 	})
 }
 
 func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, error) {
-	const query = `SELECT o.physical_cwd,o.managed_epoch,c.settings,coalesce(c.prepared,''),coalesce(c.native_id,''),
- c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),c.blocked,coalesce(a.prompt,''),
+	const query = `SELECT o.physical_cwd,o.managed_epoch,c.settings,coalesce(c.prepared,''),
+ coalesce(c.native_id,''),c.provisional_id,
+ c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),c.blocked,o.git_common_dir,
+ coalesce(msg.id,0),coalesce(msg.revision,0),coalesce(msg.body,''),coalesce(msg.images,'[]'),
+ coalesce(a.queued,0),coalesce(a.selection,'{}'),
  coalesce(a.delivery,''),a.outcome,
  EXISTS(SELECT 1 FROM managed_calls t WHERE t.owner=c.owner AND t.attempt_id=c.attempt_id AND effect=1)
  FROM managed_conversations c JOIN orchestrators o ON o.id=c.owner
- LEFT JOIN managed_attempts a ON a.owner=c.owner AND a.id=c.attempt_id WHERE c.owner=?`
+ LEFT JOIN managed_attempts a ON a.owner=c.owner AND a.id=c.attempt_id
+ LEFT JOIN managed_messages msg ON msg.owner=c.owner AND msg.id=a.message_id WHERE c.owner=?`
 	var r uc.ManagedRecord
-	var settings, prepared []byte
+	var settings, prepared, selection, images []byte
 	v := &r.State
 	v.ID = id
 	err := tx.QueryRowContext(ctx, query, id).
-		Scan(&r.CWD, &v.Epoch, &settings, &prepared, &r.NativeID, &v.Version.Revision, &v.Version.AttemptID,
-			&v.Status, &v.Diagnostic, &v.Blocked, &r.Prompt, &v.Delivery, &v.Outcome, &r.Evidence)
+		Scan(&r.CWD, &v.Epoch, &settings, &prepared, &r.NativeID, &r.ProvisionalID, &v.Version.Revision, &v.Version.AttemptID,
+			&v.Status, &v.Diagnostic, &v.Blocked, &r.GitCommonDir, &r.Message.ID, &r.Message.Revision,
+			&r.Message.Text, &images, &r.Queued, &selection, &v.Delivery, &v.Outcome, &r.Evidence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, chat.ErrUnknown
 	}
 	if err != nil {
 		return r, err
 	}
+	if decodeErr := json.Unmarshal(images, &r.Message.Images); decodeErr != nil {
+		return r, decodeErr
+	}
 	if writeErr := json.Unmarshal(settings, &r.Settings); writeErr != nil {
 		return r, writeErr
+	}
+	if decodeErr := json.Unmarshal(selection, &r.Selection); decodeErr != nil {
+		return r, decodeErr
+	}
+	if readErr := viewrow.Controls(ctx, tx, v); readErr != nil {
+		return r, readErr
 	}
 	if len(prepared) > 0 {
 		err = json.Unmarshal(prepared, &r.Prepared)
@@ -148,6 +200,15 @@ func storeChat(ctx context.Context, tx *sql.Tx, prev uc.ManagedRecord, c uc.Mana
 	if err := persistAttempt(ctx, tx, prev.State, r); err != nil {
 		return v, err
 	}
+	if following, ok := c.Following.Get(); ok {
+		if err := persistAttempt(ctx, tx, v, following); err != nil {
+			return v, err
+		}
+		v = following.State
+	}
+	if err := storeControls(ctx, tx, c, prev.State, v); err != nil {
+		return v, err
+	}
 	return updateConversation(ctx, tx, prev.State, c, v)
 }
 
@@ -158,16 +219,30 @@ func persistAttempt(ctx context.Context, tx *sql.Tx, prev chat.State, r uc.Manag
 	id := v.ID
 	if v.Delivery == execution.Acknowledged && prev.Delivery != execution.Acknowledged {
 		const initialTitle = `UPDATE managed_chats SET title=? WHERE orchestrator_id=? AND title IS NULL`
-		if _, err := tx.ExecContext(ctx, initialTitle, chat.Title(r.Prompt), id); err != nil {
+		if _, err := tx.ExecContext(ctx, initialTitle, r.Message.Title(), id); err != nil {
 			return err
 		}
 	}
 	if v.Version.AttemptID > prev.Version.AttemptID {
-		const create = `INSERT INTO managed_attempts(owner,id,prompt,delivery) VALUES(?,?,?,?)`
-		if _, err := tx.ExecContext(ctx, create, id, v.Version.AttemptID, r.Prompt, v.Delivery); err != nil {
+		if err := writeMessage(ctx, tx, id, r.Message, false); err != nil {
 			return err
 		}
-	} else if v.Delivery != prev.Delivery || v.Outcome != prev.Outcome {
+		selection, err := json.Marshal(r.Selection)
+		if err != nil {
+			return err
+		}
+		const create = `INSERT INTO managed_attempts(owner,id,message_id,delivery,queued,selection) VALUES(?,?,?,?,?,?)`
+		_, err = tx.ExecContext(
+			ctx, create,
+			id,
+			v.Version.AttemptID,
+			r.Message.ID,
+			v.Delivery,
+			r.Queued,
+			string(selection))
+		return err
+	}
+	if v.Delivery != prev.Delivery || v.Outcome != prev.Outcome {
 		const update = `UPDATE managed_attempts SET delivery=?,outcome=? WHERE owner=? AND id=?`
 		if _, err := tx.ExecContext(ctx, update, v.Delivery, v.Outcome, id, v.Version.AttemptID); err != nil {
 			return err
@@ -194,7 +269,7 @@ func updateConversation(
 		prepared = string(b)
 	}
 	const update = `UPDATE managed_conversations SET revision=revision+1,attempt_id=?,status=?,diagnostic=nullif(?,''),
- blocked=?,native_id=nullif(?,''),prepared=coalesce(nullif(?,''),prepared)
+ blocked=?,native_id=nullif(?,''),provisional_id=?,prepared=coalesce(nullif(?,''),prepared)
  WHERE owner=? AND revision=? AND attempt_id=?`
 	res, err := tx.ExecContext(
 		ctx,
@@ -204,6 +279,7 @@ func updateConversation(
 		v.Diagnostic,
 		v.Blocked,
 		r.NativeID,
+		r.ProvisionalID,
 		prepared,
 		id,
 		prev.Version.Revision,
@@ -218,7 +294,7 @@ func updateConversation(
 	if c.Event != "" {
 		var outcome execution.Outcome
 		if c.FinishInput != "" {
-			outcome = v.Outcome.OrEmpty()
+			outcome = r.State.Outcome.OrEmpty()
 		} else if c.FinishOpen == chat.Failed {
 			outcome = execution.Failed
 		}

@@ -117,6 +117,9 @@ func defaultOperations(clientVersion string) operations {
 		},
 		observe: func(s *protocol, ctx context.Context) func(framing.Envelope) error {
 			return func(frame framing.Envelope) error {
+				if err := s.submission.ObserveGuidance(ctx, frame); err != nil {
+					return err
+				}
 				return s.active.Observe(ctx, s.thread, s.handle.request.Epoch, frame, s.emit)
 			}
 		},

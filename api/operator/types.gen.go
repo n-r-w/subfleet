@@ -5,6 +5,8 @@ package operator
 
 import (
 	"time"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for HistoryEventKind.
@@ -1177,12 +1179,13 @@ type TranscriptToolState string
 
 // WebChat defines model for WebChat.
 type WebChat struct {
-	AttemptId *int64  `json:"attempt_id,omitempty"`
-	CanOpen   bool    `json:"can_open"`
-	CanSend   bool    `json:"can_send"`
-	Delivery  *string `json:"delivery,omitempty"`
-	Epoch     int64   `json:"epoch"`
-	Error     *string `json:"error,omitempty"`
+	AttemptId *int64       `json:"attempt_id,omitempty"`
+	CanOpen   bool         `json:"can_open"`
+	CanSend   bool         `json:"can_send"`
+	Controls  *WebControls `json:"controls,omitempty"`
+	Delivery  *string      `json:"delivery,omitempty"`
+	Epoch     int64        `json:"epoch"`
+	Error     *string      `json:"error,omitempty"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome  *WebSessionOutcome `json:"outcome,omitempty"`
@@ -1192,12 +1195,16 @@ type WebChat struct {
 
 // WebChatItem Stable item coordinates within a managed attempt. A full update replaces prior deltas.
 type WebChatItem struct {
-	AttemptId int64   `json:"attempt_id"`
-	CallId    *string `json:"call_id,omitempty"`
-	Delivery  *string `json:"delivery,omitempty"`
-	Delta     *bool   `json:"delta,omitempty"`
-	Error     *string `json:"error,omitempty"`
-	ItemId    string  `json:"item_id"`
+	AttemptId int64       `json:"attempt_id"`
+	CallId    *string     `json:"call_id,omitempty"`
+	Delivery  *string     `json:"delivery,omitempty"`
+	Delta     *bool       `json:"delta,omitempty"`
+	Error     *string     `json:"error,omitempty"`
+	Images    *[]WebImage `json:"images,omitempty"`
+	ItemId    string      `json:"item_id"`
+
+	// MessageId Stable identity of the original direct or queued instruction.
+	MessageId *int64  `json:"message_id,omitempty"`
 	TargetId  *string `json:"target_id,omitempty"`
 	Text      *string `json:"text,omitempty"`
 	Tool      *string `json:"tool,omitempty"`
@@ -1211,6 +1218,32 @@ type WebCommandError struct {
 	Recovery string   `json:"recovery"`
 }
 
+// WebControls defines model for WebControls.
+type WebControls struct {
+	ActiveOperation    *string            `json:"active_operation,omitempty"`
+	CanQueue           bool               `json:"can_queue"`
+	CanResume          bool               `json:"can_resume"`
+	CanSelectWorkflow  bool               `json:"can_select_workflow"`
+	CanSteer           bool               `json:"can_steer"`
+	CapabilityRevision int64              `json:"capability_revision"`
+	Commands           []WebNativeCommand `json:"commands"`
+	Desired            *WebSelection      `json:"desired,omitempty"`
+	Effective          *WebSelection      `json:"effective,omitempty"`
+
+	// Images Available for ordinary input on the desired (otherwise effective) model.
+	Images           *WebImageLimits     `json:"images,omitempty"`
+	Models           []WebModelChoice    `json:"models"`
+	Paused           bool                `json:"paused"`
+	Pending          bool                `json:"pending"`
+	Queue            []WebPendingMessage `json:"queue"`
+	QueueRevision    int64               `json:"queue_revision"`
+	SettingsRevision int64               `json:"settings_revision"`
+	Steer            bool                `json:"steer"`
+
+	// SteerImages Steering uses the active model, independent of pending settings.
+	SteerImages *WebImageLimits `json:"steer_images,omitempty"`
+}
+
 // WebCreateTask defines model for WebCreateTask.
 type WebCreateTask struct {
 	Configuration string  `json:"configuration"`
@@ -1219,6 +1252,15 @@ type WebCreateTask struct {
 	PhysicalCwd   string  `json:"physical_cwd"`
 	Revision      string  `json:"revision"`
 	Workflow      *string `json:"workflow,omitempty"`
+}
+
+// WebEditMessage defines model for WebEditMessage.
+type WebEditMessage struct {
+	// ImageIds Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all.
+	ImageIds    []string `json:"image_ids"`
+	OperationId string   `json:"operation_id"`
+	Revision    int64    `json:"revision"`
+	Text        string   `json:"text"`
 }
 
 // WebFileErrorCode Machine-readable error code for Web Monitor file viewer failures.
@@ -1267,6 +1309,24 @@ type WebFileResponse struct {
 // WebGrouping defines model for WebGrouping.
 type WebGrouping string
 
+// WebImage defines model for WebImage.
+type WebImage struct {
+	Height    int32  `json:"height"`
+	Id        string `json:"id"`
+	MediaType string `json:"media_type"`
+	Size      int32  `json:"size"`
+	Width     int32  `json:"width"`
+}
+
+// WebImageLimits defines model for WebImageLimits.
+type WebImageLimits struct {
+	MaxBytes      int32    `json:"max_bytes"`
+	MaxCount      int32    `json:"max_count"`
+	MaxPixels     int32    `json:"max_pixels"`
+	MaxTotalBytes int32    `json:"max_total_bytes"`
+	MediaTypes    []string `json:"media_types"`
+}
+
 // WebIntent defines model for WebIntent.
 type WebIntent struct {
 	OperationId string `json:"operation_id"`
@@ -1282,22 +1342,67 @@ type WebLaunchOptions struct {
 
 // WebMessage defines model for WebMessage.
 type WebMessage struct {
+	CapabilityRevision *int64 `json:"capability_revision,omitempty"`
+
+	// Command Advertised command name including the slash. Mutually exclusive with steer_attempt.
+	Command *string `json:"command,omitempty"`
+
+	// Epoch Required with capability_revision for commands and Steer.
+	Epoch       *int64 `json:"epoch,omitempty"`
 	OperationId string `json:"operation_id"`
-	Text        string `json:"text"`
+
+	// SteerAttempt Supplying a target requests Steer, never a new turn.
+	SteerAttempt *int64 `json:"steer_attempt,omitempty"`
+	Text         string `json:"text"`
 }
 
 // WebMode Active web monitoring access mode reported by the listener.
 type WebMode string
 
+// WebModelChoice defines model for WebModelChoice.
+type WebModelChoice struct {
+	Images   bool     `json:"images"`
+	Model    string   `json:"model"`
+	Thinking []string `json:"thinking"`
+}
+
+// WebNativeCommand defines model for WebNativeCommand.
+type WebNativeCommand struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+// WebPendingMessage defines model for WebPendingMessage.
+type WebPendingMessage struct {
+	Id       int64      `json:"id"`
+	Images   []WebImage `json:"images"`
+	Revision int64      `json:"revision"`
+	Text     string     `json:"text"`
+}
+
+// WebQueuedMessage defines model for WebQueuedMessage.
+type WebQueuedMessage struct {
+	OperationId string `json:"operation_id"`
+	Text        string `json:"text"`
+}
+
 // WebReceipt Admission is not evidence that an assistant accepted input.
 type WebReceipt struct {
-	AttemptId   *int64  `json:"attempt_id,omitempty"`
-	Disposition string  `json:"disposition"`
-	Epoch       int64   `json:"epoch"`
-	Error       *string `json:"error,omitempty"`
-	Kind        string  `json:"kind"`
-	OperationId string  `json:"operation_id"`
-	TaskId      string  `json:"task_id"`
+	AttemptId *int64 `json:"attempt_id,omitempty"`
+
+	// Delivery Native delivery of an ordinary Send or resumed item, independent of its final result.
+	Delivery    *string     `json:"delivery,omitempty"`
+	Disposition string      `json:"disposition"`
+	Epoch       int64       `json:"epoch"`
+	Error       *string     `json:"error,omitempty"`
+	Images      *[]WebImage `json:"images,omitempty"`
+	ItemId      *int64      `json:"item_id,omitempty"`
+	Kind        string      `json:"kind"`
+	OperationId string      `json:"operation_id"`
+	Revision    *int64      `json:"revision,omitempty"`
+	RunId       *string     `json:"run_id,omitempty"`
+	TaskId      string      `json:"task_id"`
+	Text        *string     `json:"text,omitempty"`
 }
 
 // WebResolution defines model for WebResolution.
@@ -1307,6 +1412,18 @@ type WebResolution struct {
 	PhysicalCwd   string   `json:"physical_cwd"`
 	Revision      string   `json:"revision"`
 	Workflows     []string `json:"workflows"`
+}
+
+// WebResumeQueue defines model for WebResumeQueue.
+type WebResumeQueue struct {
+	OperationId string `json:"operation_id"`
+	Revision    int64  `json:"revision"`
+}
+
+// WebSelection defines model for WebSelection.
+type WebSelection struct {
+	Model    string `json:"model"`
+	Thinking string `json:"thinking"`
 }
 
 // WebSessionDetail Full metadata for a selected session, including live storage fault overlay.
@@ -1387,6 +1504,16 @@ type WebSessionSummary struct {
 
 	// WriteFault The original failure and its delivery classification.
 	WriteFault *Failure `json:"write_fault,omitempty"`
+}
+
+// WebSettings defines model for WebSettings.
+type WebSettings struct {
+	CapabilityRevision int64  `json:"capability_revision"`
+	Epoch              int64  `json:"epoch"`
+	Model              string `json:"model"`
+	OperationId        string `json:"operation_id"`
+	Revision           int64  `json:"revision"`
+	Thinking           string `json:"thinking"`
 }
 
 // WebStreamFleetChanged SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
@@ -1528,6 +1655,35 @@ type WebTasksResponse struct {
 type WebTitle struct {
 	OperationId string `json:"operation_id"`
 	Title       string `json:"title"`
+}
+
+// WebUploadWebEditMessage defines model for WebUpload<WebEditMessage>.
+type WebUploadWebEditMessage struct {
+	Images   *[]openapi_types.File `json:"images,omitempty"`
+	Metadata WebEditMessage        `json:"metadata"`
+}
+
+// WebUploadWebMessage defines model for WebUpload<WebMessage>.
+type WebUploadWebMessage struct {
+	Images   *[]openapi_types.File `json:"images,omitempty"`
+	Metadata WebMessage            `json:"metadata"`
+}
+
+// WebUploadWebQueuedMessage defines model for WebUpload<WebQueuedMessage>.
+type WebUploadWebQueuedMessage struct {
+	Images   *[]openapi_types.File `json:"images,omitempty"`
+	Metadata WebQueuedMessage      `json:"metadata"`
+}
+
+// WebWorkflowChoice defines model for WebWorkflowChoice.
+type WebWorkflowChoice struct {
+	CatalogRevision string `json:"catalog_revision"`
+	OperationId     string `json:"operation_id"`
+	Revision        *int64 `json:"revision,omitempty"`
+
+	// RunId Both fields are required to confirm replacement.
+	RunId    *string `json:"run_id,omitempty"`
+	Workflow string  `json:"workflow"`
 }
 
 // WebWorkspace defines model for WebWorkspace.
@@ -1707,6 +1863,12 @@ type GetTaskParams struct {
 	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// WithdrawMessageParams defines parameters for WithdrawMessage.
+type WithdrawMessageParams struct {
+	OperationId string `form:"operation_id" json:"operation_id"`
+	Revision    int64  `form:"revision" json:"revision"`
+}
+
 // GetWorkflowErrorsParams defines parameters for GetWorkflowErrors.
 type GetWorkflowErrorsParams struct {
 	// Agent Match the recorded initiator exactly, including case, even after role removal.
@@ -1735,11 +1897,26 @@ type CreateTaskJSONRequestBody = WebCreateTask
 // RenameTaskJSONRequestBody defines body for RenameTask for application/json ContentType.
 type RenameTaskJSONRequestBody = WebTitle
 
-// SendMessageJSONRequestBody defines body for SendMessage for application/json ContentType.
-type SendMessageJSONRequestBody = WebMessage
+// SendMessageMultipartRequestBody defines body for SendMessage for multipart/form-data ContentType.
+type SendMessageMultipartRequestBody = WebUploadWebMessage
 
 // OpenTaskJSONRequestBody defines body for OpenTask for application/json ContentType.
 type OpenTaskJSONRequestBody = WebIntent
+
+// QueueMessageMultipartRequestBody defines body for QueueMessage for multipart/form-data ContentType.
+type QueueMessageMultipartRequestBody = WebUploadWebQueuedMessage
+
+// ResumeQueueJSONRequestBody defines body for ResumeQueue for application/json ContentType.
+type ResumeQueueJSONRequestBody = WebResumeQueue
+
+// EditQueuedMessageMultipartRequestBody defines body for EditQueuedMessage for multipart/form-data ContentType.
+type EditQueuedMessageMultipartRequestBody = WebUploadWebEditMessage
+
+// ChangeSettingsJSONRequestBody defines body for ChangeSettings for application/json ContentType.
+type ChangeSettingsJSONRequestBody = WebSettings
+
+// SelectWorkflowJSONRequestBody defines body for SelectWorkflow for application/json ContentType.
+type SelectWorkflowJSONRequestBody = WebWorkflowChoice
 
 // ResolveWorkspaceJSONRequestBody defines body for ResolveWorkspace for application/json ContentType.
 type ResolveWorkspaceJSONRequestBody = WebWorkspace

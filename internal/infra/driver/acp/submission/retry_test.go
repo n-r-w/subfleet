@@ -104,6 +104,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 
 		// Act: submit initial prompt (id=1), observe thinking-only output, fail, and dispatch retry 1 (id=2).
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Images:    nil,
 			AttemptID: 71,
 			Text:      "initial task",
 			Context:   "",
@@ -198,6 +199,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			return nil
 		}
 		input := executionuc.Input{
+			Images:    nil,
 			AttemptID: 71,
 			Text:      "task",
 			Context:   "",
@@ -223,6 +225,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		var emitted []executionuc.DriverEvent
 		st := newPendingRetryState(5, false, &buf, &emitted)
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Images:    nil,
 			AttemptID: 71,
 			Text:      "task",
 			Context:   "",
@@ -233,6 +236,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 
 		// Act: refuse steer when steering is unsupported (keeping retry pending), then cancel pending retry.
 		steerErr := st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Images:    nil,
 			AttemptID: 82,
 			Text:      "steer",
 			Context:   "",
@@ -277,6 +281,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 		var emitted []executionuc.DriverEvent
 		st := newPendingRetryState(6, true, &buf, &emitted)
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Images:    nil,
 			AttemptID: 71,
 			Text:      "task",
 			Context:   "",
@@ -300,6 +305,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			return emit(ctx, ev)
 		}
 		require.NoError(t, st.Submit(t.Context(), submitCtx, "s1", executionuc.Input{
+			Images:    nil,
 			AttemptID: 82,
 			Text:      "new direction",
 			Context:   "",
@@ -346,6 +352,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 
 		// Act: the actor denies delivery after the native steering write; fire the prior timer.
 		err = st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Images:    nil,
 			AttemptID: 93,
 			Text:      "last",
 			Context:   "",
@@ -389,11 +396,13 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			Emit:       func(context.Context, executionuc.DriverEvent) error { return nil },
 		}
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Images:    nil,
 			AttemptID: 71,
 			Text:      "turn1",
 			Context:   "",
 		}, false))
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Images:    nil,
 			AttemptID: 82,
 			Text:      "steer2",
 			Context:   "",
@@ -418,6 +427,7 @@ func TestInTurnRetryLifecycleAndSteeringDuringBackoff(t *testing.T) {
 			return nil
 		}
 		require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+			Images:    nil,
 			AttemptID: 93,
 			Text:      "turn2",
 			Context:   "",

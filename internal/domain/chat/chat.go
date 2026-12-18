@@ -42,11 +42,14 @@ type State struct {
 	Outcome    mo.Option[execution.Outcome]
 	Diagnostic string
 	Blocked    bool
+	Controls   Controls
+	Queue      []Message
+	Active     mo.Option[Action]
 }
 
-// CanSend permits the first ordinary instruction or correction of a refusal.
+// CanSend permits direct corrections without releasing a held queue.
 func (s State) CanSend() bool {
-	return s.Status == Ready && (s.Delivery == "" || s.Delivery == execution.Refused)
+	return s.Status == Ready && s.Active.IsNone()
 }
 
 // CanOpen excludes lost continuity and live handles.
@@ -58,8 +61,12 @@ func (s State) CanOpen() bool {
 func (s State) InFlight() bool { return s.Status == Working }
 
 // Title bounds the first nonblank line without altering the message.
-func Title(text string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+func (m Message) Title() string {
+	const imageTitle = "Image"
+	line, _, _ := strings.Cut(strings.TrimSpace(m.Text), "\n")
+	if line == "" {
+		return imageTitle
+	}
 	const maxTitle = 96
 	runes := []rune(strings.TrimSpace(line))
 	return string(runes[:min(len(runes), maxTitle)])
@@ -70,13 +77,19 @@ type Intent struct{ ID, Kind, Target, Digest string }
 
 // Receipt identifies admission independently of native acceptance.
 type Receipt struct {
+	Images                    []Image
+	Delivery                  execution.Attempt
 	OperationID, TaskID, Kind string
 	Epoch, AttemptID          int64
 	Disposition, Diagnostic   string
+	ItemID, Revision          int64
+	RunID, Text               string
 }
 
 // Item is a chronological update to a stable per-attempt message or verified call.
 type Item struct {
+	Images                                       []Image
+	MessageID                                    int64
 	AttemptID                                    int64
 	ID, Text, CallID, Tool, TargetID, Diagnostic string
 	Delivery                                     execution.Attempt

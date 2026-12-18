@@ -4,6 +4,7 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { renderSafeMarkdown } from '../markdown/render';
 import { formatShortTime, formatTimestamp } from '../utils/format';
+import { Attachments } from './Attachments';
 import { CopyButton } from './CopyButton';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
@@ -55,7 +56,8 @@ export function ActivityItem({ row, snapshot, onSelect }: Props & { row: Activit
   const { chat, kind } = row;
   const id = chat?.target_id || row.session_id;
   const session = id ? snapshot.sessions.find((s) => s.id === id) : undefined;
-  const prompt = chat && (kind === 'input_sent' || kind === 'turn_accepted');
+  const steer = kind === 'turn_steered';
+  const prompt = chat && (kind === 'input_sent' || kind === 'turn_accepted' || steer);
   const answer = chat && (kind === 'text' || (kind === 'turn_finished' && chat.text));
   const text = chat?.text;
   return (
@@ -64,7 +66,11 @@ export function ActivityItem({ row, snapshot, onSelect }: Props & { row: Activit
         <strong>{prompt ? 'You' : answer ? 'Assistant' : kind.replaceAll('_', ' ')}</strong>
         {prompt && (
           <span>
-            {chat.delivery === 'acknowledged' ? 'Accepted' : (chat.delivery ?? 'Pending')}
+            {steer
+              ? 'Steered'
+              : chat.delivery === 'acknowledged'
+                ? 'Accepted'
+                : (chat.delivery ?? 'Pending')}
           </span>
         )}
         {answer && kind !== 'turn_finished' && <span>Partial</span>}
@@ -83,6 +89,7 @@ export function ActivityItem({ row, snapshot, onSelect }: Props & { row: Activit
       </div>
       {session && <div>{session.description}</div>}
       {row.workflow && <WorkflowEventBody event={row.workflow} />}
+      {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
       {text &&
         (answer ? (
           <Reply text={text} />

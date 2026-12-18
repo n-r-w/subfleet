@@ -5,12 +5,16 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // AssignmentWriter binds the initial run and its failed-start disposition to session transactions.
 type AssignmentWriter interface {
+	ActiveStandalone(context.Context, *sql.Tx, string) (mo.Option[workflow.Run], error)
+	ReplaceStandalone(context.Context, *sql.Tx, string, delegation.Origin, workflow.Run, workflow.Run) error
 	CreateStandalone(context.Context, *sql.Tx, string, delegation.Origin, workflow.Run) error
 	CreateAssignment(
 		ctx context.Context,

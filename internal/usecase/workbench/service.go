@@ -97,12 +97,37 @@ func (s *Service) Operation(ctx context.Context, id string) (chat.Receipt, error
 	return r, err
 }
 
+// MessageImage resolves one immutable part under its owning conversation.
+func (s *Service) MessageImage(ctx context.Context, id, part string) ([]byte, error) {
+	image, err := s.reads.ReadImage(ctx, id, part)
+	if errors.Is(err, chat.ErrUnknown) {
+		return nil, web.ErrUnknownTask
+	}
+	return image, err
+}
+
 func intent(c web.Command) chat.Intent {
 	h := sha256.New()
 	for _, v := range []string{
 		c.Text, c.Workspace.CWD, c.Workspace.Configuration, c.Workspace.Revision, c.PhysicalCWD, c.Workflow,
 	} {
 		_, _ = fmt.Fprintf(h, "%d:%s", len(v), v)
+	}
+	switch c.Kind {
+	case chat.Create, chat.Send, chat.Open, chat.Rename:
+	default:
+		for _, v := range []string{c.Command, c.RunID, c.CatalogRevision, c.Choice.Model, c.Choice.Thinking} {
+			_, _ = fmt.Fprintf(h, "%d:%s", len(v), v)
+		}
+		_, _ = fmt.Fprintf(h, "%d:%d:%d:%d:%d", c.ItemID, c.Revision, c.AttemptID, c.Epoch, c.CapabilityRevision)
+	}
+	for _, part := range c.Images {
+		if part.Data == nil {
+			_, _ = fmt.Fprintf(h, ":ref:%d:%s", len(part.ID), part.ID)
+		} else {
+			_, _ = fmt.Fprintf(h, ":image:%d:", len(part.Data))
+			_, _ = h.Write(part.Data)
+		}
 	}
 	return chat.Intent{
 		ID:     c.ID,
@@ -135,13 +160,13 @@ func (s *Service) Execute(ctx context.Context, c web.Command) (chat.Receipt, err
 		if c.Kind == chat.Rename && text == "" {
 			return chat.Receipt{}, reject("title", errors.New("title required"), invalid)
 		}
-		if c.Kind == chat.Send {
-			switch text {
-			case "", "/stop", "/workflow", "/new":
+		switch c.Kind {
+		case chat.Queue, chat.Edit, chat.Send, chat.Native, chat.Steer:
+			if text == "" && len(c.Images) == 0 || chat.Reserved(text) {
 				return chat.Receipt{}, reject("text", errors.New("enter an ordinary instruction"), invalid)
 			}
 		}
-		r, err = s.executor.CommandChat(ctx, i, c.Text)
+		r, err = s.executor.CommandChat(ctx, i, c.Request)
 	}
 	if errors.Is(err, chat.ErrUnknown) {
 		return chat.Receipt{}, reject("task", err, conflict)

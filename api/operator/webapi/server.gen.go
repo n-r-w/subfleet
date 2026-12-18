@@ -10,10 +10,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for HistoryEventKind.
@@ -1186,12 +1189,13 @@ type TranscriptToolState string
 
 // WebChat defines model for WebChat.
 type WebChat struct {
-	AttemptId *int64  `json:"attempt_id,omitempty"`
-	CanOpen   bool    `json:"can_open"`
-	CanSend   bool    `json:"can_send"`
-	Delivery  *string `json:"delivery,omitempty"`
-	Epoch     int64   `json:"epoch"`
-	Error     *string `json:"error,omitempty"`
+	AttemptId *int64       `json:"attempt_id,omitempty"`
+	CanOpen   bool         `json:"can_open"`
+	CanSend   bool         `json:"can_send"`
+	Controls  *WebControls `json:"controls,omitempty"`
+	Delivery  *string      `json:"delivery,omitempty"`
+	Epoch     int64        `json:"epoch"`
+	Error     *string      `json:"error,omitempty"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome  *WebSessionOutcome `json:"outcome,omitempty"`
@@ -1201,12 +1205,16 @@ type WebChat struct {
 
 // WebChatItem Stable item coordinates within a managed attempt. A full update replaces prior deltas.
 type WebChatItem struct {
-	AttemptId int64   `json:"attempt_id"`
-	CallId    *string `json:"call_id,omitempty"`
-	Delivery  *string `json:"delivery,omitempty"`
-	Delta     *bool   `json:"delta,omitempty"`
-	Error     *string `json:"error,omitempty"`
-	ItemId    string  `json:"item_id"`
+	AttemptId int64       `json:"attempt_id"`
+	CallId    *string     `json:"call_id,omitempty"`
+	Delivery  *string     `json:"delivery,omitempty"`
+	Delta     *bool       `json:"delta,omitempty"`
+	Error     *string     `json:"error,omitempty"`
+	Images    *[]WebImage `json:"images,omitempty"`
+	ItemId    string      `json:"item_id"`
+
+	// MessageId Stable identity of the original direct or queued instruction.
+	MessageId *int64  `json:"message_id,omitempty"`
 	TargetId  *string `json:"target_id,omitempty"`
 	Text      *string `json:"text,omitempty"`
 	Tool      *string `json:"tool,omitempty"`
@@ -1220,6 +1228,32 @@ type WebCommandError struct {
 	Recovery string   `json:"recovery"`
 }
 
+// WebControls defines model for WebControls.
+type WebControls struct {
+	ActiveOperation    *string            `json:"active_operation,omitempty"`
+	CanQueue           bool               `json:"can_queue"`
+	CanResume          bool               `json:"can_resume"`
+	CanSelectWorkflow  bool               `json:"can_select_workflow"`
+	CanSteer           bool               `json:"can_steer"`
+	CapabilityRevision int64              `json:"capability_revision"`
+	Commands           []WebNativeCommand `json:"commands"`
+	Desired            *WebSelection      `json:"desired,omitempty"`
+	Effective          *WebSelection      `json:"effective,omitempty"`
+
+	// Images Available for ordinary input on the desired (otherwise effective) model.
+	Images           *WebImageLimits     `json:"images,omitempty"`
+	Models           []WebModelChoice    `json:"models"`
+	Paused           bool                `json:"paused"`
+	Pending          bool                `json:"pending"`
+	Queue            []WebPendingMessage `json:"queue"`
+	QueueRevision    int64               `json:"queue_revision"`
+	SettingsRevision int64               `json:"settings_revision"`
+	Steer            bool                `json:"steer"`
+
+	// SteerImages Steering uses the active model, independent of pending settings.
+	SteerImages *WebImageLimits `json:"steer_images,omitempty"`
+}
+
 // WebCreateTask defines model for WebCreateTask.
 type WebCreateTask struct {
 	Configuration string  `json:"configuration"`
@@ -1228,6 +1262,15 @@ type WebCreateTask struct {
 	PhysicalCwd   string  `json:"physical_cwd"`
 	Revision      string  `json:"revision"`
 	Workflow      *string `json:"workflow,omitempty"`
+}
+
+// WebEditMessage defines model for WebEditMessage.
+type WebEditMessage struct {
+	// ImageIds Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all.
+	ImageIds    []string `json:"image_ids"`
+	OperationId string   `json:"operation_id"`
+	Revision    int64    `json:"revision"`
+	Text        string   `json:"text"`
 }
 
 // WebFileErrorCode Machine-readable error code for Web Monitor file viewer failures.
@@ -1276,6 +1319,24 @@ type WebFileResponse struct {
 // WebGrouping defines model for WebGrouping.
 type WebGrouping string
 
+// WebImage defines model for WebImage.
+type WebImage struct {
+	Height    int32  `json:"height"`
+	Id        string `json:"id"`
+	MediaType string `json:"media_type"`
+	Size      int32  `json:"size"`
+	Width     int32  `json:"width"`
+}
+
+// WebImageLimits defines model for WebImageLimits.
+type WebImageLimits struct {
+	MaxBytes      int32    `json:"max_bytes"`
+	MaxCount      int32    `json:"max_count"`
+	MaxPixels     int32    `json:"max_pixels"`
+	MaxTotalBytes int32    `json:"max_total_bytes"`
+	MediaTypes    []string `json:"media_types"`
+}
+
 // WebIntent defines model for WebIntent.
 type WebIntent struct {
 	OperationId string `json:"operation_id"`
@@ -1291,22 +1352,67 @@ type WebLaunchOptions struct {
 
 // WebMessage defines model for WebMessage.
 type WebMessage struct {
+	CapabilityRevision *int64 `json:"capability_revision,omitempty"`
+
+	// Command Advertised command name including the slash. Mutually exclusive with steer_attempt.
+	Command *string `json:"command,omitempty"`
+
+	// Epoch Required with capability_revision for commands and Steer.
+	Epoch       *int64 `json:"epoch,omitempty"`
 	OperationId string `json:"operation_id"`
-	Text        string `json:"text"`
+
+	// SteerAttempt Supplying a target requests Steer, never a new turn.
+	SteerAttempt *int64 `json:"steer_attempt,omitempty"`
+	Text         string `json:"text"`
 }
 
 // WebMode Active web monitoring access mode reported by the listener.
 type WebMode string
 
+// WebModelChoice defines model for WebModelChoice.
+type WebModelChoice struct {
+	Images   bool     `json:"images"`
+	Model    string   `json:"model"`
+	Thinking []string `json:"thinking"`
+}
+
+// WebNativeCommand defines model for WebNativeCommand.
+type WebNativeCommand struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+// WebPendingMessage defines model for WebPendingMessage.
+type WebPendingMessage struct {
+	Id       int64      `json:"id"`
+	Images   []WebImage `json:"images"`
+	Revision int64      `json:"revision"`
+	Text     string     `json:"text"`
+}
+
+// WebQueuedMessage defines model for WebQueuedMessage.
+type WebQueuedMessage struct {
+	OperationId string `json:"operation_id"`
+	Text        string `json:"text"`
+}
+
 // WebReceipt Admission is not evidence that an assistant accepted input.
 type WebReceipt struct {
-	AttemptId   *int64  `json:"attempt_id,omitempty"`
-	Disposition string  `json:"disposition"`
-	Epoch       int64   `json:"epoch"`
-	Error       *string `json:"error,omitempty"`
-	Kind        string  `json:"kind"`
-	OperationId string  `json:"operation_id"`
-	TaskId      string  `json:"task_id"`
+	AttemptId *int64 `json:"attempt_id,omitempty"`
+
+	// Delivery Native delivery of an ordinary Send or resumed item, independent of its final result.
+	Delivery    *string     `json:"delivery,omitempty"`
+	Disposition string      `json:"disposition"`
+	Epoch       int64       `json:"epoch"`
+	Error       *string     `json:"error,omitempty"`
+	Images      *[]WebImage `json:"images,omitempty"`
+	ItemId      *int64      `json:"item_id,omitempty"`
+	Kind        string      `json:"kind"`
+	OperationId string      `json:"operation_id"`
+	Revision    *int64      `json:"revision,omitempty"`
+	RunId       *string     `json:"run_id,omitempty"`
+	TaskId      string      `json:"task_id"`
+	Text        *string     `json:"text,omitempty"`
 }
 
 // WebResolution defines model for WebResolution.
@@ -1316,6 +1422,18 @@ type WebResolution struct {
 	PhysicalCwd   string   `json:"physical_cwd"`
 	Revision      string   `json:"revision"`
 	Workflows     []string `json:"workflows"`
+}
+
+// WebResumeQueue defines model for WebResumeQueue.
+type WebResumeQueue struct {
+	OperationId string `json:"operation_id"`
+	Revision    int64  `json:"revision"`
+}
+
+// WebSelection defines model for WebSelection.
+type WebSelection struct {
+	Model    string `json:"model"`
+	Thinking string `json:"thinking"`
 }
 
 // WebSessionDetail Full metadata for a selected session, including live storage fault overlay.
@@ -1396,6 +1514,16 @@ type WebSessionSummary struct {
 
 	// WriteFault The original failure and its delivery classification.
 	WriteFault *Failure `json:"write_fault,omitempty"`
+}
+
+// WebSettings defines model for WebSettings.
+type WebSettings struct {
+	CapabilityRevision int64  `json:"capability_revision"`
+	Epoch              int64  `json:"epoch"`
+	Model              string `json:"model"`
+	OperationId        string `json:"operation_id"`
+	Revision           int64  `json:"revision"`
+	Thinking           string `json:"thinking"`
 }
 
 // WebStreamFleetChanged SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
@@ -1537,6 +1665,35 @@ type WebTasksResponse struct {
 type WebTitle struct {
 	OperationId string `json:"operation_id"`
 	Title       string `json:"title"`
+}
+
+// WebUploadWebEditMessage defines model for WebUpload<WebEditMessage>.
+type WebUploadWebEditMessage struct {
+	Images   *[]openapi_types.File `json:"images,omitempty"`
+	Metadata WebEditMessage        `json:"metadata"`
+}
+
+// WebUploadWebMessage defines model for WebUpload<WebMessage>.
+type WebUploadWebMessage struct {
+	Images   *[]openapi_types.File `json:"images,omitempty"`
+	Metadata WebMessage            `json:"metadata"`
+}
+
+// WebUploadWebQueuedMessage defines model for WebUpload<WebQueuedMessage>.
+type WebUploadWebQueuedMessage struct {
+	Images   *[]openapi_types.File `json:"images,omitempty"`
+	Metadata WebQueuedMessage      `json:"metadata"`
+}
+
+// WebWorkflowChoice defines model for WebWorkflowChoice.
+type WebWorkflowChoice struct {
+	CatalogRevision string `json:"catalog_revision"`
+	OperationId     string `json:"operation_id"`
+	Revision        *int64 `json:"revision,omitempty"`
+
+	// RunId Both fields are required to confirm replacement.
+	RunId    *string `json:"run_id,omitempty"`
+	Workflow string  `json:"workflow"`
 }
 
 // WebWorkspace defines model for WebWorkspace.
@@ -1681,17 +1838,38 @@ type GetTaskParams struct {
 	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// WithdrawMessageParams defines parameters for WithdrawMessage.
+type WithdrawMessageParams struct {
+	OperationId string `form:"operation_id" json:"operation_id"`
+	Revision    int64  `form:"revision" json:"revision"`
+}
+
 // CreateTaskJSONRequestBody defines body for CreateTask for application/json ContentType.
 type CreateTaskJSONRequestBody = WebCreateTask
 
 // RenameTaskJSONRequestBody defines body for RenameTask for application/json ContentType.
 type RenameTaskJSONRequestBody = WebTitle
 
-// SendMessageJSONRequestBody defines body for SendMessage for application/json ContentType.
-type SendMessageJSONRequestBody = WebMessage
+// SendMessageMultipartRequestBody defines body for SendMessage for multipart/form-data ContentType.
+type SendMessageMultipartRequestBody = WebUploadWebMessage
 
 // OpenTaskJSONRequestBody defines body for OpenTask for application/json ContentType.
 type OpenTaskJSONRequestBody = WebIntent
+
+// QueueMessageMultipartRequestBody defines body for QueueMessage for multipart/form-data ContentType.
+type QueueMessageMultipartRequestBody = WebUploadWebQueuedMessage
+
+// ResumeQueueJSONRequestBody defines body for ResumeQueue for application/json ContentType.
+type ResumeQueueJSONRequestBody = WebResumeQueue
+
+// EditQueuedMessageMultipartRequestBody defines body for EditQueuedMessage for multipart/form-data ContentType.
+type EditQueuedMessageMultipartRequestBody = WebUploadWebEditMessage
+
+// ChangeSettingsJSONRequestBody defines body for ChangeSettings for application/json ContentType.
+type ChangeSettingsJSONRequestBody = WebSettings
+
+// SelectWorkflowJSONRequestBody defines body for SelectWorkflow for application/json ContentType.
+type SelectWorkflowJSONRequestBody = WebWorkflowChoice
 
 // ResolveWorkspaceJSONRequestBody defines body for ResolveWorkspace for application/json ContentType.
 type ResolveWorkspaceJSONRequestBody = WebWorkspace
@@ -1738,11 +1916,32 @@ type ServerInterface interface {
 	// (PATCH /api/v1/web/tasks/{id})
 	RenameTask(w http.ResponseWriter, r *http.Request, id string)
 
+	// (GET /api/v1/web/tasks/{id}/images/{part})
+	GetMessageImage(w http.ResponseWriter, r *http.Request, id string, part string)
+
 	// (POST /api/v1/web/tasks/{id}/messages)
 	SendMessage(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/web/tasks/{id}/open)
 	OpenTask(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/queue)
+	QueueMessage(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/queue/resume)
+	ResumeQueue(w http.ResponseWriter, r *http.Request, id string)
+
+	// (DELETE /api/v1/web/tasks/{id}/queue/{item})
+	WithdrawMessage(w http.ResponseWriter, r *http.Request, id string, item int64, params WithdrawMessageParams)
+
+	// (PATCH /api/v1/web/tasks/{id}/queue/{item})
+	EditQueuedMessage(w http.ResponseWriter, r *http.Request, id string, item int64)
+
+	// (PATCH /api/v1/web/tasks/{id}/settings)
+	ChangeSettings(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/workflow)
+	SelectWorkflow(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/web/workspace-resolution)
 	ResolveWorkspace(w http.ResponseWriter, r *http.Request)
@@ -2224,6 +2423,41 @@ func (siw *ServerInterfaceWrapper) RenameTask(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetMessageImage operation middleware
+func (siw *ServerInterfaceWrapper) GetMessageImage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "part" -------------
+	var part string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "part", r.PathValue("part"), &part, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "part", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMessageImage(w, r, id, part)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SendMessage operation middleware
 func (siw *ServerInterfaceWrapper) SendMessage(w http.ResponseWriter, r *http.Request) {
 
@@ -2267,6 +2501,209 @@ func (siw *ServerInterfaceWrapper) OpenTask(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.OpenTask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// QueueMessage operation middleware
+func (siw *ServerInterfaceWrapper) QueueMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QueueMessage(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResumeQueue operation middleware
+func (siw *ServerInterfaceWrapper) ResumeQueue(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResumeQueue(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// WithdrawMessage operation middleware
+func (siw *ServerInterfaceWrapper) WithdrawMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "item" -------------
+	var item int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "item", r.PathValue("item"), &item, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params WithdrawMessageParams
+
+	// ------------- Required query parameter "operation_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "operation_id", r.URL.Query(), &params.OperationId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "operation_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operation_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "revision" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "revision", r.URL.Query(), &params.Revision, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "revision"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "revision", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.WithdrawMessage(w, r, id, item, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EditQueuedMessage operation middleware
+func (siw *ServerInterfaceWrapper) EditQueuedMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "item" -------------
+	var item int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "item", r.PathValue("item"), &item, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EditQueuedMessage(w, r, id, item)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeSettings operation middleware
+func (siw *ServerInterfaceWrapper) ChangeSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeSettings(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SelectWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) SelectWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SelectWorkflow(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2423,8 +2860,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/outcomes", wrapper.GetTaskOutcomes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.RenameTask)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/images/{part}", wrapper.GetMessageImage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/messages", wrapper.SendMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/open", wrapper.OpenTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue", wrapper.QueueMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/resume", wrapper.ResumeQueue)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/{item}", wrapper.WithdrawMessage)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/{item}", wrapper.EditQueuedMessage)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/settings", wrapper.ChangeSettings)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/workflow", wrapper.SelectWorkflow)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/workspace-resolution", wrapper.ResolveWorkspace)
 
 	return m
@@ -3149,9 +3593,86 @@ func (response RenameTask500JSONResponse) VisitRenameTaskResponse(w http.Respons
 	return err
 }
 
+type GetMessageImageRequestObject struct {
+	Id   string `json:"id"`
+	Part string `json:"part"`
+}
+
+type GetMessageImageResponseObject interface {
+	VisitGetMessageImageResponse(w http.ResponseWriter) error
+}
+
+type GetMessageImage200ImagejpegResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetMessageImage200ImagejpegResponse) VisitGetMessageImageResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/jpeg")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetMessageImage200ImagepngResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetMessageImage200ImagepngResponse) VisitGetMessageImageResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/png")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetMessageImage404JSONResponse WebCommandError
+
+func (response GetMessageImage404JSONResponse) VisitGetMessageImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMessageImage500JSONResponse WebCommandError
+
+func (response GetMessageImage500JSONResponse) VisitGetMessageImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SendMessageRequestObject struct {
 	Id   string `json:"id"`
-	Body *SendMessageJSONRequestBody
+	Body *multipart.Reader
 }
 
 type SendMessageResponseObject interface {
@@ -3279,6 +3800,398 @@ func (response OpenTask500JSONResponse) VisitOpenTaskResponse(w http.ResponseWri
 	return err
 }
 
+type QueueMessageRequestObject struct {
+	Id   string `json:"id"`
+	Body *multipart.Reader
+}
+
+type QueueMessageResponseObject interface {
+	VisitQueueMessageResponse(w http.ResponseWriter) error
+}
+
+type QueueMessage202JSONResponse WebReceipt
+
+func (response QueueMessage202JSONResponse) VisitQueueMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueueMessage400JSONResponse WebCommandError
+
+func (response QueueMessage400JSONResponse) VisitQueueMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueueMessage409JSONResponse WebCommandError
+
+func (response QueueMessage409JSONResponse) VisitQueueMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueueMessage500JSONResponse WebCommandError
+
+func (response QueueMessage500JSONResponse) VisitQueueMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeQueueRequestObject struct {
+	Id   string `json:"id"`
+	Body *ResumeQueueJSONRequestBody
+}
+
+type ResumeQueueResponseObject interface {
+	VisitResumeQueueResponse(w http.ResponseWriter) error
+}
+
+type ResumeQueue202JSONResponse WebReceipt
+
+func (response ResumeQueue202JSONResponse) VisitResumeQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeQueue400JSONResponse WebCommandError
+
+func (response ResumeQueue400JSONResponse) VisitResumeQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeQueue409JSONResponse WebCommandError
+
+func (response ResumeQueue409JSONResponse) VisitResumeQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeQueue500JSONResponse WebCommandError
+
+func (response ResumeQueue500JSONResponse) VisitResumeQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WithdrawMessageRequestObject struct {
+	Id     string `json:"id"`
+	Item   int64  `json:"item"`
+	Params WithdrawMessageParams
+}
+
+type WithdrawMessageResponseObject interface {
+	VisitWithdrawMessageResponse(w http.ResponseWriter) error
+}
+
+type WithdrawMessage202JSONResponse WebReceipt
+
+func (response WithdrawMessage202JSONResponse) VisitWithdrawMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WithdrawMessage400JSONResponse WebCommandError
+
+func (response WithdrawMessage400JSONResponse) VisitWithdrawMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WithdrawMessage409JSONResponse WebCommandError
+
+func (response WithdrawMessage409JSONResponse) VisitWithdrawMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type WithdrawMessage500JSONResponse WebCommandError
+
+func (response WithdrawMessage500JSONResponse) VisitWithdrawMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditQueuedMessageRequestObject struct {
+	Id   string `json:"id"`
+	Item int64  `json:"item"`
+	Body *multipart.Reader
+}
+
+type EditQueuedMessageResponseObject interface {
+	VisitEditQueuedMessageResponse(w http.ResponseWriter) error
+}
+
+type EditQueuedMessage202JSONResponse WebReceipt
+
+func (response EditQueuedMessage202JSONResponse) VisitEditQueuedMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditQueuedMessage400JSONResponse WebCommandError
+
+func (response EditQueuedMessage400JSONResponse) VisitEditQueuedMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditQueuedMessage409JSONResponse WebCommandError
+
+func (response EditQueuedMessage409JSONResponse) VisitEditQueuedMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditQueuedMessage500JSONResponse WebCommandError
+
+func (response EditQueuedMessage500JSONResponse) VisitEditQueuedMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSettingsRequestObject struct {
+	Id   string `json:"id"`
+	Body *ChangeSettingsJSONRequestBody
+}
+
+type ChangeSettingsResponseObject interface {
+	VisitChangeSettingsResponse(w http.ResponseWriter) error
+}
+
+type ChangeSettings202JSONResponse WebReceipt
+
+func (response ChangeSettings202JSONResponse) VisitChangeSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSettings400JSONResponse WebCommandError
+
+func (response ChangeSettings400JSONResponse) VisitChangeSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSettings409JSONResponse WebCommandError
+
+func (response ChangeSettings409JSONResponse) VisitChangeSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSettings500JSONResponse WebCommandError
+
+func (response ChangeSettings500JSONResponse) VisitChangeSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SelectWorkflowRequestObject struct {
+	Id   string `json:"id"`
+	Body *SelectWorkflowJSONRequestBody
+}
+
+type SelectWorkflowResponseObject interface {
+	VisitSelectWorkflowResponse(w http.ResponseWriter) error
+}
+
+type SelectWorkflow202JSONResponse WebReceipt
+
+func (response SelectWorkflow202JSONResponse) VisitSelectWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SelectWorkflow400JSONResponse WebCommandError
+
+func (response SelectWorkflow400JSONResponse) VisitSelectWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SelectWorkflow409JSONResponse WebCommandError
+
+func (response SelectWorkflow409JSONResponse) VisitSelectWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SelectWorkflow500JSONResponse WebCommandError
+
+func (response SelectWorkflow500JSONResponse) VisitSelectWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ResolveWorkspaceRequestObject struct {
 	Body *ResolveWorkspaceJSONRequestBody
 }
@@ -3385,11 +4298,32 @@ type StrictServerInterface interface {
 	// (PATCH /api/v1/web/tasks/{id})
 	RenameTask(ctx context.Context, request RenameTaskRequestObject) (RenameTaskResponseObject, error)
 
+	// (GET /api/v1/web/tasks/{id}/images/{part})
+	GetMessageImage(ctx context.Context, request GetMessageImageRequestObject) (GetMessageImageResponseObject, error)
+
 	// (POST /api/v1/web/tasks/{id}/messages)
 	SendMessage(ctx context.Context, request SendMessageRequestObject) (SendMessageResponseObject, error)
 
 	// (POST /api/v1/web/tasks/{id}/open)
 	OpenTask(ctx context.Context, request OpenTaskRequestObject) (OpenTaskResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/queue)
+	QueueMessage(ctx context.Context, request QueueMessageRequestObject) (QueueMessageResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/queue/resume)
+	ResumeQueue(ctx context.Context, request ResumeQueueRequestObject) (ResumeQueueResponseObject, error)
+
+	// (DELETE /api/v1/web/tasks/{id}/queue/{item})
+	WithdrawMessage(ctx context.Context, request WithdrawMessageRequestObject) (WithdrawMessageResponseObject, error)
+
+	// (PATCH /api/v1/web/tasks/{id}/queue/{item})
+	EditQueuedMessage(ctx context.Context, request EditQueuedMessageRequestObject) (EditQueuedMessageResponseObject, error)
+
+	// (PATCH /api/v1/web/tasks/{id}/settings)
+	ChangeSettings(ctx context.Context, request ChangeSettingsRequestObject) (ChangeSettingsResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/workflow)
+	SelectWorkflow(ctx context.Context, request SelectWorkflowRequestObject) (SelectWorkflowResponseObject, error)
 
 	// (POST /api/v1/web/workspace-resolution)
 	ResolveWorkspace(ctx context.Context, request ResolveWorkspaceRequestObject) (ResolveWorkspaceResponseObject, error)
@@ -3781,18 +4715,45 @@ func (sh *strictHandler) RenameTask(w http.ResponseWriter, r *http.Request, id s
 	}
 }
 
+// GetMessageImage operation middleware
+func (sh *strictHandler) GetMessageImage(w http.ResponseWriter, r *http.Request, id string, part string) {
+	var request GetMessageImageRequestObject
+
+	request.Id = id
+	request.Part = part
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMessageImage(ctx, request.(GetMessageImageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMessageImage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMessageImageResponseObject); ok {
+		if err := validResponse.VisitGetMessageImageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SendMessage operation middleware
 func (sh *strictHandler) SendMessage(w http.ResponseWriter, r *http.Request, id string) {
 	var request SendMessageRequestObject
 
 	request.Id = id
 
-	var body SendMessageJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
 		return
+	} else {
+		request.Body = reader
 	}
-	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.SendMessage(ctx, request.(SendMessageRequestObject))
@@ -3840,6 +4801,200 @@ func (sh *strictHandler) OpenTask(w http.ResponseWriter, r *http.Request, id str
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(OpenTaskResponseObject); ok {
 		if err := validResponse.VisitOpenTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// QueueMessage operation middleware
+func (sh *strictHandler) QueueMessage(w http.ResponseWriter, r *http.Request, id string) {
+	var request QueueMessageRequestObject
+
+	request.Id = id
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.QueueMessage(ctx, request.(QueueMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "QueueMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(QueueMessageResponseObject); ok {
+		if err := validResponse.VisitQueueMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResumeQueue operation middleware
+func (sh *strictHandler) ResumeQueue(w http.ResponseWriter, r *http.Request, id string) {
+	var request ResumeQueueRequestObject
+
+	request.Id = id
+
+	var body ResumeQueueJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ResumeQueue(ctx, request.(ResumeQueueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResumeQueue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResumeQueueResponseObject); ok {
+		if err := validResponse.VisitResumeQueueResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// WithdrawMessage operation middleware
+func (sh *strictHandler) WithdrawMessage(w http.ResponseWriter, r *http.Request, id string, item int64, params WithdrawMessageParams) {
+	var request WithdrawMessageRequestObject
+
+	request.Id = id
+	request.Item = item
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.WithdrawMessage(ctx, request.(WithdrawMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "WithdrawMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(WithdrawMessageResponseObject); ok {
+		if err := validResponse.VisitWithdrawMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EditQueuedMessage operation middleware
+func (sh *strictHandler) EditQueuedMessage(w http.ResponseWriter, r *http.Request, id string, item int64) {
+	var request EditQueuedMessageRequestObject
+
+	request.Id = id
+	request.Item = item
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.EditQueuedMessage(ctx, request.(EditQueuedMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EditQueuedMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EditQueuedMessageResponseObject); ok {
+		if err := validResponse.VisitEditQueuedMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ChangeSettings operation middleware
+func (sh *strictHandler) ChangeSettings(w http.ResponseWriter, r *http.Request, id string) {
+	var request ChangeSettingsRequestObject
+
+	request.Id = id
+
+	var body ChangeSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ChangeSettings(ctx, request.(ChangeSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ChangeSettingsResponseObject); ok {
+		if err := validResponse.VisitChangeSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SelectWorkflow operation middleware
+func (sh *strictHandler) SelectWorkflow(w http.ResponseWriter, r *http.Request, id string) {
+	var request SelectWorkflowRequestObject
+
+	request.Id = id
+
+	var body SelectWorkflowJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SelectWorkflow(ctx, request.(SelectWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SelectWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SelectWorkflowResponseObject); ok {
+		if err := validResponse.VisitSelectWorkflowResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

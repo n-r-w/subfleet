@@ -34,6 +34,11 @@ type webOperation struct {
 		In       string `yaml:"in"`
 		Required bool   `yaml:"required"`
 	} `yaml:"parameters"`
+	RequestBody struct {
+		Content map[string]struct {
+			Schema webSchema `yaml:"schema"`
+		} `yaml:"content"`
+	} `yaml:"requestBody"`
 	Responses map[string]struct {
 		Content map[string]struct {
 			Schema webSchema `yaml:"schema"`
@@ -47,8 +52,9 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	// Arrange the emitted OpenAPI contract parsed from openapi.yaml.
 	var contract struct {
 		Paths map[string]struct {
-			Get  *webOperation `yaml:"get"`
-			Post *webOperation `yaml:"post"`
+			Get   *webOperation `yaml:"get"`
+			Post  *webOperation `yaml:"post"`
+			Patch *webOperation `yaml:"patch"`
 		} `yaml:"paths"`
 		Components struct {
 			Schemas map[string]webSchema `yaml:"schemas"`
@@ -66,10 +72,13 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 
 	// Assert launch, recovery and admission use the same generated web subset as browsing.
 	for path, id := range map[string]string{
-		"/api/v1/web/workspace-resolution": "ResolveWorkspace",
-		"/api/v1/web/tasks":                "CreateTask",
-		"/api/v1/web/tasks/{id}/open":      "OpenTask",
-		"/api/v1/web/tasks/{id}/messages":  "SendMessage",
+		"/api/v1/web/workspace-resolution":    "ResolveWorkspace",
+		"/api/v1/web/tasks":                   "CreateTask",
+		"/api/v1/web/tasks/{id}/open":         "OpenTask",
+		"/api/v1/web/tasks/{id}/messages":     "SendMessage",
+		"/api/v1/web/tasks/{id}/queue":        "QueueMessage",
+		"/api/v1/web/tasks/{id}/queue/resume": "ResumeQueue",
+		"/api/v1/web/tasks/{id}/workflow":     "SelectWorkflow",
 	} {
 		op := contract.Paths[path].Post
 		require.NotNil(t, op, path)
@@ -80,10 +89,19 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 			require.Contains(t, op.Responses, "409")
 		}
 	}
+	// Assert message operations describe multipart metadata and ordered uploads.
+	for _, op := range []*webOperation{
+		contract.Paths["/api/v1/web/tasks/{id}/messages"].Post,
+		contract.Paths["/api/v1/web/tasks/{id}/queue"].Post,
+		contract.Paths["/api/v1/web/tasks/{id}/queue/{item}"].Patch,
+	} {
+		require.Contains(t, op.RequestBody.Content, "multipart/form-data")
+	}
 	// Assert read operations remain available independently of command admission.
 	for path, id := range map[string]string{
 		"/api/v1/web/tasks":                    "GetTasks",
 		"/api/v1/web/launch-options":           "GetLaunchOptions",
+		"/api/v1/web/tasks/{id}/images/{part}": "GetMessageImage",
 		"/api/v1/web/operations/{operationId}": "GetOperation",
 		"/api/v1/web/tasks/outcomes":           "GetTaskOutcomes",
 		"/api/v1/web/tasks/{id}":               "GetTask",

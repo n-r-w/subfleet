@@ -3,6 +3,7 @@ import { Button, Input } from 'antd';
 import { useState } from 'react';
 import type { Chat } from '../api/types';
 import type { Workbench } from '../state/useWorkbench';
+import { Attachments } from './Attachments';
 
 export function OperationStatus({
   work,
@@ -15,9 +16,13 @@ export function OperationStatus({
   chat?: Chat;
   current?: boolean;
 }) {
-  const op = work.local.pending[id];
+  const op = work.pending(id);
   const error = work.errors[id];
-  const intent = op?.intent ?? work.local.failed?.[id];
+  const operation = op ?? work.local.failed?.[id];
+  const intent = operation?.intent;
+  const source = operation?.source;
+  const failed = !op ? operation?.receipt : undefined;
+  const original = intent?.kind === 'edit' ? work.local.edits[id] : work.local.drafts[id];
   const retryAllowed =
     current &&
     work.enabled &&
@@ -26,37 +31,54 @@ export function OperationStatus({
     <>
       {work.storageError && <div role="alert">{work.storageError}</div>}
       {error && <div role="alert">{error.message}</div>}
-      {intent?.kind === 'send' && work.local.drafts[id] !== intent.body.text && !op?.receipt && (
+      {failed && (
+        <div role="alert">
+          {failed.kind} ·{' '}
+          {failed.disposition === 'uncertain' || failed.delivery === 'uncertain'
+            ? 'Delivery uncertain. Check history before sending again.'
+            : failed.delivery === 'acknowledged'
+              ? 'Accepted, but the turn failed.'
+              : 'Not delivered.'}{' '}
+          {!error && failed.error}
+        </div>
+      )}
+      {source && source !== original && failed?.delivery !== 'acknowledged' && (
         <details>
           <summary>Original instruction</summary>
-          <pre className="sf-plain-text">{intent.body.text}</pre>
+          <pre className="sf-plain-text">{source.text}</pre>
+          <Attachments task={id} images={source.images} />
+          {!op && !original && intent?.kind !== 'edit' && (
+            <Button size="small" onClick={() => work.draft(id, source)}>
+              Restore draft
+            </Button>
+          )}
         </details>
       )}
-      {op &&
-        (op.receipt ? (
-          <small>Submitted · awaiting outcome</small>
-        ) : (
-          <div role="status">
-            Unconfirmed {op.intent.kind} · checking receipt. {op.error}
-            {(op.error || !work.live) && <span> Do not submit a second request.</span>}
-            {op.intent.kind === 'create' && (
-              <p>
-                {op.intent.body.configuration} · {op.intent.body.physical_cwd} ·{' '}
-                {op.intent.body.workflow}
-              </p>
-            )}
-            {op.intent.kind === 'rename' && <p>{op.intent.body.title}</p>}
-            {op.error && (
-              <Button
-                size="small"
-                disabled={!retryAllowed}
-                onClick={() => void work.run(op.intent, op)}
-              >
-                Retry original request
-              </Button>
-            )}
-          </div>
-        ))}
+      {work.awaiting(id).map((delivery) => (
+        <small key={delivery.id}>{delivery.intent.kind} submitted · awaiting outcome</small>
+      ))}
+      {op && (
+        <div role="status">
+          Unconfirmed {op.intent.kind} · checking receipt. {op.error}
+          {(op.error || !work.live) && <span> Do not submit a second request.</span>}
+          {op.intent.kind === 'create' && (
+            <p>
+              {op.intent.body.configuration} · {op.intent.body.physical_cwd} ·{' '}
+              {op.intent.body.workflow}
+            </p>
+          )}
+          {op.intent.kind === 'rename' && <p>{op.intent.body.title}</p>}
+          {op.error && (
+            <Button
+              size="small"
+              disabled={!retryAllowed}
+              onClick={() => void work.run(op.intent, op)}
+            >
+              Retry original request
+            </Button>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -70,7 +92,7 @@ interface Props {
 
 export function ManageChat({ work, id, chat, current, title }: Props & { title: string }) {
   const [rename, setRename] = useState<string>();
-  const disabled = !current || !work.enabled || !!work.local.pending[id];
+  const disabled = !current || !work.enabled || !!work.pending(id);
   if (rename !== undefined)
     return (
       <form
@@ -115,53 +137,5 @@ export function ManageChat({ work, id, chat, current, title }: Props & { title: 
         </Button>
       )}
     </>
-  );
-}
-
-export function Instruction({ work, id, chat, current }: Props) {
-  const text = work.local.drafts[id] ?? '';
-  const disabled =
-    !current || !work.enabled || !chat.can_send || !text.trim() || !!work.local.pending[id];
-  function send() {
-    if (!disabled) void work.run({ kind: 'send', task: id, body: { text } });
-  }
-  return (
-    <section className="sf-composer">
-      {chat.error && (
-        <div role="alert">
-          {chat.delivery && `${chat.delivery} · `}
-          {chat.error}{' '}
-          {chat.can_open
-            ? 'Reopen this chat to continue.'
-            : 'Review the history or start a new chat.'}
-        </div>
-      )}
-      <OperationStatus work={work} id={id} chat={chat} current={current} />
-      <Input.TextArea
-        aria-label="Instruction"
-        placeholder="Write an instruction…"
-        autoSize={{ minRows: 2, maxRows: 8 }}
-        value={text}
-        readOnly={!work.ready}
-        onChange={(event) => work.draft(id, event.target.value)}
-        onKeyDown={(event) => {
-          if (
-            event.key === 'Enter' &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing &&
-            event.keyCode !== 229
-          ) {
-            event.preventDefault();
-            send();
-          }
-        }}
-      />
-      <div className="sf-row">
-        <small>Shift+Enter for a new line</small>
-        <Button size="small" type="primary" disabled={disabled} onClick={send}>
-          Send ↵
-        </Button>
-      </div>
-    </section>
   );
 }

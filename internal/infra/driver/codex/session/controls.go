@@ -1,0 +1,214 @@
+package session
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
+)
+
+const (
+	settingsUpdated = "thread/settings/updated"
+	updateSettings  = "thread/settings/update"
+	listModels      = "model/list"
+)
+
+type sessionControls struct {
+	thread string
+	epoch  uint64
+	events chan<- uc.DriverEvent
+	caps   chat.Capabilities
+}
+
+func (t *Transport) qualify(
+	ctx context.Context,
+	id string,
+	raw jsontext.Value,
+	req uc.LaunchRequest,
+	plan launch.Plan,
+	events chan<- uc.DriverEvent,
+) error {
+	// Codex materializes a fresh rollout only on user input, not thread/start.
+	if err := checkThread(raw, req.PhysicalCWD, plan.Model); err != nil {
+		return err
+	}
+	if err := t.checkTools(ctx, id, plan.Bridge.OrEmpty()); err != nil {
+		return err
+	}
+	if !plan.ManagedControls {
+		return nil
+	}
+	return t.discover(ctx, id, raw, req.Epoch, events)
+}
+
+func (t *Transport) discover(
+	ctx context.Context,
+	id string,
+	thread jsontext.Value,
+	epoch uint64,
+	events chan<- uc.DriverEvent,
+) error {
+	var initial struct {
+		Model    string `json:"model"`
+		Effort   string `json:"reasoningEffort"`
+		Provider string `json:"modelProvider"`
+	}
+	if err := json.Unmarshal(thread, &initial); err != nil {
+		return err
+	}
+	models, err := t.models(ctx, initial.Provider)
+	if err != nil {
+		if _, unsupported := errors.AsType[framing.RPCError](err); !unsupported {
+			return err
+		}
+		models = nil
+	}
+	// Reserve room for the JSON envelope, visible text and context as well as base64 padding.
+	const reservedBytes = 2 << 20
+	const maxImageBytes = (framing.MaxRPCFrame - reservedBytes) / 4 * 3
+	caps := chat.Capabilities{
+		ImageBytes:  maxImageBytes,
+		SteerImages: true,
+		Revision:    1,
+		Models:      models,
+		Effective:   mo.None[chat.Selection](),
+		Steer:       true,
+		Commands:    nil,
+	}
+	if initial.Model != "" {
+		caps.Effective = mo.Some(chat.Selection{
+			Model:    initial.Model,
+			Thinking: initial.Effort,
+		})
+	}
+	t.controls = sessionControls{
+		thread: id,
+		epoch:  epoch,
+		events: events,
+		caps:   caps,
+	}
+	return t.controls.publish(ctx)
+}
+
+func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, error) {
+	params := map[string]string{}
+	if provider != "" {
+		params["modelProvider"] = provider
+	}
+	var models []chat.Model
+	for {
+		raw, err := t.Call(ctx, listModels, params, ignoreNotification)
+		if err != nil {
+			return nil, err
+		}
+		var page struct {
+			Data []struct {
+				Name       string   `json:"model"`
+				Hidden     bool     `json:"hidden"`
+				Modalities []string `json:"inputModalities"`
+				Efforts    []struct {
+					Value string `json:"reasoningEffort"`
+				} `json:"supportedReasoningEfforts"`
+			} `json:"data"`
+			Cursor string `json:"nextCursor"`
+		}
+		if err = json.Unmarshal(raw, &page); err != nil {
+			return nil, fmt.Errorf("read Codex models: %w", err)
+		}
+		for _, v := range page.Data {
+			if v.Name == "" || v.Hidden {
+				continue
+			}
+			thinking := make([]string, 0, len(v.Efforts))
+			for _, e := range v.Efforts {
+				thinking = append(thinking, e.Value)
+			}
+			models = append(models, chat.Model{
+				Name:     v.Name,
+				Thinking: thinking,
+				Images:   slices.Contains(v.Modalities, "image"),
+			})
+		}
+		if page.Cursor == "" {
+			return models, nil
+		}
+		params["cursor"] = page.Cursor
+	}
+}
+
+func (c sessionControls) publish(ctx context.Context) error {
+	e := uc.NewBarrierEvent(uc.CapabilitiesChanged, c.epoch)
+	e.Capabilities = c.caps
+	return e.Publish(ctx, c.events)
+}
+
+func (t *Transport) observeSettings(ctx context.Context, f framing.Envelope) error {
+	var n struct {
+		Thread   string `json:"threadId"`
+		Settings struct {
+			Model  string `json:"model"`
+			Effort string `json:"effort"`
+		} `json:"threadSettings"`
+	}
+	if err := json.Unmarshal(f.Params, &n); err != nil {
+		return err
+	}
+	c := &t.controls
+	if n.Thread != c.thread {
+		return nil
+	}
+	c.caps.Revision++
+	c.caps.Effective = mo.Some(chat.Selection{
+		Model:    n.Settings.Model,
+		Thinking: n.Settings.Effort,
+	})
+	return c.publish(ctx)
+}
+
+// Select requires a thread-scoped readback, not just an empty JSON-RPC result.
+func (t *Transport) Select(ctx context.Context, want chat.Selection) error {
+	c := &t.controls
+	if !c.caps.Supports(want) {
+		return errors.New("unsupported Codex model or reasoning effort")
+	}
+	if c.caps.Effective == mo.Some(want) {
+		return nil
+	}
+	before := c.caps.Revision
+	params := map[string]string{framing.NativeThreadKey: c.thread, "model": want.Model}
+	if want.Thinking != "" {
+		params["effort"] = want.Thinking
+	}
+	if _, err := t.Call(ctx, updateSettings, params, ignoreNotification); err != nil {
+		return err
+	}
+	for before == c.caps.Revision {
+		frame, err := t.Receive(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("await effective Codex settings: %w", err)
+		}
+		if dispatchErr := t.Dispatch(ctx, frame, ignoreNotification); dispatchErr != nil {
+			return dispatchErr
+		}
+	}
+	actual := c.caps.Effective.OrEmpty()
+	if actual != want {
+		return fmt.Errorf(
+			"effective Codex selection %s / %s instead of %s / %s",
+			actual.Model,
+			actual.Thinking,
+			want.Model,
+			want.Thinking,
+		)
+	}
+	return nil
+}

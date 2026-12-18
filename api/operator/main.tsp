@@ -781,21 +781,127 @@ model WebTitle extends WebIntent {
   title: string;
 }
 
-model WebMessage extends WebIntent {
+model WebQueuedMessage extends WebIntent {
   text: string;
+}
+
+model WebMessage extends WebQueuedMessage {
+  /** Supplying a target requests Steer, never a new turn. */
+  steer_attempt?: int64;
+  /** Advertised command name including the slash. Mutually exclusive with steer_attempt. */
+  command?: string;
+  /** Required with capability_revision for commands and Steer. */
+  epoch?: int64;
+  capability_revision?: int64;
+}
+
+model WebEditMessage extends WebQueuedMessage {
+  /** Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all. */
+  image_ids: string[];
+  revision: int64;
+}
+
+model WebResumeQueue extends WebIntent {
+  revision: int64;
+}
+
+model WebSettings extends WebIntent {
+  epoch: int64;
+  capability_revision: int64;
+  revision: int64;
+  `model`: string;
+  thinking: string;
+}
+
+model WebWorkflowChoice extends WebIntent {
+  workflow: string;
+  catalog_revision: string;
+  /** Both fields are required to confirm replacement. */
+  run_id?: string;
+  revision?: int64;
+}
+
+model WebImage {
+  id: string;
+  media_type: string;
+  size: int32;
+  width: int32;
+  height: int32;
+}
+
+model WebImageLimits {
+  max_count: int32;
+  max_bytes: int32;
+  max_total_bytes: int32;
+  max_pixels: int32;
+  media_types: string[];
+}
+
+model WebPendingMessage {
+  images: WebImage[];
+  id: int64;
+  revision: int64;
+  text: string;
+}
+
+model WebModelChoice {
+  `model`: string;
+  thinking: string[];
+  images: boolean;
+}
+
+model WebSelection {
+  `model`: string;
+  thinking: string;
+}
+
+model WebNativeCommand {
+  name: string;
+  source: string;
+}
+
+model WebControls {
+  /** Available for ordinary input on the desired (otherwise effective) model. */
+  images?: WebImageLimits;
+  /** Steering uses the active model, independent of pending settings. */
+  steer_images?: WebImageLimits;
+  queue: WebPendingMessage[];
+  queue_revision: int64;
+  paused: boolean;
+  can_resume: boolean;
+  can_queue: boolean;
+  can_steer: boolean;
+  steer: boolean;
+  can_select_workflow: boolean;
+  capability_revision: int64;
+  models: WebModelChoice[];
+  commands: WebNativeCommand[];
+  effective?: WebSelection;
+  desired?: WebSelection;
+  pending: boolean;
+  settings_revision: int64;
+  active_operation?: string;
 }
 
 /** Admission is not evidence that an assistant accepted input. */
 model WebReceipt extends WebIntent {
+  images?: WebImage[];
   task_id: string;
   kind: string;
   epoch: int64;
   attempt_id?: int64;
   disposition: string;
+  /** Native delivery of an ordinary Send or resumed item, independent of its final result. */
+  delivery?: string;
   error?: string;
+  item_id?: int64;
+  revision?: int64;
+  run_id?: string;
+  text?: string;
 }
 
 model WebChat {
+  controls?: WebControls;
   status: string;
   epoch: int64;
   revision: int64;
@@ -809,7 +915,10 @@ model WebChat {
 
 /** Stable item coordinates within a managed attempt. A full update replaces prior deltas. */
 model WebChatItem {
+  images?: WebImage[];
   attempt_id: int64;
+  /** Stable identity of the original direct or queued instruction. */
+  message_id?: int64;
   item_id: string;
   text?: string;
   delivery?: string;
@@ -870,11 +979,80 @@ op openTask(@path id: string, @body input: WebIntent): { @statusCode status: 202
   | { @statusCode status: 409; @body detail: WebCommandError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
+/** Send JSON metadata first, then one images field per PNG or JPEG in display order. */
+model WebUpload<T> {
+  metadata: HttpPart<T>;
+  images?: HttpPart<bytes>[];
+}
+
+@get
+@route("/api/v1/web/tasks/{id}/images/{part}")
+@operationId("GetMessageImage")
+@tag("web")
+op getMessageImage(@path id: string, @path part: string):
+  { @statusCode status: 200; @header contentType: "image/png" | "image/jpeg"; @body image: bytes; }
+  | { @statusCode status: 404; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
 @post
 @route("/api/v1/web/tasks/{id}/messages")
 @operationId("SendMessage")
 @tag("web")
-op sendMessage(@path id: string, @body input: WebMessage): { @statusCode status: 202; @body receipt: WebReceipt; }
+op sendMessage(@path id: string, @multipartBody input: WebUpload<WebMessage>): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/tasks/{id}/queue")
+@operationId("QueueMessage")
+@tag("web")
+op queueMessage(@path id: string, @multipartBody input: WebUpload<WebQueuedMessage>): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@patch
+@route("/api/v1/web/tasks/{id}/queue/{item}")
+@operationId("EditQueuedMessage")
+@tag("web")
+op editQueuedMessage(@path id: string, @path item: int64, @multipartBody input: WebUpload<WebEditMessage>): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@delete
+@route("/api/v1/web/tasks/{id}/queue/{item}")
+@operationId("WithdrawMessage")
+@tag("web")
+op withdrawMessage(@path id: string, @path item: int64, @query operation_id: string, @query revision: int64): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/tasks/{id}/queue/resume")
+@operationId("ResumeQueue")
+@tag("web")
+op resumeQueue(@path id: string, @body input: WebResumeQueue): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@patch
+@route("/api/v1/web/tasks/{id}/settings")
+@operationId("ChangeSettings")
+@tag("web")
+op changeSettings(@path id: string, @body input: WebSettings): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/tasks/{id}/workflow")
+@operationId("SelectWorkflow")
+@tag("web")
+op selectWorkflow(@path id: string, @body input: WebWorkflowChoice): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
   | { @statusCode status: 409; @body detail: WebCommandError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };

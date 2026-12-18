@@ -26,7 +26,7 @@ func Effect(ctx context.Context, tx *sql.Tx, owner, target string) error {
 	var attempt int64
 	if err := tx.QueryRowContext(ctx, link, target, id, owner, chat.Working).Scan(&attempt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return errors.New("managed call no longer belongs to this turn")
+			return mcp.ErrStaleCall
 		}
 		return err
 	}
@@ -49,6 +49,8 @@ func Call(
 ) error {
 	return Managed(ctx, tx, owner, kind, chat.Item{
 		AttemptID:  attempt,
+		MessageID:  0,
+		Images:     nil,
 		ID:         id,
 		CallID:     id,
 		Tool:       "",

@@ -19,6 +19,7 @@ func mapChat(c mo.Option[chat.State]) *webapi.WebChat {
 		return nil
 	}
 	return &webapi.WebChat{
+		Controls:  mapControls(state),
 		Status:    state.Status,
 		Epoch:     state.Epoch,
 		Revision:  state.Version.Revision,
@@ -33,12 +34,18 @@ func mapChat(c mo.Option[chat.State]) *webapi.WebChat {
 
 func mapReceipt(r chat.Receipt) webapi.WebReceipt {
 	return webapi.WebReceipt{
+		Images:      optionalImages(r.Images),
+		ItemId:      mo.EmptyableToOption(r.ItemID).ToPointer(),
+		Revision:    mo.EmptyableToOption(r.Revision).ToPointer(),
+		RunId:       mo.EmptyableToOption(r.RunID).ToPointer(),
+		Text:        mo.EmptyableToOption(r.Text).ToPointer(),
 		OperationId: r.OperationID,
 		TaskId:      r.TaskID,
 		Kind:        r.Kind,
 		Epoch:       r.Epoch,
 		AttemptId:   mo.EmptyableToOption(r.AttemptID).ToPointer(),
 		Disposition: r.Disposition,
+		Delivery:    mo.EmptyableToOption(string(r.Delivery)).ToPointer(),
 		Error:       mo.EmptyableToOption(r.Diagnostic).ToPointer(),
 	}
 }
@@ -143,19 +150,15 @@ func (s *Service) CreateTask(
 			Current:  nil,
 		}, nil
 	}
-	receipt, err := s.workbench.Execute(ctx, Command{
-		ID:     b.OperationId,
-		Kind:   chat.Create,
-		Target: "",
-		Text:   "",
-		Workspace: Workspace{
-			CWD:           b.Cwd,
-			Configuration: b.Configuration,
-			Revision:      b.Revision,
-		},
-		PhysicalCWD: b.PhysicalCwd,
-		Workflow:    lo.FromPtr(b.Workflow),
-	})
+	cmd := taskCommand(chat.Create, b.OperationId, "", "")
+	cmd.Workspace = Workspace{
+		CWD:           b.Cwd,
+		Configuration: b.Configuration,
+		Revision:      b.Revision,
+	}
+	cmd.PhysicalCWD = b.PhysicalCwd
+	cmd.Workflow = lo.FromPtr(b.Workflow)
+	receipt, err := s.workbench.Execute(ctx, cmd)
 	if err == nil {
 		return webapi.CreateTask202JSONResponse(mapReceipt(receipt)), nil
 	}
@@ -171,14 +174,15 @@ func (s *Service) CreateTask(
 }
 
 func taskCommand(kind, id, target, text string) Command {
+	var request chat.Request
+	request.Text = text
 	return Command{
 		Kind:        kind,
 		ID:          id,
 		Target:      target,
-		Text:        text,
+		Request:     request,
 		Workspace:   Workspace{},
 		PhysicalCWD: "",
-		Workflow:    "",
 	}
 }
 
@@ -229,8 +233,33 @@ func (s *Service) SendMessage(
 	ctx context.Context,
 	req webapi.SendMessageRequestObject,
 ) (webapi.SendMessageResponseObject, error) {
-	b := req.Body
-	receipt, err := s.workbench.Execute(ctx, taskCommand(chat.Send, b.OperationId, req.Id, b.Text))
+	var b webapi.WebMessage
+	if err := readMetadata(req.Body, &b); err != nil {
+		return webapi.SendMessage400JSONResponse(uploadError(fieldMetadata, err)), nil
+	}
+	cmd := taskCommand(chat.Send, b.OperationId, req.Id, b.Text)
+	cmd.Epoch = lo.FromPtr(b.Epoch)
+	cmd.CapabilityRevision = lo.FromPtr(b.CapabilityRevision)
+	if b.SteerAttempt != nil {
+		cmd.Kind = chat.Steer
+		cmd.AttemptID = *b.SteerAttempt
+	}
+	if b.Command != nil {
+		cmd.Kind = chat.Native
+		cmd.Command = *b.Command
+		if b.SteerAttempt != nil || cmd.Command == "" {
+			return webapi.SendMessage400JSONResponse{
+				Error:    "invalid command intent",
+				Field:    new("command"),
+				Recovery: "Select one advertised command.",
+				Current:  nil,
+			}, nil
+		}
+	}
+	if issue := cmd.readImages(req.Body, nil); issue != nil {
+		return webapi.SendMessage400JSONResponse(*issue), nil
+	}
+	receipt, err := s.workbench.Execute(ctx, cmd)
 	if err == nil {
 		return webapi.SendMessage202JSONResponse(mapReceipt(receipt)), nil
 	}

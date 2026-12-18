@@ -1,0 +1,85 @@
+//go:build integration
+
+package app
+
+import (
+	"context"
+	"testing"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/testutil/upload"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
+)
+
+// checkCommands verifies quiet capability replacement and explicit command routing without ordinary acceptance.
+func checkCommands(
+	t *testing.T,
+	ctx context.Context,
+	c *operator.ClientWithResponses,
+	id string,
+	open fixtureOpen,
+	snapshot func() *operator.WebTaskResponse,
+) {
+	t.Helper()
+	// Arrange a quiet session advertising a local collision and features its handle cannot implement.
+	before := snapshot()
+	event := uc.NewBarrierEvent(uc.CapabilitiesChanged, open.request.Request.Epoch)
+	event.Capabilities = chat.Capabilities{
+		Revision:    2,
+		SteerImages: false,
+		ImageBytes:  0,
+		Steer:       true,
+		Effective:   mo.None[chat.Selection](),
+		Models:      []chat.Model{{Name: "unavailable", Thinking: nil, Images: false}},
+		Commands:    []chat.Command{{Name: "/new", Source: "peer"}, {Name: "/ping", Source: "peer"}},
+	}
+	require.NoError(t, event.Publish(ctx, open.events))
+	// Act with a delayed replacement.
+	event.Capabilities.Revision = 1
+	event.Capabilities.Commands = nil
+	require.NoError(t, event.Publish(ctx, open.events))
+	// Assert neither a stale update nor an unimplemented capability becomes actionable.
+	view := snapshot()
+	require.Equal(t, before.Cursor, view.Cursor)
+	require.False(t, view.Chat.Controls.Steer)
+	require.Empty(t, view.Chat.Controls.Models)
+	require.Equal(t, []operator.WebNativeCommand{{Name: "/ping", Source: "peer"}}, view.Chat.Controls.Commands)
+	b := operator.WebMessage{
+		OperationId:        "native",
+		Text:               "/new",
+		Epoch:              &view.Chat.Epoch,
+		CapabilityRevision: new(int64(2)),
+		Command:            new("/new"),
+		SteerAttempt:       nil,
+	}
+	send := func() *operator.SendMessageResponse {
+		v, e := upload.SendMessage(ctx, t, c, id, b)
+		require.NoError(t, e)
+		return v
+	}
+	require.NotNil(t, send().JSON400)
+	b.Text = "/unknown"
+	b.Command = new("/unknown")
+	require.NotNil(t, send().JSON409)
+	// Act with the current command; reconcile via SSE even though no ordinary turn was created.
+	b.Text = "/ping foo"
+	b.Command = new("/ping")
+	require.NotNil(t, send().JSON202)
+	resp, reader := openSSEStream(t, ctx, open.request.DaemonURL+"/api/v1/web/stream?task="+id, "", nil)
+	defer func() { _ = resp.Body.Close() }()
+	requireSSEConnected(t, reader)
+	for {
+		frame := readSSEFrame(t, reader)
+		if frame.event == "task_changed" && snapshot().Chat.CanSend {
+			break
+		}
+	}
+	// Assert replay is a receipt read and no prompt was accepted.
+	replay := send()
+	require.Equal(t, "completed", replay.JSON202.Disposition)
+	require.Nil(t, snapshot().Chat.AttemptId)
+}

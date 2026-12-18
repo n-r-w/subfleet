@@ -3,11 +3,15 @@ package mcp
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"log/slog"
 
 	controller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
+
+// ErrStaleCall rejects an effect after its originating binding or turn retired.
+var ErrStaleCall = errors.New("managed call no longer belongs to this turn")
 
 type callKey struct{}
 

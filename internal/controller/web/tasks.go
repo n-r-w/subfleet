@@ -174,7 +174,9 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 	var entry *webapi.WebChatItem
 	if c, ok := item.Chat.Get(); ok {
 		entry = &webapi.WebChatItem{
+			Images:    optionalImages(c.Images),
 			AttemptId: c.AttemptID,
+			MessageId: mo.EmptyableToOption(c.MessageID).ToPointer(),
 			ItemId:    c.ID,
 			Text:      mo.EmptyableToOption(c.Text).ToPointer(),
 			CallId:    mo.EmptyableToOption(c.CallID).ToPointer(),

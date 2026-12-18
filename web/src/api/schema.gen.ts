@@ -311,6 +311,22 @@ export interface paths {
         patch: operations["RenameTask"];
         trace?: never;
     };
+    "/api/v1/web/tasks/{id}/images/{part}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetMessageImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/tasks/{id}/messages": {
         parameters: {
             query?: never;
@@ -337,6 +353,86 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["OpenTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["QueueMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/queue/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ResumeQueue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/queue/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["WithdrawMessage"];
+        options?: never;
+        head?: never;
+        patch: operations["EditQueuedMessage"];
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["ChangeSettings"];
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/workflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SelectWorkflow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -843,6 +939,7 @@ export interface components {
          */
         TranscriptToolState: "pending" | "succeeded" | "failed";
         WebChat: {
+            controls?: components["schemas"]["WebControls"];
             status: string;
             /** Format: int64 */
             epoch: number;
@@ -858,8 +955,14 @@ export interface components {
         };
         /** @description Stable item coordinates within a managed attempt. A full update replaces prior deltas. */
         WebChatItem: {
+            images?: components["schemas"]["WebImage"][];
             /** Format: int64 */
             attempt_id: number;
+            /**
+             * Format: int64
+             * @description Stable identity of the original direct or queued instruction.
+             */
+            message_id?: number;
             item_id: string;
             text?: string;
             delivery?: string;
@@ -875,11 +978,42 @@ export interface components {
             recovery: string;
             current?: components["schemas"]["WebChat"];
         };
+        WebControls: {
+            /** @description Available for ordinary input on the desired (otherwise effective) model. */
+            images?: components["schemas"]["WebImageLimits"];
+            /** @description Steering uses the active model, independent of pending settings. */
+            steer_images?: components["schemas"]["WebImageLimits"];
+            queue: components["schemas"]["WebPendingMessage"][];
+            /** Format: int64 */
+            queue_revision: number;
+            paused: boolean;
+            can_resume: boolean;
+            can_queue: boolean;
+            can_steer: boolean;
+            steer: boolean;
+            can_select_workflow: boolean;
+            /** Format: int64 */
+            capability_revision: number;
+            models: components["schemas"]["WebModelChoice"][];
+            commands: components["schemas"]["WebNativeCommand"][];
+            effective?: components["schemas"]["WebSelection"];
+            desired?: components["schemas"]["WebSelection"];
+            pending: boolean;
+            /** Format: int64 */
+            settings_revision: number;
+            active_operation?: string;
+        };
         WebCreateTask: {
             operation_id: string;
             physical_cwd: string;
             workflow?: string;
         } & components["schemas"]["WebWorkspace"];
+        WebEditMessage: {
+            /** @description Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all. */
+            image_ids: string[];
+            /** Format: int64 */
+            revision: number;
+        } & components["schemas"]["WebQueuedMessage"];
         /**
          * @description Machine-readable error code for Web Monitor file viewer failures.
          * @enum {string}
@@ -923,6 +1057,27 @@ export interface components {
         };
         /** @enum {string} */
         WebGrouping: "feed" | "activity" | "project";
+        WebImage: {
+            id: string;
+            media_type: string;
+            /** Format: int32 */
+            size: number;
+            /** Format: int32 */
+            width: number;
+            /** Format: int32 */
+            height: number;
+        };
+        WebImageLimits: {
+            /** Format: int32 */
+            max_count: number;
+            /** Format: int32 */
+            max_bytes: number;
+            /** Format: int32 */
+            max_total_bytes: number;
+            /** Format: int32 */
+            max_pixels: number;
+            media_types: string[];
+        };
         WebIntent: {
             operation_id: string;
         };
@@ -933,15 +1088,49 @@ export interface components {
             workflows: string[];
         };
         WebMessage: {
-            text: string;
-        } & components["schemas"]["WebIntent"];
+            /**
+             * Format: int64
+             * @description Supplying a target requests Steer, never a new turn.
+             */
+            steer_attempt?: number;
+            /** @description Advertised command name including the slash. Mutually exclusive with steer_attempt. */
+            command?: string;
+            /**
+             * Format: int64
+             * @description Required with capability_revision for commands and Steer.
+             */
+            epoch?: number;
+            /** Format: int64 */
+            capability_revision?: number;
+        } & components["schemas"]["WebQueuedMessage"];
         /**
          * @description Active web monitoring access mode reported by the listener.
          * @enum {string}
          */
         WebMode: "local" | "lan";
+        WebModelChoice: {
+            model: string;
+            thinking: string[];
+            images: boolean;
+        };
+        WebNativeCommand: {
+            name: string;
+            source: string;
+        };
+        WebPendingMessage: {
+            images: components["schemas"]["WebImage"][];
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            revision: number;
+            text: string;
+        };
+        WebQueuedMessage: {
+            text: string;
+        } & components["schemas"]["WebIntent"];
         /** @description Admission is not evidence that an assistant accepted input. */
         WebReceipt: {
+            images?: components["schemas"]["WebImage"][];
             task_id: string;
             kind: string;
             /** Format: int64 */
@@ -949,12 +1138,28 @@ export interface components {
             /** Format: int64 */
             attempt_id?: number;
             disposition: string;
+            /** @description Native delivery of an ordinary Send or resumed item, independent of its final result. */
+            delivery?: string;
             error?: string;
+            /** Format: int64 */
+            item_id?: number;
+            /** Format: int64 */
+            revision?: number;
+            run_id?: string;
+            text?: string;
         } & components["schemas"]["WebIntent"];
         WebResolution: {
             physical_cwd: string;
             workflows: string[];
         } & components["schemas"]["WebWorkspace"];
+        WebResumeQueue: {
+            /** Format: int64 */
+            revision: number;
+        } & components["schemas"]["WebIntent"];
+        WebSelection: {
+            model: string;
+            thinking: string;
+        };
         /** @description Full metadata for a selected session, including live storage fault overlay. */
         WebSessionDetail: {
             id: string;
@@ -1033,6 +1238,16 @@ export interface components {
             latest_activity_at: string;
             context_only?: boolean;
         };
+        WebSettings: {
+            /** Format: int64 */
+            epoch: number;
+            /** Format: int64 */
+            capability_revision: number;
+            /** Format: int64 */
+            revision: number;
+            model: string;
+            thinking: string;
+        } & components["schemas"]["WebIntent"];
         /** @description SSE payload for fleet_changed events notifying the browser to refresh project and session summaries. */
         WebStreamFleetChanged: {
             /** Format: int64 */
@@ -1147,6 +1362,26 @@ export interface components {
         };
         WebTitle: {
             title: string;
+        } & components["schemas"]["WebIntent"];
+        "WebUpload<WebEditMessage>": {
+            metadata: components["schemas"]["WebEditMessage"];
+            images?: string[];
+        };
+        "WebUpload<WebMessage>": {
+            metadata: components["schemas"]["WebMessage"];
+            images?: string[];
+        };
+        "WebUpload<WebQueuedMessage>": {
+            metadata: components["schemas"]["WebQueuedMessage"];
+            images?: string[];
+        };
+        WebWorkflowChoice: {
+            workflow: string;
+            catalog_revision: string;
+            /** @description Both fields are required to confirm replacement. */
+            run_id?: string;
+            /** Format: int64 */
+            revision?: number;
         } & components["schemas"]["WebIntent"];
         WebWorkspace: {
             cwd: string;
@@ -2201,6 +2436,48 @@ export interface operations {
             };
         };
     };
+    GetMessageImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                part: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
     SendMessage: {
         parameters: {
             query?: never;
@@ -2212,7 +2489,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WebMessage"];
+                "multipart/form-data": components["schemas"]["WebUpload<WebMessage>"];
             };
         };
         responses: {
@@ -2266,6 +2543,325 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WebIntent"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    QueueMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["WebUpload<WebQueuedMessage>"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    ResumeQueue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebResumeQueue"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    WithdrawMessage: {
+        parameters: {
+            query: {
+                operation_id: string;
+                revision: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+                item: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    EditQueuedMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["WebUpload<WebEditMessage>"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    ChangeSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSettings"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    SelectWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebWorkflowChoice"];
             };
         };
         responses: {

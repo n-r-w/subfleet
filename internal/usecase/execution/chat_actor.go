@@ -28,8 +28,10 @@ type chatActor struct {
 }
 
 type chatJob struct {
-	handle AgentHandle
-	err    error
+	action  string
+	attempt int64
+	handle  AgentHandle
+	err     error
 }
 
 // apply reads current tool evidence in the same writer decision as the
@@ -49,13 +51,14 @@ func (a *chatActor) apply(ctx context.Context, decide ChatDecision) error {
 			c, e := decide(r)
 			if e == nil && c.Record.State.ID != "" {
 				committed = true
-				committedRecord = c.Record
+				committedRecord = c.Following.OrElse(c.Record)
 				committedRecord.State.Version.Revision++
 			}
 			return c, e
 		},
 	)
-	if err != nil && !errors.Is(err, ErrStaleHandle) && !errors.Is(err, errRetryDenied) {
+	if err != nil && !errors.Is(err, ErrStaleHandle) && !errors.Is(err, errRetryDenied) &&
+		!errors.Is(err, errSelectionChanged) {
 		a.storageFault(ctx, err)
 	}
 	if err == nil && committed {
@@ -79,8 +82,10 @@ func (a *chatActor) run(ctx context.Context) {
 	go func(r ManagedRecord) {
 		h, err := a.open(lifetime, r)
 		a.jobs <- chatJob{
-			handle: h,
-			err:    err,
+			handle:  h,
+			action:  "",
+			attempt: 0,
+			err:     err,
 		}
 	}(a.record)
 	defer func() { cancel(); a.release(ctx) }()
@@ -122,11 +127,11 @@ func (a *chatActor) checkReady(ctx context.Context, listing <-chan struct{}) err
 	if a.busy || listing != nil || a.record.State.Status != chat.Starting {
 		return nil
 	}
-	if err := a.apply(ctx, readyChat); err != nil {
+	if err := a.apply(ctx, a.readyChat); err != nil {
 		return err
 	}
 	if a.record.State.Status == chat.Working {
-		a.input <- struct{}{}
+		a.wake()
 	}
 	return nil
 }
@@ -148,14 +153,28 @@ func (a *chatActor) dispatch(ctx context.Context) {
 	if err := a.apply(ctx, observeChat); err != nil {
 		return
 	}
+	if action, ok := a.record.State.Active.Get(); ok {
+		a.busy = true
+		go func(r ManagedRecord, h AgentHandle) {
+			a.jobs <- chatJob{
+				handle:  nil,
+				attempt: 0,
+				action:  action.ID,
+				err:     a.runAction(ctx, r, h, action),
+			}
+		}(a.record, a.handle)
+		return
+	}
 	if a.record.State.Status != chat.Working || a.record.State.Delivery != execution.Preparing {
 		return
 	}
 	a.busy = true
 	go func(r ManagedRecord, h AgentHandle) {
 		a.jobs <- chatJob{
-			handle: nil,
-			err:    a.submit(ctx, r, h),
+			handle:  nil,
+			action:  "",
+			attempt: r.State.Version.AttemptID,
+			err:     a.submit(ctx, r, h),
 		}
 	}(a.record, a.handle)
 }
@@ -165,8 +184,26 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 	if job.handle != nil {
 		a.handle = job.handle
 	}
+	if job.action != "" {
+		a.settleAction(ctx, job.action, job.err)
+		return
+	}
 	if job.err != nil {
-		a.fail(ctx, job.err, false)
+		if job.attempt == 0 {
+			a.fail(ctx, job.err, false)
+			return
+		}
+		_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
+			if r.State.Version.AttemptID != job.attempt || !r.State.InFlight() {
+				return ManagedChange{}, nil
+			}
+			_, refused := errors.AsType[RefusalError](job.err)
+			if r.State.Delivery == execution.Preparing ||
+				refused && !r.Evidence && r.State.Delivery != execution.Acknowledged {
+				return holdChat(r, job.err), nil
+			}
+			return failChat(r, job.err, false), nil
+		})
 	}
 }
 
@@ -205,7 +242,7 @@ func (a *chatActor) deadline(timer *time.Timer) <-chan time.Time {
 		return timer.C
 	}
 	timer.Stop()
-	if a.record.State.Status != chat.Ready || a.record.Settings.IdleTTLSeconds <= 0 {
+	if !a.record.State.CanSend() || a.record.Settings.IdleTTLSeconds <= 0 {
 		return nil
 	}
 	timer.Reset(time.Duration(a.record.Settings.IdleTTLSeconds) * time.Second)
@@ -218,15 +255,16 @@ func (a *chatActor) expire(ctx context.Context) bool {
 		return true
 	}
 	return a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
-		if r.State.Status != chat.Ready {
+		if !r.State.CanSend() {
 			return ManagedChange{}, ErrStaleHandle
 		}
 		return releaseChat(r), nil
 	}) == nil
 }
 
-func readyChat(r ManagedRecord) (ManagedChange, error) {
+func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 	c := change(r)
+	c.Record.State.Controls.Capabilities = a.available(r.State.Controls.Capabilities)
 	c.Record.State.Status = chat.Ready
 	if r.State.Delivery == execution.Preparing {
 		c.Record.State.Status = chat.Working
@@ -328,14 +366,51 @@ func prepareManaged(ctx context.Context, d ManagedDriver, r ManagedRecord) (Prep
 	}
 }
 
+func (a *chatActor) loadImages(ctx context.Context, parts []chat.Image) ([]chat.ImageInput, error) {
+	var images []chat.ImageInput
+	for _, part := range parts {
+		input, err := a.manager.managed.services.Store.ReadImage(ctx, a.id, part.ID)
+		if err != nil {
+			return nil, fmt.Errorf("read image %s: %w", part.ID, err)
+		}
+		images = append(images, chat.ImageInput{
+			Image: part,
+			Data:  input,
+		})
+	}
+	return images, nil
+}
+
 func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle) error {
+	caps := r.State.Controls.Capabilities
+	choice := r.Selection.Choice.OrElse(caps.Effective.OrEmpty())
+	if err := chat.CheckImages(r.Message.Images, caps.ImageBudget(choice, false)); err != nil {
+		return err
+	}
+	images, err := a.loadImages(ctx, r.Message.Images)
+	if err != nil {
+		return err
+	}
 	guidance, err := a.guidance(ctx)
 	if err != nil {
 		return err
 	}
+	if r.Selection.Choice.IsSome() {
+		if !caps.Supports(choice) {
+			return fmt.Errorf("session no longer supports %s / %s", choice.Model, choice.Thinking)
+		}
+		setter, supported := h.(ManagedSelector)
+		if !supported {
+			return errors.New("session does not support changing settings")
+		}
+		if setErr := setter.SelectSettings(ctx, choice); setErr != nil {
+			return setErr
+		}
+	}
 	return h.Submit(ctx, Input{
 		AttemptID: r.State.Version.AttemptID,
-		Text:      r.Prompt,
+		Text:      r.Message.Text,
+		Images:    images,
 		Context:   guidance,
 	}, false)
 }

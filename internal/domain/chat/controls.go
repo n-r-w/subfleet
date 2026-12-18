@@ -1,0 +1,208 @@
+package chat
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+)
+
+// Managed control operations and unresolved delivery disposition.
+const (
+	Queue     = "queue"
+	Edit      = "edit"
+	Withdraw  = "withdraw"
+	Resume    = "resume"
+	Steer     = "steer"
+	Native    = "command"
+	Settings  = "settings"
+	Workflow  = "workflow"
+	Uncertain = "uncertain"
+)
+
+// Request carries the guards specific to a single operation, not a global activity cursor.
+type Request struct {
+	Images                                                 []ImageInput
+	Text, Command, Workflow, RunID, CatalogRevision        string
+	ItemID, Revision, AttemptID, Epoch, CapabilityRevision int64
+	Choice                                                 Selection
+}
+
+// Message keeps its identity and position across edits, claims and returns.
+type Message struct {
+	Images       []Image
+	ID, Revision int64
+	Text         string
+}
+
+// Action is a command or targeted steer, never an ordinary attempt.
+type Action struct {
+	Images                        []Image
+	ID, Kind, Text                string
+	AttemptID, CapabilityRevision int64
+}
+
+type (
+	// Selection pairs a model with its dependent thinking level.
+	Selection struct{ Model, Thinking string }
+	// Model contains only choices available on this session.
+	Model struct {
+		Name     string
+		Thinking []string
+		Images   bool
+	}
+)
+
+// Command identifies an advertised slash command and its origin.
+type Command struct{ Name, Source string }
+
+// Capabilities is replaced as a unit for a single handle generation.
+type Capabilities struct {
+	ImageBytes  int32
+	SteerImages bool
+	Revision    int64
+	Effective   mo.Option[Selection]
+	Models      []Model
+	Commands    []Command
+	Steer       bool
+}
+
+// Controls holds chat-specific choices independent of individual attempts.
+type Controls struct {
+	LastID, QueueRevision          int64
+	Paused                         bool
+	Capabilities                   Capabilities
+	SettingsRevision, UsedRevision int64
+	Desired                        mo.Option[Selection]
+}
+
+// Pending stays true until an accepted turn uses the selected revision.
+func (c Controls) Pending() bool { return c.SettingsRevision != c.UsedRevision }
+
+// Supports checks the pair, not two independent catalogs.
+func (c Capabilities) Supports(v Selection) bool {
+	for _, model := range c.Models {
+		if model.Name == v.Model && v.Model != "" {
+			return slices.Contains(model.Thinking, v.Thinking) || len(model.Thinking) == 0 && v.Thinking == ""
+		}
+	}
+	return false
+}
+
+// Reserved applies only to standalone local actions.
+func Reserved(text string) bool {
+	switch strings.TrimSpace(text) {
+	case "/new", "/workflow", "/stop":
+		return true
+	}
+	return false
+}
+
+// Advertises requires the requested command to match the draft.
+func (c Capabilities) Advertises(text, name string) bool {
+	parts := strings.Fields(text)
+	if len(parts) == 0 || parts[0] != name || Reserved(name) || !strings.HasPrefix(name, "/") {
+		return false
+	}
+	for _, cmd := range c.Commands {
+		if cmd.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// CanSteer excludes a pending delivery and an unidentified native turn.
+func (s State) CanSteer() bool {
+	return s.InFlight() && s.Delivery == execution.Acknowledged && s.Controls.Capabilities.Steer && s.Active.IsNone()
+}
+
+// CanResume requires an idle handle and held work.
+func (s State) CanResume() bool { return s.CanSend() && s.Controls.Paused && len(s.Queue) > 0 }
+
+// Current binds a selection to its originating snapshot.
+func (s State) Current(r Request) bool {
+	return s.Epoch == r.Epoch && s.Controls.Capabilities.Revision == r.CapabilityRevision
+}
+
+// Select changes only the desired pair for the next ordinary turn.
+func (s *State) Select(r Request) bool {
+	c := &s.Controls
+	if !s.CanSend() && !s.InFlight() || !s.Current(r) || r.Revision != c.SettingsRevision ||
+		!c.Capabilities.Supports(r.Choice) {
+		return false
+	}
+	c.SettingsRevision++
+	c.Desired = mo.Some(r.Choice)
+	return true
+}
+
+// NewMessage allocates a chat-local ID independent of accepted attempts.
+func (s *State) NewMessage(text string, images []Image) Message {
+	s.Controls.LastID++
+	return Message{
+		Images:   images,
+		ID:       s.Controls.LastID,
+		Revision: 1,
+		Text:     text,
+	}
+}
+
+// MutateQueue returns the affected item; its stable ID orders the pending set.
+func (s *State) MutateQueue(kind string, r Request, images []Image) (Message, bool) {
+	if kind == Queue {
+		if !s.InFlight() {
+			return Message{}, false
+		}
+		m := s.NewMessage(r.Text, images)
+		s.Queue = append(slices.Clone(s.Queue), m)
+		s.Controls.QueueRevision++
+		return m, true
+	}
+	for n, m := range s.Queue {
+		if m.ID != r.ItemID || m.Revision != r.Revision {
+			continue
+		}
+		m.Revision++
+		s.Queue = slices.Clone(s.Queue)
+		if kind == Withdraw {
+			s.Queue = slices.Delete(s.Queue, n, n+1)
+			if len(s.Queue) == 0 {
+				s.Controls.Paused = false
+			}
+		} else {
+			m.Text = r.Text
+			m.Images = images
+			s.Queue[n] = m
+		}
+		s.Controls.QueueRevision++
+		return m, true
+	}
+	return Message{}, false
+}
+
+// Claim consumes only the oldest pending item and never implicitly releases a pause.
+func (s *State) Claim(resume bool) (Message, bool) {
+	if !s.CanSend() || len(s.Queue) == 0 || resume != s.Controls.Paused {
+		return Message{}, false
+	}
+	m := s.Queue[0]
+	s.Queue = s.Queue[1:]
+	s.Controls.QueueRevision++
+	s.Controls.Paused = false
+	return m, true
+}
+
+// Hold puts an unattempted claim back in front. Sent attempts are never retried.
+func (s *State) Hold(unsent mo.Option[Message]) mo.Option[Message] {
+	if m, ok := unsent.Get(); ok {
+		m.Revision++
+		unsent = mo.Some(m)
+		s.Queue = append([]Message{m}, s.Queue...)
+		s.Controls.QueueRevision++
+	}
+	s.Controls.Paused = len(s.Queue) > 0
+	return unsent
+}

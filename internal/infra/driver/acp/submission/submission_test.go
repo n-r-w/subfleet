@@ -46,6 +46,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 
 	// Act by submitting the first prompt.
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Images:    nil,
 		AttemptID: 71,
 		Text:      "hello",
 		Context:   "",
@@ -62,6 +63,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 
 	// Act by submitting an overlapping prompt while active without steering.
 	err := st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Images:    nil,
 		AttemptID: 82,
 		Text:      "overlap",
 		Context:   "",
@@ -105,11 +107,13 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 
 	// Act: submit turn 1 (id=1), queue steer (id=2), deliver on step boundary, retire id=1, settle id=2.
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Images:    nil,
 		AttemptID: 71,
 		Text:      "turn1",
 		Context:   "",
 	}, false))
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Images:    nil,
 		AttemptID: 82,
 		Text:      "steer2",
 		Context:   "",
@@ -193,11 +197,13 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	}
 
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Images:    nil,
 		AttemptID: 71,
 		Text:      "turn1",
 		Context:   "",
 	}, false))
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Images:    nil,
 		AttemptID: 82,
 		Text:      "steer2",
 		Context:   "",

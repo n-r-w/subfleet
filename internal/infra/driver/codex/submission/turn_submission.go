@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -31,6 +32,7 @@ type TurnCallbacks struct {
 
 // State holds the submission-owned correlation and steering state for one Codex protocol loop.
 type State struct {
+	Guidance  Guidance
 	Transport *codexsession.Transport
 	Plan      launch.Snapshot
 	Request   executionuc.LaunchRequest
@@ -89,7 +91,7 @@ func (s *State) Submit(handleCtx, ctx context.Context, input executionuc.Input) 
 	delivery := userDelivery{
 		AttemptID: input.AttemptID,
 		ClientID:  "",
-		Prompt:    prompt,
+		Content:   inputParts(prompt, nil),
 	}
 	if prior != "" {
 		id, err := uuid.NewRandom()
@@ -98,7 +100,7 @@ func (s *State) Submit(handleCtx, ctx context.Context, input executionuc.Input) 
 		}
 		delivery.ClientID = id.String()
 	}
-	method, params := s.turnRequest(prompt, prior, delivery.ClientID)
+	method, params := s.turnRequest(delivery, prior)
 	if err := s.publishBarrier(ctx, input.AttemptID, barrier); err != nil {
 		return err
 	}
@@ -187,22 +189,14 @@ func (s *State) publishBarrier(ctx context.Context, attemptID int64, kind execut
 	return executionuc.NewBarrierEvent(kind, s.Request.Epoch).ForAttempt(attemptID).Publish(ctx, s.Events)
 }
 
-// inputText carries a plain text prompt with no annotated elements.
-type inputText struct {
-	Type     string           `json:"type"`
-	Text     string           `json:"text"`
-	Elements []jsontext.Value `json:"text_elements"`
-}
-
 // turnRequest steers only a known active turn and otherwise starts a new native turn.
-func (s *State) turnRequest(prompt, prior, clientID string) (method string, params map[string]any) {
-	const text = "text"
+func (s *State) turnRequest(delivery userDelivery, prior string) (method string, params map[string]any) {
 	params = map[string]any{
 		framing.NativeThreadKey: *s.Thread,
-		"input":                 []inputText{{Type: text, Text: prompt, Elements: []jsontext.Value{}}},
+		"input":                 delivery.Content,
 	}
 	if prior != "" {
-		params["expectedTurnId"], params["clientUserMessageId"] = prior, clientID
+		params["expectedTurnId"], params["clientUserMessageId"] = prior, delivery.ClientID
 		return framing.TurnSteer, params
 	}
 	params["cwd"], params["approvalPolicy"] = s.Request.PhysicalCWD, codexsession.DenyApproval
@@ -298,7 +292,7 @@ func (s *State) flush(ctx context.Context, frames []framing.Envelope) error {
 type userDelivery struct {
 	AttemptID int64
 	ClientID  string
-	Prompt    string
+	Content   []inputPart
 }
 
 // matches detects the live user item that Codex records before sampling with the new input.
@@ -311,16 +305,17 @@ func (d userDelivery) matches(frame framing.Envelope, thread, turn string) bool 
 	if !ok || n.ThreadID != thread || n.TurnID != turn {
 		return false
 	}
-	const userMessage, textInput = "userMessage", "text"
+	const userMessage = "userMessage"
 	var user struct {
 		Type     string      `json:"type"`
 		ID       string      `json:"id"`
 		ClientID string      `json:"clientId"`
-		Content  []inputText `json:"content"`
+		Content  []inputPart `json:"content"`
 	}
 	return json.Unmarshal(n.Item, &user) == nil && user.Type == userMessage && user.ID != "" &&
-		user.ClientID == d.ClientID && len(user.Content) == 1 &&
-		user.Content[0].Type == textInput && user.Content[0].Text == d.Prompt
+		user.ClientID == d.ClientID && slices.EqualFunc(user.Content, d.Content, func(a, b inputPart) bool {
+		return a.Type == b.Type && a.Text == b.Text && a.URL == b.URL
+	})
 }
 
 // finishSteer keeps the previous prompt current until the user-item boundary agrees with the ACK.

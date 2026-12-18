@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/samber/mo"
 
@@ -26,6 +27,9 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 		return ErrStaleHandle
 	}
 	err := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
+		if e.Kind == CapabilitiesChanged {
+			return a.replaceCapabilities(r, e.Capabilities)
+		}
 		if e.Kind == ProcessExit || e.Kind == ObservationLost || e.Kind == BackendSessionBound ||
 			e.Kind == PrepareEffect || e.Kind == LaunchBound {
 			return handleEvent(r, e)
@@ -35,10 +39,16 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 		}
 		return inputEvent(r, e)
 	})
-	if err == nil && e.Kind == RetryInput {
+	if err != nil {
+		return err
+	}
+	if e.Kind == TurnSettled && a.record.State.Delivery == execution.Preparing {
+		a.wake()
+	}
+	if e.Kind == RetryInput {
 		return errRetryDenied
 	}
-	return err
+	return nil
 }
 
 func handleEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
@@ -69,36 +79,41 @@ func handleEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 }
 
 func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
-	c := change(r)
-	id := r.State.Version.AttemptID
 	if e.Kind == InputSent || e.Kind == GuidedInputSent {
-		if r.State.Delivery != execution.Preparing {
-			return ManagedChange{}, ErrStaleHandle
-		}
-		c.Event = execution.InputSent
-		c.Item.ID = instructionItem
-		c.Item.AttemptID = id
-		c.Record.State.Delivery = execution.Dispatching
-		return c, nil
+		return inputBarrier(r, e.BackendID)
 	}
 	if r.State.Delivery != execution.Dispatching && r.State.Delivery != execution.Acknowledged {
 		return ManagedChange{}, ErrStaleHandle
 	}
 	switch e.Kind {
-	case PrepareEffect, LaunchBound, BackendSessionBound, ProcessExit, ObservationLost, InputSent, GuidedInputSent,
-		RuntimeBound, CheckpointSaved, StopInterruptIntent, InterruptIntent, SteeringQueued, SteeringDelivered,
-		TurnConflict, OverlappingStart:
+	case CapabilitiesChanged,
+		PrepareEffect,
+		LaunchBound,
+		BackendSessionBound,
+		ProcessExit,
+		ObservationLost,
+		InputSent,
+		GuidedInputSent,
+		RuntimeBound,
+		CheckpointSaved,
+		StopInterruptIntent,
+		InterruptIntent,
+		SteeringQueued,
+		TurnConflict,
+		OverlappingStart:
 		return ManagedChange{}, ErrStaleHandle
+	case SteeringDelivered:
+		return delivered(r, e.ItemID)
 	case RetryInput:
 		return evidenceChat(r)
 	case DispatchEffect, TurnEffect:
-		return ManagedChange{}, nil
+		return checkEffect(r, e)
 	case SubmissionRejected:
 		cause := e.Cause
 		if cause == nil {
 			cause = errors.New("submission refused")
 		}
-		return failChat(r, RefusalError{Cause: cause}, false), nil
+		return holdChat(r, RefusalError{Cause: cause}), nil
 	case TurnAccepted:
 		if r.State.Delivery == execution.Acknowledged {
 			return ManagedChange{}, nil
@@ -148,6 +163,9 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		if cause == nil {
 			cause = errors.New("assistant stopped unexpectedly")
 		}
+		if !result.NonResumable && r.State.Delivery == execution.Acknowledged {
+			return holdChat(r, cause), nil
+		}
 		return failChat(r, cause, result.NonResumable), nil
 	}
 	c := acceptedChat(r)
@@ -159,12 +177,30 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	c.Item.AttemptID = id
 	c.Item.ID = cmp.Or(e.ItemID, responseItem)
 	c.Item.Text = result.Response
+	if r.State.Active.IsSome() {
+		c.Record.State.Active = mo.None[chat.Action]()
+		c.ActionResult = chat.Failed
+		c.ActionError = "turn ended before delivery"
+	}
+	next := c.Record
+	if msg, claimed := next.State.Claim(false); claimed {
+		c.Following = mo.Some(begin(next, msg, true))
+	}
 	return c, nil
+}
+
+// acknowledge promotes the input target in the same commit as delivery,
+// including when the only evidence at recovery is a committed tool effect.
+func (r *ManagedRecord) acknowledge() {
+	r.State.Delivery = execution.Acknowledged
+	r.State.Controls.UsedRevision = r.Selection.Revision
+	r.NativeID = r.ProvisionalID.OrElse(r.NativeID)
+	r.ProvisionalID = mo.None[string]()
 }
 
 func acceptedChat(r ManagedRecord) ManagedChange {
 	c := change(r)
-	c.Record.State.Delivery = execution.Acknowledged
+	c.Record.acknowledge()
 	c.Event = execution.TurnAccepted
 	c.Item.AttemptID = r.State.Version.AttemptID
 	c.Item.ID = instructionItem
@@ -178,10 +214,28 @@ func evidenceChat(r ManagedRecord) (ManagedChange, error) {
 	return ManagedChange{}, nil
 }
 
+var errSelectionChanged = errors.New("requested settings do not match the confirmed session settings")
+
+// holdChat keeps a healthy handle available after a failed turn or a rejected preflight.
+func holdChat(r ManagedRecord, cause error) ManagedChange {
+	c := failChat(r, cause, false)
+	c.Revoke = false
+	c.Record.State.Blocked = false
+	c.Record.State.Status = chat.Ready
+	c.Record.State.Diagnostic = cause.Error()
+	c.Item.Diagnostic = cause.Error()
+	return c
+}
+
 func failChat(r ManagedRecord, cause error, blocked bool) ManagedChange {
 	c := change(r)
 	v := &c.Record.State
 	c.Revoke = true
+	abandonAction(&c)
+	if r.Queued && r.State.Delivery == execution.Preparing {
+		c.Pending = mo.Some(r.Message)
+	}
+	c.Pending = v.Hold(c.Pending)
 	v.Blocked = blocked
 	v.Diagnostic = cause.Error()
 	v.Status = chat.Failed
@@ -192,7 +246,7 @@ func failChat(r ManagedRecord, cause error, blocked bool) ManagedChange {
 	if r.State.InFlight() || r.State.Delivery == execution.Preparing {
 		switch {
 		case r.State.Delivery == execution.Acknowledged || r.Evidence:
-			v.Delivery = execution.Acknowledged
+			c.Record.acknowledge()
 		case r.State.Delivery == execution.Preparing:
 			v.Delivery = execution.Refused
 		default:
@@ -209,10 +263,84 @@ func failChat(r ManagedRecord, cause error, blocked bool) ManagedChange {
 		c.Event = execution.TurnFinished
 		c.Item.AttemptID = v.Version.AttemptID
 	}
-	if v.Blocked || r.NativeID == "" && r.State.Delivery != "" {
+	if v.Blocked || c.Record.NativeID == "" && r.State.Delivery != "" {
 		v.Blocked = true
 		v.Diagnostic = fmt.Sprintf("%s: %s", cause, noContinuation)
 	}
 	c.Item.Diagnostic = v.Diagnostic
 	return c
+}
+
+func (a *chatActor) available(caps chat.Capabilities) chat.Capabilities {
+	if _, ok := a.handle.(ManagedSteerer); !ok {
+		caps.Steer = false
+	}
+	if _, ok := a.handle.(ManagedCommander); !ok {
+		caps.Commands = nil
+	}
+	if _, ok := a.handle.(ManagedSelector); !ok {
+		caps.Models = nil
+	}
+	return caps
+}
+
+func (a *chatActor) replaceCapabilities(r ManagedRecord, caps chat.Capabilities) (ManagedChange, error) {
+	if caps.Revision <= r.State.Controls.Capabilities.Revision {
+		return ManagedChange{}, nil
+	}
+	caps.Commands = slices.DeleteFunc(
+		slices.Clone(caps.Commands),
+		func(cmd chat.Command) bool { return chat.Reserved(cmd.Name) },
+	)
+	c := change(r)
+	if r.State.Status != chat.Starting {
+		caps = a.available(caps)
+	}
+	c.Record.State.Controls.Capabilities = caps
+	return c, nil
+}
+
+func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, error) {
+	c := change(r)
+	id := r.State.Version.AttemptID
+
+	if r.State.Delivery != execution.Preparing {
+		return ManagedChange{}, ErrStaleHandle
+	}
+	caps := r.State.Controls.Capabilities
+	if choice, ok := r.Selection.Choice.Get(); ok &&
+		(!caps.Supports(choice) || caps.Effective != r.Selection.Choice) {
+		return ManagedChange{}, errSelectionChanged
+	}
+	if err := chat.CheckImages(r.Message.Images, caps.ImageBudget(caps.Effective.OrEmpty(), false)); err != nil {
+		return ManagedChange{}, errors.Join(errSelectionChanged, err)
+	}
+	if r.NativeID == "" {
+		c.Record.ProvisionalID = target
+	} else if target.OrElse(r.NativeID) != r.NativeID {
+		return ManagedChange{}, ErrStaleHandle
+	}
+	c.Event = execution.InputSent
+	c.Item.ID = instructionItem
+	c.Item.AttemptID = id
+	c.Record.State.Delivery = execution.Dispatching
+	return c, nil
+}
+
+func delivered(r ManagedRecord, item string) (ManagedChange, error) {
+	action, ok := r.State.Active.Get()
+	if !ok || action.ID != item || action.Kind != chat.Steer {
+		return ManagedChange{}, ErrStaleHandle
+	}
+	return finishAction(r, chat.Done, ""), nil
+}
+
+func checkEffect(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
+	if e.Kind == TurnEffect && e.ItemID != "" {
+		a, ok := r.State.Active.Get()
+		if !ok || a.ID != e.ItemID || a.CapabilityRevision != r.State.Controls.Capabilities.Revision {
+			return ManagedChange{}, ErrStaleHandle
+		}
+	}
+	return ManagedChange{}, nil
 }

@@ -19,8 +19,9 @@ import (
 // Plan adds launch-only process state to a copy of the saved settings.
 type Plan struct {
 	Snapshot
-	Binding []string
-	Bridge  mo.Option[Bridge]
+	ManagedControls bool
+	Binding         []string
+	Bridge          mo.Option[Bridge]
 }
 
 // Bridge identifies the required local server and its bound SDK inventory.
@@ -65,9 +66,10 @@ func NewPlan(
 	open, ok := managed.Get()
 	if !ok {
 		return Plan{
-			Snapshot: snapshot,
-			Binding:  proc.AgentEnv(req.Agent, req.ID, req.Depth),
-			Bridge:   mo.None[Bridge](),
+			Snapshot:        snapshot,
+			ManagedControls: false,
+			Binding:         proc.AgentEnv(req.Agent, req.ID, req.Depth),
+			Bridge:          mo.None[Bridge](),
 		}, nil
 	}
 	if open.Proof == "" || open.DaemonURL == "" || open.ListedTools == nil || open.Guidance == "" {
@@ -103,8 +105,9 @@ func NewPlan(
 	snapshot.ExtraArgs = append(slices.Clone(snapshot.ExtraArgs), shortConfig, ServerKey+"="+strings.TrimSpace(value))
 	snapshot.Instructions = open.Guidance
 	return Plan{
-		Snapshot: snapshot,
-		Binding:  proc.ManagedEnv(open.Proof),
+		Snapshot:        snapshot,
+		ManagedControls: false,
+		Binding:         proc.ManagedEnv(open.Proof),
 		Bridge: mo.Some(Bridge{
 			Entry:       entry,
 			ListedTools: open.ListedTools,

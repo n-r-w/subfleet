@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -727,6 +728,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 	a.submit(t.Context(), jobs, newCommand(startCommand, "hello"))
 	<-jobs
 	require.NoError(t, a.acceptTurn(t.Context(), DriverEvent{
+		Capabilities:  chat.Capabilities{},
 		ItemID:        "",
 		Delta:         false,
 		Kind:          TurnAccepted,

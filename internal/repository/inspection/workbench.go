@@ -30,6 +30,11 @@ func (s *Service) KnownDirectories(ctx context.Context) (_ []string, err error) 
 	return dirs, rows.Err()
 }
 
+// ReadImage scopes an on-demand image read to its conversation.
+func (s *Service) ReadImage(ctx context.Context, owner, part string) ([]byte, error) {
+	return viewrow.ReadImage(ctx, s.reader, owner, part)
+}
+
 // ReadReceipt resolves a durable receipt and the intent that claimed it.
 func (s *Service) ReadReceipt(ctx context.Context, id string) (chat.Intent, chat.Receipt, error) {
 	return viewrow.Receipt(s.reader.QueryRowContext(ctx, viewrow.ReceiptQuery, id), id)

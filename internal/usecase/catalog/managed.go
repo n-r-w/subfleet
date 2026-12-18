@@ -28,6 +28,19 @@ func (s *Service) LaunchOptions() workbench.LaunchOptions {
 	}
 }
 
+// ManagedDefinition checks current grants independently of the frozen launch.
+func (s *Service) ManagedDefinition(id, revision string) (workflow.Definition, error) {
+	p := s.active.Load()
+	if p.revision != revision {
+		return workflow.Definition{}, errors.New("workflow catalog changed")
+	}
+	def, ok := p.cfg.Catalog().Lookup(config.Orchestrator, id)
+	if !ok {
+		return workflow.Definition{}, workflow.ErrWorkflowForbidden
+	}
+	return def, nil
+}
+
 // ManagedLaunch pins the selected settings, not the top-level grants.
 func (s *Service) ManagedLaunch(
 	name, revision, initial string,
