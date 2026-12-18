@@ -45,10 +45,15 @@ describe('standalone viewer', () => {
     expect(download).toHaveAttribute('download');
     fireEvent.click(screen.getByText(file.path));
     expect(writeText).toHaveBeenCalledWith(file.path);
+    // Copy stays rendered in Preview mode too so toggling Preview/Raw never shifts header buttons.
+    const copyButton = screen.getByRole('button', { name: 'Copy' });
+    fireEvent.click(copyButton);
+    expect(writeText).toHaveBeenCalledWith(file.text);
     fireEvent.click(screen.getByText('Raw'));
     expect(screen.getAllByRole('row')).toHaveLength(4);
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-    expect(writeText).toHaveBeenCalledWith(file.text);
+    expect(screen.getByRole('button', { name: 'Copy' })).toBe(copyButton);
+    fireEvent.click(copyButton);
+    expect(writeText).toHaveBeenLastCalledWith(file.text);
   });
 
   it('opens line locators in raw mode and jumps back from preview on demand', async () => {

@@ -109,7 +109,7 @@ export function FileViewerHeader({
   const path = file?.path ?? error?.path;
   const session = file?.session_id ?? error?.sessionId;
   const markdown = file?.preview_kind === 'markdown';
-  const source = file?.preview_kind === 'text' || (markdown && mode === 'raw');
+  const copyable = file?.preview_kind === 'text' || markdown;
   const label = lineStart ? `L${lineStart}${lineEnd ? `-${lineEnd}` : ''}` : '';
   const name = file?.name ?? path?.split('/').pop() ?? 'File viewer';
   return (
@@ -119,7 +119,7 @@ export function FileViewerHeader({
         <strong title={name} className="sf-viewer-name">
           {name}
         </strong>
-        {label && (markdown || source) ? (
+        {label && copyable ? (
           <Button className="sf-line-chip" size="small" title="Jump to line" onClick={onJump}>
             {label}
           </Button>
@@ -132,6 +132,7 @@ export function FileViewerHeader({
         <div className="sf-viewer-actions">
           {markdown ? (
             <Segmented<MarkdownMode>
+              className="sf-viewer-mode"
               size="small"
               value={mode}
               onChange={onModeChange}
@@ -141,7 +142,7 @@ export function FileViewerHeader({
               ]}
             />
           ) : null}
-          {file && source ? (
+          {file && copyable ? (
             <Button
               size="small"
               icon={<CopyOutlined />}

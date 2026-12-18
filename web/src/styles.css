@@ -983,6 +983,18 @@ pre {
   margin-left: auto;
 }
 
+.sf-viewer-mode.ant-segmented {
+  --ant-segmented-track-bg: var(--sf-bg);
+  --ant-segmented-item-color: var(--sf-text-muted);
+  --ant-segmented-item-hover-color: var(--sf-text);
+  --ant-segmented-item-hover-bg: var(--sf-surface-hover);
+  --ant-segmented-item-selected-bg: var(--sf-accent);
+  --ant-segmented-item-selected-color: #fff;
+  padding: 2px;
+  border: 1px solid var(--sf-border);
+  font-weight: 500;
+}
+
 .sf-viewer-name,
 .sf-viewer-path,
 .sf-viewer-return span:last-child {
