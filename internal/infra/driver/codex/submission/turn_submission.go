@@ -74,19 +74,20 @@ func (s *State) Submit(handleCtx, ctx context.Context, input executionuc.Input) 
 	}
 	prompt, barrier := input.Message(false)
 	prior := s.Callbacks.ActiveTurnID()
-	var delivery steerDelivery
+	delivery := steerDelivery{
+		AttemptID: input.AttemptID,
+		ClientID:  "",
+		Prompt:    prompt,
+	}
 	if prior != "" {
 		id, err := uuid.NewRandom()
 		if err != nil {
 			return fmt.Errorf("allocate Codex steer client identity: %w", err)
 		}
-		delivery = steerDelivery{
-			ClientID: id.String(),
-			Prompt:   prompt,
-		}
+		delivery.ClientID = id.String()
 	}
 	method, params := s.turnRequest(prompt, prior, delivery.ClientID)
-	if err := s.publishBarrier(ctx, barrier); err != nil {
+	if err := s.publishBarrier(ctx, input.AttemptID, barrier); err != nil {
 		return err
 	}
 	var early earlyNotifications
@@ -101,7 +102,7 @@ func (s *State) Submit(handleCtx, ctx context.Context, input executionuc.Input) 
 	if prior != "" {
 		return s.finishSteer(handleCtx, ctx, delivery, early)
 	}
-	if commitErr := s.accept(handleCtx); commitErr != nil {
+	if commitErr := s.publishBarrier(handleCtx, input.AttemptID, executionuc.TurnAccepted); commitErr != nil {
 		*s.Uncertain = commitErr
 		return commitErr
 	}
@@ -170,13 +171,8 @@ func (s *State) noteNaturalSettlement(refusal error) bool {
 }
 
 // publishBarrier waits for the actor to persist a protocol boundary.
-func (s *State) publishBarrier(ctx context.Context, kind executionuc.DriverEventKind) error {
-	return executionuc.NewBarrierEvent(kind, s.Request.Epoch).Publish(ctx, s.Events)
-}
-
-// accept commits the prompt before any of its output can be emitted.
-func (s *State) accept(ctx context.Context) error {
-	return s.publishBarrier(ctx, executionuc.TurnAccepted)
+func (s *State) publishBarrier(ctx context.Context, attemptID int64, kind executionuc.DriverEventKind) error {
+	return executionuc.NewBarrierEvent(kind, s.Request.Epoch).ForAttempt(attemptID).Publish(ctx, s.Events)
 }
 
 // inputText carries a plain text prompt with no annotated elements.
@@ -253,7 +249,9 @@ func acceptedID(seen map[string]struct{}, method, prior string, raw jsontext.Val
 }
 
 // reject orders a definite refusal before prior progress and fences observation after uncertain delivery.
-func (s *State) reject(ctx context.Context, cause error, refused bool, early earlyNotifications) error {
+func (s *State) reject(
+	ctx context.Context, attemptID int64, cause error, refused bool, early earlyNotifications,
+) error {
 	if refused {
 		cause = executionuc.RefusalError{Cause: cause}
 	} else {
@@ -263,7 +261,7 @@ func (s *State) reject(ctx context.Context, cause error, refused bool, early ear
 	if *s.Loss != nil || ctx.Err() != nil {
 		return cause
 	}
-	event := executionuc.NewBarrierEvent(executionuc.SubmissionRejected, s.Request.Epoch)
+	event := executionuc.NewBarrierEvent(executionuc.SubmissionRejected, s.Request.Epoch).ForAttempt(attemptID)
 	event.Cause = cause
 	if err := event.Publish(ctx, s.Events); err != nil {
 		return errors.Join(cause, err)
@@ -286,8 +284,9 @@ func (s *State) flush(ctx context.Context, frames []framing.Envelope) error {
 
 // steerDelivery identifies the actual user item, not just the native turn accepting it.
 type steerDelivery struct {
-	ClientID string
-	Prompt   string
+	AttemptID int64
+	ClientID  string
+	Prompt    string
 }
 
 // matches detects the live user item that Codex records before sampling with the new input.
@@ -325,7 +324,7 @@ func (s *State) finishSteer(handleCtx, ctx context.Context, delivery steerDelive
 		s.Callbacks.MarkTerminalOnly()
 		return err
 	}
-	return s.reject(ctx, err, false, earlyNotifications{})
+	return s.reject(ctx, delivery.AttemptID, err, false, earlyNotifications{})
 }
 
 // awaitDelivery processes both pre-ACK frames and the live stream in the same order.
@@ -333,7 +332,7 @@ func (s *State) awaitDelivery(handleCtx, ctx context.Context, delivery steerDeli
 	observe := func(frame framing.Envelope) error { return s.Callbacks.Observe(handleCtx, frame) }
 	for i := range early {
 		if delivery.matches(early[i], *s.Thread, s.Callbacks.ActiveTurnID()) {
-			return s.transferPrompt(handleCtx, early[i+1:])
+			return s.transferPrompt(handleCtx, delivery.AttemptID, early[i+1:])
 		}
 		if err := observe(early[i]); err != nil {
 			return err
@@ -350,7 +349,7 @@ func (s *State) awaitDelivery(handleCtx, ctx context.Context, delivery steerDeli
 			return errors.Join(ctx.Err(), observe(frame))
 		}
 		if delivery.matches(frame, *s.Thread, s.Callbacks.ActiveTurnID()) {
-			return s.transferPrompt(handleCtx, nil)
+			return s.transferPrompt(handleCtx, delivery.AttemptID, nil)
 		}
 		if dispatchErr := s.Transport.Dispatch(ctx, frame, observe); dispatchErr != nil {
 			return dispatchErr
@@ -360,8 +359,8 @@ func (s *State) awaitDelivery(handleCtx, ctx context.Context, delivery steerDeli
 }
 
 // transferPrompt gives the next local prompt only observations at or after the proven delivery boundary.
-func (s *State) transferPrompt(ctx context.Context, following []framing.Envelope) error {
-	if err := s.accept(ctx); err != nil {
+func (s *State) transferPrompt(ctx context.Context, attemptID int64, following []framing.Envelope) error {
+	if err := s.publishBarrier(ctx, attemptID, executionuc.TurnAccepted); err != nil {
 		return err
 	}
 	s.Callbacks.AdvanceSegment()
@@ -374,14 +373,14 @@ func (s *State) rejectRPC(
 ) error {
 	native, refused := errors.AsType[framing.RPCError](cause)
 	if delivery.ClientID == "" {
-		return s.reject(ctx, cause, refused, early)
+		return s.reject(ctx, delivery.AttemptID, cause, refused, early)
 	}
 	// The core routing call may already have queued input when the internal reply is lost.
 	const internalError = -32603
 	refused = refused && *native.Code != internalError
 	prefix, crossed := s.priorFrames(early.frames, delivery)
 	if refused && !crossed {
-		return s.reject(ctx, cause, true, early)
+		return s.reject(ctx, delivery.AttemptID, cause, true, early)
 	}
 	if refused {
 		cause = fmt.Errorf("contradictory Codex steer refusal after reporting the submitted user item: %w", cause)
@@ -389,7 +388,7 @@ func (s *State) rejectRPC(
 	// The whole-turn snapshot cannot establish which side of an unconfirmed steer produced its text.
 	s.Callbacks.MarkPartitioned()
 	cause = errors.Join(cause, s.flush(handleCtx, prefix))
-	return s.reject(ctx, cause, false, earlyNotifications{})
+	return s.reject(ctx, delivery.AttemptID, cause, false, earlyNotifications{})
 }
 
 // priorFrames excludes the delivery boundary itself and all records after it.

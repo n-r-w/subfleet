@@ -28,6 +28,7 @@ func TestSteeringBoundaryUsesNativeQueue(t *testing.T) {
 	t.Parallel()
 	// Arrange one tracked command and Pi's expanded input, which need not equal the original prompt.
 	delivery := steeringDelivery{
+		attemptID:    2,
 		id:           "rpc-id",
 		text:         "",
 		phase:        queueAwaitingInsertion,
@@ -57,6 +58,7 @@ func TestSteeringBoundaryRejectsCompetingQueueInput(t *testing.T) {
 	t.Parallel()
 	// Arrange a command whose queue snapshot also contains an independent follow-up.
 	delivery := steeringDelivery{
+		attemptID:    2,
 		id:           "rpc-id",
 		text:         "",
 		phase:        queueAwaitingInsertion,

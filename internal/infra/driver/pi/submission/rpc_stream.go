@@ -120,6 +120,7 @@ const (
 
 // steeringDelivery tracks the native-expanded text from the queue, not the original RPC prompt.
 type steeringDelivery struct {
+	attemptID    int64
 	id           string
 	text         string
 	phase        queuePhase
@@ -161,18 +162,18 @@ func (s *Stream) acknowledge(ctx context.Context, t *Transport, id string, line 
 		call.reply <- err
 	case framing.CommandPrompt:
 		if errors.Is(err, errSteeringQueued) {
-			call.reply <- s.acknowledgeQueue(ctx, t, id)
+			call.reply <- s.acknowledgeQueue(ctx, t, call)
 		} else {
 			s.steering = steeringDelivery{}
-			call.reply <- s.applyPromptReply(ctx, t, err)
+			call.reply <- s.applyPromptReply(ctx, t, call.attemptID, err)
 		}
 	}
 }
 
 // applyPromptReply orders a prompt response against the prior run before releasing the sender.
-func (s *Stream) applyPromptReply(ctx context.Context, t *Transport, err error) error {
+func (s *Stream) applyPromptReply(ctx context.Context, t *Transport, attemptID int64, err error) error {
 	if err == nil {
-		if commitErr := executionuc.NewBarrierEvent(executionuc.TurnAccepted, t.epoch).
+		if commitErr := executionuc.NewBarrierEvent(executionuc.TurnAccepted, t.epoch).ForAttempt(attemptID).
 			Publish(ctx, t.events); commitErr != nil {
 			return commitErr
 		}
@@ -188,7 +189,7 @@ func (s *Stream) applyPromptReply(ctx context.Context, t *Transport, err error) 
 	if conflict, ok := errors.AsType[turnAttributionError](err); ok {
 		kind = conflict.kind
 	}
-	event := executionuc.NewBarrierEvent(kind, t.epoch)
+	event := executionuc.NewBarrierEvent(kind, t.epoch).ForAttempt(attemptID)
 	event.Cause = err
 	if commitErr := event.Publish(ctx, t.events); commitErr != nil {
 		return commitErr
@@ -241,6 +242,7 @@ func (s *Stream) trackSteering(ctx context.Context, t *Transport, call *rpcCall,
 	if s.steering.id == "" && s.active && call != nil && call.command.StreamingBehavior == framing.BehaviorSteer &&
 		call.command.ID != s.lastAck {
 		s.steering.id = call.command.ID
+		s.steering.attemptID = call.attemptID
 		if s.queueOccupied {
 			s.steering.phase = queueAmbiguous
 		}
@@ -257,14 +259,16 @@ func (s *Stream) trackSteering(ctx context.Context, t *Transport, call *rpcCall,
 }
 
 // acknowledgeQueue accepts insertion without attributing assistant progress to the candidate.
-func (s *Stream) acknowledgeQueue(ctx context.Context, t *Transport, id string) error {
-	if s.steering.id != id || s.steering.phase == queueAwaitingInsertion || s.steering.phase == queueAmbiguous {
-		return s.applyPromptReply(ctx, t, turnAttributionError{
+func (s *Stream) acknowledgeQueue(ctx context.Context, t *Transport, call *rpcCall) error {
+	if s.steering.id != call.command.ID || s.steering.phase == queueAwaitingInsertion ||
+		s.steering.phase == queueAmbiguous {
+		return s.applyPromptReply(ctx, t, call.attemptID, turnAttributionError{
 			kind:  executionuc.TurnConflict,
 			cause: errSteeringAmbiguous,
 		})
 	}
-	if err := executionuc.NewBarrierEvent(executionuc.SteeringQueued, t.epoch).Publish(ctx, t.events); err != nil {
+	queued := executionuc.NewBarrierEvent(executionuc.SteeringQueued, t.epoch).ForAttempt(call.attemptID)
+	if err := queued.Publish(ctx, t.events); err != nil {
 		return err
 	}
 	s.steering.acknowledged = true
@@ -273,15 +277,16 @@ func (s *Stream) acknowledgeQueue(ctx context.Context, t *Transport, id string) 
 
 // applySteeringBoundary transfers ownership or stops attributing untagged output when correlation is lost.
 func (s *Stream) applySteeringBoundary(ctx context.Context, t *Transport) error {
+	attemptID := s.steering.attemptID
 	switch s.steering.phase {
 	case queueDelivered:
 		s.steering = steeringDelivery{}
 		s.settlement.Reset()
-		return s.emit(ctx, t, executionuc.NewBarrierEvent(executionuc.SteeringDelivered, t.epoch))
+		return s.emit(ctx, t, executionuc.NewBarrierEvent(executionuc.SteeringDelivered, t.epoch).ForAttempt(attemptID))
 	case queueAmbiguous:
 		s.steering = steeringDelivery{}
 		s.active = false
-		ev := executionuc.NewBarrierEvent(executionuc.TurnConflict, t.epoch)
+		ev := executionuc.NewBarrierEvent(executionuc.TurnConflict, t.epoch).ForAttempt(attemptID)
 		ev.Cause = errSteeringAmbiguous
 		return s.emit(ctx, t, ev)
 	case queueAwaitingInsertion, queueInserted, queueRemoved:

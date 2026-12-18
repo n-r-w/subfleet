@@ -110,13 +110,18 @@ func StartProcess(
 			return nil, fmt.Errorf("allocate Pi conversation ID: %w", idErr)
 		}
 		native = id.String()
-		if bindErr := executionuc.NewBackendBoundEvent(req.Epoch, native).Publish(ctx, events); bindErr != nil {
+		bound := executionuc.NewBackendBoundEvent(req.Epoch, native).ForAttempt(req.AttemptID)
+		if bindErr := bound.Publish(ctx, events); bindErr != nil {
 			return nil, bindErr
 		}
 	} else if validateErr := uuid.Validate(native); validateErr != nil {
 		return nil, fmt.Errorf("invalid saved Pi conversation ID %q: %w", native, validateErr)
 	}
 	args := buildArgs(snapshot, native, req.BackendID != "")
+	spawn := executionuc.NewBarrierEvent(executionuc.PrepareEffect, req.Epoch).ForAttempt(req.AttemptID)
+	if err := spawn.Publish(ctx, events); err != nil {
+		return nil, err
+	}
 	const name, protocol = "Pi", "RPC"
 	return proc.StartProcess(
 		ctx,

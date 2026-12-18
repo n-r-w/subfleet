@@ -110,6 +110,10 @@ func launchProcess(
 	events chan<- executionuc.DriverEvent,
 	ops operations,
 ) (*handle, error) {
+	spawn := executionuc.NewBarrierEvent(executionuc.PrepareEffect, req.Epoch).ForAttempt(req.AttemptID)
+	if err := spawn.Publish(ctx, events); err != nil {
+		return nil, err
+	}
 	process, spawnErr := launch.StartAppServer(ctx, snapshot, req)
 	if process == nil {
 		return nil, spawnErr

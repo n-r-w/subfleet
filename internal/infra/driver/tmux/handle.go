@@ -69,7 +69,6 @@ type retainedRuntime struct {
 func newHandle(
 	saved launchSnapshot,
 	label string,
-	sess Session,
 	releaseRuntime func() error,
 	target string,
 	req executionuc.LaunchRequest,
@@ -79,15 +78,16 @@ func newHandle(
 		mu:     sync.Mutex{},
 		cancel: nil,
 		terminal: terminal{
-			bin:      saved.Terminal,
-			socket:   saved.Socket,
-			name:     target,
-			path:     saved.Env[pathEnv],
-			label:    label,
-			endpoint: "",
-			owned:    paneIdentity{},
+			bin:             saved.Terminal,
+			socket:          saved.Socket,
+			name:            target,
+			path:            saved.Env[pathEnv],
+			label:           label,
+			endpoint:        "",
+			reservationOnly: false,
+			owned:           paneIdentity{},
 		},
-		session:        sess,
+		session:        nil,
 		releaseRuntime: releaseRuntime,
 		settings:       saved.Backend,
 		epoch:          req.Epoch,
@@ -104,8 +104,17 @@ func newHandle(
 	}
 }
 
+// authorizeEffect checks the current attempt immediately before a non-journaled write.
+func (h *handle) authorizeEffect(ctx context.Context, kind executionuc.DriverEventKind, attemptID int64) error {
+	event := executionuc.NewBarrierEvent(kind, h.epoch).ForAttempt(attemptID)
+	if err := event.Publish(ctx, h.events); err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
 // runtimeEvent attaches the exact target, opaque profile state, and current input phase to a commit barrier.
-func (h *handle) runtimeEvent(kind executionuc.DriverEventKind, pending bool) (executionuc.DriverEvent, error) {
+func (h *handle) runtimeEvent(kind executionuc.DriverEventKind, attemptID int64) (executionuc.DriverEvent, error) {
 	var profileState []byte
 	if h.session != nil {
 		var err error
@@ -119,23 +128,26 @@ func (h *handle) runtimeEvent(kind executionuc.DriverEventKind, pending bool) (e
 		ProfileState: profileState,
 		PaneIdentity: h.terminal.owned.match,
 		SocketPath:   h.terminal.endpoint,
-		InputPending: pending,
+		InputPending: kind == executionuc.InputSent || kind == executionuc.GuidedInputSent,
 	})
 	if err != nil {
 		return executionuc.DriverEvent{}, err
 	}
-	ev := executionuc.NewBarrierEvent(kind, h.epoch)
+	ev := executionuc.NewBarrierEvent(kind, h.epoch).ForAttempt(attemptID)
 	ev.DriverState.Runtime = mo.Some(string(data))
 	return ev, nil
 }
 
 // publishRuntime waits until the actor has committed the resource phase.
-func (h *handle) publishRuntime(ctx context.Context, kind executionuc.DriverEventKind, pending bool) error {
-	event, err := h.runtimeEvent(kind, pending)
+func (h *handle) publishRuntime(ctx context.Context, kind executionuc.DriverEventKind, attemptID int64) error {
+	event, err := h.runtimeEvent(kind, attemptID)
 	if err != nil {
 		return err
 	}
-	return event.Publish(ctx, h.events)
+	if commitErr := event.Publish(ctx, h.events); commitErr != nil {
+		return commitErr
+	}
+	return ctx.Err()
 }
 
 // ConfirmResume verifies the restored pane acquired the saved native conversation before terminal input.

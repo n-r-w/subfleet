@@ -141,7 +141,7 @@ func (a *actor) reportRelease(ctx context.Context, request *releaseRequest, err 
 func (a *actor) applyDrain(ctx context.Context, epoch uint64, events []DriverEvent) error {
 	for i := range events {
 		ev := &events[i]
-		if ev.HandleEpoch != epoch || !a.isStopObservation(ev.Kind) ||
+		if ev.HandleEpoch != epoch || !a.isStopObservation(*ev) ||
 			((ev.Kind == ProcessExit || ev.Kind == ObservationLost) && sameLoss(a.release.loss, ev.Cause)) {
 			continue
 		}

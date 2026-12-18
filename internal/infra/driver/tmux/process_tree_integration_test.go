@@ -62,12 +62,13 @@ func TestReapDescendantsLiveAndStoppedDetachedProcesses(t *testing.T) {
 	require.NoError(t, syscall.Kill(detachedStopped.Process.Pid, syscall.SIGSTOP))
 
 	term := &terminal{
-		bin:      "",
-		socket:   "",
-		name:     target,
-		path:     "",
-		label:    "test",
-		endpoint: "",
+		bin:             "",
+		socket:          "",
+		name:            target,
+		path:            "",
+		label:           "test",
+		endpoint:        "",
+		reservationOnly: false,
 		owned: paneIdentity{
 			match:  "",
 			id:     "%1",
@@ -110,12 +111,13 @@ func TestReapDescendantsAfterLeaderExit(t *testing.T) {
 	unrelated, unrelatedDone := startHeldProcess(t, nil, false)
 
 	term := &terminal{
-		bin:      "",
-		socket:   "",
-		name:     target,
-		path:     "",
-		label:    "test",
-		endpoint: "",
+		bin:             "",
+		socket:          "",
+		name:            target,
+		path:            "",
+		label:           "test",
+		endpoint:        "",
+		reservationOnly: false,
 		owned: paneIdentity{
 			match:  "",
 			id:     "%1",

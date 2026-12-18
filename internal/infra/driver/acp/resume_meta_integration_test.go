@@ -71,6 +71,7 @@ done
 	})
 	require.NoError(t, err)
 	genReq := executionuc.LaunchRequest{
+		AttemptID:   71,
 		ID:          "sess-gen-resume",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -85,7 +86,7 @@ done
 		InstalledVersion: "",
 		Snapshot:         genericSnap,
 		ManagedAgent:     "",
-	}, genReq, make(chan executionuc.DriverEvent, 8))
+	}, genReq, acp.AllowPreparation(t))
 	require.NoError(t, err)
 	require.NoError(t, hGen.ConfirmResume(t.Context(), genReq))
 	require.NoError(t, hGen.Close())
@@ -111,6 +112,7 @@ done
 	})
 	require.NoError(t, err)
 	agyReq := executionuc.LaunchRequest{
+		AttemptID:   71,
 		ID:          "sess-agy-resume",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -125,7 +127,7 @@ done
 		InstalledVersion: "1.5.25",
 		Snapshot:         agySnap,
 		ManagedAgent:     "",
-	}, agyReq, make(chan executionuc.DriverEvent, 8))
+	}, agyReq, acp.AllowPreparation(t))
 	require.NoError(t, err)
 	require.NoError(t, hAgy.ConfirmResume(t.Context(), agyReq))
 	require.NoError(t, hAgy.Close())

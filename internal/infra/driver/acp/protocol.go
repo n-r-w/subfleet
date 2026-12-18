@@ -41,7 +41,7 @@ type protocol struct {
 
 // run executes the serialized protocol-owner loop until handle context cancellation or stream loss.
 func (h *handle) run(
-	ctx context.Context,
+	ctx, effectsCtx context.Context,
 	snapshot LaunchSnapshot,
 	profile Profile,
 	sess Session,
@@ -55,11 +55,10 @@ func (h *handle) run(
 		select {
 		case <-ctx.Done():
 		case <-p.retryChan():
-			p.fireRetry(ctx)
-			p.reportLoss(ctx)
+			p.fireRetry(effectsCtx)
 		case frame, open := <-h.frames:
 			if open {
-				p.dispatchFrame(ctx, frame)
+				p.dispatchFrame(ctx, effectsCtx, frame)
 			} else {
 				p.cancelRetryTimer()
 				p.loss = h.process.ExitCause(ctx, h.scanErr)
@@ -225,21 +224,11 @@ func (p *protocol) submit(cmdCtx context.Context, input executionuc.Input) error
 	if !p.sub.RetryPending() {
 		p.cancelRetryTimer()
 	}
-	if err != nil && !isNonTransportRefusal(err) && p.loss == nil {
+	if errors.Is(err, framing.ErrWriteFrame) && p.loss == nil {
 		p.cancelRetryTimer()
 		p.loss = p.withStderr(err)
 	}
 	return err
-}
-
-// isNonTransportRefusal reports whether err is a local refusal that did not fail on the peer pipe.
-func isNonTransportRefusal(err error) bool {
-	if refusal, ok := errors.AsType[executionuc.RefusalError](err); ok {
-		return !errors.Is(refusal.Cause, context.DeadlineExceeded) &&
-			!errors.Is(refusal.Cause, context.Canceled) &&
-			!errors.Is(refusal.Cause, framing.ErrWriteFrame)
-	}
-	return false
 }
 
 // openNewSession binds a backend session after applying its initial options.
@@ -280,7 +269,7 @@ func (p *protocol) openNewSession(cmdCtx context.Context) error {
 	}
 	if emitErr := p.emit(
 		cmdCtx,
-		executionuc.NewBackendBoundEvent(p.handle.request.Epoch, res.SessionID),
+		executionuc.NewBackendBoundEvent(p.handle.request.Epoch, res.SessionID).ForAttempt(p.handle.request.AttemptID),
 	); emitErr != nil {
 		return emitErr
 	}
@@ -355,7 +344,7 @@ func (p *protocol) interrupt(cmdCtx context.Context) error {
 				p.loss = p.handle.process.ExitCause(cancelCtx, p.handle.scanErr)
 				return p.loss
 			}
-			p.dispatchFrame(cancelCtx, frame)
+			p.dispatchFrame(cancelCtx, cancelCtx, frame)
 		}
 	}
 	if p.loss != nil {
@@ -366,6 +355,9 @@ func (p *protocol) interrupt(cmdCtx context.Context) error {
 
 // call writes one synchronous JSON-RPC request and waits for its correlated response under ctx.
 func (p *protocol) call(ctx context.Context, method string, params any) (jsontext.Value, error) {
+	if err := authorizePreparation(ctx, p.handle.request, p.handle.events); err != nil {
+		return nil, err
+	}
 	id := p.allocID()
 	if err := framing.WriteRequest(ctx, p.handle.process.Input, id, method, params); err != nil {
 		wrapped := p.withStderr(err)
@@ -384,7 +376,7 @@ func (p *protocol) call(ctx context.Context, method string, params any) (jsontex
 			if frame.IsResponse() && framing.IDMatches(frame.ID, id) {
 				return frame.Response(method)
 			}
-			p.dispatchFrame(ctx, frame)
+			p.dispatchFrame(ctx, ctx, frame)
 			if p.loss != nil {
 				return nil, p.loss
 			}
@@ -393,29 +385,9 @@ func (p *protocol) call(ctx context.Context, method string, params any) (jsontex
 }
 
 // dispatchFrame routes one incoming JSON-RPC envelope (request, notification, or prompt response).
-func (p *protocol) dispatchFrame(ctx context.Context, frame framing.Envelope) {
+func (p *protocol) dispatchFrame(ctx, effectsCtx context.Context, frame framing.Envelope) {
 	if frame.IsRequest() {
-		var resolver requests.PermissionResolver
-		if !p.draining {
-			resolver = p.profile.ResolvePermission
-		}
-		replyCtx, cancel := context.WithTimeout(ctx, p.timeouts.Cancel)
-		defer cancel()
-		diag, err := requests.Handle(replyCtx, p.handle.process.Input, frame, resolver)
-		if diag != "" {
-			_ = p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, execution.Progress{
-				Kind:    execution.Diagnostic,
-				Text:    diag,
-				Tool:    "",
-				ToolID:  "",
-				Subject: "",
-				Args:    nil,
-				Failed:  false,
-			}))
-		}
-		if err != nil && p.loss == nil && ctx.Err() == nil {
-			p.loss = p.withStderr(err)
-		}
+		p.dispatchRequest(ctx, effectsCtx, frame)
 		return
 	}
 	if frame.IsNotification() {
@@ -424,6 +396,39 @@ func (p *protocol) dispatchFrame(ctx context.Context, frame framing.Envelope) {
 	}
 	if frame.IsResponse() {
 		p.dispatchResponse(ctx, frame)
+	}
+}
+
+// dispatchRequest keeps cancellation replies live when Stop revokes permission grants.
+func (p *protocol) dispatchRequest(ctx, effectsCtx context.Context, frame framing.Envelope) {
+	replyCtx, cancel := context.WithTimeout(ctx, p.timeouts.Cancel)
+	defer cancel()
+	grantCtx, stopGrant := context.WithTimeout(effectsCtx, p.timeouts.Cancel)
+	defer stopGrant()
+	var resolver requests.PermissionResolver
+	if !p.draining {
+		resolver = func(req requests.PermissionRequest) requests.PermissionDecision {
+			decision := p.profile.ResolvePermission(req)
+			if decision.OptionID != "" && p.sub.AuthorizePermission(grantCtx) != nil {
+				decision.OptionID = ""
+			}
+			return decision
+		}
+	}
+	diag, err := requests.Handle(replyCtx, grantCtx, p.handle.process.Input, frame, resolver)
+	if diag != "" {
+		_ = p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, execution.Progress{
+			Kind:    execution.Diagnostic,
+			Text:    diag,
+			Tool:    "",
+			ToolID:  "",
+			Subject: "",
+			Args:    nil,
+			Failed:  false,
+		}))
+	}
+	if err != nil && p.loss == nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+		p.loss = p.withStderr(err)
 	}
 }
 

@@ -25,6 +25,39 @@ import (
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// setupEvents handles setup barriers from Launch onward and forwards the ordered turn stream to each case.
+func setupEvents(
+	t *testing.T, attemptID int64, prepare func() error,
+) (chan<- executionuc.DriverEvent, <-chan executionuc.DriverEvent) {
+	t.Helper()
+	ctx := t.Context()
+	events := make(chan executionuc.DriverEvent)
+	turn := make(chan executionuc.DriverEvent, 32)
+	go func() {
+		defer close(turn)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case ev := <-events:
+				if ev.Kind != executionuc.PrepareEffect {
+					turn <- ev
+					continue
+				}
+				if ev.AttemptID != attemptID {
+					t.Errorf("setup attempt: got %d, want %d", ev.AttemptID, attemptID)
+				}
+				var err error
+				if prepare != nil {
+					err = prepare()
+				}
+				ev.Ack <- err
+			}
+		}
+	}()
+	return events, turn
+}
+
 // TestOpenNewSessionStartupRetryLifecycle verifies Antigravity's per-launch session retries transient model catalog
 // TLS timeouts, cancels waits on context timeout, skips retries when MaxAttempts == 1 or unrecognized, and emits
 // BackendSessionBound once after ApplyOptions succeeds.
@@ -103,13 +136,15 @@ done
 		t *testing.T,
 		mode string,
 		retry startupRetrySettings,
+		countFile string,
+		prepare func() error,
 	) (executionuc.AgentHandle, <-chan executionuc.DriverEvent) {
 		t.Helper()
 		snapBytes, err := json.Marshal(acp.LaunchSnapshot{
 			Profile:         driver.Antigravity,
 			Executable:      peerBin,
 			ExtraArgs:       nil,
-			Env:             map[string]string{"PEER_MODE": mode},
+			Env:             map[string]string{"PEER_MODE": mode, "NEW_COUNT_FILE": countFile},
 			Model:           "m1",
 			Thinking:        "",
 			Mode:            "",
@@ -122,7 +157,7 @@ done
 		svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 			driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
 		}, "test")
-		events := make(chan executionuc.DriverEvent, 16)
+		events, turn := setupEvents(t, 71, prepare)
 		h, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
 			Driver:           driver.ACP,
 			HandlerID:        HandlerID,
@@ -130,6 +165,7 @@ done
 			Snapshot:         snapBytes,
 			ManagedAgent:     "",
 		}, executionuc.LaunchRequest{
+			AttemptID:   71,
 			ID:          "sess-startup",
 			PhysicalCWD: dir,
 			Agent:       "worker",
@@ -139,7 +175,7 @@ done
 			Observation: "",
 		}, events)
 		require.NoError(t, err)
-		return h, events
+		return h, turn
 	}
 
 	t.Run("recovers on second attempt and emits BackendBound once after ApplyOptions", func(t *testing.T) {
@@ -151,7 +187,7 @@ done
 			InitialDelaySeconds: 0.01,
 			Multiplier:          1,
 			TimeoutSeconds:      5,
-		})
+		}, "", nil)
 		defer func() { _ = h.Close() }()
 
 		boundCh := make(chan string, 4)
@@ -169,18 +205,35 @@ done
 				case executionuc.TurnSettled:
 					close(settled)
 					return
-				case executionuc.LaunchBound, executionuc.RuntimeBound, executionuc.CheckpointSaved,
-					executionuc.InputSent, executionuc.GuidedInputSent, executionuc.InterruptIntent, executionuc.TurnAccepted,
-					executionuc.SteeringQueued, executionuc.SteeringDelivered, executionuc.TurnConflict, executionuc.OverlappingStart,
-					executionuc.SubmissionRejected, executionuc.Output, executionuc.ProcessExit, executionuc.ObservationLost:
+				case executionuc.PrepareEffect,
+					executionuc.DispatchEffect,
+					executionuc.TurnEffect,
+					executionuc.RetryInput,
+					executionuc.StopInterruptIntent,
+					executionuc.LaunchBound,
+					executionuc.RuntimeBound,
+					executionuc.CheckpointSaved,
+					executionuc.InputSent,
+					executionuc.GuidedInputSent,
+					executionuc.InterruptIntent,
+					executionuc.TurnAccepted,
+					executionuc.SteeringQueued,
+					executionuc.SteeringDelivered,
+					executionuc.TurnConflict,
+					executionuc.OverlappingStart,
+					executionuc.SubmissionRejected,
+					executionuc.Output,
+					executionuc.ProcessExit,
+					executionuc.ObservationLost:
 				}
 			}
 		}()
 
 		// Act: submit the first prompt, triggering startup retry recovery.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "hello",
-			Context: "",
+			AttemptID: 71,
+			Text:      "hello",
+			Context:   "",
 		}, false))
 
 		// Assert BackendBound is emitted exactly once with the recovered session ID ("sess-2").
@@ -207,13 +260,14 @@ done
 			InitialDelaySeconds: 0.01,
 			Multiplier:          1,
 			TimeoutSeconds:      5,
-		})
+		}, "", nil)
 		defer func() { _ = h.Close() }()
 
 		// Act: submit fails in ApplyOptions without retrying or binding a backend session.
 		err := h.Submit(t.Context(), executionuc.Input{
-			Text:    "hello",
-			Context: "",
+			AttemptID: 71,
+			Text:      "hello",
+			Context:   "",
 		}, false)
 
 		// Assert ApplyOptions rejects the missing model and no BackendBound event was emitted.
@@ -231,14 +285,15 @@ done
 			InitialDelaySeconds: 10,
 			Multiplier:          1,
 			TimeoutSeconds:      30,
-		})
+		}, "", nil)
 		defer func() { _ = h.Close() }()
 		start := time.Now()
 
 		// Act: submit runs once and fails immediately without sleeping.
 		err := h.Submit(t.Context(), executionuc.Input{
-			Text:    "hello",
-			Context: "",
+			AttemptID: 71,
+			Text:      "hello",
+			Context:   "",
 		}, false)
 
 		// Assert immediate failure without BackendBound.
@@ -253,54 +308,19 @@ done
 
 		// Arrange a peer that logs a catalog timeout only on attempt 1, then omits model without logging on attempt 2.
 		countFile := filepath.Join(t.TempDir(), "new-count")
-		snapBytes, err := json.Marshal(acp.LaunchSnapshot{
-			Profile:    driver.Antigravity,
-			Executable: peerBin,
-			ExtraArgs:  nil,
-			Env: map[string]string{
-				"PEER_MODE":      "timeout-once",
-				"NEW_COUNT_FILE": countFile,
-			},
-			Model:        "m1",
-			Thinking:     "",
-			Mode:         "",
-			Instructions: "",
-			ManagedAgent: "",
-			BackendSettings: encodeBackendSettings(t, startupRetrySettings{
-				MaxAttempts:         4,
-				InitialDelaySeconds: 0.01,
-				Multiplier:          1,
-				TimeoutSeconds:      5,
-			}),
-			RoleSettings: nil,
-		})
-		require.NoError(t, err)
-		svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
-			driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
-		}, "test")
-		events := make(chan executionuc.DriverEvent, 8)
-		h, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
-			Driver:           driver.ACP,
-			HandlerID:        HandlerID,
-			InstalledVersion: verifiedCLIVersion,
-			Snapshot:         snapBytes,
-			ManagedAgent:     "",
-		}, executionuc.LaunchRequest{
-			ID:          "sess-offset-advance",
-			PhysicalCWD: dir,
-			Agent:       "worker",
-			Depth:       1,
-			Epoch:       1,
-			BackendID:   "",
-			Observation: "",
-		}, events)
-		require.NoError(t, err)
+		h, _ := launchWithPeer(t, "timeout-once", startupRetrySettings{
+			MaxAttempts:         4,
+			InitialDelaySeconds: 0.01,
+			Multiplier:          1,
+			TimeoutSeconds:      5,
+		}, countFile, nil)
 		defer func() { _ = h.Close() }()
 
 		// Act: submit retries once after attempt 1's timeout, then stops on attempt 2 and fails in ApplyOptions.
-		err = h.Submit(t.Context(), executionuc.Input{
-			Text:    "hello",
-			Context: "",
+		err := h.Submit(t.Context(), executionuc.Input{
+			AttemptID: 71,
+			Text:      "hello",
+			Context:   "",
 		}, false)
 
 		// Assert exactly 2 session/new calls ran (attempt 3 was never issued) and ApplyOptions rejected missing model.
@@ -309,6 +329,38 @@ done
 		gotCount, readErr := os.ReadFile(countFile)
 		require.NoError(t, readErr)
 		require.Equal(t, "2", string(gotCount))
+	})
+
+	t.Run("stale authorization during startup backoff prevents the next session/new", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a transient first open, then retire the launch once the peer has received it.
+		countFile := filepath.Join(t.TempDir(), "new-count")
+		h, _ := launchWithPeer(t, "always-timeout", startupRetrySettings{
+			MaxAttempts:         3,
+			InitialDelaySeconds: 0.01,
+			Multiplier:          1,
+			TimeoutSeconds:      5,
+		}, countFile, func() error {
+			if _, err := os.Stat(countFile); err == nil {
+				return executionuc.ErrStaleHandle
+			}
+			return nil
+		})
+		defer func() { _ = h.Close() }()
+
+		// Act: let the real startup timer expire.
+		err := h.Submit(t.Context(), executionuc.Input{
+			AttemptID: 71,
+			Text:      "hello",
+			Context:   "",
+		}, false)
+
+		// Assert the peer received only the original session/new, with no replay on denial.
+		count, readErr := os.ReadFile(countFile)
+		require.NoError(t, readErr)
+		require.Equal(t, "1", string(count))
+		require.ErrorIs(t, err, executionuc.ErrStaleHandle)
 	})
 
 	t.Run("context timeout cancels backoff wait promptly", func(t *testing.T) {
@@ -403,16 +455,18 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 
 	// Act: submit Turn 1, stream a suppressed failure notice, queue a steer, cross usage_update, then settle Turn 2.
 	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
-		Text:    "turn 1",
-		Context: "",
+		AttemptID: 71,
+		Text:      "turn 1",
+		Context:   "",
 	}, false))
 	coalescer.Handle(jsontext.Value(
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk",`+
 			`"content":{"type":"text","text":"⚠ agent executor error: stale turn 1 notice"}}}`,
 	), st.Active())
 	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
-		Text:    "steered turn 2",
-		Context: "",
+		AttemptID: 82,
+		Text:      "steered turn 2",
+		Context:   "",
 	}, false))
 	evBoundary := coalescer.Handle(jsontext.Value(
 		`{"sessionId":"s1","update":{"sessionUpdate":"usage_update"}}`,
@@ -522,6 +576,7 @@ done
 		}
 	}()
 	h1, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
+		AttemptID:   71,
 		ID:          "sess-open-think",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -532,8 +587,9 @@ done
 	}, events)
 	require.NoError(t, err)
 	require.NoError(t, h1.Submit(t.Context(), executionuc.Input{
-		Text:    "hi",
-		Context: "",
+		AttemptID: 71,
+		Text:      "hi",
+		Context:   "",
 	}, false))
 	select {
 	case <-doneCh:
@@ -544,6 +600,7 @@ done
 
 	// Act 2: confirmResume on a fresh handle.
 	resumeReq := executionuc.LaunchRequest{
+		AttemptID:   82,
 		ID:          "sess-resume-think",
 		PhysicalCWD: dir,
 		Agent:       "worker",
@@ -552,7 +609,8 @@ done
 		BackendID:   "s-fallback",
 		Observation: "",
 	}
-	h2, err := svc.Launch(t.Context(), prepared, resumeReq, make(chan executionuc.DriverEvent, 8))
+	resumeEvents, _ := setupEvents(t, 82, nil)
+	h2, err := svc.Launch(t.Context(), prepared, resumeReq, resumeEvents)
 	require.NoError(t, err)
 	require.NoError(t, h2.ConfirmResume(t.Context(), resumeReq))
 	require.NoError(t, h2.Close())

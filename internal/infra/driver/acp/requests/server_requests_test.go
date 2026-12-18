@@ -42,7 +42,7 @@ func TestHandlePermissionAndUnknownMethods(t *testing.T) {
 	ctx := t.Context()
 	var selectedBuf bytes.Buffer
 	diag, err := requests.Handle(
-		ctx,
+		ctx, ctx,
 		&selectedBuf,
 		permFrame,
 		func(req requests.PermissionRequest) requests.PermissionDecision {
@@ -63,7 +63,7 @@ func TestHandlePermissionAndUnknownMethods(t *testing.T) {
 
 	// Act by passing a nil resolver (as during Interrupt cancel drain) to force cancellation.
 	var cancelBuf bytes.Buffer
-	_, err = requests.Handle(ctx, &cancelBuf, permFrame, nil)
+	_, err = requests.Handle(ctx, ctx, &cancelBuf, permFrame, nil)
 
 	// Assert canceled outcome is written.
 	require.NoError(t, err)
@@ -74,7 +74,7 @@ func TestHandlePermissionAndUnknownMethods(t *testing.T) {
 
 	// Act on unknown server request method (still returns -32601 even with nil resolver).
 	var unknownBuf bytes.Buffer
-	diag, err = requests.Handle(ctx, &unknownBuf, unknownFrame, nil)
+	diag, err = requests.Handle(ctx, ctx, &unknownBuf, unknownFrame, nil)
 
 	// Assert JSON-RPC -32601 error response is written so peers never stall.
 	require.NoError(t, err)

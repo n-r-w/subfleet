@@ -10,10 +10,11 @@ import (
 )
 
 // prepareFollowUp settles or interrupts the previous turn before accepting a new prompt.
-func (h *handle) prepareFollowUp(ctx context.Context) error {
+func (h *handle) prepareFollowUp(ctx context.Context, attemptID int64) error {
 	ctx, cancel := context.WithTimeout(ctx, followUpTimeout)
 	defer cancel()
-	if err := h.interruptActive(ctx, h.publishObservation); err != nil {
+	intent := executionuc.NewBarrierEvent(executionuc.InterruptIntent, h.epoch).ForAttempt(attemptID)
+	if err := h.interruptActive(ctx, h.publishObservation, intent); err != nil {
 		return err
 	}
 	return h.waitIdle(ctx)
@@ -32,7 +33,8 @@ func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, erro
 		events = append(events, sample...)
 		return ctx.Err()
 	}
-	if err := h.interruptActive(ctx, collect); err != nil {
+	intent := executionuc.NewBarrierEvent(executionuc.StopInterruptIntent, h.epoch)
+	if err := h.interruptActive(ctx, collect, intent); err != nil {
 		if _, reported := errors.AsType[reportedLossError](err); !reported && ctx.Err() == nil {
 			_, paneErr := h.terminal.livePane(ctx)
 			event := h.lossEvent(ctx, err, paneErr)
@@ -45,12 +47,12 @@ func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, erro
 }
 
 // interruptActive drains a natural result first, then waits for idle evidence after sending an interrupt key.
-func (h *handle) interruptActive(ctx context.Context, sink observationSink) error {
+func (h *handle) interruptActive(ctx context.Context, sink observationSink, intent executionuc.DriverEvent) error {
 	if !h.interruptSent {
 		if _, err := h.sample(ctx, false, false, sink); err != nil || h.active == nil {
 			return err
 		}
-		if err := h.sendInterrupt(ctx); err != nil {
+		if err := h.sendInterrupt(ctx, intent); err != nil {
 			return err
 		}
 	}
@@ -91,7 +93,7 @@ func (h *handle) interruptActive(ctx context.Context, sink observationSink) erro
 }
 
 // sendInterrupt persists turn ownership before sending an interrupt key whose delivery could be uncertain.
-func (h *handle) sendInterrupt(ctx context.Context) error {
+func (h *handle) sendInterrupt(ctx context.Context, intent executionuc.DriverEvent) error {
 	key := h.session.InterruptKey()
 	if key == "" {
 		return errors.New("terminal profile returned an empty interrupt key")
@@ -99,7 +101,6 @@ func (h *handle) sendInterrupt(ctx context.Context) error {
 	if _, err := h.terminal.livePane(ctx); err != nil {
 		return err
 	}
-	intent := executionuc.NewBarrierEvent(executionuc.InterruptIntent, h.epoch)
 	if err := intent.Publish(ctx, h.events); err != nil {
 		return err
 	}

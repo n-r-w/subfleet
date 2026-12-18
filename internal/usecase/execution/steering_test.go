@@ -78,20 +78,21 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 			return 7, nil
 		},
 	)
-	// Act on the explicit stop and its worker result: interrupt succeeds but close reports a cause.
+	// Act on Stop with a late delivery for an older attempt in the drain and a real cleanup error.
 	a.dispatch(t.Context(), nil, stop)
 	a.finishRelease(t.Context(), workerResult{
 		attemptID: a.view.Version.AttemptID,
 		epoch:     retiring,
 		handle:    nil,
 		released:  true,
-		drained:   nil,
+		drained:   []DriverEvent{NewBarrierEvent(SteeringDelivered, retiring).ForAttempt(1)},
 		err:       nil,
 		closeErr:  closeErr,
 	})
 	// Assert the existing stop response retains the original close error and final outcome.
 	outcome, err := stop.wait(t.Context())
 	require.ErrorIs(t, err, closeErr)
+	require.NotErrorIs(t, err, ErrStaleHandle)
 	require.Equal(t, execution.Failed, outcome)
 }
 

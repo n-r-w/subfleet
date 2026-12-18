@@ -22,7 +22,7 @@ func (h *handle) Submit(ctx context.Context, input executionuc.Input, followUp b
 		return executionuc.RefusalError{Cause: err}
 	}
 	if followUp {
-		if prepareErr := h.prepareFollowUp(ctx); prepareErr != nil {
+		if prepareErr := h.prepareFollowUp(ctx, input.AttemptID); prepareErr != nil {
 			return prepareErr
 		}
 	}
@@ -50,18 +50,18 @@ func (h *handle) Submit(ctx context.Context, input executionuc.Input, followUp b
 		return err
 	}
 	message, barrier := input.Message(command)
-	if intentErr := h.publishRuntime(ctx, barrier, true); intentErr != nil {
+	if intentErr := h.publishRuntime(ctx, barrier, input.AttemptID); intentErr != nil {
 		return intentErr
 	}
 	h.uncertain = true
-	if submitErr := h.terminal.submit(ctx, message); submitErr != nil {
+	if submitErr := h.dispatchInput(ctx, input.AttemptID, message); submitErr != nil {
 		return submitErr
 	}
 	id, checkpoint, err := h.awaitInput(ctx, observer, id)
 	if err != nil {
 		return err
 	}
-	return h.acceptInput(ctx, observer, id, checkpoint)
+	return h.acceptInput(ctx, input.AttemptID, observer, id, checkpoint)
 }
 
 // waitReady verifies both startup evidence and a usable native prompt before typing.
@@ -160,8 +160,8 @@ func (h *handle) captureSubmissionExit(ctx context.Context, cause error) error {
 }
 
 // acceptInput transfers ownership only after identity, checkpoint and cleared intent commit together.
-func (h *handle) acceptInput(ctx context.Context, observer Observer, id, checkpoint string) error {
-	event, err := h.runtimeEvent(executionuc.TurnAccepted, false)
+func (h *handle) acceptInput(ctx context.Context, attemptID int64, observer Observer, id, checkpoint string) error {
+	event, err := h.runtimeEvent(executionuc.TurnAccepted, attemptID)
 	if err != nil {
 		return err
 	}

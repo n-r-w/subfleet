@@ -18,6 +18,11 @@ const (
 	LaunchBound                                // LaunchBound saves the selected continuation handler before spawn.
 	RuntimeBound                               // RuntimeBound records the reserved target or its creation identity.
 	CheckpointSaved                            // CheckpointSaved advances observation without new output.
+	PrepareEffect                              // PrepareEffect checks eligibility before a launch or setup write.
+	DispatchEffect                             // DispatchEffect rechecks a later step of a multi-write input.
+	TurnEffect                                 // TurnEffect checks eligibility for an active instruction's side effect.
+	RetryInput                                 // RetryInput records another dispatch of the same accepted instruction.
+	StopInterruptIntent                        // StopInterruptIntent records an interrupt during explicit release.
 	InputSent                                  // InputSent records intent to write plain input.
 	GuidedInputSent                            // GuidedInputSent records intent to write input with task context.
 	InterruptIntent                            // InterruptIntent records the current turn before a dependent interrupt.
@@ -33,7 +38,7 @@ const (
 	ObservationLost                            // ObservationLost reports a lost stream without proof of process exit.
 )
 
-// ErrStaleHandle indicates that the actor detached this handle generation.
+// ErrStaleHandle denies an effect or observation outside its eligible handle, attempt or phase.
 var ErrStaleHandle = errors.New("stale session handle")
 
 // DriverState carries opaque JSON updates; an explicitly empty runtime removes the retained resource.
@@ -46,6 +51,7 @@ type DriverState struct {
 type DriverEvent struct {
 	Kind          DriverEventKind
 	HandleEpoch   uint64
+	AttemptID     int64 // Required for candidate and active instruction barriers, not handle observations.
 	Ack           chan error
 	BackendID     mo.Option[string]
 	Binding       PreparedLaunch
@@ -58,11 +64,13 @@ type DriverEvent struct {
 	PaneScreen    string
 }
 
-// NewBarrierEvent constructs a durability barrier for a protocol side effect.
+// NewBarrierEvent constructs an ordered authorization or durability barrier.
+// Bind candidate and active-turn barriers with ForAttempt before publishing.
 func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 	return DriverEvent{
 		Kind:          kind,
 		HandleEpoch:   epoch,
+		AttemptID:     0,
 		Ack:           make(chan error, 1),
 		BackendID:     mo.None[string](),
 		Binding:       PreparedLaunch{},
@@ -74,6 +82,12 @@ func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 		DriverState:   DriverState{},
 		PaneScreen:    "",
 	}
+}
+
+// ForAttempt correlates a barrier with the launch or input that caused it.
+func (ev DriverEvent) ForAttempt(id int64) DriverEvent {
+	ev.AttemptID = id
+	return ev
 }
 
 // NewBackendBoundEvent reserves the backend identity before spawn.
@@ -95,6 +109,7 @@ func NewOutputEvent(epoch uint64, progress execution.Progress) DriverEvent {
 	return DriverEvent{
 		Kind:          Output,
 		HandleEpoch:   epoch,
+		AttemptID:     0,
 		Ack:           nil,
 		BackendID:     mo.None[string](),
 		Binding:       PreparedLaunch{},
@@ -113,6 +128,7 @@ func NewSettlementEvent(epoch uint64, result execution.Settlement) DriverEvent {
 	return DriverEvent{
 		Kind:          TurnSettled,
 		HandleEpoch:   epoch,
+		AttemptID:     0,
 		Ack:           nil,
 		BackendID:     mo.None[string](),
 		Binding:       PreparedLaunch{},
@@ -141,6 +157,7 @@ func newDriverFailure(kind DriverEventKind, epoch uint64, cause error) DriverEve
 	return DriverEvent{
 		Kind:          kind,
 		HandleEpoch:   epoch,
+		AttemptID:     0,
 		Ack:           nil,
 		BackendID:     mo.None[string](),
 		Binding:       PreparedLaunch{},

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -73,6 +74,8 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 
 	events := make(chan executionuc.DriverEvent, 16)
 	var intentCount atomic.Int32
+	var deny atomic.Bool
+	deny.Store(true)
 	drainCtx, stopDrain := context.WithCancel(t.Context())
 	defer stopDrain()
 	go func() {
@@ -81,8 +84,12 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 			case <-drainCtx.Done():
 				return
 			case ev := <-events:
-				if ev.Kind == executionuc.InterruptIntent {
+				if ev.Kind == executionuc.StopInterruptIntent {
 					intentCount.Add(1)
+					if deny.Load() || ev.AttemptID != 0 {
+						ev.Ack <- executionuc.ErrStaleHandle
+						continue
+					}
 				}
 				if ev.Ack != nil {
 					ev.Ack <- nil
@@ -93,6 +100,7 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 
 	rawHandle, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sf-int",
+		AttemptID:   17,
 		Agent:       "worker",
 		Depth:       1,
 		Epoch:       1,
@@ -107,14 +115,14 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 	// Act and Assert empty InterruptKey fails before pane query, InterruptIntent, or interruptSent.
 	emptyKey.Store(true)
 	beforeDisplays := f.displayCount(t)
-	err = h.sendInterrupt(t.Context())
+	err = h.sendInterrupt(t.Context(), executionuc.NewBarrierEvent(executionuc.StopInterruptIntent, h.epoch))
 	afterDisplays := f.displayCount(t)
 	require.ErrorContains(t, err, "empty interrupt key")
 	require.Equal(t, beforeDisplays, afterDisplays)
 	require.False(t, h.interruptSent)
 	require.Zero(t, intentCount.Load())
 
-	// Act and Assert non-empty InterruptKey sends C-c during live Interrupt.
+	// Arrange an active turn that needs a terminal interrupt.
 	emptyKey.Store(false)
 	obs := NewMockObserver(ctrl)
 	obs.EXPECT().Observe(gomock.Any(), false).Return(Observation{
@@ -122,7 +130,7 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 		Result:     mo.None[Result](),
 		Checkpoint: "",
 		Idle:       false,
-	}, nil)
+	}, nil).Times(2)
 	obs.EXPECT().Observe(gomock.Any(), true).Return(Observation{
 		Progress:   nil,
 		Result:     mo.None[Result](),
@@ -132,11 +140,19 @@ func TestTwoRouteTmuxInterruptAndTimeout(t *testing.T) {
 	h.mu.Lock()
 	h.active = obs
 	h.mu.Unlock()
+	// Act and assert that a denied Stop barrier never reaches the pane.
+	_, err = h.Interrupt(t.Context())
+	require.ErrorIs(t, err, executionuc.ErrStaleHandle)
+	require.NoFileExists(t, f.keysFile)
+
+	// Act and assert that only the granted Stop sends C-c once.
+	deny.Store(false)
 	_, err = h.Interrupt(t.Context())
 	require.NoError(t, err)
+	require.Equal(t, int32(2), intentCount.Load())
 	keysSent, err := os.ReadFile(f.keysFile)
 	require.NoError(t, err)
-	require.Contains(t, string(keysSent), "C-c")
+	require.Equal(t, 1, strings.Count(string(keysSent), "C-c"))
 
 	// Act and Assert deterministic cancellation inside Identity formats diagnostic with injected label.
 	_, _, ackErr := h.awaitInput(ackCtx, obs, "")
@@ -201,6 +217,7 @@ func TestSampleAndWaitIdleRequireReadyPane(t *testing.T) {
 
 	rawHandle, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sf-ready",
+		AttemptID:   17,
 		Agent:       "worker",
 		Depth:       1,
 		Epoch:       1,

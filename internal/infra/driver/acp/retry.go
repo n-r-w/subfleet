@@ -54,7 +54,10 @@ func (p *protocol) fireRetry(ctx context.Context) {
 	p.cancelRetryTimer()
 	writeCtx, cancel := context.WithTimeout(ctx, p.timeouts.Session)
 	defer cancel()
-	if err := p.sub.DispatchRetry(writeCtx, p.sessionID, decision.Prompt); err != nil && p.loss == nil {
+	err := p.sub.DispatchRetry(writeCtx, p.sessionID, decision.Prompt)
+	// A refused commit leaves the turn pending for Stop. Only a failed dispatch or timeout loses the stream.
+	if err != nil && ctx.Err() == nil && (!p.sub.RetryPending() || writeCtx.Err() != nil) {
 		p.loss = p.withStderr(err)
+		p.reportLoss(ctx)
 	}
 }

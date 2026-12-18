@@ -100,6 +100,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 			Agent:       view.Agent,
 			Depth:       1,
 			Epoch:       0,
+			AttemptID:   0,
 			BackendID:   "native",
 			Observation: "",
 		},

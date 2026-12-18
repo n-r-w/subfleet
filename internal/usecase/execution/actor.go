@@ -264,6 +264,7 @@ func (a *actor) writeFailed(ctx context.Context, diagnostic TurnUpdate, err erro
 func (a *actor) rememberDriverState(update TurnUpdate) {
 	if update.Event.RecordsTurnAcceptance() {
 		a.saved.Accepted = true
+		a.turnAttempt = update.View.Version.AttemptID
 	}
 	if update.Event == execution.RuntimeCleanupBlocked {
 		a.saved.CleanupBlocked = true

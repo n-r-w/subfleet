@@ -48,8 +48,25 @@ if [ "$1" = "--version" ]; then
 fi
 printf '%%s\n' "$@" > %q
 while IFS= read -r line; do
+  printf '%%s\n' "$line" >> received
   id=$(printf '%%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
   case "$line" in
+    *'"message":"hold"'*)
+      printf '{"type":"response","id":"%%s","command":"prompt","success":true}\n' "$id"
+      ;;
+    *'"message":"refuse"'*)
+      printf '{"type":"response","id":"%%s","command":"prompt","success":false,"error":"busy"}\n' "$id"
+      ;;
+    *'"message":"drain"'*)
+      printf '{"type":"queue_update","steering":["drain"],"followUp":[]}\n'
+      printf '{"type":"response","id":"%%s","command":"prompt","success":true,"data":{"disposition":"queued"}}\n' "$id"
+      ;;
+    *'"message":"redirect"'*)
+      printf '{"type":"queue_update","steering":["redirect"],"followUp":[]}\n'
+      printf '{"type":"response","id":"%%s","command":"prompt","success":true,"data":{"disposition":"queued"}}\n' "$id"
+      printf '{"type":"queue_update","steering":[],"followUp":[]}\n'
+      printf '{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"redirect"}]}}\n'
+      ;;
     *'"type":"prompt"'*)
       printf '{"type":"response","id":"%%s","command":"prompt","success":true}\n' "$id"
       printf '{"type":"message_end","message":{"role":"assistant",'
@@ -57,6 +74,8 @@ while IFS= read -r line; do
       printf '{"type":"agent_settled"}\n'
       ;;
     *'"type":"abort"'*)
+      printf '{"type":"queue_update","steering":[],"followUp":[]}\n'
+      printf '{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"drain"}]}}\n'
       printf '{"type":"response","id":"%%s","command":"abort","success":true}\n' "$id"
       printf '{"type":"agent_settled","aborted":true}\n'
       ;;
@@ -98,9 +117,9 @@ done
 		submitCalls.Add(1)
 		return submission.SubmitPrompt(ctx, t, input, followUp)
 	}
-	v2Ops.interrupt = func(_ context.Context, _ *submission.Transport) ([]executionuc.DriverEvent, error) {
+	v2Ops.interrupt = func(ctx context.Context, tr *submission.Transport) ([]executionuc.DriverEvent, error) {
 		interruptCalls.Add(1)
-		return nil, nil
+		return submission.InterruptTurn(ctx, tr)
 	}
 	v2Ops.observeRecord = func(
 		ctx context.Context,
@@ -223,6 +242,23 @@ done
 	require.Equal(t, "2.0.0", resumed.InstalledVersion)
 
 	events := make(chan executionuc.DriverEvent, 16)
+	barriers := make(chan executionuc.DriverEvent, 32)
+	cancelCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	fault := errors.New("input commit failed")
+	expect := func(id int64, kinds ...executionuc.DriverEventKind) {
+		t.Helper()
+		for _, kind := range kinds {
+			select {
+			case ev := <-barriers:
+				require.Equal(t, kind, ev.Kind)
+				require.Equal(t, id, ev.AttemptID)
+				require.Equal(t, uint64(1), ev.HandleEpoch)
+			case <-time.After(2 * time.Second):
+				t.Fatalf("missing barrier %v", kind)
+			}
+		}
+	}
 	var settledResponse atomic.Value
 	var boundMu sync.Mutex
 	var boundIDs []string
@@ -247,7 +283,18 @@ done
 					}
 				}
 				if ev.Ack != nil {
-					ev.Ack <- nil
+					barriers <- ev
+					switch ev.AttemptID {
+					case 23:
+						ev.Ack <- fault
+					case 31:
+						cancel()
+						ev.Ack <- nil
+					case 51:
+						ev.Ack <- executionuc.ErrStaleHandle
+					default:
+						ev.Ack <- nil
+					}
 				}
 			}
 		}
@@ -255,6 +302,7 @@ done
 
 	req := executionuc.LaunchRequest{
 		ID:          "sf-1",
+		AttemptID:   17,
 		Agent:       "worker",
 		Depth:       1,
 		Epoch:       1,
@@ -270,19 +318,17 @@ done
 	// Assert v2 operations (launch, confirmResume, submit, observeRecord, interrupt) execute and settle the turn.
 	require.NoError(t, h.ConfirmResume(t.Context(), req))
 	require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-		Text:    "hello",
-		Context: "",
+		AttemptID: 17,
+		Text:      "hello",
+		Context:   "",
 	}, false))
 	require.Eventually(t, func() bool {
 		got, ok := settledResponse.Load().(string)
 		return observeCalls.Load() >= 2 && ok && got == "ok"
 	}, 2*time.Second, 10*time.Millisecond)
-	_, err = h.Interrupt(t.Context())
-	require.NoError(t, err)
 	require.Equal(t, int32(1), launchCalls.Load())
 	require.Equal(t, int32(1), confirmCalls.Load())
 	require.Equal(t, int32(1), submitCalls.Load())
-	require.Equal(t, int32(1), interruptCalls.Load())
 
 	var recordedArgv []byte
 	require.Eventually(t, func() bool {
@@ -296,6 +342,60 @@ done
 	lines := strings.Split(strings.TrimSpace(string(recordedArgv)), "\n")
 	require.Contains(t, lines, "--v2-route")
 	require.Contains(t, lines, "gpt-4o")
+
+	// Assert startup and initial dispatch use the acquiring attempt.
+	expect(17, executionuc.PrepareEffect, executionuc.InputSent, executionuc.TurnAccepted)
+
+	// Act on the warm handle with a denied commit, cancellation at ACK and a new active turn.
+	submit := func(ctx context.Context, id int64, prompt string) error {
+		return h.Submit(ctx, executionuc.Input{
+			AttemptID: id,
+			Text:      prompt,
+			Context:   "",
+		}, true)
+	}
+	require.ErrorIs(t, submit(t.Context(), 23, "denied"), fault)
+	require.ErrorIs(t, submit(cancelCtx, 31, "canceled"), context.Canceled)
+	require.NoError(t, submit(t.Context(), 42, "hold"))
+	// Assert each disposition belongs to its own attempt, even on the same epoch.
+	expect(23, executionuc.InputSent)
+	expect(31, executionuc.InputSent)
+	expect(42, executionuc.InputSent, executionuc.TurnAccepted)
+
+	// Act with a refused steer and a subsequent delivered steer.
+	var refusal executionuc.RefusalError
+	require.ErrorAs(t, submit(t.Context(), 45, "refuse"), &refusal)
+	require.NoError(t, submit(t.Context(), 47, "redirect"))
+	// Assert the peer received each authorized prompt once and neither forbidden prompt.
+	expect(45, executionuc.InputSent, executionuc.SubmissionRejected)
+	expect(47, executionuc.InputSent, executionuc.SteeringQueued, executionuc.SteeringDelivered)
+	wire, readErr := os.ReadFile(filepath.Join(dir, "received"))
+	require.NoError(t, readErr)
+	require.NotContains(t, string(wire), "denied")
+	require.NotContains(t, string(wire), "canceled")
+	require.Equal(t, 4, strings.Count(string(wire), `"type":"prompt"`))
+	for _, prompt := range []string{"hello", "hold", "refuse", "redirect"} {
+		require.Equal(t, 1, strings.Count(string(wire), prompt))
+	}
+
+	// Act with delivery withheld until the peer sees the abort.
+	require.NoError(t, submit(t.Context(), 49, "drain"))
+	expect(49, executionuc.InputSent, executionuc.SteeringQueued)
+	drained, err := h.Interrupt(t.Context())
+	// Assert the abort drain keeps attribution even after the RPC has returned.
+	require.NoError(t, err)
+	require.Equal(t, int32(1), interruptCalls.Load())
+	require.Len(t, drained, 1)
+	require.Equal(t, executionuc.SteeringDelivered, drained[0].Kind)
+	require.Equal(t, int64(49), drained[0].AttemptID)
+
+	// Act and Assert a stale launch never returns a spawned process.
+	stale := req
+	stale.AttemptID = 51
+	denied, denyErr := svc.Launch(t.Context(), resumed, stale, events)
+	require.ErrorIs(t, denyErr, executionuc.ErrStaleHandle)
+	require.Nil(t, denied)
+	expect(51, executionuc.PrepareEffect)
 
 	// Act and Assert ValidateSaved and Launch reject invalid extra_args before spawning any child process.
 	spawnMarker := filepath.Join(dir, "spawned-bad")
@@ -337,13 +437,17 @@ done
 		native := altReq.BackendID
 		if native == "" {
 			native = "custom-non-uuid-id"
-			if bindErr := executionuc.NewBackendBoundEvent(altReq.Epoch, native).
+			if bindErr := executionuc.NewBackendBoundEvent(altReq.Epoch, native).ForAttempt(altReq.AttemptID).
 				Publish(ctx, altEvents); bindErr != nil {
 				return nil, bindErr
 			}
 		}
 		altLaunchIDs = append(altLaunchIDs, native)
 		args := ops.buildArgs(snapshot, native, altReq.BackendID != "")
+		spawn := executionuc.NewBarrierEvent(executionuc.PrepareEffect, altReq.Epoch).ForAttempt(altReq.AttemptID)
+		if err := spawn.Publish(ctx, altEvents); err != nil {
+			return nil, err
+		}
 		proc, startErr := proc.StartProcess(
 			ctx, "Pi", "RPC", snapshot.Executable, altReq.PhysicalCWD, args, snapshot.Env,
 			proc.AgentEnv(altReq.Agent, altReq.ID, altReq.Depth),
@@ -382,6 +486,7 @@ done
 	}
 	altHandle, err := altSvc.Launch(t.Context(), altPrepared, executionuc.LaunchRequest{
 		ID:          "sf-alt",
+		AttemptID:   53,
 		Agent:       "worker",
 		Depth:       1,
 		Epoch:       2,
@@ -401,6 +506,7 @@ done
 	require.NoError(t, os.Remove(argvFile))
 	altColdHandle, err := altSvc.Launch(t.Context(), altPrepared, executionuc.LaunchRequest{
 		ID:          "sf-alt-cold",
+		AttemptID:   55,
 		Agent:       "worker",
 		Depth:       1,
 		Epoch:       3,

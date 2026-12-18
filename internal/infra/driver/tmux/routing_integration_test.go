@@ -108,6 +108,9 @@ for arg in "$@"; do
       display-message|new-session|kill-pane|capture-pane|send-keys)
         cmd="$arg"
         ;;
+      load-buffer|*paste-buffer*)
+        cmd="input"
+        ;;
       *send-keys*)
         cmd="send-keys"
         ;;
@@ -145,8 +148,9 @@ case "$cmd" in
     done
     printf '%%s\n' "$match"
     ;;
-  send-keys)
+  input|send-keys)
     printf '%%s\n' "$*" >> %q
+    if [ "$cmd" = input ] && [ "$5" = load-buffer ]; then cat >/dev/null; fi
     exit 0
     ;;
   capture-pane)
@@ -389,6 +393,7 @@ func TestTwoRouteTmuxProbingAndValidation(t *testing.T) {
 
 	h, err := svc.Launch(t.Context(), resumedV2, executionuc.LaunchRequest{
 		ID:          "sf-launch",
+		AttemptID:   17,
 		Agent:       "worker",
 		Depth:       1,
 		Epoch:       1,
@@ -488,6 +493,7 @@ func TestProfileDefaultEnvMergedIntoProbeAndLaunch(t *testing.T) {
 
 	h, err := svc.Launch(t.Context(), preparedDefault, executionuc.LaunchRequest{
 		ID:          "sf-env",
+		AttemptID:   17,
 		Agent:       "worker",
 		Depth:       1,
 		Epoch:       1,

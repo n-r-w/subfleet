@@ -99,21 +99,23 @@ type PreparedLaunch struct {
 	ManagedAgent     string
 }
 
-// LaunchRequest carries the bound physical workspace, durable session identity and event generation.
+// LaunchRequest identifies the handle and the candidate acquiring it. Warm input has its own attempt.
 type LaunchRequest struct {
 	ID          string
 	PhysicalCWD string
 	Agent       string
 	Depth       uint64
 	Epoch       uint64
+	AttemptID   int64
 	BackendID   string
 	Observation string
 }
 
 // Input keeps task context separate until the backend recognizes native commands.
 type Input struct {
-	Text    string
-	Context string
+	AttemptID int64
+	Text      string
+	Context   string
 }
 
 // Message pairs the wire text with the input barrier that records whether it includes task context.

@@ -200,26 +200,49 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(d.Path()))
-	events := make(chan executionuc.DriverEvent, 8)
-	drainCtx, stopDrain := context.WithCancel(t.Context())
-	defer stopDrain()
-	drainEvents(drainCtx, t, events)
-
-	coldHandle, err := launchSvc.Launch(t.Context(), executionuc.PreparedLaunch{
+	prepared := executionuc.PreparedLaunch{
 		Driver:           driver.TmuxSession,
 		HandlerID:        "h1",
 		InstalledVersion: "1.0.0",
 		Snapshot:         launchSnapBytes,
 		ManagedAgent:     rawDef,
-	}, executionuc.LaunchRequest{
+	}
+	req := executionuc.LaunchRequest{
 		ID:          "sf-cold-def",
+		AttemptID:   17,
 		Agent:       "Worker Role",
 		Depth:       1,
 		Epoch:       1,
 		PhysicalCWD: f.dir,
 		BackendID:   "conv-cold-1",
 		Observation: "",
-	}, events)
+	}
+
+	// Act by granting session preparation but denying restoration of the saved file.
+	denied := make(chan executionuc.DriverEvent)
+	first := true
+	replyToEffects(t, denied, req.Epoch, req.AttemptID, func(event executionuc.DriverEvent) error {
+		if event.Kind == executionuc.PrepareEffect && first {
+			first = false
+			return nil
+		}
+		return executionuc.ErrStaleHandle
+	})
+	_, err = launchSvc.Launch(t.Context(), prepared, req, denied)
+	close(denied)
+	// Assert the definition and pane were not created.
+	require.ErrorIs(t, err, executionuc.ErrStaleHandle)
+	require.NoFileExists(t, d.Path())
+	require.NoFileExists(t, f.argvFile)
+
+	// Act with both preparation grants for a new cold acquisition.
+	events := make(chan executionuc.DriverEvent, 8)
+	drainCtx, stopDrain := context.WithCancel(t.Context())
+	defer stopDrain()
+	drainEvents(drainCtx, t, events)
+	req.AttemptID++
+	coldHandle, err := launchSvc.Launch(t.Context(), prepared, req, events)
+	// Assert the original extension and content are preserved.
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = coldHandle.Close() })
 	restoredContent, err := os.ReadFile(d.Path())
@@ -373,6 +396,8 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 	snap.ManagedAgent = ""
 	snapBytes, err := json.Marshal(snap)
 	require.NoError(t, err)
+	events := make(chan executionuc.DriverEvent)
+	drainEvents(t.Context(), t, events)
 	_, err = svc.Launch(t.Context(), executionuc.PreparedLaunch{
 		Driver:           driver.TmuxSession,
 		HandlerID:        "h1",
@@ -381,12 +406,13 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 		ManagedAgent:     "",
 	}, executionuc.LaunchRequest{
 		ID:          "sf-fail-args",
+		AttemptID:   17,
 		Agent:       "worker",
 		Depth:       1,
 		Epoch:       1,
 		PhysicalCWD: f.dir,
 		BackendID:   "",
 		Observation: "",
-	}, make(chan executionuc.DriverEvent, 4))
+	}, events)
 	require.ErrorContains(t, err, "argv build failed")
 }

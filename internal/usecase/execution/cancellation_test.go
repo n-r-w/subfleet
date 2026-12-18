@@ -109,7 +109,9 @@ func checkLateStart(t *testing.T, shutdown bool) {
 	repo.EXPECT().CreateSession(gomock.Any(), gomock.Any()).Return(view, nil)
 	entered, unblock := make(chan context.Context, 1), make(chan struct{})
 	defer close(unblock)
-	adapter.EXPECT().Launch(gomock.Any(), prepared, gomock.Any(), gomock.Any()).DoAndReturn(
+	adapter.EXPECT().Launch(gomock.Any(), prepared, gomock.Cond(func(req LaunchRequest) bool {
+		return req.AttemptID == 1 && req.Epoch != 0
+	}), gomock.Any()).DoAndReturn(
 		func(ctx context.Context, _ PreparedLaunch, _ LaunchRequest, _ chan<- DriverEvent) (AgentHandle, error) {
 			entered <- ctx
 			<-unblock
@@ -276,6 +278,7 @@ func TestStopDuringColdLaunch(t *testing.T) {
 				Agent:       view.Agent,
 				Depth:       1,
 				Epoch:       0,
+				AttemptID:   0,
 				Observation: "",
 			},
 			Prepared: testPreparedLaunch(),
@@ -283,6 +286,7 @@ func TestStopDuringColdLaunch(t *testing.T) {
 		queries.EXPECT().ReadSessions(gomock.Any(), "owner", view.LocalID).Return([]delegation.View{view}, nil).Times(3)
 		repo.EXPECT().ReadLaunch(gomock.Any(), view.ID).Return(saved, "", nil)
 		launch, unblock := make(chan context.Context, 1), make(chan struct{})
+		grants := make(chan error, 2)
 		defer close(unblock)
 		gomock.InOrder(
 			repo.EXPECT().AdmitAttempt(gomock.Any(), view.Admit(), int64(2)),
@@ -291,10 +295,16 @@ func TestStopDuringColdLaunch(t *testing.T) {
 			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 				return u.Event == execution.LaunchBound && u.View.Version.AttemptID == 2
 			})),
-			adapter.EXPECT().Launch(gomock.Any(), saved.Prepared, gomock.Any(), gomock.Any()).DoAndReturn(
-				func(ctx context.Context, _ PreparedLaunch, _ LaunchRequest, _ chan<- DriverEvent) (AgentHandle, error) {
+			adapter.EXPECT().Launch(gomock.Any(), saved.Prepared, gomock.Cond(func(req LaunchRequest) bool {
+				return req.AttemptID == 2 && req.Epoch != 0
+			}), gomock.Any()).DoAndReturn(
+				func(ctx context.Context, _ PreparedLaunch, req LaunchRequest, events chan<- DriverEvent) (AgentHandle, error) {
+					setup := NewBarrierEvent(PrepareEffect, req.Epoch).ForAttempt(req.AttemptID)
+					grants <- setup.Publish(ctx, events)
 					launch <- ctx
 					<-unblock
+					late := NewBarrierEvent(RuntimeBound, req.Epoch).ForAttempt(req.AttemptID)
+					grants <- late.Publish(context.WithoutCancel(ctx), events)
 					return handle, nil
 				}),
 		)
@@ -306,6 +316,7 @@ func TestStopDuringColdLaunch(t *testing.T) {
 		first, next := make(chan error, 1), make(chan error, 1)
 		go func() { first <- s.Send(t.Context(), "owner", view.LocalID, "first") }()
 		lifetime := <-launch
+		require.NoError(t, <-grants)
 
 		// Act by queueing another send, followed by an explicit Stop.
 		go func() { next <- s.Send(t.Context(), "owner", view.LocalID, "second") }()
@@ -323,6 +334,7 @@ func TestStopDuringColdLaunch(t *testing.T) {
 		// Assert cancellation reaches Launch before it returns. No confirmation or submission follows.
 		require.ErrorIs(t, lifetime.Err(), context.Canceled)
 		unblock <- struct{}{}
+		require.ErrorIs(t, <-grants, ErrStaleHandle)
 		require.ErrorIs(t, <-first, context.Canceled)
 		require.ErrorIs(t, <-next, context.Canceled)
 		result := <-stopped

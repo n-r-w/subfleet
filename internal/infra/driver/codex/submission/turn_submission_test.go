@@ -37,8 +37,9 @@ func TestSteerDeliveryRequiresMatchingUserItem(t *testing.T) {
 	// Arrange the flat shape used by both supported releases and a lookalike replay.
 	const thread, turn = "thread", "turn"
 	delivery := steerDelivery{
-		ClientID: "unique",
-		Prompt:   "same input",
+		AttemptID: 47,
+		ClientID:  "unique",
+		Prompt:    "same input",
 	}
 	const base = `{"threadId":"thread","turnId":"turn","item":{
 		"type":"userMessage","id":"item","clientId":"unique","startedAtMs":15,

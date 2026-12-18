@@ -3,7 +3,9 @@
 package antigravity
 
 import (
+	"context"
 	"encoding/json/v2"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,6 +131,13 @@ while IFS= read -r line; do
             printf 'ERROR Failed to rebuild agent: corrupted trajectory\n' >> "$log_file"
           fi
           ;;
+        block-retry-write)
+          write_transient_log
+          emit_text "⚠ Verification Required"
+          printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+          dd bs=1 count=1 of="$PROMPTS_FILE.partial" 2>/dev/null
+          exec sleep 30
+          ;;
         exit-during-backoff)
           write_transient_log
           emit_text "⚠ Verification Required"
@@ -191,7 +200,7 @@ done
 		svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 			driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
 		}, "test")
-		events := make(chan executionuc.DriverEvent, 32)
+		events, turn := setupEvents(t, 71, nil)
 		h, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
 			Driver:           driver.ACP,
 			HandlerID:        HandlerID,
@@ -199,6 +208,7 @@ done
 			Snapshot:         snapBytes,
 			ManagedAgent:     "",
 		}, executionuc.LaunchRequest{
+			AttemptID:   71,
 			ID:          "sess-verify-" + mode,
 			PhysicalCWD: dir,
 			Agent:       "worker",
@@ -208,7 +218,7 @@ done
 			Observation: "",
 		}, events)
 		require.NoError(t, err)
-		return h, events, promptsFile
+		return h, turn, promptsFile
 	}
 
 	readPrompts := func(t *testing.T, path string) []string {
@@ -279,8 +289,9 @@ done
 
 		// Act: submit a prompt and wait for final settlement.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "do full task",
-			Context: "",
+			AttemptID: 71,
+			Text:      "do full task",
+			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
 
@@ -308,14 +319,16 @@ done
 
 		// Act: submit a prompt and wait for settlement.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "solve task",
-			Context: "",
+			AttemptID: 71,
+			Text:      "solve task",
+			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
 
 		// Assert attempt 2 re-sent the original prompt and settled as completed.
 		require.NoError(t, got.result.Failure)
 		require.Equal(t, "solved", got.result.Response)
+		require.Contains(t, got.kinds, executionuc.RetryInput)
 		require.Len(t, got.diags, 1)
 		prompts := readPrompts(t, promptsFile)
 		require.Len(t, prompts, 2)
@@ -334,8 +347,9 @@ done
 
 		// Act: submit a prompt and wait for settlement.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "blocked task",
-			Context: "",
+			AttemptID: 71,
+			Text:      "blocked task",
+			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
 
@@ -358,8 +372,9 @@ done
 
 		// Act: submit a prompt and wait for settlement.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "escalating block",
-			Context: "",
+			AttemptID: 71,
+			Text:      "escalating block",
+			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
 
@@ -382,8 +397,9 @@ done
 
 		// Act: submit a prompt and wait for settlement after all attempts fail.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "persistent glitch",
-			Context: "",
+			AttemptID: 71,
+			Text:      "persistent glitch",
+			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
 
@@ -396,6 +412,102 @@ done
 		require.Contains(t, got.diags[0], "attempt 1/2")
 		require.Contains(t, got.diags[1], "attempt 2/2")
 		require.Contains(t, got.diags[2], verificationRequiredNotice)
+	})
+
+	for _, tc := range []struct {
+		name   string
+		denial error
+	}{
+		{name: "failed retry commit", denial: errors.New("commit failed")},
+		{name: "retired generation at retry", denial: executionuc.ErrStaleHandle},
+		{name: "interrupt while awaiting retry commit", denial: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange a transient failure and withhold authorization at timer expiry.
+			h, events, promptsFile := launch(t, "recover-before-progress", fastRetry)
+			defer func() { _ = h.Close() }()
+			barrier := make(chan executionuc.DriverEvent, 1)
+			go func() {
+				for ev := range events {
+					if ev.Kind == executionuc.RetryInput || ev.Kind == executionuc.TurnSettled {
+						barrier <- ev
+						return
+					}
+					if ev.Ack != nil {
+						ev.Ack <- nil
+					}
+				}
+			}()
+
+			// Act: deny the retry or interrupt before returning its ACK.
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			require.NoError(t, h.Submit(ctx, executionuc.Input{
+				AttemptID: 71,
+				Text:      "solve task",
+				Context:   "",
+			}, false))
+			var retry executionuc.DriverEvent
+			select {
+			case retry = <-barrier:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			require.Equal(t, executionuc.RetryInput, retry.Kind)
+			require.Equal(t, int64(71), retry.AttemptID)
+			if tc.denial != nil {
+				retry.Ack <- tc.denial
+			}
+			drained, err := h.Interrupt(ctx)
+			if tc.denial == nil {
+				retry.Ack <- nil
+			}
+
+			// Assert the peer received no retry and interruption drained a stopped turn, not transport loss.
+			require.NoError(t, err)
+			require.Len(t, drained, 1)
+			require.Equal(t, executionuc.TurnSettled, drained[0].Kind)
+			require.True(t, drained[0].Result.MustGet().Stopped)
+			require.Len(t, readPrompts(t, promptsFile), 1)
+		})
+	}
+
+	t.Run("interrupt unblocks a partial retry write and preserves the stop drain", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a peer that stops reading after the first byte of a replay larger than the pipe.
+		h, events, promptsFile := launch(t, "block-retry-write", fastRetry)
+		defer func() { _ = h.Close() }()
+		go func() {
+			for ev := range events {
+				if ev.Ack != nil {
+					ev.Ack <- nil
+				}
+			}
+		}()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		require.NoError(t, h.Submit(ctx, executionuc.Input{
+			AttemptID: 71,
+			Text:      strings.Repeat("x", 256<<10),
+			Context:   "",
+		}, false))
+		require.Eventually(t, func() bool {
+			info, err := os.Stat(promptsFile + ".partial")
+			return err == nil && info.Size() == 1
+		}, 3*time.Second, 5*time.Millisecond)
+
+		// Act: interrupt with the retry still blocked in the write.
+		drained, err := h.Interrupt(ctx)
+
+		// Assert observation survived and the peer received only one complete prompt.
+		require.NoError(t, err)
+		require.Len(t, drained, 1)
+		require.Equal(t, executionuc.TurnSettled, drained[0].Kind)
+		require.True(t, drained[0].Result.MustGet().Stopped)
+		require.Len(t, readPrompts(t, promptsFile), 1)
 	})
 
 	t.Run("interrupt during long backoff wait cancels immediately as stopped", func(t *testing.T) {
@@ -431,8 +543,9 @@ done
 
 		// Act: submit prompt, wait for retry scheduling signal, then interrupt immediately.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "cancel me",
-			Context: "",
+			AttemptID: 71,
+			Text:      "cancel me",
+			Context:   "",
 		}, false))
 		select {
 		case <-retryScheduled:
@@ -496,8 +609,9 @@ done
 
 		// Act: submit prompt, wait for retry diagnostic, then steer immediately.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "initial",
-			Context: "",
+			AttemptID: 71,
+			Text:      "initial",
+			Context:   "",
 		}, false))
 		select {
 		case <-retryScheduled:
@@ -507,8 +621,9 @@ done
 
 		start := time.Now()
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "steered prompt",
-			Context: "",
+			AttemptID: 82,
+			Text:      "steered prompt",
+			Context:   "",
 		}, false))
 
 		var res execution.Settlement
@@ -543,8 +658,9 @@ done
 
 		// Act: submit prompt and wait for settlement after Attempt 2 completes with empty output and poisoned log.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "do work",
-			Context: "",
+			AttemptID: 71,
+			Text:      "do work",
+			Context:   "",
 		}, false))
 		got := waitCollected(t, done)
 
@@ -584,8 +700,9 @@ done
 		// Act: submit prompt and measure time until process exit is reported.
 		start := time.Now()
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "crash during wait",
-			Context: "",
+			AttemptID: 71,
+			Text:      "crash during wait",
+			Context:   "",
 		}, false))
 
 		// Assert ProcessExit arrived promptly without waiting for the 10s retry timer.
@@ -624,8 +741,9 @@ done
 
 		// Act: wait until Attempt 1 is active on the peer, then interrupt.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "interrupt me",
-			Context: "",
+			AttemptID: 71,
+			Text:      "interrupt me",
+			Context:   "",
 		}, false))
 		select {
 		case <-toolSeen:

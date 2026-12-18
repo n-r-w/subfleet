@@ -46,21 +46,25 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 
 	// Act by submitting the first prompt.
 	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
-		Text:    "hello",
-		Context: "",
+		AttemptID: 71,
+		Text:      "hello",
+		Context:   "",
 	}, false))
 
 	// Assert InputSent and TurnAccepted were emitted and <system_instructions> was prepended.
 	require.True(t, st.Active())
 	require.Len(t, emitted, 2)
+	require.Equal(t, int64(71), emitted[0].AttemptID)
+	require.Equal(t, int64(71), emitted[1].AttemptID)
 	require.Equal(t, executionuc.InputSent, emitted[0].Kind)
 	require.Equal(t, executionuc.TurnAccepted, emitted[1].Kind)
 	require.Contains(t, buf.String(), "<system_instructions>\\nbe concise\\n</system_instructions>")
 
 	// Act by submitting an overlapping prompt while active without steering.
 	err := st.Submit(t.Context(), "s1", executionuc.Input{
-		Text:    "overlap",
-		Context: "",
+		AttemptID: 82,
+		Text:      "overlap",
+		Context:   "",
 	}, false)
 
 	// Assert RefusalError is returned and SubmissionRejected was emitted while turn stays active.
@@ -69,6 +73,8 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 	require.True(t, isRefusal)
 	require.True(t, st.Active())
 	require.Equal(t, executionuc.SubmissionRejected, emitted[len(emitted)-1].Kind)
+	require.Equal(t, int64(82), emitted[len(emitted)-1].AttemptID)
+	require.Equal(t, 1, bytes.Count(buf.Bytes(), []byte{'\n'}))
 }
 
 // TestConcurrentSteeringLifecycle verifies SteeringQueued, SteeringDelivered, retired pre-steer RPC, and settlement.
@@ -99,12 +105,14 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 
 	// Act: submit turn 1 (id=1), queue steer (id=2), deliver on step boundary, retire id=1, settle id=2.
 	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
-		Text:    "turn1",
-		Context: "",
+		AttemptID: 71,
+		Text:      "turn1",
+		Context:   "",
 	}, false))
 	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
-		Text:    "steer2",
-		Context: "",
+		AttemptID: 82,
+		Text:      "steer2",
+		Context:   "",
 	}, false))
 	require.NoError(t, st.HandleStepBoundary(t.Context()))
 
@@ -147,6 +155,11 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 		executionuc.SteeringDelivered,
 		executionuc.TurnSettled,
 	}, kinds)
+	require.Equal(t, []int64{71, 71, 82, 82, 82, 0}, []int64{
+		emitted[0].AttemptID, emitted[1].AttemptID, emitted[2].AttemptID,
+		emitted[3].AttemptID, emitted[4].AttemptID, emitted[5].AttemptID,
+	})
+	require.Equal(t, 2, bytes.Count(buf.Bytes(), []byte{'\n'}))
 }
 
 // TestAsyncSteerErrorBeforeDelivery verifies diagnostic emission on async steer rejection while Turn 1 completes.
@@ -180,12 +193,14 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	}
 
 	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
-		Text:    "turn1",
-		Context: "",
+		AttemptID: 71,
+		Text:      "turn1",
+		Context:   "",
 	}, false))
 	require.NoError(t, st.Submit(t.Context(), "s1", executionuc.Input{
-		Text:    "steer2",
-		Context: "",
+		AttemptID: 82,
+		Text:      "steer2",
+		Context:   "",
 	}, false))
 
 	// Act: steer RPC (id=2) fails asynchronously before SteeringDelivered.
@@ -202,6 +217,11 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	require.False(t, retry.Retry)
 	require.True(t, st.Active(), "original turn must remain active")
 
+	// Assert the rejected steering RPC did not transfer permission ownership.
+	require.NoError(t, st.AuthorizePermission(t.Context()))
+	require.Equal(t, executionuc.TurnEffect, emitted[len(emitted)-1].Kind)
+	require.Equal(t, int64(71), emitted[len(emitted)-1].AttemptID)
+
 	// Act: step boundary after cleared steer does not emit SteeringDelivered, then Turn 1 completes.
 	require.NoError(t, st.HandleStepBoundary(t.Context()))
 	handled, retry, err = st.HandleResponse(t.Context(), framing.Envelope{
@@ -217,10 +237,10 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	require.False(t, retry.Retry)
 	require.False(t, st.Active())
 
-	// Assert Diagnostic for steer error was emitted, Turn 1 pre-settlement Diagnostic was emitted before TurnSettled.
-	require.Equal(t, executionuc.Output, emitted[len(emitted)-3].Kind)
-	require.Equal(t, execution.Diagnostic, emitted[len(emitted)-3].Progress.MustGet().Kind)
-	require.Contains(t, emitted[len(emitted)-3].Progress.MustGet().Text, "steer rejected")
+	// Assert both diagnostics remain ordered around the permission request, before TurnSettled.
+	require.Equal(t, executionuc.Output, emitted[len(emitted)-4].Kind)
+	require.Equal(t, execution.Diagnostic, emitted[len(emitted)-4].Progress.MustGet().Kind)
+	require.Contains(t, emitted[len(emitted)-4].Progress.MustGet().Text, "steer rejected")
 	require.Equal(t, executionuc.Output, emitted[len(emitted)-2].Kind)
 	require.Equal(t, "turn1-diag", emitted[len(emitted)-2].Progress.MustGet().Text)
 	require.Equal(t, executionuc.TurnSettled, emitted[len(emitted)-1].Kind)

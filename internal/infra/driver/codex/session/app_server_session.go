@@ -108,6 +108,9 @@ func (t *Transport) write(ctx context.Context, method string, record any) error 
 			<-done
 		}
 	}()
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
 	if _, writeErr := pipe.Write(append(data, '\n')); writeErr != nil {
 		return fmt.Errorf("write Codex %s: %w", method, errors.Join(writeErr, ctx.Err()))
 	}
@@ -195,6 +198,10 @@ func Acquire(
 		method = framing.ThreadResume
 		params[framing.NativeThreadKey], params["excludeTurns"] = saved, true
 	}
+	prepare := executionuc.NewBarrierEvent(executionuc.PrepareEffect, req.Epoch).ForAttempt(req.AttemptID)
+	if err := prepare.Publish(ctx, events); err != nil {
+		return "", err
+	}
 	raw, err := t.Call(ctx, method, params, noop)
 	if err != nil {
 		return "", err
@@ -215,7 +222,7 @@ func Acquire(
 		}
 		return id, nil
 	}
-	bound := executionuc.NewBackendBoundEvent(req.Epoch, id)
+	bound := executionuc.NewBackendBoundEvent(req.Epoch, id).ForAttempt(req.AttemptID)
 	if bindErr := bound.Publish(ctx, events); bindErr != nil {
 		return "", bindErr
 	}

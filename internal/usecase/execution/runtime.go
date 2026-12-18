@@ -24,6 +24,7 @@ type actor struct {
 	wake         chan struct{}
 	events       chan DriverEvent
 	epoch        uint64
+	turnAttempt  int64 // Last accepted instruction on this handle; admission alone does not replace it.
 	handle       AgentHandle
 	cancelHandle context.CancelFunc
 	cancelSubmit context.CancelFunc
@@ -51,6 +52,7 @@ func newActor(manager *Service, view delegation.View) *actor {
 		wake:         make(chan struct{}, 1),
 		events:       make(chan DriverEvent),
 		epoch:        0,
+		turnAttempt:  0,
 		handle:       nil,
 		cancelHandle: nil,
 		cancelSubmit: nil,

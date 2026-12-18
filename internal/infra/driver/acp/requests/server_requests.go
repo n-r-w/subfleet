@@ -61,7 +61,9 @@ type permissionOutcome struct {
 }
 
 // Handle dispatches an incoming server-to-client request and writes its context-bounded JSON-RPC reply.
-func Handle(ctx context.Context, w io.Writer, frame framing.Envelope, resolve PermissionResolver) (string, error) {
+func Handle(
+	ctx, grantCtx context.Context, w io.Writer, frame framing.Envelope, resolve PermissionResolver,
+) (string, error) {
 	if frame.Method != framing.MethodRequestPermission {
 		const notFoundFormat = "method not found: %s"
 		err := framing.WriteError(
@@ -93,7 +95,9 @@ func Handle(ctx context.Context, w io.Writer, frame framing.Envelope, resolve Pe
 		Outcome:  OutcomeCancelled,
 		OptionID: "",
 	}
-	if decision.OptionID != "" {
+	// A retired instruction cannot grant permission, but the peer still needs the cancellation reply.
+	if decision.OptionID != "" && grantCtx.Err() == nil {
+		ctx = grantCtx
 		outcome = permissionOutcome{
 			Outcome:  OutcomeSelected,
 			OptionID: decision.OptionID,

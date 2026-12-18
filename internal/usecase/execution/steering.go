@@ -10,7 +10,7 @@ import (
 // acknowledgeSteering commits queue insertion without changing the owner of subsequent progress.
 func (a *actor) acknowledgeSteering(ctx context.Context) error {
 	number, ok := a.view.QueueSteering(a.saved.PromptNumber)
-	if a.startReply == nil || a.release != nil || !ok {
+	if !ok {
 		return ErrStaleHandle
 	}
 	update := a.update(execution.InputQueued)

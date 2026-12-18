@@ -186,6 +186,10 @@ func WriteFrame(ctx context.Context, w io.Writer, msg any) error {
 			}
 		}()
 	}
+	// Encoding a large prompt can outlast the grant. AfterFunc only interrupts a blocked write.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
 	if _, writeErr := w.Write(data); writeErr != nil {
 		return fmt.Errorf("%w: %w", ErrWriteFrame, errors.Join(writeErr, ctx.Err()))
 	}

@@ -45,8 +45,9 @@ func submitWork(
 		closeErr:  nil,
 	}
 	input := Input{
-		Text:    cmd.prompt,
-		Context: "",
+		AttemptID: attemptID,
+		Text:      cmd.prompt,
+		Context:   "",
 	}
 	if cmd.kind == sendCommand || cmd.assignment.IsSome() {
 		guidance, err := workflows.Guidance(submitCtx, saved.Request.ID, saved.origin(), cmd.assignment)
@@ -64,6 +65,7 @@ func submitWork(
 		result.err = handle.Submit(submitCtx, input, true)
 		return result
 	}
+	saved.Request.AttemptID = attemptID
 	prepared, err := prepareContinuation(submitCtx, adapter, saved, events)
 	if err != nil {
 		result.err = err
@@ -99,7 +101,8 @@ func prepareContinuation(
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return PreparedLaunch{}, ctxErr
 	}
-	if bindErr := NewLaunchBoundEvent(saved.Request.Epoch, prepared).Publish(ctx, events); bindErr != nil {
+	binding := NewLaunchBoundEvent(saved.Request.Epoch, prepared).ForAttempt(saved.Request.AttemptID)
+	if bindErr := binding.Publish(ctx, events); bindErr != nil {
 		return PreparedLaunch{}, bindErr
 	}
 	return prepared, ctx.Err()

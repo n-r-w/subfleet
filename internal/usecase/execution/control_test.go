@@ -218,14 +218,29 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 	stop := newCommand(stopCommand, "")
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
+			return u.Event == execution.InterruptIntent && u.EventPromptNumber == 1
+		})),
+		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == execution.TurnFinished && u.View.Response.OrEmpty() == "natural answer"
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == execution.SessionSuspended && u.View.Outcome.OrEmpty() == execution.Completed
 		})),
 	)
-	// Act on both the pending natural result and a late submission barrier during the handoff.
+	// Act and assert: only the explicit Stop can authorize a dependent interrupt during the handoff.
+	premature := NewBarrierEvent(StopInterruptIntent, retiring)
+	a.applyEvent(t.Context(), premature)
+	require.ErrorIs(t, <-premature.Ack, ErrStaleHandle)
 	a.dispatch(t.Context(), nil, stop)
+	intent := NewBarrierEvent(StopInterruptIntent, retiring)
+	a.applyEvent(t.Context(), intent)
+	require.NoError(t, <-intent.Ack)
+	for _, kind := range []DriverEventKind{RetryInput, TurnEffect, InterruptIntent} {
+		lateEffect := NewBarrierEvent(kind, retiring).ForAttempt(turnState.Version.AttemptID)
+		a.applyEvent(t.Context(), lateEffect)
+		require.ErrorIs(t, <-lateEffect.Ack, ErrStaleHandle)
+	}
+	// Act on the pending natural result and a late submission barrier.
 	a.applyEvent(
 		t.Context(),
 		NewSettlementEvent(retiring, execution.Settlement{
@@ -473,7 +488,7 @@ func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 		})),
 	)
 	// Act on the next handle's acknowledgment while the previous handle has late records.
-	accepted := NewBarrierEvent(TurnAccepted, a.epoch)
+	accepted := NewBarrierEvent(TurnAccepted, a.epoch).ForAttempt(turnState.Version.AttemptID)
 	a.applyEvent(t.Context(), accepted)
 	late := NewBarrierEvent(TurnAccepted, oldEpoch)
 	a.applyEvent(t.Context(), late)

@@ -114,6 +114,7 @@ func (s *Service) installActor(ctx context.Context, reservation NewSession, star
 			Agent:       reservation.Settings.Agent,
 			Depth:       reservation.Settings.Depth,
 			Epoch:       0,
+			AttemptID:   0,
 			BackendID:   "",
 			Observation: "",
 		},

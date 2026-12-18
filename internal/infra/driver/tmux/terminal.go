@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	spawn           = "new-session"
 	commandTimeout  = 2 * time.Second        // commandTimeout bounds each tmux client.
 	groupGrace      = 100 * time.Millisecond // groupGrace gives the pane process time to exit once signaled.
 	pasteGrace      = 80 * time.Millisecond  // pasteGrace lets the editor consume bracketed paste before Enter.
@@ -30,6 +31,7 @@ type terminal struct {
 	label                   string
 	endpoint                string
 	owned                   paneIdentity
+	reservationOnly         bool // The creation client is known not to have started.
 }
 
 // run executes a socket-scoped tmux command without loading user configuration.
@@ -51,6 +53,9 @@ func (t *terminal) run(ctx context.Context, input string, args ...string) (strin
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
+	if args[0] == spawn {
+		t.reservationOnly = cmd.Process == nil
+	}
 	if err != nil {
 		return string(
 				output,
@@ -71,7 +76,7 @@ func (t *terminal) create(
 	req executionuc.LaunchRequest,
 	argv []string,
 ) error {
-	const launchWindow, spawn, options, retain = "subfleet-launch", "new-session", "set-option", "remain-on-exit"
+	const launchWindow, options, retain = "subfleet-launch", "set-option", "remain-on-exit"
 	const setEnv, targetFlag = "set-environment", "-t"
 	prefix := []string{
 		spawn,
@@ -116,7 +121,12 @@ func (t *terminal) create(
 		}
 	}
 	args = append(args, end...)
-	raw, err := t.run(ctx, "", args...)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Killing the client cannot undo server-side creation. Collect its only
+	// ownership receipt under commandTimeout, even if Stop cancels the launch.
+	raw, err := t.run(context.WithoutCancel(ctx), "", args...)
 	first, _, _ := strings.Cut(raw, "\n")
 	fields := strings.SplitN(first, "|", paneIdentityFields+1)
 	var endpoint string
@@ -140,9 +150,9 @@ func (t *terminal) create(
 		)
 	}
 	if err != nil {
-		return err
+		return errors.Join(err, ctx.Err())
 	}
-	return parseErr
+	return errors.Join(parseErr, ctx.Err())
 }
 
 // validateEndpoint accepts only an absolute socket path for the configured label.
@@ -170,10 +180,14 @@ func (t *terminal) key(ctx context.Context, key string) error {
 	return err
 }
 
-// submit pastes literal input and then sends Enter; neither operation proves acceptance.
-func (t *terminal) submit(ctx context.Context, prompt string) error {
+// dispatchInput pastes literal input and then sends Enter; neither operation proves acceptance.
+func (h *handle) dispatchInput(ctx context.Context, attemptID int64, prompt string) error {
+	t := &h.terminal
 	const load, paste, enter = "load-buffer", "paste-buffer -p -r -d -b ", "Enter"
 	if _, err := t.run(ctx, prompt, load, "-b", t.name, "-"); err != nil {
+		return executionuc.InputNotSentError{Cause: err}
+	}
+	if err := h.authorizeEffect(ctx, executionuc.DispatchEffect, attemptID); err != nil {
 		return executionuc.InputNotSentError{Cause: err}
 	}
 	if _, err := t.guardPane(ctx, true, paste+t.name, ""); err != nil {
@@ -182,11 +196,17 @@ func (t *terminal) submit(ctx context.Context, prompt string) error {
 	if err := pause(ctx, pasteGrace); err != nil {
 		return err
 	}
+	if err := h.authorizeEffect(ctx, executionuc.DispatchEffect, attemptID); err != nil {
+		return err
+	}
 	return t.key(ctx, enter)
 }
 
 // close releases the original pane, buffer, and all session-owned descendants, leaving any later panes alone.
 func (t *terminal) close(ctx context.Context) error {
+	if t.reservationOnly {
+		return nil
+	}
 	if t.owned.id == "" {
 		return fmt.Errorf("cannot release terminal launch %q: %w", t.name, errOwnedPaneChanged)
 	}

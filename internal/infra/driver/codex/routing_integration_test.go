@@ -46,13 +46,27 @@ if [ "$1" = "--version" ]; then
   exit 0
 fi
 while IFS= read -r line; do
+  printf '%%s\n' "$line" >> received
   id=$(printf '%%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
+    *'"text":"hold"'*)
+      printf '{"jsonrpc":"2.0","id":%%s,"result":{"turn":{"id":"turn-2"}}}\n' "$id"
+      ;;
+    *'"text":"refuse"'*)
+      printf '{"jsonrpc":"2.0","id":%%s,"error":{"code":-32600,"message":"busy"}}\n' "$id"
+      ;;
+    *'"method":"turn/steer"'*)
+      client=$(printf '%%s' "$line" | sed -n 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/p')
+      printf '{"jsonrpc":"2.0","id":%%s,"result":{"turnId":"turn-2"}}\n' "$id"
+      printf '{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"thread-v2","turnId":"turn-2",'
+      printf '"item":{"type":"userMessage","id":"u","clientId":"%%s",' "$client"
+      printf '"content":[{"type":"text","text":"redirect"}]}}}\n'
+      ;;
     *'"method":"initialize"'*)
       printf '%%s\n' "$line" > %q
       printf '{"jsonrpc":"2.0","id":%%s,"result":{}}\n' "$id"
       ;;
-    *'"method":"thread/start"'*)
+    *'"method":"thread/start"'*|*'"method":"thread/resume"'*)
       printf '{"jsonrpc":"2.0","id":%%s,"result":{"thread":{"id":"thread-v2"}}}\n' "$id"
       ;;
     *'"method":"turn/start"'*)
@@ -240,15 +254,52 @@ done
 	require.Equal(t, "0.200.0", resumedV2.InstalledVersion)
 
 	events := make(chan executionuc.DriverEvent, 16)
+	barriers := make(chan executionuc.DriverEvent, 32)
+	cancelCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	fault := errors.New("input commit failed")
+	expect := func(id int64, kinds ...executionuc.DriverEventKind) {
+		t.Helper()
+		for _, kind := range kinds {
+			select {
+			case ev := <-barriers:
+				require.Equal(t, kind, ev.Kind)
+				require.Equal(t, id, ev.AttemptID)
+				require.Equal(t, uint64(1), ev.HandleEpoch)
+			case <-time.After(2 * time.Second):
+				t.Fatalf("missing barrier %v", kind)
+			}
+		}
+	}
 	drainCtx, stopDrain := context.WithCancel(t.Context())
 	defer stopDrain()
 	go func() {
+		var coldChecks int
 		for {
 			select {
 			case <-drainCtx.Done():
 				return
 			case ev := <-events:
-				if ev.Ack != nil {
+				if ev.Ack == nil {
+					continue
+				}
+				barriers <- ev
+				switch ev.AttemptID {
+				case 23:
+					ev.Ack <- fault
+				case 31:
+					cancel()
+					ev.Ack <- nil
+				case 57:
+					coldChecks++
+					if coldChecks == 2 {
+						ev.Ack <- fault
+					} else {
+						ev.Ack <- nil
+					}
+				case 51:
+					ev.Ack <- executionuc.ErrStaleHandle
+				default:
 					ev.Ack <- nil
 				}
 			}
@@ -258,6 +309,7 @@ done
 	// Act by launching fresh (BackendID == "") so Submit invokes ops.acquire, ops.observe, and ops.answerRequest.
 	req := executionuc.LaunchRequest{
 		ID:          "sf-1",
+		AttemptID:   17,
 		Agent:       "worker",
 		Depth:       1,
 		Epoch:       1,
@@ -271,8 +323,9 @@ done
 	t.Cleanup(func() { _ = h.Close() })
 
 	require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-		Text:    "hello",
-		Context: "",
+		AttemptID: 17,
+		Text:      "hello",
+		Context:   "",
 	}, false))
 	require.Eventually(t, func() bool {
 		replyData, readErr := os.ReadFile(serverReplyFile)
@@ -294,6 +347,65 @@ done
 	initData, readInitErr := os.ReadFile(initFile)
 	require.NoError(t, readInitErr)
 	require.Contains(t, string(initData), `"version":"`+clientVersion+`"`)
+
+	// Assert startup and initial dispatch use the acquiring attempt.
+	expect(17, executionuc.PrepareEffect, executionuc.PrepareEffect, executionuc.BackendSessionBound,
+		executionuc.InputSent, executionuc.TurnAccepted)
+
+	// Act on the warm handle with a denied commit, cancellation at ACK and a new active turn.
+	submit := func(ctx context.Context, id int64, prompt string) error {
+		return h.Submit(ctx, executionuc.Input{
+			AttemptID: id,
+			Text:      prompt,
+			Context:   "",
+		}, true)
+	}
+	require.ErrorIs(t, submit(t.Context(), 23, "denied"), fault)
+	require.ErrorIs(t, submit(cancelCtx, 31, "canceled"), context.Canceled)
+	require.NoError(t, submit(t.Context(), 42, "hold"))
+	// Assert each disposition belongs to its own attempt, even on the same epoch.
+	expect(23, executionuc.InputSent)
+	expect(31, executionuc.InputSent)
+	expect(42, executionuc.InputSent, executionuc.TurnAccepted)
+
+	// Act with a refused steer and a subsequent delivered steer.
+	var refusal executionuc.RefusalError
+	require.ErrorAs(t, submit(t.Context(), 45, "refuse"), &refusal)
+	require.NoError(t, submit(t.Context(), 47, "redirect"))
+	// Assert the peer received each authorized prompt once and neither forbidden prompt.
+	expect(45, executionuc.InputSent, executionuc.SubmissionRejected)
+	expect(47, executionuc.InputSent, executionuc.TurnAccepted)
+	wire, readErr := os.ReadFile(filepath.Join(dir, "received"))
+	require.NoError(t, readErr)
+	require.NotContains(t, string(wire), "denied")
+	require.NotContains(t, string(wire), "canceled")
+	require.Equal(t, 4, strings.Count(string(wire), `"method":"turn/`))
+	for _, prompt := range []string{"hello", "hold", "refuse", "redirect"} {
+		require.Equal(t, 1, strings.Count(string(wire), prompt))
+	}
+
+	// Act and Assert a stale launch never returns a spawned process.
+	stale := req
+	stale.AttemptID = 51
+	denied, denyErr := svc.Launch(t.Context(), resumedV2, stale, events)
+	require.ErrorIs(t, denyErr, executionuc.ErrStaleHandle)
+	require.Nil(t, denied)
+	expect(51, executionuc.PrepareEffect)
+
+	// Arrange a cold process whose first thread acquisition is denied after initialization.
+	cold := req
+	cold.AttemptID, cold.BackendID = 57, "thread-v2"
+	reopened, err := svc.Launch(t.Context(), resumedV2, cold, events)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = reopened.Close() })
+	// Act with a denied resume, then synchronize with the same peer via a permitted resume.
+	require.ErrorIs(t, reopened.ConfirmResume(t.Context(), cold), fault)
+	require.NoError(t, reopened.ConfirmResume(t.Context(), cold))
+	// Assert only the permitted request reached the peer.
+	expect(57, executionuc.PrepareEffect, executionuc.PrepareEffect, executionuc.PrepareEffect)
+	wire, readErr = os.ReadFile(filepath.Join(dir, "received"))
+	require.NoError(t, readErr)
+	require.Equal(t, 1, strings.Count(string(wire), `"method":"thread/resume"`))
 
 	// Act and Assert ValidateSaved and Launch reject invalid extra_args before spawning any child process.
 	spawnMarker := filepath.Join(dir, "codex-spawned-bad")
@@ -368,8 +480,16 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 
 	// Act by launching against the removed executable.
 	events := make(chan executionuc.DriverEvent, 4)
+	go func() {
+		select {
+		case ev := <-events:
+			ev.Ack <- nil
+		case <-t.Context().Done():
+		}
+	}()
 	handle, launchErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 		ID:          "sf-missing",
+		AttemptID:   61,
 		Agent:       "worker",
 		Depth:       0,
 		Epoch:       1,

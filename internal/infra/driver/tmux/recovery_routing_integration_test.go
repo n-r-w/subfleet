@@ -321,6 +321,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 	require.ErrorContains(t, svc.ValidateSaved(unregLaunch), `unknown saved terminal profile "missing"`)
 	_, launchErr := svc.Launch(t.Context(), unregLaunch, executionuc.LaunchRequest{
 		ID:          "sf-unreg",
+		AttemptID:   17,
 		Agent:       "worker",
 		Depth:       1,
 		Epoch:       1,

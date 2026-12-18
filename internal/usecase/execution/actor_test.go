@@ -116,10 +116,13 @@ func TestLateCompletionAfterNewAdmission(t *testing.T) {
 	a.view.State = a.view.Admit()
 	a.startReply = current.reply
 
-	// Act as if the old result arrived after the new admission.
+	// Act as if the old result and an uncorrelated dispatch arrived after the new admission.
 	a.finishSubmit(t.Context(), late)
+	unbound := NewBarrierEvent(InputSent, a.epoch)
+	a.applyEvent(t.Context(), unbound)
 
-	// Assert the old refusal cannot settle or cancel the newer command.
+	// Assert handle identity alone cannot authorize dispatch or settle the newer command.
+	require.ErrorIs(t, <-unbound.Ack, ErrStaleHandle)
 	require.Empty(t, current.reply)
 	require.Equal(t, execution.Preparing, a.view.Attempt)
 }
@@ -256,7 +259,7 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 	)
 	// Act as though the submit worker's timer fires while the commit acknowledgment is in flight.
 	epoch := a.epoch
-	acceptance := NewBarrierEvent(TurnAccepted, epoch)
+	acceptance := NewBarrierEvent(TurnAccepted, epoch).ForAttempt(turnState.Version.AttemptID)
 	a.applyEvent(t.Context(), acceptance)
 	require.NoError(t, (<-reply).err)
 	a.failJob(t.Context(), context.DeadlineExceeded)
@@ -274,6 +277,7 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 	require.Equal(t, epoch, a.epoch)
 	require.Equal(t, execution.Completed, a.view.Outcome.OrEmpty())
 	require.Equal(t, "accepted answer", a.view.Response.OrEmpty())
+	require.ErrorIs(t, barrier(t, a, RetryInput, turnState.Version.AttemptID), ErrStaleHandle)
 }
 
 // TestOverlapPublishesOnlyCommittedDecision verifies that the complete decision is one publication.
@@ -333,7 +337,7 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 		}),
 	).Return(int64(11), nil)
 	// Act on a conflict without evidence that the candidate started.
-	event := NewBarrierEvent(TurnConflict, a.epoch)
+	event := NewBarrierEvent(TurnConflict, a.epoch).ForAttempt(turnState.Version.AttemptID)
 	event.Cause = cause
 	err := a.applyCurrent(t.Context(), event)
 	// Assert the caller sees the failure and only the final view is published.
@@ -380,7 +384,7 @@ func TestOverlapWriteFaultPreservesOriginalDiagnostics(t *testing.T) {
 
 	published := expectFault(t, a)
 	// Act on a confirmed start whose results cannot be attributed to either turn.
-	event := NewBarrierEvent(OverlappingStart, a.epoch)
+	event := NewBarrierEvent(OverlappingStart, a.epoch).ForAttempt(a.view.Version.AttemptID)
 	event.Cause = attributionErr
 	err := a.applyCurrent(t.Context(), event)
 
@@ -696,6 +700,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 			Agent:       "reviewer",
 			Depth:       1,
 			Epoch:       0,
+			AttemptID:   0,
 			BackendID:   "",
 			Observation: "",
 		},
@@ -724,6 +729,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 	require.NoError(t, a.acceptTurn(t.Context(), DriverEvent{
 		Kind:          TurnAccepted,
 		HandleEpoch:   a.epoch,
+		AttemptID:     a.view.Version.AttemptID,
 		BackendID:     mo.Some("backend-42"),
 		Progress:      mo.None[execution.Progress](),
 		ProgressBatch: nil,

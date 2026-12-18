@@ -21,53 +21,44 @@ func (a *actor) applyEvent(ctx context.Context, ev DriverEvent) {
 // acceptStopObservation keeps final observations from the retiring handle until its drain takes over.
 func (a *actor) acceptStopObservation(ev DriverEvent) bool {
 	return a.release != nil && a.release.reason == releaseStop && a.storageFault() == nil &&
-		a.saved.Request.Epoch == ev.HandleEpoch && a.isStopObservation(ev.Kind)
+		a.saved.Request.Epoch == ev.HandleEpoch && (a.isStopObservation(ev) || ev.Kind == StopInterruptIntent)
 }
 
 // isStopObservation accepts final observations, including delivery of an acknowledged queue entry.
-func (a *actor) isStopObservation(kind DriverEventKind) bool {
-	return kind == Output || kind == CheckpointSaved || kind == TurnSettled || kind == ProcessExit ||
-		kind == ObservationLost || kind == InterruptIntent ||
-		(a.view.Attempt == execution.Queued && (kind == SteeringDelivered || kind == TurnConflict))
+func (a *actor) isStopObservation(ev DriverEvent) bool {
+	return ev.Kind == Output || ev.Kind == CheckpointSaved || ev.Kind == TurnSettled || ev.Kind == ProcessExit ||
+		ev.Kind == ObservationLost || a.queuedDisposition(ev)
 }
 
 // applyCurrent maps protocol events to domain transitions in stream order.
 func (a *actor) applyCurrent(ctx context.Context, ev DriverEvent) error {
 	switch ev.Kind {
-	case BackendSessionBound:
-		return a.bindBackend(ctx, ev.BackendID.OrEmpty())
-	case LaunchBound:
-		update := a.update(execution.LaunchBound)
-		update.Binding = ev.Binding
-		return a.commit(ctx, update)
-	case RuntimeBound:
-		update := a.update(execution.RuntimeBound)
-		update.DriverState = ev.DriverState
-		return a.commit(ctx, update)
 	case CheckpointSaved:
 		return a.recordCheckpoint(ctx, ev)
-	case InputSent, GuidedInputSent:
-		return a.recordInputAttempt(ctx, ev)
-	case InterruptIntent:
-		return a.recordInterruptIntent(ctx)
-	case TurnAccepted:
-		return a.acceptTurn(ctx, ev)
-	case SteeringQueued:
-		return a.acknowledgeSteering(ctx)
-	case SteeringDelivered:
-		return a.deliverSteering(ctx)
-	case TurnConflict, OverlappingStart:
-		return a.failOverlappingTurns(ctx, ev)
-	case SubmissionRejected:
-		return a.rejectSubmission(ctx, ev.Cause)
 	case Output:
 		return a.recordOutput(ctx, ev)
 	case TurnSettled:
 		return a.settle(ctx, ev)
 	case ProcessExit, ObservationLost:
 		return a.recordLoss(ctx, ev)
+	case StopInterruptIntent:
+		if !a.acceptStopObservation(ev) {
+			return ErrStaleHandle
+		}
+		return a.recordInterruptIntent(ctx)
+	case DispatchEffect:
+		if !a.submitting(ev) || a.view.Attempt != execution.Dispatching {
+			return ErrStaleHandle
+		}
+		return a.checkCancellation()
+	case RetryInput, TurnEffect:
+		return a.authorizeActive(ctx, ev)
+	case PrepareEffect, BackendSessionBound, LaunchBound, RuntimeBound, InputSent, GuidedInputSent, InterruptIntent:
+		return a.authorizeCandidate(ctx, ev)
+	case TurnAccepted, SteeringQueued, SteeringDelivered, TurnConflict, OverlappingStart, SubmissionRejected:
+		return a.applyDisposition(ctx, ev)
 	}
-	return nil
+	return ErrStaleHandle
 }
 
 // recordInterruptIntent authorizes interruption only while the current accepted turn is unfinished.
@@ -136,9 +127,6 @@ func (a *actor) commitObservation(
 
 // recordInputAttempt writes the durability barrier before the worker can write a prompt.
 func (a *actor) recordInputAttempt(ctx context.Context, ev DriverEvent) error {
-	if a.startReply == nil || a.release != nil {
-		return ErrStaleHandle
-	}
 	update := a.update(execution.InputSent)
 	update.View.Attempt = execution.Dispatching
 	update.DriverState = ev.DriverState
@@ -162,20 +150,8 @@ func (a *actor) recordOutput(ctx context.Context, ev DriverEvent) error {
 	return a.commit(ctx, update)
 }
 
-// rejectSubmission records a correlated unsuccessful response before subsequent protocol events.
-func (a *actor) rejectSubmission(ctx context.Context, cause error) error {
-	if a.release != nil {
-		return ErrStaleHandle
-	}
-	a.failJob(ctx, cause)
-	return nil
-}
-
 // acceptTurn replaces the current view only after the backend acknowledgment commits.
 func (a *actor) acceptTurn(ctx context.Context, ev DriverEvent) error {
-	if a.startReply == nil || a.release != nil {
-		return ErrStaleHandle
-	}
 	update := a.update(execution.TurnAccepted).accepted(a.prompt, a.withContext)
 	steered := update.Event == execution.TurnSteered
 	update.DriverState = ev.DriverState
@@ -207,8 +183,7 @@ func (u TurnUpdate) accepted(prompt string, withContext bool) TurnUpdate {
 
 // failOverlappingTurns records both acknowledged prompts without trusting their untagged output.
 func (a *actor) failOverlappingTurns(ctx context.Context, ev DriverEvent) error {
-	if a.view.Status != execution.Running ||
-		(a.view.Attempt != execution.Queued && (a.startReply == nil || a.release != nil)) {
+	if a.view.Status != execution.Running {
 		return ErrStaleHandle
 	}
 	prior := a.failedTurn(execution.Suspended, a.turnFailure(execution.CodeTurn, ev.Cause))

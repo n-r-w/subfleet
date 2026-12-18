@@ -114,6 +114,17 @@ func (s *Service) ValidateSaved(saved executionuc.PreparedLaunch) error {
 	return reg.Profile.ValidateBinding(saved.HandlerID, saved.InstalledVersion, snapshot.ExtraArgs)
 }
 
+// authorizePreparation checks the acquiring attempt before each launch or session setup effect.
+func authorizePreparation(
+	ctx context.Context, req executionuc.LaunchRequest, events chan<- executionuc.DriverEvent,
+) error {
+	ev := executionuc.NewBarrierEvent(executionuc.PrepareEffect, req.Epoch).ForAttempt(req.AttemptID)
+	if err := ev.Publish(ctx, events); err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
 // Launch spawns the ACP stdio subprocess with launch-marker teardown and starts its protocol loop.
 func (s *Service) Launch(
 	ctx context.Context,
@@ -138,8 +149,16 @@ func (s *Service) Launch(
 	if err != nil {
 		return nil, err
 	}
-	if restoreErr := s.ensureManagedDefinition(prepared.ManagedAgent, snapshot.ManagedAgent); restoreErr != nil {
-		return nil, restoreErr
+	if prepared.ManagedAgent != "" {
+		if authErr := authorizePreparation(ctx, req, events); authErr != nil {
+			return nil, authErr
+		}
+		if defErr := s.ensureManagedDefinition(prepared.ManagedAgent, snapshot.ManagedAgent); defErr != nil {
+			return nil, defErr
+		}
+	}
+	if authErr := authorizePreparation(ctx, req, events); authErr != nil {
+		return nil, authErr
 	}
 	launchCtx := LaunchContext{
 		Snapshot:  snapshot,
@@ -157,6 +176,9 @@ func (s *Service) Launch(
 	label := reg.Label
 	if label == "" {
 		label = string(snapshot.Profile)
+	}
+	if err = authorizePreparation(ctx, req, events); err != nil {
+		return nil, errors.Join(err, sess.Close())
 	}
 	process, spawnErr := proc.StartProcess(
 		ctx,
@@ -179,9 +201,6 @@ func (s *Service) Launch(
 
 // ensureManagedDefinition verifies or atomically recreates a captured managed definition before launch.
 func (s *Service) ensureManagedDefinition(encoded, expectedName string) error {
-	if encoded == "" {
-		return nil
-	}
 	def, err := manageddef.DecodeManagedDefinition(managedDefinitionPrefix, encoded)
 	if err != nil {
 		return fmt.Errorf("decode ACP managed definition: %w", err)

@@ -15,19 +15,20 @@ import (
 
 // handle owns the ACP subprocess and its serialized two-goroutine protocol loop.
 type handle struct {
-	process   *proc.Process
-	commands  chan command
-	frames    chan framing.Envelope
-	scanDone  chan struct{}
-	done      chan struct{}
-	cancel    context.CancelFunc
-	request   executionuc.LaunchRequest
-	events    chan<- executionuc.DriverEvent
-	session   Session
-	closeOnce sync.Once
-	closeErr  error
-	scanErr   error // scanErr is published by closing frames.
-	endErr    error // endErr is published by closing done.
+	process       *proc.Process
+	commands      chan command
+	frames        chan framing.Envelope
+	scanDone      chan struct{}
+	done          chan struct{}
+	cancel        context.CancelFunc
+	cancelEffects context.CancelFunc
+	request       executionuc.LaunchRequest
+	events        chan<- executionuc.DriverEvent
+	session       Session
+	closeOnce     sync.Once
+	closeErr      error
+	scanErr       error // scanErr is published by closing frames.
+	endErr        error // endErr is published by closing done.
 }
 
 var _ executionuc.AgentHandle = (*handle)(nil)
@@ -69,23 +70,25 @@ func startHandle(
 	clientVersion string,
 ) *handle {
 	handleCtx, cancel := context.WithCancel(ctx)
+	effectsCtx, cancelEffects := context.WithCancel(handleCtx)
 	h := &handle{
-		process:   process,
-		commands:  make(chan command),
-		frames:    make(chan framing.Envelope),
-		scanDone:  make(chan struct{}),
-		done:      make(chan struct{}),
-		cancel:    cancel,
-		request:   req,
-		events:    events,
-		session:   sess,
-		closeOnce: sync.Once{},
-		closeErr:  nil,
-		scanErr:   nil,
-		endErr:    nil,
+		process:       process,
+		commands:      make(chan command),
+		frames:        make(chan framing.Envelope),
+		scanDone:      make(chan struct{}),
+		done:          make(chan struct{}),
+		cancel:        cancel,
+		cancelEffects: cancelEffects,
+		request:       req,
+		events:        events,
+		session:       sess,
+		closeOnce:     sync.Once{},
+		closeErr:      nil,
+		scanErr:       nil,
+		endErr:        nil,
 	}
 	go h.scan(handleCtx)
-	go h.run(handleCtx, snapshot, profile, sess, limits, clientVersion)
+	go h.run(handleCtx, effectsCtx, snapshot, profile, sess, limits, clientVersion)
 	return h
 }
 
@@ -101,6 +104,8 @@ func (h *handle) Submit(ctx context.Context, input executionuc.Input, _ bool) er
 
 // Interrupt sends session/cancel and drains frames up to deadline without closing the subprocess.
 func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, error) {
+	// Unblock pending authorizations and writes without stopping observation of the retiring handle.
+	h.cancelEffects()
 	result := h.execute(ctx, interruptCommand, "", executionuc.Input{})
 	return result.drained, result.err
 }

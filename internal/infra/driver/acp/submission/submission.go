@@ -139,7 +139,9 @@ type State struct {
 	Emit             func(context.Context, executionuc.DriverEvent) error
 
 	activeID              int64
+	activeAttemptID       int64
 	pendingSteerID        int64
+	pendingSteerAttemptID int64
 	supersededID          int64
 	retryPending          bool
 	retryAttempt          int
@@ -152,17 +154,25 @@ type State struct {
 
 // Active reports whether a turn is currently open (either in flight or awaiting a scheduled retry).
 func (s *State) Active() bool {
-	return s.activeID != 0 || s.retryPending
+	return s.InFlight() || s.retryPending
 }
 
 // InFlight reports whether a session/prompt JSON-RPC request is currently awaiting a response.
 func (s *State) InFlight() bool {
-	return s.activeID != 0
+	return s.activeID != 0 || s.pendingSteerID != 0
 }
 
 // RetryPending reports whether the active turn is waiting on a scheduled retry timer.
 func (s *State) RetryPending() bool {
 	return s.retryPending
+}
+
+// AuthorizePermission checks the accepted instruction before granting a live peer request.
+func (s *State) AuthorizePermission(ctx context.Context) error {
+	if s.activeID == 0 || s.activeAttemptID == 0 {
+		return executionuc.ErrStaleHandle
+	}
+	return s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.TurnEffect, s.Epoch).ForAttempt(s.activeAttemptID))
 }
 
 // NoteOutputs records concrete turn progress when emitted outputs include text or tool activity.
@@ -177,14 +187,11 @@ func (s *State) NoteOutputs(outputs []execution.Progress) {
 
 // Submit dispatches a prompt non-blockingly when idle or as a concurrent steer when active.
 func (s *State) Submit(ctx context.Context, sessionID string, input executionuc.Input, command bool) error {
+	if s.Active() {
+		return s.submitSteer(ctx, sessionID, input, command)
+	}
 	prompt, barrier := input.Message(command)
-	if s.retryPending {
-		return s.submitSteerDuringRetry(ctx, sessionID, prompt, barrier, command)
-	}
-	if s.activeID != 0 {
-		return s.submitSteer(ctx, sessionID, prompt, barrier, command)
-	}
-	if err := s.Emit(ctx, executionuc.NewBarrierEvent(barrier, s.Epoch)); err != nil {
+	if err := s.Emit(ctx, executionuc.NewBarrierEvent(barrier, s.Epoch).ForAttempt(input.AttemptID)); err != nil {
 		return err
 	}
 	if s.BeforeTurn != nil {
@@ -196,7 +203,7 @@ func (s *State) Submit(ctx context.Context, sessionID string, input executionuc.
 		SessionID: sessionID,
 		Prompt:    blocks,
 	}); err != nil {
-		_ = s.emitRejected(ctx, err)
+		_ = s.emitRejected(ctx, input.AttemptID, err)
 		return err
 	}
 	s.activeID = id
@@ -209,29 +216,38 @@ func (s *State) Submit(ctx context.Context, sessionID string, input executionuc.
 		s.FirstPromptSent = true
 	}
 	s.Coalescer.Reset()
-	return s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.TurnAccepted, s.Epoch))
+	accepted := executionuc.NewBarrierEvent(executionuc.TurnAccepted, s.Epoch).ForAttempt(input.AttemptID)
+	if err := s.Emit(ctx, accepted); err != nil {
+		return err
+	}
+	s.activeAttemptID = input.AttemptID
+	return nil
 }
 
-// submitSteer handles a Submit arriving while a turn is already in flight.
+// submitSteer handles a Submit arriving during an in-flight turn or retry backoff.
 func (s *State) submitSteer(
-	ctx context.Context, sessionID, prompt string, barrier executionuc.DriverEventKind, command bool,
+	ctx context.Context, sessionID string, input executionuc.Input, command bool,
 ) error {
+	prompt, barrier := input.Message(command)
 	if !s.SupportsSteering {
 		refusal := executionuc.RefusalError{
 			Cause: errors.New("active ACP session does not support concurrent steering"),
 		}
-		_ = s.emitRejected(ctx, refusal)
+		_ = s.emitRejected(ctx, input.AttemptID, refusal)
 		return refusal
 	}
 	if s.pendingSteerID != 0 {
 		refusal := executionuc.RefusalError{
 			Cause: errors.New("concurrent steering prompt is already queued"),
 		}
-		_ = s.emitRejected(ctx, refusal)
+		_ = s.emitRejected(ctx, input.AttemptID, refusal)
 		return refusal
 	}
-	if err := s.Emit(ctx, executionuc.NewBarrierEvent(barrier, s.Epoch)); err != nil {
+	if err := s.Emit(ctx, executionuc.NewBarrierEvent(barrier, s.Epoch).ForAttempt(input.AttemptID)); err != nil {
 		return err
+	}
+	if s.retryPending && s.BeforeTurn != nil {
+		s.BeforeTurn()
 	}
 	blocks := []promptBlock{{
 		Type: contentTypeText,
@@ -243,13 +259,24 @@ func (s *State) submitSteer(
 		Prompt:    blocks,
 	}); err != nil {
 		refusal := executionuc.RefusalError{Cause: err}
-		_ = s.emitRejected(ctx, refusal)
+		_ = s.emitRejected(ctx, input.AttemptID, refusal)
 		return refusal
 	}
+	// The new RPC needs draining even if Stop overtakes its queue or delivery ACK.
+	s.retryPending = false
 	s.pendingSteerID = id
+	s.pendingSteerAttemptID = input.AttemptID
 	s.pendingSteerIsCommand = command
 	s.pendingSteerBlocks = blocks
-	return s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.SteeringQueued, s.Epoch))
+	queued := executionuc.NewBarrierEvent(executionuc.SteeringQueued, s.Epoch).ForAttempt(input.AttemptID)
+	if err := s.Emit(ctx, queued); err != nil {
+		return err
+	}
+	if s.activeID == 0 {
+		// During backoff no native request remains to signal the next step boundary.
+		return s.HandleStepBoundary(ctx)
+	}
+	return nil
 }
 
 // HandleStepBoundary transitions a queued steer to active ownership after flushing prior output.
@@ -257,16 +284,18 @@ func (s *State) HandleStepBoundary(ctx context.Context) error {
 	if s.pendingSteerID == 0 {
 		return nil
 	}
-	if err := s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.SteeringDelivered, s.Epoch)); err != nil {
+	delivered := executionuc.NewBarrierEvent(executionuc.SteeringDelivered, s.Epoch).ForAttempt(s.pendingSteerAttemptID)
+	if err := s.Emit(ctx, delivered); err != nil {
 		return err
 	}
-	if s.BeforeTurn != nil {
+	if s.activeID != 0 && s.BeforeTurn != nil {
 		s.BeforeTurn()
 	}
 	s.supersededID = s.activeID
 	s.activeID = s.pendingSteerID
+	s.activeAttemptID = s.pendingSteerAttemptID
 	s.pendingSteerID = 0
-	s.retryPending = false
+	s.pendingSteerAttemptID = 0
 	s.retryAttempt = 0
 	s.hasProgress = false
 	s.activeIsCommand = s.pendingSteerIsCommand
@@ -285,6 +314,7 @@ func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (boo
 	}
 	if s.pendingSteerID != 0 && framing.IDMatches(frame.ID, s.pendingSteerID) {
 		s.pendingSteerID = 0
+		s.pendingSteerAttemptID = 0
 		s.pendingSteerIsCommand = false
 		s.pendingSteerBlocks = nil
 		if _, rpcErr := frame.Response(framing.MethodSessionPrompt); rpcErr != nil {
@@ -363,8 +393,8 @@ func (s *State) buildPromptBlocks(prompt string, command bool) []promptBlock {
 }
 
 // emitRejected publishes a SubmissionRejected durability barrier with its cause.
-func (s *State) emitRejected(ctx context.Context, cause error) error {
-	ev := executionuc.NewBarrierEvent(executionuc.SubmissionRejected, s.Epoch)
+func (s *State) emitRejected(ctx context.Context, attemptID int64, cause error) error {
+	ev := executionuc.NewBarrierEvent(executionuc.SubmissionRejected, s.Epoch).ForAttempt(attemptID)
 	ev.Cause = cause
 	return s.Emit(ctx, ev)
 }

@@ -270,6 +270,10 @@ func (s *Service) Launch(
 		return nil, valErr
 	}
 	name := "sf-" + strings.ToLower(rand.Text())
+	h := newHandle(snapshot, s.profileLabel(snapshot.Profile), nil, name, req, events)
+	if authErr := h.authorizeEffect(ctx, executionuc.PrepareEffect, req.AttemptID); authErr != nil {
+		return nil, authErr
+	}
 	sess, err := profile.PrepareSession(name, launchCtx)
 	if err != nil {
 		return nil, err
@@ -278,19 +282,34 @@ func (s *Service) Launch(
 	if err != nil {
 		return nil, errors.Join(err, sess.Close())
 	}
-	if _, writeErr := managed.Materialize(); writeErr != nil {
-		return nil, errors.Join(writeErr, sess.Close())
+	if managed.Name != "" {
+		if authErr := h.authorizeEffect(ctx, executionuc.PrepareEffect, req.AttemptID); authErr != nil {
+			return nil, errors.Join(authErr, sess.Close())
+		}
+		if _, writeErr := managed.Materialize(); writeErr != nil {
+			return nil, errors.Join(writeErr, sess.Close())
+		}
 	}
-	h := newHandle(snapshot, s.profileLabel(snapshot.Profile), sess, nil, name, req, events)
-	if bindErr := h.publishRuntime(ctx, executionuc.RuntimeBound, false); bindErr != nil {
-		return nil, errors.Join(bindErr, sess.Close())
-	}
-	if spawnErr := h.terminal.create(ctx, snapshot, req, args); spawnErr != nil {
-		return h, spawnErr
-	}
-	if identifyErr := h.publishRuntime(ctx, executionuc.RuntimeBound, false); identifyErr != nil {
-		return h, identifyErr
+	h.session = sess
+	if createErr := h.createPane(ctx, snapshot, req, args); createErr != nil {
+		return h, createErr
 	}
 	h.startWatcher(ctx)
 	return h, nil
+}
+
+// createPane commits the reservation before spawn and the creation receipt before observation.
+func (h *handle) createPane(
+	ctx context.Context, snapshot launchSnapshot, req executionuc.LaunchRequest, args []string,
+) error {
+	// Stop can deny the ACK after the reservation committed. Return cleanup
+	// ownership even though no client has attempted creation yet.
+	h.terminal.reservationOnly = true
+	if bindErr := h.publishRuntime(ctx, executionuc.RuntimeBound, req.AttemptID); bindErr != nil {
+		return bindErr
+	}
+	if spawnErr := h.terminal.create(ctx, snapshot, req, args); spawnErr != nil {
+		return spawnErr
+	}
+	return h.publishRuntime(ctx, executionuc.RuntimeBound, req.AttemptID)
 }

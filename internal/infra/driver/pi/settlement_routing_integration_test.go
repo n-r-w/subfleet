@@ -117,6 +117,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 		events := make(chan executionuc.DriverEvent, 8)
 		var mu sync.Mutex
 		var texts []string
+		var attempts []int64
 		var settled string
 		var done atomic.Bool
 		drainCtx, stopDrain := context.WithCancel(t.Context())
@@ -128,6 +129,9 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 					return
 				case ev := <-events:
 					mu.Lock()
+					if ev.Ack != nil {
+						attempts = append(attempts, ev.AttemptID)
+					}
 					if ev.Kind == executionuc.Output {
 						texts = append(texts, ev.Progress.MustGet().Text)
 					} else if ev.Kind == executionuc.TurnSettled {
@@ -143,6 +147,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 		}()
 		h, launchErr := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 			ID:          id,
+			AttemptID:   71,
 			Agent:       "worker",
 			Depth:       0,
 			Epoch:       1,
@@ -153,12 +158,14 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 		require.NoError(t, launchErr)
 		t.Cleanup(func() { _ = h.Close() })
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
-			Text:    "hi",
-			Context: "",
+			AttemptID: 71,
+			Text:      "hi",
+			Context:   "",
 		}, false))
 		require.Eventually(t, done.Load, 2*time.Second, 10*time.Millisecond)
 		mu.Lock()
 		defer mu.Unlock()
+		require.Equal(t, []int64{71, 71, 71, 71}, attempts)
 		return texts, settled
 	}
 	texts1, settled1 := runOne("sf-s1")

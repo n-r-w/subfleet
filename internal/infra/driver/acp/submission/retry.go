@@ -9,57 +9,14 @@ import (
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
-// submitSteerDuringRetry replaces a pending retry backoff with a newly submitted steering prompt.
-func (s *State) submitSteerDuringRetry(
-	ctx context.Context, sessionID, prompt string, barrier executionuc.DriverEventKind, command bool,
-) error {
-	if !s.SupportsSteering {
-		refusal := executionuc.RefusalError{
-			Cause: errors.New("active ACP session does not support concurrent steering"),
-		}
-		_ = s.emitRejected(ctx, refusal)
-		return refusal
-	}
-	if err := s.Emit(ctx, executionuc.NewBarrierEvent(barrier, s.Epoch)); err != nil {
-		return err
-	}
-	if s.BeforeTurn != nil {
-		s.BeforeTurn()
-	}
-	blocks := []promptBlock{{
-		Type: contentTypeText,
-		Text: prompt,
-	}}
-	id := s.NextID()
-	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, promptParams{
-		SessionID: sessionID,
-		Prompt:    blocks,
-	}); err != nil {
-		refusal := executionuc.RefusalError{Cause: err}
-		_ = s.emitRejected(ctx, refusal)
-		return refusal
-	}
-	s.retryPending = false
-	s.retryAttempt = 0
-	s.hasProgress = false
-	s.activeIsCommand = command
-	s.activePromptBlocks = blocks
-	s.activeID = id
-	s.pendingSteerID = 0
-	s.supersededID = 0
-	s.pendingSteerIsCommand = false
-	s.pendingSteerBlocks = nil
-	s.Coalescer.Reset()
-	if err := s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.SteeringQueued, s.Epoch)); err != nil {
-		return err
-	}
-	return s.Emit(ctx, executionuc.NewBarrierEvent(executionuc.SteeringDelivered, s.Epoch))
-}
-
 // DispatchRetry sends the next retry attempt for the active turn after its backoff delay expires.
 func (s *State) DispatchRetry(ctx context.Context, sessionID, promptOverride string) error {
 	if !s.retryPending {
 		return nil
+	}
+	retry := executionuc.NewBarrierEvent(executionuc.RetryInput, s.Epoch).ForAttempt(s.activeAttemptID)
+	if err := s.Emit(ctx, retry); err != nil {
+		return err
 	}
 	if s.BeforeTurn != nil {
 		s.BeforeTurn()
@@ -77,7 +34,9 @@ func (s *State) DispatchRetry(ctx context.Context, sessionID, promptOverride str
 		SessionID: sessionID,
 		Prompt:    blocks,
 	}); err != nil {
-		s.retryPending = false
+		if !errors.Is(err, context.Canceled) {
+			s.retryPending = false
+		}
 		return err
 	}
 	s.activeID = id
@@ -101,7 +60,7 @@ func (s *State) CancelPendingRetry(ctx context.Context) error {
 
 // tryPlanRetry evaluates the optional retry planner for an eligible failed turn attempt.
 func (s *State) tryPlanRetry(ctx context.Context, outcome TurnOutcome) (TurnRetryDecision, bool, error) {
-	if s.PlanRetry == nil || s.pendingSteerID != 0 ||
+	if s.PlanRetry == nil || s.activeAttemptID == 0 || s.pendingSteerID != 0 ||
 		outcome.Failure == nil || outcome.Stopped || outcome.NonResumable {
 		return TurnRetryDecision{}, false, nil
 	}
@@ -128,7 +87,9 @@ func (s *State) tryPlanRetry(ctx context.Context, outcome TurnOutcome) (TurnRetr
 // clearTurnState resets all per-turn tracking fields once a turn settles or is canceled.
 func (s *State) clearTurnState() {
 	s.activeID = 0
+	s.activeAttemptID = 0
 	s.pendingSteerID = 0
+	s.pendingSteerAttemptID = 0
 	s.supersededID = 0
 	s.retryPending = false
 	s.retryAttempt = 0

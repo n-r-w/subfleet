@@ -37,6 +37,7 @@ var (
 
 // rpcCall shares one outstanding command with the ordered reader.
 type rpcCall struct {
+	attemptID        int64
 	command          framing.Command
 	reply            chan error
 	source           string
@@ -109,7 +110,9 @@ func SubmitPrompt(ctx context.Context, t *Transport, input executionuc.Input, fo
 	if err != nil {
 		return err
 	}
-	if barrierErr := executionuc.NewBarrierEvent(barrier, t.epoch).Publish(ctx, t.events); barrierErr != nil {
+	call.attemptID = input.AttemptID
+	intent := executionuc.NewBarrierEvent(barrier, t.epoch).ForAttempt(call.attemptID)
+	if barrierErr := intent.Publish(ctx, t.events); barrierErr != nil {
 		return barrierErr
 	}
 	return t.request(ctx, call)
@@ -194,6 +197,7 @@ func newRPCCall(kind, message, steering, source string) (*rpcCall, error) {
 		return nil, fmt.Errorf("allocate Pi %s ID: %w", kind, err)
 	}
 	return &rpcCall{
+		attemptID: 0,
 		command: framing.Command{
 			Type:              kind,
 			ID:                id.String(),
@@ -267,6 +271,9 @@ func (t *Transport) writeCommand(ctx context.Context, kind string, data []byte) 
 			<-done
 		}
 	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if _, err := t.process.Input.Write(data); err != nil {
 		cause := fmt.Errorf("write Pi %s: %w", kind, err)
 		if errors.Is(err, syscall.EPIPE) {

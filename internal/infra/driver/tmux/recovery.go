@@ -198,7 +198,6 @@ func (s *Service) savedHandle(resource executionuc.RetainedResource) (recoveredT
 	h := newHandle(
 		snapshot,
 		s.profileLabel(snapshot.Profile),
-		nil,
 		releaseRuntime,
 		runtime.Target,
 		executionuc.LaunchRequest{},
