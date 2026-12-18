@@ -293,3 +293,35 @@ func TestGrowingPreview(t *testing.T) {
 	require.Equal(t, web.PreviewOversized, view.PreviewKind)
 	require.True(t, view.Text.IsNone())
 }
+
+// TestMarkdownQueryStringTargets strips URL query strings while keeping lookup keys and fragments.
+func TestMarkdownQueryStringTargets(t *testing.T) {
+	t.Parallel()
+	// Arrange a Markdown file with query-bearing Markdown image, HTML image, and link with line fragment.
+	reader := NewMockHostFileReader(gomock.NewController(t))
+	for _, p := range []string{"/docs/index.md", "/docs/assets/a.png", "/docs/assets/b.png", "/docs/next.md"} {
+		reader.EXPECT().IsDenied(p).Return(false).AnyTimes()
+	}
+	svc := New(reader, time.Now)
+	token := svc.IssueGrant("s", "/docs/index.md")
+	md := "![a](assets/a.png?raw=true)\n<img src=\"assets/b.png?raw=true\" />\n[next](next.md?plain=1#L5)\n"
+	reader.EXPECT().Open(gomock.Any(), "/docs/index.md").Return(HostFile{
+		Path:    "/docs/index.md",
+		Size:    int64(len(md)),
+		Content: seekable(md),
+	}, nil)
+	// Act by inspecting the Markdown document.
+	view, err := svc.InspectFile(t.Context(), token)
+	// Assert each target resolves to its query-free path while preserving raw_target and line start.
+	require.NoError(t, err)
+	require.Len(t, view.FileLinks, 3)
+	require.Equal(t, "assets/a.png?raw=true", view.FileLinks[0].RawTarget)
+	require.Equal(t, "assets/b.png?raw=true", view.FileLinks[1].RawTarget)
+	require.Equal(t, "next.md?plain=1#L5", view.FileLinks[2].RawTarget)
+	require.Equal(t, mo.Some(5), view.FileLinks[2].LineStart)
+	for i, wantPath := range []string{"/docs/assets/a.png", "/docs/assets/b.png", "/docs/next.md"} {
+		grant, ok := svc.grants.lookup(view.FileLinks[i].Token)
+		require.True(t, ok)
+		require.Equal(t, wantPath, grant.path)
+	}
+}

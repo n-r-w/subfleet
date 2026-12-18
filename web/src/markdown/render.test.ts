@@ -131,6 +131,18 @@ describe('renderSafeMarkdown', () => {
     expect(box.querySelector('[onload], [onerror]')).toBeNull();
   });
 
+  it('ignores anchor tags inside HTML comments when rewriting subsequent prose and code links', () => {
+    const source = '<!-- <a href="old"> -->\n\nSee README.md and `README.md`.';
+    const box = document.createElement('div');
+    box.innerHTML = renderSafeMarkdown(source, {
+      fileLinks: [{ raw_target: 'README.md', token: 'readme' }],
+    });
+    expect([...box.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))).toEqual([
+      '/files/readme',
+      '/files/readme',
+    ]);
+  });
+
   it('isolates app routes and local images from previews without leaking policy across calls', () => {
     const source =
       '[host](/home/dev) [file](file:///x) [rel](a.md) [js](javascript:alert) [project](/projects/p) [session](/sessions/s) [grant](/files/t) [web](https://example.com) [anchor](#a) ![](/local.png)';

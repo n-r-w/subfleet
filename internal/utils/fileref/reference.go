@@ -77,6 +77,7 @@ func parseMarkdownFileRef(raw, cwd string) Ref {
 		return resolveRef(u.Path, u.Fragment, cwd, false)
 	}
 	path, fragment, _ := strings.Cut(raw, "#")
+	path, _, _ = strings.Cut(path, "?")
 	return resolveRef(path, fragment, cwd, true)
 }
 

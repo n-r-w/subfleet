@@ -125,6 +125,7 @@ func localImageSource(tag []byte) string {
 		}
 		src := strings.TrimSpace(html.UnescapeString(string(match[1]) + string(match[2])))
 		path, _, _ := strings.Cut(src, "#")
+		path, _, _ = strings.Cut(path, "?")
 		if localImage(src) && imageExtension(strings.ToLower(filepath.Ext(path))) {
 			return src
 		}

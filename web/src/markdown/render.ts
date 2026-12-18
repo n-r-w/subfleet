@@ -113,8 +113,9 @@ function fileRenderer(links: TranscriptFileLink[], includeImages: boolean) {
   let linkDepth = 0;
   renderer.html = function (token: Tokens.HTML | Tokens.Tag) {
     for (const [tag, close] of token.text.matchAll(
-      /<(\/?)a(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi,
+      /<!--[\s\S]*?-->|<(\/?)a(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi,
     )) {
+      if (tag.startsWith('<!--')) continue;
       if (close) linkDepth = Math.max(0, linkDepth - 1);
       else if (!tag.endsWith('/>')) linkDepth++;
     }
