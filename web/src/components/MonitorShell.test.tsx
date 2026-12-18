@@ -272,6 +272,75 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(requests).toBe(2);
   });
 
+  it('navigates within the Drawer and backs out of nested files and expired grants', async () => {
+    const root = {
+      ...original,
+      text: '[report](report.md)',
+      file_links: [{ raw_target: 'report.md', token: 'root' }],
+    };
+    const file = {
+      session_id: 'sf-cached-1',
+      size: 12,
+      preview_kind: 'markdown',
+      media_type: 'text/markdown',
+    };
+    let snapshots = 0;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/projects')) return Response.json(SAMPLE_PROJECTS);
+      if (url.includes('/projects/p_alpha/sessions')) return Response.json(SAMPLE_SESSIONS);
+      if (url.includes('/api/v1/sessions/')) {
+        snapshots++;
+        return Response.json({ ...snapshot, entries: [root] });
+      }
+      if (url.endsWith('/root'))
+        return Response.json({
+          ...file,
+          token: 'root',
+          name: 'report.md',
+          path: '/report.md',
+          text: '`next.md` <img src="a.png" alt="local">',
+          file_links: [
+            { raw_target: 'next.md', token: 'next' },
+            { raw_target: 'a.png', token: 'img' },
+          ],
+        });
+      if (url.endsWith('/next'))
+        return Response.json({
+          ...file,
+          token: 'next',
+          name: 'next.md',
+          path: '/next.md',
+          text: '[gone](gone.md)',
+          file_links: [{ raw_target: 'gone.md', token: 'gone' }],
+        });
+      return Response.json({ code: 'grant_invalid', error: 'expired' }, { status: 404 });
+    });
+    renderSession();
+    const scroll = await screen.findByTestId('transcript-scroll-container');
+    fireEvent.click(await screen.findByRole('button', { name: /Expand all/ }));
+    const report = await screen.findByRole('link', { name: 'report' });
+    scroll.scrollTop = 90;
+    fireEvent.click(report);
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findByAltText('local')).toHaveAttribute(
+      'src',
+      '/api/v1/web/files/img/content',
+    );
+    expect(drawer.queryByRole('button', { name: 'Back' })).toBeNull();
+    fireEvent.click(drawer.getByText('next.md'));
+    fireEvent.click(await drawer.findByRole('link', { name: 'gone' }));
+    expect(await drawer.findByRole('alert')).toHaveAttribute('data-code', 'grant_invalid');
+    expect(snapshots).toBe(1);
+    fireEvent.click(drawer.getByRole('button', { name: 'Back' }));
+    expect(await drawer.findByRole('link', { name: 'gone' })).toBeInTheDocument();
+    fireEvent.click(drawer.getByRole('button', { name: 'Back' }));
+    expect(await drawer.findByRole('link', { name: 'next.md' })).toBeInTheDocument();
+    expect(drawer.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(scroll.scrollTop).toBe(90);
+    expect(report).toBeInTheDocument();
+  });
+
   it('resumes a Drawer download once with the renewed grant after a failed probe', async () => {
     // Arrange a valid file whose grant expires while the Drawer is open.
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});

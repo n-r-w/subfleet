@@ -1454,7 +1454,7 @@ components:
       properties:
         raw_target:
           type: string
-          description: Exact target text as written in the transcript (Markdown href, file:// URI, or tool arg value).
+          description: Target spelling used to match a link, image or path in the original text.
         token:
           type: string
           description: Opaque bounded-lifetime grant token issued by the daemon.
@@ -1466,7 +1466,7 @@ components:
           type: integer
           minimum: 1
           description: Optional 1-based end line parsed from the reference locator.
-      description: One daemon-authorized file reference extracted from a transcript entry or tool argument.
+      description: One daemon-authorized file reference from a transcript entry, tool argument or Markdown preview.
     TranscriptPatch:
       type: object
       required:
@@ -1764,6 +1764,11 @@ components:
           description: UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files).
           x-omitzero: true
           x-omitempty: false
+        file_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptFileLink'
+          description: Direct file and image grants for this Markdown preview, resolved beside the opened file.
         preview_limit_bytes:
           type: integer
           format: int64

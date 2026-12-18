@@ -11,7 +11,10 @@ import (
 
 	web "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+	"github.com/n-r-w/subfleet/internal/utils/fileref"
 )
+
+const maxDocumentFileLinks = 500
 
 // Service owns the bounded grant set for this daemon.
 type Service struct {
@@ -32,7 +35,7 @@ func New(reader HostFileReader, now func() time.Time) *Service {
 	}
 }
 
-// IssueGrant does not probe the host during transcript projection.
+// IssueGrant checks path policy without opening the referenced file.
 func (s *Service) IssueGrant(sessionID, resolvedPath string) string {
 	if resolvedPath == "" || s.reader.IsDenied(resolvedPath) {
 		return ""
@@ -60,12 +63,36 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 		PreviewKind:       format.kind,
 		Language:          mo.EmptyableToOption(format.language),
 		Text:              mo.None[string](),
+		FileLinks:         nil,
 		PreviewLimitBytes: mo.None[int64](),
 	}
 	if err = errors.Join(preview(file, &view), file.Content.Close()); err != nil {
 		return web.FileInspectView{}, key.hostError(err)
 	}
+	if md, ok := view.Text.Get(); ok && view.PreviewKind == web.PreviewMarkdown {
+		view.FileLinks = s.documentLinks(key.sessionID, filepath.Dir(file.Path), md)
+	}
 	return view, nil
+}
+
+func (s *Service) documentLinks(sessionID, dir, markdown string) []web.TranscriptFileLink {
+	var links []web.TranscriptFileLink
+	for raw, ref := range fileref.Resolve(fileref.MarkdownTargets(markdown, true), dir) {
+		token := s.IssueGrant(sessionID, ref.Path)
+		if token == "" {
+			continue
+		}
+		links = append(links, web.TranscriptFileLink{
+			RawTarget: raw,
+			Token:     token,
+			LineStart: ref.Start,
+			LineEnd:   ref.End,
+		})
+		if len(links) == maxDocumentFileLinks {
+			break
+		}
+	}
+	return links
 }
 
 // OpenFile transfers an unread descriptor; even binary and oversized files can stream.

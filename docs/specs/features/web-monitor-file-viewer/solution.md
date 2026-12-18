@@ -75,7 +75,7 @@ flowchart TD
 #### 1. Backend-Issued Opaque Capability Grants vs Path-Based API (`FRQ.03`)
 - **Decision:** The daemon extracts transcript file references server-side and returns opaque random grant tokens (`TranscriptFileLink`) alongside unmodified transcript text and tool arguments; the file endpoints accept only `{token}`, never raw filesystem paths.
 - **Reason:** Agents routinely reference artifacts outside `session.cwd` (such as scratch directories and generated reports), so a `cwd`-only sandbox would break core scenarios (`ASM.03`). Accepting raw paths from the browser without server-side authorization would expose arbitrary host files in unauthenticated LAN mode (`ASM.02`).
-- **Consequence:** Every non-empty unreferenced, expired, evicted, tampered, malformed, or denied token fails uniformly before touching the filesystem (`grant_invalid`, HTTP `404`, no `path` or `session_id` echoed), while every file actually referenced in a transcript works across directories in both local and LAN modes. Secondary relative links inside an already opened Markdown file are intentionally not auto-granted (matching out-of-scope boundaries).
+- **Consequence:** Unknown, expired, evicted or denied grants return `grant_invalid` without disclosing path or session. Opening a Markdown document extends the same session's grants by one hop; it does not read or scan linked files.
 
 #### 2. In-Memory Bounded LRU+TTL Grant Store with Stdlib `container/list` and Live Tab Grant Refresh (`FRQ.03`, `NRQ.03`, `SCN.05`)
 - **Decision:** Store grants inside `internal/usecase/webfile` using a single-mutex `grantStore` built on Go standard library `container/list` + two maps (`byToken` and reverse-dedup `byKey{sessionID, path}`) with injected clock `func() time.Time`, default capacity `10_000` entries, and default TTL `24h`. On the frontend, invalidate cached `sessionDetail` queries on SSE reconnect after a disconnect (re-fetching the active session unconditionally) and perform a single automatic `sessionDetail` refresh + retry when an inline Drawer click hits `grant_invalid`.
@@ -96,7 +96,7 @@ flowchart TD
 - **Consequence:** Adds one runtime npm dependency in `web/package.json`; oversized-for-highlighting text files (256 KiB..2 MiB) remain fast and fully readable with line numbers and `#L` highlighting.
 
 #### 5. Safe Link Rewriting Inside `marked` and Stripping Unmatched Root-Relative Paths (`FRQ.01`, `FRQ.04`, `NRQ.01`)
-- **Decision:** Keep `entry.text` completely unrewritten on the backend (so `CopyButton` always copies original Markdown). In `web/src/markdown/render.ts`, pass the entry's `file_links` lookup table into a per-render `marked` renderer override that rewrites matched link destinations, prose tokens and inline-code paths to `/files/{token}#L...` before passing HTML through `DOMPurify`. Tighten anchor `href` sanitization so unrewritten single-leading-slash paths that do not match valid Web Monitor SPA routes (`/^\/(?:files|projects|sessions)\//` in transcript answers, and **no** root-relative anchor paths at all when rendering Markdown file previews) have their `href` stripped to inert text.
+- **Decision:** Keep `entry.text` completely unrewritten on the backend (so `CopyButton` always copies original Markdown). In `web/src/markdown/render.ts`, pass the entry's `file_links` lookup table into a per-render `marked` renderer override that rewrites matched link destinations, prose tokens and inline-code paths to `/files/{token}#L...` before passing HTML through `DOMPurify`. Tighten anchor `href` sanitization so unrewritten single-leading-slash paths that do not match valid Web Monitor SPA routes (`/^\/(?:files|projects|sessions)\//` in transcript answers, and only granted viewer routes when rendering Markdown file previews) have their `href` stripped to inert text.
 - **Reason:**
   - `/files/{token}` satisfies strict URI sanitization without allowing `file://`, `javascript:`, or untrusted relative targets.
   - Using standard `<a href="/files/{token}#L...">` anchors makes `Ctrl+click`, `Cmd+click`, middle-click, and browser context-menu "Open link in new tab" work natively, while a delegated unmodified primary-click handler opens the inline `Drawer` without navigating away.
@@ -126,9 +126,9 @@ All new REST and streaming contracts are defined in `api/operator/main.tsp` and 
 #### Additive Transcript Link Models
 
 ```tsp
-/** One daemon-authorized file reference extracted from a transcript entry or tool argument. */
+/** One daemon-authorized file reference from a transcript entry, tool argument or Markdown preview. */
 model TranscriptFileLink {
-  /** Exact target text as written in the transcript (Markdown href, file:// URI, or tool arg value). */
+  /** Target spelling used to match a link, image or path in the original text. */
   raw_target: string;
   /** Opaque bounded-lifetime grant token issued by the daemon. */
   token: string;
@@ -216,6 +216,7 @@ model WebFileResponse {
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
   text?: string;
+  file_links?: TranscriptFileLink[];
   /** Preview byte cap reported when preview_kind is oversized. */
   @minValue(1)
   preview_limit_bytes?: int64;
@@ -291,7 +292,7 @@ Verified import graph (strict acyclic DAG; no cycle with existing packages):
    - `types.go`:
      - Add `TranscriptFileLink` (`RawTarget`, `Token`, `LineStart mo.Option[int]`, `LineEnd mo.Option[int]`).
      - Add `FileLinks []TranscriptFileLink` to `TranscriptEntry` and `TranscriptToolArgument`.
-     - Add `FilePreviewKind`, `FileInlineKind` (`FileInlineNone`, `FileInlineRasterImage`, `FileInlineSVG`, `FileInlinePDF`), `FileInspectView` (using `Text mo.Option[string]` so `Some("")` encodes `"text": ""` while `None` omits it), `OpenedFile` (`Name`, `Path`, `SessionID`, `Size`, `MediaType`, `InlineKind`, `Content io.ReadSeekCloser`), and `FileGrantError` (typed error wrapper carrying `Path`, `SessionID`, and sentinel cause so `controller/web` populates `WebFileErrorDetail.Path` and `WebFileErrorDetail.SessionId` on valid-grant host errors while omitting both on `ErrFileGrantInvalid`).
+     - Add `FilePreviewKind`, `FileInlineKind` (`FileInlineNone`, `FileInlineRasterImage`, `FileInlineSVG`, `FileInlinePDF`), `FileInspectView` (with `FileLinks []TranscriptFileLink` and `Text mo.Option[string]` so `Some("")` encodes `"text": ""` while `None` omits it), `OpenedFile` (`Name`, `Path`, `SessionID`, `Size`, `MediaType`, `InlineKind`, `Content io.ReadSeekCloser`), and `FileGrantError` (typed error wrapper carrying `Path`, `SessionID`, and sentinel cause so `controller/web` populates `WebFileErrorDetail.Path` and `WebFileErrorDetail.SessionId` on valid-grant host errors while omitting both on `ErrFileGrantInvalid`).
    - `files.go`:
      - Implements `(*Service).GetWebFile` (strict handler) and `(*Service).serveWebFileContent` (streaming handler with strict `?download` parsing, per-type CSP, `Content-Disposition`, and `http.ServeContent`).
      - Maps every non-empty unrecognized/malformed/expired/evicted/tampered/denied token uniformly to `404 grant_invalid` (no `path`, no `session_id`), and maps valid-grant host errors to `404 file_not_found`, `403 permission_denied`, `422 non_regular_file`, or `500 internal_error` (skipping JSON body writes when `r.Method == http.MethodHead`).
@@ -306,7 +307,7 @@ Verified import graph (strict acyclic DAG; no cycle with existing packages):
        ```
      - Extend `New(repo SessionQueryRepository, source SessionSource, launches map[driver.Kind]LaunchReader, grants FileGrantIssuer) *Service`.
    - `file_links.go`:
-     - Pure transcript link extraction helpers for `Answer` (`goldmark` GFM AST), `Prompt` (plain-text scanner shared with answers), and `Tool` (`tool_args` path extractor), resolving paths against `sessionCWD` and minting tokens via `grants.IssueGrant`.
+     - Keep tool-specific argument selection here. Use [fileref](../../../../internal/utils/fileref/) for Markdown and plain-text extraction, resolving distinct targets against the session working directory before issuing grants.
    - `service.go`, `stream.go`, `mapping.go`:
      - Pass `sessionID`, `sessionCWD` (`cmp.Or(detail.Summary.CWD, detail.Summary.PhysicalCWD)` in `GetSessionDetail`; `cmp.Or(record.CWD, record.PhysicalCWD)` in `transcriptStream`), and `grants` when mapping `TranscriptEntry` in both `GetSessionDetail` and `transcriptStream` (`nextTranscriptOrInitialSummary`).
      - `transcriptStream` caches `sessionCWD` from its initial `GetWebSession` call in `OpenStream`.
@@ -379,7 +380,7 @@ Verified import graph (strict acyclic DAG; no cycle with existing packages):
 
 ---
 
-### Transcript File Reference Extraction (`FRQ.01`, `FRQ.02`, `FRQ.07`)
+### Transcript and Document File Reference Extraction (`FRQ.01`, `FRQ.02`, `FRQ.07`)
 
 #### 1. Separate URL/Markdown vs Raw POSIX Path Parsing
 To avoid corrupting literal `%` characters in raw OS filenames while still decoding percent-encoded Markdown and `file://` URLs:
@@ -387,20 +388,20 @@ To avoid corrupting literal `%` characters in raw OS filenames while still decod
   1. Reject empty strings, pure fragments (`#...`), protocol-relative URLs (`//...`), and explicit non-`file` URI schemes (matching `^[a-zA-Z][a-zA-Z0-9+.-]*://` where scheme != `file`, plus non-hierarchical schemes `mailto:`, `javascript:`, `data:`, `tel:`, `about:` — checked explicitly rather than naive `url.Parse` so root-level `:line` relative paths like `README.md:10` or `Makefile:5` are not misclassified as URI schemes).
   2. For `file://` URIs: parse via `url.Parse`; accept empty host or `localhost`; decode `u.Path`; extract line locator from `u.Fragment` (`#L10`, `#L10-L20`, `#L10-20`, `#L10C1-L20C5`, case-insensitive `L`) or trailing `:line[:col]` / `:start-end`.
   3. For absolute POSIX paths (`/foo/bar.go`, not `//...`) and relative paths (not starting with `/` or `#`): strip optional `#fragment` and trailing numeric `:line[:col]`/`:start-end` locator, apply `url.PathUnescape` to handle percent-encoded Markdown destinations (such as `my%20file.md`, falling back to raw path if malformed `%`), resolve relative paths via `filepath.Join(sessionCWD, relPath)`, and clean via `filepath.Clean`.
-- **`parseToolArgFileRef(rawTarget, sessionCWD)`** (used for `tool_args` and plain or backticked paths in prompts and answers):
+- **`parseRawFileRef(rawTarget, sessionCWD)`** (used for `tool_args` and plain or backticked paths in prompts and answers):
   1. If `rawTarget` starts with `file://` (case-insensitive): delegate to `parseMarkdownFileRef` (URL percent-decoding applies).
   2. Otherwise treat as a raw POSIX OS path (absolute or relative to `sessionCWD`): reject explicit non-`file` URI schemes without misclassifying `:line` locators, strip optional `#L...` / `:line` locator without calling `url.PathUnescape` (preserving literal `%` in filenames like `50%_report.md`), resolve relative paths against `sessionCWD`, and clean via `filepath.Clean`.
 
 #### 2. Agent Answers (`entry.Kind == transcript.Answer`)
 - Parse `entry.Text` using `github.com/yuin/goldmark` (promoted to direct dependency in `go.mod`, configured with `extension.GFM`).
 - Walk the AST in encounter order. For `*ast.Link`, unescape punctuation and HTML entities in the destination and skip the label. For `*ast.AutoLink`, collect only `file://` URLs. Parse these destinations with `parseMarkdownFileRef`.
-- Scan contiguous text siblings together, preserving line breaks so file tokens neither split at Markdown punctuation nor join across lines. Scan the text of each inline code span once. Skip fenced and indented code blocks and image labels.
+- Scan contiguous text siblings together, preserving line breaks so file tokens neither split at Markdown punctuation nor join across lines. Scan the text of each inline code span once. Skip fenced and indented code blocks, image labels and the text and code spans inside raw HTML anchors. Only document previews collect image destinations.
 
 #### 3. Prompts and shared plain-text extraction
 - Prompts retain their literal layout. Scan lines outside backtick or tilde fences and skip lines indented by four spaces or a tab.
 - In both entry kinds, `extractPlainFileRefs` splits on Unicode whitespace, BOM, angle brackets, quotes and backticks. Prefer explicit `file://` URIs at a non-scheme boundary, never the suffix of `profile://`. Trim surrounding parentheses and sentence punctuation without damaging `foo(1).go` or `[id]/page.tsx`.
-- For bare paths, reject tokens over 4096 bytes, NUL, globs, ellipses, URI schemes, fragments without a path, protocol-relative URLs, common domain prefixes and trailing slashes. Separate line locators before testing the basename. Require a recognized filename or a nonempty stem with a supported extension (see `knownFileName` in [file_links.go](../../../../internal/usecase/webmonitor/file_links.go)), or an absolute path with at least two slashes and a locator. No filesystem probe is needed.
-- Parse plain references with `parseToolArgFileRef` so raw percent sequences survive and explicit URIs still decode. For both prompts and answers, deduplicate by raw target in encounter order, call `grants.IssueGrant(sessionID, cleanPath)`, and emit only nonempty grants with the original target and line range. Never rewrite `entry.Text`.
+- For bare paths, reject tokens over 4096 bytes, NUL, globs, ellipses, URI schemes, fragments without a path, protocol-relative URLs, common domain prefixes and trailing slashes. Separate line locators before testing the basename. Require a recognized filename or a nonempty stem with a supported extension (see `knownFileName` in [reference.go](../../../../internal/utils/fileref/reference.go)), or an absolute path with at least two slashes and a locator. No filesystem probe is needed.
+- Parse plain references with `parseRawFileRef` so raw percent sequences survive and explicit URIs still decode. For both prompts and answers, deduplicate by raw target in encounter order, call `grants.IssueGrant(sessionID, cleanPath)`, and emit only nonempty grants with the original target and line range. Never rewrite `entry.Text`.
 
 #### 4. Tool Invocation Arguments (`entry.Kind == transcript.Tool`)
 - Inspect each `arg` in `entry.ToolArgs`:
@@ -412,7 +413,7 @@ To avoid corrupting literal `%` characters in raw OS filenames while still decod
   4. **Structured edit list key (`changes`):** if normalized key is `changes` and `arg.Value` starts with `[`, decode array of objects extracting string `"path"` fields (covers Codex native file edits).
   5. **Fallback for any other key:** if trimmed `arg.Value` is a single-line explicit `file://` URI, extract it.
   6. **Candidate value guard:** reject empty strings, `""` placeholder, strings containing `\n` or `\r`, length > `4096`, glob wildcards (`*`), or non-`file` URI schemes.
-  7. Resolve each candidate via `parseToolArgFileRef`, issue grant via `grants.IssueGrant(sessionID, cleanPath)`, and attach deduplicated `FileLinks` onto that `TranscriptToolArgument`.
+  7. Resolve each candidate via `parseRawFileRef`, issue grant via `grants.IssueGrant(sessionID, cleanPath)`, and attach deduplicated `FileLinks` onto that `TranscriptToolArgument`.
 
 #### 5. Live Streaming Parity (`internal/usecase/webmonitor/stream.go`)
 - `transcriptStream` caches `sessionCWD` once in `OpenStream` from `GetWebSession`.
@@ -443,6 +444,10 @@ To avoid corrupting literal `%` characters in raw OS filenames while still decod
   5. Markdown (`.md`, `.markdown`): if `size > maxTextPreviewBytes` -> `PreviewOversized`; else read bounded `io.LimitReader(f, maxTextPreviewBytes+1)`: if len > cap -> `PreviewOversized`; if contains `0x00` or `!utf8.Valid(buf)` -> `PreviewBinary`; else `PreviewMarkdown` with `Text: mo.Some(string(buf))` (including `mo.Some("")` for 0-byte files) and `media_type = "text/markdown; charset=utf-8"`.
   6. Known text/code extensions (`.html`, `.htm`, `.xml`, `.xhtml`, `.css`, `.scss`, `.go`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.py`, `.rs`, `.c`, `.h`, `.cpp`, `.hpp`, `.java`, `.kt`, `.rb`, `.php`, `.sh`, `.bash`, `.zsh`, `.sql`, `.json`, `.jsonc`, `.yaml`, `.yml`, `.toml`, `.ini`, `.conf`, `.env`, `.diff`, `.patch`, `.txt`, `.log`, `.csv`, `.tsv`, `.tsp`, `.proto`, `.graphql`, `Dockerfile`, `Makefile`, `go.mod`, `go.sum`): same size check and UTF-8/NUL validation -> `PreviewText` with `Text: mo.Some(string(buf))` and optional `language` hint.
   7. Unknown / extensionless files: sniff up to 8 KiB; check no `0x00` and valid UTF-8 (trimming up to 3 trailing incomplete UTF-8 continuation bytes when sample hit the 8 KiB boundary). If valid text: apply the same `maxTextPreviewBytes` cap (`PreviewOversized` or `PreviewText` without language hint). Otherwise `PreviewBinary` with `http.DetectContentType(sample)`.
+
+#### Direct Markdown grants
+
+After a successful Markdown preview, `InspectFile` passes the original text to `fileref.MarkdownTargets` with images enabled. This adds Markdown images and quoted HTML `img src` values (PNG, JPEG, GIF, WebP, AVIF and SVG) in inline and block HTML. Resolve local targets against `filepath.Dir(file.Path)` from the opened descriptor, not the symlink name or session directory. Issue grants in encounter order with the parent session ID through `IssueGrant`, skipping denied paths. Stop at 500 grants per document and return them as optional `WebFileResponse.file_links`. No child is inspected until requested.
 
 #### Streaming Content Headers Matrix (`internal/controller/web/files.go`)
 
@@ -483,11 +488,10 @@ The frontend adapts the conceptual hierarchy and compact 2-row header of [mockup
 #### 2. Transcript Link Rendering (`web/src/markdown/render.ts`, `web/src/components/TranscriptEntryBody.tsx`)
 - **`renderSafeMarkdown(markdown: string, options?: { fileLinks?: TranscriptFileLink[]; allowAppRoutes?: boolean })`**:
   - Indexes grants by exact `raw_target`. Only the separate Markdown destination lookup also considers URI-decoded/encoded equivalents; malformed percent sequences keep their literal spelling.
-  - Creates a fresh `marked` renderer for each entry with grants. The `link` override tracks label depth with `try/finally` for both rewritten and fallback links, so labels cannot acquire nested anchors. Outside links, `text` delegates child tokens to the inline parser and scans plain chunks using [fileTokens.ts](../../../../web/src/utils/fileTokens.ts). An exact granted token becomes a `/files/{token}#L...` anchor with its label escaped by `marked`.
+  - Creates a fresh `marked` renderer for each entry with grants. The `link` override tracks label depth with `try/finally` for both rewritten and fallback links and the HTML override tracks raw anchor tags so labels cannot acquire nested anchors. Outside links, `text` delegates child tokens to the inline parser and scans plain chunks using [fileTokens.ts](../../../../web/src/utils/fileTokens.ts). An exact granted token becomes a `/files/{token}#L...` anchor with its label escaped by `marked`.
   - For a matching whole inline code span, wrap the escaped `<code>` output from `marked` in the same anchor. Leave unmatched spans and the block code renderer untouched.
-  - Runs synchronous `DOMPurify.sanitize(...)` with scoped `try/finally` per-call state inside `ensurePurifyHook()`:
-    - On anchor `href`: root-relative single-slash paths are permitted **only** when matching `/^\/(?:files|projects|sessions)\//` (`allowAppRoutes: true` default for transcript answers) or stripped completely when `allowAppRoutes: false` (Markdown file previews). Unrewritten `/home/...` links in Markdown previews or denied-path answers therefore render as inert text and never trigger React Router's `* -> /` redirect.
-    - On `<img src>`: keeps existing root-relative allowance when `allowAppRoutes: true` (preserving `render.test.ts` behavior) and strips root-relative `src` when `allowAppRoutes: false` (Markdown file previews).
+  - Sanitize with per-render DOMPurify hooks. Transcript answers retain existing app routes and root-relative images. Previews allow only rewritten `/files/{token}#L...` links and `/api/v1/web/files/{token}/content` image sources as root-relative URLs. Style anchors only when they have an `href`.
+  - Rewrite granted Markdown images in the renderer. Match raw HTML image sources before DOMPurify removes relative paths and apply their granted content URLs before the final URI check. Never inject image bytes as markup.
 - **`renderTextWithFileLinks` (in `web/src/components/fileviewer/linkText.tsx`)**:
   - For **`prompt`** entries, scan outside fenced and indented examples with the same token boundaries as the daemon. Look up whole tokens in `entry.file_links`, wrapping only matched slices in React anchors. A granted prefix never matches a longer ungranted token. Keep wrappers and punctuation outside the link.
   - For **scalar `tool` arguments** where `arg.value.trim() === link.raw_target`: wraps the argument value directly as a clickable link.
@@ -513,12 +517,13 @@ The frontend adapts the conceptual hierarchy and compact 2-row header of [mockup
   - Scrolls the target line row into view via optional chaining (`rowEl.scrollIntoView?.({ block: 'center' })`, plus stubbing `Element.prototype.scrollIntoView` in `web/src/test/setup.ts` for jsdom) on mount/change and whenever `scrollNonce` increments (triggered by clicking the compact `L18-24` chip in the header).
 - **`FileViewerHeader.tsx`**:
   - Compact 2-row header matching the approved [mockup.html](mockup.html) layout:
-    - Row 1: monospace filename (`ellipsis`) + clickable `L{start}[-{end}]` jump chip (when `lineStart` present; for Markdown in `Preview` mode, clicking switches to `Raw` and scrolls to the target lines) + compact formatted byte size on the left; Markdown `Segmented` (`Preview | Raw`) + `Copy` (for `text` or Markdown `raw`) + primary `Download` anchor (`href={buildFileContentUrl(token, true)} download`) + icon `Open in new tab` button (`↗`, pointing to `/files/{token}#L...`, or `/api/v1/web/files/{token}/content` for `pdf`) + `Close` (`×`) in inline drawer OR `← {session_id}` `<Link to="/sessions/{session_id}">` (falling back to `<Link to="/">` "Web Monitor" when `session_id` is absent, such as on `grant_invalid`) in standalone tab on the right.
+    - Row 1: optional Drawer Back button before the monospace filename (`ellipsis`) + clickable `L{start}[-{end}]` jump chip (when `lineStart` present; for Markdown in `Preview` mode, clicking switches to `Raw` and scrolls to the target lines) + compact formatted byte size on the left; Markdown `Segmented` (`Preview | Raw`) + `Copy` (for `text` or Markdown `raw`) + primary `Download` anchor (`href={buildFileContentUrl(token, true)} download`) + icon `Open in new tab` button (`↗`, pointing to `/files/{token}#L...`, or `/api/v1/web/files/{token}/content` for `pdf`) + `Close` (`×`) in inline drawer OR `← {session_id}` `<Link to="/sessions/{session_id}">` (falling back to `<Link to="/">` "Web Monitor" when `session_id` is absent, such as on `grant_invalid`) in standalone tab on the right.
     - Row 2: single truncated monospace host path with full path in `Tooltip` / `title` and click-to-copy path.
     - On narrow viewports, hides the `Download` text label (keeping icon + `aria-label`/`title`) so the header remains 2 compact rows.
 - **`FileViewerBody.tsx`**:
   - Handles loading (`Spin`), all preview kinds (`markdown` resetting view mode to `lineStart ? 'raw' : 'preview'` whenever the active file/line target changes, rendered with `allowAppRoutes: false`; `text` via `CodeViewer`; `image` via `<img>` targeting `buildFileContentUrl(token, false)`; `pdf` card with "Open PDF in new tab" targeting `buildFileContentUrl(token, false)` + "Download"; `oversized` warning card with exact size and `preview_limit_bytes` + "Download"; `binary` metadata card with `media_type` + "Download"), and all error states (`grant_invalid` with session-return guidance and a clickable `<Link to="/">` "Open Web Monitor" fallback action in standalone tabs when `session_id` is absent, `file_not_found`, `permission_denied`, `non_regular_file`, daemon unreachable).
 - **`FileViewerDrawer.tsx`** & **`FileViewerPage.tsx`**:
+  - A delegated listener intercepts only plain primary clicks on file links. `MonitorShell` replaces its stack for a transcript click, pushes nested targets, pops on Back and resets on close or session change. Only a transcript request has a source for grant recovery. Nested failures keep Back available. Standalone navigation pushes the viewer route through React Router for native browser Back.
   - `FileViewerDrawer`: Ant Design 6 `<Drawer placement="right" size={isNarrow ? '100%' : 'min(760px, 65vw)'} destroyOnHidden ...>` mounted inside `MonitorShell`, automatically closed when `sessionId` changes. Keeps transcript DOM, expanded entries, and scroll position untouched.
   - `FileViewerPage`: standalone full-height flex column page (`height: 100%; display: flex; flex-direction: column; overflow: hidden` with internal scrollable body, matching `#root { height: 100%; overflow: hidden }`) mounted at `<Route path="/files/:token" ... />` in `web/src/App.tsx` (before the `*` catch-all route), sharing `FileViewerHeader` and `FileViewerBody`, respecting theme mode, and reading `#L10` / `#L10-L20` from `useLocation().hash`.
 
@@ -567,18 +572,18 @@ The frontend adapts the conceptual hierarchy and compact 2-row header of [mockup
 ## Rollout and Data Migration
 
 - **Data migration:** None. Grants live exclusively in daemon memory; no SQLite schema changes or data backfills are required.
-- **API & UI rollout:** All TypeSpec changes (`file_links?` on `TranscriptEntry` and `TranscriptToolArgument`, plus `/api/v1/web/files/*`) are strictly additive. Because the frontend SPA is compiled and embedded into the `subfleet` binary via `//go:embed dist` (`task build-web`), frontend and backend always ship in lockstep.
+- **API & UI rollout:** All TypeSpec changes (`file_links?` on `TranscriptEntry`, `TranscriptToolArgument` and `WebFileResponse`, plus `/api/v1/web/files/*`) are strictly additive. Because the frontend SPA is compiled and embedded into the `subfleet` binary via `//go:embed dist` (`task build-web`), frontend and backend always ship in lockstep.
 - **Rollback:** Reverting the binary cleanly restores prior Web Monitor behavior with zero durable state left behind.
 
 ## Security Considerations
 
-- **No arbitrary filesystem access:** File endpoints accept only 128-bit cryptographically random tokens issued from transcript references served by the daemon. Every non-empty unknown, malformed, expired, evicted, tampered, or denied token returns uniform `404 grant_invalid` with no `path` or `session_id` and zero filesystem probes (preventing path traversal and existence oracle leaks in both local and LAN modes).
+- **No arbitrary filesystem access:** File endpoints accept only 128-bit cryptographically random tokens issued from transcript references or direct references in authorized Markdown previews. Every non-empty unknown, malformed, expired, evicted, tampered, or denied token returns uniform `404 grant_invalid` with no `path` or `session_id` and zero filesystem probes (preventing path traversal and existence oracle leaks in both local and LAN modes).
 - **Antigravity authentication token isolation (`NRQ.02`):** `internal/infra/antigravity.NewAuthPathDenier` enforces a fail-closed deny-by-default subtree policy across all default, XDG/env, symlinked-`$HOME`, and live-reloaded custom Antigravity `data_dir` roots, wired exclusively in `internal/app/service.go` into `hostfile.New(...)`. `hostfile` evaluates the denier both before `filepath.EvalSymlinks` and on the canonical symlink target before `os.Lstat`/`os.OpenFile`, never reading or opening protected files.
   - *Accepted limitations:* (1) A hard link located outside protected Antigravity directories shares an inode with a protected file without matching protected path prefixes; preventing this via inode matching would require calling `os.Stat` on Antigravity's auth token file itself, which is strictly prohibited. (2) If a custom Antigravity `data_dir` resides under an alternate symlinked mount point outside `$HOME`, `/tmp`, and `/var`, purely lexical root normalization does not traverse disk paths on protected roots; similarly, retired `data_dir` paths removed by a later live reload are no longer covered by the active config snapshot (persisting retired config paths across reloads is disproportionate).
 - **Non-regular file, FIFO hang, and TOCTOU defense:** `os.Lstat` verifies `Mode().IsRegular()` before open, `os.OpenFile` uses `os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK` to close final-component symlink/FIFO swap races, and `f.Stat()` re-verifies `Mode().IsRegular()` on the open file descriptor (per-component `openat2`/`RESOLVE_BENEATH` traversal for intermediate-directory races is disproportionate for a single-user local developer tool).
 - **Active-content & XSS defense (`NRQ.01`):**
   - `DOMPurify` URI sanitization is tightened rather than weakened (unmatched `/...` links in Markdown previews and denied-path answers are stripped).
-  - Markdown file previews reuse `renderSafeMarkdown` with `allowAppRoutes: false` and no link rewriting.
+  - Markdown previews pass only the document's own grants to `renderSafeMarkdown` with `allowAppRoutes: false`.
   - `.html`/`.xhtml`/`.js` files are always shown as syntax-highlighted source text in `GetWebFile` and forced to `Content-Disposition: attachment` + `application/octet-stream` + `CSP: default-src 'none'; sandbox` on `/content`.
   - `.svg` files render inside `<img>` in the viewer and carry `CSP: default-src 'none'; img-src 'none'; style-src 'unsafe-inline'; sandbox` on `/content`, preventing script execution even if opened directly.
   - `.pdf` files open inline only in a separate tab with `default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; object-src 'self'; frame-ancestors 'none'`, keeping the main SPA's strict `object-src 'none'` CSP intact.
@@ -599,7 +604,7 @@ The frontend adapts the conceptual hierarchy and compact 2-row header of [mockup
 - **Deliberately avoided complexity:**
   - No SQLite persistence for grants (in-memory LRU+TTL refreshed on session open and SSE reconnect satisfies `FRQ.03` with zero migrations).
   - No user-facing configuration flags for grant TTL, capacity, or preview/highlighting byte caps (sensible defaults of `24h`, `10_000`, `2 MiB`, `256 KiB` meet requirements without adding config surface).
-  - No recursive link granting inside opened Markdown files, no syntax highlighting added to transcript `answer` fenced code blocks, and no sandboxed inline HTML rendering.
+  - No recursive traversal or pre-granting links from unopened documents, no syntax highlighting added to transcript `answer` fenced code blocks, and no sandboxed inline HTML rendering.
 - **Implementation details deliberately left to the implementer:**
   - Exact helper file names and internal private helper decomposition within `internal/usecase/webfile`, `internal/usecase/webmonitor`, `internal/infra/hostfile`, and `web/src/components/fileviewer/`.
   - Exact Ant Design component props, spacing tokens, icon choices, and exact `.hljs-*` color palette values (provided they maintain readable light/dark contrast and compact 2-row header density per [mockup.html](mockup.html)).

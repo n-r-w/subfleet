@@ -722,9 +722,9 @@ model WebSessionDetail {
   turn_started_at?: utcDateTime;
 }
 
-/** One daemon-authorized file reference extracted from a transcript entry or tool argument. */
+/** One daemon-authorized file reference from a transcript entry, tool argument or Markdown preview. */
 model TranscriptFileLink {
-  /** Exact target text as written in the transcript (Markdown href, file:// URI, or tool arg value). */
+  /** Target spelling used to match a link, image or path in the original text. */
   raw_target: string;
   /** Opaque bounded-lifetime grant token issued by the daemon. */
   token: string;
@@ -979,6 +979,8 @@ model WebFileResponse {
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
   text?: string;
+  /** Direct file and image grants for this Markdown preview, resolved beside the opened file. */
+  file_links?: TranscriptFileLink[];
   /** Preview byte cap reported when preview_kind is oversized. */
   @minValue(1)
   preview_limit_bytes?: int64;

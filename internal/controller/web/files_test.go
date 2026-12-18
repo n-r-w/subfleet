@@ -52,6 +52,7 @@ func TestFileInspection(t *testing.T) {
 		PreviewKind:       PreviewText,
 		Language:          mo.Some("go"),
 		Text:              mo.Some(""),
+		FileLinks:         nil,
 		PreviewLimitBytes: mo.None[int64](),
 	}, nil)
 	// Act through the generated route.
@@ -64,6 +65,30 @@ func TestFileInspection(t *testing.T) {
  "media_type":"text/plain","preview_kind":"text","language":"go","text":""}`,
 		rec.Body.String(),
 	)
+
+	// Arrange a Markdown preview with a line reference.
+	files.EXPECT().InspectFile(gomock.Any(), "doc").Return(FileInspectView{
+		Token:             "doc",
+		SessionID:         "s",
+		Name:              "a.md",
+		Path:              "/a.md",
+		Size:              6,
+		MediaType:         "text/markdown",
+		PreviewKind:       PreviewMarkdown,
+		Language:          mo.None[string](),
+		Text:              mo.Some("a.go:2"),
+		PreviewLimitBytes: mo.None[int64](),
+		FileLinks: []TranscriptFileLink{
+			{RawTarget: "a.go:2", Token: "child", LineStart: mo.Some(2), LineEnd: mo.None[int]()},
+		},
+	}, nil)
+	// Act through the same generated route.
+	rec = fileRequest(t, svc, "GET", "doc", "")
+	// Assert the response pairs the raw text with the granted target.
+	require.Equal(t, 200, rec.Code)
+	require.JSONEq(t, `{"token":"doc","session_id":"s","name":"a.md","path":"/a.md","size":6,
+ "media_type":"text/markdown","preview_kind":"markdown","text":"a.go:2",
+ "file_links":[{"raw_target":"a.go:2","token":"child","line_start":2}]}`, rec.Body.String())
 }
 
 // TestFileErrors verifies identical status and disclosure rules for metadata and content.

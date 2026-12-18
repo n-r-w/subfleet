@@ -65,6 +65,12 @@ func TestWebFileViewer(t *testing.T) {
 			for _, name := range []string{"deleted.txt", "private.txt"} {
 				require.NoError(t, os.WriteFile(filepath.Join(cwd, name), []byte("temporary"), 0o600))
 			}
+			reportBody := "# Report\n[next](next.md) ![local](local.png) [protected](../synthetic.secret)"
+			require.NoError(t, os.WriteFile(filepath.Join(data, "brain", "next.md"), []byte("# Next"), 0o600))
+			require.NoError(
+				t,
+				os.WriteFile(filepath.Join(data, "brain", "local.png"), []byte("\x89PNG\r\n\x1a\n"), 0o600),
+			)
 			promptURI := "file://" + filepath.Join(outside, "input.md") + "#L1"
 			require.NoError(t, os.WriteFile(filepath.Join(outside, "input.md"), []byte("input"), 0o600))
 			require.NoError(t, os.WriteFile(filepath.Join(cwd, "tool.txt"), []byte("tool"), 0o600))
@@ -76,7 +82,7 @@ func TestWebFileViewer(t *testing.T) {
 					viewerBinary,
 					viewerSandbox,
 				},
-				{"file://" + report, "# Report", operator.WebFilePreviewMarkdown, viewerBinary, viewerSandbox},
+				{"file://" + report, reportBody, operator.WebFilePreviewMarkdown, viewerBinary, viewerSandbox},
 				{
 					filepath.Join(outside, "active.html"),
 					"<script>alert(1)</script>",
@@ -411,6 +417,28 @@ func checkViewerArtifact(t *testing.T, e viewerEndpoint, id, cwd, token string, 
 	}
 	if a.kind == operator.WebFilePreviewOversized {
 		require.Equal(t, new(int64(viewerLimit)), preview.PreviewLimitBytes)
+	}
+	if a.kind == operator.WebFilePreviewMarkdown {
+		// Assert the synthetic protected path has no grant.
+		require.NotNil(t, preview.FileLinks)
+		links := *preview.FileLinks
+		require.Len(t, links, 2)
+		require.Equal(t, "next.md", links[0].RawTarget)
+		require.Equal(t, "local.png", links[1].RawTarget)
+		// Act by following the relative reference outside the session working directory.
+		_, next := viewerRequest(t, e, http.MethodGet, viewerAPI+links[0].Token, nil, 200)
+		var child operator.WebFileResponse
+		require.NoError(t, json.Unmarshal(next, &child))
+		// Assert the child inherits the session and resolves beside the report.
+		require.Equal(t, id, child.SessionId)
+		require.Equal(t, filepath.Join(filepath.Dir(preview.Path), "next.md"), child.Path)
+		require.Equal(t, new("# Next"), child.Text)
+		// Act by loading the image through its granted content URL.
+		headers, image := viewerRequest(t, e, http.MethodGet, viewerAPI+links[1].Token+"/content", nil, 200)
+		// Assert the original bytes and isolation headers reach the browser.
+		require.Equal(t, "image/png", headers.Get("Content-Type"))
+		require.Equal(t, viewerSandbox, headers.Get("Content-Security-Policy"))
+		require.Equal(t, "\x89PNG\r\n\x1a\n", string(image))
 	}
 	if a.target == viewerSource {
 		require.Equal(t, new("go"), preview.Language)

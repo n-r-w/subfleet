@@ -597,9 +597,9 @@ export interface components {
          * @enum {string}
          */
         TranscriptEntryStatus: "neutral" | "info" | "assistant" | "success" | "warning" | "failure";
-        /** @description One daemon-authorized file reference extracted from a transcript entry or tool argument. */
+        /** @description One daemon-authorized file reference from a transcript entry, tool argument or Markdown preview. */
         TranscriptFileLink: {
-            /** @description Exact target text as written in the transcript (Markdown href, file:// URI, or tool arg value). */
+            /** @description Target spelling used to match a link, image or path in the original text. */
             raw_target: string;
             /** @description Opaque bounded-lifetime grant token issued by the daemon. */
             token: string;
@@ -729,6 +729,8 @@ export interface components {
             language?: string;
             /** @description UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files). */
             text?: string;
+            /** @description Direct file and image grants for this Markdown preview, resolved beside the opened file. */
+            file_links?: components["schemas"]["TranscriptFileLink"][];
             /**
              * Format: int64
              * @description Preview byte cap reported when preview_kind is oversized.

@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify';
 import { Marked, Renderer, type Tokens } from 'marked';
-import { buildFileViewerRoute } from '../api/client';
+import { buildFileContentUrl, buildFileViewerRoute } from '../api/client';
 import type { TranscriptFileLink } from '../api/types';
 import { fileTokens } from '../utils/fileTokens';
 
@@ -27,21 +27,30 @@ const FORBIDDEN_TAGS = [
   'select',
 ];
 
-let hookInstalled = false;
-let allowAppRoutes = true;
 const APP_ROUTE = /^\/(?:files|projects|sessions)\//;
+const FILE_ROUTE = /^\/files\/[^/#?]+(?:$|[#?])/;
+const IMAGE_ROUTE = /^\/api\/v1\/web\/files\/[^/#?]+\/content$/;
 
-function ensurePurifyHook(): void {
-  if (hookInstalled || typeof window === 'undefined') {
-    return;
+function sanitize(html: string, allowAppRoutes: boolean, files?: ReturnType<typeof fileRenderer>) {
+  const purifier = DOMPurify(window);
+  // DOMPurify drops relative and file: sources before afterSanitizeAttributes runs.
+  const images = new WeakMap<Element, string>();
+  if (!allowAppRoutes && files) {
+    purifier.addHook('beforeSanitizeAttributes', (node) => {
+      if (node.nodeName !== 'IMG') return;
+      const link = files.destinations.get(node.getAttribute('src')?.trim() ?? '');
+      if (link) images.set(node, buildFileContentUrl(link.token, false));
+    });
   }
-  hookInstalled = true;
-  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  purifier.addHook('afterSanitizeAttributes', (node) => {
     if (node.hasAttribute('href')) {
       const href = (node.getAttribute('href') ?? '').trim();
       if (
         !SAFE_URI_PATTERN.test(href) ||
-        (href.startsWith('/') && (!allowAppRoutes || !APP_ROUTE.test(href)))
+        (href.startsWith('/') &&
+          !(allowAppRoutes
+            ? APP_ROUTE.test(href)
+            : FILE_ROUTE.test(href) && files?.routes.has(href)))
       ) {
         node.removeAttribute('href');
       } else if (EXTERNAL_HTTP_PATTERN.test(href)) {
@@ -49,16 +58,31 @@ function ensurePurifyHook(): void {
         node.setAttribute('rel', 'noopener noreferrer');
       }
     }
+    const image = images.get(node);
+    if (image) node.setAttribute('src', image);
     if (node.hasAttribute('src')) {
       const src = (node.getAttribute('src') ?? '').trim();
-      if (!SAFE_URI_PATTERN.test(src) || (!allowAppRoutes && src.startsWith('/'))) {
+      if (
+        !SAFE_URI_PATTERN.test(src) ||
+        (!allowAppRoutes &&
+          src.startsWith('/') &&
+          (node.nodeName !== 'IMG' || !IMAGE_ROUTE.test(src)))
+      ) {
         node.removeAttribute('src');
       }
     }
   });
+  return purifier.sanitize(html, {
+    USE_PROFILES: { html: true },
+    ALLOW_UNKNOWN_PROTOCOLS: false,
+    ALLOWED_URI_REGEXP: SAFE_URI_PATTERN,
+    FORBID_TAGS: FORBIDDEN_TAGS,
+    FORBID_ATTR: ['style', 'srcset'],
+  });
 }
 
-function fileRenderer(links: TranscriptFileLink[]): Renderer {
+function fileRenderer(links: TranscriptFileLink[], includeImages: boolean) {
+  const routes = new Set<string>();
   const targets = new Map(links.map((link) => [link.raw_target, link]));
   const destinations = new Map(targets);
   for (const link of links) {
@@ -81,11 +105,30 @@ function fileRenderer(links: TranscriptFileLink[]): Renderer {
   }
   function anchor(link: TranscriptFileLink, html: string) {
     const href = buildFileViewerRoute(link.token, link.line_start, link.line_end);
+    routes.add(href);
     return `<a href="${href}" class="sf-file-link">${html}</a>`;
   }
 
   const renderer = new Renderer();
   let linkDepth = 0;
+  renderer.html = function (token: Tokens.HTML | Tokens.Tag) {
+    for (const [tag, close] of token.text.matchAll(
+      /<(\/?)a(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi,
+    )) {
+      if (close) linkDepth = Math.max(0, linkDepth - 1);
+      else if (!tag.endsWith('/>')) linkDepth++;
+    }
+    return Renderer.prototype.html.call(this, token);
+  };
+  if (includeImages) {
+    renderer.image = function (token: Tokens.Image) {
+      const link = destinations.get(decode(token.href));
+      return Renderer.prototype.image.call(
+        this,
+        link ? { ...token, href: buildFileContentUrl(link.token, false) } : token,
+      );
+    };
+  }
   renderer.link = function (token: Tokens.Link) {
     linkDepth++;
     try {
@@ -118,30 +161,16 @@ function fileRenderer(links: TranscriptFileLink[]): Renderer {
     }
     return html + render(token.text.slice(cursor));
   };
-  return renderer;
+  return { renderer, destinations, routes };
 }
 
 export function renderSafeMarkdown(
   markdown: string,
   options?: { fileLinks?: TranscriptFileLink[]; allowAppRoutes?: boolean },
 ): string {
-  ensurePurifyHook();
+  const allowAppRoutes = options?.allowAppRoutes ?? true;
   const links = options?.fileLinks;
-  const parsed = markdownParser.parse(
-    markdown,
-    links?.length ? { renderer: fileRenderer(links) } : undefined,
-  );
-  const previous = allowAppRoutes;
-  allowAppRoutes = options?.allowAppRoutes ?? true;
-  try {
-    return DOMPurify.sanitize(typeof parsed === 'string' ? parsed : '', {
-      USE_PROFILES: { html: true },
-      ALLOW_UNKNOWN_PROTOCOLS: false,
-      ALLOWED_URI_REGEXP: SAFE_URI_PATTERN,
-      FORBID_TAGS: FORBIDDEN_TAGS,
-      FORBID_ATTR: ['style', 'srcset'],
-    });
-  } finally {
-    allowAppRoutes = previous;
-  }
+  const files = links?.length ? fileRenderer(links, !allowAppRoutes) : undefined;
+  const parsed = markdownParser.parse(markdown, files ? { renderer: files.renderer } : undefined);
+  return sanitize(typeof parsed === 'string' ? parsed : '', allowAppRoutes, files);
 }

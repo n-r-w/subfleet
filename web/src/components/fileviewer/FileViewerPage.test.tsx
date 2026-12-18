@@ -56,6 +56,35 @@ describe('standalone viewer', () => {
     expect(writeText).toHaveBeenLastCalledWith(file.text);
   });
 
+  it('follows a document link with a line range and supports browser Back', async () => {
+    const { fetcher } = open(
+      Response.json({
+        ...file,
+        text: '[**next**](next.md#L1-L2) ![local](assets/a.png)',
+        file_links: [
+          { raw_target: 'next.md#L1-L2', token: 'next', line_start: 1, line_end: 2 },
+          { raw_target: 'assets/a.png', token: 'img' },
+        ],
+      }),
+    );
+    expect(await screen.findByAltText('local')).toHaveAttribute(
+      'src',
+      '/api/v1/web/files/img/content',
+    );
+    const link = screen.getByRole('link', { name: 'next' });
+    expect(link).toHaveAttribute('href', '/files/next#L1-L2');
+    fetcher.mockResolvedValueOnce(
+      Response.json({ ...file, token: 'next', name: 'next.md', text: 'one\ntwo' }),
+    );
+    fireEvent.click(screen.getByText('next'));
+    expect(await screen.findByText('next.md')).toBeInTheDocument();
+    expect(window.location.pathname + window.location.hash).toBe('/files/next#L1-L2');
+    expect(screen.getAllByRole('row')[1]).toHaveClass('sf-line-target');
+    window.history.back();
+    expect(await screen.findByRole('link', { name: 'next' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/files/grant');
+  });
+
   it('opens line locators in raw mode and jumps back from preview on demand', async () => {
     const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
     open(Response.json(file), '#L2-L3');

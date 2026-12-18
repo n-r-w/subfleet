@@ -9,6 +9,7 @@ import (
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
+	"github.com/n-r-w/subfleet/internal/utils/fileref"
 )
 
 func mapTranscriptEntry(
@@ -35,12 +36,12 @@ func mapTranscriptEntry(
 	if call, ok := entry.Subagent.Get(); ok {
 		subagent = mo.Some(mapSubagentCall(&call))
 	}
-	var targets []fileTarget
+	var targets []fileref.Target
 	switch entry.Kind {
 	case transcript.Answer:
-		targets = answerTargets(entry.Text)
+		targets = fileref.MarkdownTargets(entry.Text, false)
 	case transcript.Prompt:
-		targets = promptTargets(entry.Text)
+		targets = fileref.PlainTargets(entry.Text)
 	case transcript.Thinking, transcript.Tool, transcript.Subagent, transcript.Workflow, transcript.Diagnostic,
 		transcript.SessionStarted, transcript.SessionSuspended, transcript.TurnFailed, transcript.TurnFinishedOther,
 		transcript.InterruptDiagnostic, transcript.LifecycleFailure, transcript.UnknownEvent:

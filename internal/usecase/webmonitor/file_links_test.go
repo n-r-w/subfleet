@@ -46,10 +46,14 @@ func TestAnswerLinks(t *testing.T) {
 	entry := fileEntry(transcript.Answer, `[x](foo\(1\)&amp;x.go#L10C1-L20C5) [r](README.md:4:2) [s](/a%20b:5-8)
 <file://localhost/tmp/a%20b#l7-9> [r](README.md:4:2) [denied](/private)
 [p](50%_report.md) [doc](../notes#intro)
-[p](//host/path) [bad](file://remote/etc/passwd) [mail](mailto:a) [label.md](https://a) [f](#here) ![img.md](x)
+[p](//host/path) [bad](file://remote/etc/passwd) [mail](mailto:a) [label.md](https://a) [f](#here)
+![img.md](x.png) <img src="local.png">
+<a href="https://example.com">README.md</a> <a href="https://example.com"><code>hidden.md</code></a>
+<a href="https://example.com">`+"`also-hidden.go`"+`</a> after.go README.md
 `+"\n`[no](code)`\n\n```\n[f](fake)\n```\n\n    [code](ignored)", nil)
 	for _, path := range []string{
 		"/cwd/foo(1)&x.go", "/cwd/README.md", "/a b", "/tmp/a b", "/cwd/50%_report.md", "/notes",
+		"/cwd/after.go", "/cwd/README.md",
 	} {
 		grants.EXPECT().IssueGrant("s", path).Return("token")
 	}
@@ -65,6 +69,8 @@ func TestAnswerLinks(t *testing.T) {
 		{RawTarget: "file://localhost/tmp/a%20b#l7-9", Token: "token", LineStart: mo.Some(7), LineEnd: mo.Some(9)},
 		{RawTarget: "50%_report.md", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
 		{RawTarget: "../notes#intro", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+		{RawTarget: "after.go", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
+		{RawTarget: "README.md", Token: "token", LineStart: mo.None[int](), LineEnd: mo.None[int]()},
 	}, got.FileLinks)
 }
 

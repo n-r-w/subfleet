@@ -21,6 +21,7 @@ interface HeaderProps {
   onModeChange: (mode: MarkdownMode) => void;
   onJump: () => void;
   onDownloadFailure: () => void;
+  onBack?: () => void;
   onClose?: () => void;
 }
 
@@ -97,6 +98,7 @@ export function FileViewerHeader({
   onModeChange,
   onJump,
   onDownloadFailure,
+  onBack,
   onClose,
 }: HeaderProps) {
   const [notice, context] = message.useMessage();
@@ -116,6 +118,15 @@ export function FileViewerHeader({
     <header className="sf-viewer-header">
       {context}
       <div className="sf-viewer-row">
+        {onBack ? (
+          <Button
+            size="small"
+            icon={<ArrowLeftOutlined />}
+            aria-label="Back"
+            title="Back"
+            onClick={onBack}
+          />
+        ) : null}
         <strong title={name} className="sf-viewer-name">
           {name}
         </strong>

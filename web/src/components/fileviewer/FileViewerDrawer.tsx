@@ -2,18 +2,27 @@ import { Drawer } from 'antd';
 import { buildFileViewerRoute } from '../../api/client';
 import type { SessionDetailCache } from '../../api/types';
 import { FileViewer } from './FileViewer';
-import type { FileRequest } from './linkText';
+import type { FileRequest, FileTarget } from './linkText';
 
 interface DrawerProps {
-  request?: FileRequest;
+  request?: FileRequest | FileTarget;
+  onNavigateFile: (target: FileTarget) => void;
+  onBack?: () => void;
   isNarrow: boolean;
   onClose: () => void;
   refetch: () => Promise<{ data?: SessionDetailCache; isError: boolean }>;
 }
 
-export function FileViewerDrawer({ request, isNarrow, onClose, refetch }: DrawerProps) {
+export function FileViewerDrawer({
+  request,
+  isNarrow,
+  onClose,
+  refetch,
+  onNavigateFile,
+  onBack,
+}: DrawerProps) {
   async function recoverGrant() {
-    if (!request) return;
+    if (!request || !('sourceRef' in request)) return;
     const { entryIndex, toolArgIndex, rawTarget } = request.sourceRef;
     const { data, isError } = await refetch();
     if (isError) return;
@@ -38,7 +47,9 @@ export function FileViewerDrawer({ request, isNarrow, onClose, refetch }: Drawer
           key={buildFileViewerRoute(request.token, request.lineStart, request.lineEnd)}
           {...request}
           onClose={onClose}
-          recoverGrant={recoverGrant}
+          onNavigateFile={onNavigateFile}
+          onBack={onBack}
+          recoverGrant={'sourceRef' in request ? recoverGrant : undefined}
         />
       ) : null}
     </Drawer>

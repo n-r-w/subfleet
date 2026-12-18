@@ -34,6 +34,8 @@ describe('renderSafeMarkdown', () => {
     const source = [
       'README.md\u00a0(foo(1).go), `service.go` `a&b.go` [id]/page.tsx',
       '[README.md](https://example.com) [`service.go`](internal/service.go)',
+      '<a href="https://example.com">README.md</a> <a href="https://example.com">`service.go`</a>',
+      '<a href="https://example.com"><code>README.md</code></a> README.md',
       'README.md.old `cat service.go` <img src=x onerror=alert(1)> &lt;script&gt;',
       '',
       '```',
@@ -66,6 +68,10 @@ describe('renderSafeMarkdown', () => {
       ['[id]/page.tsx', '/files/4'],
       ['README.md', 'https://example.com'],
       ['service.go', '/files/5'],
+      ['README.md', 'https://example.com'],
+      ['service.go', 'https://example.com'],
+      ['README.md', 'https://example.com'],
+      ['README.md', '/files/0'],
     ]);
     expect(box.querySelectorAll('a.sf-file-link > code')).toHaveLength(3);
     expect(box.querySelectorAll('pre code')).toHaveLength(2);
@@ -93,6 +99,36 @@ describe('renderSafeMarkdown', () => {
       '/files/y',
       '/files/z',
     ]);
+  });
+
+  it('uses granted document routes for paths and local images, including raw HTML', () => {
+    const source = [
+      '[**next**](../next.md#L3) `src.go` bare.txt [host](/etc/hosts) [project](/projects/p)',
+      '![banner](assets/a.png) <img src="assets/b.png" onerror="bad()">',
+      "<img src='file:///tmp/icon.svg' onload='bad()'> ![other](/local.png)",
+      '<img src="/etc/hosts"><img src="javascript:bad()"><img src="/api/v1/web/files/x/content?download=true">',
+    ].join('\n');
+    const fileLinks = [
+      { raw_target: '../next.md#L3', token: 'next', line_start: 3 },
+      { raw_target: 'src.go', token: 'code' },
+      { raw_target: 'bare.txt', token: 'plain' },
+      { raw_target: 'assets/a.png', token: 'a/b' },
+      { raw_target: 'assets/b.png', token: 'b' },
+      { raw_target: 'file:///tmp/icon.svg', token: 'svg' },
+    ];
+    const box = document.createElement('div');
+    box.innerHTML = renderSafeMarkdown(source, { fileLinks, allowAppRoutes: false });
+    expect([...box.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))).toEqual([
+      '/files/next#L3',
+      '/files/code',
+      '/files/plain',
+    ]);
+    expect([...box.querySelectorAll('img[src]')].map((img) => img.getAttribute('src'))).toEqual([
+      '/api/v1/web/files/a%2Fb/content',
+      '/api/v1/web/files/b/content',
+      '/api/v1/web/files/svg/content',
+    ]);
+    expect(box.querySelector('[onload], [onerror]')).toBeNull();
   });
 
   it('isolates app routes and local images from previews without leaking policy across calls', () => {

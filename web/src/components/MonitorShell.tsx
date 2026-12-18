@@ -23,7 +23,7 @@ import {
   useWebStream,
 } from '../state/useWebStream';
 import { FileViewerDrawer } from './fileviewer/FileViewerDrawer';
-import type { FileRequest } from './fileviewer/linkText';
+import type { FileRequest, FileTarget } from './fileviewer/linkText';
 import { ProjectsPane } from './ProjectsPane';
 import { SessionHeader } from './SessionHeader';
 import { SessionsPane } from './SessionsPane';
@@ -105,11 +105,11 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const queryClient = useQueryClient();
   const isNarrow = useIsNarrowViewport();
 
-  const [file, setFile] = useState<FileRequest>();
+  const [fileStack, setFileStack] = useState<(FileRequest | FileTarget)[]>([]);
   const [fileSession, setFileSession] = useState(sessionId);
   if (fileSession !== sessionId) {
     setFileSession(sessionId);
-    setFile(undefined);
+    setFileStack([]);
   }
   const [filterProjectKey, setFilterProjectKey] = useState(projectKey);
   const [searchInput, setSearchInput] = useState('');
@@ -496,7 +496,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           onSelectSession={handleSelectSession}
         />
         <TranscriptView
-          onOpenFile={setFile}
+          onOpenFile={(request) => setFileStack([request])}
           sessionId={sessionDetail.session.id}
           lastEventSeq={sessionDetail.last_event_seq}
           entries={visibleEntries}
@@ -523,9 +523,13 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       />
 
       <FileViewerDrawer
-        request={file}
+        request={fileStack.at(-1)}
+        onNavigateFile={(target) => setFileStack((stack) => [...stack, target])}
+        onBack={
+          fileStack.length > 1 ? () => setFileStack((stack) => stack.slice(0, -1)) : undefined
+        }
         isNarrow={isNarrow}
-        onClose={() => setFile(undefined)}
+        onClose={() => setFileStack([])}
         refetch={sessionDetailQuery.refetch}
       />
       {isNarrow ? (

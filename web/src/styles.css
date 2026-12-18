@@ -947,7 +947,7 @@ pre {
 }
 
 .sf-file-link,
-.sf-viewer a:not(.ant-btn) {
+.sf-viewer a[href]:not(.ant-btn) {
   color: var(--sf-hl-value);
   text-decoration: underline;
   text-underline-offset: 2px;

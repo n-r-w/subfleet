@@ -115,7 +115,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		}
 	}
 	schemas := contract.Components.Schemas
-	for _, name := range []string{"TranscriptEntry", "TranscriptToolArgument"} {
+	for _, name := range []string{"TranscriptEntry", "TranscriptToolArgument", "WebFileResponse"} {
 		links := schemas[name].Properties["file_links"]
 		require.NotNil(t, links.Items)
 		require.Equal(t, "#/components/schemas/TranscriptFileLink", links.Items.Ref)

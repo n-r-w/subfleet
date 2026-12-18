@@ -99,7 +99,7 @@ type SessionDetail struct {
 	TurnStartedAt mo.Option[time.Time]
 }
 
-// TranscriptFileLink associates an original transcript destination with its grant.
+// TranscriptFileLink associates a transcript or Markdown preview target with its grant.
 type TranscriptFileLink struct {
 	RawTarget string
 	Token     string
@@ -143,6 +143,7 @@ type FileInspectView struct {
 	Language          mo.Option[string]
 	Text              mo.Option[string]
 	PreviewLimitBytes mo.Option[int64]
+	FileLinks         []TranscriptFileLink
 }
 
 // OpenedFile transfers ownership of Content to the streaming handler.

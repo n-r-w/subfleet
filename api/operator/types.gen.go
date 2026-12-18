@@ -958,7 +958,7 @@ type TranscriptEntryKind string
 // TranscriptEntryStatus Semantic severity or actor role of a projected transcript entry.
 type TranscriptEntryStatus string
 
-// TranscriptFileLink One daemon-authorized file reference extracted from a transcript entry or tool argument.
+// TranscriptFileLink One daemon-authorized file reference from a transcript entry, tool argument or Markdown preview.
 type TranscriptFileLink struct {
 	// LineEnd Optional 1-based end line parsed from the reference locator.
 	LineEnd *int `json:"line_end,omitempty"`
@@ -966,7 +966,7 @@ type TranscriptFileLink struct {
 	// LineStart Optional 1-based start line parsed from the reference locator (#L10, #L10-L20, :10).
 	LineStart *int `json:"line_start,omitempty"`
 
-	// RawTarget Exact target text as written in the transcript (Markdown href, file:// URI, or tool arg value).
+	// RawTarget Target spelling used to match a link, image or path in the original text.
 	RawTarget string `json:"raw_target"`
 
 	// Token Opaque bounded-lifetime grant token issued by the daemon.
@@ -1085,6 +1085,9 @@ type WebFilePreviewKind string
 
 // WebFileResponse Metadata and optional inline text payload for one transcript-authorized file.
 type WebFileResponse struct {
+	// FileLinks Direct file and image grants for this Markdown preview, resolved beside the opened file.
+	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
+
 	// Language Optional language hint for offline frontend syntax highlighting when preview_kind is text.
 	Language  *string `json:"language,omitempty"`
 	MediaType string  `json:"media_type"`

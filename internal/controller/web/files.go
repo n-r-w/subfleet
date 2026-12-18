@@ -89,6 +89,7 @@ func (s *Service) GetWebFile(
 		Language:          view.Language.ToPointer(),
 		Text:              view.Text.ToPointer(),
 		PreviewLimitBytes: view.PreviewLimitBytes.ToPointer(),
+		FileLinks:         mapFileLinks(view.FileLinks),
 	}, nil
 }
 

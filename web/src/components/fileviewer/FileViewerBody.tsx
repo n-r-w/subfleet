@@ -1,11 +1,13 @@
 import { Button, Spin } from 'antd';
-import { useCallback, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { buildFileContentUrl, WebFileApiError } from '../../api/client';
 import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { renderSafeMarkdown } from '../../markdown/render';
 import { CodeViewer } from './CodeViewer';
 import { Download, type MarkdownMode } from './FileViewerHeader';
+
+import { type FileTarget, isPlainClick, parseFileViewerRoute } from './linkText';
 
 const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
   grant_invalid: 'Expired or invalid file link',
@@ -25,16 +27,39 @@ interface BodyProps {
   lineEnd?: number;
   scrollNonce: number;
   onDownloadFailure: () => void;
+  onNavigateFile: (target: FileTarget) => void;
 }
 
-function MarkdownPreview({ text }: { text: string }) {
-  const showPreview = useCallback(
-    (node: HTMLDivElement | null) => {
-      if (node) node.innerHTML = renderSafeMarkdown(text, { allowAppRoutes: false });
-    },
-    [text],
-  );
-  return <div className="sf-markdown sf-file-markdown" ref={showPreview} />;
+function MarkdownPreview({
+  file,
+  onNavigateFile,
+}: {
+  file: WebFileResponse;
+  onNavigateFile: BodyProps['onNavigateFile'];
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current)
+      ref.current.innerHTML = renderSafeMarkdown(file.text ?? '', {
+        fileLinks: file.file_links,
+        allowAppRoutes: false,
+      });
+  }, [file.text, file.file_links]);
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    function handleClick(event: MouseEvent) {
+      if (!isPlainClick(event) || !(event.target instanceof Element)) return;
+      const anchor = event.target.closest('a[href^="/files/"]');
+      const target = parseFileViewerRoute(anchor?.getAttribute('href') ?? '');
+      if (!target) return;
+      event.preventDefault();
+      onNavigateFile(target);
+    }
+    root.addEventListener('click', handleClick);
+    return () => root.removeEventListener('click', handleClick);
+  }, [onNavigateFile]);
+  return <div className="sf-markdown sf-file-markdown" ref={ref} />;
 }
 
 function ImagePreview({ file }: { file: WebFileResponse }) {
@@ -63,6 +88,7 @@ export function FileViewerBody({
   lineEnd,
   scrollNonce,
   onDownloadFailure,
+  onNavigateFile,
 }: BodyProps) {
   if (error) {
     const code =
@@ -94,7 +120,7 @@ export function FileViewerBody({
     );
   const kind = file.preview_kind;
   if (kind === 'markdown' && mode === 'preview') {
-    return <MarkdownPreview text={file.text ?? ''} />;
+    return <MarkdownPreview file={file} onNavigateFile={onNavigateFile} />;
   }
   if (kind === 'text' || kind === 'markdown') {
     return (

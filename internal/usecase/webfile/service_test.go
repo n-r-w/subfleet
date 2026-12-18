@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,78 @@ func TestHostFailures(t *testing.T) {
 			require.ErrorIs(t, err, cause)
 		}
 	}
+}
+
+// TestMarkdownGrants resolves direct links beside the real document, not its symlink.
+func TestMarkdownGrants(t *testing.T) {
+	t.Parallel()
+	// Arrange a document with repeated, remote, protected and image references.
+	reader := NewMockHostFileReader(gomock.NewController(t))
+	svc := New(reader, time.Now)
+	reader.EXPECT().IsDenied("/alias.md").Return(false)
+	token := svc.IssueGrant("s", "/alias.md")
+	source := "[up](../README.md#section) `src.go:2-4` bare.txt bare.txt ![pic](assets/a.png) " +
+		"![blob](blob:foo.png) <img src='blob:bad.png'> <img src='assets/b.svg'> " +
+		"![remote](https://example.com/x.png) [private](private.txt)\n\n" +
+		`<div><img alt="foo" src="assets/c.webp" width="900" /><img src="data:image/png;base64,abc"><img src="not.txt"></div>`
+	reader.EXPECT().Open(gomock.Any(), "/alias.md").Return(HostFile{
+		Path:    "/real/docs/doc.md",
+		Size:    int64(len(source)),
+		Content: seekable(source),
+	}, nil)
+	reader.EXPECT().IsDenied("/real/docs/private.txt").Return(true)
+	paths := []string{
+		"/real/README.md", "/real/docs/src.go", "/real/docs/bare.txt",
+		"/real/docs/assets/a.png", "/real/docs/assets/b.svg", "/real/docs/assets/c.webp",
+	}
+	for _, path := range paths {
+		reader.EXPECT().IsDenied(path).Return(false).Times(2)
+	}
+	// Act by inspecting the symlink without opening any of its targets.
+	view, err := svc.InspectFile(t.Context(), token)
+	// Assert each distinct target reuses its session grant and preserves its spelling.
+	require.NoError(t, err)
+	require.Len(t, view.FileLinks, len(paths))
+	targets := []string{
+		"../README.md#section",
+		"src.go:2-4",
+		"bare.txt",
+		"assets/a.png",
+		"assets/b.svg",
+		"assets/c.webp",
+	}
+	for i, raw := range targets {
+		require.Equal(t, raw, view.FileLinks[i].RawTarget)
+		require.Equal(t, svc.IssueGrant("s", paths[i]), view.FileLinks[i].Token)
+	}
+	require.Equal(t, mo.Some(2), view.FileLinks[1].LineStart)
+	require.Equal(t, mo.Some(4), view.FileLinks[1].LineEnd)
+}
+
+// TestMarkdownGrantLimit bounds issuance, not just the number returned.
+func TestMarkdownGrantLimit(t *testing.T) {
+	t.Parallel()
+	// Arrange more distinct references than one preview can grant.
+	reader := NewMockHostFileReader(gomock.NewController(t))
+	svc := New(reader, time.Now)
+	reader.EXPECT().IsDenied("/doc.md").Return(false)
+	token := svc.IssueGrant("s", "/doc.md")
+	var source strings.Builder
+	for i := range 510 {
+		source.WriteString(strconv.Itoa(i) + ".go ")
+	}
+	reader.EXPECT().Open(gomock.Any(), "/doc.md").Return(HostFile{
+		Path:    "/doc.md",
+		Size:    int64(source.Len()),
+		Content: seekable(source.String()),
+	}, nil)
+	reader.EXPECT().IsDenied(gomock.Any()).Return(false).Times(500)
+	// Act on the complete Markdown preview.
+	view, err := svc.InspectFile(t.Context(), token)
+	// Assert processing stops after the first 500 links.
+	require.NoError(t, err)
+	require.Len(t, view.FileLinks, 500)
+	require.Equal(t, "499.go", view.FileLinks[499].RawTarget)
 }
 
 func seekable(data string) io.ReadSeekCloser {

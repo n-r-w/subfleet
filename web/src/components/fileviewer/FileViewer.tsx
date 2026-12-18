@@ -8,10 +8,20 @@ import type { FileTarget } from './linkText';
 
 interface ViewerProps extends FileTarget {
   onClose?: () => void;
+  onBack?: () => void;
+  onNavigateFile: (target: FileTarget) => void;
   recoverGrant?: () => Promise<string | undefined>;
 }
 
-export function FileViewer({ token, lineStart, lineEnd, onClose, recoverGrant }: ViewerProps) {
+export function FileViewer({
+  token,
+  lineStart,
+  lineEnd,
+  onClose,
+  onBack,
+  onNavigateFile,
+  recoverGrant,
+}: ViewerProps) {
   const [mode, setMode] = useState<MarkdownMode>(lineStart ? 'raw' : 'preview');
   const [scrollNonce, setScrollNonce] = useState(0);
   // A transient failure of the replacement grant must not restart the entire recovery.
@@ -76,6 +86,7 @@ export function FileViewer({ token, lineStart, lineEnd, onClose, recoverGrant }:
         onModeChange={setMode}
         onJump={jump}
         onClose={onClose}
+        onBack={onBack}
       />
       <div className="sf-viewer-body">
         <FileViewerBody
@@ -87,6 +98,7 @@ export function FileViewer({ token, lineStart, lineEnd, onClose, recoverGrant }:
           lineStart={lineStart}
           lineEnd={lineEnd}
           scrollNonce={scrollNonce}
+          onNavigateFile={onNavigateFile}
         />
       </div>
     </div>
