@@ -47,7 +47,10 @@ type Client struct {
 
 // NewClient normalizes a client name for setup.
 func NewClient(name string) Client {
-	return Client{Original: name, Key: strings.ToLower(strings.TrimSpace(name))}
+	return Client{
+		Original: name,
+		Key:      strings.ToLower(strings.TrimSpace(name)),
+	}
 }
 
 // Request carries prepared CLI inputs for one host-client setup invocation.

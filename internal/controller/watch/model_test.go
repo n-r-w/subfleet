@@ -134,7 +134,10 @@ func TestWatchResumesAppliedHistory(t *testing.T) {
 	// Arrange a fresh selection, then deny the entire session list.
 	m.Update(list)
 	require.NotNil(t, m.selection)
-	m.Update(collection{sessions: nil, err: ErrDenied})
+	m.Update(collection{
+		sessions: nil,
+		err:      ErrDenied,
+	})
 
 	// Assert list denial clears both discovery and the selected journal.
 	require.Empty(t, m.sessions)

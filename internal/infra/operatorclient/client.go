@@ -197,7 +197,10 @@ func readRejection(status int, contentType string, body []byte) error {
 	if detail == "" {
 		detail = http.StatusText(status)
 	}
-	return &rejectionError{status: status, detail: detail}
+	return &rejectionError{
+		status: status,
+		detail: detail,
+	}
 }
 
 type rejectionError struct {

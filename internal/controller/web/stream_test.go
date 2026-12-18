@@ -185,7 +185,9 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
-				Seq: 44, Patches: nil, SubagentRoles: map[string]string{"sf-child": "reviewer"},
+				Seq:           44,
+				Patches:       nil,
+				SubagentRoles: map[string]string{"sf-child": "reviewer"},
 			}),
 		}, nil),
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
@@ -194,7 +196,9 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
-				Seq: 45, Patches: nil, SubagentRoles: map[string]string{},
+				Seq:           45,
+				Patches:       nil,
+				SubagentRoles: map[string]string{},
 			}),
 		}, nil),
 		// 7. Client disconnects cleanly.

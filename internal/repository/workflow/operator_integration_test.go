@@ -134,7 +134,11 @@ func TestRunEventsHistory(t *testing.T) {
 		OrchestratorID: mo.Some("orch-1"),
 	}
 	standalone := mainDef.Start()
-	record := usecase.Record{Origin: origin, Description: "Analyze auth module", Run: standalone}
+	record := usecase.Record{
+		Origin:      origin,
+		Description: "Analyze auth module",
+		Run:         standalone,
+	}
 	activation := workflow.NewStartEvent(standalone, workflow.EventActivate)
 
 	// Act with a journal entry referencing an absent run.

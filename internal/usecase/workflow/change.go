@@ -38,7 +38,10 @@ func (s *Service) Transition(ctx context.Context, actor session.Identity, in mcp
 		return mcp.WorkflowTransition{}, saveErr
 	}
 	return mcp.WorkflowTransition{
-		Change:     mcp.WorkflowChange{Run: record.Run, Event: event},
+		Change: mcp.WorkflowChange{
+			Run:   record.Run,
+			Event: event,
+		},
 		FirstVisit: first,
 	}, nil
 }
@@ -61,7 +64,10 @@ func (s *Service) Exit(
 	if saveErr := s.save(ctx, actor, record, event, mo.None[Successor]()); saveErr != nil {
 		return mcp.WorkflowChange{}, saveErr
 	}
-	return mcp.WorkflowChange{Run: record.Run, Event: event}, nil
+	return mcp.WorkflowChange{
+		Run:   record.Run,
+		Event: event,
+	}, nil
 }
 
 // save re-reads the winner after a lost race instead of presenting uncommitted state.

@@ -48,7 +48,11 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 	description := strings.TrimSpace(in.Description.OrEmpty())
 	run := def.Start()
 	event := workflow.NewStartEvent(run, workflow.EventActivate)
-	record := Record{Origin: actor.Origin, Description: description, Run: run}
+	record := Record{
+		Origin:      actor.Origin,
+		Description: description,
+		Run:         run,
+	}
 	created, err := s.repo.Create(ctx, ownerOf(actor), record, event)
 	if err != nil {
 		return mcp.WorkflowChange{}, s.failure(ctx, opActivate, actor, run.ID, err, workflow.ErrWorkflowStart)
@@ -56,7 +60,10 @@ func (s *Service) Activate(ctx context.Context, actor session.Identity, in mcp.A
 	if !created {
 		return mcp.WorkflowChange{}, deny(workflow.ErrActiveRun)
 	}
-	return mcp.WorkflowChange{Run: run, Event: event}, nil
+	return mcp.WorkflowChange{
+		Run:   run,
+		Event: event,
+	}, nil
 }
 
 // replace keeps the original workspace even if the request supplies another one.
@@ -89,5 +96,8 @@ func (s *Service) replace(
 	})); saveErr != nil {
 		return mcp.WorkflowChange{}, saveErr
 	}
-	return mcp.WorkflowChange{Run: next, Event: event}, nil
+	return mcp.WorkflowChange{
+		Run:   next,
+		Event: event,
+	}, nil
 }

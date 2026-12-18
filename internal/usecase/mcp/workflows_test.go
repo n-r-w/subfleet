@@ -93,7 +93,10 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		previous.Revision = 3
 		previous.Definition.ID = "original"
 		wantRun := previous.Replace(cat.Definitions["review"])
-		change := WorkflowChange{Run: wantRun, Event: workflow.NewReplaceEvent(previous, wantRun)}
+		change := WorkflowChange{
+			Run:   wantRun,
+			Event: workflow.NewReplaceEvent(previous, wantRun),
+		}
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat).Times(1)
 		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), standaloneCreds).Return(standalone, nil)
 		m.workflows.EXPECT().Activate(t.Context(), standalone, Activation{
@@ -129,9 +132,15 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		m := newTestMocks(t)
 		previous := cat.Definitions["review"].Start()
 		previous.Definition.ID = "original"
-		selected := Selection{ID: previous.ID, Revision: previous.Revision}
+		selected := Selection{
+			ID:       previous.ID,
+			Revision: previous.Revision,
+		}
 		next := previous.Replace(cat.Definitions["review"])
-		change := WorkflowChange{Run: next, Event: workflow.NewReplaceEvent(previous, next)}
+		change := WorkflowChange{
+			Run:   next,
+			Event: workflow.NewReplaceEvent(previous, next),
+		}
 		req := Activation{
 			Catalog:     cat,
 			WorkflowID:  "review",
@@ -172,12 +181,18 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		wantRun.ID = "run-1"
 		wantRun.Revision = 2
 		transition := WorkflowTransition{
-			Change:     WorkflowChange{Run: wantRun, Event: workflow.NewTransitionEvent(wantRun, wantRun.Stage())},
+			Change: WorkflowChange{
+				Run:   wantRun,
+				Event: workflow.NewTransitionEvent(wantRun, wantRun.Stage()),
+			},
 			FirstVisit: true,
 		}
 		closed := wantRun
 		require.NoError(t, closed.Exit("finished"))
-		exit := WorkflowChange{Run: closed, Event: workflow.NewExitEvent(closed)}
+		exit := WorkflowChange{
+			Run:   closed,
+			Event: workflow.NewExitEvent(closed),
+		}
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat).Times(4)
 		m.orchestrators.EXPECT().Identify(t.Context(), delegated.SessionID).Return(delegated, nil).Times(4)
 		m.workflows.EXPECT().Find(t.Context(), delegated, "").Return([]Candidate{{
