@@ -4,6 +4,7 @@ package web
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/api/operator/webapi"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
@@ -176,7 +178,26 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			MissingSessionID:  "sf-1",
 			TranscriptPatches: mo.None[TranscriptPatchesEvent](),
 		}, nil),
-		// 6. Client disconnects cleanly.
+		// 6. A role-only update and an update without roles both carry empty patch arrays.
+		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Kind:             StreamEventTranscriptPatches,
+			FleetRev:         0,
+			Session:          mo.None[SessionDetail](),
+			MissingSessionID: "",
+			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
+				Seq: 44, Patches: nil, SubagentRoles: map[string]string{"sf-child": "reviewer"},
+			}),
+		}, nil),
+		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			Kind:             StreamEventTranscriptPatches,
+			FleetRev:         0,
+			Session:          mo.None[SessionDetail](),
+			MissingSessionID: "",
+			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
+				Seq: 45, Patches: nil, SubagentRoles: map[string]string{},
+			}),
+		}, nil),
+		// 7. Client disconnects cleanly.
 		stream.EXPECT().ReadNext(gomock.Any()).DoAndReturn(func(_ context.Context) (StreamEvent, error) {
 			cancel()
 			return StreamEvent{}, context.Canceled
@@ -207,7 +228,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	require.Equal(t, "Accept", rec.Header().Get("Vary"))
 
 	frames := strings.Split(strings.TrimSuffix(rec.Body.String(), "\n\n"), "\n\n")
-	require.Len(t, frames, 6)
+	require.Len(t, frames, 8)
 
 	require.Equal(t, ": connected", frames[0])
 
@@ -217,6 +238,16 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	require.Contains(t, frames[1], `"token":"arg-grant"`)
 	require.Contains(t, frames[1], `"subagent_roles":{"sf-child":"coder"}`)
 
+	var payload webapi.WebStreamTranscriptPatches
+	_, data, ok := strings.Cut(frames[1], "\ndata: ")
+	require.True(t, ok)
+	require.NoError(t, json.Unmarshal([]byte(data), &payload))
+	require.Len(t, payload.Patches, 3)
+	for i, op := range []string{"append", "append", "update"} {
+		require.Equal(t, op, string(payload.Patches[i].Op))
+		require.Equal(t, i, payload.Patches[i].Entry.Index)
+	}
+
 	require.Equal(t, ": keepalive", frames[2])
 
 	require.True(t, strings.HasPrefix(frames[3], "event: session_updated\ndata: "))
@@ -225,4 +256,11 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 
 	require.Equal(t, "event: fleet_changed\ndata: {\"rev\":7}", frames[4])
 	require.Equal(t, "event: session_missing\ndata: {\"session_id\":\"sf-1\"}", frames[5])
+
+	data, ok = strings.CutPrefix(frames[6], "id: 44\nevent: transcript_patches\ndata: ")
+	require.True(t, ok)
+	require.JSONEq(t, `{"seq":44,"patches":[],"subagent_roles":{"sf-child":"reviewer"}}`, data)
+	data, ok = strings.CutPrefix(frames[7], "id: 45\nevent: transcript_patches\ndata: ")
+	require.True(t, ok)
+	require.JSONEq(t, `{"seq":45,"patches":[]}`, data)
 }

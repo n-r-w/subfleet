@@ -16,6 +16,129 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for HistoryEventKind.
+const (
+	BackendSessionBound   HistoryEventKind = "backend_session_bound"
+	CheckpointSaved       HistoryEventKind = "checkpoint_saved"
+	InputQueued           HistoryEventKind = "input_queued"
+	InputSent             HistoryEventKind = "input_sent"
+	InterruptIntent       HistoryEventKind = "interrupt_intent"
+	LaunchBound           HistoryEventKind = "launch_bound"
+	ObservationLost       HistoryEventKind = "observation_lost"
+	Output                HistoryEventKind = "output"
+	ProcessExit           HistoryEventKind = "process_exit"
+	RuntimeBound          HistoryEventKind = "runtime_bound"
+	RuntimeCleanupBlocked HistoryEventKind = "runtime_cleanup_blocked"
+	RuntimeReleaseFailed  HistoryEventKind = "runtime_release_failed"
+	RuntimeReleased       HistoryEventKind = "runtime_released"
+	SessionCreated        HistoryEventKind = "session_created"
+	SessionSuspended      HistoryEventKind = "session_suspended"
+	SteeringFailed        HistoryEventKind = "steering_failed"
+	SubmissionFailed      HistoryEventKind = "submission_failed"
+	TurnAccepted          HistoryEventKind = "turn_accepted"
+	TurnFinished          HistoryEventKind = "turn_finished"
+	TurnSteered           HistoryEventKind = "turn_steered"
+	Workflow              HistoryEventKind = "workflow"
+)
+
+// Valid indicates whether the value is a known member of the HistoryEventKind enum.
+func (e HistoryEventKind) Valid() bool {
+	switch e {
+	case BackendSessionBound:
+		return true
+	case CheckpointSaved:
+		return true
+	case InputQueued:
+		return true
+	case InputSent:
+		return true
+	case InterruptIntent:
+		return true
+	case LaunchBound:
+		return true
+	case ObservationLost:
+		return true
+	case Output:
+		return true
+	case ProcessExit:
+		return true
+	case RuntimeBound:
+		return true
+	case RuntimeCleanupBlocked:
+		return true
+	case RuntimeReleaseFailed:
+		return true
+	case RuntimeReleased:
+		return true
+	case SessionCreated:
+		return true
+	case SessionSuspended:
+		return true
+	case SteeringFailed:
+		return true
+	case SubmissionFailed:
+		return true
+	case TurnAccepted:
+		return true
+	case TurnFinished:
+		return true
+	case TurnSteered:
+		return true
+	case Workflow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryOutcome.
+const (
+	HistoryCompleted HistoryOutcome = "completed"
+	HistoryFailed    HistoryOutcome = "failed"
+	HistoryStopped   HistoryOutcome = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the HistoryOutcome enum.
+func (e HistoryOutcome) Valid() bool {
+	switch e {
+	case HistoryCompleted:
+		return true
+	case HistoryFailed:
+		return true
+	case HistoryStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryOutputKind.
+const (
+	Diagnostic HistoryOutputKind = "diagnostic"
+	Text       HistoryOutputKind = "text"
+	Thinking   HistoryOutputKind = "thinking"
+	ToolCall   HistoryOutputKind = "tool_call"
+	ToolResult HistoryOutputKind = "tool_result"
+)
+
+// Valid indicates whether the value is a known member of the HistoryOutputKind enum.
+func (e HistoryOutputKind) Valid() bool {
+	switch e {
+	case Diagnostic:
+		return true
+	case Text:
+		return true
+	case Thinking:
+		return true
+	case ToolCall:
+		return true
+	case ToolResult:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProjectKind.
 const (
 	ProjectKindDir ProjectKind = "dir"
@@ -43,6 +166,54 @@ const (
 func (e ReloadResultApplied) Valid() bool {
 	switch e {
 	case True:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionOutcome.
+const (
+	SessionOutcomeCompleted SessionOutcome = "completed"
+	SessionOutcomeFailed    SessionOutcome = "failed"
+	SessionOutcomeStopped   SessionOutcome = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the SessionOutcome enum.
+func (e SessionOutcome) Valid() bool {
+	switch e {
+	case SessionOutcomeCompleted:
+		return true
+	case SessionOutcomeFailed:
+		return true
+	case SessionOutcomeStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionStatus.
+const (
+	Error     SessionStatus = "error"
+	Idle      SessionStatus = "idle"
+	Running   SessionStatus = "running"
+	Starting  SessionStatus = "starting"
+	Suspended SessionStatus = "suspended"
+)
+
+// Valid indicates whether the value is a known member of the SessionStatus enum.
+func (e SessionStatus) Valid() bool {
+	switch e {
+	case Error:
+		return true
+	case Idle:
+		return true
+	case Running:
+		return true
+	case Starting:
+		return true
+	case Suspended:
 		return true
 	default:
 		return false
@@ -127,6 +298,24 @@ func (e TranscriptEntryStatus) Valid() bool {
 	case TranscriptStatusSuccess:
 		return true
 	case TranscriptStatusWarning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TranscriptPatchOp.
+const (
+	TranscriptPatchAppend TranscriptPatchOp = "append"
+	TranscriptPatchUpdate TranscriptPatchOp = "update"
+)
+
+// Valid indicates whether the value is a known member of the TranscriptPatchOp enum.
+func (e TranscriptPatchOp) Valid() bool {
+	switch e {
+	case TranscriptPatchAppend:
+		return true
+	case TranscriptPatchUpdate:
 		return true
 	default:
 		return false
@@ -376,6 +565,65 @@ func (e WorkflowEventKind) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowRunStatus.
+const (
+	WorkflowRunStatusActive   WorkflowRunStatus = "active"
+	WorkflowRunStatusExited   WorkflowRunStatus = "exited"
+	WorkflowRunStatusFailed   WorkflowRunStatus = "failed"
+	WorkflowRunStatusReplaced WorkflowRunStatus = "replaced"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowRunStatus enum.
+func (e WorkflowRunStatus) Valid() bool {
+	switch e {
+	case WorkflowRunStatusActive:
+		return true
+	case WorkflowRunStatusExited:
+		return true
+	case WorkflowRunStatusFailed:
+		return true
+	case WorkflowRunStatusReplaced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Agent A configured subagent with its backend's current availability.
+type Agent struct {
+	Available        bool     `json:"available"`
+	Backend          string   `json:"backend"`
+	Description      string   `json:"description"`
+	Driver           string   `json:"driver"`
+	HandlerId        *string  `json:"handler_id,omitempty"`
+	InstalledVersion *string  `json:"installed_version,omitempty"`
+	Model            *string  `json:"model,omitempty"`
+	Name             string   `json:"name"`
+	Reason           *string  `json:"reason,omitempty"`
+	Tags             []string `json:"tags"`
+	Warning          *string  `json:"warning,omitempty"`
+}
+
+// Agents All configured subagents, including unavailable roles and those hidden by grants.
+type Agents struct {
+	Agents []Agent `json:"agents"`
+}
+
+// AttachHint A verified target for attaching to a currently held tmux pane.
+type AttachHint struct {
+	PaneId     string `json:"pane_id"`
+	SocketPath string `json:"socket_path"`
+}
+
+// Availability Executable and version prerequisites for a configured backend.
+type Availability struct {
+	Available        bool    `json:"available"`
+	HandlerId        *string `json:"handler_id,omitempty"`
+	InstalledVersion *string `json:"installed_version,omitempty"`
+	Reason           *string `json:"reason,omitempty"`
+	Warning          *string `json:"warning,omitempty"`
+}
+
 // ErrorDetail An error with its original diagnostic.
 type ErrorDetail struct {
 	Error string `json:"error"`
@@ -387,6 +635,162 @@ type Failure struct {
 	MayHaveEffects *bool  `json:"may_have_effects,omitempty"`
 	Message        string `json:"message"`
 	Uncertain      bool   `json:"uncertain"`
+}
+
+// Health A reachable daemon and the availability of each configured backend.
+type Health struct {
+	Backends map[string]Availability `json:"backends"`
+	Ok       bool                    `json:"ok"`
+}
+
+// HistoryEvent A committed event, encoded as one JSONL record or the data of one SSE message.
+type HistoryEvent struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// Kind The transition or observation recorded in history.
+	Kind HistoryEventKind `json:"kind"`
+
+	// Payload Facts recorded for this event. Members depend on the event kind and are absent when not recorded. An event with no facts has an empty object.
+	Payload      HistoryPayload `json:"payload"`
+	PromptNumber int64          `json:"prompt_number"`
+	Seq          int64          `json:"seq"`
+	SessionId    string         `json:"session_id"`
+}
+
+// HistoryEventKind The transition or observation recorded in history.
+type HistoryEventKind string
+
+// HistoryOutcome The recorded outcome of a turn.
+type HistoryOutcome string
+
+// HistoryOutputKind The content of an output event.
+type HistoryOutputKind string
+
+// HistoryPayload Facts recorded for this event. Members depend on the event kind and are absent when not recorded. An event with no facts has an empty object.
+type HistoryPayload struct {
+	// Args The tool arguments supplied by the backend, if recorded.
+	Args             map[string]any `json:"args,omitzero"`
+	BackendSessionId *string        `json:"backend_session_id,omitzero"`
+	Detail           *string        `json:"detail,omitzero"`
+
+	// Failure The original failure and its delivery classification.
+	Failure          *Failure `json:"failure,omitempty"`
+	HandlerId        *string  `json:"handler_id,omitzero"`
+	InstalledVersion *string  `json:"installed_version,omitzero"`
+
+	// IsError The recorded error flag; false is distinct from an absent flag.
+	IsError *bool `json:"is_error,omitempty"`
+
+	// Kind The content of an output event.
+	Kind *HistoryOutputKind `json:"kind,omitempty"`
+
+	// Outcome The recorded outcome of a turn.
+	Outcome *HistoryOutcome `json:"outcome,omitempty"`
+
+	// PaneScreen Recorded terminal content, separate from the failure diagnostic.
+	PaneScreen *string `json:"pane_screen,omitzero"`
+	Prompt     *string `json:"prompt,omitzero"`
+
+	// Response The recorded final answer; an explicit empty answer is distinct from an absent answer.
+	Response *string `json:"response,omitzero"`
+
+	// Subject The recorded command, path, or other concise subject of the tool call.
+	Subject *string `json:"subject,omitzero"`
+	Text    *string `json:"text,omitzero"`
+	Tool    *string `json:"tool,omitzero"`
+
+	// ToolId Identifies an invocation and its result within a turn.
+	ToolId *string `json:"tool_id,omitzero"`
+
+	// Workflow Structured facts for one workflow lifecycle change.
+	Workflow *WorkflowEvent `json:"workflow,omitempty"`
+}
+
+// HookRestoreRequest Caller identity and saved orchestrator token sent after transcript compaction.
+type HookRestoreRequest struct {
+	OrchestratorToken *string `json:"orchestrator_token,omitempty"`
+	SessionId         *string `json:"session_id,omitempty"`
+}
+
+// HookRestoreResponse Live orchestrator state and permitted catalogs returned to a client hook after compaction.
+type HookRestoreResponse struct {
+	OrchestratorInstructions *string               `json:"orchestrator_instructions,omitempty"`
+	OrchestratorToken        *string               `json:"orchestrator_token,omitempty"`
+	Sessions                 *[]HookSubagentStatus `json:"sessions,omitempty"`
+	Subagents                *[]HookSubagent       `json:"subagents,omitempty"`
+
+	// WorkflowRun Full workflow_inspect view of an active run restored after compaction.
+	WorkflowRun *HookWorkflowRun `json:"workflow_run,omitempty"`
+	Workflows   *[]HookWorkflow  `json:"workflows,omitempty"`
+}
+
+// HookSessionStartRequest Caller session binding and optional workspace directory sent by a client SessionStart hook.
+type HookSessionStartRequest struct {
+	Cwd       *string `json:"cwd,omitempty"`
+	SessionId *string `json:"session_id,omitempty"`
+}
+
+// HookSessionStartResponse Startup credentials and permitted catalogs returned to a client SessionStart hook.
+type HookSessionStartResponse struct {
+	OrchestratorInstructions *string         `json:"orchestrator_instructions,omitempty"`
+	OrchestratorToken        *string         `json:"orchestrator_token,omitempty"`
+	Subagents                *[]HookSubagent `json:"subagents,omitempty"`
+	Workflows                *[]HookWorkflow `json:"workflows,omitempty"`
+}
+
+// HookSubagent One launchable subagent role advertised to a client hook.
+type HookSubagent struct {
+	Description string `json:"description"`
+	Name        string `json:"name"`
+}
+
+// HookSubagentStatus Compact status of one active or suspended child session owned by the orchestrator.
+type HookSubagentStatus struct {
+	Agent       string  `json:"agent"`
+	Description *string `json:"description,omitempty"`
+	SessionId   string  `json:"session_id"`
+	Status      string  `json:"status"`
+}
+
+// HookWorkflow One permitted workflow definition advertised to a client hook.
+type HookWorkflow struct {
+	Description string `json:"description"`
+	Id          string `json:"id"`
+}
+
+// HookWorkflowEdge One eligible transition from the current stage of a restored workflow run.
+type HookWorkflowEdge struct {
+	Grounds []HookWorkflowGround `json:"grounds"`
+	To      string               `json:"to"`
+	Type    string               `json:"type"`
+}
+
+// HookWorkflowGround One transition ground in a restored workflow stage.
+type HookWorkflowGround struct {
+	Id   string `json:"id"`
+	When string `json:"when"`
+}
+
+// HookWorkflowRun Full workflow_inspect view of an active run restored after compaction.
+type HookWorkflowRun struct {
+	Guidance     *string `json:"guidance,omitempty"`
+	Revision     int64   `json:"revision"`
+	RunId        string  `json:"run_id"`
+	SharedPrompt *string `json:"shared_prompt,omitempty"`
+
+	// Stage Current stage details of a restored active workflow run (workflow_inspect level).
+	Stage      HookWorkflowStage `json:"stage"`
+	Status     string            `json:"status"`
+	WorkflowId string            `json:"workflow_id"`
+}
+
+// HookWorkflowStage Current stage details of a restored active workflow run (workflow_inspect level).
+type HookWorkflowStage struct {
+	Final       bool               `json:"final"`
+	Goal        *string            `json:"goal,omitempty"`
+	Id          string             `json:"id"`
+	Prompt      *string            `json:"prompt,omitempty"`
+	Transitions []HookWorkflowEdge `json:"transitions"`
 }
 
 // ProjectKind Canonical project identity classification.
@@ -448,6 +852,63 @@ type ReloadResult struct {
 // ReloadResultApplied defines model for ReloadResult.Applied.
 type ReloadResultApplied bool
 
+// Session The latest session state and result, including unsaved write faults while the daemon is running.
+type Session struct {
+	// Agent Subfleet role selected for the session.
+	Agent string `json:"agent"`
+
+	// AttachHint A verified target for attaching to a currently held tmux pane.
+	AttachHint *AttachHint `json:"attach_hint,omitempty"`
+	Backend    string      `json:"backend"`
+
+	// BackendAgent Named backend agent explicitly selected for the original launch, when known.
+	BackendAgent     *string   `json:"backend_agent,omitempty"`
+	BackendSessionId *string   `json:"backend_session_id,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
+	Cwd              string    `json:"cwd"`
+	Description      string    `json:"description"`
+	Driver           string    `json:"driver"`
+
+	// Failure The original failure and its delivery classification.
+	Failure    *Failure `json:"failure,omitempty"`
+	HandlerId  *string  `json:"handler_id,omitempty"`
+	HasRuntime bool     `json:"has_runtime"`
+
+	// Id Global identifier used by Operator routes.
+	Id string `json:"id"`
+
+	// Initiator Immediate launcher: orchestrator for an external client, otherwise the parent role.
+	Initiator        string     `json:"initiator"`
+	InstalledVersion *string    `json:"installed_version,omitempty"`
+	LastEventSeq     int64      `json:"last_event_seq"`
+	LastTurnAt       *time.Time `json:"last_turn_at,omitempty"`
+
+	// LocalSessionId The session ID visible to its MCP orchestrator.
+	LocalSessionId string `json:"local_session_id"`
+
+	// Model Explicit model selector for the original launch, when known.
+	Model          *string         `json:"model,omitempty"`
+	OrchestratorId string          `json:"orchestrator_id"`
+	Outcome        *SessionOutcome `json:"outcome,omitempty"`
+	PhysicalCwd    string          `json:"physical_cwd"`
+	PromptNumber   int64           `json:"prompt_number"`
+	Response       *string         `json:"response,omitempty"`
+	Status         SessionStatus   `json:"status"`
+
+	// Thinking Explicit reasoning or thinking level for the original launch, when known.
+	Thinking  *string   `json:"thinking,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// WriteFault The live storage diagnostic when a failed write changed state without adding an event.
+	WriteFault *Failure `json:"write_fault,omitempty"`
+}
+
+// SessionOutcome defines model for Session.Outcome.
+type SessionOutcome string
+
+// SessionStatus defines model for Session.Status.
+type SessionStatus string
+
 // SessionDetailResponse Full session detail together with its projected transcript snapshot at last_event_seq.
 type SessionDetailResponse struct {
 	Entries      []TranscriptEntry `json:"entries"`
@@ -457,6 +918,13 @@ type SessionDetailResponse struct {
 	// Session Full metadata for a selected session, including live storage fault overlay.
 	Session       WebSessionDetail  `json:"session"`
 	SubagentRoles map[string]string `json:"subagent_roles"`
+}
+
+// Sessions Sessions visible under the requested workspace and initiator filters.
+type Sessions struct {
+	// Agent Requested initiator, absent for an unfiltered listing.
+	Agent    *string   `json:"agent,omitempty"`
+	Sessions []Session `json:"sessions"`
 }
 
 // TranscriptEntry One projected semantic transcript entry.
@@ -513,6 +981,18 @@ type TranscriptFileLink struct {
 	// Token Opaque bounded-lifetime grant token issued by the daemon.
 	Token string `json:"token"`
 }
+
+// TranscriptPatch One atomic append or in-place update inside a transcript_patches SSE frame.
+type TranscriptPatch struct {
+	// Entry One projected semantic transcript entry.
+	Entry TranscriptEntry `json:"entry"`
+
+	// Op Incremental transcript patch operation.
+	Op TranscriptPatchOp `json:"op"`
+}
+
+// TranscriptPatchOp Incremental transcript patch operation.
+type TranscriptPatchOp string
 
 // TranscriptSettlement Prompt settlement annotation attached when a turn is stopped.
 type TranscriptSettlement string
@@ -719,6 +1199,40 @@ type WebSessionSummary struct {
 	WriteFault *Failure `json:"write_fault,omitempty"`
 }
 
+// WebStreamFleetChanged SSE payload for fleet_changed events notifying the browser to refresh project and session summaries.
+type WebStreamFleetChanged struct {
+	Rev int64 `json:"rev"`
+}
+
+// WebStreamSessionMissing SSE payload for session_missing events when the watched session does not exist.
+type WebStreamSessionMissing struct {
+	SessionId string `json:"session_id"`
+}
+
+// WebStreamTranscriptPatches SSE payload for transcript_patches events emitted atomically per committed HistoryEvent.
+type WebStreamTranscriptPatches struct {
+	Patches       []TranscriptPatch  `json:"patches"`
+	Seq           int64              `json:"seq"`
+	SubagentRoles *map[string]string `json:"subagent_roles,omitempty"`
+}
+
+// WorkflowError A workflow operation that failed, with its known ownership and original diagnostic.
+type WorkflowError struct {
+	// Initiator Recorded initiator, absent if ownership could not be established.
+	Initiator   *string   `json:"initiator,omitempty"`
+	Message     string    `json:"message"`
+	OccurredAt  time.Time `json:"occurred_at"`
+	Operation   string    `json:"operation"`
+	PhysicalCwd *string   `json:"physical_cwd,omitempty"`
+	RunId       *string   `json:"run_id,omitempty"`
+	SessionId   *string   `json:"session_id,omitempty"`
+}
+
+// WorkflowErrors The most recent matching failures, newest first.
+type WorkflowErrors struct {
+	Errors []WorkflowError `json:"errors"`
+}
+
 // WorkflowEvent Structured facts for one workflow lifecycle change.
 type WorkflowEvent struct {
 	Basis     *string   `json:"basis,omitempty"`
@@ -746,6 +1260,55 @@ type WorkflowEvent struct {
 
 // WorkflowEventKind One lifecycle mutation recorded for a workflow run.
 type WorkflowEventKind string
+
+// WorkflowRun Saved progress, independent of the current catalog and session activity.
+type WorkflowRun struct {
+	// Agent Executing subagent, present only for a delegated run.
+	Agent     *string   `json:"agent,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	Cwd       string    `json:"cwd"`
+
+	// Description Optional short task description recorded when the run started.
+	Description *string `json:"description,omitempty"`
+
+	// Events Chronological lifecycle history recorded for this run.
+	Events       []WorkflowEvent `json:"events"`
+	GitCommonDir *string         `json:"git_common_dir,omitempty"`
+
+	// Initiator Immediate launcher, or orchestrator for standalone work.
+	Initiator string `json:"initiator"`
+
+	// OrchestratorId Orchestrator session identifier, present only for a standalone run.
+	OrchestratorId *string `json:"orchestrator_id,omitempty"`
+	PhysicalCwd    string  `json:"physical_cwd"`
+	Revision       int64   `json:"revision"`
+	RunId          string  `json:"run_id"`
+
+	// SessionId Global journal identifier for delegated work.
+	SessionId *string `json:"session_id,omitempty"`
+
+	// StageId Current stage, or the last stage reached before closure.
+	StageId string `json:"stage_id"`
+
+	// StageSummary Human-readable description or goal of the current stage, when recorded.
+	StageSummary *string           `json:"stage_summary,omitempty"`
+	Status       WorkflowRunStatus `json:"status"`
+
+	// SuccessorId Run started in place of this replaced run.
+	SuccessorId *string `json:"successor_id,omitempty"`
+
+	// UpdatedAt Last change, including closure.
+	UpdatedAt  time.Time `json:"updated_at"`
+	WorkflowId string    `json:"workflow_id"`
+}
+
+// WorkflowRunStatus defines model for WorkflowRun.Status.
+type WorkflowRunStatus string
+
+// WorkflowRuns All matching active runs followed by runs closed in the last 24 hours.
+type WorkflowRuns struct {
+	Runs []WorkflowRun `json:"runs"`
+}
 
 // WorkflowStage A stage identifier paired with its human-readable summary (description or goal).
 type WorkflowStage struct {

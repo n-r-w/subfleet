@@ -173,7 +173,7 @@ func New(
 	var webHandler http.Handler
 	if webListener != nil {
 		webPort := strconv.Itoa(webListener.Addr().(*net.TCPAddr).Port)
-		webHandler = protectWebHandler(webMode, webPort, webCtrl)
+		webHandler = httpcontroller.ProtectWebHandler(webMode, webPort, webCtrl)
 	}
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	return &Service{

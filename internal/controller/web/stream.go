@@ -35,26 +35,6 @@ const (
 	webStreamFailedMsg = "Web Monitor SSE stream ended"
 )
 
-// Minimal SSE wire frame structs matching api/operator/main.tsp envelope models.
-type sseFleetChangedFrame struct {
-	Rev int64 `json:"rev"`
-}
-
-type sseSessionMissingFrame struct {
-	SessionID string `json:"session_id"`
-}
-
-type sseTranscriptPatch struct {
-	Op    string                 `json:"op"`
-	Entry webapi.TranscriptEntry `json:"entry"`
-}
-
-type sseTranscriptPatchesFrame struct {
-	Seq           int64                `json:"seq"`
-	Patches       []sseTranscriptPatch `json:"patches"`
-	SubagentRoles map[string]string    `json:"subagent_roles,omitempty"`
-}
-
 func (s *Service) serveStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(varyHeader, acceptHeader)
 	if !acceptsEventStream(r.Header.Values(acceptHeader)) {
@@ -172,13 +152,13 @@ func (w sseWriter) flush(ctx context.Context, data []byte) error {
 func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 	switch event.Kind {
 	case StreamEventFleetChanged:
-		return formatSSEFrame("", string(StreamEventFleetChanged), sseFleetChangedFrame{
+		return formatSSEFrame("", string(StreamEventFleetChanged), webapi.WebStreamFleetChanged{
 			Rev: event.FleetRev,
 		})
 
 	case StreamEventSessionMissing:
-		return formatSSEFrame("", string(StreamEventSessionMissing), sseSessionMissingFrame{
-			SessionID: event.MissingSessionID,
+		return formatSSEFrame("", string(StreamEventSessionMissing), webapi.WebStreamSessionMissing{
+			SessionId: event.MissingSessionID,
 		})
 
 	case StreamEventSessionUpdated:
@@ -193,20 +173,20 @@ func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 		if !ok {
 			return nil, errors.New("transcript_patches event missing payload")
 		}
-		patches := make([]sseTranscriptPatch, 0, len(payload.Patches))
+		patches := make([]webapi.TranscriptPatch, 0, len(payload.Patches))
 		for i := range payload.Patches {
-			patches = append(patches, sseTranscriptPatch{
-				Op:    payload.Patches[i].Op,
+			patches = append(patches, webapi.TranscriptPatch{
+				Op:    webapi.TranscriptPatchOp(payload.Patches[i].Op),
 				Entry: mapTranscriptEntry(&payload.Patches[i].Entry),
 			})
 		}
 		return formatSSEFrame(
 			strconv.FormatInt(payload.Seq, 10),
 			string(StreamEventTranscriptPatches),
-			sseTranscriptPatchesFrame{
+			webapi.WebStreamTranscriptPatches{
 				Seq:           payload.Seq,
 				Patches:       patches,
-				SubagentRoles: payload.SubagentRoles,
+				SubagentRoles: &payload.SubagentRoles,
 			},
 		)
 

@@ -1,4 +1,4 @@
-// Package http owns the daemon's loopback HTTP admission boundary.
+// Package http owns HTTP admission for the daemon's primary and dedicated Web listeners.
 package http
 
 import (
@@ -93,16 +93,8 @@ func writeBindingError(w http.ResponseWriter, r *http.Request, err error) {
 
 // ServeHTTP admits local requests and rejects malformed queries before generated binding.
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !s.isLocalAuthority(r.Host) {
-		http.Error(w, "request Host does not address the local listener", http.StatusForbidden)
+	if !admitLocal(w, r, s.isLocalAuthority) {
 		return
-	}
-	if origins := r.Header.Values(originHeader); len(origins) != 0 {
-		origin, ok := strings.CutPrefix(origins[0], httpScheme)
-		if len(origins) != 1 || !ok || !s.isLocalAuthority(origin) {
-			http.Error(w, "request Origin does not match the local listener", http.StatusForbidden)
-			return
-		}
 	}
 	_, pattern := s.mux.Handler(r)
 	if pattern == "" {
