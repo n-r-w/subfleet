@@ -10,9 +10,10 @@ import (
 
 // Service reads owner-scoped committed session views overlaid with live write faults.
 type Service struct {
-	repo SessionReader
-	live LiveObserver
-	now  func() time.Time
+	repo     SessionReader
+	live     LiveObserver
+	shutdown <-chan struct{}
+	now      func() time.Time
 }
 
 var (
@@ -21,10 +22,11 @@ var (
 )
 
 // New constructs the status query and wait service.
-func New(repo SessionReader, live LiveObserver, now func() time.Time) *Service {
+func New(repo SessionReader, live LiveObserver, shutdown <-chan struct{}, now func() time.Time) *Service {
 	return &Service{
-		repo: repo,
-		live: live,
-		now:  now,
+		repo:     repo,
+		live:     live,
+		shutdown: shutdown,
+		now:      now,
 	}
 }

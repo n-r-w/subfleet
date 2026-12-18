@@ -49,7 +49,8 @@ type View struct {
 	Agent       string
 	Description string
 	Status      Status
-	LastSeq     int64
+	Revision    int64 // Optimistic version of the execution state.
+	LastSeq     int64 // History cursor; workflow entries can advance it independently.
 	HasRuntime  bool
 	Outcome     mo.Option[Outcome]
 	Response    mo.Option[string]

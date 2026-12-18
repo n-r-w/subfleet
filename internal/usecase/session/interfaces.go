@@ -17,6 +17,16 @@ import (
 
 //go:generate go tool mockgen -destination=handle_mock_test.go -package=session -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/session AgentHandle,AttachableHandle
 
+//go:generate go tool mockgen -destination=publisher_mock_test.go -package=session -build_constraint=!integration . LivePublisher
+
+// LivePublisher receives observations after execution decisions and journal writes.
+type LivePublisher interface {
+	ExecutionCommitted(id string)
+	WorkflowCommitted(id string)
+	PublishFault(view state.View)
+	SetAttachHint(id string, hint state.AttachHint)
+}
+
 // ProjectDirResolver validates working directories and identifies shared Git repositories.
 type ProjectDirResolver interface {
 	ResolveWorkingDirectory(path string) (string, error)
@@ -28,8 +38,8 @@ type ProjectDirResolver interface {
 //nolint:revive // SessionRepository is the architecture's named storage port.
 type SessionRepository interface {
 	CreateSession(ctx context.Context, data NewSession) (state.View, error)
-	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error
-	AppendWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event) error
+	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) (lastSeq int64, err error)
+	AppendWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event, recordActivity bool) error
 	ReadSessions(ctx context.Context, owner, localID string) ([]state.View, error)
 	ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error)
 	ReadRecovery(ctx context.Context) ([]RecoveryRecord, error)

@@ -27,6 +27,7 @@ func TestUnacceptedRelease(t *testing.T) {
 				Agent:       "a",
 				Description: "task",
 				Status:      state.Starting,
+				Revision:    3,
 				LastSeq:     3,
 				HasRuntime:  false,
 				Outcome:     mo.None[state.Outcome](),
@@ -34,7 +35,7 @@ func TestUnacceptedRelease(t *testing.T) {
 				Failure:     mo.None[state.FailureError](),
 			})
 			a.saved.Request.BackendID = "native"
-			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(nil)
+			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any())
 			// Act by releasing before acceptance.
 			err := a.commitRelease(t.Context(), reason, nil, workerResult{})
 			// Assert the actual terminal outcome survives without allowing continuation.
@@ -73,10 +74,10 @@ func TestToolObservations(t *testing.T) {
 	var saved []TurnUpdate
 	repo.EXPECT().
 		CommitTurn(gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, first TurnUpdate, rest ...TurnUpdate) error {
+		DoAndReturn(func(_ context.Context, first TurnUpdate, rest ...TurnUpdate) (int64, error) {
 			saved = append(saved, first)
 			saved = append(saved, rest...)
-			return nil
+			return 2, nil
 		})
 	// Act through the batch path shared with recovery.
 	result := progress

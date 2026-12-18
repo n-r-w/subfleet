@@ -286,7 +286,7 @@ func (a *actor) finishSubmit(ctx context.Context, result workerResult) {
 	}
 	if result.err == nil && a.handle != nil {
 		if attachable, ok := a.handle.(AttachableHandle); ok {
-			a.manager.setAttachHint(a.view.ID, attachable.AttachHint())
+			a.manager.live.SetAttachHint(a.view.ID, attachable.AttachHint())
 		}
 	}
 	if a.startReply == nil {
@@ -314,7 +314,7 @@ func (a *actor) fenceHandle() { a.epoch = a.manager.epochs.Add(1) }
 // detach invalidates the epoch and cancels outstanding protocol work.
 func (a *actor) detach() {
 	a.fenceHandle()
-	a.manager.setAttachHint(a.view.ID, state.AttachHint{})
+	a.manager.live.SetAttachHint(a.view.ID, state.AttachHint{})
 	if a.cancelSubmit != nil {
 		a.cancelSubmit()
 	}

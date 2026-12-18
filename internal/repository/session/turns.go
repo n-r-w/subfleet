@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 
 	"github.com/samber/mo"
@@ -25,19 +26,19 @@ const (
  cwd,physical_cwd,git_common_dir,description,
  status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,
  launch_settings_json,driver_launch_json,managed_agent_json)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''))`
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,'')) RETURNING execution_revision`
 	advanceSession = `UPDATE sessions SET status=?, outcome=?,
  pending_run_id=CASE WHEN ? THEN NULL ELSE pending_run_id END,
  deferred_run_id=CASE WHEN ? THEN NULL
                       WHEN ? THEN COALESCE(pending_run_id,deferred_run_id)
                       ELSE deferred_run_id END,
- last_failure_json=?, last_event_seq=?, prompt_number=?,
+ last_failure_json=?, execution_revision=execution_revision+1, last_event_seq=last_event_seq+1, prompt_number=?,
  backend_session_id=COALESCE(NULLIF(?,''),backend_session_id),
  handler_id=COALESCE(NULLIF(?,''),handler_id),installed_version=COALESCE(NULLIF(?,''),installed_version),
  runtime_json=CASE WHEN ? IS NULL THEN runtime_json ELSE NULLIF(?,'') END,
  observation_json=COALESCE(NULLIF(?,''),observation_json),
  turn_started_at_ms=COALESCE(?,turn_started_at_ms),last_turn_at_ms=COALESCE(?,last_turn_at_ms),
- updated_at_ms=?,last_activity_at_ms=? WHERE id=? AND last_event_seq=?`
+ updated_at_ms=?,last_activity_at_ms=? WHERE id=? AND execution_revision=? RETURNING last_event_seq`
 	insertEvent = `INSERT INTO session_events(session_id,seq,prompt_number,kind,payload_json,created_at_ms)
  VALUES(?,?,?,?,?,?)`
 	insertResult = `INSERT INTO turn_results(
@@ -99,6 +100,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			Agent:       data.Settings.Agent,
 			Description: data.Description,
 			Status:      state.Starting,
+			Revision:    0,
 			LastSeq:     lastSeq,
 			HasRuntime:  false,
 			Outcome:     mo.None[state.Outcome](),
@@ -106,7 +108,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			Failure:     mo.None[state.FailureError](),
 		}
 		ms := data.CreatedAt.UnixMilli()
-		_, insertErr := tx.ExecContext(
+		insertErr := tx.QueryRowContext(
 			ctx,
 			insertSession,
 			view.ID,
@@ -132,7 +134,7 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 			string(settings),
 			string(data.Prepared.Snapshot),
 			data.Prepared.ManagedAgent,
-		)
+		).Scan(&view.Revision)
 		if insertErr != nil {
 			return fmt.Errorf("insert session %s: %w", view.ID, insertErr)
 		}
@@ -166,31 +168,41 @@ func (s *Service) CreateSession(ctx context.Context, data session.NewSession) (s
 	return view, nil
 }
 
-// CommitTurn updates metadata, terminal result and history at the same commit boundary.
-func (s *Service) CommitTurn(ctx context.Context, update session.TurnUpdate, following ...session.TurnUpdate) error {
-	return s.db.Transact(ctx, func(tx *sql.Tx) error {
-		if err := s.commitUpdate(ctx, tx, update); err != nil {
+// CommitTurn returns the final history cursor only after the entire execution batch commits.
+func (s *Service) CommitTurn(
+	ctx context.Context, update session.TurnUpdate, following ...session.TurnUpdate,
+) (int64, error) {
+	var seq int64
+	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
+		var err error
+		seq, err = s.commitUpdate(ctx, tx, update)
+		if err != nil {
 			return err
 		}
 		for i := range following {
-			if err := s.commitUpdate(ctx, tx, following[i]); err != nil {
+			seq, err = s.commitUpdate(ctx, tx, following[i])
+			if err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+	if err != nil {
+		return 0, err
+	}
+	return seq, nil
 }
 
-// commitUpdate appends one transition within the session's current write transaction.
-func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.TurnUpdate) error {
+// commitUpdate checks execution state and allocates history from the current row in the same write.
+func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.TurnUpdate) (int64, error) {
 	view := update.View
 	failure, err := encodeFailure(view.Failure)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	body, err := encodeEvent(update)
 	if err != nil {
-		return fmt.Errorf("encode session history: %w", err)
+		return 0, fmt.Errorf("encode session history: %w", err)
 	}
 	ms := update.At.UnixMilli()
 	var started, last sql.NullInt64
@@ -208,7 +220,8 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.T
 			Valid: true,
 		}
 	}
-	result, updateErr := tx.ExecContext(
+	var seq int64
+	updateErr := tx.QueryRowContext(
 		ctx,
 		advanceSession,
 		view.Status,
@@ -217,7 +230,6 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.T
 		update.Assignment == session.AssignmentDelivered,
 		update.Assignment == session.AssignmentDeferPending,
 		failure,
-		view.LastSeq,
 		update.PromptNumber,
 		update.BackendID,
 		update.Binding.HandlerID,
@@ -230,24 +242,20 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update session.T
 		ms,
 		ms,
 		view.ID,
-		view.LastSeq-1,
-	)
+		view.Revision-1,
+	).Scan(&seq)
+	if errors.Is(updateErr, sql.ErrNoRows) {
+		return 0, fmt.Errorf("session %s missing or stale at execution revision %d", view.ID, view.Revision-1)
+	}
 	if updateErr != nil {
-		return fmt.Errorf("update session %s: %w", view.ID, updateErr)
-	}
-	count, countErr := result.RowsAffected()
-	if countErr != nil {
-		return fmt.Errorf("read updated session count: %w", countErr)
-	}
-	if count != 1 {
-		return fmt.Errorf("session %s is missing at committed history sequence %d", view.ID, view.LastSeq-1)
+		return 0, fmt.Errorf("update session %s: %w", view.ID, updateErr)
 	}
 	if terminal {
 		if resultErr := s.appendResult(ctx, tx, update, failure); resultErr != nil {
-			return resultErr
+			return 0, resultErr
 		}
 	}
-	return appendEvent(ctx, tx, view.ID, view.LastSeq, update.EventPromptNumber, update.Event, body, ms)
+	return seq, appendEvent(ctx, tx, view.ID, seq, update.EventPromptNumber, update.Event, body, ms)
 }
 
 // appendResult records the terminal outcome and closes any unaccepted assignment.
@@ -282,9 +290,12 @@ func (s *Service) appendResult(
 	return nil
 }
 
-// AppendWorkflowEvent atomically appends a workflow lifecycle event for an idle or suspended session.
-func (s *Service) AppendWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event) error {
-	const bumpSeq = `UPDATE sessions SET last_event_seq=last_event_seq+1,updated_at_ms=? WHERE id=?
+// AppendWorkflowEvent atomically appends a workflow lifecycle event without changing execution state.
+func (s *Service) AppendWorkflowEvent(
+	ctx context.Context, sessionID string, event workflow.Event, recordActivity bool,
+) error {
+	const bumpSeq = `UPDATE sessions SET last_event_seq=last_event_seq+1,updated_at_ms=?,
+ last_activity_at_ms=CASE WHEN ? THEN ? ELSE last_activity_at_ms END WHERE id=?
  RETURNING last_event_seq,prompt_number`
 	body, err := encodeWorkflowEventPayload(event)
 	if err != nil {
@@ -293,7 +304,8 @@ func (s *Service) AppendWorkflowEvent(ctx context.Context, sessionID string, eve
 	ms := event.CreatedAt.UnixMilli()
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
 		var seq, promptNumber int64
-		if scanErr := tx.QueryRowContext(ctx, bumpSeq, ms, sessionID).Scan(&seq, &promptNumber); scanErr != nil {
+		scanErr := tx.QueryRowContext(ctx, bumpSeq, ms, recordActivity, ms, sessionID).Scan(&seq, &promptNumber)
+		if scanErr != nil {
 			return fmt.Errorf("advance session %s sequence for workflow event: %w", sessionID, scanErr)
 		}
 		return appendEvent(ctx, tx, sessionID, seq, promptNumber, state.WorkflowEvent, body, ms)

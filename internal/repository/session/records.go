@@ -17,7 +17,8 @@ import (
 
 const (
 	// viewColumns projects the session summary and current turn result.
-	viewColumns = `s.id,s.local_session_id,s.agent,s.description,s.status,s.last_event_seq,s.runtime_json IS NOT NULL,
+	viewColumns = `s.id,s.local_session_id,s.agent,s.description,s.status,s.execution_revision,s.last_event_seq,
+ s.runtime_json IS NOT NULL,
  s.outcome,r.response,coalesce(r.failure_json,s.last_failure_json)`
 	// currentResult joins the result for the current prompt, if any.
 	currentResult = ` FROM sessions s LEFT JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number `
@@ -185,9 +186,7 @@ func encodeEvent(update session.TurnUpdate) (string, error) {
 			row.Failure = &record
 		}
 	case state.WorkflowEvent:
-		if event, ok := update.Workflow.Get(); ok {
-			row.Workflow = newWorkflowEventRecord(event)
-		}
+		return "", errors.New("workflow events are not execution updates")
 	case state.SessionCreated, state.InputSent, state.InterruptIntent, state.RuntimeBound, state.CheckpointSaved:
 		return emptyPayload, nil
 	}
@@ -240,10 +239,11 @@ func (s *Service) ReadSessions(ctx context.Context, owner, localID string) (_ []
 func scanView(rows *sql.Rows, extra ...any) (state.View, error) {
 	var view state.View
 	var outcome, response, failure sql.NullString
-	const viewColumnCount = 10
+	const viewColumnCount = 11
 	columns := make([]any, 0, viewColumnCount+len(extra))
 	columns = append(columns,
-		&view.ID, &view.LocalID, &view.Agent, &view.Description, &view.Status, &view.LastSeq, &view.HasRuntime,
+		&view.ID, &view.LocalID, &view.Agent, &view.Description, &view.Status,
+		&view.Revision, &view.LastSeq, &view.HasRuntime,
 		&outcome, &response, &failure,
 	)
 	if err := rows.Scan(append(columns, extra...)...); err != nil {

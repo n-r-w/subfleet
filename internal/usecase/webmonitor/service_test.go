@@ -41,6 +41,7 @@ func makeSessionView(
 		Agent:       agent,
 		Description: desc,
 		Status:      status,
+		Revision:    lastSeq,
 		LastSeq:     lastSeq,
 		HasRuntime:  hasRuntime,
 		Outcome:     outcome,
@@ -94,7 +95,7 @@ func TestListProjectsDerivesIdentityAndSortsDeterministically(t *testing.T) {
 		},
 	)
 	repo.EXPECT().ListProjects(gomock.Any(), []FaultOverride{
-		{SessionID: "sf-fault", ExpectedLastSeq: 7, Status: state.Error},
+		{SessionID: "sf-fault", ExpectedRevision: 7, Status: state.Error},
 	}).Return([]ProjectRow{
 		{
 			ProjectGitDir:    "",

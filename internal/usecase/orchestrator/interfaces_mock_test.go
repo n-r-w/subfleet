@@ -74,13 +74,14 @@ func (mr *MockRepositoryMockRecorder) OrchestratorID(ctx, tokenHash, parentSessi
 }
 
 // ReadIdentity mocks base method.
-func (m *MockRepository) ReadIdentity(ctx context.Context, id string) (session.Identity, bool, error) {
+func (m *MockRepository) ReadIdentity(ctx context.Context, id string) (session.Identity, bool, int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReadIdentity", ctx, id)
 	ret0, _ := ret[0].(session.Identity)
 	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
+	ret2, _ := ret[2].(int64)
+	ret3, _ := ret[3].(error)
+	return ret0, ret1, ret2, ret3
 }
 
 // ReadIdentity indicates an expected call of ReadIdentity.

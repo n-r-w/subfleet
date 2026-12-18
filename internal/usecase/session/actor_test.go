@@ -33,6 +33,7 @@ func TestRefusalWriteFaultKeepsCertainty(t *testing.T) {
 			Agent:       "worker",
 			Description: "test",
 			Status:      state.Starting,
+			Revision:    3,
 			LastSeq:     3,
 			HasRuntime:  false,
 			Outcome:     mo.None[state.Outcome](),
@@ -42,11 +43,12 @@ func TestRefusalWriteFaultKeepsCertainty(t *testing.T) {
 	)
 	writeErr := errors.New("original write fault!")
 	backend := errors.New("backend refused!\nsecond line.")
-	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(writeErr)
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(int64(0), writeErr)
+	published := expectFault(t, a)
 	// Act on a definitive rejection from the backend.
 	a.failJob(t.Context(), RefusalError{Cause: backend})
 	// Assert the live failure preserves both causes and the last committed boundary without uncertainty.
-	failure := a.manager.faults["sf-7"]
+	failure := <-published
 	require.Equal(t, int64(3), failure.LastSeq)
 	require.Equal(t, state.Failed, failure.Outcome.OrEmpty())
 	require.False(t, failure.Failure.OrEmpty().Uncertain)
@@ -69,6 +71,7 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 			Agent:       "worker",
 			Description: "test",
 			Status:      state.Idle,
+			Revision:    7,
 			LastSeq:     7,
 			HasRuntime:  false,
 			Outcome:     mo.Some(state.Completed),
@@ -77,7 +80,8 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 		},
 	)
 	a.accepted = true
-	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(errors.New("original write fault!"))
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(int64(0), errors.New("original write fault!"))
+	published := expectFault(t, a)
 	// Act on backend exit and then on a durability event from the detached epoch.
 	oldEpoch := a.epoch
 	exit := errors.New("original backend exit!")
@@ -86,8 +90,7 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 	a.applyEvent(t.Context(), stale)
 	// Assert exit diagnostics accompany, rather than replace, the committed answer.
 	require.EqualError(t, err, "original write fault!")
-	snapshot := a.manager.InspectLiveFaults()
-	failure := snapshot["sf-7"]
+	failure := <-published
 	require.Equal(t, int64(7), failure.LastSeq)
 	require.Equal(t, state.Completed, failure.Outcome.OrEmpty())
 	require.Equal(t, "settled answer", failure.Response.OrEmpty())
@@ -95,10 +98,7 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 	require.ErrorIs(t, failure.Failure.OrEmpty(), exit)
 	require.ErrorIs(t, <-stale.Ack, ErrStaleHandle)
 
-	// Act by removing the fault from the Web snapshot.
-	delete(snapshot, "sf-7")
-	// Assert subsequent inspections still see the original fault.
-	require.Equal(t, failure, a.manager.InspectLiveFaults()["sf-7"])
+	require.False(t, a.evict(false))
 }
 
 // TestAcknowledgmentCommitWinsSubmissionDeadline preserves an accepted turn despite a racing waiter timeout.
@@ -113,6 +113,7 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 			Agent:       "worker",
 			Description: "test",
 			Status:      state.Starting,
+			Revision:    3,
 			LastSeq:     3,
 			HasRuntime:  false,
 			Outcome:     mo.None[state.Outcome](),
@@ -124,11 +125,11 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.TurnAccepted && u.Assignment == AssignmentDelivered
-		})).Return(nil),
+		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == state.TurnFinished && u.Assignment == AssignmentClearPending &&
 				u.View.Outcome.OrEmpty() == state.Completed
-		})).Return(nil),
+		})),
 	)
 	// Act as though the submit worker's timer fires while the commit acknowledgment is in flight.
 	epoch := a.epoch
@@ -162,6 +163,7 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 		Agent:       "worker",
 		Description: "overlap",
 		Status:      state.Running,
+		Revision:    5,
 		LastSeq:     5,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -171,7 +173,11 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 	a, repo, reply := newFaultActor(t, view)
 	a.prompt = "follow-up"
 	a.withContext = true
-	wake := a.manager.SubscribeChanges()
+	wake := make(chan struct{})
+	publisher := NewMockLivePublisher(gomock.NewController(t))
+	publisher.EXPECT().ExecutionCommitted(view.ID).Do(func(string) { close(wake) })
+	publisher.EXPECT().SetAttachHint(view.ID, state.AttachHint{}).AnyTimes()
+	a.manager.live = publisher
 	cause := errors.New("could not attribute the two runs")
 	repo.EXPECT().CommitTurn(
 		gomock.Any(),
@@ -183,19 +189,19 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 				t.Fatal("readers woke before the overlap decision committed")
 			default:
 			}
-			return u.Event == state.TurnFinished && u.View.LastSeq == 6 && u.PromptNumber == 1 &&
+			return u.Event == state.TurnFinished && u.View.Revision == 6 && u.PromptNumber == 1 &&
 				u.Assignment == AssignmentClearPending && u.View.Failure.OrEmpty().Error() == cause.Error()
 		}),
 		gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnAccepted && u.View.LastSeq == 7 && u.PromptNumber == 2 &&
+			return u.Event == state.TurnAccepted && u.View.Revision == 7 && u.PromptNumber == 2 &&
 				u.View.Outcome.IsNone() && u.Prompt == a.prompt && u.Assignment == AssignmentDeferPending
 		}),
 		gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnFinished && u.View.LastSeq == 8 && u.PromptNumber == 2 &&
+			return u.Event == state.TurnFinished && u.View.Revision == 8 && u.PromptNumber == 2 &&
 				u.Assignment == AssignmentClearPending && u.View.Status == state.Suspended &&
 				u.View.Failure.OrEmpty().Error() == cause.Error()
 		}),
-	).Return(nil)
+	).Return(int64(11), nil)
 	// Act on a conflict without evidence that the candidate started.
 	event := NewBarrierEvent(TurnConflict, a.epoch)
 	event.Cause = cause
@@ -203,7 +209,8 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 	// Assert the caller sees the failure and only the final view is published.
 	require.NoError(t, err)
 	require.EqualError(t, (<-reply).err, cause.Error())
-	require.Equal(t, int64(8), a.view.LastSeq)
+	require.Equal(t, int64(8), a.view.Revision)
+	require.Equal(t, int64(11), a.view.LastSeq)
 	require.Equal(t, int64(2), a.saved.PromptNumber)
 	select {
 	case <-wake:
@@ -222,6 +229,7 @@ func TestOverlapWriteFaultPreservesOriginalDiagnostics(t *testing.T) {
 		Agent:       "worker",
 		Description: "overlap",
 		Status:      state.Running,
+		Revision:    5,
 		LastSeq:     5,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -230,8 +238,9 @@ func TestOverlapWriteFaultPreservesOriginalDiagnostics(t *testing.T) {
 	})
 	writeErr := errors.New("original write error")
 	attributionErr := errors.New("could not attribute the two runs")
-	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(writeErr)
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(int64(0), writeErr)
 
+	published := expectFault(t, a)
 	// Act on a confirmed start whose results cannot be attributed to either turn.
 	event := NewBarrierEvent(OverlappingStart, a.epoch)
 	event.Cause = attributionErr
@@ -239,7 +248,7 @@ func TestOverlapWriteFaultPreservesOriginalDiagnostics(t *testing.T) {
 
 	// Assert the operator-facing fault and command error keep both causes and their own delivery facts.
 	require.ErrorIs(t, err, writeErr)
-	view := a.manager.faults["sf-7"]
+	view := <-published
 	require.Equal(t, int64(5), view.LastSeq)
 	for _, check := range []struct {
 		err       error
@@ -290,6 +299,7 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 				Agent:       "worker",
 				Description: "test",
 				Status:      state.Running,
+				Revision:    5,
 				LastSeq:     5,
 				HasRuntime:  false,
 				Outcome:     mo.None[state.Outcome](),
@@ -297,7 +307,8 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 				Failure:     mo.None[state.FailureError](),
 			})
 			writeErr := errors.New("original write error")
-			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(writeErr)
+			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(int64(0), writeErr)
+			published := expectFault(t, a)
 			// Act on a failed commit while a different attempted prompt still awaits a reply.
 			if tc.candidateErr == nil {
 				require.ErrorIs(t, a.recordOutput(t.Context(), NewOutputEvent(a.epoch, state.Progress{})), writeErr)
@@ -313,7 +324,7 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 			require.ErrorAs(t, (<-reply).err, &sendFault)
 			require.Equal(t, tc.uncertain, sendFault.Uncertain)
 			require.Equal(t, tc.mayHaveEffects, sendFault.MayHaveEffects)
-			stored := a.manager.faults[a.view.ID]
+			stored := <-published
 			require.Equal(t, int64(5), stored.LastSeq)
 			fault := stored.Failure.OrEmpty()
 			require.Equal(t, codeStorage, fault.Code)
@@ -342,6 +353,7 @@ func TestLossSeparatesActiveTurnAndPendingCandidate(t *testing.T) {
 		Agent:       "worker",
 		Description: "loss",
 		Status:      state.Running,
+		Revision:    5,
 		LastSeq:     5,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -378,6 +390,7 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 		Agent:       "worker",
 		Description: "poisoned",
 		Status:      state.Running,
+		Revision:    4,
 		LastSeq:     4,
 		HasRuntime:  true,
 		Outcome:     mo.None[state.Outcome](),
@@ -387,10 +400,10 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	a.handle = NewMockAgentHandle(ctrl)
 	a.adapter = NewMockDriver(ctrl)
-	a.manager.setAttachHint(a.view.ID, state.AttachHint{
-		SocketPath: "/tmp/sock",
-		PaneID:     "%1",
-	})
+	publisher := NewMockLivePublisher(ctrl)
+	publisher.EXPECT().ExecutionCommitted(a.view.ID)
+	publisher.EXPECT().SetAttachHint(a.view.ID, state.AttachHint{})
+	a.manager.live = publisher
 	oldEpoch := a.epoch
 	cause := errors.New("conversation state corrupted\nThis session cannot be resumed.")
 	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
@@ -400,7 +413,7 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 			u.View.Outcome.OrEmpty() == state.Failed &&
 			failure.Code == codeCorrupted &&
 			failure.Error() == cause.Error()
-	})).Return(nil)
+	}))
 
 	// Act by applying a non-resumable TurnSettled failure event.
 	a.applyEvent(t.Context(), NewSettlementEvent(oldEpoch, Settlement{
@@ -416,7 +429,6 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 	require.NotEqual(t, oldEpoch, a.epoch)
 	require.NotNil(t, a.release)
 	require.Equal(t, releaseFailure, a.release.reason)
-	require.Empty(t, a.manager.hints[a.view.ID])
 	sendErr := a.canSubmit(sendCommand)
 	require.ErrorIs(t, sendErr, cause)
 	require.Equal(
@@ -444,6 +456,7 @@ func TestSettledTurnFailureLogsStructuredCause(t *testing.T) {
 		Agent:       "worker",
 		Description: "verify",
 		Status:      state.Running,
+		Revision:    4,
 		LastSeq:     4,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -453,7 +466,7 @@ func TestSettledTurnFailureLogsStructuredCause(t *testing.T) {
 	a.saved.Backend = "antigravity-acp"
 	a.startedAt = time.Now().Add(-2 * time.Second)
 	cause := errors.New("backend verification required\nVerification URL: https://example.com/verify")
-	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(nil)
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any())
 
 	// Act by settling a resumable failed turn.
 	a.applyEvent(t.Context(), NewSettlementEvent(a.epoch, Settlement{
@@ -495,6 +508,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		Agent:       "reviewer",
 		Description: "check auth diff",
 		Status:      state.Starting,
+		Revision:    1,
 		LastSeq:     1,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -528,7 +542,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		PromptNumber:   1,
 		CleanupBlocked: false,
 	}
-	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(nil).Times(3)
+	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Times(3)
 
 	// Act through reservation, turn acceptance, settlement, failure reporting and release.
 	jobs := make(chan func() workerResult, 1)
@@ -642,11 +656,31 @@ func newFaultActor(t *testing.T, view state.View) (*actor, *MockSessionRepositor
 	t.Cleanup(cancelHandle)
 	t.Cleanup(cancelSubmit)
 	reply := make(chan commandResult, 1)
-	a := newActor(New(repo, nil, nil, nil, nil), view)
+	a := newActor(New(repo, nil, nil, nil, newPublisher(t), nil), view)
 	a.epoch = a.manager.epochs.Add(1)
 	a.saved.PromptNumber = 1
 	a.attempted = true
 	a.startReply = reply
 	a.cancelHandle, a.cancelSubmit = cancelHandle, cancelSubmit
 	return a, repo, reply
+}
+
+// newPublisher accepts routine execution notifications and detachments.
+func newPublisher(t *testing.T) *MockLivePublisher {
+	t.Helper()
+	publisher := NewMockLivePublisher(gomock.NewController(t))
+	publisher.EXPECT().ExecutionCommitted(gomock.Any()).AnyTimes()
+	publisher.EXPECT().SetAttachHint(gomock.Any(), state.AttachHint{}).AnyTimes()
+	return publisher
+}
+
+// expectFault captures the observation published after a rejected write.
+func expectFault(t *testing.T, a *actor) <-chan state.View {
+	t.Helper()
+	published := make(chan state.View, 1)
+	publisher := NewMockLivePublisher(gomock.NewController(t))
+	publisher.EXPECT().PublishFault(gomock.Any()).Do(func(view state.View) { published <- view })
+	publisher.EXPECT().SetAttachHint(a.view.ID, state.AttachHint{}).AnyTimes()
+	a.manager.live = publisher
+	return published
 }

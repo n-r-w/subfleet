@@ -7,17 +7,18 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	dbstate "github.com/n-r-w/subfleet/internal/repository/sqlite"
-
+	"github.com/pressly/goose/v3"
 	"github.com/samber/mo"
-
 	"github.com/stretchr/testify/require"
 	"modernc.org/sqlite"
 
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	dbstate "github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 )
 
@@ -89,6 +90,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 		{id: 3, applied: true},
 		{id: 4, applied: true},
 		{id: 5, applied: true},
+		{id: 6, applied: true},
 	}, history)
 
 	// Act by issuing two credentials through the fresh repository.
@@ -140,6 +142,50 @@ func requireCredential(t *testing.T, db *sql.DB, token, owner string) {
 	require.NoError(t, db.QueryRowContext(t.Context(),
 		`SELECT EXISTS(SELECT 1 FROM orchestrators WHERE token_hash = ?)`, token).Scan(&rawStored))
 	require.False(t, rawStored)
+}
+
+// TestOpenUpgradesExecutionRevision checks that an existing history remains usable across migration.
+func TestOpenUpgradesExecutionRevision(t *testing.T) {
+	t.Parallel()
+	// Arrange a version-five session with an existing launch, cursor and completed result.
+	dir := t.TempDir()
+	writer := openMigrationDB(t, dir)
+	provider, err := goose.NewProvider(
+		goose.DialectSQLite3, writer, os.DirFS("../sqlite/migrations"), goose.WithDisableGlobalRegistry(true),
+	)
+	require.NoError(t, err)
+	_, err = provider.UpTo(t.Context(), 5)
+	require.NoError(t, err)
+	seedOrchestrator(t, writer, "orch-1", mo.None[string]())
+	seedOperatorSession(t, writer, "sf-1", "owner", "/project", state.Suspended, time.Unix(20, 0))
+	_, err = writer.ExecContext(t.Context(), `UPDATE sessions SET last_event_seq=2, outcome='completed';
+ INSERT INTO session_events VALUES ('sf-1',1,1,'session_created','{}',1),('sf-1',2,1,'turn_finished','{}',2);
+ INSERT INTO turn_results VALUES ('sf-1',1,'completed','saved result',NULL,2,1)`)
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	// Act by opening the old database through normal startup.
+	db, err := dbstate.New(t.Context(), dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	repo := New(db, nil)
+	views, err := repo.ReadSessions(t.Context(), "orch-1", "sf-1")
+
+	// Assert the initial revision is independent of the preserved history and result.
+	require.NoError(t, err)
+	require.Len(t, views, 1)
+	require.Equal(t, int64(1), views[0].Revision)
+	require.Equal(t, int64(2), views[0].LastSeq)
+	require.Equal(t, "saved result", views[0].Response.MustGet())
+
+	// Act by attempting a follow-up against the upgraded snapshot.
+	next := inputUpdate(views[0])
+	next.EventPromptNumber = 2
+	seq, err := repo.CommitTurn(t.Context(), next)
+
+	// Assert the next write continues the original history.
+	require.NoError(t, err)
+	require.Equal(t, int64(3), seq)
 }
 
 // TestOpenRefusesNewerSchema verifies that an older binary leaves newer data and constraints intact.
@@ -215,6 +261,7 @@ func TestOpenRollsBackMigration(t *testing.T) {
 		{id: 3, applied: true},
 		{id: 4, applied: true},
 		{id: 5, applied: true},
+		{id: 6, applied: true},
 	}, readHistory(t, db))
 	requireCredential(t, db, token, "orch-1")
 }

@@ -20,7 +20,7 @@ func TestCleanupKeepsUnacceptedStartPending(t *testing.T) {
 	t.Parallel()
 	// Arrange an unaccepted reservation whose retained driver is unavailable during shutdown.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	service := New(repo, nil, nil, nil, nil)
+	service := New(repo, nil, nil, nil, newPublisher(t), nil)
 	record := RecoveryRecord{
 		PendingRunID: mo.Some("run"),
 		View: state.View{
@@ -29,6 +29,7 @@ func TestCleanupKeepsUnacceptedStartPending(t *testing.T) {
 			Agent:       "worker",
 			Description: "task",
 			Status:      state.Starting,
+			Revision:    4,
 			LastSeq:     4,
 			HasRuntime:  true,
 			Outcome:     mo.None[state.Outcome](),
@@ -46,7 +47,7 @@ func TestCleanupKeepsUnacceptedStartPending(t *testing.T) {
 	repo.EXPECT().ReadRecovery(gomock.Any()).Return([]RecoveryRecord{record}, nil)
 	var cleanup TurnUpdate
 	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, u TurnUpdate, _ ...TurnUpdate) error { cleanup = u; return nil },
+		func(_ context.Context, u TurnUpdate, _ ...TurnUpdate) (int64, error) { cleanup = u; return 5, nil },
 	)
 	// Act by retrying the cold resource release after the actors have drained.
 	err := service.Close(t.Context())
@@ -63,13 +64,14 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	t.Parallel()
 	// Arrange a committed accepted turn whose driver is unavailable.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	service := New(repo, nil, nil, nil, nil)
+	service := New(repo, nil, nil, nil, newPublisher(t), nil)
 	view := state.View{
 		ID:          "sf-8",
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "accepted task",
 		Status:      state.Running,
+		Revision:    13,
 		LastSeq:     13,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -113,9 +115,9 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	repo.EXPECT().ReadRecovery(gomock.Any()).Return([]RecoveryRecord{record}, nil)
 	var current, candidate TurnUpdate
 	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, update TurnUpdate, following ...TurnUpdate) error {
+		func(_ context.Context, update TurnUpdate, following ...TurnUpdate) (int64, error) {
 			current, candidate = update, following[0]
-			return nil
+			return view.LastSeq + 2, nil
 		},
 	)
 
@@ -127,7 +129,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	require.Equal(t, state.TurnFinished, current.Event)
 	require.Equal(t, AssignmentClearPending, current.Assignment)
 	require.Equal(t, int64(2), current.PromptNumber)
-	require.Equal(t, view.LastSeq+1, current.View.LastSeq)
+	require.Equal(t, view.Revision+1, current.View.Revision)
 	require.Equal(t, started, current.StartedAt)
 	require.Equal(t, state.Error, current.View.Status)
 	require.Equal(t, state.Failed, current.View.Outcome.OrEmpty())
@@ -139,7 +141,7 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 	require.Equal(t, AssignmentKeep, candidate.Assignment)
 	require.Equal(t, int64(2), candidate.PromptNumber)
 	require.Equal(t, int64(3), candidate.EventPromptNumber)
-	require.Equal(t, view.LastSeq+2, candidate.View.LastSeq)
+	require.Equal(t, view.Revision+2, candidate.View.Revision)
 	require.True(t, candidate.SubmissionFailure.OrEmpty().Uncertain)
 	require.Empty(t, service.resident)
 }
@@ -152,13 +154,14 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 		// Arrange a recovered actor whose handle implements only AgentHandle.
 		ctrl := gomock.NewController(t)
 		repo := NewMockSessionRepository(ctrl)
-		service := New(repo, nil, nil, nil, nil)
+		service := New(repo, nil, nil, nil, newPublisher(t), nil)
 		a := newActor(service, state.View{
 			ID:          "sf-12",
 			LocalID:     "sf-1",
 			Agent:       "worker",
 			Description: "recovered plain",
 			Status:      state.Suspended,
+			Revision:    4,
 			LastSeq:     4,
 			HasRuntime:  true,
 			Outcome:     mo.Some(state.Completed),
@@ -167,7 +170,7 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 		})
 		handle := NewMockAgentHandle(ctrl)
 		handle.EXPECT().Close().Return(nil)
-		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(nil)
+		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any())
 		repo.EXPECT().ReadRecovery(gomock.Any()).Return(nil, nil)
 		activated := false
 
@@ -182,13 +185,11 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 			PaneScreen:       "",
 			Exited:           false,
 		})
-		_, hints := service.InspectLiveSessions()
 		service.BeginShutdown()
 		require.NoError(t, service.Close(t.Context()))
 
 		// Assert Activate ran and no attach hint was published.
 		require.True(t, activated)
-		require.NotContains(t, hints, a.view.ID)
 	})
 
 	t.Run("AttachableHandle publishes attach hint on recovery", func(t *testing.T) {
@@ -196,13 +197,15 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 		// Arrange a recovered actor whose handle implements AttachableHandle.
 		ctrl := gomock.NewController(t)
 		repo := NewMockSessionRepository(ctrl)
-		service := New(repo, nil, nil, nil, nil)
+		publisher := NewMockLivePublisher(ctrl)
+		service := New(repo, nil, nil, nil, publisher, nil)
 		a := newActor(service, state.View{
 			ID:          "sf-13",
 			LocalID:     "sf-2",
 			Agent:       "worker",
 			Description: "recovered attachable",
 			Status:      state.Suspended,
+			Revision:    4,
 			LastSeq:     4,
 			HasRuntime:  true,
 			Outcome:     mo.Some(state.Completed),
@@ -213,11 +216,16 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 			SocketPath: "/tmp/tmux-rec.sock",
 			PaneID:     "%9",
 		}
+		publisher.EXPECT().ExecutionCommitted(a.view.ID)
+		gomock.InOrder(
+			publisher.EXPECT().SetAttachHint(a.view.ID, expected),
+			publisher.EXPECT().SetAttachHint(a.view.ID, state.AttachHint{}).MinTimes(1),
+		)
 		attachable := NewMockAttachableHandle(ctrl)
 		attachable.EXPECT().AttachHint().Return(expected)
 		agentHandle := NewMockAgentHandle(ctrl)
 		agentHandle.EXPECT().Close().Return(nil)
-		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(nil)
+		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any())
 		repo.EXPECT().ReadRecovery(gomock.Any()).Return(nil, nil)
 		handle := attachableMockHandle{
 			MockAgentHandle:      agentHandle,
@@ -236,14 +244,10 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 			PaneScreen:       "",
 			Exited:           false,
 		})
-		_, hints := service.InspectLiveSessions()
 		service.BeginShutdown()
 		require.NoError(t, service.Close(t.Context()))
 
 		// Assert Activate ran, the attach hint was published, and shutdown cleared it.
 		require.True(t, activated)
-		require.Equal(t, expected, hints[a.view.ID])
-		_, hintsAfterClose := service.InspectLiveSessions()
-		require.NotContains(t, hintsAfterClose, a.view.ID)
 	})
 }

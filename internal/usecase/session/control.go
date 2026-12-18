@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"github.com/samber/mo"
@@ -91,7 +90,7 @@ func (s *Service) control(
 		return "", state.BlankMessage.WithDiagnostic(blankMessage)
 	}
 	for {
-		observed := s.SubscribeChanges()
+		observed := s.registrySnapshot()
 		views, readErr := s.repo.ReadSessions(ctx, owner, localID)
 		if readErr != nil {
 			return "", readErr
@@ -139,13 +138,13 @@ func (s *Service) enqueue(
 	}
 	a := s.resident[view.ID]
 	if a == nil {
-		if observed != s.wake {
+		if observed != s.registryChanged {
 			// A prior actor may have committed between the read and its eviction.
 			return mo.Some(observed), nil
 		}
 		if view.Status == state.Starting && s.reserving != 0 {
 			// The reservation can become readable just before Start installs its actor.
-			return mo.Some[<-chan struct{}](s.wake), nil
+			return mo.Some[<-chan struct{}](s.registryChanged), nil
 		}
 		if cmd.kind == stopCommand && !view.HasRuntime {
 			return mo.None[<-chan struct{}](), cmd.finishColdStop(view)
@@ -218,13 +217,12 @@ func (a *actor) nextCommand() (command, bool) {
 	return cmd, true
 }
 
-// evict retires an unused actor only if no command arrived during cleanup.
 // evict removes an idle actor only when no commands, workflow events, or faults remain pending.
 func (a *actor) evict(shutdown bool) bool {
 	a.manager.mu.Lock()
 	defer a.manager.mu.Unlock()
 	if !shutdown &&
-		(len(a.pending) != 0 || len(a.workflowEvents) != 0 || a.manager.faults[a.view.ID].Failure.IsSome()) {
+		(len(a.pending) != 0 || len(a.workflowEvents) != 0 || a.storageFault() != nil) {
 		return false
 	}
 	for i := range a.pending {
@@ -238,6 +236,7 @@ func (a *actor) evict(shutdown bool) bool {
 	}
 	a.workflowEvents = nil
 	delete(a.manager.resident, a.view.ID)
+	a.manager.signalRegistryLocked()
 	return true
 }
 
@@ -261,14 +260,7 @@ func (a *actor) drainWorkflowEvents(ctx context.Context) {
 		if !ok {
 			return
 		}
-		update := a.update(state.WorkflowEvent)
-		update.Workflow = mo.Some(req.event)
-		if !req.event.CreatedAt.IsZero() {
-			update.At = req.event.CreatedAt
-		}
-		if err := a.commit(ctx, update); err != nil {
-			slog.WarnContext(ctx, "commit workflow event in session actor", "session_id", a.view.ID, "error", err)
-		}
+		a.manager.appendWorkflowEvent(ctx, a.view.ID, req.event, true)
 		close(req.done)
 	}
 }

@@ -13,7 +13,7 @@ import (
 
 // Repository persists orchestrator verifiers and reads durable delegated session identities.
 type Repository interface {
-	ReadIdentity(ctx context.Context, id string) (state.Identity, bool, error)
+	ReadIdentity(ctx context.Context, id string) (identity state.Identity, accepted bool, revision int64, err error)
 	CreateOrchestrator(ctx context.Context, data NewOrchestrator) error
 	OrchestratorID(ctx context.Context, tokenHash string, parentSessionID mo.Option[string]) (string, error)
 }

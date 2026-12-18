@@ -42,6 +42,7 @@ import (
 	cataloguc "github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/clienthook"
 	hookuc "github.com/n-r-w/subfleet/internal/usecase/hook"
+	"github.com/n-r-w/subfleet/internal/usecase/live"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	operatoruc "github.com/n-r-w/subfleet/internal/usecase/operator"
 	orchestratoruc "github.com/n-r-w/subfleet/internal/usecase/orchestrator"
@@ -252,9 +253,10 @@ func newHookHarness(t *testing.T) *hookHarness {
 		Activation: mcpcontroller.FormatActivation,
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
-	sessions := sessionuc.New(repo, dirs, agents, workflows, map[driver.Kind]sessionuc.Driver{})
-	orchestrators := orchestratoruc.New(repo, dirs, sessions, time.Now)
-	statusSvc := statusuc.New(repo, sessions, time.Now)
+	observations := live.New()
+	sessions := sessionuc.New(repo, dirs, agents, workflows, observations, map[driver.Kind]sessionuc.Driver{})
+	orchestrators := orchestratoruc.New(repo, dirs, observations, time.Now)
+	statusSvc := statusuc.New(repo, observations, sessions.Shutdown(), time.Now)
 	hooks := hookuc.New(agents, orchestrators, statusSvc, workflows)
 
 	var reqCount atomic.Int64
@@ -558,8 +560,8 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	// Arrange first-turn acceptance and an active delegated workflow run for analyst.
 	acceptedView := analystView
 	acceptedView.Status = state.Running
-	acceptedView.LastSeq++
-	require.NoError(t, h.repo.CommitTurn(t.Context(), sessionuc.TurnUpdate{
+	acceptedView.Revision++
+	_, err = h.repo.CommitTurn(t.Context(), sessionuc.TurnUpdate{
 		FailedAssignment:  mo.None[string](),
 		View:              acceptedView,
 		Event:             state.TurnAccepted,
@@ -567,7 +569,6 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 		Prompt:            "",
 		Assignment:        sessionuc.AssignmentDeferPending,
 		Progress:          state.Progress{},
-		Workflow:          mo.None[workflow.Event](),
 		Detail:            nil,
 		SubmissionFailure: mo.None[state.FailureError](),
 		Binding:           sessionuc.PreparedLaunch{},
@@ -577,7 +578,8 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 		EventPromptNumber: 0,
 		At:                time.Now(),
 		StartedAt:         time.Time{},
-	}))
+	})
+	require.NoError(t, err)
 	analystActor, err := h.orchestrators.Identify(t.Context(), mo.Some(analystView.ID))
 	require.NoError(t, err)
 	delegatedRun, err := h.workflows.Activate(t.Context(), analystActor, mcpuc.Activation{

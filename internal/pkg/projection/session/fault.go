@@ -12,7 +12,7 @@ func OverlayWriteFault(
 	view state.View, faults map[string]state.View,
 ) (state.View, mo.Option[state.FailureError], bool) {
 	fault, found := faults[view.ID]
-	if !found || fault.LastSeq != view.LastSeq {
+	if !found || fault.Revision != view.Revision {
 		return view, mo.None[state.FailureError](), false
 	}
 

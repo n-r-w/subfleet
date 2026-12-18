@@ -23,7 +23,7 @@ func TestMisplacedOwnerToken(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionReader(ctrl)
 	live := NewMockLiveObserver(ctrl)
-	svc := New(repo, live, time.Now)
+	svc := New(repo, live, nil, time.Now)
 	repo.EXPECT().ReadSessions(gomock.Any(), "owner", credential).Return(nil, nil)
 
 	// Act by looking up the misplaced credential.
@@ -42,13 +42,14 @@ func TestStatusOverlaysLiveFault(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionReader(ctrl)
 	live := NewMockLiveObserver(ctrl)
-	svc := New(repo, live, time.Now)
+	svc := New(repo, live, nil, time.Now)
 	view := state.View{
 		ID:          "sf-7",
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "test",
 		Status:      state.Idle,
+		Revision:    7,
 		LastSeq:     7,
 		HasRuntime:  false,
 		Outcome:     mo.Some(state.Completed),
@@ -56,6 +57,7 @@ func TestStatusOverlaysLiveFault(t *testing.T) {
 		Failure:     mo.None[state.FailureError](),
 	}
 	fault := view
+	view.LastSeq++ // History advanced independently after the write fault.
 	fault.Status = state.Error
 	fault.Failure = mo.Some(state.FailureError{
 		Code:           "storage_write_failed",
@@ -71,5 +73,6 @@ func TestStatusOverlaysLiveFault(t *testing.T) {
 
 	// Assert the live fault replaces the committed view.
 	require.NoError(t, err)
+	fault.LastSeq = view.LastSeq
 	require.Equal(t, []state.View{fault}, got)
 }

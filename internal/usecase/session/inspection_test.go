@@ -22,35 +22,6 @@ type attachableMockHandle struct {
 	*MockAttachableHandle
 }
 
-// TestHistoryWakeupsCoalesceIndependently verifies neither slow readers nor unrelated sessions block the publisher.
-func TestHistoryWakeupsCoalesceIndependently(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		// Arrange two readers for one session and a reader for a different session.
-		service := New(nil, nil, nil, nil, nil)
-		first, closeFirst := service.SubscribeHistory("sf-1")
-		second, closeSecond := service.SubscribeHistory("sf-1")
-		unrelated, closeUnrelated := service.SubscribeHistory("sf-2")
-		defer closeSecond()
-		defer closeUnrelated()
-
-		// Act by publishing many commits without reading from any subscriber.
-		for range 100 {
-			service.notify("sf-1")
-		}
-
-		// Assert each relevant subscriber has one wakeup and explicit release prevents future delivery.
-		require.Len(t, first, 1)
-		require.Len(t, second, 1)
-		require.Empty(t, unrelated)
-		<-first
-		closeFirst()
-		service.notify("sf-1")
-		require.Empty(t, first)
-		require.Len(t, second, 1)
-	})
-}
-
 // TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle checks submit attach-hint handling.
 func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 	t.Parallel()
@@ -64,6 +35,7 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 			Agent:       "worker",
 			Description: "plain handle",
 			Status:      state.Running,
+			Revision:    1,
 			LastSeq:     1,
 			HasRuntime:  false,
 			Outcome:     mo.None[state.Outcome](),
@@ -84,8 +56,7 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 		})
 
 		// Assert no attach hint is published for the session.
-		_, hints := a.manager.InspectLiveSessions()
-		require.NotContains(t, hints, a.view.ID)
+		require.Same(t, handle, a.handle)
 	})
 
 	t.Run("AttachableHandle publishes and clears attach hint", func(t *testing.T) {
@@ -98,6 +69,7 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 			Agent:       "worker",
 			Description: "attachable handle",
 			Status:      state.Running,
+			Revision:    1,
 			LastSeq:     1,
 			HasRuntime:  false,
 			Outcome:     mo.None[state.Outcome](),
@@ -116,6 +88,9 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 			MockAttachableHandle: attachable,
 		}
 
+		publisher := NewMockLivePublisher(ctrl)
+		a.manager.live = publisher
+		publisher.EXPECT().SetAttachHint(a.view.ID, expected)
 		// Act by finishing submission and then detaching the actor.
 		a.finishSubmit(t.Context(), workerResult{
 			epoch:    a.epoch,
@@ -125,20 +100,18 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 			err:      nil,
 			closeErr: nil,
 		})
-		_, hints := a.manager.InspectLiveSessions()
-		require.Equal(t, expected, hints[a.view.ID])
+		// Assert the hint was published before detaching.
+		require.True(t, ctrl.Satisfied())
 
+		// Act and assert detach removes the hint.
+		publisher.EXPECT().SetAttachHint(a.view.ID, state.AttachHint{})
 		a.detach()
-
-		// Assert detach clears the published attach hint.
-		_, hintsAfterDetach := a.manager.InspectLiveSessions()
-		require.NotContains(t, hintsAfterDetach, a.view.ID)
+		require.True(t, ctrl.Satisfied())
 	})
 }
 
-// TestRecordWorkflowEventNonResidentBroadcastsFleetAndHistory verifies mirrored workflow events on non-resident
-// sessions wake both fleet change subscribers and per-session history subscribers when persistence succeeds.
-func TestRecordWorkflowEventNonResidentBroadcastsFleetAndHistory(t *testing.T) {
+// TestRecordWorkflowEventPublishesAfterCommit checks publication on both journal paths.
+func TestRecordWorkflowEventPublishesAfterCommit(t *testing.T) {
 	t.Parallel()
 	event := workflow.Event{
 		RunID:      "wf-1",
@@ -159,50 +132,69 @@ func TestRecordWorkflowEventNonResidentBroadcastsFleetAndHistory(t *testing.T) {
 		CreatedAt:         time.Date(2026, 12, 17, 6, 0, 0, 0, time.UTC),
 	}
 
-	t.Run("persisted event wakes fleet and session history", func(t *testing.T) {
+	t.Run("persisted event publishes a workflow change", func(t *testing.T) {
 		t.Parallel()
-		// Arrange a non-resident session with fleet and per-session history subscribers.
+		// Arrange a non-resident session with a live publisher.
 		repo := NewMockSessionRepository(gomock.NewController(t))
-		repo.EXPECT().AppendWorkflowEvent(gomock.Any(), "sf-1", event).Return(nil)
-		service := New(repo, nil, nil, nil, nil)
-		fleetWake := service.SubscribeChanges()
-		historyWake, closeHistory := service.SubscribeHistory("sf-1")
-		unrelatedWake, closeUnrelated := service.SubscribeHistory("sf-2")
-		defer closeHistory()
-		defer closeUnrelated()
-
-		// Act by recording a workflow event on the non-resident session.
+		repo.EXPECT().AppendWorkflowEvent(gomock.Any(), "sf-1", event, false).Return(nil)
+		publisher := NewMockLivePublisher(gomock.NewController(t))
+		service := New(repo, nil, nil, nil, publisher, nil)
+		// Assert only a workflow commit is published.
+		publisher.EXPECT().WorkflowCommitted("sf-1")
+		// Act through the non-resident path.
 		service.RecordWorkflowEvent(t.Context(), "sf-1", event)
+	})
 
-		// Assert fleet changes are broadcast and only the target session history is signaled.
-		select {
-		case <-fleetWake:
-		default:
-			require.FailNow(t, "expected fleet change wakeup to be closed")
-		}
-		require.Len(t, historyWake, 1)
-		require.Empty(t, unrelatedWake)
+	t.Run("resident workflow change preserves an execution fault", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			// Arrange a resident actor pinned by an execution write fault.
+			repo := NewMockSessionRepository(gomock.NewController(t))
+			publisher := NewMockLivePublisher(gomock.NewController(t))
+			service := New(repo, nil, nil, nil, publisher, nil)
+			view := state.View{
+				ID:          "sf-1",
+				LocalID:     "sf-1",
+				Agent:       "worker",
+				Description: "fault",
+				Status:      state.Error,
+				Revision:    3,
+				LastSeq:     5,
+				HasRuntime:  false,
+				Outcome:     mo.Some(state.Failed),
+				Response:    mo.None[string](),
+				Failure: mo.Some(state.FailureError{
+					Code:           codeStorage,
+					Cause:          errors.New("write failed"),
+					Uncertain:      false,
+					MayHaveEffects: false,
+				}),
+			}
+			publisher.EXPECT().WorkflowCommitted(view.ID)
+			publisher.EXPECT().SetAttachHint(view.ID, state.AttachHint{}).AnyTimes()
+			a := newActor(service, view)
+			service.resident[view.ID] = a
+			service.actors.Add(1)
+			go a.run(t.Context())
+			repo.EXPECT().AppendWorkflowEvent(gomock.Any(), view.ID, event, true).Return(nil)
+
+			// Act through the resident mailbox.
+			service.RecordWorkflowEvent(t.Context(), view.ID, event)
+			close(service.shutdown)
+
+			// Assert only the history changed.
+			service.actors.Wait()
+			require.Equal(t, view, a.view)
+		})
 	})
 
 	t.Run("append error does not wake fleet or history", func(t *testing.T) {
 		t.Parallel()
 		// Arrange a repository failure when appending a workflow event to a non-resident session.
 		repo := NewMockSessionRepository(gomock.NewController(t))
-		repo.EXPECT().AppendWorkflowEvent(gomock.Any(), "sf-1", event).Return(errors.New("write failed"))
-		service := New(repo, nil, nil, nil, nil)
-		fleetWake := service.SubscribeChanges()
-		historyWake, closeHistory := service.SubscribeHistory("sf-1")
-		defer closeHistory()
-
-		// Act by attempting to record the workflow event.
+		repo.EXPECT().AppendWorkflowEvent(gomock.Any(), "sf-1", event, false).Return(errors.New("write failed"))
+		service := New(repo, nil, nil, nil, NewMockLivePublisher(gomock.NewController(t)), nil)
+		// Act and assert no notification reaches the publisher.
 		service.RecordWorkflowEvent(t.Context(), "sf-1", event)
-
-		// Assert neither fleet nor history subscribers are woken on error.
-		select {
-		case <-fleetWake:
-			require.FailNow(t, "unexpected fleet change wakeup on append error")
-		default:
-		}
-		require.Empty(t, historyWake)
 	})
 }

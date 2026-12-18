@@ -33,7 +33,7 @@ SELECT
     COALESCE(MAX(COALESCE(s.last_turn_at_ms, s.updated_at_ms)), 0)
 FROM sessions s
 JOIN roots rt ON rt.session_id = s.id
-LEFT JOIN fault_overrides fo ON fo.session_id = s.id AND fo.expected_seq = s.last_event_seq
+` + faultOverrideJoin + `
 WHERE rt.project_git_dir = ? AND rt.project_dir = ?`
 
 	row := webmonitor.ProjectRow{
@@ -104,7 +104,7 @@ func queryProjectMatchingStatsTx(
 SELECT COUNT(*), COUNT(DISTINCT rt.root_orchestrator_id)
 FROM sessions s
 JOIN roots rt ON rt.session_id = s.id
-LEFT JOIN fault_overrides fo ON fo.session_id = s.id AND fo.expected_seq = s.last_event_seq
+` + faultOverrideJoin + `
 WHERE ` + whereSQL
 
 	if scanErr := tx.QueryRowContext(ctx, statement, args...).Scan(&totalMatching, &totalGroups); scanErr != nil {
@@ -128,7 +128,7 @@ func queryProjectGroupIDsPageTx(
 SELECT rt.root_orchestrator_id
 FROM sessions s
 JOIN roots rt ON rt.session_id = s.id
-LEFT JOIN fault_overrides fo ON fo.session_id = s.id AND fo.expected_seq = s.last_event_seq
+` + faultOverrideJoin + `
 WHERE ` + whereSQL + `
 GROUP BY rt.root_orchestrator_id
 ORDER BY
@@ -200,7 +200,7 @@ SELECT ` + webSessionBaseColumns + `, (fo.session_id IS NOT NULL), ` + matchedEx
 		webSessionLaunchColumns + currentResult + `
 JOIN roots rt ON rt.session_id = s.id
 JOIN orchestrators so ON so.id = s.orchestrator_id
-LEFT JOIN fault_overrides fo ON fo.session_id = s.id AND fo.expected_seq = s.last_event_seq
+` + faultOverrideJoin + `
 WHERE rt.project_git_dir = ? AND rt.project_dir = ?
   AND rt.root_orchestrator_id IN (` + strings.Join(placeholders, ",") + `)
 ORDER BY (COALESCE(fo.status, s.status) IN ` + activeStatuses + `) DESC,
@@ -282,14 +282,14 @@ func buildFaultOverridesCTE(faults []webmonitor.FaultOverride) (cte string, args
 	}
 	const faultArgCount = 3
 	var b strings.Builder
-	b.WriteString("fault_overrides(session_id, expected_seq, status) AS (VALUES ")
+	b.WriteString("fault_overrides(session_id, expected_revision, status) AS (VALUES ")
 	args = make([]any, 0, len(faults)*faultArgCount)
 	for i, fault := range faults {
 		if i > 0 {
 			b.WriteByte(',')
 		}
 		b.WriteString("(?, ?, ?)")
-		args = append(args, fault.SessionID, fault.ExpectedLastSeq, string(fault.Status))
+		args = append(args, fault.SessionID, fault.ExpectedRevision, string(fault.Status))
 	}
 	b.WriteByte(')')
 	return b.String(), args

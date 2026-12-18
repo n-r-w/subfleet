@@ -1,0 +1,113 @@
+//go:build !integration
+
+package live
+
+import (
+	"testing"
+	"testing/synctest"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+)
+
+// TestHistoryWakeupsCoalesceIndependently verifies neither slow readers nor unrelated sessions block the publisher.
+func TestHistoryWakeupsCoalesceIndependently(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange two readers for one session and a reader for a different session.
+		service := New()
+		first, closeFirst := service.SubscribeHistory("sf-1")
+		second, closeSecond := service.SubscribeHistory("sf-1")
+		unrelated, closeUnrelated := service.SubscribeHistory("sf-2")
+		defer closeSecond()
+		defer closeUnrelated()
+
+		// Act by publishing many commits without reading from any subscriber.
+		for range 100 {
+			service.ExecutionCommitted("sf-1")
+		}
+
+		// Assert each relevant subscriber has one wakeup and explicit release prevents future delivery.
+		require.Len(t, first, 1)
+		require.Len(t, second, 1)
+		require.Empty(t, unrelated)
+		<-first
+		closeFirst()
+		service.ExecutionCommitted("sf-1")
+		require.Empty(t, first)
+		require.Len(t, second, 1)
+	})
+}
+
+// TestObservationLifetime checks that only execution commits retire transient faults.
+func TestObservationLifetime(t *testing.T) {
+	t.Parallel()
+	// Arrange readers before publishing a fault and an attachment.
+	service := New()
+	fleet := service.SubscribeChanges()
+	history, release := service.SubscribeHistory("sf-1")
+	defer release()
+	view := state.View{
+		ID:          "sf-1",
+		LocalID:     "sf-1",
+		Agent:       "worker",
+		Description: "fault",
+		Status:      state.Error,
+		Revision:    3,
+		LastSeq:     5,
+		HasRuntime:  false,
+		Outcome:     mo.Some(state.Failed),
+		Response:    mo.None[string](),
+		Failure:     mo.None[state.FailureError](),
+	}
+	hint := state.AttachHint{
+		SocketPath: "socket",
+		PaneID:     "%3",
+	}
+
+	// Act without committing history.
+	service.PublishFault(view)
+	service.SetAttachHint(view.ID, hint)
+
+	// Assert only fleet readers wake and snapshots are independent.
+	select {
+	case <-fleet:
+	default:
+		t.Fatal("missing fault wake")
+	}
+	require.Empty(t, history)
+	faults, hints := service.InspectLiveSessions()
+	require.Equal(t, view, faults[view.ID])
+	require.Equal(t, hint, hints[view.ID])
+	delete(faults, view.ID)
+	delete(hints, view.ID)
+	delete(service.InspectLiveFaults(), view.ID)
+
+	// Act on a history-only commit.
+	fleet = service.SubscribeChanges()
+	service.WorkflowCommitted(view.ID)
+
+	// Assert both readers wake without losing either overlay.
+	select {
+	case <-fleet:
+	default:
+		t.Fatal("missing workflow wake")
+	}
+	require.Len(t, history, 1)
+	fault, ok := service.WriteFault(view.ID)
+	require.True(t, ok)
+	require.Equal(t, view, fault)
+	_, hints = service.InspectLiveSessions()
+	require.Equal(t, hint, hints[view.ID])
+
+	// Act on execution progress and detach.
+	service.ExecutionCommitted(view.ID)
+	service.SetAttachHint(view.ID, state.AttachHint{})
+
+	// Assert both overlays have retired.
+	faults, hints = service.InspectLiveSessions()
+	require.Empty(t, faults)
+	require.Empty(t, hints)
+}

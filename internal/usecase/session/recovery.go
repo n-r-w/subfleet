@@ -117,7 +117,7 @@ func (a *actor) activateRecovered(ctx context.Context, recovered RecoveredHandle
 	s.mu.Unlock()
 	if a.handle != nil {
 		if attachable, ok := a.handle.(AttachableHandle); ok {
-			s.setAttachHint(a.view.ID, attachable.AttachHint())
+			s.live.SetAttachHint(a.view.ID, attachable.AttachHint())
 		}
 	}
 	recovered.Activate(lifetime)

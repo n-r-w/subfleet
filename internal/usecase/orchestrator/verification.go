@@ -52,7 +52,7 @@ func (s *Service) identify(
 			Depth:          0,
 		}, nil
 	}
-	identity, accepted, err := s.repo.ReadIdentity(ctx, id)
+	identity, accepted, revision, err := s.repo.ReadIdentity(ctx, id)
 	if err != nil {
 		return state.Identity{}, fmt.Errorf("read delegated identity: %w", err)
 	}
@@ -62,7 +62,7 @@ func (s *Service) identify(
 	if !accepted {
 		// A failed acceptance write leaves the reservation unchanged until recovery.
 		fault, failed := s.faults.WriteFault(id)
-		if failed {
+		if failed && fault.Revision == revision {
 			return state.Identity{}, state.InvalidSession.WithCause(fault.Failure.OrEmpty())
 		}
 		if requireAccepted {

@@ -53,7 +53,7 @@ func (s *Service) Start(ctx context.Context, owner string, actor state.Identity,
 	s.mu.Lock()
 	s.reserving--
 	if err != nil {
-		s.broadcastLocked()
+		s.signalRegistryLocked()
 		s.mu.Unlock()
 		s.actors.Done()
 		if assigned {
@@ -90,9 +90,9 @@ func (s *Service) Start(ctx context.Context, owner string, actor state.Identity,
 	a.pendingRunID = mo.TupleToOption(run.ID, assigned)
 	a.pending = append(a.pending, started)
 	s.resident[view.ID] = a
-	s.broadcastLocked()
-	s.signalHistoryLocked(view.ID)
+	s.signalRegistryLocked()
 	s.mu.Unlock()
+	s.live.ExecutionCommitted(view.ID)
 	go a.run(context.WithoutCancel(ctx))
 	if _, startErr := started.wait(ctx); startErr != nil {
 		return "", startErr

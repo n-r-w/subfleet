@@ -1,6 +1,6 @@
 # Architecture: RM11.1 Execution and history refactoring before Workbench
 
-**Status: planned.** This is a separate prerequisite for [RM12](../../../roadmap.md#rm12planned-subfleet-web-workbench-for-managed-orchestrator-execution-and-fleet-supervision). Accept it against the existing delegated execution path before implementing managed chats. This document fixes the responsibility boundaries, not an implementation plan.
+**Status: planned.** This is a separate prerequisite for [RM12](../../../roadmap.md#rm12planned-subfleet-web-workbench-for-managed-orchestrator-execution-and-fleet-supervision). Accept it against the existing delegated execution path before implementing managed chats. This document fixes the responsibility boundaries. See the [implementation plan](preliminary-refactoring-plan.md) for the transition and verification steps.
 
 ## Architectural Goals and Constraints
 
@@ -102,7 +102,7 @@ Keep MCP, Operator API, web stream, CLI and configuration behavior unchanged apa
 
 - Order current launch, follow-up, cancellation and retry decisions against the same attempt identity. Represent in-flight preparation before slow work. A late completion cannot reactivate a cancelled attempt.
 - Commit before acknowledging a durability barrier. A failed write cannot authorize dispatch. Drain valid terminal observations before synthesizing a stopped result. Never replay a possibly delivered input to repair a history conflict.
-- Replace post-commit workflow mirroring with ordered references to authoritative facts. Preserve the distinction between successful workflow changes and optional presentation failures. Never make activation depend on a second transcript copy.
+- Workflow selects which events appear in conversation history. A replacement contributes only the replacement event, not the successor's activation. Commit each selected activity reference in the same transaction as the workflow change. If the reference cannot be recorded, roll back the change. Post-commit presentation or notification failures cannot undo it.
 - Use execution revision and attempt identity for write faults and stale execution checks. Use activity order for history bounds, paging and replay. A history-only change must neither cause an execution fault nor conceal a real one.
 
 ## Configuration
@@ -129,7 +129,7 @@ Restore outstanding attempts and retained resources before accepting new work. P
 
 - Verify real delegated start, follow-up, steering, Stop, status and wait through public entry points. Cover idle release, cold resume, driver loss, retained terminal recovery and shutdown.
 - Reproduce both orderings of ISS.05 with real SQLite. Require one delivered follow-up, one occurrence of the workflow event, the previous result intact and no spurious fault. Separately prove that an actual stale execution write is still rejected.
-- Check history readers, live updates, fault visibility, reload and authorization. Preserve existing end-to-end assertions, including the distinction between workflow success and failed optional mirroring.
+- Check history readers, live updates, fault visibility, reload and authorization. Preserve existing end-to-end assertions, covering both rollback on mandatory reference failure and durable workflow success despite optional presentation failure.
 - Verify import direction, driver conformance and race-enabled project checks. Close ISS.05 only on verified correction. Reconcile the [RM12 draft](solution.md) with the accepted structure before implementing Workbench.
 
 ## Architectural Decisions
@@ -153,7 +153,7 @@ One local daemon owns execution and its SQLite state. RM11.1 needs independent a
 
 ## Open Questions
 
-No open scope decisions. Storage conversion, exact contracts and test fixtures require a dedicated implementation design before coding.
+No open scope decisions. The [implementation plan](preliminary-refactoring-plan.md) covers storage conversion, contract changes and verification.
 
 ## Standards Deviations
 

@@ -43,7 +43,7 @@ func TestBlankSendKeepsItsOwnDiagnostic(t *testing.T) {
 	t.Parallel()
 	// Arrange an authenticated owner with no session lookup expected.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	service := New(repo, nil, nil, nil, nil)
+	service := New(repo, nil, nil, nil, newPublisher(t), nil)
 
 	// Act by sending a whitespace-only follow-up.
 	err := service.Send(t.Context(), "orch-1", "sf-1", " \t")
@@ -58,20 +58,36 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 	t.Parallel()
 	// Arrange a committed cold result and an unavailable launch record.
 	repo := NewMockSessionRepository(gomock.NewController(t))
-	service := New(repo, nil, nil, nil, nil)
+	service := New(repo, nil, nil, nil, newPublisher(t), nil)
 	view := state.View{
 		ID:          "sf-7",
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "test",
 		Status:      state.Suspended,
+		Revision:    8,
 		LastSeq:     8,
 		HasRuntime:  false,
 		Outcome:     mo.Some(state.Completed),
 		Response:    mo.Some("first"),
 		Failure:     mo.None[state.FailureError](),
 	}
-	repo.EXPECT().ReadSessions(gomock.Any(), "orch-1", "sf-1").Return([]state.View{view}, nil)
+	// Arrange an older read that races with the last actor's commit and eviction.
+	stale := view
+	stale.Revision--
+	stale.LastSeq--
+	stale.Outcome = mo.Some(state.Failed)
+	stale.Response = mo.None[string]()
+	a := newActor(service, view)
+	service.resident[view.ID] = a
+	gomock.InOrder(
+		repo.EXPECT().ReadSessions(gomock.Any(), "orch-1", "sf-1").DoAndReturn(
+			func(context.Context, string, string) ([]state.View, error) {
+				require.True(t, a.evict(false))
+				return []state.View{stale}, nil
+			}),
+		repo.EXPECT().ReadSessions(gomock.Any(), "orch-1", "sf-1").Return([]state.View{view}, nil),
+	)
 	// Act on an already released conversation.
 	outcome, err := service.Stop(t.Context(), "orch-1", "sf-1")
 	// Assert the committed result is still authoritative for stop.
@@ -89,6 +105,7 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 		Agent:       "worker",
 		Description: "test",
 		Status:      state.Running,
+		Revision:    5,
 		LastSeq:     5,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -118,10 +135,10 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 	}
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.Output && reflect.DeepEqual(u.Progress, progress) && u.View.LastSeq == 6
+			return u.Event == state.Output && reflect.DeepEqual(u.Progress, progress) && u.View.Revision == 6
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnFinished && u.View.Outcome.OrEmpty() == state.Stopped && u.View.LastSeq == 7
+			return u.Event == state.TurnFinished && u.View.Outcome.OrEmpty() == state.Stopped && u.View.Revision == 7
 		})),
 	)
 	// Act on the drain and on a delayed commit barrier from the released handle.
@@ -162,6 +179,7 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 		Agent:       "worker",
 		Description: "test",
 		Status:      state.Running,
+		Revision:    5,
 		LastSeq:     5,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -219,6 +237,7 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 		Agent:       "worker",
 		Description: "test",
 		Status:      state.Running,
+		Revision:    5,
 		LastSeq:     5,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -279,6 +298,7 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 		Agent:       "worker",
 		Description: "test",
 		Status:      state.Running,
+		Revision:    5,
 		LastSeq:     5,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -295,12 +315,12 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 	closeErr := errors.New("independent process close failure")
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.TurnFinished && u.View.LastSeq == 6 && u.View.Outcome.OrEmpty() == state.Failed &&
+			return u.Event == state.TurnFinished && u.View.Revision == 6 && u.View.Outcome.OrEmpty() == state.Failed &&
 				u.View.Failure.OrEmpty().Code == codeTurn && u.View.Failure.OrEmpty().Error() == readerErr.Error() &&
 				!u.View.Failure.OrEmpty().Uncertain
 		})),
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
-			return u.Event == state.SessionSuspended && u.View.LastSeq == 7 &&
+			return u.Event == state.SessionSuspended && u.View.Revision == 7 &&
 				u.Detail.Error() == "stop: independent interrupt write failure\nindependent process close failure"
 		})),
 	)
@@ -339,6 +359,7 @@ func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 		Agent:       "worker",
 		Description: "test",
 		Status:      state.Suspended,
+		Revision:    8,
 		LastSeq:     8,
 		HasRuntime:  false,
 		Outcome:     mo.Some(state.Completed),

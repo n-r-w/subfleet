@@ -8,7 +8,6 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 const (
@@ -173,7 +172,7 @@ func (u TurnUpdate) failed(status state.Status, failure state.FailureError) Turn
 
 // newTurnUpdate appends the next ordered event to its predecessor without publishing it.
 func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind state.EventKind) TurnUpdate {
-	view.LastSeq++
+	view.Revision++
 	update := TurnUpdate{
 		FailedAssignment:  mo.None[string](),
 		View:              view,
@@ -182,7 +181,6 @@ func newTurnUpdate(view state.View, number int64, startedAt time.Time, kind stat
 		Prompt:            "",
 		Assignment:        AssignmentKeep,
 		Progress:          state.Progress{},
-		Workflow:          mo.None[workflow.Event](),
 		Detail:            nil,
 		SubmissionFailure: mo.None[state.FailureError](),
 		Binding:           PreparedLaunch{},
@@ -224,7 +222,8 @@ func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply stat
 
 // commit publishes a transition only after SQLite succeeds, or installs a live failure overlay.
 func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error {
-	if err := a.manager.repo.CommitTurn(ctx, update, following...); err != nil {
+	lastSeq, err := a.manager.repo.CommitTurn(ctx, update, following...)
+	if err != nil {
 		diagnostic := update
 		if update.Event == state.Output && len(following) != 0 {
 			// A native batch can carry its failure or terminal details after its progress.
@@ -245,7 +244,7 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 			a.view.Outcome = mo.Some(state.Failed)
 		}
 		a.view.Failure = mo.Some(failure)
-		a.manager.publishFault(a.view)
+		a.manager.live.PublishFault(a.view)
 		a.replyStart(reply)
 		a.logWriteFault(ctx, update.Event, cause)
 		return err
@@ -258,12 +257,13 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 		update = following[len(following)-1]
 	}
 	a.view = update.View
+	a.view.LastSeq = lastSeq
 	if a.view.Status != state.Starting {
 		a.pendingRunID = mo.None[string]()
 	}
 	a.saved.PromptNumber = update.PromptNumber
 	a.startedAt = update.StartedAt
-	a.manager.notify(a.view.ID)
+	a.manager.live.ExecutionCommitted(a.view.ID)
 	return nil
 }
 

@@ -208,7 +208,7 @@ func TestWebMonitorFaultOverridesOrderingAndNullLastTurn(t *testing.T) {
 	now := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
 	dir := "/srv/faults"
 
-	// Running session whose live write fault overrides status to error at seq 4.
+	// Running session whose live write fault overrides status at revision 1 despite four history entries.
 	seedWebSession(t, writer, webSeed{
 		id:            "sf-running-faulted",
 		orchID:        "orch-1",
@@ -227,7 +227,7 @@ func TestWebMonitorFaultOverridesOrderingAndNullLastTurn(t *testing.T) {
 		turnStartedAt: mo.None[time.Time](),
 		lastTurnAt:    mo.Some(now.Add(-20 * time.Minute)),
 	})
-	// Running session with a STALE fault (expected_seq=1 != last_event_seq=5), so it stays running.
+	// Running session with a stale fault (a different execution revision), so it stays running.
 	seedWebSession(t, writer, webSeed{
 		id:            "sf-running-stale-fault",
 		orchID:        "orch-1",
@@ -267,8 +267,8 @@ func TestWebMonitorFaultOverridesOrderingAndNullLastTurn(t *testing.T) {
 	})
 
 	faults := []webmonitor.FaultOverride{
-		{SessionID: "sf-running-faulted", ExpectedLastSeq: 4, Status: state.Error},
-		{SessionID: "sf-running-stale-fault", ExpectedLastSeq: 1, Status: state.Error},
+		{SessionID: "sf-running-faulted", ExpectedRevision: 1, Status: state.Error},
+		{SessionID: "sf-running-stale-fault", ExpectedRevision: 5, Status: state.Error},
 	}
 
 	// Act by listing projects, listing all sessions, and filtering by status=error with faults applied.

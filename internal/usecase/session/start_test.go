@@ -56,7 +56,7 @@ func TestStartGitCommonDirHandling(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			catalog, dirs := NewMockCatalogPolicy(ctrl), NewMockProjectDirResolver(ctrl)
 			repo, adapter := NewMockSessionRepository(ctrl), NewMockDriver(ctrl)
-			service := New(repo, dirs, catalog, nil, map[driver.Kind]Driver{driver.PiRPC: adapter})
+			service := New(repo, dirs, catalog, nil, newPublisher(t), map[driver.Kind]Driver{driver.PiRPC: adapter})
 			settings := LaunchSettings{
 				Initiator:      "reader",
 				Agent:          "worker",

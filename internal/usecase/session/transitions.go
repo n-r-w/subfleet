@@ -131,7 +131,7 @@ func (a *actor) commitObservation(
 	}
 	updates = append(updates, following...)
 	for i := range updates {
-		updates[i].View.LastSeq = a.view.LastSeq + int64(i) + 1
+		updates[i].View.Revision = a.view.Revision + int64(i) + 1
 	}
 	return a.commit(ctx, updates[0], updates[1:]...)
 }

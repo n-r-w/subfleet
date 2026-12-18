@@ -11,6 +11,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
 )
@@ -20,6 +21,28 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 	t.Parallel()
 	// Arrange a session with a recorded initiator and launch settings.
 	repo, _ := openOperatorRepo(t)
+	created := reserveSession(t, repo)
+
+	// Act by reading the saved launch directly and through recovery.
+	saved, _, err := repo.ReadLaunch(t.Context(), created.ID)
+	require.NoError(t, err)
+	records, err := repo.ReadRecovery(t.Context())
+	require.NoError(t, err)
+
+	// Assert direct and recovery reads restore the initiator and launch metadata.
+	require.Equal(t, "antigravity-acp", saved.Backend)
+	require.False(t, saved.Accepted)
+	require.Equal(t, "pi", saved.Initiator)
+	require.Equal(t, "gemini-2.5-pro", saved.Model)
+	require.Equal(t, "high", saved.Thinking)
+	require.Len(t, records, 1)
+	require.Equal(t, saved, records[0].Saved)
+	require.Equal(t, created, records[0].View)
+}
+
+// reserveSession creates a starting session with a saved launch.
+func reserveSession(t *testing.T, repo *Service) state.View {
+	t.Helper()
 	created, err := repo.CreateSession(t.Context(), session.NewSession{
 		Assignment: mo.None[workflow.Run](),
 
@@ -69,19 +92,5 @@ func TestReadLaunchAndRecoveryRestoreLaunchMetadata(t *testing.T) {
 		CreatedAt: time.Unix(100, 0),
 	})
 	require.NoError(t, err)
-
-	// Act by reading the saved launch directly and through recovery.
-	saved, _, err := repo.ReadLaunch(t.Context(), created.ID)
-	require.NoError(t, err)
-	records, err := repo.ReadRecovery(t.Context())
-	require.NoError(t, err)
-
-	// Assert direct and recovery reads restore the initiator and launch metadata.
-	require.Equal(t, "antigravity-acp", saved.Backend)
-	require.False(t, saved.Accepted)
-	require.Equal(t, "pi", saved.Initiator)
-	require.Equal(t, "gemini-2.5-pro", saved.Model)
-	require.Equal(t, "high", saved.Thinking)
-	require.Len(t, records, 1)
-	require.Equal(t, saved, records[0].Saved)
+	return created
 }

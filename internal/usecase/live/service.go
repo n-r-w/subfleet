@@ -1,0 +1,142 @@
+// Package live maintains transient observations and coalescing change signals.
+package live
+
+import (
+	"maps"
+	"sync"
+
+	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	"github.com/n-r-w/subfleet/internal/usecase/session"
+	"github.com/n-r-w/subfleet/internal/usecase/status"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+)
+
+// Service owns observation snapshots, never execution eligibility.
+type Service struct {
+	mu      sync.Mutex
+	wake    chan struct{}
+	faults  map[string]state.View
+	hints   map[string]state.AttachHint
+	history map[string]map[chan struct{}]struct{}
+}
+
+var (
+	_ session.LivePublisher         = (*Service)(nil)
+	_ operator.SessionSource        = (*Service)(nil)
+	_ orchestrator.WriteFaultReader = (*Service)(nil)
+	_ status.LiveObserver           = (*Service)(nil)
+	_ webmonitor.SessionSource      = (*Service)(nil)
+)
+
+// New creates a shared observation source for the daemon.
+func New() *Service {
+	return &Service{
+		mu:      sync.Mutex{},
+		wake:    make(chan struct{}),
+		faults:  make(map[string]state.View),
+		hints:   make(map[string]state.AttachHint),
+		history: make(map[string]map[chan struct{}]struct{}),
+	}
+}
+
+// WriteFault returns the live write-fault snapshot for sessionID, if one is active.
+func (s *Service) WriteFault(sessionID string) (state.View, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fault, ok := s.faults[sessionID]
+	return fault, ok
+}
+
+// SubscribeChanges returns the channel closed on the next committed-state or write-fault change.
+func (s *Service) SubscribeChanges() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.wake
+}
+
+// ExecutionCommitted retires a prior write fault and wakes fleet and history readers.
+func (s *Service) ExecutionCommitted(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.faults, id)
+	s.broadcastLocked()
+	s.signalHistoryLocked(id)
+}
+
+// WorkflowCommitted wakes readers without changing execution observations.
+func (s *Service) WorkflowCommitted(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.broadcastLocked()
+	s.signalHistoryLocked(id)
+}
+
+// PublishFault broadcasts an active write fault at its last committed execution revision.
+func (s *Service) PublishFault(view state.View) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.faults[view.ID] = view
+	s.broadcastLocked()
+}
+
+// broadcastLocked wakes all current subscribers while holding the observation lock.
+func (s *Service) broadcastLocked() {
+	close(s.wake)
+	s.wake = make(chan struct{})
+}
+
+// InspectLiveFaults snapshots write faults without copying attach hints.
+func (s *Service) InspectLiveFaults() map[string]state.View {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.faults)
+}
+
+// InspectLiveSessions snapshots overlays without accessing mutable actor state.
+func (s *Service) InspectLiveSessions() (faults map[string]state.View, hints map[string]state.AttachHint) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.faults), maps.Clone(s.hints)
+}
+
+// SubscribeHistory registers a coalescing wakeup for committed changes to one session.
+func (s *Service) SubscribeHistory(id string) (notifications <-chan struct{}, release func()) {
+	wake := make(chan struct{}, 1)
+	s.mu.Lock()
+	if s.history[id] == nil {
+		s.history[id] = make(map[chan struct{}]struct{})
+	}
+	s.history[id][wake] = struct{}{}
+	s.mu.Unlock()
+	return wake, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.history[id], wake)
+		if len(s.history[id]) == 0 {
+			delete(s.history, id)
+		}
+	}
+}
+
+// signalHistoryLocked wakes registered readers without blocking the actor.
+func (s *Service) signalHistoryLocked(id string) {
+	for wake := range s.history[id] {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// SetAttachHint publishes only the safe attach target while the actor holds the handle.
+func (s *Service) SetAttachHint(id string, hint state.AttachHint) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if hint == (state.AttachHint{}) {
+		delete(s.hints, id)
+		return
+	}
+	s.hints[id] = hint
+}

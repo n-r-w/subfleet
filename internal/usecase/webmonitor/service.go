@@ -246,9 +246,9 @@ func buildFaultOverrides(faults map[string]state.View) []FaultOverride {
 	overrides := make([]FaultOverride, 0, len(faults))
 	for id := range faults {
 		overrides = append(overrides, FaultOverride{
-			SessionID:       id,
-			ExpectedLastSeq: faults[id].LastSeq,
-			Status:          faults[id].Status,
+			SessionID:        id,
+			ExpectedRevision: faults[id].Revision,
+			Status:           faults[id].Status,
 		})
 	}
 	slices.SortFunc(overrides, func(a, b FaultOverride) int {

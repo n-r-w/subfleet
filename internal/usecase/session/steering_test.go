@@ -25,6 +25,7 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 		Agent:       "worker",
 		Description: "queued stop",
 		Status:      state.Running,
+		Revision:    5,
 		LastSeq:     5,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -40,12 +41,12 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 	stop := newCommand(stopCommand, "")
 	closeErr := errors.New("fixture failed to close the owned process")
 	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, prior TurnUpdate, following ...TurnUpdate) error {
+		func(_ context.Context, prior TurnUpdate, following ...TurnUpdate) (int64, error) {
 			// Assert one ordered batch with each prompt's own reason and event payload.
 			require.Len(t, following, 1)
 			candidate := following[0]
 			require.Equal(t, state.TurnFinished, prior.Event)
-			require.Equal(t, int64(6), prior.View.LastSeq)
+			require.Equal(t, int64(6), prior.View.Revision)
 			require.Equal(t, int64(1), prior.PromptNumber)
 			require.Equal(t, prior.PromptNumber, prior.EventPromptNumber)
 			require.Equal(t, state.Stopped, prior.View.Outcome.OrEmpty())
@@ -54,7 +55,7 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 			require.Equal(t, started, prior.StartedAt)
 			require.Equal(t, state.SteeringFailed, candidate.Event)
 			require.Equal(t, AssignmentClearPending, candidate.Assignment)
-			require.Equal(t, int64(7), candidate.View.LastSeq)
+			require.Equal(t, int64(7), candidate.View.Revision)
 			require.Equal(t, int64(2), candidate.PromptNumber)
 			require.Equal(t, candidate.PromptNumber, candidate.EventPromptNumber)
 			require.Equal(t, state.Failed, candidate.View.Outcome.OrEmpty())
@@ -67,7 +68,7 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 			require.NoError(t, candidate.Detail)
 			require.True(t, candidate.StartedAt.IsZero())
 			require.Equal(t, prior.At, candidate.At)
-			return nil
+			return 7, nil
 		},
 	)
 	// Act on the explicit stop and its worker result: interrupt succeeds but close reports a cause.
@@ -96,6 +97,7 @@ func TestCanSubmitRejectsQueuedSteeringWithNeutralWording(t *testing.T) {
 		Agent:       "worker",
 		Description: "queued",
 		Status:      state.Running,
+		Revision:    1,
 		LastSeq:     1,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -128,6 +130,7 @@ func TestQueuedSettlementPreservesNonResumableErrorStatus(t *testing.T) {
 		Agent:       "worker",
 		Description: "queued-poisoned",
 		Status:      state.Running,
+		Revision:    5,
 		LastSeq:     5,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -137,12 +140,12 @@ func TestQueuedSettlementPreservesNonResumableErrorStatus(t *testing.T) {
 	a.queued = true
 	cause := errors.New("conversation state corrupted")
 	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, prior TurnUpdate, following ...TurnUpdate) error {
+		func(_ context.Context, prior TurnUpdate, following ...TurnUpdate) (int64, error) {
 			require.Len(t, following, 1)
 			require.Equal(t, state.Error, prior.View.Status)
 			require.Equal(t, codeCorrupted, prior.View.Failure.OrEmpty().Code)
 			require.Equal(t, state.Error, following[0].View.Status)
-			return nil
+			return 7, nil
 		},
 	)
 

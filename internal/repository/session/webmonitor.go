@@ -47,7 +47,10 @@ roots AS (
 	// rootSessionSeededCTE resolves one target session by primary key to its canonical root project identity.
 	rootSessionSeededCTE = rootSessionsCTEHead + "\n    WHERE s.id = ?" + rootSessionsCTETail
 
-	emptyFaultOverridesCTE = `fault_overrides(session_id, expected_seq, status) AS (
+	faultOverrideJoin = `LEFT JOIN fault_overrides fo
+ ON fo.session_id = s.id AND fo.expected_revision = s.execution_revision`
+
+	emptyFaultOverridesCTE = `fault_overrides(session_id, expected_revision, status) AS (
     SELECT '', -1, '' WHERE 0
 )`
 
@@ -86,7 +89,7 @@ SELECT
     MAX(COALESCE(s.last_turn_at_ms, s.updated_at_ms))
 FROM sessions s
 JOIN roots rt ON rt.session_id = s.id
-LEFT JOIN fault_overrides fo ON fo.session_id = s.id AND fo.expected_seq = s.last_event_seq
+` + faultOverrideJoin + `
 GROUP BY rt.project_git_dir, rt.project_dir`
 
 	rows, err := s.db.Reader.QueryContext(ctx, query, args...)

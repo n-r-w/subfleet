@@ -15,9 +15,9 @@ import (
 
 // FaultOverride injects an in-memory live write fault into SQLite project and session queries.
 type FaultOverride struct {
-	SessionID       string
-	ExpectedLastSeq int64
-	Status          state.Status
+	SessionID        string
+	ExpectedRevision int64
+	Status           state.Status
 }
 
 // ProjectRow aggregates durable session counts for one canonical root project.

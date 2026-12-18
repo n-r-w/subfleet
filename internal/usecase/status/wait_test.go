@@ -33,13 +33,14 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 				ctrl := gomock.NewController(t)
 				repo := NewMockSessionReader(ctrl)
 				live, notify, _ := newLiveObserverMock(ctrl)
-				svc := New(repo, live, time.Now)
+				svc := New(repo, live, nil, time.Now)
 				first := state.View{
 					ID:          "sf-7",
 					LocalID:     "sf-1",
 					Agent:       "worker",
 					Description: "test",
 					Status:      state.Starting,
+					Revision:    3,
 					LastSeq:     3,
 					HasRuntime:  false,
 					Outcome:     mo.None[state.Outcome](),
@@ -116,7 +117,7 @@ func TestWaitPreservesReadErrors(t *testing.T) {
 			repo := NewMockSessionReader(ctrl)
 			live := NewMockLiveObserver(ctrl)
 			live.EXPECT().SubscribeChanges().Return(make(chan struct{}))
-			svc := New(repo, live, time.Now)
+			svc := New(repo, live, nil, time.Now)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			cause := errors.New("original SQLite read failure")
@@ -158,13 +159,14 @@ func TestWaitProgress(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionReader(ctrl)
 	live, notify, publishFault := newLiveObserverMock(ctrl)
-	svc := New(repo, live, time.Now)
+	svc := New(repo, live, nil, time.Now)
 	running := state.View{
 		ID:          "sf-8",
 		LocalID:     "sf-2",
 		Agent:       "worker",
 		Description: "test",
 		Status:      state.Running,
+		Revision:    4,
 		LastSeq:     4,
 		HasRuntime:  true,
 		Outcome:     mo.None[state.Outcome](),
@@ -239,7 +241,7 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionReader(ctrl)
 	live := NewMockLiveObserver(ctrl)
-	svc := New(repo, live, time.Now)
+	svc := New(repo, live, nil, time.Now)
 	turnFailure := state.FailureError{
 		Code:           "turn_failed",
 		Cause:          errors.New("original failure"),
@@ -252,6 +254,7 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 		Agent:       "worker",
 		Description: "test",
 		Status:      state.Idle,
+		Revision:    7,
 		LastSeq:     7,
 		HasRuntime:  false,
 		Outcome:     mo.Some(state.Failed),
@@ -298,13 +301,14 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionReader(ctrl)
 	live, notify, publishFault := newLiveObserverMock(ctrl)
-	svc := New(repo, live, time.Now)
+	svc := New(repo, live, nil, time.Now)
 	running := state.View{
 		ID:          "sf-7",
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "test",
 		Status:      state.Running,
+		Revision:    6,
 		LastSeq:     6,
 		HasRuntime:  false,
 		Outcome:     mo.None[state.Outcome](),
@@ -313,6 +317,7 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 	}
 	settled := running
 	settled.Status = state.Idle
+	settled.Revision++
 	settled.LastSeq++
 	settled.Outcome = mo.Some(state.Failed)
 	settled.Failure = mo.Some(
@@ -368,7 +373,7 @@ func TestWaitRejectsUnknownSession(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionReader(ctrl)
 	live := NewMockLiveObserver(ctrl)
-	svc := New(repo, live, time.Now)
+	svc := New(repo, live, nil, time.Now)
 	live.EXPECT().SubscribeChanges().Return(make(chan struct{}))
 	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "").Return(nil, nil)
 
@@ -397,24 +402,24 @@ func TestWaitStopsOnShutdown(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionReader(ctrl)
 	live := NewMockLiveObserver(ctrl)
-	svc := New(repo, live, time.Now)
+	shutdown := make(chan struct{})
+	svc := New(repo, live, shutdown, time.Now)
 	running := state.View{
 		ID:          "sf-7",
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "test",
 		Status:      state.Running,
+		Revision:    1,
 		LastSeq:     1,
 		HasRuntime:  true,
 		Outcome:     mo.None[state.Outcome](),
 		Response:    mo.None[string](),
 		Failure:     mo.None[state.FailureError](),
 	}
-	shutdown := make(chan struct{})
 	close(shutdown)
 	live.EXPECT().SubscribeChanges().Return(make(chan struct{}))
 	live.EXPECT().WriteFault("sf-7").Return(state.View{}, false)
-	live.EXPECT().Shutdown().Return(shutdown)
 	repo.EXPECT().ReadSessions(gomock.Any(), "owner", "").Return([]state.View{running}, nil)
 
 	// Act while shutdown is already signaled.
@@ -437,9 +442,7 @@ func newLiveObserverMock(ctrl *gomock.Controller) (*MockLiveObserver, func(), fu
 	live := NewMockLiveObserver(ctrl)
 	var mu sync.Mutex
 	wake := make(chan struct{})
-	shutdown := make(chan struct{})
 	faults := make(map[string]state.View)
-	live.EXPECT().Shutdown().Return(shutdown).AnyTimes()
 	live.EXPECT().SubscribeChanges().DoAndReturn(func() <-chan struct{} {
 		mu.Lock()
 		defer mu.Unlock()

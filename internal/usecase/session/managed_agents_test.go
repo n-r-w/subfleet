@@ -39,7 +39,7 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 		ctrl := gomock.NewController(t)
 		catalog, dirs := NewMockCatalogPolicy(ctrl), NewMockProjectDirResolver(ctrl)
 		repo, adapter := NewMockSessionRepository(ctrl), NewMockDriver(ctrl)
-		service := New(repo, dirs, catalog, nil, map[driver.Kind]Driver{driver.TmuxSession: adapter})
+		service := New(repo, dirs, catalog, nil, newPublisher(t), map[driver.Kind]Driver{driver.TmuxSession: adapter})
 		settings := LaunchSettings{
 			Initiator:      "reader",
 			Agent:          "worker",

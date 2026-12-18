@@ -66,7 +66,7 @@ func (s *Service) Wait(
 		}
 		select {
 		case <-observation.Done():
-		case <-s.live.Shutdown():
+		case <-s.shutdown:
 			return mcp.WaitResult{}, errClosing
 		case <-wake:
 		}
@@ -162,8 +162,8 @@ func (s *Service) read(ctx context.Context, owner, localID string, includeSettle
 		view := &views[i]
 		fault, ok := s.live.WriteFault(view.ID)
 		// A later fault cannot settle an older snapshot; the subscribed wake lets wait reread it.
-		if ok && (includeSettledFaults || (view.Outcome.IsNone() && view.LastSeq == fault.LastSeq)) {
-			*view = fault
+		if ok && view.Revision == fault.Revision && (includeSettledFaults || view.Outcome.IsNone()) {
+			view.Status, view.Outcome, view.Failure = fault.Status, fault.Outcome, fault.Failure
 		}
 	}
 	return views, nil

@@ -19,7 +19,7 @@ import (
 // TestListResolvesProjectsAndKeepsTheCurrentResult verifies filtering, live overlays, and unreadable launch data.
 func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	t.Parallel()
-	// Arrange aliases and nested worktrees, live faults at different sequences, and an unreadable saved launch.
+	// Arrange aliases and nested worktrees, live faults at different execution revisions, and an unreadable saved launch.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
@@ -51,6 +51,7 @@ func TestListResolvesProjectsAndKeepsTheCurrentResult(t *testing.T) {
 	row := operatorTestView("sf-1", 4, state.Idle)
 	another := operatorTestView("sf-2", 7, state.Idle)
 	fault := operatorTestView("sf-1", 4, state.Error)
+	row.LastSeq++ // A workflow event followed the write fault.
 	stale := operatorTestView("sf-2", 6, state.Error)
 	row.HasRuntime = true
 	row.Outcome, row.Response = mo.Some(state.Failed), mo.Some("original")
@@ -225,6 +226,7 @@ func TestListGitCommonDirValidationAndWindow(t *testing.T) {
 func operatorTestView(id string, seq int64, status state.Status) state.View {
 	return state.View{
 		ID:          id,
+		Revision:    seq,
 		LastSeq:     seq,
 		Status:      status,
 		LocalID:     id,

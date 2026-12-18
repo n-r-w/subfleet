@@ -76,21 +76,21 @@ func (s *Service) OrchestratorID(
 }
 
 // ReadIdentity returns an accepted or still-starting session and its first acceptance evidence.
-func (s *Service) ReadIdentity(ctx context.Context, id string) (state.Identity, bool, error) {
+func (s *Service) ReadIdentity(
+	ctx context.Context, id string,
+) (actor state.Identity, accepted bool, revision int64, err error) {
 	const lookup = `SELECT agent,initiator,cwd,physical_cwd,git_common_dir,
- json_extract(launch_settings_json,'$.depth'),` + acceptedSession + `
+ json_extract(launch_settings_json,'$.depth'),` + acceptedSession + `,execution_revision
  FROM sessions WHERE id=? AND (status=? OR ` + acceptedSession + `)`
-	var actor state.Identity
-	var accepted bool
-	err := s.db.Reader.QueryRowContext(ctx, lookup, id, state.Starting).Scan(&actor.Agent,
+	err = s.db.Reader.QueryRowContext(ctx, lookup, id, state.Starting).Scan(&actor.Agent,
 		&actor.Origin.Initiator, &actor.Origin.CWD, &actor.Origin.PhysicalCWD, &actor.Origin.GitCommonDir,
-		&actor.Depth, &accepted)
+		&actor.Depth, &accepted, &revision)
 	if errors.Is(err, sql.ErrNoRows) {
-		return state.Identity{}, false, nil
+		return state.Identity{}, false, 0, nil
 	}
 	if err != nil {
-		return state.Identity{}, false, fmt.Errorf("lookup session identity: %w", err)
+		return state.Identity{}, false, 0, fmt.Errorf("lookup session identity: %w", err)
 	}
 	actor.SessionID = mo.Some(id)
-	return actor, accepted, nil
+	return actor, accepted, revision, nil
 }

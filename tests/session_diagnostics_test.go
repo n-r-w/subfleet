@@ -20,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	repository "github.com/n-r-w/subfleet/internal/repository/session"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
@@ -59,18 +60,20 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			repo := repository.New(db, nil)
 			dirs := projectdir.New()
 			cat := catalog.New(cfg, nil)
+			observations := live.New()
 			delegation := session.New(
 				repo,
 				dirs,
 				cat,
 				nil,
+				observations,
 				map[driver.Kind]session.Driver{
 					driver.PiRPC: pi.New(), driver.CodexAppServer: codex.New("test"),
 				},
 			)
 			t.Cleanup(func() { require.NoError(t, delegation.Close(t.Context())) })
-			orchestrators := orchestrator.New(repo, dirs, delegation, time.Now)
-			statusSvc := statusuc.New(repo, delegation, time.Now)
+			orchestrators := orchestrator.New(repo, dirs, observations, time.Now)
+			statusSvc := statusuc.New(repo, observations, delegation.Shutdown(), time.Now)
 			access := mo.None[string]()
 			token, _, err := orchestrators.Initialize(ctx, access, mo.None[string]())
 			require.NoError(t, err)

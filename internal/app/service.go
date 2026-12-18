@@ -35,6 +35,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
+	"github.com/n-r-w/subfleet/internal/usecase/live"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
@@ -130,11 +131,12 @@ func New(
 		Activation: mcpcontroller.FormatActivation,
 		FollowUp:   mcpcontroller.FormatFollowUp,
 	})
-	sessions := session.New(repo, dirs, agents, workflows, map[driver.Kind]session.Driver{
+	observations := live.New()
+	sessions := session.New(repo, dirs, agents, workflows, observations, map[driver.Kind]session.Driver{
 		driver.PiRPC: piAdapter, driver.CodexAppServer: codexAdapter,
 		driver.TmuxSession: terminal, driver.ACP: acpDriver,
 	})
-	inspection := operator.New(repo, sessions, dirs, workflows, runs, map[driver.Kind]operator.LaunchReader{
+	inspection := operator.New(repo, observations, dirs, workflows, runs, map[driver.Kind]operator.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	})
@@ -148,7 +150,7 @@ func New(
 		homeDir = ""
 	}
 	webFiles := webfile.New(hostFiles, time.Now, homeDir)
-	monitor := webmonitor.New(repo, sessions, map[driver.Kind]webmonitor.LaunchReader{
+	monitor := webmonitor.New(repo, observations, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
 	}, webFiles, homeDir)
@@ -163,8 +165,8 @@ func New(
 	if restoreErr := sessions.Restore(ctx); restoreErr != nil {
 		return nil, errors.Join(fmt.Errorf("restore durable sessions: %w", restoreErr), closeStartup())
 	}
-	orchestrators := orchestrator.New(repo, dirs, sessions, time.Now)
-	statuses := status.New(repo, sessions, time.Now)
+	orchestrators := orchestrator.New(repo, dirs, observations, time.Now)
+	statuses := status.New(repo, observations, sessions.Shutdown(), time.Now)
 	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, sessions, workflows)
 	controller := mcpcontroller.New(mcpUsecase, appVersion)
 	hooks := hook.New(agents, orchestrators, statuses, workflows)

@@ -82,20 +82,6 @@ func (m *MockLiveObserver) EXPECT() *MockLiveObserverMockRecorder {
 	return m.recorder
 }
 
-// Shutdown mocks base method.
-func (m *MockLiveObserver) Shutdown() <-chan struct{} {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Shutdown")
-	ret0, _ := ret[0].(<-chan struct{})
-	return ret0
-}
-
-// Shutdown indicates an expected call of Shutdown.
-func (mr *MockLiveObserverMockRecorder) Shutdown() *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Shutdown", reflect.TypeOf((*MockLiveObserver)(nil).Shutdown))
-}
-
 // SubscribeChanges mocks base method.
 func (m *MockLiveObserver) SubscribeChanges() <-chan struct{} {
 	m.ctrl.T.Helper()

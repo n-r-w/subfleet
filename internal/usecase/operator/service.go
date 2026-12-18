@@ -49,7 +49,7 @@ func New(
 	}
 }
 
-// ListSessions reads committed summaries and overlays any live fault at the same sequence.
+// ListSessions reads committed summaries and overlays any live fault at the same execution revision.
 func (s *Service) ListSessions(
 	ctx context.Context,
 	selection controller.SessionSelection,

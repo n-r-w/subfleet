@@ -46,29 +46,30 @@ func (m *MockSessionRepository) EXPECT() *MockSessionRepositoryMockRecorder {
 }
 
 // AppendWorkflowEvent mocks base method.
-func (m *MockSessionRepository) AppendWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event) error {
+func (m *MockSessionRepository) AppendWorkflowEvent(ctx context.Context, sessionID string, event workflow.Event, recordActivity bool) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AppendWorkflowEvent", ctx, sessionID, event)
+	ret := m.ctrl.Call(m, "AppendWorkflowEvent", ctx, sessionID, event, recordActivity)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // AppendWorkflowEvent indicates an expected call of AppendWorkflowEvent.
-func (mr *MockSessionRepositoryMockRecorder) AppendWorkflowEvent(ctx, sessionID, event any) *gomock.Call {
+func (mr *MockSessionRepositoryMockRecorder) AppendWorkflowEvent(ctx, sessionID, event, recordActivity any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AppendWorkflowEvent", reflect.TypeOf((*MockSessionRepository)(nil).AppendWorkflowEvent), ctx, sessionID, event)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AppendWorkflowEvent", reflect.TypeOf((*MockSessionRepository)(nil).AppendWorkflowEvent), ctx, sessionID, event, recordActivity)
 }
 
 // CommitTurn mocks base method.
-func (m *MockSessionRepository) CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) error {
+func (m *MockSessionRepository) CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) (int64, error) {
 	m.ctrl.T.Helper()
 	varargs := []any{ctx, update}
 	for _, a := range following {
 		varargs = append(varargs, a)
 	}
 	ret := m.ctrl.Call(m, "CommitTurn", varargs...)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // CommitTurn indicates an expected call of CommitTurn.

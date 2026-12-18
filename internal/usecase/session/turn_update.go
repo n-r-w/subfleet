@@ -6,7 +6,6 @@ import (
 	"github.com/samber/mo"
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // AssignmentDisposition specifies how one event changes outstanding workflow guidance.
@@ -32,7 +31,6 @@ type TurnUpdate struct {
 	Prompt            string
 	Assignment        AssignmentDisposition
 	Progress          state.Progress
-	Workflow          mo.Option[workflow.Event]
 	Detail            error
 	SubmissionFailure mo.Option[state.FailureError]
 	Binding           PreparedLaunch
