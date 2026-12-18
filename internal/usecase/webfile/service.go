@@ -9,8 +9,8 @@ import (
 	"github.com/samber/mo"
 
 	web "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/pkg/fileref"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
-	"github.com/n-r-w/subfleet/internal/utils/fileref"
 )
 
 const maxDocumentFileLinks = 500

@@ -14,8 +14,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/antigravity"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/generic"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestResumeSessionMetaPolicy verifies generic sends advertised _meta on cold resume while Antigravity omits it.

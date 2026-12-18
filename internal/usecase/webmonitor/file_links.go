@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
-	"github.com/n-r-w/subfleet/internal/utils/fileref"
+	"github.com/n-r-w/subfleet/internal/pkg/fileref"
 )
 
 func fileLinks(

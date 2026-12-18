@@ -15,8 +15,8 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
+	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
-	"github.com/n-r-w/subfleet/internal/utils/jsonopts"
 )
 
 const (

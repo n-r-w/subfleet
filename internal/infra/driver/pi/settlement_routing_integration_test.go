@@ -20,8 +20,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/submission"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestTwoRouteSettlementIsolation verifies overriding newSettlement selects isolated per-handle callbacks.

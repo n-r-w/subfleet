@@ -25,7 +25,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/controller/hook"
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 )
 
 // TestSetupAndHookCLICommands verifies CLI dispatching for setup and fail-open hook commands.

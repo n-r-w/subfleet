@@ -26,8 +26,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/manageddef"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // newBaselineMockProfile configures a mockgen-backed Profile with standard ACP defaults for handle integration tests.

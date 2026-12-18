@@ -23,9 +23,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/env"
 	setupctrl "github.com/n-r-w/subfleet/internal/controller/setup"
 	infrasetup "github.com/n-r-w/subfleet/internal/infra/setup"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 	codexuc "github.com/n-r-w/subfleet/internal/usecase/setup/codex"
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 const (

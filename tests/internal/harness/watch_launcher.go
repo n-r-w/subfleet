@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 )
 
 // InstallWatchLauncher places the real launcher beside the test's Subfleet executable.

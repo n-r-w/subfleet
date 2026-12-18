@@ -26,8 +26,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/requests"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestTwoRouteDispatch verifies Codex version routing across probing, cold resume, launch, and saved-binding checks.

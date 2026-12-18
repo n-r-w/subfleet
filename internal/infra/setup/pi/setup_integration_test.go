@@ -16,9 +16,9 @@ import (
 
 	setupctrl "github.com/n-r-w/subfleet/internal/controller/setup"
 	domainclient "github.com/n-r-w/subfleet/internal/domain/client"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	setupuc "github.com/n-r-w/subfleet/internal/usecase/setup"
 	piuc "github.com/n-r-w/subfleet/internal/usecase/setup/pi"
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 const (

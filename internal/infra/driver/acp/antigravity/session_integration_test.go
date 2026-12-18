@@ -20,8 +20,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/internal/usecase/session"
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestOpenNewSessionStartupRetryLifecycle verifies Antigravity's per-launch session retries transient model catalog

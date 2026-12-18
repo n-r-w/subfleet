@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 )
 
 // TestVersionProbeBoundsBothStreams checks parser stability and diagnostic truncation with an actual subprocess.

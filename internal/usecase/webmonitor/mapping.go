@@ -8,8 +8,8 @@ import (
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	state "github.com/n-r-w/subfleet/internal/domain/session"
+	"github.com/n-r-w/subfleet/internal/pkg/fileref"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
-	"github.com/n-r-w/subfleet/internal/utils/fileref"
 )
 
 func mapTranscriptEntry(

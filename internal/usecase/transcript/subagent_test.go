@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/session"
-	"github.com/n-r-w/subfleet/internal/utils/jsonopts"
+	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
 )
 
 func makeToolEvent(

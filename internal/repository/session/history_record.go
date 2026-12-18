@@ -7,7 +7,7 @@ import (
 
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
-	"github.com/n-r-w/subfleet/internal/utils/jsonopts"
+	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
 )
 
 // savedHistoryRecord reads optional members without changing the existing event writer's omission rules.

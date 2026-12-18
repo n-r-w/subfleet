@@ -18,8 +18,8 @@ import (
 
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/infra/loopbackhttp"
+	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
 	watchuc "github.com/n-r-w/subfleet/internal/usecase/watch"
-	"github.com/n-r-w/subfleet/internal/utils/jsonopts"
 )
 
 const (

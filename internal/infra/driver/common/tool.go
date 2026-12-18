@@ -4,7 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
-	"github.com/n-r-w/subfleet/internal/utils/jsonopts"
+	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
 )
 
 // ToolArguments extracts arguments from an already decoded native field when it contains an object.

@@ -15,7 +15,7 @@ import (
 	state "github.com/n-r-w/subfleet/internal/domain/session"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 )
 
 // TestAntigravityConfigDecoding verifies defaults, data_dir rejection, flag conflicts, use_agent, and mode allowlist.

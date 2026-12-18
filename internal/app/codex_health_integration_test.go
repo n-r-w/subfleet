@@ -18,8 +18,8 @@ import (
 	httpcontroller "github.com/n-r-w/subfleet/internal/controller/http"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestCodexForwardingHealth checks which user settings produce an operator warning without disabling Codex.

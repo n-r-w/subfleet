@@ -19,8 +19,8 @@ import (
 	setupctrl "github.com/n-r-w/subfleet/internal/controller/setup"
 	"github.com/n-r-w/subfleet/internal/domain/client"
 	codexconfig "github.com/n-r-w/subfleet/internal/infra/codex/config"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	codexuc "github.com/n-r-w/subfleet/internal/usecase/setup/codex"
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
 )
 
 // TestCodexSetupInstallIdempotentAndPreservesExisting verifies clean install, preservation, and byte-identical re-run.

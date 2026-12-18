@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/n-r-w/subfleet/internal/utils/testfs"
+	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 
 	"github.com/stretchr/testify/require"
