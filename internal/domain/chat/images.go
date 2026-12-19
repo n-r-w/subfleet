@@ -75,6 +75,7 @@ func (s State) ResolveImages(kind string, r Request) ([]Image, error) {
 			}
 		}
 	}
+	hasUploads := false
 	parts := make([]Image, 0, len(r.Images))
 	for _, input := range r.Images {
 		part := input.Image
@@ -84,11 +85,13 @@ func (s State) ResolveImages(kind string, r Request) ([]Image, error) {
 				return nil, errors.New("invalid or duplicate queued image reference")
 			}
 			part = prior[i]
+		} else {
+			hasUploads = true
 		}
 		parts = append(parts, part)
 	}
 	// Retaining stored parts needs no live handle. Dispatch checks the resumed model.
-	if s.Status == Released && kind == Edit && slices.Equal(parts, prior) {
+	if s.Status == Released && kind == Edit && !hasUploads {
 		return parts, nil
 	}
 	caps := s.Controls.Capabilities

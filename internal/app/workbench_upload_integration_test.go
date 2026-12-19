@@ -31,7 +31,7 @@ func checkReleasedEdit(
 	open fixtureOpen, snapshot func() *operator.WebTaskResponse, connect func() fixtureOpen, watch func(int64, string),
 ) {
 	t.Helper()
-	// Arrange a pending image on a capable handle, then release the handle.
+	// Arrange two pending images on a capable handle, then release the handle.
 	event := uc.NewBarrierEvent(uc.CapabilitiesChanged, open.request.Request.Epoch)
 	event.Capabilities = chat.Capabilities{
 		Revision:    1,
@@ -51,11 +51,11 @@ func checkReleasedEdit(
 	queued, err := upload.QueueMessage(ctx, t, c, id, operator.WebQueuedMessage{
 		OperationId: "queue",
 		Text:        "later",
-	}, data.Bytes())
+	}, data.Bytes(), data.Bytes())
 	require.NoError(t, err)
 	require.NotNil(t, queued.JSON202, string(queued.Body))
 	item := snapshot().Chat.Controls.Queue[0]
-	require.Len(t, item.Images, 1)
+	require.Len(t, item.Images, 2)
 	scope, err := c.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
 	require.NoError(t, err)
 	confirmStop(t, ctx, c, operator.WebStop{
@@ -65,7 +65,7 @@ func checkReleasedEdit(
 		ScopeToken:  scope.JSON200.ScopeToken,
 	}, false)
 
-	// Act with a replacement, then change only text while keeping the original image.
+	// Act with a replacement, then change only text while keeping both original images.
 	edit := operator.WebEditMessage{
 		OperationId: "replace",
 		Text:        "edited",
@@ -76,18 +76,31 @@ func checkReleasedEdit(
 	require.NoError(t, err)
 	require.NotNil(t, replaced.JSON409)
 	edit.OperationId = "edit"
-	edit.ImageIds = []string{item.Images[0].Id}
+	edit.ImageIds = []string{item.Images[0].Id, item.Images[1].Id}
 	saved, err := upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit)
 	require.NoError(t, err)
 	require.NotNil(t, saved.JSON202, string(saved.Body))
 
-	// Assert the same item and its attachment are still paused.
+	// Assert the same item and its attachments are still paused.
 	controls := snapshot().Chat.Controls
 	require.True(t, controls.Paused)
 	require.Len(t, controls.Queue, 1)
 	require.Equal(t, item.Id, controls.Queue[0].Id)
 	require.Equal(t, edit.Text, controls.Queue[0].Text)
 	require.Equal(t, item.Images, controls.Queue[0].Images)
+
+	// Act by removing only the first image while the handle is still released.
+	edit.OperationId = "remove-first"
+	edit.Revision = controls.Queue[0].Revision
+	edit.ImageIds = []string{item.Images[1].Id}
+	saved, err = upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit)
+	// Assert the paused item retains only the second image.
+	require.NoError(t, err)
+	require.NotNil(t, saved.JSON202, string(saved.Body))
+	controls = snapshot().Chat.Controls
+	require.True(t, controls.Paused)
+	require.Len(t, controls.Queue, 1)
+	require.Equal(t, item.Images[1:], controls.Queue[0].Images)
 
 	// Act by resuming on a handle that no longer advertises images.
 	reopened, err := c.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "reopen"})
