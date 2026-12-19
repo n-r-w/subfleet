@@ -190,7 +190,7 @@ describe('Managed workbench', () => {
         const query = new URLSearchParams(path.split('?')[1]);
         const cwd = query.get('path') ?? '/home';
         return Response.json({
-          path: cwd,
+          path: cwd === '/left/alias/..' ? '/right' : cwd,
           parent_path: '/home',
           entries: [
             { name: 'Project', path: '/home/Project', is_git: true },
@@ -259,13 +259,20 @@ describe('Managed workbench', () => {
       expect(launches).toHaveLength(0);
     }
     fireEvent.click(screen.getByRole('button', { name: /alias/ }));
-    fireEvent.click(screen.getByText('Start chat'));
+    const path = screen.getByLabelText('Workspace path');
+    await waitFor(() => expect(path).toHaveValue('/alias'));
+    fireEvent.change(path, { target: { value: '/left/alias/..' } });
+    fireEvent.keyDown(path, { key: 'Enter', keyCode: 13 });
+    const start = screen.getByRole('button', { name: 'Start chat' });
+    expect(start).toBeDisabled();
+    await waitFor(() => expect(path).toHaveValue('/right'));
+    fireEvent.click(start);
     expect(await screen.findByLabelText('Instruction')).toBeVisible();
-    expect(resolved).toEqual(['/bad', '/stale', '/alias']);
+    expect(resolved).toEqual(['/bad', '/stale', '/right']);
     expect(launches).toEqual([
       {
         operation_id: expect.any(String),
-        cwd: '/alias',
+        cwd: '/right',
         physical_cwd: '/actual',
         revision: 'r',
         configuration: 'Plan',
@@ -339,6 +346,65 @@ describe('Managed workbench', () => {
       ]),
     );
     expect(field.textContent).toBe('draft');
+  });
+
+  it.each([
+    [{ outcome: 'completed' }, 'Completed'],
+    [{ outcome: 'stopped', stopped_by: 'user' }, 'Stopped'],
+    [{ error: 'Continuity lost' }, 'Failed'],
+    [{}, 'Idle'],
+  ] as const)('shows a released chat with %o as %s', async (result, label) => {
+    const chat = { ...ready, status: 'released', can_send: false, can_open: true, ...result };
+    peer((path) => (path === 'tasks/orch-alpha' ? Response.json({ ...managed, chat }) : undefined));
+    browse('/tasks/orch-alpha');
+    await connect();
+    expect(await screen.findByText(label)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Resume chat' })).toBeEnabled();
+  });
+
+  it('cancels a content-free resume but stops active turns and descendants', async () => {
+    let status = 'starting';
+    let descendants = 0;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...ready,
+            status,
+            can_send: status === 'ready',
+            attempt_id: status === 'working' ? 2 : 1,
+            outcome: status === 'working' ? undefined : 'completed',
+          },
+        });
+      if (path.endsWith('/stop-scope'))
+        return Response.json({
+          available: status !== 'ready',
+          descendants,
+          scope_token: status,
+          operations: [],
+        });
+    });
+    const refresh = () =>
+      act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    browse('/tasks/orch-alpha');
+    await connect();
+    expect(await screen.findByRole('button', { name: 'Cancel' })).toBeEnabled();
+    descendants = 1;
+    refresh();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByText('Cancel'));
+    descendants = 0;
+    status = 'ready';
+    refresh();
+    await screen.findByText('Ready');
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /^(Cancel|Stop)$/ })).toBeNull(),
+    );
+    status = 'working';
+    refresh();
+    await screen.findByText('Working');
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
   });
 
   it('allows Stop beside recovery only for remaining descendants and clears failure on resume', async () => {
@@ -638,6 +704,7 @@ describe('Managed workbench', () => {
     await screen.findByRole('option', { name: 'Plan' });
     fireEvent.change(screen.getByLabelText('Orchestrator'), { target: { value: 'Plan' } });
     fireEvent.click(screen.getByRole('button', { name: /alias/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start chat' })).toBeEnabled());
     fireEvent.click(screen.getByText('Start chat'));
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.click(await dialog.findByRole('link', { name: 'Open new chat' }));

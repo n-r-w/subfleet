@@ -188,7 +188,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         event.key !== 'Escape' ||
         event.defaultPrevented ||
         route.files.length ||
-        document.querySelector('[role="dialog"]')
+        Array.from(document.querySelectorAll('[role="dialog"]')).some(
+          (dialog) =>
+            dialog.checkVisibility?.({ visibilityProperty: true }) ?? !dialog.closest('[hidden]'),
+        )
       )
         return;
       if (overlay) closeOverlay();

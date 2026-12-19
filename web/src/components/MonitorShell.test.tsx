@@ -1221,6 +1221,35 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     localStorage.clear();
   });
 
+  it('dismisses New chat before Chats and restores overlay Escape after Cancel', async () => {
+    localStorage.clear();
+    const resize = observeWidth();
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/launch-options'))
+        return Response.json({ configurations: [], workflows: [], directories: [] });
+      if (url.includes('/directories')) return Response.json({ path: '/home', entries: [] });
+      return Response.json(url.endsWith('/outcomes') ? { outcomes: [] } : page);
+    });
+    browse();
+    resize(700);
+    act(() => StubEventSource.instances.at(-1)?.emitOpen());
+    await screen.findByText('Live');
+    const chats = screen.getByRole('button', { name: 'Chats' });
+    if (chats.getAttribute('aria-expanded') === 'false') fireEvent.click(chats);
+    const launch = screen.getByRole('button', { name: 'New chat' });
+    fireEvent.click(launch);
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape', keyCode: 27 });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(chats).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(launch);
+    fireEvent.click(await screen.findByText('Cancel'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { hidden: true })).toBeNull());
+    render(<div hidden role="dialog" />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(chats).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('retains independent panel visibility across resize and reload without promoting a hidden side', async () => {
     localStorage.clear();
     globalThis.fetch = vi.fn(async (input) =>

@@ -278,6 +278,7 @@
 .sf-launch-footer {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
 }
 .sf-launch-refresh {

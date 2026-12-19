@@ -30,12 +30,17 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const directory = listing.data;
-  const cwd = typed ?? folder ?? directory?.path ?? '';
+  const directory = listing.isSuccess && listing.fetchStatus === 'idle' ? listing.data : undefined;
+  const cwd = typed ?? directory?.path ?? folder ?? '';
   const data = options.data;
   const error = work.errors.create;
   const field = error instanceof ApiError ? error.field : undefined;
-  const blocked = !work.enabled || !!work.pending('create') || checking || options.isFetching;
+  const blocked =
+    !work.enabled ||
+    !!work.pending('create') ||
+    checking ||
+    options.isFetching ||
+    (typed === undefined && !directory);
   const missingWorkflow = workflow && !data?.workflows.includes(workflow);
 
   useEffect(() => () => request.current?.abort(), []);
@@ -129,7 +134,15 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
       </Button>
       {!open && work.pending('create') && <small>Launch pending</small>}
       {!open && recovered}
-      <Modal open={open} centered width={460} title="New chat" onCancel={close} footer={null}>
+      <Modal
+        open={open}
+        destroyOnHidden
+        centered
+        width={460}
+        title="New chat"
+        onCancel={close}
+        footer={null}
+      >
         <div className="sf-launch">
           {options.error && <div role="alert">{options.error.message}</div>}
           {data && !data.configurations.length && (
@@ -138,7 +151,7 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
             </div>
           )}
           <div className="sf-row">
-            <strong>Workspace on host</strong>
+            <strong>Workspace</strong>
             <label>
               <input
                 type="checkbox"
@@ -258,18 +271,24 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
           {recovered}
           <OperationStatus work={work} id="create" />
           <div className="sf-launch-footer">
-            <Button
-              type="text"
-              size="small"
-              className="sf-launch-refresh"
-              onClick={() => {
-                clear();
-                void options.refetch();
-              }}
-              disabled={!work.live}
-            >
-              Refresh choices
-            </Button>
+            {(options.error ||
+              field === 'revision' ||
+              field === 'configuration' ||
+              field === 'workflow' ||
+              !!missingWorkflow) && (
+              <Button
+                type="text"
+                size="small"
+                className="sf-launch-refresh"
+                onClick={() => {
+                  clear();
+                  void options.refetch();
+                }}
+                disabled={!work.live}
+              >
+                Refresh choices
+              </Button>
+            )}
             <Button onClick={close}>Cancel</Button>
             <Button
               type="primary"

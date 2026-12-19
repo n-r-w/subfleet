@@ -12,9 +12,12 @@ function status({ chat, task }: TaskState) {
   if (task.waiting) return 'Waiting';
   if (chat.status === 'working') return 'Working';
   if (chat.status === 'failed') return chat.attempt_id ? 'Failed' : 'Launch failed';
-  if (chat.status === 'released')
-    return chat.outcome === 'failed' && chat.error ? 'Failed' : 'Stopped';
   if (chat.error) return 'Failed';
+  if (chat.status === 'released') {
+    if (chat.outcome === 'stopped' || chat.stopped_by) return 'Stopped';
+    if (chat.outcome === 'failed') return 'Failed';
+    return chat.outcome === 'completed' ? 'Completed' : 'Idle';
+  }
   return 'Ready';
 }
 

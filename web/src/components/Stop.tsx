@@ -95,7 +95,7 @@ export function useStop(
   }
   const retry = results.some((r) => r.data?.disposition === 'failed');
   const intent = `stop:${preview?.scope_token}`;
-  const startup = !session && chat?.status === 'starting' && !chat.attempt_id;
+  const startup = !session && chat?.status === 'starting' && preview?.descendants === 0;
   const button = (session || available || stopping || pending || startup) && (
     <IntentButton intent={intent} danger disabled={disabled} onClick={() => request()}>
       {stopping
