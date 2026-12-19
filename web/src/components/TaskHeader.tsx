@@ -77,7 +77,6 @@ export function TaskHeader({
         <span className="sf-pill" data-state={label}>
           {label}
         </span>
-        {!chat && <small>View only</small>}
         {chat?.can_open && (
           <Button
             size="small"
@@ -104,7 +103,7 @@ export function TaskHeader({
       <div className="sf-task-meta">
         {[
           task.configuration,
-          task.initiator,
+          task.initiator !== 'orchestrator' && task.initiator,
           workspace || task.project.name,
           task.active_count ? `${task.active_count} active` : undefined,
         ]

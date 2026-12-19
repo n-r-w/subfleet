@@ -522,14 +522,23 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (fail) throw new TypeError('Network unavailable');
       const url = String(input);
       if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
-      return Response.json(url.includes('/tasks/') ? detail : page);
+      const external = { ...task, initiator: 'orchestrator' };
+      return Response.json(
+        url.includes('/tasks/')
+          ? { ...detail, task: external }
+          : { ...page, tasks: [{ group_key: 'feed', task: external }] },
+      );
     });
     browse('/tasks/orch-alpha');
     await waitFor(() =>
       expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible(),
     );
     expect(screen.getAllByTitle(formatTimestamp(PRIOR_DAY_ISO)).length).toBeGreaterThan(0);
-    expect(screen.getByText(/view only/i)).toBeVisible();
+    expect(screen.queryByText(/view only/i)).toBeNull();
+    expect(await screen.findByRole('link', { name: /Plan migration/ })).not.toHaveTextContent(
+      'orchestrator',
+    );
+    expect(screen.queryByText(/orchestrator/i)).toBeNull();
     expect(screen.queryByRole('button', { name: /send|stop|steer/i })).toBeNull();
     fail = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
@@ -751,8 +760,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(earlier);
     await waitFor(() => expect(screen.getByText('session created')).toBeVisible());
     const inspector = screen.getByRole('complementary', { name: 'Activity' });
-    expect(within(inspector).queryByRole('textbox')).toBeNull();
-    expect(within(inspector).queryByRole('combobox')).toBeNull();
+    expect(within(inspector).getByLabelText('Search subagents')).toBeVisible();
     const list = within(inspector).getByRole('list', { name: 'Subagents' });
     expect(within(list).getAllByRole('button')).toHaveLength(2);
     fireEvent.click(within(inspector).getByText('sf-cached-1'));
@@ -1152,6 +1160,17 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     let branch: string | undefined = 'fix/tax';
     const workspaces = [
       { physical_cwd: '/main', root: '/main', shared: true },
+      { physical_cwd: '/main', session_id: 'sf-same', shared: true },
+      {
+        physical_cwd: '/gone',
+        session_id: 'sf-old',
+        problem: { code: 'missing_directory', error: 'Directory vanished' },
+      },
+      {
+        physical_cwd: '/bad',
+        session_id: 'sf-bad',
+        problem: { code: 'read_error', error: 'Permission denied' },
+      },
       { physical_cwd: '/main/sub', root: '/main', session_id: 'sf-shared', shared: true },
       { physical_cwd: root, root, session_id: 'sf-cached-1', shared: false },
     ];
@@ -1223,11 +1242,21 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.queryByRole('button', { name: /other tree/ })).toBeNull();
     joined = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    expect(await screen.findByRole('button', { name: /sf-shared.*shared/ })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /sf-shared.*\/main\/sub/ })).toBeVisible();
+    expect(screen.queryByText(/sf-same/)).toBeNull();
+    expect(screen.getByText('Other worktrees')).toBeVisible();
+    expect(screen.getByText('Permission denied')).toBeVisible();
+    const removed = screen.getByTitle('Directory vanished');
+    expect(removed).not.toBeVisible();
+    fireEvent.click(screen.getByText('Removed worktrees (1)'));
+    expect(removed).toBeVisible();
+    expect(removed).toHaveTextContent('sf-old · /gone · removed');
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(mainCard).toHaveTextContent('trunk');
     expect(otherCard).not.toHaveTextContent('trunk');
     fireEvent.click(screen.getByRole('button', { name: /other tree/ }));
     const pane = within(await screen.findByLabelText('Session detail'));
+    expect(pane.queryByText(/view only/i)).toBeNull();
     await pane.findByText(/fix\/tax/);
     expect(otherCard).toHaveTextContent('fix/tax');
     expect(mainCard).not.toHaveTextContent('fix/tax');
@@ -1267,6 +1296,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const first = browse('/tasks/orch-alpha');
     await screen.findByText('Check dependencies', { selector: 'summary span' });
     expect(await screen.findByRole('link', { name: /New failure/ })).toBeVisible();
+    const toggle = screen.getByRole('button', { name: /Chats · 1 new/ });
+    expect(toggle).not.toHaveTextContent('1');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveTextContent('1');
+    fireEvent.click(toggle);
     visibility.mockReturnValue('visible');
     fireEvent(document, new Event('visibilitychange'));
     await waitFor(() => expect(screen.queryByRole('link', { name: /New failure/ })).toBeNull());

@@ -52,14 +52,13 @@ describe('SessionsPane', () => {
         onSelectSession={select}
       />,
     );
-    const cards = screen.getAllByRole('button');
+    const cards = within(screen.getByRole('list')).getAllByRole('button');
     expect(cards).toHaveLength(3);
     expect(cards[0]).toHaveTextContent('sf-1');
     expect(cards[0]).toHaveTextContent('completed');
     expect(cards[0]).not.toHaveTextContent(/idle|by orchestrator|\/repo/);
     expect(screen.queryByText(/orch-1/)).toBeNull();
-    expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.queryByRole('textbox')).toBeNull();
+
     const child = screen.getByRole('button', { name: /sf-2/ });
     expect(cards[1]).toBe(child);
     expect(child).toHaveAttribute('aria-current', 'true');
@@ -68,6 +67,41 @@ describe('SessionsPane', () => {
     expect(cards[2]).toHaveTextContent('stopped by you');
     fireEvent.click(child);
     expect(select).toHaveBeenCalledWith('sf-2');
+  });
+
+  it('combines search and outcome filters without losing selection or sort', () => {
+    const select = vi.fn();
+    render(
+      <SessionsPane
+        sessions={[
+          makeSession({ id: 'sf-1' }),
+          makeSession({ id: 'sf-2', status: 'running', agent: 'Scout' }),
+          makeSession({
+            id: 'sf-3',
+            parent_session_id: 'sf-1',
+            description: 'Analyze',
+            outcome: 'failed',
+          }),
+        ]}
+        onSelectSession={select}
+      />,
+    );
+    const change = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const first = () => within(screen.getByRole('list')).getAllByRole('button')[0];
+    expect(first()).toHaveTextContent('sf-2');
+    change('Sort subagents', 'oldest');
+    expect(first()).toHaveTextContent('sf-1');
+    change('Filter by status', 'completed');
+    expect(screen.queryByText('sf-2')).toBeNull();
+    change('Search subagents', 'SCOUT');
+    expect(screen.getByText('No matching subagents')).toBeVisible();
+    fireEvent.click(screen.getByText('Reset'));
+    change('Search subagents', 'ANALYZE');
+    change('Filter by status', 'failed');
+    fireEvent.click(screen.getByText('sf-3'));
+    expect(select).toHaveBeenCalledWith('sf-3');
+    expect(screen.queryByText('sf-2')).toBeNull();
   });
 
   it('keeps elapsed time next to last activity and only advances live sessions', () => {

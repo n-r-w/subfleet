@@ -1,3 +1,11 @@
+.sf-panel-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 4px;
+  padding-inline-start: 9px;
+  border-inline-start: 1px solid var(--sf-border);
+}
 .sf-topbar .sf-sidebar-toggle {
   border: 1px solid var(--sf-border);
   padding-inline: 5px;
@@ -240,6 +248,18 @@
 }
 .sf-timeline [data-item-index] {
   padding-block: 3px;
+}
+.sf-timeline article:has(> :is(.sf-step, .sf-action)):not(:has(details[open])) {
+  background: transparent;
+  border: none;
+  color: var(--sf-text-muted);
+  padding-block: 2px;
+}
+.sf-timeline article:not(:has(details[open])) :is(.sf-step, .sf-action) .sf-pill {
+  border: none;
+  background: none;
+  font-weight: 500;
+  padding-inline: 0;
 }
 .sf-timeline .sf-message {
   border-left: 3px solid var(--sf-accent);

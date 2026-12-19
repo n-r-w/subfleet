@@ -409,7 +409,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                     >
                       Changes
                     </Button>
-                    {!branchChat && ' · View only'}
                   </strong>
                 ) : (
                   <strong>Diff</strong>

@@ -27,13 +27,30 @@ function Card({
 }) {
   const workflow = task.workflow;
   const title = cardTitle(task);
-  const config = task.configuration || task.initiator;
+  const managed = task.kind === 'managed';
+  const config = task.configuration || (task.initiator !== 'orchestrator' && task.initiator);
+  const status = activityStatus(task);
+  const showStatus = !managed || (status !== 'finished' && status !== 'created');
   const context = [config, grouped ? undefined : task.project.name, branch]
     .filter((value, i, values) => value && values.indexOf(value) === i)
     .join(' · ');
   return (
     <>
       <div className="sf-row">
+        {managed ? (
+          <span
+            className="sf-chat-dot"
+            data-state={task.status}
+            title={status}
+            aria-hidden={showStatus}
+            aria-label={status}
+            role="img"
+          />
+        ) : (
+          <span aria-hidden="true" title="External session">
+            ↗
+          </span>
+        )}
         <strong title={title || 'New chat'}>{title || <em>New chat</em>}</strong>
         <time title={formatTimestamp(task.latest_activity_at)}>
           {formatShortTime(task.latest_activity_at)}
@@ -48,15 +65,17 @@ function Card({
             ●
           </span>
         )}
-        <span className="sf-pill" data-state={task.status}>
-          {activityStatus(task)}
-        </span>
+        {context && <span className="sf-chat-context">{context}</span>}
+        {showStatus && (
+          <span className="sf-pill" data-state={task.status}>
+            {status}
+          </span>
+        )}
         {task.active_count > 0 && (
           <span className="sf-pill" data-state="active">
             {task.active_count} active
           </span>
         )}
-        {context && <span>{context}</span>}
         {workflow && (
           <span
             title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
@@ -312,6 +331,7 @@ export function Chats({
             {visible.map((task) => (
               <Link
                 key={task.id}
+                data-kind={task.kind}
                 className="sf-card"
                 to={taskPath(task.id)}
                 aria-current={selected === task.id ? 'page' : undefined}

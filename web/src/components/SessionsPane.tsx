@@ -1,8 +1,8 @@
 import { WarningOutlined } from '@ant-design/icons';
-import { Tag } from 'antd';
+import { Button, Input, Tag } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import type { TaskSnapshot, WebSessionSummary } from '../api/types';
-import { isActiveStatus, sessionRows } from '../state/sessionTree';
+import { isActiveStatus, type SessionSort, sessionRows } from '../state/sessionTree';
 import { formatElapsed, formatShortTime, formatTimestamp } from '../utils/format';
 import { SessionStatus } from './SessionStatus';
 
@@ -21,7 +21,25 @@ export function SessionsPane({
   selectedSessionId,
   onSelectSession,
 }: SessionsPaneProps) {
-  const rows = useMemo(() => sessionRows(sessions), [sessions]);
+  const [sort, setSort] = useState<SessionSort>('active');
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('all');
+  const rows = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return sessionRows(sessions, sort).filter(({ session }) => {
+      const outcome = isActiveStatus(session.status)
+        ? 'active'
+        : (session.outcome ?? (session.status === 'error' ? 'failed' : undefined));
+      if (status !== 'all' && status !== outcome) return false;
+      const run = workflows?.get(session.id);
+      return (
+        !query ||
+        [session.id, session.agent, session.description, run?.workflow_id, run?.stage_id].some(
+          (value) => value?.toLowerCase().includes(query),
+        )
+      );
+    });
+  }, [sessions, sort, search, status, workflows]);
   const active = sessions.some((s) => isActiveStatus(s.status));
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -30,63 +48,117 @@ export function SessionsPane({
     return () => clearInterval(timer);
   }, [active]);
 
+  if (!sessions.length) return null;
   return (
-    <ul className="sf-scroll sf-session-list" aria-label="Subagents">
-      {rows.map(({ session, depth }) => {
-        const run = workflows?.get(session.id);
-        const last = session.latest_activity_at;
-        const end = isActiveStatus(session.status) ? now : Date.parse(last);
-        const elapsed = formatElapsed(end - Date.parse(session.created_at));
-        const path = session.physical_cwd || session.cwd;
-        return (
-          <li key={session.id} style={{ marginInlineStart: Math.min(depth, 4) * 10 }}>
-            <button
-              type="button"
-              className="sf-session-card"
-              aria-current={session.id === selectedSessionId ? 'true' : undefined}
-              onClick={() => onSelectSession(session.id)}
+    <>
+      <div className="sf-chat-tools">
+        <Input
+          size="small"
+          allowClear
+          placeholder="Search subagents"
+          aria-label="Search subagents"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <div className="sf-row">
+          <select
+            aria-label="Filter by status"
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+          >
+            <option value="all">All</option>
+            <option value="active">Active</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Failed</option>
+            <option value="stopped">Stopped</option>
+          </select>
+          <select
+            aria-label="Sort subagents"
+            value={sort}
+            onChange={(event) => setSort(event.target.value as SessionSort)}
+          >
+            <option value="active">Active first</option>
+            <option value="newest">Newest</option>
+            <option value="oldest">Oldest</option>
+          </select>
+        </div>
+      </div>
+      {!rows.length && (
+        <div className="sf-empty-pad">
+          No matching subagents{' '}
+          <Button
+            size="small"
+            onClick={() => {
+              setSearch('');
+              setStatus('all');
+            }}
+          >
+            Reset
+          </Button>
+        </div>
+      )}
+      <ul className="sf-scroll sf-session-list" aria-label="Subagents">
+        {rows.map(({ session, depth }) => {
+          const run = workflows?.get(session.id);
+          const last = session.latest_activity_at;
+          const end = isActiveStatus(session.status) ? now : Date.parse(last);
+          const elapsed = formatElapsed(end - Date.parse(session.created_at));
+          const path = session.physical_cwd || session.cwd;
+          return (
+            <li
+              key={session.id}
+              className={depth ? 'sf-nested' : undefined}
+              style={{ marginInlineStart: Math.min(depth, 4) * 14 }}
             >
-              <span className="sf-row">
-                <code>{session.id}</code>
-                <SessionStatus session={session} />
-                <Tag color="purple">{session.agent}</Tag>
-                {session.has_write_fault && (
-                  <Tag color="warning" icon={<WarningOutlined />}>
-                    storage fault
-                  </Tag>
+              <button
+                type="button"
+                className="sf-session-card"
+                data-active={isActiveStatus(session.status)}
+                aria-current={session.id === selectedSessionId ? 'true' : undefined}
+                onClick={() => onSelectSession(session.id)}
+              >
+                <span className="sf-row">
+                  <code>{session.id}</code>
+                  <SessionStatus session={session} />
+                  <Tag color="purple">{session.agent}</Tag>
+                  {session.has_write_fault && (
+                    <Tag color="warning" icon={<WarningOutlined />}>
+                      storage fault
+                    </Tag>
+                  )}
+                </span>
+                {session.description && (
+                  <span className="sf-sess-desc" title={session.description}>
+                    {session.description}
+                  </span>
                 )}
-              </span>
-              {session.description && (
-                <span className="sf-sess-desc" title={session.description}>
-                  {session.description}
+                {run && (
+                  <span
+                    className="sf-session-stage"
+                    data-state={run.status}
+                    title={[run.description, run.stage_summary, run.reason]
+                      .filter(Boolean)
+                      .join('\n')}
+                  >
+                    {run.workflow_id} · {run.stage_id} · {run.status}
+                  </span>
+                )}
+                {path !== workspace && (
+                  <span className="sf-item-path" title={path}>
+                    {path || 'Unknown directory'}
+                  </span>
+                )}
+                <span className="sf-session-time">
+                  <time dateTime={last} title={formatTimestamp(last)}>
+                    {formatShortTime(last)}
+                  </time>
+                  <span title="Elapsed time">{elapsed}</span>
                 </span>
-              )}
-              {run && (
-                <span
-                  className="sf-session-stage"
-                  data-state={run.status}
-                  title={[run.description, run.stage_summary, run.reason]
-                    .filter(Boolean)
-                    .join('\n')}
-                >
-                  {run.workflow_id} · {run.stage_id} · {run.status}
-                </span>
-              )}
-              {path !== workspace && (
-                <span className="sf-item-path" title={path}>
-                  {path || 'Unknown directory'}
-                </span>
-              )}
-              <span className="sf-session-time">
-                <time dateTime={last} title={formatTimestamp(last)}>
-                  {formatShortTime(last)}
-                </time>
-                <span title="Elapsed time">{elapsed}</span>
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }

@@ -309,6 +309,22 @@ pre {
 .sf-card strong {
   margin-bottom: 2px;
 }
+.sf-chat-dot {
+  flex: 0 0 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sf-chat-dot[data-state="created"],
+.sf-card[data-kind="external"] {
+  color: var(--sf-text-muted);
+}
+.sf-card[data-kind="external"] strong {
+  font-weight: 500;
+}
+.sf-chat-context {
+  font-family: var(--sf-font-mono);
+}
 .sf-card em,
 .sf-card-meta {
   color: var(--sf-text-muted);
@@ -525,6 +541,26 @@ pre {
 .sf-changes summary {
   font-weight: 600;
 }
+.sf-changes h4 {
+  margin: 12px 0 3px;
+}
+.sf-changes .sf-card {
+  padding: 4px 2px;
+  overflow-wrap: anywhere;
+}
+.sf-changes .sf-card small {
+  display: block;
+}
+.sf-removed-worktrees {
+  color: var(--sf-text-muted);
+  font-size: 12px;
+}
+.sf-removed-worktrees div {
+  padding-block: 3px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .sf-changes .sf-card,
 .sf-file-row {
   color: inherit;
@@ -644,6 +680,10 @@ pre {
 .sf-session-list li + li {
   margin-top: 4px;
 }
+.sf-nested {
+  border-left: 2px solid var(--sf-border);
+  padding-left: 4px;
+}
 .sf-session-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -652,19 +692,24 @@ pre {
   padding: 6px 8px;
   font: inherit;
   text-align: left;
-  color: var(--sf-text);
-  background: var(--sf-surface);
-  border: 1px solid var(--sf-border);
-  border-radius: 6px;
+  color: var(--sf-text-muted);
+  background: transparent;
+  border: none;
+  border-radius: 5px;
   cursor: pointer;
   overflow-wrap: anywhere;
+}
+.sf-session-card[data-active="true"] {
+  color: var(--sf-text);
+  background: var(--sf-surface);
+  box-shadow: inset 3px 0 var(--sf-accent);
 }
 .sf-session-card:hover {
   background: var(--sf-surface-hover);
 }
 .sf-session-card[aria-current] {
   background: var(--sf-surface-active);
-  box-shadow: inset 3px 0 0 var(--sf-accent);
+  color: var(--sf-text);
 }
 .sf-session-card .sf-row {
   gap: 4px;

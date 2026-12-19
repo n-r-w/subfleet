@@ -56,7 +56,9 @@ function SidebarToggle({
         <rect x="1.8" y="3" width="16.4" height="14" rx="2" />
         <path d={left ? 'M7 3v14' : 'M13 3v14'} />
       </svg>
-      {count > 0 && <b data-state={failures ? 'failed' : left ? 'finished' : 'active'}>{count}</b>}
+      {!panel.visible && count > 0 && (
+        <b data-state={failures ? 'failed' : left ? 'finished' : 'active'}>{count}</b>
+      )}
     </Button>
   );
 }
@@ -187,13 +189,6 @@ export function TopBar({
     <div className="sf-topbar-wrap">
       <header className="sf-topbar">
         <div className="sf-topbar-left">
-          {navigation && (
-            <SidebarToggle
-              panel={navigation.chats}
-              count={navigation.unseen}
-              failures={navigation.failures}
-            />
-          )}
           <span className="sf-brand">
             <img src="/favicon.svg" alt="Subfleet" width="21" height="21" />
             <span aria-hidden="true">Subfleet</span>
@@ -217,6 +212,20 @@ export function TopBar({
               </Tag>
             )}
           </div>
+          {navigation && (
+            <div className="sf-panel-toggles">
+              <SidebarToggle
+                panel={navigation.chats}
+                count={navigation.unseen}
+                failures={navigation.failures}
+              />
+              <SidebarToggle
+                toggleRef={navigation.inspectorButton}
+                panel={navigation.activity}
+                count={navigation.active}
+              />
+            </div>
+          )}
         </div>
 
         <div className="sf-topbar-right">
@@ -240,13 +249,6 @@ export function TopBar({
               aria-label="Toggle theme"
             />
           </Tooltip>
-          {navigation && (
-            <SidebarToggle
-              toggleRef={navigation.inspectorButton}
-              panel={navigation.activity}
-              count={navigation.active}
-            />
-          )}
         </div>
       </header>
 

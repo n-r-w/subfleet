@@ -131,6 +131,28 @@ export function ChangeList({
   const detail = error instanceof ApiError ? error.review : undefined;
   const spaces = data?.workspaces ?? detail?.workspaces ?? [];
   const selected = spaces.find((s) => s.session_id === session);
+  const cwd = selected?.physical_cwd ?? data?.root;
+  const other = [];
+  const removed = [];
+  for (const space of spaces) {
+    const id = space.session_id;
+    if (!id || id === session || (space.physical_cwd === cwd && !space.problem)) continue;
+    const label = `${id} · ${space.physical_cwd || 'Unknown directory'}`;
+    if (space.problem?.code === 'missing_directory') {
+      removed.push(
+        <div key={id} title={space.problem.error}>
+          {label} · removed
+        </div>,
+      );
+    } else {
+      other.push(
+        <button type="button" key={id} className="sf-card" onClick={() => select(id)}>
+          {label}
+          {space.problem && <small data-state="failed">{space.problem.error}</small>}
+        </button>,
+      );
+    }
+  }
   const initial = data?.initial_git_error ?? detail?.initial_git_error;
   const dirs = new Map<string, Changes['files']>();
   for (const file of data?.files ?? []) {
@@ -193,23 +215,18 @@ export function ChangeList({
           ))}
         </>
       )}
-      {spaces.some((s) => s.session_id && s.session_id !== session) && (
-        <h4>Delegated workspaces</h4>
+      {other.length > 0 && (
+        <>
+          <h4>Other worktrees</h4>
+          {other}
+        </>
       )}
-      {spaces.map((space) => {
-        const id = space.session_id;
-        if (!id || id === session) return null;
-        return (
-          <button type="button" key={id} className="sf-card" onClick={() => select(id)}>
-            {id}
-            {space.physical_cwd && space.physical_cwd === selected?.physical_cwd
-              ? ' · same workspace'
-              : ` · ${space.physical_cwd || 'Unknown directory'}`}
-            {space.shared ? ' · shared' : ''}
-            {space.problem && <div role="alert">{space.problem.error}</div>}
-          </button>
-        );
-      })}
+      {removed.length > 0 && (
+        <details className="sf-removed-worktrees">
+          <summary>Removed worktrees ({removed.length})</summary>
+          {removed}
+        </details>
+      )}
     </div>
   );
 }
