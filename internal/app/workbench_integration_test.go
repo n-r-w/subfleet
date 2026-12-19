@@ -71,7 +71,7 @@ func TestManagedFirstTurn(t *testing.T) {
 		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
 		"replacement", "effect-first", "wake-first", "stop-before-resume", "drain-before-resume", "resume-before-stop",
 		"stop-command", "stop-command-failed", "stop-command-restart", "stop-command-failed-restart",
-		"stop-command-failed-completed",
+		"stop-command-failed-completed", "stop-command-refused",
 		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting", "stop-images",
 		"stop-followup", "stop-fault", "stop-retained", "stop-tool", "stop-tool-observed", "stop-unproven",
 	} {
@@ -443,7 +443,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 			daemon, client, stop = start()
 		}
 		// Assert Stop follows the command's disposition; the prior turn retains its own result.
-		assertCommandStop(t, ctx, client, scenario == "stop-command-failed-completed")
+		assertCommandStop(t, ctx, client, scenario)
 		after := snapshot()
 		require.Equal(t, before.Chat.Outcome, after.Chat.Outcome)
 		require.Nil(t, after.Chat.StoppedBy)

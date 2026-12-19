@@ -8,6 +8,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { fetchTask } from '../api/client';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { replaceTimeline, type TaskState, taskState } from './taskHistory';
+import { useAvailableFiles } from './useAvailableFiles';
 
 function prepend(snapshot: TaskSnapshot, earlier: TaskSnapshot) {
   return {
@@ -74,18 +75,6 @@ function merge(
   );
 }
 
-// A page boundary can split a stream of deltas, or separate an empty
-// acceptance update from the text reserved at input_sent.
-function missingStart(rows: Activity[]) {
-  const partial = rows.find((row) => row.chat && (row.chat.delta || row.kind === 'turn_accepted'));
-  return (
-    partial &&
-    !rows.some(
-      (row) => row.kind === 'input_sent' && row.chat?.attempt_id === partial.chat?.attempt_id,
-    )
-  );
-}
-
 // Fill a gap to the retained timeline, or complete the first message of a new slice.
 async function readPage(
   id: string,
@@ -94,12 +83,31 @@ async function readPage(
   through?: number,
 ) {
   let page = await fetchTask(id, before, signal);
-  while (
-    page.has_more &&
-    page.timeline[0] &&
-    (through === undefined ? missingStart(page.timeline) : page.timeline[0].cursor > through)
-  ) {
-    page = prepend(page, await fetchTask(id, page.timeline[0].cursor, signal));
+  if (through !== undefined) {
+    while (page.has_more && page.timeline[0] && page.timeline[0].cursor > through) {
+      page = prepend(page, await fetchTask(id, page.timeline[0].cursor, signal));
+    }
+    return page;
+  }
+
+  // Acceptance omits the reserved body and deltas can span several pages.
+  // Complete only this attempt, leaving any older prefix for the next click.
+  const attempt = page.timeline.find(
+    (row) => row.chat && (row.chat.delta || row.kind === 'turn_accepted'),
+  )?.chat?.attempt_id;
+  const startsAttempt = (row: Activity) =>
+    row.kind === 'input_sent' && row.chat?.attempt_id === attempt;
+  if (attempt === undefined || page.timeline.some(startsAttempt)) return page;
+  while (page.has_more && page.timeline[0]) {
+    const earlier = await fetchTask(id, page.timeline[0].cursor, signal);
+    const start = earlier.timeline.findIndex(startsAttempt);
+    if (start >= 0)
+      return prepend(page, {
+        ...earlier,
+        timeline: earlier.timeline.slice(start),
+        has_more: start > 0 || earlier.has_more,
+      });
+    page = prepend(page, earlier);
   }
   return page;
 }
@@ -123,6 +131,40 @@ async function renewLinks(
     before = page.timeline[0]?.cursor ?? row.cursor;
   }
   return renewed;
+}
+
+// A virtualized row can outlive its grants without a reconnect. Only probe
+// the source once per mount: a fresh grant can also point to a missing file.
+export function useTaskFiles(id: string, row: Activity) {
+  const client = useQueryClient();
+  const links = row.chat?.file_links;
+  const initial = useRef(links);
+  const cursor = row.cursor;
+  const renew = useCallback(
+    async (signal: AbortSignal) => {
+      if (!links || initial.current !== links) return;
+      initial.current = undefined;
+      const page = await fetchTask(id, cursor + 1, signal);
+      const fresh = page.timeline.find((item) => item.cursor === cursor)?.chat?.file_links;
+      if (signal.aborted || !fresh || replaceEqualDeep(links, fresh) === links) return;
+      client.setQueryData<TaskState>(['task', id], (snapshot) => {
+        if (!snapshot) return;
+        const entry = snapshot.timeline.findEntry((item) => item.cursor === cursor);
+        if (!entry) return snapshot;
+        const [index, source] = entry;
+        if (source.chat?.file_links !== links) return snapshot;
+        return replaceTimeline(
+          snapshot,
+          snapshot.timeline.set(index, {
+            ...source,
+            chat: { ...source.chat, file_links: fresh },
+          }),
+        );
+      });
+    },
+    [client, id, cursor, links],
+  );
+  return useAvailableFiles(links, renew);
 }
 
 export function useTask(id?: string) {

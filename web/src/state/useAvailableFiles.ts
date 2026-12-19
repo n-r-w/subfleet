@@ -5,7 +5,10 @@ import type { TranscriptEntry, TranscriptFileLink } from '../api/types';
 // Keep repeated query parameters below common request-line limits.
 const BATCH_SIZE = 128;
 
-export function useAvailableFiles(links: TranscriptFileLink[] | undefined) {
+export function useAvailableFiles(
+  links: TranscriptFileLink[] | undefined,
+  onMissing?: (signal: AbortSignal) => Promise<void>,
+) {
   const [available, setAvailable] = useState(new Set<string>());
   const checks = useRef(new Map<string, { count: number; request: AbortController }>());
 
@@ -51,6 +54,7 @@ export function useAvailableFiles(links: TranscriptFileLink[] | undefined) {
             }
             return next;
           });
+          if (current.some((token) => !confirmed.has(token))) return onMissing?.(request.signal);
         })
         .catch(() => {
           for (const token of batch) {
@@ -58,7 +62,7 @@ export function useAvailableFiles(links: TranscriptFileLink[] | undefined) {
           }
         });
     }
-  }, [links]);
+  }, [links, onMissing]);
   return available;
 }
 

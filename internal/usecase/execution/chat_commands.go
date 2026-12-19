@@ -176,7 +176,12 @@ func (a *chatActor) settleAction(ctx context.Context, id string, err error) {
 		if err == nil {
 			return ManagedChange{}, nil
 		}
-		if _, refused := errors.AsType[RefusalError](err); refused {
+		_, refused := errors.AsType[RefusalError](err)
+		// During Stop only a definitive command refusal settles independently of the drain.
+		if r.State.Stopping && (action.Kind != chat.Native || !refused) {
+			return ManagedChange{}, nil
+		}
+		if refused {
 			return finishAction(r, chat.Failed, err.Error()), nil
 		}
 		return finishAction(r, chat.Uncertain, err.Error()), nil

@@ -682,6 +682,18 @@ describe('Managed workbench', () => {
     );
   });
 
+  function linkedPage(kept: string, removed: string) {
+    const row = activity(7, 'turn_finished', '[keep](kept.md) [remove](removed.md)');
+    const file_links = [
+      { raw_target: 'kept.md', token: kept },
+      { raw_target: 'removed.md', token: removed },
+    ];
+    return Response.json({
+      ...managed,
+      timeline: [{ ...row, chat: { ...row.chat, file_links } }],
+    });
+  }
+
   it('renews earlier task links in place on reconnect and rechecks removed files', async () => {
     // Arrange a page which will be retained outside the next snapshot.
     let restarted = false;
@@ -704,22 +716,7 @@ describe('Managed workbench', () => {
         });
       if (path.startsWith('tasks/orch-alpha?before=')) {
         earlierReads++;
-        const row = activity(7, 'turn_finished', '[keep](kept.md) [remove](removed.md)');
-        return Response.json({
-          ...managed,
-          timeline: [
-            {
-              ...row,
-              chat: {
-                ...row.chat,
-                file_links: [
-                  { raw_target: 'kept.md', token: restarted ? 'fresh' : 'old' },
-                  { raw_target: 'removed.md', token: restarted ? 'removed' : 'present' },
-                ],
-              },
-            },
-          ],
-        });
+        return linkedPage(restarted ? 'fresh' : 'old', restarted ? 'removed' : 'present');
       }
       if (path.startsWith('file-availability?'))
         return Response.json(restarted ? ['fresh'] : ['old', 'present']);
@@ -764,32 +761,102 @@ describe('Managed workbench', () => {
     expect(screen.getByText('remove')).not.toHaveAttribute('href');
   });
 
+  it('renews expired links on virtual remount without retrying removed paths', async () => {
+    // Arrange a retained page outside the latest snapshot and enough rows to scroll it away.
+    let expired = false;
+    const reads: string[] = [];
+    const checks: string[] = [];
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          cursor: 28,
+          has_more: true,
+          timeline: Array.from({ length: 20 }, (_, i) =>
+            activity(i + 9, 'input_sent', `Recent ${i}`, false, i + 2, 'instruction'),
+          ),
+        });
+      if (path.startsWith('tasks/orch-alpha?before=')) {
+        reads.push(path);
+        return linkedPage(expired ? 'fresh' : 'old', 'removed');
+      }
+      if (path.startsWith('file-availability?')) {
+        checks.push(path);
+        return Response.json(expired ? ['fresh'] : ['old', 'removed']);
+      }
+    });
+    const view = browse('/tasks/orch-alpha');
+    await connect();
+    fireEvent.click(await screen.findByText('Earlier activity'));
+    const scroller = view.container.querySelector('.sf-timeline') as HTMLElement;
+    Object.defineProperties(scroller, {
+      scrollHeight: { value: 1050 },
+      offsetHeight: { value: 600 },
+    });
+    fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
+    const original = await screen.findByRole('link', { name: 'keep' });
+    expect(screen.getByRole('link', { name: 'remove' })).toBeVisible();
+
+    // Act by returning to the row after grant expiry without a reconnect or task switch.
+    fireEvent.scroll(scroller, { target: { scrollTop: 450 } });
+    await waitFor(() => expect(original).not.toBeInTheDocument());
+    expired = true;
+    fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
+
+    // Assert one source read, rechecking only the changed token.
+    expect(await screen.findByRole('link', { name: 'keep' })).toHaveAttribute(
+      'href',
+      '/files/fresh',
+    );
+    expect(screen.getByText('remove')).not.toHaveAttribute('href');
+    expect(reads).toEqual(['tasks/orch-alpha?before=9', 'tasks/orch-alpha?before=8']);
+    expect(checks).toEqual([
+      'file-availability?token=old&token=removed',
+      'file-availability?token=old&token=removed',
+      'file-availability?token=fresh',
+    ]);
+  });
+
   it.each(['turn_accepted', 'text'])(
     'completes an older page starting with %s in one click',
     async (kind) => {
       // Arrange the reserved input, bodyless acceptance and a split reply before a complete page.
       const writeText = vi.fn().mockResolvedValue(undefined);
       vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-      const input = activity(1, 'input_sent', 'Original request', false, 1, 'instruction');
-      const accepted = activity(2, 'turn_accepted', '', false, 1, 'instruction');
+      const input = activity(4, 'input_sent', 'Original request', false, 2, 'instruction');
+      const accepted = activity(5, 'turn_accepted', '', false, 2, 'instruction');
       const rows = [
         { ...input, chat: { ...input.chat, images: [{ id: 'preview' }] } },
         { ...accepted, chat: { ...accepted.chat, delivery: 'acknowledged' } },
-        activity(3, 'text', 'First ', true),
-        activity(4, 'text', 'part', true),
+        activity(6, 'text', 'First ', true, 2),
+        activity(7, 'text', 'part', true, 2),
       ];
       const split = kind === 'turn_accepted' ? 1 : 3;
+      const prior = [
+        activity(1, 'input_sent', 'Earlier request', false, 1, 'instruction'),
+        activity(2, 'text', 'Earlier ', true),
+        activity(3, 'text', 'reply', true),
+      ];
+      const prefix = kind === 'text' ? prior.slice(2) : prior;
+      const reads: string[] = [];
       peer((path) => {
         if (path === 'tasks/orch-alpha')
           return Response.json({
             ...managed,
             has_more: true,
-            timeline: [activity(9, 'input_sent', 'Next request', false, 2, 'instruction')],
+            timeline: [activity(9, 'input_sent', 'Next request', false, 3, 'instruction')],
           });
+        if (path.startsWith('tasks/orch-alpha?before=')) reads.push(path);
         if (path === 'tasks/orch-alpha?before=9')
           return Response.json({ ...managed, has_more: true, timeline: rows.slice(split) });
-        if (path === `tasks/orch-alpha?before=${split + 1}`)
-          return Response.json({ ...managed, timeline: rows.slice(0, split) });
+        if (path === `tasks/orch-alpha?before=${split + 4}`)
+          return Response.json({
+            ...managed,
+            has_more: prefix.length < prior.length,
+            timeline: [...prefix, ...rows.slice(0, split)],
+          });
+        if (path === 'tasks/orch-alpha?before=4')
+          return Response.json({ ...managed, timeline: prior });
       });
       browse('/tasks/orch-alpha');
       await screen.findByText('Next request');
@@ -814,6 +881,15 @@ describe('Managed workbench', () => {
         within(reply.closest('article') ?? reply).getByRole('button', { name: 'Copy message' }),
       );
       expect(writeText.mock.calls).toEqual([['Original request'], ['First part']]);
+      expect(reads).toEqual(['tasks/orch-alpha?before=9', `tasks/orch-alpha?before=${split + 4}`]);
+      expect(screen.queryByText('reply')).toBeNull();
+      expect(screen.queryByText('Earlier request')).toBeNull();
+
+      // Act by requesting the preceding turn separately.
+      fireEvent.click(screen.getByText('Earlier activity'));
+
+      // Assert the omitted prefix is still reachable and appears exactly once.
+      expect(await screen.findByText('Earlier reply')).toBeVisible();
       expect(screen.queryByText('Earlier activity')).toBeNull();
     },
   );

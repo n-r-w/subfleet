@@ -67,12 +67,13 @@ func TestWorkbenchACPPeer(t *testing.T) {
 		})
 	}
 	var previousRun string
+	sharedLow := generic
 	model, thinking := "fixture", "low"
 	options := func() []any {
 		levels := []any{map[string]string{"value": "low"}, map[string]string{"value": "high"}}
 		if model == "next" {
 			levels = []any{map[string]string{"value": "off"}}
-			if generic {
+			if sharedLow {
 				levels = append(levels, map[string]string{"value": "low"})
 			}
 		}
@@ -208,8 +209,8 @@ func TestWorkbenchACPPeer(t *testing.T) {
 					}
 				}
 			} else {
-				if !sent {
-					require.NotEqual(t, "next", model, "no thinking override requested for the new model")
+				if model == "next" {
+					require.True(t, resumed && sharedLow, "only the saved level is selectable after reopen")
 				}
 				require.Equal(t, thinkingID, p["configId"])
 				thinking = p["value"].(string)
@@ -263,6 +264,21 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			require.False(t, sent)
 			sent = true
 			require.NotEmpty(t, parts[0].(map[string]any)["text"])
+			if scenario == "controls" && resumed {
+				// Assert the saved pair at the native prompt, before any acceptance evidence.
+				require.Equal(t, "second", parts[1].(map[string]any)["text"])
+				require.Equal(t, "next", model)
+				require.Equal(t, "low", thinking)
+				wait()
+				text("accepted")
+				wait()
+				// Arrange a fresh model switch for the queued turn, now without the saved level.
+				sharedLow = false
+				model, thinking = "fixture", "high"
+				update(map[string]any{"sessionUpdate": "config_option_update", "configOptions": options()})
+				reply(map[string]string{"stopReason": "end_turn"})
+				continue
+			}
 			if scenario == "load" && resumed {
 				require.Equal(t, "second", parts[1].(map[string]any)["text"])
 			} else {

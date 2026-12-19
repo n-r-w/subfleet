@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { Activity } from '../api/types';
 import { itemKey, type TaskState } from '../state/taskHistory';
-import { useAvailableFiles } from '../state/useAvailableFiles';
+import { useTaskFiles } from '../state/useTask';
 import { attributed, formatShortTime, formatTimestamp } from '../utils/format';
 import { Attachments } from './Attachments';
 import { CopyButton } from './CopyButton';
@@ -20,7 +20,7 @@ interface Props {
 
 function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activity }) {
   const { chat, kind } = row;
-  const available = useAvailableFiles(chat?.file_links);
+  const available = useTaskFiles(snapshot.task.id, row);
   const links = useMemo(
     () => chat?.file_links?.filter((l) => available.has(l.token)),
     [available, chat?.file_links],

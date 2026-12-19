@@ -504,7 +504,9 @@ orchestrator:
 		// Assert the terminal snapshot replaces just the last text block.
 		require.Equal(t, lastID, finalID)
 		require.Equal(t, "done", finalText)
-		return
+		if !generic {
+			return
+		}
 	}
 	// Act on a cold launch with a new loopback address, retaining the native conversation and workflow.
 	stop()
@@ -528,12 +530,70 @@ orchestrator:
 	require.True(t, after.Chat.CanSend)
 	require.Equal(t, v.Workflows, after.Workflows)
 	require.Equal(t, v.Chat.Controls.Paused, after.Chat.Controls.Paused)
-	if scenario == "load" {
-		// Act after a history-loading continuation with fresh guidance.
+	if scenario == "controls" {
+		// Assert the fresh handle exposes only its configured model's levels, not the saved pair.
+		c = after.Chat.Controls
+		require.True(t, c.Pending)
+		require.Equal(t, "fixture", c.Effective.Model)
+		require.Equal(t, "high", c.Effective.Thinking)
+		require.Empty(t, c.Models[1].Thinking)
+		require.Equal(t, "next", c.Desired.Model)
+		require.Equal(t, "low", c.Desired.Thinking)
+	}
+	if scenario == "load" || scenario == "controls" {
+		// Act on the continued conversation with fresh guidance and any saved settings.
 		msg.Text, msg.OperationId = "second", "follow-up"
 		follow, e := upload.SendMessage(ctx, t, client, id, msg)
 		require.NoError(t, e)
 		require.NotNil(t, follow.JSON202, string(follow.Body))
+	}
+	if scenario == "controls" {
+		// Assert readback precedes native dispatch but does not retire the pending override.
+		dispatch := wait(func(v *operator.WebTaskResponse) bool {
+			return settled(v) || v.Chat.Delivery != nil && *v.Chat.Delivery == "dispatching"
+		})
+		require.NotNil(t, dispatch.Chat.Delivery)
+		require.Equal(t, "dispatching", *dispatch.Chat.Delivery)
+		require.Equal(t, c.Desired, dispatch.Chat.Controls.Effective)
+		require.True(t, dispatch.Chat.Controls.Pending)
+
+		// Act by releasing the peer's first evidence of acceptance.
+		_, err = signal.WriteString("x")
+		require.NoError(t, err)
+		accepted := wait(func(v *operator.WebTaskResponse) bool {
+			return v.Chat.Delivery != nil && *v.Chat.Delivery == "acknowledged"
+		})
+		// Assert the override is now in use.
+		require.False(t, accepted.Chat.Controls.Pending)
+
+		// Act by queuing before the peer resets the model and removes the saved level.
+		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			OperationId: "queue",
+			Text:        "later",
+		})
+		require.NoError(t, e)
+		require.NotNil(t, queued.JSON202, string(queued.Body))
+		_, err = signal.WriteString("x")
+		require.NoError(t, err)
+		after = wait(settled)
+		// Assert the refreshed readback is visible and the queued turn never reached native input.
+		require.Equal(t, "refused", *after.Chat.Delivery)
+		require.NotNil(t, after.Chat.Error)
+		require.True(t, after.Chat.Controls.Pending)
+		require.Equal(t, c.Desired, after.Chat.Controls.Desired)
+		require.Equal(t, "next", after.Chat.Controls.Effective.Model)
+		require.Equal(t, "off", after.Chat.Controls.Effective.Thinking)
+		require.Equal(t, []string{"off"}, after.Chat.Controls.Models[1].Thinking)
+		require.True(t, after.Chat.Controls.Paused)
+		require.Len(t, after.Chat.Controls.Queue, 1)
+		require.Equal(t, "later", after.Chat.Controls.Queue[0].Text)
+		for _, item := range after.Timeline {
+			if item.Kind == "input_sent" {
+				require.NotEqual(t, *after.Chat.AttemptId, item.Chat.AttemptId)
+			}
+		}
+	}
+	if scenario == "load" {
 		after = wait(settled)
 		// Assert the original and new turns share one conversation.
 		require.Equal(t, int64(2), *after.Chat.AttemptId)

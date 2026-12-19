@@ -107,7 +107,7 @@ func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
 
 func (p *protocol) selectSettings(ctx context.Context, choice chat.Selection) error {
 	caps := p.capabilities()
-	if !p.sub.Managed || p.sub.Active() || !caps.Supports(choice) {
+	if !p.sub.Managed || p.sub.Active() || !caps.CanApplySaved(choice) {
 		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
 	}
 	if caps.Confirms(choice) {

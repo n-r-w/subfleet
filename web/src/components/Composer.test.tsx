@@ -1,5 +1,6 @@
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { set } from 'idb-keyval';
 import { describe, expect, it, vi } from 'vitest';
 import { browse, PRIOR_DAY_ISO, StubEventSource, task } from '../test/shell';
 import { connect, managed, managedTask, peer, ready, typeText } from '../test/workbench';
@@ -820,6 +821,67 @@ describe('Managed composer', () => {
           ],
         ]),
       );
+    },
+  );
+
+  it.each(['ordinary', 'stale revision', 'different attachment'])(
+    'recovers same-text command intent after an interrupted save (%s)',
+    async (saved) => {
+      // Arrange a pending selection handed off before its IndexedDB write committed.
+      const sent: unknown[] = [];
+      peer((path, body) => {
+        if (path === 'tasks/orch-alpha')
+          return Response.json({
+            ...managed,
+            chat: { ...ready, controls: { ...controls, can_queue: false, queue: [] } },
+          });
+        if (body.operation_id) {
+          sent.push(body);
+          return Response.json({
+            task_id: task.id,
+            operation_id: body.operation_id,
+            disposition: 'completed',
+          });
+        }
+      });
+      const text = '/explain';
+      const command = {
+        command: text,
+        epoch: ready.epoch,
+        capability_revision: controls.capability_revision,
+      };
+      const previous =
+        saved === 'stale revision' ? { ...command, capability_revision: 3 } : undefined;
+      const images = saved === 'different attachment' ? [image] : [];
+      const key = `workbench:${saved}`;
+      sessionStorage.setItem('subfleet:tab', saved);
+      await set(key, {
+        drafts: { [task.id]: { text, command: previous, images } },
+        pending: {},
+        edits: {},
+      });
+      const parts = images.length ? ['other'] : [];
+      sessionStorage.setItem(key, JSON.stringify({ id: task.id, text, command, parts }));
+
+      // Act by reloading the same tab.
+      browse('/tasks/orch-alpha');
+      const field = await screen.findByLabelText('Instruction');
+      await connect();
+
+      // Assert recovery never executes the command or binds it to different attachments.
+      expect(field.textContent).toBe(text);
+      expect(sessionStorage.getItem(key)).toBeNull();
+      expect(sent).toEqual([]);
+      if (parts.length) {
+        expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled();
+        return;
+      }
+      const run = screen.getByRole('button', { name: /Run command/ });
+      expect(run).toBeEnabled();
+
+      // Act on explicit submission and assert the selected capability is used.
+      fireEvent.click(run);
+      await waitFor(() => expect(sent).toEqual([expect.objectContaining({ text, ...command })]));
     },
   );
 

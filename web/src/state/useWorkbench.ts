@@ -167,11 +167,17 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
         const { id, text, command, parts, item, revision }: Typing = JSON.parse(tail);
         const previous = item === undefined ? saved.drafts[id] : saved.edits[id];
         const images = previous?.images ?? [];
+        // Picking a command can change its binding without editing the text.
+        const selectionChanged =
+          item === undefined &&
+          (command?.command !== previous?.command?.command ||
+            command?.epoch !== previous?.command?.epoch ||
+            command?.capability_revision !== previous?.command?.capability_revision);
         // Never reconstruct text without its exact set of attachments.
         if (
           parts.length === images.length &&
           parts.every((part, i) => part === images[i]?.id) &&
-          text !== previous?.text
+          (text !== previous?.text || selectionChanged)
         ) {
           if (item === undefined) saved.drafts[id] = { text, command, images };
           else if (saved.edits[id]?.item === item && saved.edits[id]?.revision === revision)

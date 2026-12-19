@@ -230,13 +230,11 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 	if a.flush(ctx) != nil {
 		return
 	}
-	if job.err != nil {
-		if err := a.apply(ctx, observeChat); err != nil || a.record.State.Stopping {
-			return
-		}
-	}
 	if job.action != "" {
 		a.settleAction(ctx, job.action, job.err)
+		return
+	}
+	if err := a.apply(ctx, observeChat); err != nil || a.record.State.Stopping {
 		return
 	}
 	if job.attempt == 0 {
@@ -461,7 +459,7 @@ func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle) 
 		return err
 	}
 	if r.Selection.Choice.IsSome() {
-		if !caps.Supports(choice) {
+		if !caps.CanApplySaved(choice) {
 			return fmt.Errorf("session no longer supports %s / %s", choice.Model, choice.Thinking)
 		}
 		setter, supported := h.(ManagedSelector)

@@ -102,6 +102,19 @@ func (c Capabilities) Supports(v Selection) bool {
 	return false
 }
 
+// CanApplySaved permits switching models to discover dependent levels for an
+// already admitted selection. Dispatch still requires full support and readback.
+func (c Capabilities) CanApplySaved(v Selection) bool {
+	if c.Supports(v) {
+		return true
+	}
+	model := Selection{
+		Model:    v.Model,
+		Thinking: "",
+	}
+	return !c.Confirms(model) && c.Supports(model)
+}
+
 // Reserved applies only to standalone local actions.
 func Reserved(text string) bool {
 	switch strings.TrimSpace(text) {

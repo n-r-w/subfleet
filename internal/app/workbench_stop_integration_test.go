@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -55,6 +56,8 @@ func reviewBeforeResume(
 	return review
 }
 
+const commandRefusal = "command rejected by backend"
+
 // interruptCommand uses the admission boundary when a restart or completion must win before cancellation.
 func interruptCommand(
 	t *testing.T, ctx context.Context, daemon *Service, client *operator.ClientWithResponses,
@@ -86,27 +89,42 @@ func interruptCommand(
 	}, scope)
 	require.NoError(t, e)
 	require.Len(t, admitted.Members, 1)
-	if scenario == "stop-command-failed-completed" {
+	if scenario == "stop-command-failed-completed" || scenario == "stop-command-refused" {
 		// Act by letting this command finish before cancellation reaches the actor.
-		submittedDone <- nil
-		require.Eventually(t, func() bool {
+		want := chat.Done
+		var result error
+		if scenario == "stop-command-refused" {
+			want = chat.Failed
+			result = uc.RefusalError{Cause: errors.New(commandRefusal)}
+		}
+		submittedDone <- result
+		// Assert the command receipt settles independently of the pending interrupt.
+		require.EventuallyWithT(t, func(check *assert.CollectT) {
 			r, err := client.GetOperationWithResponse(ctx, "slow")
-			return err == nil && r.JSON200 != nil && r.JSON200.Disposition == chat.Done
+			require.NoError(check, err)
+			require.NotNil(check, r.JSON200)
+			require.Equal(check, want, r.JSON200.Disposition)
+			if result != nil {
+				require.Equal(check, new(commandRefusal), r.JSON200.Error)
+			}
 		}, 3*time.Second, time.Millisecond)
+		// Act by draining the fenced member after settlement.
 		daemon.executor.InterruptMember(ctx, admitted.Members[0])
 	}
 }
 
-func assertCommandStop(t *testing.T, ctx context.Context, client *operator.ClientWithResponses, completed bool) {
+func assertCommandStop(t *testing.T, ctx context.Context, client *operator.ClientWithResponses, scenario string) {
 	t.Helper()
-	awaitStop(t, ctx, client, "stop-command", 1, false)
-	progress, e := client.GetOperationWithResponse(ctx, "stop-command")
-	require.NoError(t, e)
-	member := (*progress.JSON200.Members)[0]
-	if completed {
+	member := awaitStop(t, ctx, client, "stop-command", 1, scenario == "stop-command-refused")[0]
+	switch scenario {
+	case "stop-command-refused":
+		require.Equal(t, branch.Failed, member.Disposition)
+		require.Equal(t, new(commandRefusal), member.Error)
+		require.Nil(t, member.StoppedBy)
+	case "stop-command-failed-completed":
 		require.Equal(t, branch.Completed, member.Disposition)
 		require.Nil(t, member.StoppedBy)
-	} else {
+	default:
 		require.Equal(t, branch.Stopped, member.Disposition)
 		require.Equal(t, new(branch.User), member.StoppedBy)
 		command, readErr := client.GetOperationWithResponse(ctx, "slow")
@@ -396,11 +414,17 @@ func confirmStop(
 	replay, e := c.StopWorkWithResponse(ctx, request)
 	require.NoError(t, e)
 	require.NotNil(t, replay.JSON202, string(replay.Body))
-	awaitStop(t, ctx, c, request.OperationId, 1, failed)
+	members := awaitStop(t, ctx, c, request.OperationId, 1, failed)
+	if failed {
+		require.Contains(t, *members[0].Error, "interrupt refused")
+	}
 }
 
-func awaitStop(t *testing.T, ctx context.Context, c *operator.ClientWithResponses, id string, count int, failed bool) {
+func awaitStop(
+	t *testing.T, ctx context.Context, c *operator.ClientWithResponses, id string, count int, failed bool,
+) []operator.WebStopMember {
 	t.Helper()
+	var members []operator.WebStopMember
 	require.EventuallyWithT(t, func(check *assert.CollectT) {
 		progress, err := c.GetOperationWithResponse(ctx, id)
 		require.NoError(check, err)
@@ -409,9 +433,11 @@ func awaitStop(t *testing.T, ctx context.Context, c *operator.ClientWithResponse
 		require.Len(check, *progress.JSON200.Members, count)
 		if failed {
 			require.Equal(check, "failed", progress.JSON200.Disposition)
-			require.Contains(check, *(*progress.JSON200.Members)[0].Error, "interrupt refused")
+			require.NotNil(check, (*progress.JSON200.Members)[0].Error)
 		} else {
 			require.Equal(check, "completed", progress.JSON200.Disposition)
 		}
+		members = *progress.JSON200.Members
 	}, 3*time.Second, 10*time.Millisecond)
+	return members
 }
