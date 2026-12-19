@@ -19,7 +19,9 @@
     {"id":"guard","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TABLE guard(id TEXT REFERENCES workflow_runs(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER reject AFTER INSERT ON workflow_runs BEGIN INSERT INTO guard VALUES ('missing'); END"}},
     {"id":"launch-reserve","kind":"action","handler":"CallMCP","request":{"private":["FOREIGN KEY constraint failed"],"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"reserve","cwd":"{{steps.reserve.response.cwd}}","prompt":"probe:reserve"}}},
     {"id":"check-launch-reserve","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launch-reserve.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}},"mode":"partial"}},
-    {"id":"none","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT (SELECT count(*) FROM sessions)||':'||count(*)||':'||(SELECT count(*) FROM workflow_events)||':'||(SELECT count(*) FROM session_activity) FROM workflow_runs","expected":{"values":["0:0:0:0"]}}},
+    // Assert the only activity is the verified invocation and its diagnostic return, with no committed effect.
+    {"id":"observed","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT phase||':'||(diagnostic IS NOT NULL) FROM session_activity WHERE call_id IS NOT NULL ORDER BY cursor","expected":{"values":["tool_call:0","tool_result:1"]}}},
+    {"id":"none","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT (SELECT count(*) FROM sessions)||':'||count(*)||':'||(SELECT count(*) FROM workflow_events)||':'||(SELECT count(*) FROM session_activity) FROM workflow_runs","expected":{"values":["0:0:0:2"]}}},
     {"id":"peer","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.reserve.response.cwd}}","expect_no_launch":true}},
     {"id":"check-peer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.peer.response}}","expected":{"spawned":false},"mode":"partial"}},
     {"id":"permit","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP TRIGGER reject"}},

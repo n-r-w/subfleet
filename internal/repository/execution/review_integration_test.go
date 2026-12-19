@@ -1,0 +1,146 @@
+//go:build integration
+
+package execution_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/infra/projectdir"
+	"github.com/n-r-w/subfleet/internal/repository/inspection"
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
+)
+
+// TestReviewScope reads a nested checkout independently and rechecks authorization after each selection.
+func TestReviewScope(t *testing.T) {
+	t.Parallel()
+	// Arrange one registered origin, a shared subdirectory, a nested linked checkout and unrelated work.
+	ctx := t.Context()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	mainDir, linked := filepath.Join(root, "main"), filepath.Join(root, "linked")
+	sub := filepath.Join(mainDir, "sub")
+	require.NoError(t, os.MkdirAll(sub, 0o700))
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = mainDir
+		out, runErr := cmd.CombinedOutput()
+		require.NoError(t, runErr, "%s", out)
+	}
+	git("init", "-b", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(sub, "file"), []byte("original\n"), 0o600))
+	git("add", ".")
+	git("-c", "user.name=Review", "-c", "user.email=test@example.com", "commit", "-m", "base")
+	git("worktree", "add", "-b", "second", linked)
+	require.NoError(t, os.WriteFile(filepath.Join(sub, "file"), []byte("first\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(linked, "sub/file"), []byte("second\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(linked, "unique"), nil, 0o600))
+	dir := t.TempDir()
+	state, err := sqlite.New(ctx, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, state.Close()) })
+	db := openMigrationDB(t, dir)
+	seedOrchestrator(t, db, "orch-1", mo.None[string]())
+	seedOrchestrator(t, db, "orch-2", mo.None[string]())
+	seedOperatorSession(t, db, "shared", "orchestrator", sub, execution.Idle, time.Now())
+	seedOrchestrator(t, db, "nested", mo.Some("shared"))
+	seedOperatorSession(t, db, "other", "orchestrator", linked, execution.Idle, time.Now())
+	seedOperatorSession(t, db, "foreign", "orchestrator", mainDir, execution.Idle, time.Now())
+	_, err = db.ExecContext(ctx, `UPDATE orchestrators SET physical_cwd=? WHERE id='orch-1';
+ UPDATE sessions SET orchestrator_id='nested' WHERE id='other';
+ UPDATE sessions SET orchestrator_id='orch-2' WHERE id='foreign';
+ INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','Review');
+ INSERT INTO managed_conversations(owner,settings,git_error,revision,attempt_id,status)
+ VALUES('orch-1','{}','initial discovery failed',1,0,'idle')`, mainDir)
+	require.NoError(t, err)
+	denied := false
+	files := hostfile.New(func(path string) bool { return denied && strings.HasSuffix(path, "/file") })
+	svc := workbench.NewReviewer(inspection.New(state.Reader), projectdir.NewReview(files))
+	task := web.ReviewTarget{
+		TaskID:    "orch-1",
+		SessionID: mo.None[string](),
+	}
+	shared := web.ReviewTarget{
+		TaskID:    "orch-1",
+		SessionID: mo.Some("shared"),
+	}
+	member := web.ReviewTarget{
+		TaskID:    "orch-1",
+		SessionID: mo.Some("other"),
+	}
+
+	// Act from the root and a nested member.
+	changes, err := svc.Changes(ctx, task)
+	// Assert only this task's physical worktrees contribute to sharing.
+	require.NoError(t, err)
+	require.Equal(t, mainDir, changes.Root)
+	require.Equal(t, mo.Some("initial discovery failed"), changes.InitialGitError)
+	require.Equal(t, mo.Some("main"), changes.Branch)
+	require.Len(t, changes.Workspaces, 3)
+	for _, w := range changes.Workspaces {
+		require.Equal(t, w.SessionID != member.SessionID, w.Shared)
+	}
+	// Act on a delegated checkout after Git recovered on the root.
+	child, err := svc.Changes(ctx, member)
+	// Assert the launch diagnostic belongs to the root, not every checkout in this task.
+	require.NoError(t, err)
+	require.True(t, child.InitialGitError.IsNone())
+	require.Equal(t, mo.Some("second"), child.Branch)
+	// Act from each checkout using the same relative path.
+	first, err := svc.Diff(ctx, shared, mainDir, "sub/file")
+	// Assert review paths are checkout-relative, not relative to the subdirectory.
+	require.NoError(t, err)
+	require.Contains(t, first.Worktree, "+first")
+	// Act with a linked checkout.
+	second, err := svc.Diff(ctx, member, linked, "sub/file")
+	// Assert the selected session's edit is independent.
+	require.NoError(t, err)
+	require.Contains(t, second.Worktree, "+second")
+	// Act and assert workspace-relative mentions, not repository-wide or sibling matches.
+	matches, err := svc.Mentions(ctx, shared, "")
+	require.NoError(t, err)
+	require.Equal(t, []string{"file"}, matches.Paths)
+	matches, err = svc.Mentions(ctx, member, "UNI")
+	require.NoError(t, err)
+	require.Equal(t, []string{"unique"}, matches.Paths)
+	// Act and assert that neither arbitrary checkouts nor sessions outside this lineage are selectable.
+	_, err = svc.Diff(ctx, member, mainDir, "sub/file")
+	require.ErrorIs(t, err, review.ErrStale)
+	_, err = svc.Mentions(ctx, web.ReviewTarget{
+		TaskID:    "orch-1",
+		SessionID: mo.Some("foreign"),
+	}, "")
+	require.ErrorIs(t, err, web.ErrUnknownSession)
+	_, err = svc.Changes(ctx, web.ReviewTarget{
+		TaskID:    "nested",
+		SessionID: mo.None[string](),
+	})
+	require.ErrorIs(t, err, web.ErrUnknownTask)
+	_, err = svc.Mentions(ctx, web.ReviewTarget{
+		TaskID:    "orch-2",
+		SessionID: mo.None[string](),
+	}, "")
+	require.ErrorIs(t, err, review.ErrUnknownDirectory)
+	// Act after a policy change without changing the status row.
+	denied = true
+	diff, err := svc.Diff(ctx, member, linked, "sub/file")
+	// Assert policy is checked again for file contents and mentions.
+	require.ErrorIs(t, err, review.ErrProtected)
+	require.Empty(t, diff.Worktree)
+	matches, err = svc.Mentions(ctx, shared, "")
+	require.NoError(t, err)
+	require.Empty(t, matches.Paths)
+}

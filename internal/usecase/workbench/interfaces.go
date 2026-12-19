@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	checkout "github.com/n-r-w/subfleet/internal/domain/review"
 )
 
 // LaunchOptions lists names and workflow IDs from one publication.
@@ -33,6 +34,26 @@ type Inspection interface {
 	KnownDirectories(context.Context) ([]string, error)
 	ReadImage(context.Context, string, string) ([]byte, error)
 	ReadReceipt(context.Context, string) (chat.Intent, chat.Receipt, error)
+}
+
+// ReviewOrigin never substitutes an inferred grouping hint for a physical directory.
+type ReviewOrigin struct {
+	SessionID       mo.Option[string]
+	PhysicalCWD     string
+	InitialGitError mo.Option[string]
+}
+
+// ReviewOrigins returns the task root and its entire verified delegation tree.
+type ReviewOrigins interface {
+	ReviewDirectories(context.Context, string) ([]ReviewOrigin, error)
+}
+
+// ReviewFiles reads the host checkout without using project identity as a path.
+type ReviewFiles interface {
+	Worktree(ctx context.Context, cwd string) (string, error)
+	Search(ctx context.Context, cwd, query string, limit int) ([]string, bool, error)
+	Status(ctx context.Context, root string) (checkout.Status, error)
+	Patch(ctx context.Context, root, path string) (checkout.Diff, error)
 }
 
 // Create pins the reviewed host workspace for admission.

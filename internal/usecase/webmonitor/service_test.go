@@ -255,6 +255,7 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 				HasMore:        false,
 				Sessions: []SessionRecord{
 					{
+						Waiting: false, LegacyToolSeq: 0,
 						View: makeSessionView(
 							"sf-1", "loc-1", "coder", "task 1", execution.Running, 3, false,
 							mo.None[execution.Outcome](), mo.None[string](), mo.Some(committedErr),
@@ -280,6 +281,7 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 						Launch:             driver.SavedLaunch{},
 					},
 					{
+						Waiting: false, LegacyToolSeq: 0,
 						View: makeSessionView(
 							"sf-2", "loc-2", "reviewer", "task 2", execution.Idle, 2, false,
 							mo.Some(execution.Completed), mo.None[string](), mo.None[execution.FailureError](),
@@ -361,33 +363,40 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	gitDir := "/repos/demo/.git"
 
-	repo.EXPECT().GetWebSession(gomock.Any(), "sf-missing").Return(SessionRecord{}, false, nil)
-	repo.EXPECT().GetWebSession(gomock.Any(), "sf-1").Return(SessionRecord{
-		View: makeSessionView(
-			"sf-1", "loc-1", "coder", "implement feature", execution.Idle, 3, true,
-			mo.Some(execution.Completed), mo.Some(""), mo.None[execution.FailureError](),
-		),
-		Owner:              "orch-1",
-		RootOrchestratorID: "orch-1",
-		ParentSessionID:    mo.None[string](),
-		Initiator:          "orchestrator",
-		Backend:            "local",
-		Driver:             string(driver.PiRPC),
-		CWD:                "/repos/demo",
-		PhysicalCWD:        "/repos/demo",
-		ProjectGitDir:      gitDir,
-		ProjectDir:         "",
-		CreatedAt:          now.Add(-time.Hour),
-		UpdatedAt:          now,
-		LastActivityAt:     now,
-		TurnStartedAt:      mo.Some(now.Add(-10 * time.Second)),
-		LastTurnAt:         mo.Some(now),
-		LatestActivityAt:   now,
-		HasWriteFault:      false,
-		ContextOnly:        false,
-		Launch: driver.SavedLaunch{
-			Snapshot:        []byte(`{"model":"sonnet"}`),
-			HasManagedAgent: false,
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-missing").Return(SessionHistory{}, false, nil)
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-1").Return(SessionHistory{
+		Cursor:    3,
+		Positions: map[int64]int64{1: 1, 2: 2, 3: 3},
+		Actions:   nil,
+		Record: SessionRecord{
+			Waiting:       false,
+			LegacyToolSeq: 3,
+			View: makeSessionView(
+				"sf-1", "loc-1", "coder", "implement feature", execution.Idle, 3, true,
+				mo.Some(execution.Completed), mo.Some(""), mo.None[execution.FailureError](),
+			),
+			Owner:              "orch-1",
+			RootOrchestratorID: "orch-1",
+			ParentSessionID:    mo.None[string](),
+			Initiator:          "orchestrator",
+			Backend:            "local",
+			Driver:             string(driver.PiRPC),
+			CWD:                "/repos/demo",
+			PhysicalCWD:        "/repos/demo",
+			ProjectGitDir:      gitDir,
+			ProjectDir:         "",
+			CreatedAt:          now.Add(-time.Hour),
+			UpdatedAt:          now,
+			LastActivityAt:     now,
+			TurnStartedAt:      mo.Some(now.Add(-10 * time.Second)),
+			LastTurnAt:         mo.Some(now),
+			LatestActivityAt:   now,
+			HasWriteFault:      false,
+			ContextOnly:        false,
+			Launch: driver.SavedLaunch{
+				Snapshot:        []byte(`{"model":"sonnet"}`),
+				HasManagedAgent: false,
+			},
 		},
 	}, true, nil)
 	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{
@@ -590,6 +599,8 @@ func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 
 	// Act by inspecting launch on a corrupted record and calling ListProjects on repo error.
 	sel := svc.inspectLaunch(t.Context(), &SessionRecord{
+		Waiting:       false,
+		LegacyToolSeq: 0,
 		View: makeSessionView(
 			"sf-bad", "", "", "", execution.Idle, 0, false,
 			mo.None[execution.Outcome](), mo.None[string](), mo.None[execution.FailureError](),

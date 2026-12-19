@@ -3,6 +3,7 @@ package activity
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
@@ -18,11 +19,21 @@ func Managed(
 	item chat.Item,
 	outcome execution.Outcome,
 ) error {
-	const insert = `INSERT INTO managed_events(owner,attempt_id,kind,item_id,body,tool,delta,call_id,diagnostic,outcome)
- VALUES(?,nullif(?,0),?,?,nullif(?,''),nullif(?,''),?,nullif(?,''),nullif(?,''),nullif(?,'')) RETURNING id`
+	var args []byte
+	if item.ToolArgs != nil {
+		data, err := json.Marshal(item.ToolArgs)
+		if err != nil {
+			return err
+		}
+		args = data
+	}
+	const insert = `INSERT INTO managed_events(owner,attempt_id,kind,item_id,body,tool,delta,diagnostic,outcome,
+ tool_id,tool_subject,tool_args,tool_failed)
+ VALUES(?,nullif(?,0),?,?,nullif(?,''),nullif(?,''),?,nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,''),?,?)
+ RETURNING id`
 	var event int64
 	if err := tx.QueryRowContext(ctx, insert, owner, item.AttemptID, kind, item.ID, item.Text,
-		item.Tool, item.Delta, item.CallID, item.Diagnostic, outcome).
+		item.Tool, item.Delta, item.Diagnostic, outcome, item.ToolID, item.ToolSubject, args, item.ToolFailed).
 		Scan(&event); err != nil {
 		return err
 	}

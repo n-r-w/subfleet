@@ -173,6 +173,7 @@ type normalizedFailure struct {
 
 // normalizedSessionSummary holds all wire-visible SessionDetail fields in comparable value form.
 type normalizedSessionSummary struct {
+	Waiting            bool
 	ID                 string
 	LocalID            string
 	OrchestratorID     string
@@ -208,6 +209,7 @@ type normalizedSessionSummary struct {
 func normalizeSessionSummary(detail *webcontroller.SessionDetail) normalizedSessionSummary {
 	s := &detail.Summary
 	return normalizedSessionSummary{
+		Waiting:            s.Waiting,
 		ID:                 s.ID,
 		LocalID:            s.LocalID,
 		OrchestratorID:     s.OrchestratorID,

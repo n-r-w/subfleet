@@ -160,6 +160,8 @@ func outputChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	c.Item.AttemptID = id
 	c.Item.Text = p.Text
 	c.Item.Tool = p.Tool
+	c.Item.ToolID, c.Item.ToolSubject = p.ToolID, p.Subject
+	c.Item.ToolArgs, c.Item.ToolFailed = p.Args, p.Failed
 	c.Item.Delta = e.Delta
 	return c, nil
 }

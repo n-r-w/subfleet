@@ -17,6 +17,7 @@ import (
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	sessionprojection "github.com/n-r-w/subfleet/internal/pkg/projection/session"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
@@ -145,7 +146,7 @@ func (s *Service) GetSessionDetail(
 	ctx context.Context,
 	sessionID string,
 ) (webcontroller.SessionDetailView, error) {
-	detail, key, found, err := s.loadSessionDetail(ctx, sessionID)
+	history, found, err := s.repo.ReadSessionHistory(ctx, sessionID)
 	if err != nil {
 		return webcontroller.SessionDetailView{}, err
 	}
@@ -155,7 +156,10 @@ func (s *Service) GetSessionDetail(
 		)
 	}
 
+	detail, key := s.sessionDetail(ctx, &history.Record)
 	var projector transcript.Projector
+	projector.VerifiedAfter(history.Record.LegacyToolSeq)
+	var timeline []webcontroller.SessionActivity
 	after := int64(0)
 	upper := detail.LastEventSeq
 	for after < upper {
@@ -172,7 +176,8 @@ func (s *Service) GetSessionDetail(
 			break
 		}
 		for i := range page {
-			projector.Apply(page[i])
+			changes := projector.Apply(page[i])
+			timeline = appendActivity(timeline, history.Positions[page[i].Seq], &page[i], changes.Patches)
 			after = page[i].Seq
 		}
 	}
@@ -189,6 +194,8 @@ func (s *Service) GetSessionDetail(
 	}
 
 	return webcontroller.SessionDetailView{
+		Cursor:        history.Cursor,
+		History:       mergeActions(timeline, history.Actions),
 		ProjectKey:    key,
 		Session:       detail,
 		LastEventSeq:  detail.LastEventSeq,
@@ -208,9 +215,17 @@ func (s *Service) loadSessionDetail(
 	if !found {
 		return webcontroller.SessionDetail{}, "", false, nil
 	}
+	detail, key = s.sessionDetail(ctx, &record)
+	return detail, key, true, nil
+}
+
+func (s *Service) sessionDetail(
+	ctx context.Context,
+	record *SessionRecord,
+) (detail webcontroller.SessionDetail, key string) {
 	faults := s.source.InspectLiveFaults()
-	summary := buildSessionSummary(&record, faults)
-	launch := s.inspectLaunch(ctx, &record)
+	summary := buildSessionSummary(record, faults)
+	launch := s.inspectLaunch(ctx, record)
 	key = projectKey(record.ProjectGitDir, record.ProjectDir)
 
 	return webcontroller.SessionDetail{
@@ -223,7 +238,7 @@ func (s *Service) loadSessionDetail(
 		HasRuntime:    record.View.HasRuntime,
 		Response:      record.View.Response,
 		TurnStartedAt: record.TurnStartedAt,
-	}, key, true, nil
+	}, key
 }
 
 func (s *Service) inspectLaunch(ctx context.Context, record *SessionRecord) driver.LaunchSelection {
@@ -266,6 +281,7 @@ func buildSessionSummary(record *SessionRecord, faults map[string]delegation.Vie
 	}
 
 	return webcontroller.SessionSummary{
+		Waiting:            record.Waiting && view.Status == execution.Running,
 		ID:                 view.ID,
 		LocalID:            view.LocalID,
 		OrchestratorID:     record.Owner,

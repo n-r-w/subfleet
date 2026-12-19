@@ -96,6 +96,7 @@ func (s *Service) OpenStream(
 		return stream, nil
 	}
 
+	stream.projector.VerifiedAfter(record.LegacyToolSeq)
 	if replayErr := stream.replaySilently(ctx, req.AfterSeq); replayErr != nil {
 		stream.Close()
 		return nil, replayErr

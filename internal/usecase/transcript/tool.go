@@ -9,6 +9,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
+func (p *Projector) toolOps(ev *execution.HistoryEvent, name, detail string) (agent SubagentOp, workflowOp string) {
+	if seq, ok := p.legacyToolSeq.Get(); ok && ev.Seq > seq {
+		return "", ""
+	}
+	return subagentToolOp(name, detail, ev.Facts.ToolArgs), workflowToolOp(name, detail)
+}
+
 func (p *Projector) appendToolCall(ev *execution.HistoryEvent, text string) Patch {
 	facts := &ev.Facts
 	prompt := ev.PromptNumber
@@ -23,7 +30,8 @@ func (p *Projector) appendToolCall(ev *execution.HistoryEvent, text string) Patc
 	}
 	name := cmp.Or(collapseWhitespace(facts.ToolName.OrEmpty()), defaultToolName)
 	detail := collapseWhitespace(facts.ToolSubject.OrEmpty())
-	if op := subagentToolOp(name, detail, facts.ToolArgs); op != "" {
+	op, wfOp := p.toolOps(ev, name, detail)
+	if op != "" {
 		sub := newSubagentCall(op, facts.ToolArgs)
 		return p.appendEntry(Entry{
 			Index:      0,
@@ -50,7 +58,6 @@ func (p *Projector) appendToolCall(ev *execution.HistoryEvent, text string) Patc
 		})
 	}
 	args := readToolArgs(facts.ToolArgs)
-	wfOp := workflowToolOp(name, detail)
 	if detail == "" {
 		detail = cmp.Or(summarizeToolArgs(args), text)
 	}
@@ -143,7 +150,8 @@ func (p *Projector) appendOrphanToolResult(
 	prompt := ev.PromptNumber
 	name := cmp.Or(collapseWhitespace(facts.ToolName.OrEmpty()), defaultToolName)
 	subject := collapseWhitespace(facts.ToolSubject.OrEmpty())
-	if op := subagentToolOp(name, subject, facts.ToolArgs); op != "" {
+	op, wfOp := p.toolOps(ev, name, subject)
+	if op != "" {
 		sub := newSubagentCall(op, facts.ToolArgs)
 		applySubagentResult(&sub, text, failed)
 		rolesChanged := p.recordSubagentRoles(&sub)
@@ -197,7 +205,7 @@ func (p *Projector) appendOrphanToolResult(
 	setToolEntryResult(&entry, facts, text, failed)
 	p.appendEntry(entry, entryMeta{
 		prompt:     prompt,
-		workflowOp: workflowToolOp(name, subject),
+		workflowOp: wfOp,
 		matched:    false,
 	})
 	idx := len(p.entries) - 1

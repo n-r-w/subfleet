@@ -18,6 +18,7 @@ type Service struct {
 }
 
 var (
+	_ workbench.ReviewOrigins           = (*Service)(nil)
 	_ workbench.Inspection              = (*Service)(nil)
 	_ executionuc.ViewReader            = (*Service)(nil)
 	_ status.SessionReader              = (*Service)(nil)

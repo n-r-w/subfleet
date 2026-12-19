@@ -55,8 +55,11 @@ func TestServiceDelegation(t *testing.T) {
 			Prompt:      "Do it",
 		}
 		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(actor, nil).Times(4)
-		m.sessions.EXPECT().Start(t.Context(), "orch-1", actor, StartRequest(startReq)).Return("local-1", nil)
-		m.sessions.EXPECT().Send(t.Context(), "orch-1", "local-1", "follow-up").Return(nil)
+		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(2)
+		m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Any(), gomock.Any(), nil).Times(2)
+		m.signals.EXPECT().CallCommitted("orch-1").Times(4)
+		m.sessions.EXPECT().Start(gomock.Any(), "orch-1", actor, StartRequest(startReq)).Return("local-1", nil)
+		m.sessions.EXPECT().Send(gomock.Any(), "orch-1", "local-1", "follow-up").Return(nil)
 		m.sessions.EXPECT().Stop(t.Context(), "orch-1", "local-1").Return(execution.Stopped, nil)
 		turnState := execution.State{
 			StoppedBy:     mo.None[string](),
@@ -108,13 +111,17 @@ func TestServiceDelegation(t *testing.T) {
 			Timeout:  time.Second,
 		}
 		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(actor, nil)
-		m.status.EXPECT().Wait(t.Context(), "orch-1", WaitRequest(req), gomock.Not(gomock.Nil())).
+		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any())
+		m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Any(), gomock.Any(), nil)
+		m.signals.EXPECT().CallCommitted("orch-1").Times(2)
+		m.status.EXPECT().Wait(gomock.Any(), "orch-1", WaitRequest(req), gomock.Not(gomock.Nil())).
 			DoAndReturn(func(
 				ctx context.Context,
 				_ string,
 				_ WaitRequest,
 				onProgress func(context.Context, WaitProgress),
 			) (WaitResult, error) {
+				require.NotEmpty(t, CallID(ctx))
 				onProgress(ctx, WaitProgress{
 					Settled: 1,
 					Total:   2,

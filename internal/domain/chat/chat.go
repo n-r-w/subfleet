@@ -91,6 +91,10 @@ type Receipt struct {
 
 // Item is a chronological update to a stable per-attempt message or verified call.
 type Item struct {
+	// Native tool metadata is not evidence of a verified daemon call.
+	ToolID, ToolSubject                          string
+	ToolArgs                                     map[string]any
+	ToolFailed                                   bool
 	Images                                       []Image
 	MessageID                                    int64
 	AttemptID                                    int64

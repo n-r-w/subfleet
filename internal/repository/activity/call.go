@@ -3,15 +3,16 @@ package activity
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"time"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // Effect links only the verified invocation still owned by the active
-// epoch and original attempt. A stale call rolls back the effect itself.
+// epoch and original managed attempt. A stale call rolls back the effect itself.
 func Effect(ctx context.Context, tx *sql.Tx, owner, target string) error {
 	id := mcp.CallID(ctx)
 	if id == "" {
@@ -21,44 +22,29 @@ func Effect(ctx context.Context, tx *sql.Tx, owner, target string) error {
  target_attempt=(SELECT attempt_id FROM sessions WHERE id=? AND orchestrator_id=t.owner)
  WHERE t.id=? AND t.owner=? AND EXISTS(
  SELECT 1 FROM orchestrators o LEFT JOIN managed_conversations c ON c.owner=o.id
- WHERE o.id=t.owner AND o.managed_epoch=t.epoch AND o.token_hash IS NOT NULL AND
- (c.owner IS NULL OR (c.status=? AND c.attempt_id=t.attempt_id)))
- RETURNING coalesce(attempt_id,0)`
-	var attempt int64
-	if err := tx.QueryRowContext(ctx, link, target, target, id, owner, chat.Working).Scan(&attempt); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return mcp.ErrStaleCall
-		}
+ WHERE o.id=t.owner AND coalesce(o.managed_epoch,0)=t.epoch AND o.token_hash IS NOT NULL AND
+ (c.owner IS NULL OR (c.status=? AND c.attempt_id=t.attempt_id)))`
+	result, err := tx.ExecContext(ctx, link, target, target, id, owner, chat.Working)
+	if err != nil {
 		return err
 	}
-	if attempt == 0 {
-		return nil
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
 	}
-	const effect execution.EventKind = "tool_effect"
-	return Call(ctx, tx, owner, attempt, id, effect, "")
+	if n == 0 {
+		return mcp.ErrStaleCall
+	}
+	return Call(ctx, tx, id, delegation.ToolEffect, "")
 }
 
 // Call appends an ordered reference without advancing execution state.
-func Call(
-	ctx context.Context,
-	tx *sql.Tx,
-	owner string,
-	attempt int64,
-	id string,
-	kind execution.EventKind,
-	diagnostic string,
-) error {
-	return Managed(ctx, tx, owner, kind, chat.Item{
-		AttemptID:  attempt,
-		MessageID:  0,
-		Images:     nil,
-		ID:         id,
-		CallID:     id,
-		Tool:       "",
-		TargetID:   "",
-		Text:       "",
-		Delta:      false,
-		Delivery:   "",
-		Diagnostic: diagnostic,
-	}, "")
+// Updates resolve the same registration lineage, even if its caller has since settled.
+func Call(ctx context.Context, tx *sql.Tx, id string, kind execution.EventKind, diagnostic string) error {
+	const insert = `INSERT INTO session_activity(task_id,caller_id,created_at_ms,call_id,phase,diagnostic)
+ SELECT CASE WHEN t.caller_session IS NULL THEN t.owner ELSE
+ (SELECT task_id FROM task_owners WHERE owner_id=t.owner) END,t.owner,?,t.id,?,nullif(?,'')
+ FROM managed_calls t WHERE t.id=?`
+	_, err := tx.ExecContext(ctx, insert, time.Now().UnixMilli(), kind, diagnostic, id)
+	return err
 }

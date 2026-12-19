@@ -6,6 +6,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
@@ -52,6 +53,7 @@ type ProjectSessionsSummary struct {
 
 // SessionSummary holds one session row displayed in the selected project's session list.
 type SessionSummary struct {
+	Waiting            bool
 	ID                 string
 	LocalID            string
 	OrchestratorID     string
@@ -253,8 +255,22 @@ type TranscriptEntry struct {
 	Status     string
 }
 
+// SessionActivity refers to an entry, an observed settlement or a verified action.
+// EntryIndex addresses Entries, while Seq identifies the durable session event.
+type SessionActivity struct {
+	Cursor, Seq, PromptNumber int64
+	CreatedAt                 time.Time
+	Kind                      execution.EventKind
+	EntryIndex                mo.Option[int]
+	Action                    mo.Option[delegation.Action]
+	Outcome                   mo.Option[execution.Outcome]
+	StoppedBy                 mo.Option[string]
+}
+
 // SessionDetailView holds a session detail header together with its bounded transcript snapshot.
 type SessionDetailView struct {
+	Cursor        int64
+	History       []SessionActivity
 	ProjectKey    string
 	Session       SessionDetail
 	LastEventSeq  int64

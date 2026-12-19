@@ -154,6 +154,7 @@ func taskCard(row *TaskRow) web.Task {
 		}
 	}
 	return web.Task{
+		Waiting:          row.Waiting && row.Chat.OrEmpty().Status == chat.Working,
 		ID:               row.ID,
 		Title:            title,
 		Kind:             kind,

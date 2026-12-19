@@ -18,6 +18,20 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
+// Reviewer performs read-only operations on managed and external tasks.
+type Reviewer struct {
+	origins ReviewOrigins
+	files   ReviewFiles
+}
+
+// NewReviewer binds host reads to durable origins.
+func NewReviewer(origins ReviewOrigins, files ReviewFiles) *Reviewer {
+	return &Reviewer{
+		origins: origins,
+		files:   files,
+	}
+}
+
 // Service coordinates reviewed choices and requests managed execution.
 type Service struct {
 	catalog  Catalog

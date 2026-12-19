@@ -14,6 +14,8 @@ import (
 )
 
 type testMocks struct {
+	calls         *MockCallJournal
+	signals       *MockCallSignals
 	catalog       *MockCatalog
 	orchestrators *MockOrchestrators
 	status        *MockStatus
@@ -26,6 +28,8 @@ func newTestMocks(t *testing.T) testMocks {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	m := testMocks{
+		calls:         NewMockCallJournal(ctrl),
+		signals:       NewMockCallSignals(ctrl),
 		catalog:       NewMockCatalog(ctrl),
 		orchestrators: NewMockOrchestrators(ctrl),
 		status:        NewMockStatus(ctrl),
@@ -39,8 +43,8 @@ func newTestMocks(t *testing.T) testMocks {
 		m.status,
 		m.sessions,
 		m.workflows,
-		NewMockCallJournal(ctrl),
-		NewMockCallSignals(ctrl),
+		m.calls,
+		m.signals,
 	)
 	return m
 }

@@ -15,11 +15,26 @@ import (
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=mcp -build_constraint=!integration
 
-// CallJournal reserves verified root calls before tool work. The actual
+// CallOwner identifies a verified registration and, only for a managed root,
+// the binding whose epoch must still be current when the effect commits.
+type CallOwner struct {
+	Owner string
+	Epoch mo.Option[int64]
+}
+
+// Invocation contains the request coordinates, not credentials or transcript bodies.
+type Invocation struct {
+	Tool     string
+	LocalIDs []string
+	Any      bool
+	Timeout  time.Duration
+}
+
+// CallJournal reserves verified calls before tool work. The actual
 // effect is linked by its originating transaction, not by the reply.
 type CallJournal interface {
-	BeginCall(context.Context, delegation.ManagedBinding, string, string) (delegation.Origin, error)
-	FinishCall(context.Context, string, error) error
+	BeginCall(context.Context, CallOwner, string, Invocation) (delegation.Origin, error)
+	FinishCall(context.Context, string, WaitResult, error) error
 }
 
 // CallSignals publishes committed verified call observations.

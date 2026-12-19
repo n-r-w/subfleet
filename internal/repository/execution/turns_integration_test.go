@@ -11,6 +11,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -319,8 +320,41 @@ func TestFollowupAdmission(t *testing.T) {
 	_, err = writer.ExecContext(t.Context(), `DROP TRIGGER reject_admission`)
 	require.NoError(t, err)
 
-	// Act by admitting a follow-up without reaching the first driver barrier.
-	require.NoError(t, repo.AdmitAttempt(t.Context(), candidate, 2))
+	// Act by admitting a verified follow-up without reaching the first driver barrier.
+	const callID = "verified-send"
+	_, err = repo.BeginCall(t.Context(), mcp.CallOwner{
+		Owner: "orch-1",
+		Epoch: mo.None[int64](),
+	}, callID,
+		mcp.Invocation{
+			Tool:     delegation.Send,
+			LocalIDs: []string{view.LocalID},
+			Any:      false,
+			Timeout:  0,
+		})
+	require.NoError(t, err)
+	require.NoError(t, repo.AdmitAttempt(mcp.WithCall(t.Context(), callID), candidate, 2))
+	require.NoError(t, repo.FinishCall(t.Context(), callID, mcp.WaitResult{}, nil))
+	monitor := webmonitor.New(queries, live.New(), nil, nil, "")
+	page, err := monitor.GetTask(t.Context(), web.TaskQuery{
+		ID:     "orch-1",
+		Limit:  1,
+		Before: mo.None[int64](),
+	})
+	// Assert the effect refers to the admitted attempt rather than the previous answer.
+	require.NoError(t, err)
+	require.Len(t, page.Timeline, 1)
+	action := page.Timeline[0].Action.MustGet()
+	require.Equal(t, candidate.Version.AttemptID, action.TargetAttempt.MustGet())
+	require.True(t, action.TargetSeq.IsNone())
+	require.True(t, action.TargetPrompt.IsNone())
+	require.Greater(t, action.Effect.MustGet(), action.Invoked)
+	require.Greater(t, action.Returned.MustGet(), action.Effect.MustGet())
+	detail, err := monitor.GetSessionDetail(t.Context(), view.ID)
+	require.NoError(t, err)
+	last := detail.History[len(detail.History)-1]
+	require.Equal(t, execution.Completed, last.Outcome.MustGet())
+	require.EqualValues(t, 1, last.PromptNumber)
 	require.Error(t, repo.AdmitAttempt(t.Context(), candidate, 2))
 	records, err := repo.ReadRecovery(t.Context())
 

@@ -496,12 +496,23 @@ agents:
 	require.Equal(t, "replace", string(timeline[1].Workflow.Kind))
 	require.Equal(t, next["run_id"], timeline[2].Workflow.RunId)
 	require.Equal(t, after.JSON200.Sessions[0].Id, *timeline[3].SessionId)
-	require.Equal(t, "completed", string(*timeline[len(timeline)-1].Outcome))
+	// Assert the start is represented once, with the wait at its invocation
+	// position whether it began before or after the child settled.
+	require.Len(t, timeline, 6)
+	require.Equal(t, "tool_call", timeline[3].Kind)
+	var settlement int64
+	for _, item := range timeline[3:] {
+		if item.Outcome != nil {
+			require.Equal(t, "completed", string(*item.Outcome))
+			settlement = item.Cursor
+		}
+	}
+	require.Positive(t, settlement)
 	outcomes, err := client.GetTaskOutcomesWithResponse(ctx)
 	require.NoError(t, err)
 	require.NotNil(t, outcomes.JSON200)
 	require.Len(t, outcomes.JSON200.Outcomes, 1)
-	require.Equal(t, timeline[len(timeline)-1].Cursor, outcomes.JSON200.Outcomes[0].Cursor)
+	require.Equal(t, settlement, outcomes.JSON200.Outcomes[0].Cursor)
 
 	// Act through the owning external MCP client, not the web listener.
 	callMCPTool(t, ctx, mcpSession, "workflow_exit", map[string]any{

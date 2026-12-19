@@ -35,6 +35,7 @@ type toolCallKey struct {
 // Projector projects committed session history events into semantic entries and incremental patches.
 // The zero value is ready for use.
 type Projector struct {
+	legacyToolSeq  mo.Option[int64]
 	entries        []Entry
 	meta           []entryMeta
 	revision       uint64
@@ -46,6 +47,10 @@ type Projector struct {
 	calls          map[toolCallKey]int
 	subagentRoles  map[string]string
 }
+
+// VerifiedAfter limits native tool inference to history preceding verified actions.
+// Uncorrelated observations after the cutover remain ordinary diagnostic tool entries.
+func (p *Projector) VerifiedAfter(seq int64) { p.legacyToolSeq = mo.Some(seq) }
 
 // Entries returns a copy of all projected entries in arrival order.
 func (p *Projector) Entries() []Entry {

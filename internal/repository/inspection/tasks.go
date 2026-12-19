@@ -75,7 +75,8 @@ const taskNavigation = `, ` + taskRuns + `,
         coalesce(p.description,''),coalesce(p.cwd,''),coalesce(p.physical_cwd,''),p.stage_summary,p.session_id,p.reason,
         coalesce(p.revision,0),coalesce(c.status,''),coalesce(c.revision,0),coalesce(c.attempt_id,0),
  coalesce(c.diagnostic,''),coalesce(c.blocked,0),coalesce(a1.delivery,''),a1.outcome,
- coalesce(o.managed_epoch,0)
+ coalesce(o.managed_epoch,0),EXISTS(SELECT 1 FROM managed_calls w
+ WHERE w.owner=t.id AND w.attempt_id=c.attempt_id AND ` + outstandingWait + `)
  FROM roots t LEFT JOIN members m ON m.task_id=t.id
  LEFT JOIN orchestrators o ON o.id=t.id
  LEFT JOIN managed_conversations c ON c.owner=t.id
@@ -84,7 +85,7 @@ const taskNavigation = `, ` + taskRuns + `,
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
  LEFT JOIN first_origin f ON f.task_id=t.id AND f.pos=1
  LEFT JOIN progress p ON p.task_id=t.id AND p.pos=1
- WHERE (t.configuration IS NOT NULL OR m.task_id IS NOT NULL OR p.task_id IS NOT NULL)`
+ WHERE (t.configuration IS NOT NULL OR m.task_id IS NOT NULL OR p.task_id IS NOT NULL OR a.call_id IS NOT NULL)`
 
 // ListTaskRows reads only the metadata needed to search, group and slice the navigation list.
 func (s *Service) ListTaskRows(ctx context.Context, faults []webmonitor.FaultOverride) ([]webmonitor.TaskRow, error) {
@@ -139,7 +140,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			&state.Blocked,
 			&state.Delivery,
 			&state.Outcome,
-			&state.Epoch,
+			&state.Epoch, &row.Waiting,
 		); err != nil {
 			return nil, fmt.Errorf("scan task: %w", err)
 		}

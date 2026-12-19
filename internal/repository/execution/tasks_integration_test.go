@@ -3,6 +3,7 @@
 package execution_test
 
 import (
+	"context"
 	"os"
 	"testing"
 	"time"
@@ -11,11 +12,18 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
+	"github.com/n-r-w/subfleet/internal/repository/registration"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -55,8 +63,9 @@ func TestTaskBrowsing(t *testing.T) {
  INSERT INTO session_events VALUES ('parent',1,1,'session_created','{}',10), ('one',1,1,'session_created','{}',20),
  ('two',1,1,'session_created','{}',30),('other',1,1,'session_created','{}',40),
  ('parent',2,1,'turn_finished','{"outcome":"failed"}',50),('parent',3,2,'turn_finished','{"outcome":"completed"}',60),
- ('parent',4,2,'session_suspended','{}',70);
- UPDATE sessions SET last_event_seq=4 WHERE id='parent';
+ ('parent',4,2,'session_suspended','{}',70),
+ ('parent',5,2,'output','{"kind":"tool_call","tool":"subagent_wait","tool_id":"old"}',75);
+ UPDATE sessions SET last_event_seq=5 WHERE id='parent';
  INSERT INTO session_activity(session_id,seq) SELECT session_id,seq FROM session_events;
  INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,
  stage_id,revision,status,created_at_ms,updated_at_ms,orchestrator_id) VALUES
@@ -219,6 +228,20 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Equal(t, snapshot.Timeline[1].Cursor, marks[0].Cursor)
 	require.Equal(t, snapshot.Timeline[0].Cursor, marks[0].FailureCursor.MustGet())
 
+	// Act across the native-tool cutover. The migrated call stays structured,
+	// while later tools with identical names are not evidence of delegation.
+	_, err = db.ExecContext(ctx, `INSERT INTO session_events VALUES
+ ('parent',6,2,'output','{"kind":"tool_call","tool":"subagent_wait","tool_id":"new"}',90);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','orch-1','parent',6);
+ UPDATE sessions SET last_event_seq=6 WHERE id='parent'`)
+	require.NoError(t, err)
+	detail, err := monitor.GetSessionDetail(ctx, "parent")
+	// Assert each entry retains its durable position across the upgrade.
+	require.NoError(t, err)
+	require.True(t, detail.Entries[len(detail.Entries)-2].Subagent.IsSome())
+	require.True(t, detail.Entries[len(detail.Entries)-1].Subagent.IsNone())
+	require.Equal(t, detail.Cursor, detail.History[len(detail.History)-1].Cursor)
+
 	// Act by opening the historical run directly.
 	selected.ID, selected.Before = "old", mo.None[int64]()
 	history, err := monitor.GetTask(ctx, selected)
@@ -233,4 +256,159 @@ func TestTaskBrowsing(t *testing.T) {
 	_, err = monitor.GetTask(ctx, selected)
 	// Assert it has no independent task card.
 	require.ErrorIs(t, err, web.ErrUnknownTask)
+}
+
+// TestNestedWaitHistory exercises real credential verification, a partial wait and a timeout
+// without writing an execution event for either observation.
+func TestNestedWaitHistory(t *testing.T) {
+	t.Parallel()
+	// Arrange a running caller with two targets under its own registration.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	db, writer := openStores(t)
+	parent := reserveSession(t, store.New(db, nil))
+	_, err := writer.ExecContext(ctx, `INSERT INTO sequences VALUES ('orchestrator',1);
+	UPDATE sessions SET status='running',turn_started_at_ms=1,last_event_seq=3;
+	INSERT INTO session_events VALUES
+	('sf-1',2,1,'turn_accepted','{"prompt":"review"}',2),
+	('sf-1',3,1,'output','{"kind":"tool_call","tool":"subagent_wait","tool_id":"native","tool_subject":"unrelated"}',3);
+	INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES
+	('orch-1','orch-1','sf-1',2),('orch-1','orch-1','sf-1',3)`)
+	require.NoError(t, err)
+	source := live.New()
+	identity := orchestrator.New(registration.New(db), nil, source, time.Now)
+	token, _, err := identity.Initialize(ctx, mo.Some(parent.ID), mo.None[string]())
+	require.NoError(t, err)
+	creds := delegation.Credentials{
+		SessionID: mo.Some(parent.ID),
+		Token:     token,
+	}
+	seedOperatorSession(t, writer, "done", "reviewer", "/child", execution.Idle, time.Now())
+	seedOperatorSession(t, writer, "busy", "reviewer", "/child", execution.Running, time.Now())
+	_, err = writer.ExecContext(
+		ctx,
+		`UPDATE sessions SET orchestrator_id='orch-2',local_session_id='sf-1',outcome='completed' WHERE id='done';
+	UPDATE sessions SET orchestrator_id='orch-2',local_session_id='sf-2' WHERE id='busy'`,
+	)
+	require.NoError(t, err)
+	reader := inspection.New(db.Reader)
+	monitor := webmonitor.New(reader, source, nil, nil, "")
+	tools := mcp.New(nil, identity, status.New(reader, source, nil, time.Now), nil, nil, store.New(db, nil), source)
+	query := web.TaskQuery{
+		ID:     "orch-1",
+		Limit:  20,
+		Before: mo.None[int64](),
+	}
+	initial, err := monitor.GetTask(ctx, query)
+	require.NoError(t, err)
+	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
+		TaskID:    mo.Some(query.ID),
+		SessionID: mo.None[string](),
+		AfterSeq:  initial.Cursor,
+	})
+	require.NoError(t, err)
+	defer stream.Close()
+
+	// Act while the actual wait is in progress, before the observation returns.
+	req := mcpcontroller.WaitRequest{
+		LocalIDs: []string{"sf-2", "sf-1"},
+		Any:      true,
+		Timeout:  time.Second,
+	}
+	var observed bool
+	result, err := tools.WaitSubagents(ctx, creds, req, func(_ context.Context, _ mcpcontroller.WaitProgress) {
+		observed = true
+		active, e := monitor.GetSessionDetail(ctx, parent.ID)
+		// Assert a similarly named native tool remains a diagnostic, not another action.
+		require.NoError(t, e)
+		require.True(t, active.Session.Summary.Waiting)
+		require.Len(t, active.Entries, 3)
+		require.True(t, active.Entries[2].Subagent.IsNone())
+		require.Equal(t, "unrelated", active.Entries[2].Detail)
+		require.Len(t, active.History, 4)
+		require.True(t, active.History[3].Action.MustGet().Returned.IsNone())
+	})
+	require.NoError(t, err)
+	require.True(t, observed)
+	require.Len(t, result.Results, 1)
+
+	var updates []web.TaskActivity
+	readUpdates := func(count int) {
+		for len(updates) < count {
+			event, e := stream.ReadNext(ctx)
+			require.NoError(t, e)
+			if a, ok := event.Activity.Get(); ok {
+				updates = append(updates, a)
+			}
+		}
+	}
+	readUpdates(2)
+	// Act with an expired observation; a later target change must not rewrite either return.
+	req.Any, req.Timeout = false, time.Nanosecond
+	result, err = tools.WaitSubagents(ctx, creds, req, nil)
+	require.NoError(t, err)
+	require.True(t, result.TimedOut)
+	_, err = writer.ExecContext(ctx, `UPDATE sessions SET outcome=NULL,status='running' WHERE id='done'`)
+	require.NoError(t, err)
+	readUpdates(4)
+	// Assert live updates share invocation identity and replay into one row per call.
+	for i := range updates {
+		require.Greater(t, updates[i].Cursor, initial.Cursor)
+		require.Equal(t, updates[i-i%2].Cursor, updates[i].Action.MustGet().Invoked)
+		require.Equal(t, i%2 == 1, updates[i].Action.MustGet().Returned.IsSome())
+	}
+	reloaded := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "")
+	after, err := reloaded.GetTask(ctx, query)
+	require.NoError(t, err)
+	require.Equal(t, 3, after.Task.ActiveCount)
+	require.Len(t, after.Timeline, 4)
+	require.Equal(t, updates[3].Cursor, after.Cursor)
+	action := after.Timeline[2].Action.MustGet()
+	require.Equal(t, parent.ID, action.CallerSessionID.MustGet())
+	require.Equal(t, parent.Version.AttemptID, action.CallerAttempt.MustGet())
+	require.True(t, action.Any)
+	require.Len(t, action.Targets, 2)
+	require.Equal(t, "busy", action.Targets[0].SessionID.MustGet())
+	require.True(t, action.Targets[0].Outcome.IsNone())
+	require.Equal(t, "done", action.Targets[1].SessionID.MustGet())
+	require.Equal(t, execution.Completed, action.Targets[1].Outcome.MustGet())
+	require.True(t, after.Timeline[3].Action.MustGet().TimedOut.MustGet())
+	detail, err := reloaded.GetSessionDetail(ctx, parent.ID)
+	require.NoError(t, err)
+	require.False(t, detail.Session.Summary.Waiting)
+	require.Equal(t, after.Cursor, detail.Cursor)
+	require.Len(t, detail.History, 5)
+	require.Equal(t, action, detail.History[3].Action.MustGet())
+	require.EqualValues(t, 3, detail.LastEventSeq)
+
+	// Act with a verified but invalid target after draining the stream.
+	req.LocalIDs, req.Timeout = []string{"sf-999"}, time.Second
+	_, err = tools.WaitSubagents(ctx, creds, req, nil)
+	require.Error(t, err)
+	readUpdates(6)
+	// Assert the live return preserves the original error without inventing a timeout or target.
+	rejected := updates[5].Action.MustGet()
+	require.Equal(t, err.Error(), rejected.Diagnostic.MustGet())
+	require.True(t, rejected.TimedOut.IsNone())
+	require.True(t, rejected.Targets[0].SessionID.IsNone())
+	require.Equal(t, updates[4].Cursor, rejected.Invoked)
+	require.Equal(t, updates[5].Cursor, rejected.Returned.MustGet())
+
+	// Act by canceling the observer during a live progress callback.
+	canceled, stop := context.WithCancel(ctx)
+	defer stop()
+	req.LocalIDs = []string{"sf-2"}
+	_, err = tools.WaitSubagents(
+		canceled,
+		creds,
+		req,
+		func(_ context.Context, _ mcpcontroller.WaitProgress) { stop() },
+	)
+	require.ErrorIs(t, err, context.Canceled)
+	readUpdates(8)
+	// Assert cancellation is not a timeout and does not settle the child.
+	interrupted := updates[7].Action.MustGet()
+	require.Equal(t, err.Error(), interrupted.Diagnostic.MustGet())
+	require.True(t, interrupted.TimedOut.IsNone())
+	require.True(t, interrupted.Targets[0].Outcome.IsNone())
 }

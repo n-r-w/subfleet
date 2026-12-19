@@ -34,11 +34,11 @@ func (s *Service) StartSubagent(
 	if err != nil {
 		return "", err
 	}
-	ctx, err = s.beginCall(ctx, &actor, startCall)
+	ctx, err = s.beginCall(ctx, &actor, invocation(delegation.Start))
 	if err != nil {
 		return "", err
 	}
-	defer func() { s.finishCall(ctx, actor, err) }()
+	defer func() { s.finishCall(ctx, actor, WaitResult{}, err) }()
 	return s.sessions.Start(ctx, actor.OrchestratorID.OrEmpty(), actor, StartRequest(req))
 }
 
@@ -52,11 +52,16 @@ func (s *Service) SendSubagent(
 	if err != nil {
 		return err
 	}
-	ctx, err = s.beginCall(ctx, &actor, sendCall)
+	ctx, err = s.beginCall(ctx, &actor, Invocation{
+		Tool:     delegation.Send,
+		LocalIDs: []string{localID},
+		Any:      false,
+		Timeout:  0,
+	})
 	if err != nil {
 		return err
 	}
-	defer func() { s.finishCall(ctx, actor, err) }()
+	defer func() { s.finishCall(ctx, actor, WaitResult{}, err) }()
 	return s.sessions.Send(ctx, actor.OrchestratorID.OrEmpty(), localID, message)
 }
 
@@ -97,18 +102,24 @@ func (s *Service) WaitSubagents(
 	if err != nil {
 		return mcpcontroller.WaitResult{}, err
 	}
-	ctx, err = s.beginCall(ctx, &actor, waitCall)
+	ctx, err = s.beginCall(ctx, &actor, Invocation{
+		Tool:     delegation.Wait,
+		LocalIDs: req.LocalIDs,
+		Any:      req.Any,
+		Timeout:  req.Timeout,
+	})
 	if err != nil {
 		return mcpcontroller.WaitResult{}, err
 	}
-	defer func() { s.finishCall(ctx, actor, err) }()
+	var result WaitResult
+	defer func() { s.finishCall(ctx, actor, result, err) }()
 	var progress func(context.Context, WaitProgress)
 	if onProgress != nil {
 		progress = func(progressCtx context.Context, update WaitProgress) {
 			onProgress(progressCtx, mcpcontroller.WaitProgress(update))
 		}
 	}
-	result, err := s.status.Wait(ctx, actor.OrchestratorID.OrEmpty(), WaitRequest(req), progress)
+	result, err = s.status.Wait(ctx, actor.OrchestratorID.OrEmpty(), WaitRequest(req), progress)
 	if err != nil {
 		return mcpcontroller.WaitResult{}, err
 	}

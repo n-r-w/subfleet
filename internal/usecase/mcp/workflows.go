@@ -42,11 +42,11 @@ func (s *Service) ActivateWorkflow(
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	ctx, err = s.beginCall(ctx, &actor, activateCall)
+	ctx, err = s.beginCall(ctx, &actor, invocation(activateCall))
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	defer func() { s.finishCall(ctx, actor, err) }()
+	defer func() { s.finishCall(ctx, actor, WaitResult{}, err) }()
 	replace := mo.None[Selection]()
 	if selected, ok := req.Replace.Get(); ok {
 		replace = mo.Some(Selection(selected))
@@ -113,11 +113,11 @@ func (s *Service) TransitionWorkflow(
 	if err != nil {
 		return workflow.Run{}, false, err
 	}
-	ctx, err = s.beginCall(ctx, &actor, transitionCall)
+	ctx, err = s.beginCall(ctx, &actor, invocation(transitionCall))
 	if err != nil {
 		return workflow.Run{}, false, err
 	}
-	defer func() { s.finishCall(ctx, actor, err) }()
+	defer func() { s.finishCall(ctx, actor, WaitResult{}, err) }()
 	transition, err := s.workflows.Transition(ctx, s.workflowWriter(actor), Move{
 		Run:    Selection(req.Run),
 		To:     req.To,
@@ -144,11 +144,11 @@ func (s *Service) ExitWorkflow(
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	ctx, err = s.beginCall(ctx, &actor, exitCall)
+	ctx, err = s.beginCall(ctx, &actor, invocation(exitCall))
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	defer func() { s.finishCall(ctx, actor, err) }()
+	defer func() { s.finishCall(ctx, actor, WaitResult{}, err) }()
 	return s.workflows.Exit(ctx, s.workflowWriter(actor), Selection(run), reason)
 }
 

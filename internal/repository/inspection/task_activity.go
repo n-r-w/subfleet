@@ -13,6 +13,8 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
@@ -133,16 +135,17 @@ func taskSlice(
 	limit int,
 	forward bool,
 ) (_ []webmonitor.ActivityRow, _ bool, err error) {
-	const query = `SELECT a.cursor,a.session_id,coalesce(x.prompt_number,a.prompt_number),
- coalesce(m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
+	const query = `SELECT a.cursor,a.session_id,a.seq,coalesce(x.prompt_number,a.prompt_number),
+ coalesce(a.phase,m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
  ` + "coalesce(m.outcome," + settlementOutcome + `),
  case when m.outcome='stopped' then 'user' else json_extract(x.payload_json,'$.stopped_by') end,
- m.id,coalesce(m.attempt_id,0),coalesce(m.item_id,''),
+ m.id,coalesce(t.attempt_id,m.attempt_id,0),coalesce(a.call_id,m.item_id,''),
  coalesce(CASE WHEN m.kind='input_sent' THEN msg.body ELSE m.body END,''),
  CASE WHEN m.kind='input_sent' THEN msg.id ELSE 0 END,
  CASE WHEN m.kind='input_sent' THEN msg.images ELSE op.images END,
- coalesce(i.delivery,''),coalesce(m.delta,0),coalesce(m.call_id,''),coalesce(t.tool,m.tool,''),
- coalesce(t.target_id,''),coalesce(m.diagnostic,''),` + eventrow.Columns + `
+ coalesce(i.delivery,''),coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,''),
+ coalesce(t.target_id,''),coalesce(a.diagnostic,m.diagnostic,''),
+ coalesce(m.tool_id,''),coalesce(m.tool_subject,''),m.tool_args,coalesce(m.tool_failed,0),` + eventrow.Columns + `
  FROM session_activity a
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
@@ -151,10 +154,15 @@ func taskSlice(
  LEFT JOIN managed_operations op ON m.kind='` + string(execution.TurnSteered) + `'
  AND op.id=m.item_id AND op.owner=m.owner
  LEFT JOIN managed_messages msg ON msg.owner=i.owner AND msg.id=i.message_id
- LEFT JOIN managed_calls t ON t.id=m.call_id
- WHERE a.task_id=? AND (m.id IS NOT NULL OR a.run_id IS NOT NULL OR x.kind IN ` + settlementKinds + `
- OR x.kind IN ('` + string(execution.SessionCreated) + `','` + string(execution.TurnAccepted) + `',
- '` + string(execution.TurnSteered) + `'))
+ LEFT JOIN managed_calls t ON t.id=a.call_id
+ WHERE a.task_id=? AND ((a.call_id IS NOT NULL AND (? OR a.phase='tool_call' OR t.tool NOT IN ` + verifiedTools + `))
+ OR m.id IS NOT NULL OR a.run_id IS NOT NULL OR x.kind IN ` + settlementKinds + `
+ OR (x.kind IN ('` + string(execution.SessionCreated) + `','` + string(execution.TurnAccepted) + `',
+ '` + string(execution.TurnSteered) + `') AND NOT EXISTS (
+ SELECT 1 FROM managed_calls c JOIN execution_attempts p
+ ON p.session_id=c.target_id AND p.attempt_id=c.target_attempt
+ WHERE c.target_id=x.session_id AND (p.evidence_seq=x.seq
+ OR (x.kind='` + string(execution.SessionCreated) + `' AND c.tool='` + delegation.Start + `')))))
  `
 	const previous = " AND a.cursor<? ORDER BY a.cursor DESC LIMIT ?"
 	const following = " AND a.cursor>? ORDER BY a.cursor LIMIT ?"
@@ -162,7 +170,7 @@ func taskSlice(
 	if forward {
 		order = following
 	}
-	rows, err := tx.QueryContext(ctx, query+order, id, boundary, limit+1)
+	rows, err := tx.QueryContext(ctx, query+order, id, forward, boundary, limit+1)
 	if err != nil {
 		return nil, false, fmt.Errorf("query task timeline: %w", err)
 	}
@@ -176,13 +184,13 @@ func taskSlice(
 		}
 		var item webmonitor.ActivityRow
 		var fact chat.Item
-		var images []byte
+		var images, toolArgs []byte
 		var eventID mo.Option[int64]
 		var ms int64
 		event, scanErr := eventrow.Scan(
 			rows,
 			&item.Cursor,
-			&item.SessionID,
+			&item.SessionID, &item.Seq,
 			&item.PromptNumber,
 			&item.Kind,
 			&ms,
@@ -196,7 +204,7 @@ func taskSlice(
 			&fact.CallID,
 			&fact.Tool,
 			&fact.TargetID,
-			&fact.Diagnostic,
+			&fact.Diagnostic, &fact.ToolID, &fact.ToolSubject, &toolArgs, &fact.ToolFailed,
 		)
 		if scanErr != nil {
 			return nil, false, fmt.Errorf("scan task activity: %w", scanErr)
@@ -208,11 +216,19 @@ func taskSlice(
 				return nil, false, decodeErr
 			}
 		}
-		item.Chat = mo.TupleToOption(fact, eventID.IsSome())
+		if len(toolArgs) > 0 {
+			if decodeErr := json.Unmarshal(toolArgs, &fact.ToolArgs, jsonopts.PreserveNumbers()); decodeErr != nil {
+				return nil, false, decodeErr
+			}
+		}
+		item.Chat = mo.TupleToOption(fact, eventID.IsSome() || fact.CallID != "")
 		timeline = append(timeline, item)
 	}
 	if !forward {
 		slices.Reverse(timeline)
 	}
-	return timeline, more, rows.Err()
+	if readErr := errors.Join(rows.Err(), rows.Close()); readErr != nil {
+		return nil, false, readErr
+	}
+	return timeline, more, projectActions(ctx, tx, timeline, forward)
 }

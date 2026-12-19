@@ -1,5 +1,4 @@
 -- +goose Up
-ALTER TABLE managed_calls ADD COLUMN target_attempt INTEGER;
 ALTER TABLE execution_attempts ADD COLUMN stopped_by TEXT;
 ALTER TABLE turn_results ADD COLUMN stopped_by TEXT;
 

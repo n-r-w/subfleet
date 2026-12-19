@@ -49,6 +49,8 @@ type ProjectSessionsQuery struct {
 
 // SessionRecord holds durable session metadata together with its resolved root project and hierarchy identity.
 type SessionRecord struct {
+	LegacyToolSeq      int64
+	Waiting            bool
 	View               delegation.View
 	Owner              string
 	RootOrchestratorID string
@@ -92,6 +94,7 @@ type WebEventQuery struct {
 
 // TaskRow contains navigation facts, not transcript bodies or launch credentials.
 type TaskRow struct {
+	Waiting                                                bool
 	Chat                                                   mo.Option[chat.State]
 	ID                                                     string
 	Configuration, Title                                   mo.Option[string]
@@ -112,6 +115,8 @@ type RunRow struct {
 
 // ActivityRow describes one observed task event at its committed position.
 type ActivityRow struct {
+	Action       mo.Option[delegation.Action]
+	Seq          mo.Option[int64]
 	Chat         mo.Option[chat.Item]
 	Cursor       int64
 	CreatedAt    time.Time
@@ -147,8 +152,17 @@ type OutcomeRow struct {
 	FailureCursor mo.Option[int64]
 }
 
+// SessionHistory pins the immutable event range and action updates to one task cursor.
+type SessionHistory struct {
+	Record    SessionRecord
+	Cursor    int64
+	Positions map[int64]int64
+	Actions   []delegation.Action
+}
+
 // SessionQueryRepository queries canonical project summaries, paginated sessions, session detail, and history pages.
 type SessionQueryRepository interface {
+	ReadSessionHistory(context.Context, string) (SessionHistory, bool, error)
 	ReadTaskActivity(context.Context, string, int64, int) ([]ActivityRow, bool, error)
 	ListTaskRows(context.Context, []FaultOverride) ([]TaskRow, error)
 	ListOutcomeRows(context.Context) ([]OutcomeRow, error)

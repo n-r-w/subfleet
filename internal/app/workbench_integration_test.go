@@ -21,9 +21,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
-	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
-	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
@@ -211,6 +209,9 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	}
 	open := connect()
 	watch(0, "ready")
+	if scenario == "invalid" {
+		assertUnassociatedWait(t, ctx, daemon.db, id, open)
+	}
 	if scenario == "commands" {
 		checkCommands(t, ctx, client, id, open, snapshot)
 	}
@@ -383,13 +384,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	exerciseManagedCalls(t, ctx, scenario, dir, open, snapshot, barrier)
 	const delayed = "delayed-send"
 	if scenario == "tool" {
-		// Arrange a verified follow-up still pending when the parent's transport is lost.
-		journal := executionrepo.New(daemon.db, runstore.New(daemon.db))
-		_, e := journal.BeginCall(ctx, delegation.ManagedBinding{
-			Owner: id,
-			Epoch: snapshot().Chat.Epoch,
-		}, delayed, "subagent_send")
-		require.NoError(t, e)
+		checkManagedActions(t, ctx, daemon.db, id, delayed, snapshot().Chat.Epoch)
 	}
 	if scenario == "restart" {
 		pending, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
@@ -446,7 +441,19 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		update.Delta = true
 		update.ItemID = "reply"
 		require.NoError(t, update.Publish(ctx, open.events))
+		// Act with a failed native tool whose name resembles a verified delegation action.
+		native := execution.Progress{
+			Kind:    execution.ToolResult,
+			Text:    "validation detail",
+			Tool:    delegation.Wait,
+			ToolID:  "native-only",
+			Subject: "other tool",
+			Args:    map[string]any{"key": "value"},
+			Failed:  true,
+		}
+		require.NoError(t, uc.NewOutputEvent(1, native).ForAttempt(1).Publish(ctx, open.events))
 		require.NoError(t, barrier(uc.TurnAccepted))
+		assertNativeTool(t, ctx, daemon.db, id, native)
 		submittedDone <- nil
 		settled := uc.NewSettlementEvent(1, execution.Settlement{
 			Response:     "full",

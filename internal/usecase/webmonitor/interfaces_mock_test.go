@@ -121,6 +121,22 @@ func (mr *MockSessionQueryRepositoryMockRecorder) ListTaskRows(arg0, arg1 any) *
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTaskRows", reflect.TypeOf((*MockSessionQueryRepository)(nil).ListTaskRows), arg0, arg1)
 }
 
+// ReadSessionHistory mocks base method.
+func (m *MockSessionQueryRepository) ReadSessionHistory(arg0 context.Context, arg1 string) (SessionHistory, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadSessionHistory", arg0, arg1)
+	ret0, _ := ret[0].(SessionHistory)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ReadSessionHistory indicates an expected call of ReadSessionHistory.
+func (mr *MockSessionQueryRepositoryMockRecorder) ReadSessionHistory(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadSessionHistory", reflect.TypeOf((*MockSessionQueryRepository)(nil).ReadSessionHistory), arg0, arg1)
+}
+
 // ReadTask mocks base method.
 func (m *MockSessionQueryRepository) ReadTask(arg0 context.Context, arg1 TaskRead) (TaskRecord, bool, error) {
 	m.ctrl.T.Helper()

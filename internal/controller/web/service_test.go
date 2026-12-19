@@ -26,6 +26,7 @@ const expectedCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'un
 
 func makeSessionSummary(id string, now time.Time) SessionSummary {
 	return SessionSummary{
+		Waiting:            false,
 		StoppedBy:          mo.None[string](),
 		ID:                 id,
 		LocalID:            "loc-" + id,
@@ -377,6 +378,8 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	monitor.EXPECT().GetSessionDetail(gomock.Any(), "sf-missing").Return(SessionDetailView{}, ErrUnknownSession)
 	monitor.EXPECT().GetSessionDetail(gomock.Any(), "sf-err").Return(SessionDetailView{}, errors.New("boom"))
 	monitor.EXPECT().GetSessionDetail(gomock.Any(), "sf-1").Return(SessionDetailView{
+		Cursor:       0,
+		History:      nil,
 		ProjectKey:   "p_abc",
 		LastEventSeq: 4,
 		Session: SessionDetail{

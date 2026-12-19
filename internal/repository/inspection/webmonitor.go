@@ -63,7 +63,9 @@ roots AS (
  s.created_at_ms, s.updated_at_ms, s.last_activity_at_ms, s.turn_started_at_ms, s.last_turn_at_ms,
  COALESCE(s.last_turn_at_ms, s.updated_at_ms)`
 
-	webSessionLaunchColumns = `, s.driver_launch_json, coalesce(s.managed_agent_json,'')<>''`
+	webSessionLaunchColumns = `, s.driver_launch_json, coalesce(s.managed_agent_json,'')<>'',s.legacy_tool_seq,
+ EXISTS(SELECT 1 FROM managed_calls w WHERE w.caller_session=s.id AND w.caller_attempt=s.attempt_id
+ AND w.caller_prompt=s.prompt_number AND ` + outstandingWait + `)`
 
 	webSearchPredicate = `(LOWER(s.id) LIKE ? ESCAPE '\' OR LOWER(s.local_session_id) LIKE ? ESCAPE '\'` +
 		` OR LOWER(s.agent) LIKE ? ESCAPE '\' OR LOWER(s.initiator) LIKE ? ESCAPE '\'` +
@@ -179,13 +181,18 @@ func (s *Service) GetWebSession(
 	ctx context.Context,
 	sessionID string,
 ) (_ webmonitor.SessionRecord, _ bool, err error) {
-	const query = `WITH RECURSIVE ` + rootSessionSeededCTE + `
+	rows, err := s.reader.QueryContext(ctx, webSessionQuery, sessionID, sessionID)
+	return readWebSession(sessionID, rows, err)
+}
+
+const webSessionQuery = `WITH RECURSIVE ` + rootSessionSeededCTE + `
 SELECT ` + webSessionBaseColumns + `, 0, 1` + webSessionLaunchColumns + viewrow.CurrentResult + `
 JOIN roots rt ON rt.session_id = s.id
 JOIN orchestrators so ON so.id = s.orchestrator_id
 WHERE s.id = ?`
 
-	rows, err := s.reader.QueryContext(ctx, query, sessionID, sessionID)
+func readWebSession(sessionID string, rows *sql.Rows, queryErr error) (_ webmonitor.SessionRecord, _ bool, err error) {
+	err = queryErr
 	if err != nil {
 		return webmonitor.SessionRecord{}, false, fmt.Errorf("query web session %s: %w", sessionID, err)
 	}

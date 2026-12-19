@@ -7,6 +7,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
@@ -60,6 +61,7 @@ type TaskWorkflow struct {
 
 // Task is the shared header for navigation and direct selection.
 type Task struct {
+	Waiting                                    bool
 	ID, Title, Status, Origin                  string
 	Kind                                       TaskKind
 	Configuration, Initiator, CWD, PhysicalCWD mo.Option[string]
@@ -93,6 +95,8 @@ type TaskOutcome struct {
 
 // TaskActivity identifies one immutable fact and its originating session or workflow.
 type TaskActivity struct {
+	Action       mo.Option[delegation.Action]
+	Seq          mo.Option[int64]
 	Chat         mo.Option[chat.Item]
 	Cursor       int64
 	CreatedAt    time.Time
