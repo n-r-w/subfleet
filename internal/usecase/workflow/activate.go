@@ -54,6 +54,7 @@ func (s *Service) Activate(ctx context.Context, caller mcp.WorkflowCaller, in mc
 	}
 	created, err := s.repo.Create(ctx, ownerOf(actor), record, Change{
 		Event:    event,
+		CallID:   caller.CallID,
 		Resident: caller.Resident,
 	})
 	if err != nil {

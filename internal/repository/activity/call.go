@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -13,12 +15,12 @@ import (
 
 // Effect links only the verified invocation still owned by the active
 // epoch and original managed attempt. A stale call rolls back the effect itself.
-func Effect(ctx context.Context, tx *sql.Tx, owner, target string) error {
-	id := mcp.CallID(ctx)
-	if id == "" {
+func Effect(ctx context.Context, tx *sql.Tx, callID mo.Option[string], owner, target string) error {
+	id, ok := callID.Get()
+	if !ok {
 		return nil
 	}
-	const link = `UPDATE managed_calls AS t SET effect=1,target_id=?,
+	const link = `UPDATE managed_calls AS t SET target_id=?,
  target_attempt=(SELECT attempt_id FROM sessions WHERE id=? AND orchestrator_id=t.owner)
  WHERE t.id=? AND t.owner=? AND EXISTS(
  SELECT 1 FROM orchestrators o LEFT JOIN managed_conversations c ON c.owner=o.id

@@ -75,10 +75,16 @@ type managedKey struct{}
 
 const managedPrincipalKey = "managed"
 
-// ManagedBinding returns only the authenticated handle, never the raw bridge proof.
-func ManagedBinding(ctx context.Context) mo.Option[delegation.ManagedBinding] {
+// caller extracts only the authenticated handle, never the raw bridge proof.
+func caller(ctx context.Context, token string) Caller {
 	principal, ok := ctx.Value(managedKey{}).(ManagedPrincipal)
-	return mo.TupleToOption(principal.Binding, ok)
+	return Caller{
+		Credentials: delegation.Credentials{
+			SessionID: boundSession(ctx),
+			Token:     token,
+		},
+		Binding: mo.TupleToOption(principal.Binding, ok),
+	}
 }
 
 // managedByHooksKey carries whether the bridge requested hiding discovery tools from tools/list.
@@ -260,7 +266,7 @@ func (s *Service) initialize(
 	}
 	defer release()
 	cwd := mo.EmptyableToOption(strings.TrimSpace(in.CWD))
-	result, err := s.usecase.Initialize(ctx, boundSession(ctx), cwd)
+	result, err := s.usecase.Initialize(ctx, caller(ctx, ""), cwd)
 	if err != nil {
 		return initOutput{}, err
 	}

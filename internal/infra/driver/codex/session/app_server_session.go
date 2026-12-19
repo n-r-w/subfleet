@@ -30,6 +30,7 @@ type Transport struct {
 	OnLoss        func(error)
 	nextID        uint64
 	controls      sessionControls
+	toolPolicies  map[string]toolPolicy
 }
 
 // Call sends one native request and consumes frames in wire order until its matching response.

@@ -43,6 +43,8 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 			Failure:    mo.None[execution.FailureError](),
 		}
 		a, _, _ := newFaultActor(t, delegation.View{
+			ResultAttempt: mo.None[int64](),
+
 			State:       turnState,
 			LocalID:     "sf-1",
 			Agent:       "worker",
@@ -102,6 +104,8 @@ func TestFinishSubmitPublishesAttachHintOnlyForAttachableHandle(t *testing.T) {
 			Failure:    mo.None[execution.FailureError](),
 		}
 		a, _, _ := newFaultActor(t, delegation.View{
+			ResultAttempt: mo.None[int64](),
+
 			State:       turnState,
 			LocalID:     "sf-2",
 			Agent:       "worker",

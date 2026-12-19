@@ -223,11 +223,20 @@ type launchSession struct {
 	extraArgs []string
 }
 
-var _ acp.Session = (*launchSession)(nil)
+var (
+	_ acp.Session        = (*launchSession)(nil)
+	_ acp.ManagedSession = (*launchSession)(nil)
+)
 
 // LaunchArgs returns configured extra_args verbatim without CLI-specific flags.
 func (s *launchSession) LaunchArgs() ([]string, error) {
 	return slices.Clone(s.extraArgs), nil
+}
+
+// ManagedLaunchArgs uses the configured stdio command; generic ACP has no
+// portable permission flags. Managed requests never use delegated approvals.
+func (s *launchSession) ManagedLaunchArgs() ([]string, error) {
+	return s.LaunchArgs()
 }
 
 // BeforeTurn performs no per-turn setup for standard ACP sessions.

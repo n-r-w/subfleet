@@ -329,6 +329,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	parent := reserveSession(t, store.New(db, nil))
 	_, err := writer.ExecContext(ctx, `INSERT INTO sequences VALUES ('orchestrator',1);
 	UPDATE sessions SET status='running',turn_started_at_ms=1,last_event_seq=3;
+	UPDATE execution_attempts SET phase='acknowledged',evidence_seq=2 WHERE session_id='sf-1';
 	INSERT INTO session_events VALUES
 	('sf-1',2,1,'turn_accepted','{"prompt":"review"}',2),
 	('sf-1',3,1,'output','{"kind":"tool_call","tool":"subagent_wait","tool_id":"native","tool_subject":"unrelated"}',3);
@@ -339,15 +340,23 @@ func TestNestedWaitHistory(t *testing.T) {
 	identity := orchestrator.New(registration.New(db), nil, source, time.Now)
 	token, _, err := identity.Initialize(ctx, mo.Some(parent.ID), mo.None[string]())
 	require.NoError(t, err)
-	creds := delegation.Credentials{
-		SessionID: mo.Some(parent.ID),
-		Token:     token,
+	creds := mcpcontroller.Caller{
+		Credentials: delegation.Credentials{
+			SessionID: mo.Some(parent.ID),
+			Token:     token,
+		},
+		Binding: mo.None[delegation.ManagedBinding](),
 	}
 	seedOperatorSession(t, writer, "done", "reviewer", "/child", execution.Idle, time.Now())
 	seedOperatorSession(t, writer, "busy", "reviewer", "/child", execution.Running, time.Now())
 	_, err = writer.ExecContext(
 		ctx,
-		`UPDATE sessions SET orchestrator_id='orch-2',local_session_id='sf-1',outcome='completed' WHERE id='done';
+		`UPDATE sessions SET orchestrator_id='orch-2',local_session_id='sf-1',outcome='completed',attempt_id=2
+	WHERE id='done';
+	INSERT INTO turn_results(session_id,prompt_number,outcome,response,completed_at_ms,duration_ms)
+	VALUES('done',1,'completed','first answer',3,1);
+	INSERT INTO execution_attempts(session_id,attempt_id,prompt_number,phase) VALUES
+	('done',1,1,'acknowledged'),('done',2,2,'refused');
 	UPDATE sessions SET orchestrator_id='orch-2',local_session_id='sf-2' WHERE id='busy'`,
 	)
 	require.NoError(t, err)
@@ -388,6 +397,9 @@ func TestNestedWaitHistory(t *testing.T) {
 	var observed bool
 	result, err := tools.WaitSubagents(ctx, creds, req, func(_ context.Context, _ mcpcontroller.WaitProgress) {
 		observed = true
+		// Act by admitting a steer while the same accepted caller is waiting.
+		steer := parent.Admit()
+		require.NoError(t, store.New(db, nil).AdmitAttempt(ctx, steer, 2, mo.None[string]()))
 		active, e := monitor.GetSessionDetail(ctx, parent.ID)
 		// Assert a similarly named native tool remains a diagnostic, not another action.
 		require.NoError(t, e)
@@ -397,7 +409,14 @@ func TestNestedWaitHistory(t *testing.T) {
 		require.Equal(t, "unrelated", active.Entries[2].Detail)
 		require.Len(t, active.History, 4)
 		require.True(t, active.History[3].Action.MustGet().Returned.IsNone())
+		// Act by refusing the candidate, leaving the accepted prompt unchanged.
+		_, e = writer.ExecContext(
+			ctx,
+			`UPDATE execution_attempts SET phase='refused' WHERE session_id='sf-1' AND attempt_id=2`,
+		)
+		require.NoError(t, e)
 		current := readSession()
+		// Assert the wait survives admission and refusal, including a fresh reader.
 		require.True(t, current.Session.Waiting)
 		require.Nil(t, current.History[3].Action.Returned)
 		task, readErr := client.GetTaskWithResponse(ctx, query.ID, &operator.GetTaskParams{})
@@ -410,6 +429,8 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, observed)
 	require.Len(t, result.Results, 1)
+	require.Equal(t, "first answer", result.Results[0].WaitResponse().MustGet())
+	require.EqualValues(t, 2, result.Results[0].Version.AttemptID)
 
 	var updates []web.TaskActivity
 	readUpdates := func(count int) {
@@ -451,6 +472,8 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.True(t, action.Targets[0].Outcome.IsNone())
 	require.Equal(t, "done", action.Targets[1].SessionID.MustGet())
 	require.Equal(t, execution.Completed, action.Targets[1].Outcome.MustGet())
+	require.EqualValues(t, 1, action.Targets[1].Attempt.MustGet())
+	require.EqualValues(t, 1, after.Timeline[3].Action.MustGet().CallerAttempt.MustGet())
 	require.True(t, after.Timeline[3].Action.MustGet().TimedOut.MustGet())
 	detail, err := reloaded.GetSessionDetail(ctx, parent.ID)
 	require.NoError(t, err)
@@ -505,7 +528,16 @@ func TestNestedWaitHistory(t *testing.T) {
 		canceled,
 		creds,
 		req,
-		func(_ context.Context, _ mcpcontroller.WaitProgress) { stop() },
+		func(_ context.Context, _ mcpcontroller.WaitProgress) {
+			require.True(t, readSession().Session.Waiting)
+			// Act by accepting another prompt before the old wait returns.
+			_, e := writer.ExecContext(ctx, `UPDATE sessions SET attempt_id=3,prompt_number=2 WHERE id='sf-1';
+ INSERT INTO execution_attempts(session_id,attempt_id,prompt_number,phase) VALUES('sf-1',3,2,'acknowledged')`)
+			require.NoError(t, e)
+			// Assert an outstanding call from prompt one is not inherited.
+			require.False(t, readSession().Session.Waiting)
+			stop()
+		},
 	)
 	require.ErrorIs(t, err, context.Canceled)
 	readUpdates(8)

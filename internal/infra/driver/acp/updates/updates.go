@@ -68,6 +68,7 @@ type toolState struct {
 
 // Coalescer buffers contiguous streaming chunks and tracks active tool metadata for one turn.
 type Coalescer struct {
+	StreamChunks    bool
 	StreamPrefix    func(string) int
 	streamed        int
 	normalize       ToolNormalizer
@@ -92,6 +93,7 @@ func NewCoalescer(
 		filter = newFilter()
 	}
 	return &Coalescer{
+		StreamChunks:    false,
 		StreamPrefix:    nil,
 		streamed:        0,
 		normalize:       normalize,
@@ -286,10 +288,10 @@ func (c *Coalescer) appendChunk(kind execution.OutputKind, text string) []execut
 	}
 	c.bufKind = kind
 	c.buf.WriteString(text)
-	if c.StreamPrefix != nil {
+	if c.StreamChunks {
 		unsent := c.buf.String()[c.streamed:]
 		n := len(unsent)
-		if kind == execution.Text {
+		if kind == execution.Text && c.StreamPrefix != nil {
 			n = c.StreamPrefix(unsent)
 		}
 		if n > 0 {

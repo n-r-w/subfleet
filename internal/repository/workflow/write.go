@@ -30,7 +30,7 @@ func (s *Service) Create(
 		if writeErr != nil || !inserted {
 			return writeErr
 		}
-		if err := activity.Effect(ctx, tx, owner.OrchestratorID.OrEmpty(), record.Run.ID); err != nil {
+		if err := activity.Effect(ctx, tx, change.CallID, owner.OrchestratorID.OrEmpty(), record.Run.ID); err != nil {
 			return err
 		}
 		return appendChange(ctx, tx, owner, change)
@@ -58,6 +58,7 @@ func (s *Service) CreateStandalone(
 		return workflow.ErrActiveRun
 	}
 	return appendChange(ctx, tx, owner, usecase.Change{
+		CallID:   mo.None[string](),
 		Event:    workflow.NewStartEvent(run, workflow.EventActivate),
 		Resident: false,
 	})
@@ -206,6 +207,7 @@ func (*Service) ReplaceStandalone(
 			Run:    prior,
 		},
 		usecase.Change{
+			CallID:   mo.None[string](),
 			Event:    workflow.NewReplaceEvent(prior, next),
 			Resident: false,
 		},
@@ -258,7 +260,7 @@ func saveRun(
 		return false, countErr
 	}
 
-	if effectErr := activity.Effect(ctx, tx, owner.OrchestratorID.OrEmpty(), run.ID); effectErr != nil {
+	if effectErr := activity.Effect(ctx, tx, change.CallID, owner.OrchestratorID.OrEmpty(), run.ID); effectErr != nil {
 		return false, effectErr
 	}
 	if eventErr := appendChange(ctx, tx, owner, change); eventErr != nil {
@@ -278,6 +280,7 @@ func saveRun(
 			return true, insertEvent(ctx, tx, event)
 		}
 		return true, appendChange(ctx, tx, owner, usecase.Change{
+			CallID:   mo.None[string](),
 			Event:    event,
 			Resident: change.Resident,
 		})

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -192,7 +194,11 @@ func checkStopFence(
 	// Assert every new effect is denied, independent of timer and worker cancellation.
 	repo := executionrepo.New(daemon.db, nil)
 	require.ErrorIs(t, repo.ReserveLaunch(ctx, "new", id, "late child"), branch.ErrFenced)
-	require.ErrorIs(t, repo.AdmitAttempt(ctx, execution.Reserve(target).Admit(), 2), branch.ErrFenced)
+	require.ErrorIs(
+		t,
+		repo.AdmitAttempt(ctx, execution.Reserve(target).Admit(), 2, mo.None[string]()),
+		branch.ErrFenced,
+	)
 	require.ErrorIs(
 		t,
 		uc.NewBarrierEvent(uc.RetryInput, open.request.Request.Epoch).ForAttempt(1).Publish(ctx, open.events),

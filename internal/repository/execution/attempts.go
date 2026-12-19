@@ -5,14 +5,16 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/n-r-w/subfleet/internal/repository/activity"
-	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/repository/activity"
 )
 
 // AdmitAttempt fences a follow-up before preparation, without publishing an input or changing the result.
-func (s *Service) AdmitAttempt(ctx context.Context, state execution.State, promptNumber int64) error {
+func (s *Service) AdmitAttempt(
+	ctx context.Context, state execution.State, promptNumber int64, callID mo.Option[string],
+) error {
 	const admit = `UPDATE sessions SET execution_revision=?, attempt_id=?
  WHERE id=? AND execution_revision=? AND attempt_id=?`
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
@@ -43,13 +45,13 @@ func (s *Service) AdmitAttempt(ctx context.Context, state execution.State, promp
 				state.Version.AttemptID-1,
 			)
 		}
-		if mcp.CallID(ctx) != "" {
+		if callID.IsSome() {
 			const lookup = `SELECT orchestrator_id FROM sessions WHERE id=?`
 			var owner string
 			if effectErr := tx.QueryRowContext(ctx, lookup, state.ID).Scan(&owner); effectErr != nil {
 				return effectErr
 			}
-			if effectErr := activity.Effect(ctx, tx, owner, state.ID); effectErr != nil {
+			if effectErr := activity.Effect(ctx, tx, callID, owner, state.ID); effectErr != nil {
 				return effectErr
 			}
 		}

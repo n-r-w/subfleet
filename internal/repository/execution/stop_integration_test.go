@@ -87,7 +87,7 @@ func TestRetainedStop(t *testing.T) {
 		require.Equal(t, []string{mode}, current.Operations)
 		require.Equal(t, []branch.Node{member}, current.Members)
 		require.ErrorIs(t, repo.ReserveLaunch(ctx, "blocked", target.Task, "late"), branch.ErrFenced)
-		require.ErrorIs(t, repo.AdmitAttempt(ctx, stopped.View.Admit(), 2), branch.ErrFenced)
+		require.ErrorIs(t, repo.AdmitAttempt(ctx, stopped.View.Admit(), 2, mo.None[string]()), branch.ErrFenced)
 		_, progress, e := reads.ReadReceipt(ctx, mode)
 		require.NoError(t, e)
 		require.Equal(t, branch.Failed, progress.Disposition)
@@ -143,7 +143,7 @@ func checkRetainedFollowup(t *testing.T, repo *store.Service, reads *inspection.
 	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), mo.Some(`{"resource":"retained"}`))
 	view := done.View
 	view.State = view.Admit()
-	require.NoError(t, repo.AdmitAttempt(ctx, view.State, 2))
+	require.NoError(t, repo.AdmitAttempt(ctx, view.State, 2, mo.None[string]()))
 	if phase == execution.Dispatching {
 		input := inputUpdate(view)
 		input.EventPromptNumber = 2

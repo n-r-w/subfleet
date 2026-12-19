@@ -118,10 +118,10 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 	m := &s.managed
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	a := m.handles[i.Target]
-	if err := a.beforeCommand(ctx); err != nil {
+	if err := m.beforeCommand(ctx, i.Target); err != nil {
 		return chat.Receipt{}, err
 	}
+	a := m.handles[i.Target]
 	var proof ManagedProof
 	receipt, replayed, err := m.services.Store.ChangeChat(
 		ctx,

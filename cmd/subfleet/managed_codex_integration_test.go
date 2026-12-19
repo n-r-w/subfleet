@@ -33,8 +33,9 @@ import (
 func TestWorkbenchCodex(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
-		"tool-disconnect", "confirmation", "controls", "clamp", "resume", "wrong-thread", "inventory", "policy", "approval",
-		"steer-disconnect", "text-only", "refusal", "wrong-client", "interrupted", "active", "lost-reply",
+		"tool-disconnect", "confirmation", "controls", "clamp", "resume", "wrong-thread", "inventory", "policy",
+		"policy-reload", "approval", "steer-disconnect", "text-only", "refusal", "wrong-client", "interrupted",
+		"active", "lost-reply",
 		"failed", "aborted", "switch", "initial-clamp", "internal", "malformed", "contradiction", "catalog-malformed",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchCodex(t, scenario) })
@@ -94,7 +95,9 @@ if [ "$1" = --version ]; then echo 'codex-cli %s'; exit; fi
 exec %q -test.run=^TestWorkbenchCodexPeer$ -- "$@"
 `, version, exe), 0o700))
 	cfgPath := filepath.Join(dir, "config.yaml")
-	require.NoError(t, os.WriteFile(cfgPath, fmt.Appendf(nil, `workflows_dir: %q
+	writeConfig := func(grant string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(cfgPath, fmt.Appendf(nil, `workflows_dir: %q
 server: {state_dir: %q, port: 0}
 backends:
   fixture: {type: pi, bin: %q}
@@ -102,10 +105,16 @@ backends:
 agents:
   worker: {backend: fixture, description: Worker}
 orchestrator:
-  agents: [worker]
+  agents: [%s]
   workflows: [review, build]
   managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
-`, flows, dir, worker, bin, dir, scenario), 0o600))
+`, flows, dir, worker, bin, dir, scenario, grant), 0o600))
+	}
+	if scenario == "policy-reload" {
+		writeConfig("")
+	} else {
+		writeConfig("worker")
+	}
 	load := func() (config.Config, error) { return app.LoadConfig(cfgPath) }
 	start := func() (*operator.ClientWithResponses, func()) {
 		cfg, e := load()
@@ -222,6 +231,13 @@ orchestrator:
 		checkWorkflowSwitch(t, ctx, client, options.JSON200.Revision, view, message, snapshot)
 		return
 	}
+	if scenario == "policy-reload" {
+		// Act by granting the previously unavailable tool after a workflow-only launch.
+		writeConfig("worker")
+		reloaded, e := client.PostReloadWithResponse(ctx)
+		require.NoError(t, e)
+		require.NotNil(t, reloaded.JSON200, string(reloaded.Body))
+	}
 	var images [][]byte
 	if scenario == "refusal" {
 		images = append(images, screenshot(t, "jpeg"))
@@ -267,6 +283,16 @@ orchestrator:
 		return
 	}
 	view = snapshot()
+	if scenario == "policy-reload" {
+		// Assert the interactive exception blocks the newly available tool before sending input.
+		require.NotNil(t, view.Chat.Error)
+		require.Contains(t, *view.Chat.Error, "subagent_start")
+		require.Contains(t, *view.Chat.Error, "prompt")
+		for _, event := range view.Timeline {
+			require.NotEqual(t, "input_sent", event.Kind)
+		}
+		return
+	}
 	if scenario == "confirmation" {
 		// Act by recovering the durable state with no opportunity for a second commit.
 		require.NotNil(t, view.Chat.Error)
@@ -409,7 +435,7 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 	server := effective["mcp_servers"].(map[string]any)["subfleet"].(map[string]any)
 	// Codex serializes duration fields as fractional seconds, even for whole seconds.
 	server["tool_timeout_sec"] = jsontext.Value(`3600.0`)
-	if scenario == "policy" {
+	if scenario == "policy" || scenario == "policy-reload" {
 		server["tools"] = map[string]any{"subagent_start": map[string]string{"approval_mode": "prompt"}}
 	}
 	line := func(s string) { _, err := fmt.Fprintln(os.Stdout, s); require.NoError(t, err) }
@@ -448,6 +474,8 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 			require.NoError(t, err)
 			var expected map[string]any
 			require.NoError(t, json.Unmarshal(wire, &expected))
+			// The per-tool policies come from user config, not the thread request.
+			delete(expected, "tools")
 			require.Equal(t, expected, entry)
 			client = connectCodexBridge(t, entry)
 			if scenario == "switch" {
@@ -501,7 +529,9 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 				tools[name] = map[string]string{"name": name}
 			}
 			require.Contains(t, tools, "init")
-			require.Contains(t, tools, "subagent_start")
+			if scenario != "policy-reload" {
+				require.Contains(t, tools, "subagent_start")
+			}
 			if scenario == "inventory" {
 				delete(tools, "subagent_start")
 			}

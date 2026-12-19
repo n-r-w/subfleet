@@ -14,10 +14,15 @@ import (
 )
 
 const (
+	// PromptAttempt follows the current prompt, not a later admission for the next number.
+	// Refused attempts can reuse a number; only the last one can own that prompt.
+	PromptAttempt = `(SELECT max(p.attempt_id) FROM execution_attempts p
+ WHERE p.session_id=s.id AND p.prompt_number=s.prompt_number)`
 	// Columns projects the session summary and current turn result.
 	Columns = `s.id,s.local_session_id,s.agent,s.description,s.status,s.execution_revision,
  s.attempt_id,coalesce(a.phase,''),s.last_event_seq,s.runtime_json IS NOT NULL,
- s.outcome,r.response,coalesce(r.failure_json,s.last_failure_json),r.stopped_by,a.stopped_by`
+ s.outcome,r.response,coalesce(r.failure_json,s.last_failure_json),r.stopped_by,a.stopped_by,
+ CASE WHEN s.outcome IS NOT NULL THEN ` + PromptAttempt + ` END`
 	// CurrentAttempt joins the most recent admission without loading result data.
 	CurrentAttempt = ` FROM sessions s
  LEFT JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id `
@@ -48,12 +53,12 @@ func NewFailure(failure execution.FailureError) Failure {
 func Scan(rows *sql.Rows, extra ...any) (delegation.View, error) {
 	var view delegation.View
 	var outcome, response, failure sql.NullString
-	const viewColumnCount = 15
+	const viewColumnCount = 16
 	columns := make([]any, 0, viewColumnCount+len(extra))
 	columns = append(columns,
 		&view.ID, &view.LocalID, &view.Agent, &view.Description, &view.Status,
 		&view.Version.Revision, &view.Version.AttemptID, &view.Attempt, &view.LastSeq, &view.HasRuntime,
-		&outcome, &response, &failure, &view.StoppedBy, &view.CandidateStop,
+		&outcome, &response, &failure, &view.StoppedBy, &view.CandidateStop, &view.ResultAttempt,
 	)
 	if err := rows.Scan(append(columns, extra...)...); err != nil {
 		return delegation.View{}, err

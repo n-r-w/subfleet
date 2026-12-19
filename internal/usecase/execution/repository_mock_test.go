@@ -20,6 +20,7 @@ import (
 	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	driver "github.com/n-r-w/subfleet/internal/domain/driver"
 	execution "github.com/n-r-w/subfleet/internal/domain/execution"
+	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -48,17 +49,17 @@ func (m *MockSessionRepository) EXPECT() *MockSessionRepositoryMockRecorder {
 }
 
 // AdmitAttempt mocks base method.
-func (m *MockSessionRepository) AdmitAttempt(ctx context.Context, state execution.State, promptNumber int64) error {
+func (m *MockSessionRepository) AdmitAttempt(ctx context.Context, state execution.State, promptNumber int64, callID mo.Option[string]) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AdmitAttempt", ctx, state, promptNumber)
+	ret := m.ctrl.Call(m, "AdmitAttempt", ctx, state, promptNumber, callID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // AdmitAttempt indicates an expected call of AdmitAttempt.
-func (mr *MockSessionRepositoryMockRecorder) AdmitAttempt(ctx, state, promptNumber any) *gomock.Call {
+func (mr *MockSessionRepositoryMockRecorder) AdmitAttempt(ctx, state, promptNumber, callID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitAttempt", reflect.TypeOf((*MockSessionRepository)(nil).AdmitAttempt), ctx, state, promptNumber)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitAttempt", reflect.TypeOf((*MockSessionRepository)(nil).AdmitAttempt), ctx, state, promptNumber, callID)
 }
 
 // CommitTurn mocks base method.

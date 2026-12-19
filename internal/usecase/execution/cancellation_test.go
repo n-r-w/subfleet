@@ -48,7 +48,13 @@ func TestShutdownDuringPreparation(t *testing.T) {
 			})
 		repo.EXPECT().ReadRecovery(gomock.Any()).Return(nil, nil)
 		started, closed := make(chan error, 1), make(chan error, 1)
-		go func() { _, err := s.Start(t.Context(), "owner", testActor(), req); started <- err }()
+		go func() {
+			_, err := s.Start(t.Context(), mcp.SessionCall{
+				Owner: "owner",
+				ID:    mo.None[string](),
+			}, testActor(), req)
+			started <- err
+		}()
 		probe := <-entered
 
 		// Act while the worker is still preparing the launch.
@@ -61,7 +67,10 @@ func TestShutdownDuringPreparation(t *testing.T) {
 		unblock <- struct{}{}
 		require.ErrorIs(t, <-started, context.Canceled)
 		require.NoError(t, <-closed)
-		_, err := s.Start(t.Context(), "owner", testActor(), req)
+		_, err := s.Start(t.Context(), mcp.SessionCall{
+			Owner: "owner",
+			ID:    mo.None[string](),
+		}, testActor(), req)
 		require.ErrorIs(t, err, errClosing)
 	})
 }
@@ -98,7 +107,13 @@ func TestStopDuringPreparation(t *testing.T) {
 					return nil
 				})
 			started := make(chan error, 1)
-			go func() { _, err := s.Start(t.Context(), "owner", testActor(), req); started <- err }()
+			go func() {
+				_, err := s.Start(t.Context(), mcp.SessionCall{
+					Owner: "owner",
+					ID:    mo.None[string](),
+				}, testActor(), req)
+				started <- err
+			}()
 			id := <-entered
 			if denied {
 				// Act while a reload has already captured this pending start.
@@ -172,6 +187,8 @@ func checkLateStart(t *testing.T, name string) {
 		Prompt:      "start",
 	}
 	view := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       execution.Reserve("global"),
 		LocalID:     "local",
 		Agent:       req.Agent,
@@ -215,7 +232,13 @@ func checkLateStart(t *testing.T, name string) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	started := make(chan error, 1)
-	go func() { _, err := s.Start(ctx, "owner", testActor(), req); started <- err }()
+	go func() {
+		_, err := s.Start(ctx, mcp.SessionCall{
+			Owner: "owner",
+			ID:    mo.None[string](),
+		}, testActor(), req)
+		started <- err
+	}()
 	lifetime := <-entered
 	if name == "fenced" {
 		// Act after the worker observed the exclusion but before any handle existed.
@@ -292,6 +315,8 @@ func coldView() delegation.View {
 	state := execution.Reserve("global").BeginTurn().Settle(execution.Settlement{})
 	state.Status = execution.Suspended
 	return delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       state,
 		LocalID:     "local",
 		Agent:       "worker",
@@ -319,7 +344,12 @@ func TestStopDuringColdRead(t *testing.T) {
 				return SavedLaunch{}, "", nil
 			})
 		sent := make(chan error, 1)
-		go func() { sent <- s.Send(t.Context(), "owner", view.LocalID, "follow-up") }()
+		go func() {
+			sent <- s.Send(t.Context(), mcp.SessionCall{
+				Owner: "owner",
+				ID:    mo.None[string](),
+			}, view.LocalID, "follow-up")
+		}()
 		load := <-read
 
 		// Act before the actor has enough information to admit the candidate.
@@ -383,7 +413,7 @@ func TestStopDuringColdLaunch(t *testing.T) {
 		grants := make(chan error, 2)
 		defer close(unblock)
 		gomock.InOrder(
-			repo.EXPECT().AdmitAttempt(gomock.Any(), view.Admit(), int64(2)),
+			repo.EXPECT().AdmitAttempt(gomock.Any(), view.Admit(), int64(2), mo.None[string]()),
 			flows.EXPECT().Guidance(gomock.Any(), view.ID, saved.origin(), mo.None[workflow.Run]()),
 			adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, "").Return(saved.Prepared, nil),
 			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
@@ -408,12 +438,22 @@ func TestStopDuringColdLaunch(t *testing.T) {
 		}))
 		handle.EXPECT().Close()
 		first, next := make(chan error, 1), make(chan error, 1)
-		go func() { first <- s.Send(t.Context(), "owner", view.LocalID, "first") }()
+		go func() {
+			first <- s.Send(t.Context(), mcp.SessionCall{
+				Owner: "owner",
+				ID:    mo.None[string](),
+			}, view.LocalID, "first")
+		}()
 		lifetime := <-launch
 		require.NoError(t, <-grants)
 
 		// Act by queueing another send, followed by an explicit Stop.
-		go func() { next <- s.Send(t.Context(), "owner", view.LocalID, "second") }()
+		go func() {
+			next <- s.Send(t.Context(), mcp.SessionCall{
+				Owner: "owner",
+				ID:    mo.None[string](),
+			}, view.LocalID, "second")
+		}()
 		synctest.Wait()
 		stopped := make(chan commandResult, 1)
 		go func() {

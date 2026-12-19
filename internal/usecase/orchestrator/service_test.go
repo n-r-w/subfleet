@@ -52,6 +52,8 @@ func TestIdentifyReservation(t *testing.T) {
 		Failure:    mo.Some(failure),
 	}
 	fault := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "",
 		Agent:       "",
@@ -119,6 +121,8 @@ func TestIdentifyForDiscoveryReservation(t *testing.T) {
 		Failure:    mo.Some(failure),
 	}
 	fault := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "",
 		Agent:       "",

@@ -145,6 +145,7 @@ func TestRunEventsHistory(t *testing.T) {
 	invalid := activation
 	invalid.RunID = "missing"
 	created, err := repo.Create(t.Context(), owner, record, usecase.Change{
+		CallID:   mo.None[string](),
 		Event:    invalid,
 		Resident: false,
 	})
@@ -161,6 +162,7 @@ func TestRunEventsHistory(t *testing.T) {
 
 	// Act with the correct activation but a failed task activity reference.
 	created, err = repo.Create(t.Context(), owner, record, usecase.Change{
+		CallID:   mo.None[string](),
 		Event:    activation,
 		Resident: false,
 	})
@@ -174,6 +176,7 @@ func TestRunEventsHistory(t *testing.T) {
 
 	// Act by persisting the correct activation with its run.
 	created, err = repo.Create(t.Context(), owner, record, usecase.Change{
+		CallID:   mo.None[string](),
 		Event:    activation,
 		Resident: false,
 	})
@@ -191,6 +194,7 @@ func TestRunEventsHistory(t *testing.T) {
 			Run:    standalone,
 		},
 		usecase.Change{
+			CallID:   mo.None[string](),
 			Event:    workflow.NewTransitionEvent(standalone, fromStage),
 			Resident: false,
 		},
@@ -209,6 +213,7 @@ func TestRunEventsHistory(t *testing.T) {
 			Run:    standalone,
 		},
 		usecase.Change{
+			CallID:   mo.None[string](),
 			Event:    workflow.NewReplaceEvent(standalone, successor),
 			Resident: false,
 		},
@@ -226,6 +231,7 @@ func TestRunEventsHistory(t *testing.T) {
 			Run:    successor,
 		},
 		usecase.Change{
+			CallID:   mo.None[string](),
 			Event:    workflow.NewExitEvent(successor),
 			Resident: false,
 		},

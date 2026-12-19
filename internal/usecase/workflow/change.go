@@ -80,6 +80,7 @@ func (s *Service) save(
 	actor.Origin = record.Origin
 	saved, err := s.repo.Save(ctx, ownerOf(actor), record, Change{
 		Event:    event,
+		CallID:   caller.CallID,
 		Resident: caller.Resident,
 	}, next)
 	if err != nil {
@@ -98,5 +99,9 @@ func (s *Service) save(
 
 // publish wakes readers only after the originating transaction has committed.
 func (s *Service) publish(caller mcp.WorkflowCaller) {
-	s.live.WorkflowCommitted(caller.Identity.SessionID)
+	owner := caller.Identity.SessionID
+	if caller.CallID.IsSome() {
+		owner = caller.Identity.OrchestratorID
+	}
+	s.live.WorkflowCommitted(owner)
 }

@@ -67,8 +67,6 @@ func awaitBridge(ctx context.Context, limit time.Duration, open executionuc.Mana
 	return nil
 }
 
-// One discovery signal belongs to exactly one managed open. A failed launch
-// must retry under a fresh binding, not reuse an earlier session/new listing.
 func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen) error {
 	exe, args, err := proc.ManagedBridge(open.DaemonURL)
 	if err != nil {
@@ -83,34 +81,59 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 	if initErr := p.initialize(ctx); initErr != nil {
 		return initErr
 	}
-	launch, cancel := context.WithTimeout(ctx, p.timeouts.Session)
-	defer cancel()
 	saved := open.Request.BackendID
 	// Native instructions persist across workflow changes. Only the frozen
 	// configuration belongs here; each ordinary prompt carries fresh guidance.
 	system, meta, native := p.resolveInstructionDelivery(saved != "")
-	var result handshake.SessionResult
+	p.sub.NativePrompt = native && (system != nil || meta != nil)
 	if saved == "" {
-		result, err = handshake.OpenSession(launch, p.call, open.Request.PhysicalCWD, system, meta, server)
-	} else {
-		result, err = handshake.ResumeSession(
-			launch,
-			p.call,
-			saved,
-			open.Request.PhysicalCWD,
-			system,
-			meta,
-			p.caps,
-			false,
-			func(suppress bool) { p.suppressReplay = suppress },
-			server,
-		)
+		retrying := false
+		fresh := func(ctx context.Context) (handshake.SessionResult, error) {
+			attempt, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+			defer cancel()
+			if authErr := authorizePreparation(attempt, open.Request, p.handle.events); authErr != nil {
+				return handshake.SessionResult{}, authErr
+			}
+			// A prior session's inventory cannot prove readiness for a replacement.
+			if retrying {
+				select {
+				case <-open.Ready:
+					return handshake.SessionResult{}, errors.New(
+						"ACP startup retry after bridge discovery requires a fresh binding",
+					)
+				default:
+				}
+			}
+			retrying = true
+			return handshake.OpenSession(attempt, p.rpc, open.Request.PhysicalCWD, system, meta, server)
+		}
+		_, err = p.openAndApply(ctx, fresh, p.applyManagedSession)
+		return err
 	}
+	launch, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+	defer cancel()
+	result, err := handshake.ResumeSession(
+		launch,
+		p.call,
+		saved,
+		open.Request.PhysicalCWD,
+		system,
+		meta,
+		p.caps,
+		false,
+		func(suppress bool) { p.suppressReplay = suppress },
+		server,
+	)
 	if err != nil {
 		return err
 	}
+	return p.applyManagedSession(launch, result)
+}
+
+func (p *protocol) applyManagedSession(ctx context.Context, result handshake.SessionResult) error {
+	launch, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+	defer cancel()
 	p.sessionID = result.SessionID
-	p.sub.NativePrompt = native && (system != nil || meta != nil)
 	p.options = result.ConfigOptions
 	choice := chat.Selection{
 		Model:    p.snapshot.Model,
@@ -122,8 +145,8 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 	if publishErr := p.publishCapabilities(launch); publishErr != nil {
 		return publishErr
 	}
-	bound := executionuc.NewBackendBoundEvent(open.Request.Epoch, p.sessionID)
-	return p.emit(launch, bound.ForAttempt(open.Request.AttemptID))
+	bound := executionuc.NewBackendBoundEvent(p.handle.request.Epoch, p.sessionID)
+	return p.emit(launch, bound.ForAttempt(p.handle.request.AttemptID))
 }
 
 // managedItems identifies contiguous blocks within one attempt, including

@@ -28,8 +28,15 @@ func TestWorkbenchACPPeer(t *testing.T) {
 	inherited, present := os.LookupEnv("SUBFLEET_MANAGED_PROOF")
 	require.True(t, present)
 	require.Empty(t, inherited)
-	require.Contains(t, os.Args, "acp")
-	require.Contains(t, os.Args, "--dangerously-skip-permissions")
+	generic := slices.Contains(os.Args, "--headless")
+	thinkingID := "thinking_level"
+	if generic {
+		require.NotContains(t, os.Args, "--dangerously-skip-permissions")
+		thinkingID = "thought_level"
+	} else {
+		require.Contains(t, os.Args, "acp")
+		require.Contains(t, os.Args, "--dangerously-skip-permissions")
+	}
 	var client *mcp.ClientSession
 	cwd, err := os.Getwd()
 	require.NoError(t, err)
@@ -68,7 +75,7 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				"options": []any{map[string]string{"value": "fixture"}, map[string]string{"value": "next"}},
 			},
 			map[string]any{
-				"id": "thinking_level", "currentValue": thinking, "type": "select",
+				"id": thinkingID, "currentValue": thinking, "type": "select",
 				"options": []any{map[string]string{"value": "low"}, map[string]string{"value": "high"}},
 			},
 		}
@@ -82,6 +89,8 @@ func TestWorkbenchACPPeer(t *testing.T) {
 	}
 	scanner := bufio.NewScanner(os.Stdin)
 	sent, resumed := false, false
+	startup := scenario == "startup-retry" || scenario == "startup-listed" || scenario == "startup-cancel"
+	first := true
 	for scanner.Scan() {
 		var req struct {
 			ID     int            `json:"id"`
@@ -89,6 +98,13 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			Params map[string]any `json:"params"`
 		}
 		require.NoError(t, json.Unmarshal(scanner.Bytes(), &req))
+		if startup && (req.Method == "session/new" || req.Method == "session/prompt") {
+			f, e := os.OpenFile("startup-calls", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			require.NoError(t, e)
+			_, e = fmt.Fprintln(f, req.Method)
+			require.NoError(t, e)
+			require.NoError(t, f.Close())
+		}
 		p := req.Params
 		reply := func(result any) { write(map[string]any{"id": req.ID, "result": result}) }
 		switch req.Method {
@@ -120,9 +136,25 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				}})
 				continue
 			}
-			if scenario != "ignored" {
+			transient := startup && first && req.Method == "session/new"
+			if scenario != "ignored" && (!transient || scenario == "startup-listed") {
 				client = connectACPBridge(t, servers[0].(map[string]any))
 				require.Contains(t, inventory(t, t.Context(), client), "subagent_start")
+			}
+			if transient {
+				// Act by returning a real session without the requested catalog before any input.
+				first = false
+				pos := slices.Index(os.Args, "--log-file")
+				require.NotEqual(t, -1, pos)
+				require.NoError(
+					t,
+					os.WriteFile(os.Args[pos+1], []byte(":loadCodeAssist TLS handshake timeout\n"), 0o600),
+				)
+				reply(map[string]any{"sessionId": "abandoned", "configOptions": []any{}})
+				if scenario == "startup-cancel" {
+					require.NoError(t, os.WriteFile("release", []byte("x"), 0o600))
+				}
+				continue
 			}
 			if scenario == "approval" {
 				write(map[string]any{
@@ -133,7 +165,9 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			}
 			id := "native"
 			if req.Method == "session/new" {
-				require.NotNil(t, p["_meta"])
+				if !generic {
+					require.NotNil(t, p["_meta"])
+				}
 				if scenario == "switch" {
 					// Assert only the frozen configuration is installed persistently.
 					previousRun = activeRun(t, client)
@@ -162,7 +196,7 @@ func TestWorkbenchACPPeer(t *testing.T) {
 					model = p["value"].(string)
 				}
 			} else {
-				require.Equal(t, "thinking_level", p["configId"])
+				require.Equal(t, thinkingID, p["configId"])
 				thinking = p["value"].(string)
 			}
 			if scenario == "missing-readback" {

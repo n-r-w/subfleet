@@ -84,7 +84,7 @@ type ViewReader interface {
 // SessionRepository owns durable session reservations and ordered turn state.
 type SessionRepository interface {
 	CreateSession(ctx context.Context, data NewSession) (delegation.View, error)
-	AdmitAttempt(ctx context.Context, state execution.State, promptNumber int64) error
+	AdmitAttempt(ctx context.Context, state execution.State, promptNumber int64, callID mo.Option[string]) error
 	CommitTurn(ctx context.Context, update TurnUpdate, following ...TurnUpdate) (lastSeq int64, err error)
 	ReadLaunch(ctx context.Context, id string) (SavedLaunch, string, error)
 	ReadRecovery(ctx context.Context) ([]RecoveryRecord, error)

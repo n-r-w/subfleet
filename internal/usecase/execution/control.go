@@ -28,7 +28,7 @@ const (
 // command holds one invocation and a reply that never blocks the actor.
 type command struct {
 	stoppedBy  string
-	callID     string
+	call       mcp.SessionCall
 	assignment mo.Option[workflow.Run]
 	kind       commandKind
 	prompt     string
@@ -46,7 +46,7 @@ func newCommand(kind commandKind, prompt string) command {
 	return command{
 		assignment: mo.None[workflow.Run](),
 		stoppedBy:  branch.Parent,
-		callID:     "",
+		call:       mcp.SessionCall{},
 		kind:       kind,
 		prompt:     prompt,
 		reply:      make(chan commandResult, 1),
@@ -73,10 +73,10 @@ func (c command) wait(ctx context.Context) (execution.Outcome, error) {
 }
 
 // Send acknowledges a follow-up only after the backend accepts it durably.
-func (s *Service) Send(ctx context.Context, owner, localID, message string) error {
+func (s *Service) Send(ctx context.Context, call mcp.SessionCall, localID, message string) error {
 	cmd := newCommand(sendCommand, message)
-	cmd.callID = mcp.CallID(ctx)
-	_, err := s.control(ctx, owner, localID, cmd)
+	cmd.call = call
+	_, err := s.control(ctx, call.Owner, localID, cmd)
 	return err
 }
 

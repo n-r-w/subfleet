@@ -137,7 +137,8 @@ func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, err
  coalesce(msg.id,0),coalesce(msg.revision,0),coalesce(msg.body,''),coalesce(msg.images,'[]'),
  coalesce(a.queued,0),coalesce(a.selection,'{}'),
  coalesce(a.delivery,''),a.outcome,
- EXISTS(SELECT 1 FROM managed_calls t WHERE t.owner=c.owner AND t.attempt_id=c.attempt_id AND effect=1)
+ EXISTS(SELECT 1 FROM managed_calls t JOIN session_activity e ON e.call_id=t.id AND e.phase='` +
+		string(delegation.ToolEffect) + `' WHERE t.owner=c.owner AND t.attempt_id=c.attempt_id)
  FROM managed_conversations c JOIN orchestrators o ON o.id=c.owner
  LEFT JOIN managed_attempts a ON a.owner=c.owner AND a.id=c.attempt_id
  LEFT JOIN managed_messages msg ON msg.owner=c.owner AND msg.id=a.message_id WHERE c.owner=?`
@@ -219,6 +220,9 @@ func persistAttempt(ctx context.Context, tx *sql.Tx, prev chat.State, r uc.Manag
 	v := r.State
 	id := v.ID
 	if v.Delivery == execution.Acknowledged && prev.Delivery != execution.Acknowledged {
+		if err := activity.Managed(ctx, tx, id, execution.TurnAccepted, r.Instruction(), ""); err != nil {
+			return err
+		}
 		const initialTitle = `UPDATE managed_chats SET title=? WHERE orchestrator_id=? AND title IS NULL`
 		if _, err := tx.ExecContext(ctx, initialTitle, r.Message.Title(), id); err != nil {
 			return err

@@ -132,13 +132,9 @@ done
 		return raw
 	}
 
-	launchWithPeer := func(
-		t *testing.T,
-		mode string,
-		retry startupRetrySettings,
-		countFile string,
-		prepare func() error,
-	) (executionuc.AgentHandle, <-chan executionuc.DriverEvent) {
+	preparePeer := func(t *testing.T, mode string, retry startupRetrySettings, countFile string) (
+		*acp.Service, executionuc.PreparedLaunch,
+	) {
 		t.Helper()
 		snapBytes, err := json.Marshal(acp.LaunchSnapshot{
 			Profile:         driver.Antigravity,
@@ -157,14 +153,26 @@ done
 		svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
 			driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
 		}, "test")
-		events, turn := setupEvents(t, 71, prepare)
-		h, err := svc.Launch(t.Context(), executionuc.PreparedLaunch{
+		return svc, executionuc.PreparedLaunch{
 			Driver:           driver.ACP,
 			HandlerID:        HandlerID,
 			InstalledVersion: verifiedCLIVersion,
 			Snapshot:         snapBytes,
 			ManagedAgent:     "",
-		}, executionuc.LaunchRequest{
+		}
+	}
+
+	launchWithPeer := func(
+		t *testing.T,
+		mode string,
+		retry startupRetrySettings,
+		countFile string,
+		prepare func() error,
+	) (executionuc.AgentHandle, <-chan executionuc.DriverEvent) {
+		t.Helper()
+		svc, prepared := preparePeer(t, mode, retry, countFile)
+		events, turn := setupEvents(t, 71, prepare)
+		h, err := svc.Launch(t.Context(), prepared, executionuc.LaunchRequest{
 			AttemptID:   71,
 			ID:          "sess-startup",
 			PhysicalCWD: dir,
@@ -366,6 +374,55 @@ done
 		require.NoError(t, readErr)
 		require.Equal(t, "1", string(count))
 		require.ErrorIs(t, err, executionuc.ErrStaleHandle)
+	})
+
+	t.Run("managed discovery at retry authorization blocks reuse before inventory returns", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a transient first open and close the binding signal at the next preparation barrier.
+		countFile := filepath.Join(t.TempDir(), "new-count")
+		svc, prepared := preparePeer(t, "always-timeout", startupRetrySettings{
+			MaxAttempts:         2,
+			InitialDelaySeconds: 0.01,
+			Multiplier:          1,
+			TimeoutSeconds:      5,
+		}, countFile)
+		ready := make(chan struct{})
+		events, _ := setupEvents(t, 71, func() error {
+			if _, err := os.Stat(countFile); err == nil {
+				close(ready)
+			}
+			return nil
+		})
+
+		// Act with inventory delivery held so it cannot signal discovery on the driver's behalf.
+		h, err := svc.OpenManaged(t.Context(), prepared, executionuc.ManagedOpen{
+			Request: executionuc.LaunchRequest{
+				AttemptID:   71,
+				ID:          "managed",
+				PhysicalCWD: dir,
+				Agent:       "",
+				Depth:       0,
+				Epoch:       1,
+				BackendID:   "",
+				Observation: "",
+			},
+			DaemonURL: "http://127.0.0.1:1234",
+			Proof:     "fixture",
+			Ready:     ready,
+			ListedTools: func(ctx context.Context) ([]string, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			},
+			Guidance: "initial",
+		}, events)
+
+		// Assert the peer received no replacement session/new under the consumed binding.
+		require.Error(t, err)
+		require.Nil(t, h)
+		count, readErr := os.ReadFile(countFile)
+		require.NoError(t, readErr)
+		require.Equal(t, "1", string(count))
 	})
 
 	t.Run("context timeout cancels backoff wait promptly", func(t *testing.T) {

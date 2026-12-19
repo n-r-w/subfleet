@@ -36,11 +36,12 @@ type Owner struct {
 
 // LivePublisher signals committed workflow activity without retiring execution faults.
 type LivePublisher interface {
-	WorkflowCommitted(sessionID mo.Option[string])
+	WorkflowCommitted(owner mo.Option[string])
 }
 
 // Change selects a canonical event and whether it counts as resident activity.
 type Change struct {
+	CallID   mo.Option[string]
 	Event    workflow.Event
 	Resident bool
 }

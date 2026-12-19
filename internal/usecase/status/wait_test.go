@@ -52,6 +52,8 @@ func TestWaitDeadlineKeepsTimelyBatch(t *testing.T) {
 					Failure:    mo.None[execution.FailureError](),
 				}
 				first := delegation.View{
+					ResultAttempt: mo.None[int64](),
+
 					State:       turnState,
 					LocalID:     "sf-1",
 					Agent:       "worker",
@@ -187,6 +189,8 @@ func TestWaitProgress(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	running := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-2",
 		Agent:       "worker",
@@ -284,6 +288,8 @@ func TestWaitPreservesCommittedFailure(t *testing.T) {
 		Failure:    mo.Some(turnFailure),
 	}
 	view := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -347,6 +353,8 @@ func TestWaitRereadsAfterNewerExitWriteFault(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	running := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -458,6 +466,8 @@ func TestWaitStopsOnShutdown(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	running := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",

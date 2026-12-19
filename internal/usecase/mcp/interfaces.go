@@ -64,11 +64,17 @@ type VerifiedBinding struct {
 	ToolsListed          func([]string)
 }
 
+// SessionCall identifies the owner and the verified invocation, if journaled.
+type SessionCall struct {
+	Owner string
+	ID    mo.Option[string]
+}
+
 // Sessions orders managed output, controls owner-scoped subagents and reports current residency.
 type Sessions interface {
 	FlushManagedOutput(ctx context.Context, binding delegation.ManagedBinding) error
-	Start(ctx context.Context, owner string, actor delegation.Identity, req StartRequest) (string, error)
-	Send(ctx context.Context, owner, localID, message string) error
+	Start(ctx context.Context, call SessionCall, actor delegation.Identity, req StartRequest) (string, error)
+	Send(ctx context.Context, call SessionCall, localID, message string) error
 	Stop(ctx context.Context, owner, localID string) (execution.Outcome, error)
 	Resident(sessionID string) bool
 }
@@ -116,6 +122,7 @@ type CatalogSnapshot struct {
 
 // WorkflowCaller carries the authorized identity and an observation for last-activity accounting only.
 type WorkflowCaller struct {
+	CallID   mo.Option[string]
 	Identity delegation.Identity
 	Resident bool
 }

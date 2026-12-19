@@ -250,12 +250,12 @@ func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
 	if r.State.Version.AttemptID != job.attempt || !r.State.InFlight() {
 		return ManagedChange{}, nil
 	}
+	c := failChat(r, job.err, false)
 	_, refused := errors.AsType[RefusalError](job.err)
-	if r.State.Delivery == execution.Preparing ||
-		refused && !r.Evidence && r.State.Delivery != execution.Acknowledged {
-		return holdChat(r, job.err), nil
+	if r.State.Delivery == execution.Preparing || refused && c.Record.State.Delivery != execution.Acknowledged {
+		c = c.retainHandle(job.err)
 	}
-	return failChat(r, job.err, false), nil
+	return c, nil
 }
 
 func (a *chatActor) release(ctx context.Context) {
@@ -392,6 +392,7 @@ func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, err
 	h, err := d.OpenManaged(ctx, prepared, ManagedOpen{
 		Request:     req,
 		Proof:       a.proof.Proof,
+		Ready:       a.proof.Ready,
 		ListedTools: a.proof.ListedTools,
 		Guidance:    openGuidance(r.Settings, guidance),
 		DaemonURL:   a.manager.managed.services.DaemonURL,

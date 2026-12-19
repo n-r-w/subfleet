@@ -74,6 +74,8 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 		),
 	}
 	view := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",

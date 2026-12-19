@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -88,7 +90,13 @@ func TestInitFormatsEmbeddedCatalogsAndEmptyArrays(t *testing.T) {
 			// Arrange the MCP controller with mocked Usecase.Initialize output.
 			mocks := gomock.NewController(t)
 			usecase := NewMockUsecase(mocks)
-			usecase.EXPECT().Initialize(gomock.Any(), tc.boundID, mo.None[string]()).Return(tc.initResult, nil)
+			usecase.EXPECT().Initialize(gomock.Any(), Caller{
+				Credentials: delegation.Credentials{
+					SessionID: tc.boundID,
+					Token:     "",
+				},
+				Binding: mo.None[delegation.ManagedBinding](),
+			}, mo.None[string]()).Return(tc.initResult, nil)
 
 			service := New(usecase, "v0.2.0")
 			server := httptest.NewServer(service)
@@ -130,7 +138,7 @@ func TestInitSurfacesOrchestratorError(t *testing.T) {
 	mocks := gomock.NewController(t)
 	usecase := NewMockUsecase(mocks)
 	usecase.EXPECT().
-		Initialize(gomock.Any(), mo.None[string](), mo.None[string]()).
+		Initialize(gomock.Any(), Caller{}, mo.None[string]()).
 		Return(Initialization{}, errors.New("probe canceled"))
 
 	service := New(usecase, "v0.2.0")
@@ -164,7 +172,7 @@ func TestInitForwardsOptionalCWD(t *testing.T) {
 	// Arrange an MCP controller expecting init with trimmed cwd "/repo-a".
 	mocks := gomock.NewController(t)
 	usecase := NewMockUsecase(mocks)
-	usecase.EXPECT().Initialize(gomock.Any(), mo.None[string](), mo.Some("/repo-a")).Return(Initialization{
+	usecase.EXPECT().Initialize(gomock.Any(), Caller{}, mo.Some("/repo-a")).Return(Initialization{
 		Token:     "sfo_0123456789abcdef",
 		Subagents: nil,
 		Workflows: nil,

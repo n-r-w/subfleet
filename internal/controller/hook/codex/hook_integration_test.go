@@ -325,6 +325,7 @@ func (h *hookHarness) createStartingSession(
 ) delegation.View {
 	t.Helper()
 	view, err := h.repo.CreateSession(t.Context(), executionuc.NewSession{
+		CallID:       mo.None[string](),
 		Reservation:  "",
 		Assignment:   assignment,
 		Owner:        owner,
@@ -434,6 +435,7 @@ func TestCodexHookSessionStartClearForkAndRestore(t *testing.T) {
 	})
 	require.NoError(t, err)
 	caller := mcpuc.WorkflowCaller{
+		CallID:   mo.None[string](),
 		Identity: mainActor,
 		Resident: false,
 	}
@@ -682,6 +684,7 @@ func TestCodexHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	analystActor, err := h.orchestrators.Identify(t.Context(), mo.Some(analyst.ID))
 	require.NoError(t, err)
 	caller := mcpuc.WorkflowCaller{
+		CallID:   mo.None[string](),
 		Identity: analystActor,
 		Resident: false,
 	}

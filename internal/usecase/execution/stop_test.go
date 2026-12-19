@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // TestFencedFollowup checks a worker denied before Fleet delivers the operator Stop.
@@ -61,7 +62,7 @@ func TestFencedFollowup(t *testing.T) {
 					func(context.Context, string, string) ([]delegation.View, error) {
 						return []delegation.View{view}, nil
 					}).Times(3)
-				repo.EXPECT().AdmitAttempt(gomock.Any(), view.Admit(), int64(2))
+				repo.EXPECT().AdmitAttempt(gomock.Any(), view.Admit(), int64(2), mo.None[string]())
 				flows.EXPECT().Guidance(gomock.Any(), view.ID, saved.origin(), mo.None[workflow.Run]())
 				stops.EXPECT().Fenced(gomock.Any(), view.ID).Return(branch.ErrFenced)
 				repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Do(
@@ -74,7 +75,12 @@ func TestFencedFollowup(t *testing.T) {
 
 				// Act only after the worker has returned to the actor.
 				sent := make(chan error, 1)
-				go func() { sent <- s.Send(t.Context(), node.Owner, node.Local, "second") }()
+				go func() {
+					sent <- s.Send(t.Context(), mcp.SessionCall{
+						Owner: node.Owner,
+						ID:    mo.None[string](),
+					}, node.Local, "second")
+				}()
 				synctest.Wait()
 				s.InterruptMember(t.Context(), node)
 				synctest.Wait()

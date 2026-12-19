@@ -179,7 +179,7 @@ func managedPeer(
 	if scenario == "pause" {
 		submissions = 5
 	}
-	if scenario == "unsent" {
+	if scenario == "unsent" || scenario == "effect-first" || scenario == "wake-first" {
 		submissions++
 	}
 	handle.EXPECT().

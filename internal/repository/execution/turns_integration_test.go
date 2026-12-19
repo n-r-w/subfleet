@@ -322,7 +322,7 @@ func TestFollowupAdmission(t *testing.T) {
 	_, err := writer.ExecContext(t.Context(), `CREATE TRIGGER reject_admission BEFORE INSERT ON execution_attempts
  BEGIN SELECT RAISE(ABORT,'attempt rejected'); END`)
 	require.NoError(t, err)
-	require.ErrorContains(t, repo.AdmitAttempt(t.Context(), candidate, 2), "attempt rejected")
+	require.ErrorContains(t, repo.AdmitAttempt(t.Context(), candidate, 2, mo.None[string]()), "attempt rejected")
 	before, err := queries.ReadSessions(t.Context(), "orch-1", view.LocalID)
 
 	// Assert rollback retained both the version and the accepted result.
@@ -347,7 +347,7 @@ func TestFollowupAdmission(t *testing.T) {
 			Timeout:  0,
 		})
 	require.NoError(t, err)
-	require.NoError(t, repo.AdmitAttempt(mcp.WithCall(t.Context(), callID), candidate, 2))
+	require.NoError(t, repo.AdmitAttempt(t.Context(), candidate, 2, mo.Some(callID)))
 	require.NoError(t, repo.FinishCall(t.Context(), callID, mcp.WaitResult{}, nil))
 	observations := live.New()
 	monitor := webmonitor.New(queries, observations, nil, nil, "")
@@ -385,7 +385,7 @@ func TestFollowupAdmission(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, affected.Task.ActiveCount)
 	require.True(t, affected.Sessions[0].HasWriteFault)
-	require.Error(t, repo.AdmitAttempt(t.Context(), candidate, 2))
+	require.Error(t, repo.AdmitAttempt(t.Context(), candidate, 2, mo.None[string]()))
 	records, err := repo.ReadRecovery(t.Context())
 
 	// Assert the admission advanced execution only, not the current prompt or activity cursor.
@@ -468,6 +468,7 @@ func activate(
 	change, err := service.Activate(
 		t.Context(),
 		mcp.WorkflowCaller{
+			CallID:   mo.None[string](),
 			Identity: actor,
 			Resident: resident,
 		},

@@ -25,12 +25,12 @@ func (s *Service) ToolAccess(
 // Initialize issues an orchestrator credential and embeds permitted catalogs from one configuration snapshot.
 func (s *Service) Initialize(
 	ctx context.Context,
-	sessionID, cwd mo.Option[string],
+	caller mcpcontroller.Caller, cwd mo.Option[string],
 ) (mcpcontroller.Initialization, error) {
-	if binding, ok := mcpcontroller.ManagedBinding(ctx).Get(); ok {
+	if binding, ok := caller.Binding.Get(); ok {
 		return s.initialization(ctx, managedMarker, managedActor(binding))
 	}
-	token, actor, err := s.orchestrators.Initialize(ctx, sessionID, cwd)
+	token, actor, err := s.orchestrators.Initialize(ctx, caller.Credentials.SessionID, cwd)
 	if err != nil {
 		return mcpcontroller.Initialization{}, err
 	}

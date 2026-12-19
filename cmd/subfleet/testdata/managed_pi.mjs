@@ -1,6 +1,6 @@
 // External Pi RPC peer. Run the actual launch-scoped extension and its registered stdio server.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
@@ -8,10 +8,18 @@ const args = process.argv.slice(2);
 const value = key => { assert(args.includes(key)); return args[args.indexOf(key)+1]; };
 const scenario = process.env.SCENARIO;
 assert.equal(value('--mode'), 'rpc');
-assert.equal(value('--provider'), 'local');
+// Pi consumes a separate literal even when it looks like another option.
+const selectors = {};
+for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (['--provider', '--model', '--thinking'].includes(flag)) selectors[flag] = args[++i];
+    else if (['--append-system-prompt', '-n', '--system-prompt'].includes(flag)) i++;
+}
+assert(!selectors['--provider'] || selectors['--model'], '--provider requires --model');
 if (scenario === 'resume') {
     assert.equal(value('--append-system-prompt'), '--fork');
     assert.equal(value('-n'), '--');
+    assert.equal(value('--system-prompt'), '--provider');
 }
 assert.equal(value('--session-dir'), process.cwd());
 assert(args.includes('--approve') && args.includes('--no-extensions'));
@@ -23,7 +31,15 @@ assert(!readFileSync(extension, 'utf8').includes(proof));
 const sessionId = value('--session-id');
 const sessionFile = process.cwd()+'/history';
 const resume = existsSync(sessionFile);
-if (resume) assert.equal(JSON.parse(readFileSync(sessionFile, 'utf8')).id, sessionId);
+const saved = resume && JSON.parse(readFileSync(sessionFile, 'utf8'));
+if (resume) {
+    assert.equal(saved.id, sessionId);
+    assert.deepEqual(selectors, {});
+} else {
+    assert.deepEqual(selectors, scenario === 'alias'
+        ? {'--model':'local/fixture', '--thinking':'high'}
+        : {'--provider':'local', '--model':'fixture', '--thinking':'high'});
+}
 const line = obj => console.log(JSON.stringify(obj));
 const events = {};
 let server;
@@ -42,8 +58,20 @@ assert.deepEqual(server.args.slice(0, 2), ['mcp', '--url']);
 assert.equal(server.env.SUBFLEET_MANAGED_PROOF, proof);
 assert(!process.env.SUBFLEET_MANAGED_PROOF);
 await events.session_start({}, context);
-const bridge = spawn(server.command, ['-test.run=^TestCLIErrorOutput$', '--', ...server.args], {
-    env: server.env, stdio: ['pipe', 'pipe', 'inherit'],
+const bridgeArgs = ['-test.run=^TestCLIErrorOutput$', '--', ...server.args];
+const initialize = {protocolVersion:'2025-11-25', capabilities:{}, clientInfo:{name:'pi',version:'1.10.0'}};
+if (scenario === 'alias' && !resume) {
+    // Arrange a configured alias of the same stdio bridge, without the registered server's env.
+    const input = JSON.stringify({jsonrpc:'2.0', id:1, method:'initialize', params:initialize}) + '\n';
+    // Act with Pi's inherited environment, as for any other configured server.
+    const alias = spawnSync(server.command, bridgeArgs, {encoding:'utf8', input, timeout:5000});
+    // Assert the alias fails before it can initialize an external caller.
+    assert.ifError(alias.error);
+    assert.equal(alias.status, 1);
+    assert.equal(alias.stdout, '');
+}
+const bridge = spawn(server.command, bridgeArgs, {
+    env: {...process.env, ...server.env}, stdio: ['pipe', 'pipe', 'inherit'],
 });
 const replies = createInterface({input: bridge.stdout})[Symbol.asyncIterator]();
 let id = 0;
@@ -56,7 +84,7 @@ async function call(method, params) {
         return reply.result;
     }
 }
-await call('initialize', {protocolVersion:'2025-11-25', capabilities:{}, clientInfo:{name:'pi',version:'1.10.0'}});
+await call('initialize', initialize);
 bridge.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
 tools = (await call('tools/list', {})).tools.map(t => 'mcp__subfleet__'+t.name);
 assert(tools.includes('mcp__subfleet__workflow_find'));
@@ -72,7 +100,8 @@ async function discover() {
 if (resume) await discover();
 const models = ['fixture', 'next'].map(id => ({provider:'local', id, reasoning:true, input:['text','image']}));
 if (scenario === 'image-limit') models[0].inputLimits = {images:{maxPerMessage:1}};
-let model = models[0], thinkingLevel = 'high', queries = 0, cleared = false;
+let model = resume ? models.find(m => m.id === saved.model) : models[0];
+let thinkingLevel = resume ? saved.thinkingLevel : 'high', queries = 0, cleared = false;
 for await (const input of createInterface({input:process.stdin})) {
     const req = JSON.parse(input);
     const reply = (data, error) => line({type:'response', id:req.id, command:req.type, success:!error, data, error});
@@ -118,7 +147,9 @@ for await (const input of createInterface({input:process.stdin})) {
             if (['queued','handled','unknown'].includes(scenario)) { reply({disposition:scenario}); break; }
             reply({disposition:'started'});
             if (scenario === 'interrupt') break;
-            writeFileSync(sessionFile, JSON.stringify({type:'session', id:sessionId, cwd:process.cwd(), timestamp:'2025-01-01T00:00:00Z'}));
+            writeFileSync(sessionFile, JSON.stringify({
+                type:'session', id:sessionId, model:model.id, thinkingLevel, cwd:process.cwd(), timestamp:'2025-01-01T00:00:00Z',
+            }));
             await discover();
             line({type:'tool_execution_start', toolCallId:'tool',toolName:'read',args:{path:'one'}});
             line({type:'tool_execution_end',toolCallId:'tool',toolName:'read',result:{content:[{type:'text',text:'result'}]}});

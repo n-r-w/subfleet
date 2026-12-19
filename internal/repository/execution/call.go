@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/activity"
+	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
@@ -25,10 +26,11 @@ func (s *Service) BeginCall(
  caller_prompt,wait_any,timeout_ns)
  SELECT ?,o.id,coalesce(o.managed_epoch,0),
  CASE WHEN c.status=? AND a.delivery IN (?,?) THEN c.attempt_id END,?,
- o.parent_session_id,p.attempt_id,p.prompt_number,?,?
+ o.parent_session_id,
+ CASE WHEN s.turn_started_at_ms IS NOT NULL THEN ` + viewrow.PromptAttempt + ` END,s.prompt_number,?,?
  FROM orchestrators o LEFT JOIN managed_conversations c ON c.owner=o.id
  LEFT JOIN managed_attempts a ON a.owner=c.owner AND a.id=c.attempt_id
- LEFT JOIN sessions p ON p.id=o.parent_session_id
+ LEFT JOIN sessions s ON s.id=o.parent_session_id
  WHERE o.id=? AND o.managed_epoch IS ? AND o.token_hash IS NOT NULL`
 		result, err := tx.ExecContext(ctx, insert, id, chat.Working, execution.Dispatching, execution.Acknowledged,
 			call.Tool, call.Any, call.Timeout, b.Owner, b.Epoch)
@@ -85,7 +87,7 @@ func (s *Service) FinishCall(ctx context.Context, id string, result mcp.WaitResu
 				if _, err := tx.ExecContext(
 					ctx,
 					returned,
-					v.Version.AttemptID,
+					v.ResultAttempt,
 					v.Outcome,
 					v.StoppedBy,
 					detail,

@@ -31,7 +31,7 @@ func (s *Service) ListWorkflows(
 // ActivateWorkflow starts or replaces a workflow run against one enabled catalog snapshot.
 func (s *Service) ActivateWorkflow(
 	ctx context.Context,
-	creds delegation.Credentials,
+	creds mcpcontroller.Caller,
 	req mcpcontroller.Activation,
 ) (_ workflow.Run, err error) {
 	catalog, err := s.requireWorkflowCatalog()
@@ -42,17 +42,17 @@ func (s *Service) ActivateWorkflow(
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	ctx, err = s.beginCall(ctx, &actor, invocation(activateCall))
+	call, err := s.beginCall(ctx, &actor, creds.Binding, invocation(activateCall))
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	defer func() { s.finishCall(ctx, actor, WaitResult{}, err) }()
+	defer func() { s.finishCall(ctx, call, WaitResult{}, err) }()
 	replace := mo.None[Selection]()
 	if selected, ok := req.Replace.Get(); ok {
 		replace = mo.Some(Selection(selected))
 	}
-	external := actor.SessionID.IsNone() && mcpcontroller.ManagedBinding(ctx).IsNone()
-	return s.workflows.Activate(ctx, s.workflowWriter(actor), Activation{
+	external := actor.SessionID.IsNone() && creds.Binding.IsNone()
+	return s.workflows.Activate(ctx, s.workflowWriter(actor, call.ID), Activation{
 		Catalog:     catalog,
 		WorkflowID:  req.WorkflowID,
 		CWD:         mo.TupleToOption(req.CWD.OrEmpty(), external),
@@ -64,10 +64,10 @@ func (s *Service) ActivateWorkflow(
 // FindWorkflows returns unfinished workflow runs accessible to the authorized caller.
 func (s *Service) FindWorkflows(
 	ctx context.Context,
-	creds delegation.Credentials,
+	creds mcpcontroller.Caller,
 	cwd string,
 ) ([]mcpcontroller.Candidate, error) {
-	if checkErr := s.requireContinuation(ctx); checkErr != nil {
+	if checkErr := s.requireContinuation(creds.Binding); checkErr != nil {
 		return nil, checkErr
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
@@ -88,10 +88,10 @@ func (s *Service) FindWorkflows(
 // InspectWorkflow returns the current state and guidance for one authorized workflow run.
 func (s *Service) InspectWorkflow(
 	ctx context.Context,
-	creds delegation.Credentials,
+	creds mcpcontroller.Caller,
 	runID string,
 ) (workflow.Run, error) {
-	if checkErr := s.requireContinuation(ctx); checkErr != nil {
+	if checkErr := s.requireContinuation(creds.Binding); checkErr != nil {
 		return workflow.Run{}, checkErr
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
@@ -104,22 +104,22 @@ func (s *Service) InspectWorkflow(
 // TransitionWorkflow moves an authorized workflow run to a permitted destination stage.
 func (s *Service) TransitionWorkflow(
 	ctx context.Context,
-	creds delegation.Credentials,
+	creds mcpcontroller.Caller,
 	req mcpcontroller.Move,
 ) (_ workflow.Run, _ bool, err error) {
-	if checkErr := s.requireContinuation(ctx); checkErr != nil {
+	if checkErr := s.requireContinuation(creds.Binding); checkErr != nil {
 		return workflow.Run{}, false, checkErr
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
 	if err != nil {
 		return workflow.Run{}, false, err
 	}
-	ctx, err = s.beginCall(ctx, &actor, invocation(transitionCall))
+	call, err := s.beginCall(ctx, &actor, creds.Binding, invocation(transitionCall))
 	if err != nil {
 		return workflow.Run{}, false, err
 	}
-	defer func() { s.finishCall(ctx, actor, WaitResult{}, err) }()
-	transition, err := s.workflows.Transition(ctx, s.workflowWriter(actor), Move{
+	defer func() { s.finishCall(ctx, call, WaitResult{}, err) }()
+	transition, err := s.workflows.Transition(ctx, s.workflowWriter(actor, call.ID), Move{
 		Run:    Selection(req.Run),
 		To:     req.To,
 		Basis:  req.Basis,
@@ -134,38 +134,39 @@ func (s *Service) TransitionWorkflow(
 // ExitWorkflow ends an authorized workflow run at the observed revision.
 func (s *Service) ExitWorkflow(
 	ctx context.Context,
-	creds delegation.Credentials,
+	creds mcpcontroller.Caller,
 	run mcpcontroller.Selection,
 	reason string,
 ) (_ workflow.Run, err error) {
-	if checkErr := s.requireContinuation(ctx); checkErr != nil {
+	if checkErr := s.requireContinuation(creds.Binding); checkErr != nil {
 		return workflow.Run{}, checkErr
 	}
 	actor, err := s.workflowAuthorizedCaller(ctx, creds)
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	ctx, err = s.beginCall(ctx, &actor, invocation(exitCall))
+	call, err := s.beginCall(ctx, &actor, creds.Binding, invocation(exitCall))
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	defer func() { s.finishCall(ctx, actor, WaitResult{}, err) }()
-	return s.workflows.Exit(ctx, s.workflowWriter(actor), Selection(run), reason)
+	defer func() { s.finishCall(ctx, call, WaitResult{}, err) }()
+	return s.workflows.Exit(ctx, s.workflowWriter(actor, call.ID), Selection(run), reason)
 }
 
 // workflowWriter observes residency only to preserve last-activity accounting.
-func (s *Service) workflowWriter(actor delegation.Identity) WorkflowCaller {
+func (s *Service) workflowWriter(actor delegation.Identity, callID mo.Option[string]) WorkflowCaller {
 	id, delegated := actor.SessionID.Get()
 	return WorkflowCaller{
 		Identity: actor,
+		CallID:   callID,
 		Resident: delegated && s.sessions.Resident(id),
 	}
 }
 
 // requireContinuation preserves existing catalog gating for external and delegated clients.
 // A managed caller can always act on its own saved graph.
-func (s *Service) requireContinuation(ctx context.Context) error {
-	if mcpcontroller.ManagedBinding(ctx).IsSome() {
+func (s *Service) requireContinuation(binding mo.Option[delegation.ManagedBinding]) error {
+	if binding.IsSome() {
 		return nil
 	}
 	_, err := s.requireWorkflowCatalog()
@@ -198,10 +199,10 @@ func (s *Service) workflowCaller(
 // workflowAuthorizedCaller resolves a delegated caller by bound session or a standalone caller by orchestrator token.
 func (s *Service) workflowAuthorizedCaller(
 	ctx context.Context,
-	creds delegation.Credentials,
+	creds mcpcontroller.Caller,
 ) (delegation.Identity, error) {
-	if creds.SessionID.IsSome() {
-		return s.workflowCaller(ctx, creds.SessionID)
+	if creds.Credentials.SessionID.IsSome() {
+		return s.workflowCaller(ctx, creds.Credentials.SessionID)
 	}
 	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {

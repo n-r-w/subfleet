@@ -166,6 +166,7 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 	owner, err := owners.OrchestratorID(ctx, hash, mo.None[string]())
 	require.NoError(t, err)
 	launch, err := repo.CreateSession(ctx, executionuc.NewSession{
+		CallID:      mo.None[string](),
 		Reservation: "",
 		Assignment:  mo.None[workflow.Run](),
 

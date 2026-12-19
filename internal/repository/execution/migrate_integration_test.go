@@ -60,6 +60,18 @@ func readHistory(t *testing.T, db *sql.DB) []schemaVersion {
 	return history
 }
 
+func requireAppliedMigrations(t *testing.T, history []schemaVersion) {
+	t.Helper()
+	const latest = 15
+	require.Len(t, history, latest+1)
+	for id, version := range history {
+		require.Equal(t, schemaVersion{
+			id:      id,
+			applied: true,
+		}, version)
+	}
+}
+
 // openMigrationDB observes persistent SQLite data from a connection independent of the repository.
 func openMigrationDB(t *testing.T, dir string) *sql.DB {
 	t.Helper()
@@ -90,23 +102,7 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, repo.Close()) })
 	db := openMigrationDB(t, dir)
 	history := readHistory(t, db)
-	require.Equal(t, []schemaVersion{
-		{id: 0, applied: true},
-		{id: 1, applied: true},
-		{id: 2, applied: true},
-		{id: 3, applied: true},
-		{id: 4, applied: true},
-		{id: 5, applied: true},
-		{id: 6, applied: true},
-		{id: 7, applied: true},
-		{id: 8, applied: true},
-		{id: 9, applied: true},
-		{id: 10, applied: true},
-		{id: 11, applied: true},
-		{id: 12, applied: true},
-		{id: 13, applied: true},
-		{id: 14, applied: true},
-	}, history)
+	requireAppliedMigrations(t, history)
 
 	// Act by issuing two credentials through the fresh repository.
 	first := issueCredential(t, registration.New(repo))
@@ -206,7 +202,7 @@ func TestOpenUpgradesExecutionRevision(t *testing.T) {
 	// Act by attempting a follow-up against the upgraded snapshot.
 	admitted := views[0]
 	admitted.State = admitted.Admit()
-	require.NoError(t, repo.AdmitAttempt(t.Context(), admitted.State, 2))
+	require.NoError(t, repo.AdmitAttempt(t.Context(), admitted.State, 2, mo.None[string]()))
 	next := inputUpdate(admitted)
 	next.EventPromptNumber = 2
 	seq, err := repo.CommitTurn(t.Context(), next)
@@ -464,24 +460,8 @@ func TestOpenRollsBackMigration(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, recovered.Close()) })
 	token := issueCredential(t, registration.New(recovered))
 
-	// Assert that Goose applied both migrations once and that allocation starts at the first owner.
-	require.Equal(t, []schemaVersion{
-		{id: 0, applied: true},
-		{id: 1, applied: true},
-		{id: 2, applied: true},
-		{id: 3, applied: true},
-		{id: 4, applied: true},
-		{id: 5, applied: true},
-		{id: 6, applied: true},
-		{id: 7, applied: true},
-		{id: 8, applied: true},
-		{id: 9, applied: true},
-		{id: 10, applied: true},
-		{id: 11, applied: true},
-		{id: 12, applied: true},
-		{id: 13, applied: true},
-		{id: 14, applied: true},
-	}, readHistory(t, db))
+	// Assert that Goose applied each migration once and that allocation starts at the first owner.
+	requireAppliedMigrations(t, readHistory(t, db))
 	requireCredential(t, db, token, "orch-1")
 }
 

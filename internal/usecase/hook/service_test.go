@@ -546,18 +546,24 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 		}
 		statusSvc.EXPECT().Status(gomock.Any(), "orch-1", "").Return([]delegation.View{
 			{
+				ResultAttempt: mo.None[int64](),
+
 				State:       runningState,
 				LocalID:     "s1",
 				Agent:       "analyst",
 				Description: "running task",
 			},
 			{
+				ResultAttempt: mo.None[int64](),
+
 				State:       suspendedState,
 				LocalID:     "s2",
 				Agent:       "coder",
 				Description: "suspended task",
 			},
 			{
+				ResultAttempt: mo.None[int64](),
+
 				State:       failedState,
 				LocalID:     "s3",
 				Agent:       "extractor",
@@ -738,6 +744,8 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			}
 			statusSvc.EXPECT().Status(gomock.Any(), "orch-del", "").Return([]delegation.View{
 				{
+					ResultAttempt: mo.None[int64](),
+
 					State:       childState,
 					LocalID:     "c1",
 					Agent:       "extractor",

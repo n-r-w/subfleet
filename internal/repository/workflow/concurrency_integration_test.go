@@ -84,6 +84,7 @@ transitions: [{from: first, to: last, type: advance}]
 	ctx := t.Context()
 	const attempts = 8
 	caller := mcp.WorkflowCaller{
+		CallID:   mo.None[string](),
 		Identity: actor,
 		Resident: false,
 	}
@@ -121,6 +122,7 @@ transitions: [{from: first, to: last, type: advance}]
 
 	// Act by starting a parallel standalone run for a different orchestrator in the same directory.
 	peerCaller := mcp.WorkflowCaller{
+		CallID:   mo.None[string](),
 		Identity: peer,
 		Resident: false,
 	}
@@ -173,6 +175,7 @@ transitions: [{from: first, to: last, type: advance}]
 			Origin: actor.Origin,
 			Run:    current,
 		}, usecase.Change{
+			CallID:   mo.None[string](),
 			Event:    workflow.NewExitEvent(current),
 			Resident: false,
 		}, mo.None[workflow.Run]())
@@ -290,7 +293,9 @@ transitions: [{from: first, to: last, type: advance}]
 	require.NoError(t, err)
 
 	// Act with call correlation but no managed workspace.
-	_, err = s.Activate(mcp.WithCall(ctx, "correlation"), peerCaller, external)
+	correlated := peerCaller
+	correlated.CallID = mo.Some("correlation")
+	_, err = s.Activate(ctx, correlated, external)
 
 	// Assert correlation cannot bypass external workspace validation.
 	require.ErrorIs(t, err, workflow.ErrWorkflowDirectory)

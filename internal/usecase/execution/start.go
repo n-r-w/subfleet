@@ -22,7 +22,7 @@ var errClosing = errors.New("session service is shutting down")
 
 // Start reserves durable identity and returns when the actor commits native acknowledgment.
 func (s *Service) Start(
-	ctx context.Context, owner string, actor delegation.Identity, req mcp.StartRequest,
+	ctx context.Context, call mcp.SessionCall, actor delegation.Identity, req mcp.StartRequest,
 ) (string, error) {
 	if strings.TrimSpace(req.Description) == "" {
 		const blankDescription = "description must not be blank"
@@ -33,7 +33,7 @@ func (s *Service) Start(
 		return "", delegation.BlankPrompt.WithDiagnostic(blankPrompt)
 	}
 	started := newCommand(startCommand, req.Prompt)
-	localID, err := s.reserveStart(ctx, req, owner, actor, started)
+	localID, err := s.reserveStart(ctx, req, call, actor, started)
 	if err != nil {
 		return "", err
 	}
@@ -46,7 +46,7 @@ func (s *Service) Start(
 // reserveStart tracks preparation through the handoff to a single durable reservation.
 // Failed eligibility probes must not consume an owner-local ID or create an incomplete launch.
 func (s *Service) reserveStart(
-	ctx context.Context, req mcp.StartRequest, owner string, actor delegation.Identity, started command,
+	ctx context.Context, req mcp.StartRequest, call mcp.SessionCall, actor delegation.Identity, started command,
 ) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -83,7 +83,7 @@ func (s *Service) reserveStart(
 	}()
 
 	if store := s.managed.services.Stops; store != nil {
-		if reserveErr := store.ReserveLaunch(ctx, pending.id, owner, req.Description); reserveErr != nil {
+		if reserveErr := store.ReserveLaunch(ctx, pending.id, call.Owner, req.Description); reserveErr != nil {
 			close(pending.ready)
 			return "", reserveErr
 		}
@@ -93,7 +93,7 @@ func (s *Service) reserveStart(
 			}
 		}()
 	}
-	reservation, err := s.prepareStart(ctx, req, owner, settings, initial, pending)
+	reservation, err := s.prepareStart(ctx, req, call, settings, initial, pending)
 	if err != nil {
 		return "", err
 	}
@@ -152,7 +152,7 @@ func (s *Service) installActor(ctx context.Context, reservation NewSession, star
 	s.resident[view.ID] = a
 	s.mu.Unlock()
 	s.live.ExecutionCommitted(view.ID)
-	if mcp.CallID(ctx) != "" {
+	if reservation.CallID.IsSome() {
 		s.managedNotify(reservation.Owner)
 	}
 	go a.run(context.WithoutCancel(ctx))
@@ -167,7 +167,7 @@ func (s *Service) managedNotify(id string) {
 
 // prepareStart resolves the opaque binding without blocking unrelated admissions.
 func (s *Service) prepareStart(
-	ctx context.Context, req mcp.StartRequest, owner string, settings LaunchSettings,
+	ctx context.Context, req mcp.StartRequest, call mcp.SessionCall, settings LaunchSettings,
 	initial mo.Option[workflow.Definition], pending *pendingStart,
 ) (NewSession, error) {
 	defer close(pending.ready)
@@ -197,7 +197,8 @@ func (s *Service) prepareStart(
 	return NewSession{
 		Reservation:  pending.id,
 		Assignment:   assignment,
-		Owner:        owner,
+		Owner:        call.Owner,
+		CallID:       call.ID,
 		CWD:          req.CWD,
 		PhysicalCWD:  physical,
 		GitCommonDir: mo.None[string](),

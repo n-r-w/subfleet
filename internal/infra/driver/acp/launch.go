@@ -239,17 +239,16 @@ func (s *Service) start(
 }
 
 func launchProcessArgs(req executionuc.LaunchRequest, sess Session, managed bool) (args, binding []string, err error) {
-	args, err = sess.LaunchArgs()
-	if err != nil {
-		return nil, nil, err
-	}
 	if !managed {
-		return args, proc.AgentEnv(req.Agent, req.ID, req.Depth), nil
+		args, err = sess.LaunchArgs()
+		return args, proc.AgentEnv(req.Agent, req.ID, req.Depth), err
 	}
-	if _, ok := sess.(ManagedSession); !ok {
+	profile, ok := sess.(ManagedSession)
+	if !ok {
 		return nil, nil, errors.New("ACP profile does not provide non-interactive managed sessions")
 	}
-	return args, proc.ManagedEnv(""), nil
+	args, err = profile.ManagedLaunchArgs()
+	return args, proc.ManagedEnv(""), err
 }
 
 // ensureManagedDefinition verifies or atomically recreates a captured managed definition before launch.

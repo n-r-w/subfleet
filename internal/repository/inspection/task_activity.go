@@ -144,7 +144,11 @@ func taskSlice(
  coalesce(CASE WHEN m.kind='input_sent' THEN msg.body ELSE m.body END,''),
  CASE WHEN m.kind='input_sent' THEN msg.id ELSE 0 END,
  CASE WHEN m.kind='input_sent' THEN msg.images ELSE op.images END,
- coalesce(i.delivery,''),coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,''),
+ CASE WHEN m.kind='input_sent' AND EXISTS (
+ SELECT 1 FROM managed_events u WHERE u.owner=m.owner AND u.attempt_id=m.attempt_id
+ AND u.item_id=m.item_id AND u.kind='turn_accepted') THEN 'dispatching'
+ WHEN m.kind IN ('input_sent','turn_accepted','turn_finished') THEN coalesce(i.delivery,'')
+ ELSE '' END,coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,''),
  coalesce(t.target_id,''),coalesce(a.diagnostic,m.diagnostic,''),
  coalesce(m.tool_id,''),coalesce(m.tool_subject,''),m.tool_args,coalesce(m.tool_failed,0),` + eventrow.Columns + `
  FROM session_activity a

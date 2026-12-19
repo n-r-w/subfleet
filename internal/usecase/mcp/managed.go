@@ -20,16 +20,16 @@ func (s *Service) VerifyBinding(ctx context.Context, proof string) (mcpcontrolle
 }
 
 // verifyOwner never consults a model-selected bearer on a managed connection.
-func (s *Service) verifyOwner(ctx context.Context, creds delegation.Credentials) (delegation.Identity, error) {
-	if binding, ok := mcpcontroller.ManagedBinding(ctx).Get(); ok {
-		if creds.Token != managedMarker || creds.SessionID.IsSome() {
+func (s *Service) verifyOwner(ctx context.Context, creds mcpcontroller.Caller) (delegation.Identity, error) {
+	if binding, ok := creds.Binding.Get(); ok {
+		if creds.Credentials.Token != managedMarker || creds.Credentials.SessionID.IsSome() {
 			return delegation.Identity{}, delegation.InvalidOrchestratorToken.WithDiagnostic(
 				"invalid managed token marker",
 			)
 		}
 		return managedActor(binding), nil
 	}
-	return s.orchestrators.VerifyOrchestrator(ctx, creds)
+	return s.orchestrators.VerifyOrchestrator(ctx, creds.Credentials)
 }
 
 func managedActor(binding delegation.ManagedBinding) delegation.Identity {

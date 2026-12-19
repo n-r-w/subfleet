@@ -285,7 +285,7 @@ Open `http://127.0.0.1:7337/` (replace `7337` with `server.port`). Search or gro
 
 #### Start a managed chat
 
-Add named choices under `orchestrator.managed` in your configuration. For example, with a backend named `pi`:
+Add named choices under `orchestrator.managed` in your configuration. For example, with backends named `pi` and `acp_generic`:
 
 ```yaml
 orchestrator:
@@ -295,11 +295,15 @@ orchestrator:
     review:
       backend: pi
       instructions: Review the proposed changes before editing.
+    alternate:
+      backend: acp_generic
 ```
 
 Each name selects a backend, not a subagent or a client installed by `subfleet setup`. Choices share the top-level [grants](#agent-permissions) and can add `instructions` and `instructions_file` after shared instructions, plus optional `model` and `thinking` defaults. Reloading changes future choices, not the configuration selected for an existing chat. Without choices you can still observe external work.
 
-Use an installed, signed-in Codex, Pi or Antigravity CLI on the daemon host. For Antigravity use `type: acp` with `profile: antigravity`; generic ACP and tmux are not managed launch options. A name in the picker does not verify the installation. These integrations have been tested with simulated CLI peers, not certified against live CLIs or models.
+Use an installed, signed-in Codex, Pi, Antigravity or other compatible ACP assistant on the daemon host. For Antigravity use `type: acp` with `profile: antigravity`. For another ACP assistant use `type: acp` with `profile: generic`, set `bin`, and supply any arguments needed for unattended stdio operation in `extra_args`. The assistant must discover the Subfleet tools from the supplied session server and run without interactive approvals. Subfleet does not approve permission requests for managed chats. The tmux backend is not a managed launch option.
+
+A name in the picker does not verify the installation. These integrations have been tested with simulated CLI peers, not certified against live CLIs or models.
 
 1. Select **Reload config** after editing the file, then **New chat**.
 2. Choose a configuration and a known workspace or enter an absolute directory on the **daemon host**. Select **Review workspace** and check the resolved path.

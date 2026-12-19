@@ -430,6 +430,7 @@ done
 			Request:     req,
 			DaemonURL:   "http://127.0.0.1:1234",
 			Proof:       "fixture",
+			Ready:       make(chan struct{}),
 			Guidance:    "initial",
 			ListedTools: func(context.Context) ([]string, error) { return nil, nil },
 		}

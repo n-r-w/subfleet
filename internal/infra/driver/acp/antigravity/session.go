@@ -37,6 +37,7 @@ type launchSession struct {
 var (
 	_ acp.Session        = (*launchSession)(nil)
 	_ acp.ManagedSession = (*launchSession)(nil)
+	_ acp.StreamFilter   = (*launchSession)(nil)
 	_ acp.SessionOpener  = (*launchSession)(nil)
 	_ acp.TurnRetrier    = (*launchSession)(nil)
 )
@@ -48,6 +49,11 @@ func (s *launchSession) LaunchArgs() ([]string, error) {
 		selectedAgent = decodeRoleSettings(s.ctx.Snapshot.RoleSettings).UseAgent
 	}
 	return buildLaunchArgs(s.ctx, selectedAgent, s.logPath)
+}
+
+// ManagedLaunchArgs uses the unattended ACP flags without a delegated agent.
+func (s *launchSession) ManagedLaunchArgs() ([]string, error) {
+	return buildLaunchArgs(s.ctx, "", s.logPath)
 }
 
 // OpenSession retries transient Antigravity model catalog timeouts when explicit model selection and retries apply.

@@ -323,6 +323,7 @@ func (h *hookHarness) runHook(
 func (h *hookHarness) createStartingSession(t *testing.T, owner, agent, desc string) delegation.View {
 	t.Helper()
 	view, err := h.repo.CreateSession(t.Context(), executionuc.NewSession{
+		CallID:       mo.None[string](),
 		Reservation:  "",
 		Assignment:   mo.None[workflow.Run](),
 		Owner:        owner,
@@ -517,6 +518,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	// --- 6b. Main chat compaction with active workflow and child sessions ---
 	// Arrange an active standalone workflow run for main chat.
 	caller := mcpuc.WorkflowCaller{
+		CallID:   mo.None[string](),
 		Identity: mainActor,
 		Resident: false,
 	}
@@ -605,6 +607,7 @@ func TestAntigravityHookSessionStartPostToolAndCompactionRestore(t *testing.T) {
 	analystActor, err := h.orchestrators.Identify(t.Context(), mo.Some(analystView.ID))
 	require.NoError(t, err)
 	delegatedCaller := mcpuc.WorkflowCaller{
+		CallID:   mo.None[string](),
 		Identity: analystActor,
 		Resident: false,
 	}
@@ -721,6 +724,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 	require.NoError(t, err)
 
 	child, err := h.repo.CreateSession(t.Context(), executionuc.NewSession{
+		CallID:       mo.None[string](),
 		Reservation:  "",
 		Assignment:   mo.None[workflow.Run](),
 		Owner:        mainActor.OrchestratorID.MustGet(),

@@ -28,6 +28,8 @@ func TestWorkbenchACP(t *testing.T) {
 	for _, scenario := range []string{
 		"tool", "discovery", "disconnect", "refusal", "late-tool", "controls", "clamp", "load", "wrong-id",
 		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored", "command-failure", "echo", "switch",
+		"generic-controls", "generic-approval", "generic-ignored", "generic-load",
+		"startup-retry", "startup-listed", "startup-cancel",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario) })
 	}
@@ -99,22 +101,32 @@ exec %q -test.run=^TestWorkbenchACPPeer$ -- "$@"
 `, exe), 0o700))
 	gate := filepath.Join(dir, "release")
 	require.NoError(t, syscall.Mkfifo(gate, 0o600))
-	signal, err := os.OpenFile(gate, os.O_RDWR, 0)
+	signal, err := os.OpenFile(gate, os.O_RDWR|syscall.O_NONBLOCK, 0)
 	require.NoError(t, err)
 	defer func() { _ = signal.Close() }()
+	scenario, generic := strings.CutPrefix(scenario, "generic-")
+	profile := "antigravity"
+	switch {
+	case generic:
+		profile = "generic, extra_args: [--headless]"
+	case scenario == "startup-cancel":
+		profile += ", startup_retry_initial_delay_seconds: 30"
+	case strings.HasPrefix(scenario, "startup-"):
+		profile += ", startup_retry_initial_delay_seconds: 0.01"
+	}
 	path := filepath.Join(dir, "config.yaml")
 	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `workflows_dir: %q
 server: {state_dir: %q, port: 0}
 backends:
   fixture: {type: pi, bin: %q}
-  root: {type: acp, profile: antigravity, bin: %q, env: {SCENARIO: %q, SUBFLEET_SESSION_ID: sf-99}}
+  root: {type: acp, profile: %s, bin: %q, env: {SCENARIO: %q, SUBFLEET_SESSION_ID: sf-99}}
 agents:
   worker: {backend: fixture, description: Worker}
 orchestrator:
   agents: [worker]
   workflows: [review, build]
   managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
-`, flows, dir, worker, bin, scenario), 0o600))
+`, flows, dir, worker, profile, bin, scenario), 0o600))
 	client, stop := startACPDaemon(t, ctx, path)
 	defer func() {
 		if stop != nil {
@@ -163,6 +175,23 @@ orchestrator:
 	settled := func(v *operator.WebTaskResponse) bool {
 		return v.Chat.Status != "working" && v.Chat.Status != "starting" && v.Chat.Controls.ActiveOperation == nil
 	}
+	if scenario == "startup-cancel" {
+		// Act when the peer has returned a transient catalog failure, before the next attempt.
+		require.NoError(t, signal.SetReadDeadline(time.Now().Add(5*time.Second)))
+		_, err = signal.Read(make([]byte, 1))
+		require.NoError(t, err)
+		scope, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
+		require.NoError(t, e)
+		require.NotNil(t, scope.JSON200)
+		stopResult, e := client.StopWorkWithResponse(ctx, operator.WebStop{
+			OperationId: "cancel",
+			TaskId:      id,
+			SessionId:   nil,
+			ScopeToken:  scope.JSON200.ScopeToken,
+		})
+		require.NoError(t, e)
+		require.NotNil(t, stopResult.JSON202, string(stopResult.Body))
+	}
 	if scenario == "ignored" {
 		// Assert an open session with capabilities cannot accept input before the injected bridge lists tools.
 		pending := wait(func(v *operator.WebTaskResponse) bool { return len(v.Chat.Controls.Commands) > 0 })
@@ -175,6 +204,21 @@ orchestrator:
 		return
 	}
 	v := wait(settled)
+	if strings.HasPrefix(scenario, "startup-") {
+		// Assert only an unused binding can retry, without an implicit prompt or an abandoned session ID.
+		calls, e := os.ReadFile(filepath.Join(dir, "startup-calls"))
+		require.NoError(t, e)
+		require.Nil(t, v.Chat.Delivery)
+		if scenario != "startup-retry" {
+			require.Equal(t, "session/new\n", string(calls))
+			require.False(t, v.Chat.CanSend)
+			if scenario == "startup-listed" {
+				require.Equal(t, "failed", v.Chat.Status)
+			}
+			return
+		}
+		require.Equal(t, "session/new\nsession/new\n", string(calls))
+	}
 	// Assert a permission dialog prevents readiness even with a successful bridge handshake.
 	if scenario == "approval" {
 		require.False(t, v.Chat.CanSend)
@@ -346,16 +390,29 @@ orchestrator:
 		require.NotNil(t, v.Chat.Delivery)
 		require.Equal(t, "refused", *v.Chat.Delivery)
 		require.True(t, v.Chat.CanSend)
-		var deliveries []string
+		var instructions []operator.WebTaskActivity
 		for _, item := range v.Timeline {
 			switch item.Kind {
-			case "input_sent":
-				deliveries = append(deliveries, *item.Chat.Delivery)
+			case "input_sent", "turn_accepted":
+				instructions = append(instructions, item)
 			case "tool_call", "tool_result":
 				require.Equal(t, int64(1), item.Chat.AttemptId)
 			}
 		}
-		require.Equal(t, []string{"acknowledged", "refused"}, deliveries)
+		// Assert only A's reserved instruction received an acceptance update.
+		require.Len(t, instructions, 3)
+		first, accepted, refused := instructions[0], instructions[1], instructions[2]
+		require.Equal(t, "input_sent", first.Kind)
+		require.Equal(t, int64(1), first.Chat.AttemptId)
+		require.Equal(t, new("dispatching"), first.Chat.Delivery)
+		require.Equal(t, "turn_accepted", accepted.Kind)
+		require.Equal(t, first.Chat.AttemptId, accepted.Chat.AttemptId)
+		require.NotEmpty(t, first.Chat.ItemId)
+		require.Equal(t, first.Chat.ItemId, accepted.Chat.ItemId)
+		require.Equal(t, new("acknowledged"), accepted.Chat.Delivery)
+		require.Equal(t, "input_sent", refused.Kind)
+		require.Equal(t, int64(2), refused.Chat.AttemptId)
+		require.Equal(t, new("refused"), refused.Chat.Delivery)
 		return
 	}
 	if scenario == "controls" {

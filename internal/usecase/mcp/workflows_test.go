@@ -22,9 +22,12 @@ func TestServiceWorkflowsDisabled(t *testing.T) {
 
 	// Arrange a disabled workflow catalog.
 	m := newTestMocks(t)
-	creds := delegation.Credentials{
-		SessionID: mo.None[string](),
-		Token:     "sfo_tok",
+	creds := mcpcontroller.Caller{
+		Credentials: delegation.Credentials{
+			SessionID: mo.None[string](),
+			Token:     "sfo_tok",
+		},
+		Binding: mo.None[delegation.ManagedBinding](),
 	}
 	m.catalog.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog(false)).Times(6)
 
@@ -60,13 +63,19 @@ func TestServiceWorkflowOperations(t *testing.T) {
 	cat := testWorkflowCatalog(true)
 	standalone := testStandaloneActor()
 	delegated := testDelegatedActor()
-	standaloneCreds := delegation.Credentials{
-		SessionID: mo.None[string](),
-		Token:     "sfo_tok",
+	standaloneCreds := mcpcontroller.Caller{
+		Credentials: delegation.Credentials{
+			SessionID: mo.None[string](),
+			Token:     "sfo_tok",
+		},
+		Binding: mo.None[delegation.ManagedBinding](),
 	}
-	delegatedCreds := delegation.Credentials{
-		SessionID: delegated.SessionID,
-		Token:     "",
+	delegatedCreds := mcpcontroller.Caller{
+		Credentials: delegation.Credentials{
+			SessionID: delegated.SessionID,
+			Token:     "",
+		},
+		Binding: mo.None[delegation.ManagedBinding](),
 	}
 
 	t.Run("list workflows uses single catalog snapshot", func(t *testing.T) {
@@ -96,8 +105,9 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		require.NoError(t, replaceErr)
 
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat).Times(1)
-		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), standaloneCreds).Return(standalone, nil)
+		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), standaloneCreds.Credentials).Return(standalone, nil)
 		m.workflows.EXPECT().Activate(t.Context(), WorkflowCaller{
+			CallID:   mo.None[string](),
 			Identity: standalone,
 			Resident: false,
 		}, Activation{
@@ -132,8 +142,9 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		// Arrange an external caller without a bound workspace.
 		m := newTestMocks(t)
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat)
-		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), standaloneCreds).Return(standalone, nil)
+		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), standaloneCreds.Credentials).Return(standalone, nil)
 		m.workflows.EXPECT().Activate(t.Context(), WorkflowCaller{
+			CallID:   mo.None[string](),
 			Identity: standalone,
 			Resident: false,
 		}, Activation{
@@ -185,6 +196,7 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat).Times(2)
 		m.orchestrators.EXPECT().Identify(t.Context(), delegated.SessionID).Return(delegated, nil).Times(2)
 		caller := WorkflowCaller{
+			CallID:   mo.None[string](),
 			Identity: delegated,
 			Resident: true,
 		}
@@ -232,6 +244,7 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		}}, nil)
 		m.workflows.EXPECT().Inspect(t.Context(), delegated, "run-1").Return(wantRun, nil)
 		caller := WorkflowCaller{
+			CallID:   mo.None[string](),
 			Identity: delegated,
 			Resident: true,
 		}
@@ -312,7 +325,7 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		}
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat)
 		m.orchestrators.EXPECT().
-			VerifyOrchestrator(t.Context(), standaloneCreds).
+			VerifyOrchestrator(t.Context(), standaloneCreds.Credentials).
 			Return(delegation.Identity{}, storageErr)
 		m.workflows.EXPECT().ReportIdentityFailure(t.Context(), storageErr).Return(reported)
 
@@ -331,7 +344,7 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		rejected := delegation.InvalidOrchestratorToken.WithDiagnostic("bad token")
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat)
 		m.orchestrators.EXPECT().
-			VerifyOrchestrator(t.Context(), standaloneCreds).
+			VerifyOrchestrator(t.Context(), standaloneCreds.Credentials).
 			Return(delegation.Identity{}, rejected)
 
 		// Act by inspecting a run.

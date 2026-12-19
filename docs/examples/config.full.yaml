@@ -147,8 +147,8 @@ orchestrator:
   # Optional shared instructions (inline text and/or YAML-relative or ~/ file path).
   # instructions: Coordinate work through delegated subagents.
   # instructions_file: prompts/code-review.md
-  # Optional Workbench choices: Codex, Pi or ACP with the Antigravity profile.
-  # Generic ACP is for delegated roles, not managed chats. Names are independent of setup clients.
+  # Optional Workbench choices: Codex, Pi, Antigravity or another compatible ACP assistant.
+  # Names are independent of setup clients.
   # Each choice uses the grants above and appends its instructions to shared instructions.
   managed:
     coding:
@@ -164,8 +164,8 @@ orchestrator:
     design:
       backend: antigravity
     alternate:
-      backend: pi
-      instructions: Compare alternatives before recommending an approach.
+      # Configure this CLI to run unattended and discover the supplied stdio MCP server.
+      backend: acp_generic
   # Optional client-specific orchestrator settings. Unknown client names or keys are rejected.
   clients:
     antigravity:

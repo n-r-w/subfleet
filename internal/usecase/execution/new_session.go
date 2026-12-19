@@ -14,6 +14,7 @@ type NewSession struct {
 	Reservation  string
 	Assignment   mo.Option[workflow.Run]
 	Owner        string
+	CallID       mo.Option[string]
 	CWD          string
 	PhysicalCWD  string
 	GitCommonDir mo.Option[string]

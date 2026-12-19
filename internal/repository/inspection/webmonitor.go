@@ -65,7 +65,7 @@ JOIN roots rt ON rt.session_id = s.id`
  COALESCE(s.last_turn_at_ms, s.updated_at_ms)`
 
 	webSessionLaunchColumns = `, s.driver_launch_json, coalesce(s.managed_agent_json,'')<>'',s.legacy_tool_seq,
- EXISTS(SELECT 1 FROM managed_calls w WHERE w.caller_session=s.id AND w.caller_attempt=s.attempt_id
+ EXISTS(SELECT 1 FROM managed_calls w WHERE w.caller_session=s.id AND w.caller_attempt=` + viewrow.PromptAttempt + `
  AND w.caller_prompt=s.prompt_number AND ` + outstandingWait + `)`
 
 	webSearchPredicate = `(LOWER(s.id) LIKE ? ESCAPE '\' OR LOWER(s.local_session_id) LIKE ? ESCAPE '\'` +

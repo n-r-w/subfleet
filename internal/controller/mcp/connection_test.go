@@ -46,7 +46,13 @@ func TestConnectionBinding(t *testing.T) {
 				mocks := gomock.NewController(t)
 				usecase := NewMockUsecase(mocks)
 				usecase.EXPECT().ListWorkflowPreviews(gomock.Any(), boundID).Return(nil, nil)
-				usecase.EXPECT().Initialize(gomock.Any(), boundID, mo.None[string]()).Return(Initialization{
+				usecase.EXPECT().Initialize(gomock.Any(), Caller{
+					Credentials: delegation.Credentials{
+						SessionID: boundID,
+						Token:     "",
+					},
+					Binding: mo.None[delegation.ManagedBinding](),
+				}, mo.None[string]()).Return(Initialization{
 					Token:     token,
 					Subagents: nil,
 					Workflows: nil,

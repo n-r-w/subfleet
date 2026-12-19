@@ -131,7 +131,7 @@ func TestServiceInitialize(t *testing.T) {
 			}, nil)
 
 			// Act by initializing through the MCP usecase.
-			got, err := m.service.Initialize(t.Context(), mo.None[string](), cwd)
+			got, err := m.service.Initialize(t.Context(), mcpcontroller.Caller{}, cwd)
 
 			// Assert that only permitted catalogs from the snapshot are embedded.
 			require.NoError(t, err)
@@ -152,7 +152,7 @@ func TestServiceInitialize(t *testing.T) {
 			Return("", delegation.Identity{}, wantErr)
 
 		// Act by initializing.
-		_, err := m.service.Initialize(t.Context(), mo.None[string](), mo.None[string]())
+		_, err := m.service.Initialize(t.Context(), mcpcontroller.Caller{}, mo.None[string]())
 
 		// Assert that the error is returned without calling InitCatalog.
 		require.ErrorIs(t, err, wantErr)
@@ -168,7 +168,7 @@ func TestServiceInitialize(t *testing.T) {
 		m.catalog.EXPECT().InitCatalog(t.Context(), actor).Return(CatalogSnapshot{}, wantErr)
 
 		// Act by initializing.
-		_, err := m.service.Initialize(t.Context(), mo.None[string](), mo.None[string]())
+		_, err := m.service.Initialize(t.Context(), mcpcontroller.Caller{}, mo.None[string]())
 
 		// Assert that the catalog error is returned.
 		require.ErrorIs(t, err, wantErr)

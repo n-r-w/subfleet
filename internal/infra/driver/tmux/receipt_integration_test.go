@@ -75,7 +75,10 @@ func TestStopDuringPaneCreation(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	id, err := sessions.Start(ctx, owner, actor, mcp.StartRequest{
+	id, err := sessions.Start(ctx, mcp.SessionCall{
+		Owner: owner,
+		ID:    mo.None[string](),
+	}, actor, mcp.StartRequest{
 		Agent:       "worker",
 		CWD:         f.dir,
 		Description: "receipt",
@@ -90,7 +93,12 @@ func TestStopDuringPaneCreation(t *testing.T) {
 
 	// Act after the server created the pane but before the client produced its stdout.
 	sent := make(chan error, 1)
-	go func() { sent <- sessions.Send(ctx, owner, id, "never delivered") }()
+	go func() {
+		sent <- sessions.Send(ctx, mcp.SessionCall{
+			Owner: owner,
+			ID:    mo.None[string](),
+		}, id, "never delivered")
+	}()
 	control("wait-for", "created")
 	lifetime := <-launches
 	stopped := make(chan error, 1)
@@ -131,7 +139,10 @@ func TestStopDuringPaneCreation(t *testing.T) {
 	require.Equal(t, "original\n", string(inputs))
 
 	// Act and assert that another cold Send succeeds without replaying the canceled input.
-	require.NoError(t, sessions.Send(ctx, owner, id, "continue"))
+	require.NoError(t, sessions.Send(ctx, mcp.SessionCall{
+		Owner: owner,
+		ID:    mo.None[string](),
+	}, id, "continue"))
 	outcome, err = sessions.Stop(ctx, owner, id)
 	require.NoError(t, err)
 	require.Equal(t, execution.Completed, outcome)

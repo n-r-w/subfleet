@@ -25,6 +25,8 @@ func TestCleanupKeepsUnacceptedStartPending(t *testing.T) {
 	record := RecoveryRecord{
 		PendingRunID: mo.Some("run"),
 		View: delegation.View{
+			ResultAttempt: mo.None[int64](),
+
 			State: execution.State{
 				StoppedBy:     mo.None[string](),
 				CandidateStop: mo.None[string](),
@@ -90,6 +92,8 @@ func TestRestoreUnobservableTurnCommitsBeforeReturning(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	view := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -190,6 +194,8 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 			Failure:    mo.None[execution.FailureError](),
 		}
 		a := newActor(service, delegation.View{
+			ResultAttempt: mo.None[int64](),
+
 			State:       turnState,
 			LocalID:     "sf-1",
 			Agent:       "worker",
@@ -243,6 +249,8 @@ func TestActivateRecoveredPublishesAttachHintOnlyForAttachableHandle(t *testing.
 			Failure:    mo.None[execution.FailureError](),
 		}
 		a := newActor(service, delegation.View{
+			ResultAttempt: mo.None[int64](),
+
 			State:       turnState,
 			LocalID:     "sf-2",
 			Agent:       "worker",

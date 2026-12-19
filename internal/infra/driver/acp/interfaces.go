@@ -122,10 +122,14 @@ type Session interface {
 	Close() error
 }
 
-// ManagedSession opts a profile with a non-interactive launch policy into Workbench.
-// StreamPrefix excludes potential in-band diagnostics until the block filter can classify them.
+// ManagedSession opts a profile into unattended launches. The peer must still
+// discover the injected bridge and operate without interactive requests.
 type ManagedSession interface {
-	Session
+	ManagedLaunchArgs() ([]string, error)
+}
+
+// StreamFilter holds back potential in-band diagnostics until block classification.
+type StreamFilter interface {
 	StreamPrefix(text string) int
 }
 

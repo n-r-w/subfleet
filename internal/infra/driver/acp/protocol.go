@@ -133,8 +133,9 @@ func newProtocol(
 		retryTimer:     nil,
 		pendingRetry:   nil,
 	}
-	if managed, ok := sess.(ManagedSession); ok && h.proof.IsSome() {
-		coalescer.StreamPrefix = managed.StreamPrefix
+	coalescer.StreamChunks = h.proof.IsSome()
+	if filter, ok := sess.(StreamFilter); ok {
+		coalescer.StreamPrefix = filter.StreamPrefix
 	}
 	var planRetry submission.TurnRetryPlanner
 	if retrier, ok := sess.(TurnRetrier); ok {
@@ -272,22 +273,9 @@ func (p *protocol) openNewSession(cmdCtx context.Context) error {
 			p.snapshot.Model, p.snapshot.Thinking, p.snapshot.Mode, p.optionFallbacks(),
 		)
 	}
-	var (
-		res     handshake.SessionResult
-		handled bool
-		err     error
-	)
-	if opener, ok := p.session.(SessionOpener); ok {
-		res, handled, err = opener.OpenSession(cmdCtx, open, apply)
-		if err != nil {
-			return err
-		}
-	}
-	if !handled {
-		res, err = p.openAndApplyOnce(cmdCtx, open, apply)
-		if err != nil {
-			return err
-		}
+	res, err := p.openAndApply(cmdCtx, open, apply)
+	if err != nil {
+		return err
 	}
 	if emitErr := p.emit(
 		cmdCtx,
@@ -301,12 +289,19 @@ func (p *protocol) openNewSession(cmdCtx context.Context) error {
 	return nil
 }
 
-// openAndApplyOnce opens a session and applies initial options under a single session timeout.
-func (p *protocol) openAndApplyOnce(
+// openAndApply lets the profile own fresh startup retries before any prompt.
+// The default path bounds opening and initial options by a single session timeout.
+func (p *protocol) openAndApply(
 	cmdCtx context.Context,
 	open func(context.Context) (handshake.SessionResult, error),
 	apply func(context.Context, handshake.SessionResult) error,
 ) (handshake.SessionResult, error) {
+	if opener, ok := p.session.(SessionOpener); ok {
+		res, handled, err := opener.OpenSession(cmdCtx, open, apply)
+		if handled || err != nil {
+			return res, err
+		}
+	}
 	sessionCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Session)
 	defer cancel()
 	res, err := open(sessionCtx)

@@ -232,9 +232,10 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 	if cmd.kind == sendCommand {
 		next := a.view.Admit()
 		if err := a.manager.repo.AdmitAttempt(
-			mcp.WithCall(ctx, cmd.callID),
+			ctx,
 			next,
 			a.view.NextPrompt(a.saved.PromptNumber),
+			cmd.call.ID,
 		); err != nil {
 			if errors.Is(err, mcp.ErrStaleCall) || errors.Is(err, branch.ErrFenced) {
 				a.replyStart(err)
@@ -246,6 +247,9 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 		}
 		a.view.State = next
 		a.manager.live.ExecutionCommitted(a.view.ID)
+		if cmd.call.ID.IsSome() {
+			a.manager.managedNotify(cmd.call.Owner)
+		}
 	}
 	var handleCtx context.Context
 	resuming := a.handle == nil && cmd.kind != startCommand

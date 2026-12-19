@@ -4,8 +4,6 @@ import (
 	"context"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
 const (
@@ -21,11 +19,8 @@ type discoveryInput struct {
 }
 
 // credentials pairs the owner token with the admitted bridge context.
-func (in discoveryInput) credentials(ctx context.Context) delegation.Credentials {
-	return delegation.Credentials{
-		SessionID: boundSession(ctx),
-		Token:     in.Token,
-	}
+func (in discoveryInput) credentials(ctx context.Context) Caller {
+	return caller(ctx, in.Token)
 }
 
 // discoveryOutput contains only permitted and available roles.

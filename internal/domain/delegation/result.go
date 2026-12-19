@@ -28,6 +28,7 @@ func (v View) CurrentWithFault(snapshot mo.Option[View], includeSettled bool) (V
 	current.Status = fault.Status
 	if current.Outcome.IsNone() {
 		current.Outcome = mo.Some(execution.Failed)
+		current.ResultAttempt = mo.Some(v.Version.AttemptID)
 	}
 	return current, true
 }
@@ -36,11 +37,13 @@ func (v View) CurrentWithFault(snapshot mo.Option[View], includeSettled bool) (V
 func (v View) Current() View {
 	switch {
 	case v.CandidateStop.IsSome():
+		v.ResultAttempt = mo.Some(v.Version.AttemptID)
 		v.StoppedBy = v.CandidateStop
 		v.Outcome = mo.Some(execution.Stopped)
 		v.Response = mo.None[string]()
 		v.Failure = mo.None[execution.FailureError]()
 	case v.Version.AttemptID > 1 && v.Attempt.Pending() && v.Outcome.IsSome():
+		v.ResultAttempt = mo.None[int64]()
 		v.Status = execution.Starting
 		v.Outcome = mo.None[execution.Outcome]()
 		v.Response = mo.None[string]()

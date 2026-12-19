@@ -94,6 +94,8 @@ func (s *Service) CreateSession(ctx context.Context, data executionuc.NewSession
 		}
 		run, assigned := data.Assignment.Get()
 		view = delegation.View{
+			ResultAttempt: mo.None[int64](),
+
 			State:       execution.Reserve(globalID),
 			LocalID:     localID,
 			Agent:       data.Settings.Agent,
@@ -132,7 +134,7 @@ func (s *Service) CreateSession(ctx context.Context, data executionuc.NewSession
 		if insertErr != nil {
 			return fmt.Errorf("insert session %s: %w", view.ID, insertErr)
 		}
-		if effectErr := activity.Effect(ctx, tx, data.Owner, view.ID); effectErr != nil {
+		if effectErr := activity.Effect(ctx, tx, data.CallID, data.Owner, view.ID); effectErr != nil {
 			return effectErr
 		}
 		view.LastSeq, insertErr = appendEvent(ctx, tx, view.ID, firstTurn, execution.SessionCreated, emptyPayload, ms)

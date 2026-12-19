@@ -45,7 +45,7 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 		release := make(chan struct{}, 2)
 		usecase.EXPECT().
 			Initialize(gomock.Any(), gomock.Any(), gomock.Any()).
-			DoAndReturn(func(ctx context.Context, _, _ mo.Option[string]) (Initialization, error) {
+			DoAndReturn(func(ctx context.Context, _ Caller, _ mo.Option[string]) (Initialization, error) {
 				initializing <- ctx
 				<-release
 				return Initialization{}, ctx.Err()
@@ -53,9 +53,12 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 		usecase.EXPECT().
 			WaitSubagents(
 				gomock.Any(),
-				delegation.Credentials{
-					SessionID: mo.None[string](),
-					Token:     "token",
+				Caller{
+					Credentials: delegation.Credentials{
+						SessionID: mo.None[string](),
+						Token:     "token",
+					},
+					Binding: mo.None[delegation.ManagedBinding](),
 				},
 				gomock.Any(),
 				gomock.Any(),
@@ -63,7 +66,7 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 			DoAndReturn(
 				func(
 					ctx context.Context,
-					_ delegation.Credentials,
+					_ Caller,
 					_ WaitRequest,
 					_ func(context.Context, WaitProgress),
 				) (WaitResult, error) {

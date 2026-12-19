@@ -37,6 +37,8 @@ func TestQueuedStopKeepsTerminalPayloadsSeparate(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -119,6 +121,8 @@ func TestCanSubmitRejectsQueuedSteeringWithNeutralWording(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, _, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -160,6 +164,8 @@ func TestQueuedSettlementPreservesNonResumableErrorStatus(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",

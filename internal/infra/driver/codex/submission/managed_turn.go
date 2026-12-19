@@ -19,6 +19,9 @@ func (s *State) SubmitManaged(handleCtx, ctx context.Context, input executionuc.
 	if *s.Thread == "" || s.Callbacks.ActiveTurnID() != "" {
 		return errors.New("managed Codex thread is not idle")
 	}
+	if err := s.Transport.RecheckToolApprovals(ctx); err != nil {
+		return err
+	}
 	client, err := uuid.NewRandom()
 	if err != nil {
 		return fmt.Errorf("allocate Codex message identity: %w", err)

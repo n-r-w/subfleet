@@ -8,25 +8,11 @@ import (
 
 	"github.com/samber/mo"
 
-	controller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
 // ErrStaleCall rejects an effect after its originating binding or turn retired.
 var ErrStaleCall = errors.New("managed call no longer belongs to this turn")
-
-type callKey struct{}
-
-// CallID retrieves only the daemon-assigned request identity, never an argument supplied by the model.
-func CallID(ctx context.Context) string { id, _ := ctx.Value(callKey{}).(string); return id }
-
-// WithCall carries the verified correlation across asynchronous command handoff.
-func WithCall(ctx context.Context, id string) context.Context {
-	if id == CallID(ctx) {
-		return ctx
-	}
-	return context.WithValue(ctx, callKey{}, id)
-}
 
 const (
 	activateCall   = "workflow_activate"
@@ -43,14 +29,16 @@ func invocation(tool string) Invocation {
 	}
 }
 
-func (s *Service) beginCall(ctx context.Context, actor *delegation.Identity, call Invocation) (context.Context, error) {
-	b, bound := controller.ManagedBinding(ctx).Get()
+func (s *Service) beginCall(
+	ctx context.Context, actor *delegation.Identity, binding mo.Option[delegation.ManagedBinding], call Invocation,
+) (SessionCall, error) {
+	b, bound := binding.Get()
 	if !bound && call.Tool != delegation.Start && call.Tool != delegation.Send && call.Tool != delegation.Wait {
-		return ctx, nil
+		return SessionCall{}, nil
 	}
 	if bound {
 		if err := s.sessions.FlushManagedOutput(ctx, b); err != nil {
-			return ctx, err
+			return SessionCall{}, err
 		}
 	}
 	caller := CallOwner{
@@ -60,18 +48,23 @@ func (s *Service) beginCall(ctx context.Context, actor *delegation.Identity, cal
 	id := rand.Text()
 	origin, err := s.calls.BeginCall(ctx, caller, id, call)
 	if err != nil {
-		return ctx, err
+		return SessionCall{}, err
 	}
 	if bound {
 		actor.Origin = origin
 	}
 	s.signals.CallCommitted(caller.Owner)
-	return WithCall(ctx, id), nil
+	return SessionCall{
+		Owner: caller.Owner,
+		ID:    mo.Some(id),
+	}, nil
 }
 
-func (s *Service) finishCall(ctx context.Context, actor delegation.Identity, result WaitResult, cause error) {
-	id := CallID(ctx)
-	if id == "" {
+func (s *Service) finishCall(
+	ctx context.Context, call SessionCall, result WaitResult, cause error,
+) {
+	id, ok := call.ID.Get()
+	if !ok {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
@@ -79,5 +72,5 @@ func (s *Service) finishCall(ctx context.Context, actor delegation.Identity, res
 		slog.ErrorContext(ctx, "record tool completion", "call", id, "error", err)
 		return
 	}
-	s.signals.CallCommitted(actor.OrchestratorID.OrEmpty())
+	s.signals.CallCommitted(call.Owner)
 }

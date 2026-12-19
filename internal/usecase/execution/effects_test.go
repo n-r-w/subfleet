@@ -7,6 +7,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -78,7 +80,7 @@ func TestRetryOwnership(t *testing.T) {
 	}, true)
 	a.saved.Request.Epoch = a.epoch
 	jobs := make(chan func() workerResult, 1)
-	repo.EXPECT().AdmitAttempt(gomock.Any(), gomock.Any(), int64(2)).Times(2)
+	repo.EXPECT().AdmitAttempt(gomock.Any(), gomock.Any(), int64(2), mo.None[string]()).Times(2)
 	commit := func(kind execution.EventKind, number, attempt int64, phase execution.Attempt) *gomock.Call {
 		return repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == kind && u.EventPromptNumber == number && u.View.Version.AttemptID == attempt &&

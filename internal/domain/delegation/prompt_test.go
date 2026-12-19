@@ -6,6 +6,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/samber/mo"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -16,6 +18,8 @@ func TestPromptOwnership(t *testing.T) {
 	t.Parallel()
 	// Arrange the reserved first prompt.
 	reserved := View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       execution.Reserve("sf-7"),
 		LocalID:     "sf-1",
 		Agent:       "worker",

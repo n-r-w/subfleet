@@ -17,7 +17,7 @@ import (
 type Usecase interface {
 	VerifyBinding(ctx context.Context, proof string) (ManagedPrincipal, error)
 	ToolAccess(ctx context.Context, sessionID mo.Option[string]) (ToolAccess, error)
-	Initialize(ctx context.Context, sessionID, cwd mo.Option[string]) (Initialization, error)
+	Initialize(ctx context.Context, caller Caller, cwd mo.Option[string]) (Initialization, error)
 	ListWorkflowPreviews(ctx context.Context, sessionID mo.Option[string]) ([]workflow.Definition, error)
 	GetWorkflowPreview(
 		ctx context.Context,
@@ -25,24 +25,30 @@ type Usecase interface {
 		workflowID string,
 	) (mo.Option[WorkflowPreview], error)
 
-	ListSubagents(ctx context.Context, creds delegation.Credentials) ([]Subagent, error)
-	StartSubagent(ctx context.Context, creds delegation.Credentials, req StartRequest) (string, error)
-	SendSubagent(ctx context.Context, creds delegation.Credentials, localID, message string) error
-	StopSubagent(ctx context.Context, creds delegation.Credentials, localID string) (execution.Outcome, error)
-	SubagentStatus(ctx context.Context, creds delegation.Credentials, localID string) ([]delegation.View, error)
+	ListSubagents(ctx context.Context, creds Caller) ([]Subagent, error)
+	StartSubagent(ctx context.Context, creds Caller, req StartRequest) (string, error)
+	SendSubagent(ctx context.Context, creds Caller, localID, message string) error
+	StopSubagent(ctx context.Context, creds Caller, localID string) (execution.Outcome, error)
+	SubagentStatus(ctx context.Context, creds Caller, localID string) ([]delegation.View, error)
 	WaitSubagents(
 		ctx context.Context,
-		creds delegation.Credentials,
+		creds Caller,
 		req WaitRequest,
 		onProgress func(context.Context, WaitProgress),
 	) (WaitResult, error)
 
 	ListWorkflows(ctx context.Context, sessionID mo.Option[string]) ([]workflow.Definition, error)
-	ActivateWorkflow(ctx context.Context, creds delegation.Credentials, req Activation) (workflow.Run, error)
-	FindWorkflows(ctx context.Context, creds delegation.Credentials, cwd string) ([]Candidate, error)
-	InspectWorkflow(ctx context.Context, creds delegation.Credentials, runID string) (workflow.Run, error)
-	TransitionWorkflow(ctx context.Context, creds delegation.Credentials, req Move) (workflow.Run, bool, error)
-	ExitWorkflow(ctx context.Context, creds delegation.Credentials, run Selection, reason string) (workflow.Run, error)
+	ActivateWorkflow(ctx context.Context, creds Caller, req Activation) (workflow.Run, error)
+	FindWorkflows(ctx context.Context, creds Caller, cwd string) ([]Candidate, error)
+	InspectWorkflow(ctx context.Context, creds Caller, runID string) (workflow.Run, error)
+	TransitionWorkflow(ctx context.Context, creds Caller, req Move) (workflow.Run, bool, error)
+	ExitWorkflow(ctx context.Context, creds Caller, run Selection, reason string) (workflow.Run, error)
+}
+
+// Caller combines the admitted connection with the tool's optional owner token.
+type Caller struct {
+	Credentials delegation.Credentials
+	Binding     mo.Option[delegation.ManagedBinding]
 }
 
 // ManagedPrincipal is the immutable principal attached to a verified SDK request.

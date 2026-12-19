@@ -129,7 +129,13 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 		swept, started := make(chan error, 1), make(chan error, 1)
 
 		// Act by sweeping while preparation is pending, then let preparation reach the blocked reservation.
-		go func() { _, err := service.Start(t.Context(), "owner", testActor(), req); started <- err }()
+		go func() {
+			_, err := service.Start(t.Context(), mcp.SessionCall{
+				Owner: "owner",
+				ID:    mo.None[string](),
+			}, testActor(), req)
+			started <- err
+		}()
 		<-prepareEntered
 		go func() {
 			collect := func(_ context.Context, retained []driver.AgentReference) error {
@@ -147,7 +153,13 @@ func checkSweepRetainsSelection(t *testing.T, generated bool) {
 		dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return(req.CWD, nil)
 		adapter.EXPECT().PrepareLaunch(gomock.Any(), settings, req.CWD).Return(PreparedLaunch{}, otherErr)
 		other := make(chan error, 1)
-		go func() { _, err := service.Start(t.Context(), "other", testActor(), req); other <- err }()
+		go func() {
+			_, err := service.Start(t.Context(), mcp.SessionCall{
+				Owner: "other",
+				ID:    mo.None[string](),
+			}, testActor(), req)
+			other <- err
+		}()
 		synctest.Wait()
 
 		// Assert the second start finished independently and the sweep cannot run early.

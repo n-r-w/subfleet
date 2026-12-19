@@ -21,9 +21,12 @@ import (
 func TestServiceDelegation(t *testing.T) {
 	t.Parallel()
 
-	creds := delegation.Credentials{
-		SessionID: mo.None[string](),
-		Token:     "sfo_tok",
+	creds := mcpcontroller.Caller{
+		Credentials: delegation.Credentials{
+			SessionID: mo.None[string](),
+			Token:     "sfo_tok",
+		},
+		Binding: mo.None[delegation.ManagedBinding](),
 	}
 	actor := testStandaloneActor()
 
@@ -31,7 +34,7 @@ func TestServiceDelegation(t *testing.T) {
 		t.Parallel()
 		// Arrange verified actor and available subagents.
 		m := newTestMocks(t)
-		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(actor, nil)
+		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds.Credentials).Return(actor, nil)
 		m.catalog.EXPECT().ListSubagents(t.Context(), actor).Return([]Subagent{
 			{Name: "worker", Description: "Worker role"},
 		}, nil)
@@ -54,12 +57,13 @@ func TestServiceDelegation(t *testing.T) {
 			Description: "Task",
 			Prompt:      "Do it",
 		}
-		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(actor, nil).Times(4)
+		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds.Credentials).Return(actor, nil).Times(4)
 		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(2)
 		m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Any(), gomock.Any(), nil).Times(2)
 		m.signals.EXPECT().CallCommitted("orch-1").Times(4)
-		m.sessions.EXPECT().Start(gomock.Any(), "orch-1", actor, StartRequest(startReq)).Return("local-1", nil)
-		m.sessions.EXPECT().Send(gomock.Any(), "orch-1", "local-1", "follow-up").Return(nil)
+		verified := gomock.Cond(func(c SessionCall) bool { return c.Owner == "orch-1" && c.ID.OrEmpty() != "" })
+		m.sessions.EXPECT().Start(gomock.Any(), verified, actor, StartRequest(startReq)).Return("local-1", nil)
+		m.sessions.EXPECT().Send(gomock.Any(), verified, "local-1", "follow-up").Return(nil)
 		m.sessions.EXPECT().Stop(t.Context(), "orch-1", "local-1").Return(execution.Stopped, nil)
 		turnState := execution.State{
 			StoppedBy:     mo.None[string](),
@@ -78,6 +82,8 @@ func TestServiceDelegation(t *testing.T) {
 			Failure:    mo.None[execution.FailureError](),
 		}
 		views := []delegation.View{{
+			ResultAttempt: mo.None[int64](),
+
 			State:       turnState,
 			LocalID:     "local-1",
 			Agent:       "worker",
@@ -110,9 +116,13 @@ func TestServiceDelegation(t *testing.T) {
 			Any:      false,
 			Timeout:  time.Second,
 		}
-		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(actor, nil)
-		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any())
-		m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Any(), gomock.Any(), nil)
+		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds.Credentials).Return(actor, nil)
+		var invocationID string
+		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			Do(func(_ context.Context, _ CallOwner, id string, _ Invocation) { invocationID = id })
+		m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Cond(func(id string) bool {
+			return id != "" && id == invocationID
+		}), gomock.Any(), nil)
 		m.signals.EXPECT().CallCommitted("orch-1").Times(2)
 		m.status.EXPECT().Wait(gomock.Any(), "orch-1", WaitRequest(req), gomock.Not(gomock.Nil())).
 			DoAndReturn(func(
@@ -121,7 +131,6 @@ func TestServiceDelegation(t *testing.T) {
 				_ WaitRequest,
 				onProgress func(context.Context, WaitProgress),
 			) (WaitResult, error) {
-				require.NotEmpty(t, CallID(ctx))
 				onProgress(ctx, WaitProgress{
 					Settled: 1,
 					Total:   2,
@@ -145,6 +154,8 @@ func TestServiceDelegation(t *testing.T) {
 				return WaitResult{
 					TimedOut: false,
 					Results: []delegation.View{{
+						ResultAttempt: mo.None[int64](),
+
 						State:       turnState,
 						LocalID:     "local-1",
 						Agent:       "worker",
@@ -177,7 +188,9 @@ func TestServiceDelegation(t *testing.T) {
 		// Arrange a credential rejection.
 		m := newTestMocks(t)
 		rejected := delegation.InvalidOrchestratorToken.WithDiagnostic("bad token")
-		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds).Return(delegation.Identity{}, rejected)
+		m.orchestrators.EXPECT().
+			VerifyOrchestrator(t.Context(), creds.Credentials).
+			Return(delegation.Identity{}, rejected)
 
 		// Act by attempting to start a subagent.
 		_, err := m.service.StartSubagent(t.Context(), creds, mcpcontroller.StartRequest{})

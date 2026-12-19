@@ -67,6 +67,8 @@ func TestObservationLifetime(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	view := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",

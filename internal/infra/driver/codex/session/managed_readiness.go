@@ -33,7 +33,7 @@ func (t *Transport) checkConfig(ctx context.Context, cwd string, want launch.Reg
 	if conflict := checkOtherBridges(reply.Config.Servers, want); conflict != nil {
 		return conflict
 	}
-	return checkRegistration(reply.Config.Servers[launch.ServerName], want)
+	return t.checkRegistration(reply.Config.Servers[launch.ServerName], want)
 }
 
 func checkOtherBridges(servers map[string]jsontext.Value, want launch.Registration) error {
@@ -58,15 +58,17 @@ func checkOtherBridges(servers map[string]jsontext.Value, want launch.Registrati
 	return nil
 }
 
-func checkRegistration(raw jsontext.Value, want launch.Registration) error {
+type toolPolicy struct {
+	Approval string `json:"approval_mode"`
+}
+
+func (t *Transport) checkRegistration(raw jsontext.Value, want launch.Registration) error {
 	var got struct {
 		launch.Registration
-		URL   string            `json:"url"`
-		Env   map[string]string `json:"env"`
-		Omit  []string          `json:"omit_tools_from"`
-		Tools map[string]struct {
-			Approval string `json:"approval_mode"`
-		} `json:"tools"`
+		URL   string                `json:"url"`
+		Env   map[string]string     `json:"env"`
+		Omit  []string              `json:"omit_tools_from"`
+		Tools map[string]toolPolicy `json:"tools"`
 	}
 	if err := json.Unmarshal(raw, &got); err != nil {
 		return fmt.Errorf("read effective Codex %s: %w", launch.ServerKey, err)
@@ -85,11 +87,13 @@ func checkRegistration(raw jsontext.Value, want launch.Registration) error {
 	if got.Approval != launch.Approve {
 		return errors.New("managed Codex did not enable non-interactive Subfleet tool approval")
 	}
+	// An override only matters when this owner can use the tool.
 	for name, tool := range got.Tools {
-		if tool.Approval != "" && tool.Approval != launch.Approve {
-			return fmt.Errorf("conflicting Codex approval mode %q for Subfleet tool %s", tool.Approval, name)
+		if tool.Approval == "" || tool.Approval == launch.Approve {
+			delete(got.Tools, name)
 		}
 	}
+	t.toolPolicies = got.Tools
 	return nil
 }
 
@@ -148,14 +152,56 @@ func checkThread(raw jsontext.Value, cwd, model, effort string) error {
 	return nil
 }
 
+func (t *Transport) checkTools(ctx context.Context, id string, bridge launch.Bridge) error {
+	tools, err := t.threadTools(ctx, id)
+	if err != nil {
+		return err
+	}
+	names, err := bridge.ListedTools(ctx)
+	if err != nil {
+		return fmt.Errorf("wait for bound Subfleet tool listing: %w", err)
+	}
+	for _, name := range names {
+		if _, ok := tools[name]; !ok {
+			return fmt.Errorf("managed Codex did not expose bound Subfleet tool %q", name)
+		}
+	}
+	if len(names) == 0 || len(names) != len(tools) {
+		return errors.New("managed Codex thread and bound Subfleet tool inventory differ")
+	}
+	return t.checkApprovals(tools)
+}
+
+// RecheckToolApprovals checks exceptions against current grants before a turn.
+// The SDK listing used for readiness only describes the first inventory.
+func (t *Transport) RecheckToolApprovals(ctx context.Context) error {
+	if len(t.toolPolicies) == 0 {
+		return nil
+	}
+	tools, err := t.threadTools(ctx, t.controls.thread)
+	if err != nil {
+		return err
+	}
+	return t.checkApprovals(tools)
+}
+
+func (t *Transport) checkApprovals(tools map[string]jsontext.Value) error {
+	for name, policy := range t.toolPolicies {
+		if _, ok := tools[name]; ok {
+			return fmt.Errorf("conflicting Codex approval mode %q for Subfleet tool %s", policy.Approval, name)
+		}
+	}
+	return nil
+}
+
 // A named, thread-scoped query reuses the thread's live MCP connection, not
 // a separately initialized discovery client or an offline catalog.
-func (t *Transport) checkTools(ctx context.Context, id string, bridge launch.Bridge) error {
+func (t *Transport) threadTools(ctx context.Context, id string) (map[string]jsontext.Value, error) {
 	const method, connected, detail = "mcpServerStatus/list", "connected", "toolsAndAuthOnly"
 	params := map[string]string{framing.NativeThreadKey: id, "serverName": launch.ServerName, "detail": detail}
 	raw, err := t.Call(ctx, method, params, ignoreNotification)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var reply struct {
 		Data []struct {
@@ -170,34 +216,22 @@ func (t *Transport) checkTools(ctx context.Context, id string, bridge launch.Bri
 		} `json:"data"`
 	}
 	if err = json.Unmarshal(raw, &reply); err != nil {
-		return fmt.Errorf("decode Codex server status: %w", err)
+		return nil, fmt.Errorf("decode Codex server status: %w", err)
 	}
 	if len(reply.Data) != 1 {
-		return fmt.Errorf("expected one Codex Subfleet server, found %d", len(reply.Data))
+		return nil, fmt.Errorf("expected one Codex Subfleet server, found %d", len(reply.Data))
 	}
 	status := reply.Data[0]
 	if status.Error != "" {
-		return fmt.Errorf("managed Codex Subfleet tool discovery: %s", status.Error)
+		return nil, fmt.Errorf("managed Codex Subfleet tool discovery: %s", status.Error)
 	}
 	if status.Name != launch.ServerName || status.Status != connected || status.HTTP != "" ||
 		status.Info.Name != launch.ServerName {
-		return fmt.Errorf(
+		return nil, fmt.Errorf(
 			"managed Codex Subfleet stdio server is not connected (server %q, status %q)",
 			status.Info.Name,
 			status.Status,
 		)
 	}
-	names, err := bridge.ListedTools(ctx)
-	if err != nil {
-		return fmt.Errorf("wait for bound Subfleet tool listing: %w", err)
-	}
-	for _, name := range names {
-		if _, ok := status.Tools[name]; !ok {
-			return fmt.Errorf("managed Codex did not expose bound Subfleet tool %q", name)
-		}
-	}
-	if len(names) == 0 || len(names) != len(status.Tools) {
-		return errors.New("managed Codex thread and bound Subfleet tool inventory differ")
-	}
-	return nil
+	return status.Tools, nil
 }

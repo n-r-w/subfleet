@@ -34,13 +34,15 @@ func TestRejectedAdmission(t *testing.T) {
 		NonResumable: false,
 	})
 	a, repo, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       state,
 		LocalID:     "sf-1",
 		Agent:       "worker",
 		Description: "follow-up",
 	})
 	rejected := errors.New("injected attempt write failure")
-	repo.EXPECT().AdmitAttempt(gomock.Any(), state.Admit(), int64(2)).Return(rejected)
+	repo.EXPECT().AdmitAttempt(gomock.Any(), state.Admit(), int64(2), mo.None[string]()).Return(rejected)
 	fault := expectFault(t, a)
 	jobs := make(chan func() workerResult, 1)
 	command := newCommand(sendCommand, "candidate")
@@ -69,6 +71,8 @@ func TestPendingShutdown(t *testing.T) {
 		NonResumable: false,
 	}).Admit()
 	a, repo, reply := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       state,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -95,6 +99,8 @@ func TestLateCompletionAfterNewAdmission(t *testing.T) {
 	// Arrange an old preparation refusal on the same handle as a newer candidate.
 	state := execution.Reserve("sf-7").BeginTurn()
 	a, repo, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       state,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -105,7 +111,7 @@ func TestLateCompletionAfterNewAdmission(t *testing.T) {
 	a.manager.workflows = flows
 	a.handle = NewMockAgentHandle(ctrl)
 	a.saved.Request.Epoch = a.epoch
-	repo.EXPECT().AdmitAttempt(gomock.Any(), state.Admit(), int64(2))
+	repo.EXPECT().AdmitAttempt(gomock.Any(), state.Admit(), int64(2), mo.None[string]())
 	flows.EXPECT().
 		Guidance(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return("", errors.New("old failure"))
@@ -151,6 +157,8 @@ func TestRefusalWriteFaultKeepsCertainty(t *testing.T) {
 	a, repo, reply := newFaultActor(
 		t,
 		delegation.View{
+			ResultAttempt: mo.None[int64](),
+
 			State:       turnState,
 			LocalID:     "sf-1",
 			Agent:       "worker",
@@ -198,6 +206,8 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 	a, repo, _ := newFaultActor(
 		t,
 		delegation.View{
+			ResultAttempt: mo.None[int64](),
+
 			State:       turnState,
 			LocalID:     "sf-1",
 			Agent:       "worker",
@@ -248,6 +258,8 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 	a, repo, reply := newFaultActor(
 		t,
 		delegation.View{
+			ResultAttempt: mo.None[int64](),
+
 			State:       turnState,
 			LocalID:     "sf-1",
 			Agent:       "worker",
@@ -308,6 +320,8 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	view := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -384,6 +398,8 @@ func TestOverlapWriteFaultPreservesOriginalDiagnostics(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, reply := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -485,6 +501,8 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 				turnState.Response = mo.Some("settled answer")
 			}
 			a, repo, reply := newFaultActor(t, delegation.View{
+				ResultAttempt: mo.None[int64](),
+
 				State:       turnState,
 				LocalID:     "sf-1",
 				Agent:       "worker",
@@ -556,6 +574,8 @@ func TestLossSeparatesActiveTurnAndPendingCandidate(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, reply := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -602,6 +622,8 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -677,6 +699,8 @@ func TestSettledTurnFailureLogsStructuredCause(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -738,6 +762,8 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "reviewer",

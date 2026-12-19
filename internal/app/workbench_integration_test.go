@@ -68,7 +68,7 @@ func TestManagedFirstTurn(t *testing.T) {
 	for _, scenario := range []string{
 		"tool", "discovery", "output", "shutdown", "storage", "refusal", "restart", "unsent",
 		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
-		"replacement",
+		"replacement", "effect-first", "wake-first",
 		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting", "stop-images",
 		"stop-followup", "stop-fault", "stop-retained", "stop-tool", "stop-tool-observed", "stop-unproven",
 	} {
@@ -384,6 +384,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		return
 	case "stop-followup":
 		require.NoError(t, barrier(uc.TurnAccepted))
+		checkInstructionHistory(t, ctx, daemon.Addr(), snapshot())
 		checkFollowupStop(t, ctx, client, id, dir, open, snapshot)
 		var link string
 		require.NoError(t, daemon.db.Reader.QueryRowContext(ctx, `SELECT a.stopped_by FROM managed_calls c
@@ -531,6 +532,53 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		}
 		return
 	}
+	if scenario == "effect-first" || scenario == "wake-first" {
+		// Arrange a completed child and a new parent turn without any native evidence.
+		exerciseManagedCalls(t, ctx, "tool", dir, open, snapshot, barrier)
+		submittedDone <- nil
+		require.NoError(t, uc.NewSettlementEvent(1, execution.Settlement{}).ForAttempt(1).Publish(ctx, open.events))
+		watch(0, "ready")
+		message.OperationId, message.Text = "second", "continue"
+		next, e := upload.SendMessage(ctx, t, client, id, message)
+		require.NoError(t, e)
+		require.NotNil(t, next.JSON202)
+		select {
+		case input = <-submitted:
+			require.EqualValues(t, 2, input.AttemptID)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		require.NoError(t, barrier(uc.GuidedInputSent))
+		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			OperationId: "later",
+			Text:        "held",
+		})
+		require.NoError(t, e)
+		require.NotNil(t, queued.JSON202)
+		commitPendingSend(t, ctx, daemon, snapshot(), scenario == "wake-first")
+
+		// Act while the send has committed but has not returned to MCP.
+		submittedDone <- nil
+		failed := uc.NewSettlementEvent(1, execution.Settlement{
+			Failure:      errors.New("resumable failure"),
+			Response:     "",
+			Stopped:      false,
+			NonResumable: false,
+		}).ForAttempt(2)
+		failed.Ack = make(chan error, 1)
+		require.NoError(t, failed.Publish(ctx, open.events))
+		// Assert the same accepted failure, usable handle and paused queue in both orders.
+		current := snapshot()
+		require.Equal(t, "ready", current.Chat.Status)
+		require.True(t, current.Chat.CanSend)
+		require.Equal(t, new(operator.WebSessionOutcomeFailed), current.Chat.Outcome)
+		require.Equal(t, new("acknowledged"), current.Chat.Delivery)
+		require.True(t, current.Chat.Controls.Paused)
+		require.Len(t, current.Chat.Controls.Queue, 1)
+		require.Len(t, current.Sessions, 1)
+		checkInstructionHistory(t, ctx, daemon.Addr(), current)
+		return
+	}
 	if scenario == "fifo" || scenario == "pause" {
 		checkQueue(t, ctx, client, id, open, submitted, submittedDone, snapshot, scenario)
 		return
@@ -610,6 +658,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 			}).ForAttempt(input.AttemptID).Publish(ctx, open.events))
 			watch(0, "ready")
 			require.Equal(t, "acknowledged", *snapshot().Chat.Delivery)
+			checkInstructionHistory(t, ctx, daemon.Addr(), snapshot())
 			return
 		}
 	} else if scenario == "output" {
@@ -681,6 +730,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	default:
 		require.Equal(t, "acknowledged", *view.Chat.Delivery)
 		require.Equal(t, "Hello", view.Task.Title)
+		checkInstructionHistory(t, ctx, daemon.Addr(), view)
 	}
 	if scenario == "tool" || scenario == "restart" {
 		require.Len(t, view.Sessions, 1)
@@ -707,12 +757,18 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	if scenario == "tool" {
 		// Act after the parent retired but before the child admitted the queued send.
 		child := view.Sessions[0]
-		err = daemon.executor.Send(mcpuc.WithCall(ctx, delayed), id, child.LocalId, "stale")
+		err = daemon.executor.Send(ctx, mcpuc.SessionCall{
+			Owner: id,
+			ID:    mo.Some(delayed),
+		}, child.LocalId, "stale")
 		// Assert only the stale command failed. No fault, lost result or detached child.
 		require.ErrorIs(t, err, mcpuc.ErrStaleCall)
 		require.Equal(t, view.Sessions, snapshot().Sessions)
 		checkReview(t, ctx, client, id, child.Id, dir, cfgPath)
-		require.NoError(t, daemon.executor.Send(ctx, id, child.LocalId, "next"))
+		require.NoError(t, daemon.executor.Send(ctx, mcpuc.SessionCall{
+			Owner: id,
+			ID:    mo.None[string](),
+		}, child.LocalId, "next"))
 	}
 	if scenario == "output" {
 		verifyTaskStream(t, ctx, daemon, client, id, view)

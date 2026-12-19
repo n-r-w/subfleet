@@ -347,32 +347,32 @@ func (mr *MockSessionsMockRecorder) Resident(sessionID any) *gomock.Call {
 }
 
 // Send mocks base method.
-func (m *MockSessions) Send(ctx context.Context, owner, localID, message string) error {
+func (m *MockSessions) Send(ctx context.Context, call SessionCall, localID, message string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Send", ctx, owner, localID, message)
+	ret := m.ctrl.Call(m, "Send", ctx, call, localID, message)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Send indicates an expected call of Send.
-func (mr *MockSessionsMockRecorder) Send(ctx, owner, localID, message any) *gomock.Call {
+func (mr *MockSessionsMockRecorder) Send(ctx, call, localID, message any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockSessions)(nil).Send), ctx, owner, localID, message)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockSessions)(nil).Send), ctx, call, localID, message)
 }
 
 // Start mocks base method.
-func (m *MockSessions) Start(ctx context.Context, owner string, actor delegation.Identity, req StartRequest) (string, error) {
+func (m *MockSessions) Start(ctx context.Context, call SessionCall, actor delegation.Identity, req StartRequest) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Start", ctx, owner, actor, req)
+	ret := m.ctrl.Call(m, "Start", ctx, call, actor, req)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Start indicates an expected call of Start.
-func (mr *MockSessionsMockRecorder) Start(ctx, owner, actor, req any) *gomock.Call {
+func (mr *MockSessionsMockRecorder) Start(ctx, call, actor, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Start", reflect.TypeOf((*MockSessions)(nil).Start), ctx, owner, actor, req)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Start", reflect.TypeOf((*MockSessions)(nil).Start), ctx, call, actor, req)
 }
 
 // Stop mocks base method.

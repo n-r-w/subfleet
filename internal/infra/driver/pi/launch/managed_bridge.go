@@ -99,12 +99,12 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 	if err = ext.install(open); err != nil {
 		return nil, Extension{}, errors.Join(err, ext.Close())
 	}
-	// Never put the guidance on argv. A cold session restores its own last selection.
+	// Never put the guidance on argv.
 	snapshot.Instructions = ""
-	if req.BackendID != "" {
-		snapshot.Model, snapshot.Thinking = "", ""
-	}
 	args := buildArgs(snapshot, id, req.BackendID != "")
+	if req.BackendID != "" {
+		args = restoreSelection(args)
+	}
 	args = append(args, argNoExtensions, argExtension, builtinMCP, argExtension, filepath.Join(dir, extensionFile))
 	if err = uc.NewBarrierEvent(uc.PrepareEffect, req.Epoch).Publish(ctx, events); err != nil {
 		return nil, Extension{}, errors.Join(err, ext.Close())
@@ -117,6 +117,21 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 		return nil, Extension{}, errors.Join(err, ext.Close())
 	}
 	return process, ext, err
+}
+
+// Let Pi restore the saved model and thinking. The initial selector can span
+// structured settings and extra_args, so strip it from the assembled argv.
+func restoreSelection(args []string) []string {
+	const flagAndValue = 2
+	kept, start := args[:0], 0
+	for i := range optionFlags(args) {
+		switch args[i] {
+		case ArgProvider, ArgModel, ArgThinking:
+			kept = append(kept, args[start:i]...)
+			start = min(i+flagAndValue, len(args))
+		}
+	}
+	return append(kept, args[start:]...)
 }
 
 func (e Extension) install(open uc.ManagedOpen) error {

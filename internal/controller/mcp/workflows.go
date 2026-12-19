@@ -9,7 +9,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -64,11 +63,8 @@ type workflowAuth struct {
 }
 
 // credentials pairs the optional standalone orchestrator token with the admitted bridge context.
-func (a workflowAuth) credentials(ctx context.Context) delegation.Credentials {
-	return delegation.Credentials{
-		SessionID: boundSession(ctx),
-		Token:     a.Token,
-	}
+func (a workflowAuth) credentials(ctx context.Context) Caller {
+	return caller(ctx, a.Token)
 }
 
 // activateInput distinguishes a fresh start from replacement.

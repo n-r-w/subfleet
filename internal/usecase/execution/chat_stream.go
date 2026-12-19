@@ -30,17 +30,36 @@ func (s *Service) FlushManagedOutput(ctx context.Context, binding delegation.Man
 	if a == nil || a.epoch != binding.Epoch {
 		return nil
 	}
-	return a.beforeCommand(ctx)
+	return m.flushLocked(ctx, a.barriers)
 }
 
-// beforeCommand runs under the managed admission lock. A running pump offers
-// a receipt for its next flush; a retired pump closes the channel instead.
-func (a *chatActor) beforeCommand(ctx context.Context) error {
-	if a == nil || a.barriers == nil {
+// beforeCommand returns with the registry locked for admission against the
+// generation just flushed. A replacement has its own output barrier.
+func (m *managedRuntime) beforeCommand(ctx context.Context, id string) error {
+	for {
+		a := m.handles[id]
+		if a == nil {
+			return nil
+		}
+		if err := m.flushLocked(ctx, a.barriers); err != nil {
+			return err
+		}
+		if m.handles[id] == a {
+			return nil
+		}
+	}
+}
+
+// Snapshot the pump channel under the registry lock, but never hold that lock
+// during the rendezvous or output write. A retired pump closes the channel.
+func (m *managedRuntime) flushLocked(ctx context.Context, barriers <-chan (<-chan error)) error {
+	if barriers == nil {
 		return nil
 	}
+	m.mu.Unlock()
+	defer m.mu.Lock()
 	select {
-	case flushed, ok := <-a.barriers:
+	case flushed, ok := <-barriers:
 		if !ok {
 			return nil
 		}

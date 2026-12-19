@@ -124,7 +124,10 @@ func TestStartGitCommonDirHandling(t *testing.T) {
 			}
 
 			// Act by starting the session.
-			_, err := service.Start(ctx, "orch-1", testActor(), req)
+			_, err := service.Start(ctx, mcp.SessionCall{
+				Owner: "orch-1",
+				ID:    mo.None[string](),
+			}, testActor(), req)
 
 			// Assert cancellation releases in-flight state without CreateSession, and non-canceled starts pass wantGit.
 			if tc.cancelCtx {

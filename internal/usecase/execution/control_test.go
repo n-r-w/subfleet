@@ -14,6 +14,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
 // TestCanceledAdmittedCommand distinguishes an unknown outcome from a rejected command.
@@ -47,7 +48,10 @@ func TestBlankSendKeepsItsOwnDiagnostic(t *testing.T) {
 	service := New(repo, nil, nil, nil, nil, newPublisher(t), nil)
 
 	// Act by sending a whitespace-only follow-up.
-	err := service.Send(t.Context(), "orch-1", "sf-1", " \t")
+	err := service.Send(t.Context(), mcp.SessionCall{
+		Owner: "orch-1",
+		ID:    mo.None[string](),
+	}, "sf-1", " \t")
 
 	// Assert the internal diagnostic is intact and there is no underlying error.
 	require.EqualError(t, err, "message must not be blank")
@@ -78,6 +82,8 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	view := delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -127,6 +133,8 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -214,6 +222,8 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -296,6 +306,8 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -366,6 +378,8 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -424,6 +438,8 @@ func TestStopKeepsSubmissionExit(t *testing.T) {
 	state := execution.Reserve("sf-7").BeginTurn().Admit()
 	state.Attempt = execution.Dispatching
 	a, repo, reply := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       state,
 		LocalID:     "sf-1",
 		Agent:       "worker",
@@ -484,6 +500,8 @@ func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, reply := newFaultActor(t, delegation.View{
+		ResultAttempt: mo.None[int64](),
+
 		State:       turnState,
 		LocalID:     "sf-1",
 		Agent:       "worker",

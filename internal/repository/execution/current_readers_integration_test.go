@@ -40,7 +40,7 @@ func TestFollowupWriteFault(t *testing.T) {
 	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), mo.None[string]())
 	candidate := done.View
 	candidate.State = candidate.Admit()
-	require.NoError(t, repo.AdmitAttempt(t.Context(), candidate.State, 2))
+	require.NoError(t, repo.AdmitAttempt(t.Context(), candidate.State, 2, mo.None[string]()))
 	_, err := writer.ExecContext(t.Context(), `CREATE TRIGGER reject_input BEFORE UPDATE ON execution_attempts
  BEGIN SELECT RAISE(ABORT,'input rejected'); END`)
 	require.NoError(t, err)
@@ -73,6 +73,7 @@ func TestFollowupWriteFault(t *testing.T) {
 	require.Len(t, wait.Results, 1)
 	assert.Equal(t, mo.Some(execution.Completed), wait.Results[0].Outcome)
 	assert.Equal(t, done.View.Response, wait.Results[0].WaitResponse())
+	assert.Equal(t, mo.Some(done.View.Version.AttemptID), wait.Results[0].ResultAttempt)
 	assert.True(t, wait.Results[0].Failure.IsNone())
 
 	// Act through status at that same execution version.
@@ -136,7 +137,7 @@ func TestCurrentAttemptSelection(t *testing.T) {
 	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), mo.Some("retained"))
 	candidate := done.View
 	candidate.State = candidate.Admit()
-	require.NoError(t, repo.AdmitAttempt(t.Context(), candidate.State, 2))
+	require.NoError(t, repo.AdmitAttempt(t.Context(), candidate.State, 2, mo.None[string]()))
 	const git = "/physical/.git"
 	seedOperatorSession(t, writer, "neighbor", "pi", "/physical", execution.Idle, time.Unix(200, 0))
 	seedOrchestrator(t, writer, "other", mo.None[string]())
@@ -190,9 +191,17 @@ func TestCurrentAttemptSelection(t *testing.T) {
 	observations.ExecutionCommitted(candidate.ID)
 
 	// Arrange each durable disposition over the same earlier answer.
-	for _, phase := range []execution.Attempt{
-		execution.Preparing, execution.Dispatching, execution.Queued, execution.Canceled, execution.Refused,
+	for _, test := range []struct {
+		phase  execution.Attempt
+		result mo.Option[int64]
+	}{
+		{phase: execution.Preparing, result: mo.None[int64]()},
+		{phase: execution.Dispatching, result: mo.None[int64]()},
+		{phase: execution.Queued, result: mo.None[int64]()},
+		{phase: execution.Canceled, result: mo.Some(candidate.Version.AttemptID)},
+		{phase: execution.Refused, result: mo.Some(done.View.Version.AttemptID)},
 	} {
+		phase := test.phase
 		stopped := mo.TupleToOption("user", phase == execution.Canceled)
 		_, updateErr := writer.ExecContext(t.Context(), `UPDATE execution_attempts SET phase=?, stopped_by=?
  WHERE session_id=? AND attempt_id=?`, phase, stopped, candidate.ID, candidate.Version.AttemptID)
@@ -201,6 +210,9 @@ func TestCurrentAttemptSelection(t *testing.T) {
 		require.NoError(t, readErr)
 		require.Len(t, views, 1)
 		current := views[0].Current()
+		// Assert admission still fences B, even when A owns the visible result.
+		assert.Equal(t, candidate.Version, current.Version)
+		assert.Equal(t, test.result, current.ResultAttempt, phase)
 		// Act with both filters and read the matching task snapshot.
 		query.Status = mo.Some(execution.Starting)
 		starting, pageErr := monitor.ListProjectSessions(t.Context(), query)

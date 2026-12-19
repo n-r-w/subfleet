@@ -86,6 +86,108 @@ func checkOutputBeforeWait(
 	require.NotNil(t, last.Action.Returned)
 }
 
+// commitPendingSend holds the reply at the child fixture or stops right after the writer commit.
+func commitPendingSend(
+	t *testing.T,
+	ctx context.Context,
+	daemon *Service,
+	view *operator.WebTaskResponse,
+	notify bool,
+) {
+	t.Helper()
+	id := view.Task.Id
+	journal := executionrepo.New(daemon.db, runstore.New(daemon.db))
+	const call = "pending-send"
+	_, err := journal.BeginCall(ctx, mcpuc.CallOwner{
+		Owner: id,
+		Epoch: mo.Some(view.Chat.Epoch),
+	}, call, mcpuc.Invocation{
+		Tool:     delegation.Send,
+		LocalIDs: []string{"sf-1"},
+		Any:      false,
+		Timeout:  0,
+	})
+	require.NoError(t, err)
+	if !notify {
+		// Release the completed child before a cold admission without its post-commit wake.
+		_, e := daemon.executor.Stop(ctx, id, "sf-1")
+		require.NoError(t, e)
+		views, e := inspection.New(daemon.db.Reader).ReadSessions(ctx, id, "sf-1")
+		require.NoError(t, e)
+		require.NoError(t, journal.AdmitAttempt(ctx, views[0].Admit(), 2, mo.Some(call)))
+		return
+	}
+	// Act through the live mailbox with the child held before its acknowledgement.
+	pending, cancel := context.WithCancel(ctx)
+	defer cancel()
+	reply := make(chan error, 1)
+	go func() {
+		reply <- daemon.executor.Send(pending, mcpuc.SessionCall{
+			Owner: id,
+			ID:    mo.Some(call),
+		}, "sf-1", "hold-before-ack")
+	}()
+	url := fmt.Sprintf("http://%s/api/v1/web/stream?task=%s&after_seq=%d", daemon.Addr(), id, view.Cursor)
+	resp, reader := openSSEStream(t, ctx, url, "", nil)
+	defer func() { _ = resp.Body.Close() }()
+	requireSSEConnected(t, reader)
+	// Assert the verified effect wakes the parent without waiting for the tool result.
+	for {
+		row := nextTaskActivity(t, reader)
+		if row.Kind == "turn_accepted" {
+			require.EqualValues(t, 2, row.Chat.AttemptId)
+			require.Empty(t, reply)
+			return
+		}
+	}
+}
+
+// checkInstructionHistory compares replayed instruction updates with a fresh task snapshot.
+func checkInstructionHistory(t *testing.T, ctx context.Context, addr string, view *operator.WebTaskResponse) {
+	t.Helper()
+	// Arrange a reconnect before the reserved instruction, after acceptance has committed.
+	var instruction, accepted operator.WebTaskActivity
+	for _, row := range view.Timeline {
+		if row.Chat == nil || row.Chat.AttemptId != *view.Chat.AttemptId {
+			continue
+		}
+		switch row.Kind {
+		case "input_sent":
+			require.Zero(t, instruction.Cursor)
+			instruction = row
+		case "turn_accepted":
+			require.Zero(t, accepted.Cursor)
+			accepted = row
+		case "text", "turn_finished":
+			require.Positive(t, accepted.Cursor)
+		}
+	}
+	require.Positive(t, instruction.Cursor)
+	require.Greater(t, accepted.Cursor, instruction.Cursor)
+	require.Equal(t, instruction.Chat.ItemId, accepted.Chat.ItemId)
+	require.Equal(t, new("dispatching"), instruction.Chat.Delivery)
+	require.Equal(t, new("acknowledged"), accepted.Chat.Delivery)
+	// Act by replaying from the beginning, including any intervening tool actions.
+	url := fmt.Sprintf("http://%s/api/v1/web/stream?task=%s&after_seq=0", addr, view.Task.Id)
+	resp, reader := openSSEStream(t, ctx, url, "", nil)
+	defer func() { _ = resp.Body.Close() }()
+	requireSSEConnected(t, reader)
+	var replayed bool
+	for {
+		row := nextTaskActivity(t, reader)
+		// Assert both representations agree at each instruction cursor.
+		if row.Cursor == instruction.Cursor {
+			require.Equal(t, instruction, row)
+			replayed = true
+		}
+		if row.Cursor >= accepted.Cursor {
+			require.True(t, replayed)
+			require.Equal(t, accepted, row)
+			return
+		}
+	}
+}
+
 func checkActionReplay(
 	t *testing.T,
 	ctx context.Context,

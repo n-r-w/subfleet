@@ -58,7 +58,7 @@ func TestManagedPiInterrupt(t *testing.T) {
 	_, proof := openManaged(t, rt, owner)
 	backend := cfg.Backends["fixture"]
 	backend.Bin = piRPCFixture(t, dir)
-	backend.ExtraArgs = []string{"--provider", "local"}
+	backend.ExtraArgs = []string{"--provider", "local", "--model", "fixture", "--thinking", "high"}
 	backend.Env = map[string]string{"SCENARIO": "interrupt"}
 	backend.Settings = fmt.Appendf(nil, `{"session_dir":%q}`, dir)
 	driver := pi.New()
@@ -97,6 +97,7 @@ func TestManagedPiInterrupt(t *testing.T) {
 		},
 		DaemonURL:   rt.url,
 		Proof:       proof.Proof,
+		Ready:       proof.Ready,
 		ListedTools: proof.ListedTools,
 		Guidance:    "initial",
 	}
@@ -104,6 +105,7 @@ func TestManagedPiInterrupt(t *testing.T) {
 	for _, omit := range []func(*uc.ManagedOpen){
 		func(o *uc.ManagedOpen) { o.Proof = "" },
 		func(o *uc.ManagedOpen) { o.DaemonURL = "" },
+		func(o *uc.ManagedOpen) { o.Ready = nil },
 		func(o *uc.ManagedOpen) { o.ListedTools = nil },
 		func(o *uc.ManagedOpen) { o.Guidance = "" },
 	} {
@@ -147,7 +149,7 @@ func TestManagedPiInterrupt(t *testing.T) {
 func TestWorkbenchPi(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
-		"resume", "missing", "inventory", "nonce", "refused", "handled", "queued", "unknown", "failed",
+		"resume", "alias", "missing", "inventory", "nonce", "refused", "handled", "queued", "unknown", "failed",
 		"interrupt", "clamp", "aborted", "question", "changed-command", "extension-error", "image-limit", "unavailable",
 	} {
 		t.Run(scenario, func(t *testing.T) {
@@ -166,6 +168,10 @@ func checkWorkbenchPi(t *testing.T, scenario string) {
 	flows, _ := managedFixtures(t, dir)
 	bin := piRPCFixture(t, dir)
 	path := filepath.Join(dir, "config.yaml")
+	selector, extra := "model: fixture, thinking: high,", "--provider, local"
+	if scenario == "alias" {
+		selector, extra = "", "--model, local/fixture, --thinking, high"
+	}
 	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `workflows_dir: %q
 server: {state_dir: %q, port: 0}
 backends:
@@ -173,12 +179,12 @@ backends:
     type: pi
     bin: %q
     session_dir: %q
-    extra_args: [--provider, local, --append-system-prompt, --fork, -n, "--"]
+    extra_args: [%s, --append-system-prompt, --fork, -n, "--", --system-prompt, --provider]
     env: {SCENARIO: %q, SUBFLEET_SESSION_ID: sf-99}
 orchestrator:
   workflows: [review]
-  managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
-`, flows, dir, bin, dir, scenario), 0o600))
+  managed: {coding: {backend: root, %s instructions: Shared}}
+`, flows, dir, bin, dir, extra, scenario, selector), 0o600))
 	load := func() (config.Config, error) { return app.LoadConfig(path) }
 	var client, local *operator.ClientWithResponses
 	start := func() func() {
@@ -487,6 +493,8 @@ orchestrator:
 			t.Fatal(*after.Chat.Error)
 		}
 		require.True(t, after.Chat.CanSend)
+		// Assert the native session kept the selection used for the last accepted task.
+		require.Equal(t, view.Chat.Controls.Effective, after.Chat.Controls.Effective)
 		// Act on the resumed handle. Confirm it runs just the next instruction, not the original task.
 		message.OperationId, message.Text = "follow", "next"
 		follow, e := upload.SendMessage(ctx, t, client, id, message)

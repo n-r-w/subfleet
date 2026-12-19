@@ -101,11 +101,11 @@ func (s *Service) ExecutionCommitted(id string) {
 }
 
 // WorkflowCommitted wakes readers without changing execution observations.
-func (s *Service) WorkflowCommitted(sessionID mo.Option[string]) {
+func (s *Service) WorkflowCommitted(owner mo.Option[string]) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.broadcastLocked()
-	if id, ok := sessionID.Get(); ok {
+	if id, ok := owner.Get(); ok {
 		s.signalHistoryLocked(id)
 	}
 }

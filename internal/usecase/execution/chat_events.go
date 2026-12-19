@@ -125,7 +125,8 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		if cause == nil {
 			cause = errors.New("submission refused")
 		}
-		return holdChat(r, RefusalError{Cause: cause}), nil
+		failure := RefusalError{Cause: cause}
+		return failChat(r, failure, false).retainHandle(failure), nil
 	case TurnAccepted:
 		if r.State.Delivery == execution.Acknowledged {
 			return ManagedChange{}, nil
@@ -180,10 +181,11 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		if cause == nil {
 			cause = errors.New("assistant stopped unexpectedly")
 		}
-		if !result.NonResumable && r.State.Delivery == execution.Acknowledged {
-			return holdChat(r, cause), nil
+		c := failChat(r, cause, result.NonResumable)
+		if !result.NonResumable && c.Record.State.Delivery == execution.Acknowledged {
+			c = c.retainHandle(cause)
 		}
-		return failChat(r, cause, result.NonResumable), nil
+		return c, nil
 	}
 	c := acceptedChat(r)
 	turn := execution.Reserve(r.State.ID).BeginTurn().Settle(result)
@@ -218,10 +220,28 @@ func (r *ManagedRecord) acknowledge() {
 func acceptedChat(r ManagedRecord) ManagedChange {
 	c := change(r)
 	c.Record.acknowledge()
-	c.Event = execution.TurnAccepted
-	c.Item.AttemptID = r.State.Version.AttemptID
-	c.Item.ID = instructionItem
 	return c
+}
+
+// Instruction identifies the same reserved item at dispatch and on the first promotion.
+func (r ManagedRecord) Instruction() chat.Item {
+	return chat.Item{
+		AttemptID:   r.State.Version.AttemptID,
+		ID:          instructionItem,
+		ToolID:      "",
+		ToolSubject: "",
+		ToolArgs:    nil,
+		ToolFailed:  false,
+		Images:      nil,
+		MessageID:   0,
+		Text:        "",
+		CallID:      "",
+		Tool:        "",
+		TargetID:    "",
+		Diagnostic:  "",
+		Delivery:    "",
+		Delta:       false,
+	}
 }
 
 func evidenceChat(r ManagedRecord) (ManagedChange, error) {
@@ -233,9 +253,8 @@ func evidenceChat(r ManagedRecord) (ManagedChange, error) {
 
 var errSelectionChanged = errors.New("requested settings do not match the confirmed session settings")
 
-// holdChat keeps a healthy handle available after a failed turn or a rejected preflight.
-func holdChat(r ManagedRecord, cause error) ManagedChange {
-	c := failChat(r, cause, false)
+// retainHandle keeps a healthy handle available after resolving a failed turn or a rejected preflight.
+func (c ManagedChange) retainHandle(cause error) ManagedChange {
 	c.Revoke = false
 	c.Record.State.Blocked = false
 	c.Record.State.Status = chat.Ready
@@ -331,8 +350,6 @@ func (a *chatActor) replaceCapabilities(r ManagedRecord, caps chat.Capabilities)
 
 func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, error) {
 	c := change(r)
-	id := r.State.Version.AttemptID
-
 	if r.State.Delivery != execution.Preparing {
 		return ManagedChange{}, ErrStaleHandle
 	}
@@ -350,8 +367,7 @@ func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, err
 		return ManagedChange{}, ErrStaleHandle
 	}
 	c.Event = execution.InputSent
-	c.Item.ID = instructionItem
-	c.Item.AttemptID = id
+	c.Item = r.Instruction()
 	c.Record.State.Delivery = execution.Dispatching
 	return c, nil
 }

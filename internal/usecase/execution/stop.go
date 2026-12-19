@@ -26,7 +26,7 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 	m := &s.managed
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.handles[i.Target].beforeCommand(ctx); err != nil {
+	if err := m.beforeCommand(ctx, i.Target); err != nil {
 		return chat.Receipt{}, branch.Scope{}, err
 	}
 	receipt, current, err := m.services.Stops.Fence(ctx, i, reviewed)

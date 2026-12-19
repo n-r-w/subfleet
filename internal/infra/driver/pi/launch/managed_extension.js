@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 
 export default function (pi) {
     const proof = process.env[config.proofEnv];
-    delete process.env[config.proofEnv];
+    // Pi inherits process.env for every stdio server. An empty binding rejects
+    // inherited Subfleet aliases instead of letting them register external owners.
+    process.env[config.proofEnv] = '';
     pi.registerMcpServer('subfleet', {
         command: config.command,
         args: config.args,
