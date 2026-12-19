@@ -21,18 +21,20 @@ import (
 var extensionSource string
 
 const (
-	argNoExtensions = "--no-extensions"
-	argNoMCP        = "--no-mcp"
-	argNoApprove    = "--no-approve"
-	shortNoApprove  = "-na"
-	argNoSession    = "--no-session"
-	argResume       = "--resume"
-	shortResume     = "-r"
-	argContinue     = "--continue"
-	shortContinue   = "-c"
-	extensionFile   = "subfleet.js"
-	guidanceFile    = "guidance"
-	privateFileMode = 0o600
+	argNoExtensions   = "--no-extensions"
+	builtinCodemode   = "builtin:codemode"
+	builtinToolSearch = "builtin:tool-search"
+	argNoMCP          = "--no-mcp"
+	argNoApprove      = "--no-approve"
+	shortNoApprove    = "-na"
+	argNoSession      = "--no-session"
+	argResume         = "--resume"
+	shortResume       = "-r"
+	argContinue       = "--continue"
+	shortContinue     = "-c"
+	extensionFile     = "subfleet.js"
+	guidanceFile      = "guidance"
+	privateFileMode   = 0o600
 )
 
 // Extension owns the private, per-handle bootstrap files. Its native ID is provisional until acceptance.
@@ -66,7 +68,7 @@ func validateManaged(open uc.ManagedOpen, args []string) error {
 	return nil
 }
 
-// StartManaged loads only the bootstrap, which installs Pi's MCP connector with the managed namespace reserved.
+// StartManaged loads the private MCP bootstrap and Pi's discovery tools, not its default MCP connector.
 func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, events chan<- uc.DriverEvent,
 	buildArgs func(Snapshot, string, bool) []string,
 ) (*proc.Process, Extension, error) {
@@ -104,7 +106,8 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 	if err = ext.install(open, restoreBranch); err != nil {
 		return nil, Extension{}, errors.Join(err, ext.Close())
 	}
-	args = append(args, argNoExtensions, argExtension, filepath.Join(dir, extensionFile))
+	args = append(args, argNoExtensions, argExtension, builtinCodemode, argExtension, builtinToolSearch,
+		argExtension, filepath.Join(dir, extensionFile))
 	if err = uc.NewBarrierEvent(uc.PrepareEffect, req.Epoch).Publish(ctx, events); err != nil {
 		return nil, Extension{}, errors.Join(err, ext.Close())
 	}

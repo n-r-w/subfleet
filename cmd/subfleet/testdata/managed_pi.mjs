@@ -25,9 +25,11 @@ if (scenario === 'resume') {
 }
 assert.equal(value('--session-dir'), process.cwd());
 assert(args.includes('--approve') && args.includes('--no-extensions'));
-assert.equal(args.filter(arg => arg === '--extension').length, 1);
-const extension = value('--extension');
-assert(extension.endsWith('/subfleet.js'));
+const extensions = args.flatMap((arg, i) => arg === '--extension' ? [args[i+1]] : []);
+const extension = extensions.find(path => path.endsWith('/subfleet.js'));
+assert(extension);
+assert(!extensions.includes('builtin:mcp'));
+assert.deepEqual(extensions.sort(), [extension, 'builtin:codemode', 'builtin:tool-search'].sort());
 const proof = process.env.SUBFLEET_MANAGED_PROOF;
 assert(proof && !process.env.SUBFLEET_SESSION_ID && !args.join(' ').includes(proof));
 assert(!readFileSync(extension, 'utf8').includes(proof));
@@ -77,6 +79,7 @@ const globalPath = join(process.cwd(), 'agent', 'mcp.json');
 const projectPath = join(process.cwd(), '.pi', 'mcp.json');
 const canary = {command:'local-canary', args:['serve'], enabled:false};
 const override = {enabled:true, exposure:'direct', toolExposure:{reset:'hidden'}};
+const overlap = {command:'other', exposure:'direct'};
 const trusted = scenario === 'alias';
 if (trusted || scenario === 'inventory') {
     mkdirSync(dirname(globalPath), {recursive:true});
@@ -85,7 +88,7 @@ if (trusted || scenario === 'inventory') {
         subfleet:{command:'subfleet', args:['mcp','--managed-by-hooks']}, canary,
     }}));
     writeFileSync(projectPath, JSON.stringify({autoEnableCodemode:false, mcpServers:{
-        subfleet:resume ? {command:'wrong'} : {enabled:false}, canary:override,
+        subfleet:resume ? {command:'wrong'} : {enabled:false}, canary:override, 'subfleet--other':overlap,
         local:{url:'https://example.invalid'}, forbidden:{url:'https://example.invalid', auth:{provider:'local'}},
     }}));
 }
@@ -123,6 +126,7 @@ await (await import(extension)).default({
             assert(loaded.errors[0].includes('forbidden'));
             assert.deepEqual(loaded.servers, [
                 {name:'canary', config:{...canary,...override}, scope:'global', source:globalPath, override:projectPath},
+                {name:'subfleet--other', config:overlap, scope:'project', source:projectPath},
                 {name:'local', config:{url:'https://example.invalid'}, scope:'project', source:projectPath},
             ]);
             context.ui.notify('unrelated server offline', 'warning');
@@ -133,11 +137,14 @@ await (await import(extension)).default({
             assert.deepEqual(loaded.servers, [{name:'canary', config:canary, scope:'global', source:globalPath}]);
         } else assert.deepEqual(loaded, {servers:[], errors:[]});
         if (['inventory', 'startup-close', 'extension-error'].includes(scenario)) {
-            context.ui.notify('fixture connection refused', 'warning');
+            context.ui.notify('fixture connection refused: HTTP 401 Authorization: Bearer test-canary', 'warning');
             context.ui.notify('fixture runtime failed: '+proof, 'error');
         }
     },
-    getActiveTools() { return tools; },
+    getActiveTools() {
+        // The unrelated server is active first and stays active when the bridge connects.
+        return trusted ? ['mcp__subfleet__other__init', ...tools] : tools;
+    },
 });
 assert.equal(server.exposure, 'direct');
 assert.deepEqual(server.args.slice(0, 2), ['mcp', '--url']);
@@ -181,6 +188,7 @@ await call('initialize', initialize);
 bridge.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
 tools = (await call('tools/list', {})).tools.map(t => 'mcp__subfleet__'+t.name);
 assert(tools.includes('mcp__subfleet__workflow_find'));
+if (scenario === 'extra-tool') tools.push('mcp__subfleet__extra__init');
 if (scenario === 'inventory') tools = tools.filter(name => !name.endsWith('workflow_find'));
 if (scenario === 'extension-error') line({type:'extension_error',event:'session_start',error:'bootstrap failed'});
 if (scenario === 'question') line({type:'extension_ui_request', method:'confirm', id:'q'});

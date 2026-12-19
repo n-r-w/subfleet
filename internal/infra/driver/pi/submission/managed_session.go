@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -41,20 +42,31 @@ type readiness struct {
 // The ordered reader can report a terminal failure to the actor before Qualify
 // sees readerDone. Both paths need the same startup evidence.
 type startupDiagnostics struct {
-	mu      sync.Mutex
-	proof   string
-	notices []string
-	failure error
+	mu       sync.Mutex
+	proof    string
+	finished bool
+	notices  []string
+	failure  error
+}
+
+var noticeCredential = regexp.MustCompile(`(?i)\b(authorization"?[ \t]*:[ \t]*|bearer[ \t]+)` +
+	`(?:"[^"\r\n]*"|(?:(?:bearer|basic|token|apikey)[ \t]+)?[^"\s,;}]+)`)
+
+func (d *startupDiagnostics) sanitize(message string) string {
+	if d.proof != "" {
+		message = strings.ReplaceAll(message, d.proof, redactedProof)
+	}
+	return noticeCredential.ReplaceAllString(message, "${1}"+redactedProof)
 }
 
 func (d *startupDiagnostics) readerFailure(err error) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.proof == "" {
+	if d.finished {
 		return err
 	}
-	if strings.Contains(err.Error(), d.proof) {
-		err = errors.New(strings.ReplaceAll(err.Error(), d.proof, redactedProof))
+	if safe := d.sanitize(err.Error()); safe != err.Error() {
+		err = errors.New(safe)
 	}
 	d.failure = err
 	return joinDiagnostic(err, strings.Join(d.notices, "\n"))
@@ -67,7 +79,7 @@ func (d *startupDiagnostics) finish(err error) error {
 	if err != nil {
 		err = joinDiagnostic(err, strings.Join(d.notices, "\n"))
 	}
-	d.proof, d.notices, d.failure = "", nil, nil
+	d.finished, d.notices, d.failure = true, nil, nil
 	return err
 }
 
@@ -85,10 +97,11 @@ func (t *Transport) Attach(ext launch.Extension, proof string) {
 		extension: ext,
 		ready:     make(chan readiness, 1),
 		startup: startupDiagnostics{
-			mu:      sync.Mutex{},
-			proof:   proof,
-			notices: nil,
-			failure: nil,
+			mu:       sync.Mutex{},
+			proof:    proof,
+			finished: false,
+			notices:  nil,
+			failure:  nil,
 		},
 		caps: chat.Capabilities{},
 	}

@@ -3,7 +3,9 @@
 package submission
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -38,7 +40,14 @@ func TestManagedPiStartupDiagnostics(t *testing.T) {
 				require.NoError(t, stream.Consume(ctx, transport, line, record, nil))
 			}
 			notify(`"notifyType":"info","message":"not a diagnostic"`)
-			notify(`"notifyType":"warning","message":"offline: test-proof"`)
+			notify(
+				`"notifyType":"warning","message":"offline: ` +
+					`test-proof /tmp/mcp.json gateway HTTP 401 Authorization: Bearer secret1; denied"`,
+			)
+			notify(
+				`"notifyType":"error","message":"authorization: Basic secret2, BEARER secret3, ` +
+					`Authorization: secret4, Authorization: Token secret5"`,
+			)
 			notify(`"notifyType":"error","message":"load failed: test-proof/test-proof"`)
 			open := uc.ManagedOpen{
 				Request:    uc.LaunchRequest{},
@@ -77,10 +86,41 @@ func TestManagedPiStartupDiagnostics(t *testing.T) {
 			}
 			require.ErrorContains(t, err, "warning")
 			require.ErrorContains(t, err, "offline")
+			require.ErrorContains(t, err, "/tmp/mcp.json gateway HTTP 401")
+			require.ErrorContains(t, err, "denied")
+			require.NotContains(t, err.Error(), "secret")
 			require.ErrorContains(t, err, "error")
 			require.ErrorContains(t, err, "load failed")
 			require.NotContains(t, err.Error(), "test-proof")
 			require.NotContains(t, err.Error(), "not a diagnostic")
 		})
 	}
+}
+
+// TestManagedPiLateWarning checks that a slow server's warning only reaches the owner log.
+//
+//nolint:paralleltest // Capture the process-wide logger.
+func TestManagedPiLateWarning(t *testing.T) {
+	// Arrange a qualified transport and capture the process-wide logger serially.
+	var logs bytes.Buffer
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	transport := NewTransport(nil, make(chan struct{}), 1, nil)
+	transport.Attach(launch.Extension{}, "test-proof")
+	require.NoError(t, transport.managed.startup.finish(nil))
+	stream := NewStream(SettlementCallbacks{})
+	line := []byte(`{"type":"extension_ui_request","method":"notify","notifyType":"warning",` +
+		`"message":"slow-peer HTTP 403: Authorization: Bearer secret; test-proof"}`)
+	record, ok := framing.DecodeEnvelope(line)
+	require.True(t, ok)
+
+	// Act after the managed bridge is ready.
+	require.NoError(t, stream.Consume(t.Context(), transport, line, record, nil))
+
+	// Assert the operator sees the cause but later failures do not inherit it.
+	require.Contains(t, logs.String(), "slow-peer HTTP 403")
+	require.NotContains(t, logs.String(), "secret")
+	require.NotContains(t, logs.String(), "test-proof")
+	require.EqualError(t, transport.managed.startup.readerFailure(context.Canceled), context.Canceled.Error())
 }

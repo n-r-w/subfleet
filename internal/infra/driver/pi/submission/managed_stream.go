@@ -32,14 +32,12 @@ func managedUI(record framing.Envelope) bool {
 }
 
 func (d *startupDiagnostics) record(ctx context.Context, severity, message string) {
+	message = d.sanitize(message)
 	d.mu.Lock()
-	if d.proof == "" {
-		d.mu.Unlock()
-		return
+	if !d.finished {
+		const notice = "Pi startup %s: %s"
+		d.notices = append(d.notices, fmt.Sprintf(notice, severity, message))
 	}
-	message = strings.ReplaceAll(message, d.proof, redactedProof)
-	const notice = "Pi startup %s: %s"
-	d.notices = append(d.notices, fmt.Sprintf(notice, severity, message))
 	d.mu.Unlock()
 
 	slog.WarnContext(ctx, "Pi startup notification", "severity", severity, "message", message)

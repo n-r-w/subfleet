@@ -63,15 +63,24 @@ async function mcpConfigLoader() {
         }
     }
 
-    return function loadConfig(ctx) {
+    let otherPrefixes = [];
+    function loadConfig(ctx) {
         const state = {servers: new Map(), errors: []};
         readConfig(join(getAgentDir(), 'mcp.json'), 'global', state);
         if (ctx.isProjectTrusted()) {
             state.projectConfig = join(ctx.cwd, CONFIG_DIR_NAME, 'mcp.json');
             readConfig(state.projectConfig, 'project', state);
         }
-        return {...state, servers: [...state.servers.values()]};
-    };
+        const servers = [...state.servers.values()];
+        // A server like subfleet--other normalizes to a name containing the tool delimiter.
+        otherPrefixes = servers.map(({name}) => mcpNamespace(name) + '__');
+        return {...state, servers};
+    }
+
+    function isManagedTool(name) {
+        return name.startsWith(reserved + '__') && !otherPrefixes.some(prefix => name.startsWith(prefix));
+    }
+    return {loadConfig, isManagedTool};
 }
 
 function isRecord(value) {
@@ -138,7 +147,7 @@ export default async function (pi) {
         exposure: 'direct',
     });
 
-    const loadConfig = await mcpConfigLoader();
+    const {loadConfig, isManagedTool} = await mcpConfigLoader();
     await createMcpExtension({ loadConfig })(pi);
 
     // MCP connects asynchronously, including after its first-prompt wait expires.
@@ -148,7 +157,7 @@ export default async function (pi) {
         readFileSync(config.guidance, 'utf8');
         const selection = config.restoreBranch ? branchSelection(ctx) : undefined;
         poll = setInterval(() => {
-            const tools = pi.getActiveTools().filter(name => name.startsWith('mcp__subfleet__'));
+            const tools = pi.getActiveTools().filter(isManagedTool);
             if (!tools.length) return;
             clearInterval(poll);
             ctx.ui.notify(JSON.stringify({ nonce: config.nonce, tools, selection }), 'info');
