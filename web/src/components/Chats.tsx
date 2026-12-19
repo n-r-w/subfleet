@@ -26,7 +26,7 @@ function Card({
   grouped: boolean;
   outcome?: string;
 }) {
-  const workflow = task.workflow;
+  const workflow = task.workflow?.status === 'active' ? task.workflow : undefined;
   const title = cardTitle(task);
   const managed = task.kind === 'managed';
   const config = task.configuration || (task.initiator !== 'orchestrator' && task.initiator);

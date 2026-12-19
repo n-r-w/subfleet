@@ -19,7 +19,8 @@ export function Inspector({ snapshot, onSelect, selected }: { selected?: string 
   // Task workflows arrive active first, then newest first for each owner.
   const workflows = new Map<string, TaskState['workflows'][number]>();
   for (const run of snapshot.workflows) {
-    if (run.session_id && !workflows.has(run.session_id)) workflows.set(run.session_id, run);
+    if (run.session_id && run.status === 'active' && !workflows.has(run.session_id))
+      workflows.set(run.session_id, run);
   }
   return snapshot.sessions.length ? (
     <SessionsPane

@@ -985,12 +985,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const card = within(
       (await activity.findByTitle('sf-cached-1')).closest('button') as HTMLElement,
     );
-    expect(card.getByText('audit · plan')).toHaveAttribute('data-state', 'failed');
+    expect(card.queryByText('audit · plan')).toBeNull();
     expect(card.queryByText(/other · plan/)).toBeNull();
     const sibling = within(activity.getByTitle('other').closest('button') as HTMLElement);
     expect(sibling.getByText('other · plan')).toHaveAttribute('data-state', 'active');
     expect(activity.queryByText(/orchestrate|legacy/)).toBeNull();
-    expect(activity.getAllByText(/· plan/)).toHaveLength(2);
+    expect(activity.getAllByText(/· plan/)).toHaveLength(1);
     expect(await session.findByText('audit · initial_workflow · plan')).toBeVisible();
     expect(session.queryByText('audit · plan')).toBeNull();
     expect(session.queryByText('other · plan')).toBeNull();
@@ -1022,9 +1022,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(activity.getByText('review · plan')).toHaveAttribute('data-state', 'active');
     runs = [run, replaced, { ...successor, status: 'exited', revision: 2 }];
     refresh();
-    await waitFor(() =>
-      expect(card.getByText('review · plan')).toHaveAttribute('data-state', 'exited'),
-    );
+    await waitFor(() => expect(card.queryByText('review · plan')).toBeNull());
     expect(activity.queryByText(/coding · build/)).toBeNull();
     expect(session.queryByText('review · plan')).toBeNull();
 

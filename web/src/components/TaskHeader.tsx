@@ -47,7 +47,7 @@ export function TaskHeader({
   const label = status(snapshot);
   const name = title(snapshot);
   const workspace = task.physical_cwd || task.cwd;
-  const root = snapshot.workflows.find((run) => !run.session_id);
+  const root = snapshot.workflows.find((run) => !run.session_id && run.status === 'active');
   const directory = root?.physical_cwd || root?.cwd;
   return (
     <header className="sf-task-head">
