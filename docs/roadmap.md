@@ -55,3 +55,7 @@ Add a read-only `Files` tab to the Web Workbench right panel (alongside `Activit
 ## RM15[planned]: Web Workbench chat archiving and deletion
 
 Add reversible archiving into a dedicated read-only `Archive` sidebar mode (entered from a pinned sidebar footer control, with instant `Undo` toast for idle items) and permanent deletion (from both the active list and Archive) for managed chats and external sessions, using a single `⋯` row/header action menu, inline `Popconfirm` for idle deletes, and stop-warning `Modal` confirmations for active chats or sessions with running subagents without touching repository files on disk. See [problem.md](specs/features/web-workbench-chat-archive-delete/problem.md), [prd.md](specs/features/web-workbench-chat-archive-delete/prd.md), and [mockup.html](specs/features/web-workbench-chat-archive-delete/mockup.html).
+
+## RM16[planned]: End-to-end integration test coverage for Web Workbench and MCP/ACP gaps
+
+Add end-to-end `itestkit` coverage in `tests/` for Web Workbench and managed chats (`/api/v1/web/...` endpoints, chat lifecycle, resume and provisional-session recovery, retained-handle `Stop`, steering, controls, and attachments across managed drivers), and close remaining end-to-end fixture gaps in `tests/cases/mcp/` (`ToolAnnotations` in `initialization.jsonc`) and `tests/cases/drivers/acp/` (Antigravity empty model-catalog retries on default-model launch and `session/resume`, and non-poisoning `MODEL_PLACEHOLDER_*` recovery).
