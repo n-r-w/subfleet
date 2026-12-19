@@ -118,25 +118,85 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
     );
   const finished = kind === 'turn_finished' && !answer;
   const speaker = prompt ? 'You' : answer ? 'Answer' : undefined;
+  const promptStatus =
+    prompt && (steer || chat.delivery !== 'acknowledged')
+      ? steer
+        ? 'Steered'
+        : (chat.delivery ?? 'Pending')
+      : undefined;
+  const showOutcome = !finished && row.outcome && !(answer && row.outcome === 'completed');
+  if (prompt) {
+    return (
+      <article
+        className="sf-message sf-message-prompt"
+        data-speaker="You"
+        data-anchor={itemKey(row)}
+      >
+        <div className="sf-prompt-main">
+          {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
+          {text && (
+            <pre className="sf-plain-text">
+              {renderTextWithFileLinks(text, links, row.cursor, open)}
+            </pre>
+          )}
+          {chat?.error &&
+            (chat.error !== snapshot.chat?.error ||
+              chat.attempt_id !== snapshot.chat?.attempt_id) && (
+              <details className="sf-failure">
+                <summary>Technical details</summary>
+                <pre className="sf-plain-text">{chat.error}</pre>
+              </details>
+            )}
+        </div>
+        <div className="sf-message-meta">
+          {promptStatus && <span className="sf-pill">{promptStatus}</span>}
+          {showOutcome && <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>}
+          {text && <CopyButton message text={text} />}
+          {timestamp}
+        </div>
+      </article>
+    );
+  }
+  if (answer) {
+    return (
+      <article
+        className="sf-message sf-message-answer"
+        data-speaker="Answer"
+        data-anchor={itemKey(row)}
+      >
+        {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
+        {text && <Answer text={text} links={links} index={row.cursor} onOpenFile={open} />}
+        {chat?.error &&
+          (chat.error !== snapshot.chat?.error ||
+            chat.attempt_id !== snapshot.chat?.attempt_id) && (
+            <details className="sf-failure">
+              <summary>Technical details</summary>
+              <pre className="sf-plain-text">{chat.error}</pre>
+            </details>
+          )}
+        <div className="sf-message-foot">
+          {kind !== 'turn_finished' && <span className="sf-pill">Partial</span>}
+          {showOutcome && <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>}
+          {text && <CopyButton message text={text} />}
+          {timestamp}
+        </div>
+      </article>
+    );
+  }
   return (
     <article
-      className={speaker ? 'sf-message' : finished ? 'sf-subagent-result' : ''}
+      className={finished ? 'sf-subagent-result' : ''}
       data-speaker={speaker}
       data-anchor={itemKey(row)}
     >
       <div className="sf-row">
         <strong
           className="sf-pill"
-          data-state={finished ? row.outcome : speaker}
+          data-state={finished ? row.outcome : undefined}
           title={finished && row.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
         >
-          {finished ? finishLabel(row.outcome) : (speaker ?? kind.replaceAll('_', ' '))}
+          {finished ? finishLabel(row.outcome) : kind.replaceAll('_', ' ')}
         </strong>
-        {answer && snapshot.task.configuration}
-        {prompt && (steer || chat.delivery !== 'acknowledged') && (
-          <span>{steer ? 'Steered' : (chat.delivery ?? 'Pending')}</span>
-        )}
-        {answer && kind !== 'turn_finished' && <span>Partial</span>}
         {id &&
           (finished ? (
             <>
@@ -153,29 +213,19 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
           ) : (
             sessionButton
           ))}
-        {!finished && row.outcome && !(answer && row.outcome === 'completed') && (
+        {!finished && row.outcome && (
           <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
         )}
-        <span className="sf-message-time">
-          {timestamp}
-          {(prompt || answer) && text && <CopyButton message text={text} />}
-        </span>
+        <span className="sf-message-time">{timestamp}</span>
       </div>
 
       {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
-      {text &&
-        (answer ? (
-          <Answer text={text} links={links} index={row.cursor} onOpenFile={open} />
-        ) : prompt ? (
-          <pre className="sf-plain-text">
-            {renderTextWithFileLinks(text, links, row.cursor, open)}
-          </pre>
-        ) : (
-          <details>
-            <summary>Details</summary>
-            <pre className="sf-plain-text">{text}</pre>
-          </details>
-        ))}
+      {text && (
+        <details>
+          <summary>Details</summary>
+          <pre className="sf-plain-text">{text}</pre>
+        </details>
+      )}
       {chat?.error &&
         (chat.error !== snapshot.chat?.error || chat.attempt_id !== snapshot.chat?.attempt_id) && (
           <details className="sf-failure">

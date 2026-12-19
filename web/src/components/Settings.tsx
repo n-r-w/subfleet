@@ -1,4 +1,3 @@
-import { Select } from 'antd';
 import type { Controls } from '../api/types';
 import type { Workbench } from '../state/useWorkbench';
 import { SearchSelect } from './SearchSelect';
@@ -34,7 +33,6 @@ export function Settings({
       body: { epoch, capability_revision, revision: settings_revision, model, thinking },
     });
   }
-  const current = effective ? `${effective.model} ${effective.thinking}`.trim() : '';
   return (
     <div className="sf-settings">
       <SearchSelect
@@ -58,10 +56,11 @@ export function Settings({
         }}
       />
       {!!levels.length && model && (
-        <Select
+        <SearchSelect
           className="sf-thinking-select"
           size="small"
           aria-label="Thinking"
+          searchable={false}
           placement="topLeft"
           popupMatchSelectWidth={false}
           listHeight={220}
@@ -71,11 +70,6 @@ export function Settings({
           options={levels.map((value) => ({ value, label: value }))}
           onChange={(value: string) => submit(model, value)}
         />
-      )}
-      {(pending || choosing) && (
-        <span className="sf-pill" title={current ? `Current turn: ${current}` : undefined}>
-          Next turn
-        </span>
       )}
     </div>
   );

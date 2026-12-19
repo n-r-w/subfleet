@@ -387,7 +387,7 @@ describe('Managed workbench', () => {
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     await waitFor(() => expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled());
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
-    expect(screen.getByText('Ready')).toBeVisible();
+    expect(screen.queryByText('Ready')).toBeNull();
     fireEvent.click(screen.getByLabelText('Rename chat'));
     fireEvent.change(screen.getByLabelText('Chat title'), { target: { value: 'New title' } });
     fireEvent.click(screen.getByText('Save title'));
@@ -401,16 +401,21 @@ describe('Managed workbench', () => {
   });
 
   it.each([
-    [{ outcome: 'completed' }, 'Completed'],
+    [{ outcome: 'completed' }, undefined],
     [{ outcome: 'stopped', stopped_by: 'user' }, 'Stopped'],
     [{ error: 'Continuity lost' }, 'Failed'],
-    [{}, 'Idle'],
-  ] as const)('shows a released chat with %o as %s', async (result, label) => {
+    [{}, undefined],
+  ] as const)('shows a released chat with %o cleanly', async (result, label) => {
     const chat = { ...ready, status: 'released', can_send: true, can_open: true, ...result };
     peer((path) => (path === 'tasks/orch-alpha' ? Response.json({ ...managed, chat }) : undefined));
     browse('/tasks/orch-alpha');
     await connect();
-    expect(await screen.findByText(label)).toBeVisible();
+    await screen.findByLabelText('Instruction');
+    if (label) expect(await screen.findByText(label)).toBeVisible();
+    else {
+      expect(screen.queryByText('Completed')).toBeNull();
+      expect(screen.queryByText('Idle')).toBeNull();
+    }
     expect(screen.queryByRole('button', { name: 'Resume chat' })).toBeNull();
   });
 
@@ -529,10 +534,10 @@ describe('Managed workbench', () => {
     descendants = 0;
     status = 'ready';
     refresh();
-    await screen.findByText('Ready');
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /^(Cancel|Stop)$/ })).toBeNull(),
     );
+    expect(screen.queryByText('Starting…')).toBeNull();
     status = 'working';
     refresh();
     await screen.findByText('Working');
@@ -576,7 +581,7 @@ describe('Managed workbench', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     chat = { ...chat, ...ready };
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    expect(await screen.findByText('Ready')).toBeVisible();
+    await waitFor(() => expect(screen.queryByText('Starting…')).toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -1109,7 +1114,8 @@ describe('Managed workbench', () => {
 
     // Act by using the header shortcut and returning after grant expiry.
     const latest = await screen.findByRole('button', { name: 'Jump to latest' });
-    expect(latest.closest('header')).toContainElement(screen.getByText('Ready'));
+    expect(latest.closest('header')).not.toBeNull();
+    expect(screen.queryByText('Ready')).toBeNull();
     expired = true;
     fireEvent.click(latest);
     expect(await screen.findByText('Recent 19')).toBeVisible();

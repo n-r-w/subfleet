@@ -1,3 +1,4 @@
+import { CloseOutlined, EditOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import type { Controls, PendingMessage } from '../api/types';
 import type { Edit, Workbench } from '../state/useWorkbench';
@@ -120,34 +121,40 @@ export function Queue(props: Props) {
               <Attachments images={item.images} task={id} />
               <span>{item.text}</span>
             </div>
-            <IntentButton
-              intent={`edit:${item.revision}`}
-              disabled={!work.enabled || !!edit}
-              onClick={() =>
-                work.edit(id, {
-                  text: item.text,
-                  images: item.images,
-                  item: item.id,
-                  revision: item.revision,
-                })
-              }
-            >
-              Edit
-            </IntentButton>
-            <IntentButton
-              intent={`remove:${item.revision}`}
-              disabled={disabled}
-              onClick={() =>
-                void work.run({
-                  kind: 'withdraw',
-                  task: id,
-                  item: item.id,
-                  body: { revision: item.revision },
-                })
-              }
-            >
-              Remove
-            </IntentButton>
+            <span className="sf-queue-actions">
+              <IntentButton
+                type="text"
+                aria-label="Edit"
+                title="Edit"
+                icon={<EditOutlined />}
+                intent={`edit:${item.revision}`}
+                disabled={!work.enabled || !!edit}
+                onClick={() =>
+                  work.edit(id, {
+                    text: item.text,
+                    images: item.images,
+                    item: item.id,
+                    revision: item.revision,
+                  })
+                }
+              />
+              <IntentButton
+                type="text"
+                aria-label="Remove"
+                title="Remove"
+                icon={<CloseOutlined />}
+                intent={`remove:${item.revision}`}
+                disabled={disabled}
+                onClick={() =>
+                  void work.run({
+                    kind: 'withdraw',
+                    task: id,
+                    item: item.id,
+                    body: { revision: item.revision },
+                  })
+                }
+              />
+            </span>
           </div>
         ),
       )}

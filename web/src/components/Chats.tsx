@@ -214,11 +214,6 @@ export function Chats({
           >
             Filters{active ? ` · ${active}` : ''}
           </Button>
-          {first && (
-            <small>
-              {first.matching} / {first.total}
-            </small>
-          )}
         </div>
         {expanded && (
           <>
@@ -235,7 +230,7 @@ export function Chats({
                 value: project.key,
                 label: project.path ? `${project.name} · ${project.path}` : project.name,
               }))}
-              optionRender={(option) => {
+              renderOption={(option) => {
                 const project = first?.projects.find((item) => item.key === option.value);
                 return project ? (
                   <div className="sf-project-option" title={project.path || project.name}>

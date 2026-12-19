@@ -17,8 +17,15 @@ function status({ chat, task }: TaskState) {
   if (chat.status === 'released') {
     if (chat.outcome === 'stopped' || chat.stopped_by) return 'Stopped';
     if (chat.outcome === 'failed') return 'Failed';
-    return chat.outcome === 'completed' ? 'Completed' : 'Idle';
   }
+  return undefined;
+}
+
+function iconState({ chat, task }: TaskState) {
+  if (!chat) return undefined;
+  if (chat.status === 'failed' || chat.error || chat.outcome === 'failed') return 'Failed';
+  if (chat.status === 'working' || chat.status === 'starting') return 'Working';
+  if (task.waiting) return 'Waiting';
   return 'Ready';
 }
 
@@ -45,7 +52,9 @@ export function TaskHeader({
 }) {
   const { task, chat } = snapshot;
   const label = status(snapshot);
+  const state = iconState(snapshot);
   const name = title(snapshot);
+  const untitled = task.kind === 'managed' && task.title === task.configuration;
   const workspace = task.physical_cwd || task.cwd;
   const root = snapshot.workflows.find((run) => !run.session_id && run.status === 'active');
   const directory = root?.physical_cwd || root?.cwd;
@@ -53,12 +62,18 @@ export function TaskHeader({
     <header className="sf-task-head">
       <div className="sf-row">
         {chat ? (
-          <EntityIcon kind="chat" data-state={label} />
+          <EntityIcon kind="chat" data-state={state} />
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}
         {chat ? (
-          <RenameChat id={task.id} title={task.title} work={work} current={current} />
+          <RenameChat
+            id={task.id}
+            title={task.title}
+            untitled={untitled}
+            work={work}
+            current={current}
+          />
         ) : (
           <strong title={name}>{name}</strong>
         )}
@@ -158,7 +173,12 @@ export function ChatNotice({ chat, empty }: { chat?: Chat; empty: boolean }) {
       ) : chat?.status === 'released' && chat.outcome === 'stopped' ? (
         attributed(chat.outcome, chat.stopped_by)
       ) : chat ? (
-        'No messages yet'
+        <div className="sf-empty-chat">
+          <span className="sf-empty-chat-icon">
+            <EntityIcon kind="chat" size={18} />
+          </span>
+          <p>What would you like to work on?</p>
+        </div>
       ) : (
         'No recorded events'
       )}

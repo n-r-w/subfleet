@@ -127,11 +127,13 @@ export function RenameChat({
   id,
   current,
   title,
+  untitled = false,
 }: {
   work: Workbench;
   id: string;
   current: boolean;
   title: string;
+  untitled?: boolean;
 }) {
   const [rename, setRename] = useState<string>();
   const disabled = !current || !work.enabled;
@@ -172,15 +174,18 @@ export function RenameChat({
     );
   return (
     <span className="sf-task-title">
-      <strong className="sf-task-title-text" title={title}>
-        {title}
+      <strong
+        className={untitled ? 'sf-task-title-text sf-untitled' : 'sf-task-title-text'}
+        title={untitled ? 'New chat' : title}
+      >
+        {untitled ? 'New chat' : title}
       </strong>
       <Button
         type="text"
         size="small"
         aria-label="Rename chat"
         icon={<EditOutlined />}
-        onClick={() => setRename(title)}
+        onClick={() => setRename(untitled ? '' : title)}
       />
     </span>
   );

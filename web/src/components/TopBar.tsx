@@ -51,10 +51,22 @@ function SidebarToggle({
         viewBox="0 0 20 20"
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.6"
+        strokeWidth="1.5"
       >
-        <rect x="1.8" y="3" width="16.4" height="14" rx="2" />
-        <path d={left ? 'M7 3v14' : 'M13 3v14'} />
+        {panel.visible && (
+          <rect
+            x={left ? 2.4 : 12.6}
+            y="3.6"
+            width="5"
+            height="12.8"
+            rx="1.2"
+            fill="currentColor"
+            stroke="none"
+            opacity="0.85"
+          />
+        )}
+        <rect x="1.8" y="3" width="16.4" height="14" rx="2.2" />
+        <path d={left ? 'M7.4 3v14' : 'M12.6 3v14'} />
       </svg>
       {!panel.visible && count > 0 && (
         <b data-state={failures ? 'failed' : left ? 'finished' : 'active'}>{count}</b>

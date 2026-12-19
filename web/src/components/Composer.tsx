@@ -137,84 +137,96 @@ export function Composer({
   const action = primary();
   return (
     <section className="sf-composer">
-      <div className="sf-composer-body">
-        <OperationStatus work={work} id={id} chat={chat} current={current} />
+      <OperationStatus work={work} id={id} chat={chat} current={current} />
+      {action.issue && (
+        <div role="alert">
+          {action.label}: {action.issue}
+        </div>
+      )}
+      <div className="sf-composer-box">
         {controls && <Queue work={work} id={id} controls={controls} disabled={disabled} />}
         {images.previews}
-        {action.issue && (
-          <div role="alert">
-            {action.label}: {action.issue}
-          </div>
-        )}
-        {work.ready && (
-          <DraftEditor
-            task={work.live ? id : undefined}
-            editor={editor}
-            text={text}
-            commands={commands}
-            change={(text, picked) =>
-              work.draft(id, { ...draft, text, command: commandIntent(draft, text, chat, picked) })
-            }
-            attach={images.attach}
-            submit={() => {
-              if (!action.disabled) action.run();
+        <div className="sf-composer-body">
+          {work.ready && (
+            <DraftEditor
+              task={work.live ? id : undefined}
+              editor={editor}
+              text={text}
+              commands={commands}
+              change={(text, picked) =>
+                work.draft(id, {
+                  ...draft,
+                  text,
+                  command: commandIntent(draft, text, chat, picked),
+                })
+              }
+              attach={images.attach}
+              submit={() => {
+                if (!action.disabled) action.run();
+              }}
+            />
+          )}
+        </div>
+        <div className="sf-toolbar">
+          {limits && (
+            <input
+              hidden
+              type="file"
+              ref={input}
+              multiple
+              aria-label="Attach images"
+              accept={limits.media_types.join(',')}
+              onChange={(event) => {
+                images.attach(Array.from(event.target.files ?? []));
+                event.target.value = '';
+              }}
+            />
+          )}
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: [
+                ...(limits ? [{ key: 'image', label: 'Attach images' }] : []),
+                { key: 'file', label: 'Mention file', disabled: !work.live },
+                { key: 'commands', label: 'Commands' },
+              ],
+              onClick: ({ key }) => {
+                if (key === 'image') input.current?.click();
+                else insertTrigger(editor.current, key === 'file' ? '@' : '/');
+              },
             }}
-          />
-        )}
-      </div>
-      <div className="sf-toolbar">
-        {limits && (
-          <input
-            hidden
-            type="file"
-            ref={input}
-            multiple
-            aria-label="Attach images"
-            accept={limits.media_types.join(',')}
-            onChange={(event) => {
-              images.attach(Array.from(event.target.files ?? []));
-              event.target.value = '';
-            }}
-          />
-        )}
-        <Dropdown
-          trigger={['click']}
-          menu={{
-            items: [
-              ...(limits ? [{ key: 'image', label: 'Attach images' }] : []),
-              { key: 'file', label: 'Mention file', disabled: !work.live },
-              { key: 'commands', label: 'Commands' },
-            ],
-            onClick: ({ key }) => {
-              if (key === 'image') input.current?.click();
-              else insertTrigger(editor.current, key === 'file' ? '@' : '/');
-            },
-          }}
-        >
-          <Button size="small" disabled={!work.ready} aria-label="Add" icon={<PlusOutlined />} />
-        </Dropdown>
-        {controls && (
-          <Settings
-            choosing={choosing?.model}
-            setChoosing={(model) => setChoosing(model ? { key: settingsKey, model } : undefined)}
-            id={id}
-            work={work}
-            epoch={epoch}
-            controls={controls}
-            disabled={disabled || (!(chat.status === 'ready' && can_send) && !working)}
-          />
-        )}
-        <div className="sf-submit">
-          <IntentButton
-            key={action.intent}
-            intent={action.intent}
-            source={draft}
-            type="primary"
-            disabled={action.disabled}
-            onClick={action.run}
           >
-            {action.label} ↵
-          </IntentButton>
+            <Button
+              size="small"
+              type="text"
+              disabled={!work.ready}
+              aria-label="Add"
+              icon={<PlusOutlined />}
+            />
+          </Dropdown>
+          {controls && (
+            <Settings
+              choosing={choosing?.model}
+              setChoosing={(model) => setChoosing(model ? { key: settingsKey, model } : undefined)}
+              id={id}
+              work={work}
+              epoch={epoch}
+              controls={controls}
+              disabled={disabled || (!(chat.status === 'ready' && can_send) && !working)}
+            />
+          )}
+          <div className="sf-submit">
+            <IntentButton
+              key={action.intent}
+              intent={action.intent}
+              source={draft}
+              type="primary"
+              disabled={action.disabled}
+              onClick={action.run}
+            >
+              {action.label} ↵
+            </IntentButton>
+          </div>
         </div>
       </div>
       {workflow && (

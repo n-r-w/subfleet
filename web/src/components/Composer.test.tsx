@@ -744,10 +744,11 @@ describe('Managed composer', () => {
     const model = await screen.findByRole('combobox', { name: 'Model' });
     fireEvent.mouseDown(model);
     await waitFor(() => expect(screen.getByRole('option', { name: 'Vision' })).toBeVisible());
-    fireEvent.change(model, { target: { value: 'Ee' } });
+    const search = screen.getByLabelText('Filter models');
+    fireEvent.change(search, { target: { value: 'Ee' } });
     expect(await screen.findByRole('option', { name: 'Deep' })).toBeVisible();
     expect(screen.queryByRole('option', { name: 'Vision' })).toBeNull();
-    fireEvent.keyDown(model, { key: 'Escape', keyCode: 27 });
+    fireEvent.keyDown(search, { key: 'Escape', keyCode: 27 });
     expect(screen.getByText('Vision', { selector: '.ant-select-content' })).toBeVisible();
   });
 
