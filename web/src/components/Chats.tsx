@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Button, Input, Spin } from 'antd';
+import { Button, Input, Select, Spin } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { fetchTasks } from '../api/client';
@@ -221,19 +221,31 @@ export function Chats({
         </div>
         {expanded && (
           <>
-            <select
+            <Select
+              size="small"
               aria-label="Project"
-              value={filters.project ?? ''}
-              onChange={(event) => setFilters({ ...filters, project: event.target.value })}
-            >
-              <option value="">All projects</option>
-              {first?.projects.map((project) => (
-                <option key={project.key} value={project.key}>
-                  {project.name}
-                  {project.path ? ` · ${project.path}` : ''}
-                </option>
-              ))}
-            </select>
+              placeholder="All projects"
+              allowClear
+              showSearch={{ optionFilterProp: 'label' }}
+              listHeight={240}
+              value={filters.project || undefined}
+              onChange={(value) => setFilters({ ...filters, project: value ?? '' })}
+              options={(first?.projects ?? []).map((project) => ({
+                value: project.key,
+                label: project.path ? `${project.name} · ${project.path}` : project.name,
+              }))}
+              optionRender={(option) => {
+                const project = first?.projects.find((item) => item.key === option.value);
+                return project ? (
+                  <div className="sf-project-option" title={project.path || project.name}>
+                    <span className="sf-project-name">{project.name}</span>
+                    {project.path && <span className="sf-project-path">{project.path}</span>}
+                  </div>
+                ) : (
+                  option.label
+                );
+              }}
+            />
             <label>
               <input
                 type="checkbox"

@@ -64,7 +64,7 @@ export function TaskHeader({
             {label}
           </span>
         )}
-        {chat?.can_open && (
+        {chat?.can_open && !chat.can_send && (
           <Button
             size="small"
             type="primary"

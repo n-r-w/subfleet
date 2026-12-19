@@ -497,3 +497,19 @@
 .sf-launch-refresh {
   color: var(--sf-text-muted);
 }
+.sf-project-option {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+.sf-project-name,
+.sf-project-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-project-path {
+  font-size: 11px;
+  color: var(--sf-text-muted);
+}

@@ -411,7 +411,7 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     await connect();
     expect(await screen.findByText(label)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Resume chat' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Resume chat' })).toBeNull();
   });
 
   it('sends directly from a released chat but keeps stale live controls disabled', async () => {
