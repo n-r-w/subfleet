@@ -46,8 +46,8 @@
     {"id":"room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":220,"rows":48}},
     {"id":"ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["subagent_list","refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","fixture answer"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
-    // Assert the operator can read the original nested fields alongside the unmodified result.
-    {"id":"expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["orchestrator_token: sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","\"orchestrator_token\": \"private\"","\"detail\": \"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"","refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","AGY_RECOVERED_ERROR","sfo_recovered"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Assert the expanded failed subagent_list renders the labeled error and result without dumping raw orchestrator_token arguments.
+    {"id":"expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Error:","refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","AGY_RECOVERED_ERROR","sfo_recovered"],"absent":["orchestrator_token:","\"orchestrator_token\": \"private\"","\"detail\": \"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_finished') ORDER BY seq"}},
