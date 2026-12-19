@@ -1,4 +1,4 @@
-import { Button } from 'antd';
+import { Button, Popover } from 'antd';
 import type { ReactNode } from 'react';
 import type { Chat } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
@@ -34,21 +34,46 @@ export function TaskHeader({
   work,
   current,
   stop,
+  jumpToLatest,
 }: {
   snapshot: TaskState;
   work: Workbench;
   current: boolean;
   stop: ReactNode;
+  jumpToLatest?: () => void;
 }) {
   const { task, chat } = snapshot;
   const label = status(snapshot);
   const name = title(snapshot);
   const workspace = task.physical_cwd || task.cwd;
+  const root = snapshot.workflows.find((run) => !run.session_id);
+  const directory = root?.physical_cwd || root?.cwd;
   return (
     <header className="sf-task-head">
       <div className="sf-row">
         <strong title={name}>{name}</strong>
         {chat && <RenameChat id={task.id} title={task.title} work={work} current={current} />}
+        {root && (
+          <Popover
+            trigger="click"
+            content={
+              <div className="sf-workflow-info">
+                <strong>
+                  {root.workflow_id} · {root.stage_id}
+                </strong>{' '}
+                <span data-state={root.status}>{root.status}</span>
+                {root.description && <div>{root.description}</div>}
+                {root.stage_summary && <div>{root.stage_summary}</div>}
+                {root.reason && <div>{root.reason}</div>}
+                {directory && directory !== workspace && <code>{directory}</code>}
+              </div>
+            }
+          >
+            <button type="button" className="sf-pill sf-root-workflow" data-state={root.status}>
+              {root.workflow_id} · {root.stage_id}
+            </button>
+          </Popover>
+        )}
         <span className="sf-pill" data-state={label}>
           {label}
         </span>
@@ -64,6 +89,17 @@ export function TaskHeader({
           </Button>
         )}
         {chat && stop}
+        {jumpToLatest && (
+          <Button
+            className="sf-latest"
+            type="primary"
+            size="small"
+            aria-label="Jump to latest"
+            onClick={jumpToLatest}
+          >
+            ↓ Latest
+          </Button>
+        )}
       </div>
       <div className="sf-task-meta">
         {[

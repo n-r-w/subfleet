@@ -1,10 +1,10 @@
 import { Button } from 'antd';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { Activity } from '../api/types';
 import { itemKey, type TaskState } from '../state/taskHistory';
 import { useTaskFiles } from '../state/useTask';
-import { attributed, formatShortTime, formatTimestamp } from '../utils/format';
+import { attributed, formatShortTime, formatTimestamp, workflowStages } from '../utils/format';
 import { Attachments } from './Attachments';
 import { CopyButton } from './CopyButton';
 import { Delegation } from './Delegation';
@@ -42,6 +42,41 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
   const timestamp = (
     <time title={formatTimestamp(row.created_at)}>{formatShortTime(row.created_at)}</time>
   );
+  if (row.workflow) {
+    const event = row.workflow;
+    const action = event.successor_workflow_id
+      ? `${event.workflow_id} → ${event.successor_workflow_id}`
+      : `${event.workflow_id} · ${event.kind === 'exit' ? 'exited' : workflowStages(event) || event.kind}`;
+    const owner = id && [session?.agent, id].filter(Boolean).join(' · ');
+    return (
+      <article data-anchor={itemKey(row)}>
+        <details className="sf-step">
+          <summary className="sf-row">
+            <strong className="sf-pill" data-state="workflow">
+              Workflow
+            </strong>
+            <span title={action}>{action}</span>
+            {owner && (
+              <span className="sf-pill" title={owner}>
+                {owner}
+              </span>
+            )}
+            {event.ground && <span className="sf-pill sf-step-preview">{event.ground}</span>}
+            {(event.basis || event.reason) && (
+              <span className="sf-step-preview">{event.basis || event.reason}</span>
+            )}
+            {timestamp}
+          </summary>
+          {id && (
+            <Button size="small" onClick={() => onSelect(id)}>
+              {owner}
+            </Button>
+          )}
+          <WorkflowEventBody event={event} />
+        </details>
+      </article>
+    );
+  }
   if (tool || kind === 'thinking')
     return (
       <article data-anchor={itemKey(row)}>
@@ -114,7 +149,6 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
         </span>
       </div>
       {session && <div>{session.description}</div>}
-      {row.workflow && <WorkflowEventBody event={row.workflow} />}
       {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
       {text &&
         (answer ? (
@@ -150,7 +184,13 @@ export function History({
   onSelect,
   onFile,
   positions,
-}: Props & { positions: HistoryPositions }) {
+  list,
+  setFollowing,
+}: Props & {
+  positions: HistoryPositions;
+  list: RefObject<VirtuosoHandle | null>;
+  setFollowing: (value: boolean) => void;
+}) {
   const id = snapshot.task.id;
   const { rows, indices } = snapshot.history;
   const [saved] = useState(() => positions.get(id));
@@ -163,8 +203,6 @@ export function History({
   const at = (index: number) =>
     index >= firstItemIndex ? rows.get(index - firstItemIndex) : undefined;
   const viewport = useRef<HTMLElement | null>(null);
-  const list = useRef<VirtuosoHandle>(null);
-  const [following, setFollowing] = useState(!saved);
   const latest = useRef(indices);
   latest.current = indices;
   useLayoutEffect(
@@ -176,7 +214,7 @@ export function History({
           reading.index = latest.current.get(reading.key);
         });
     },
-    [positions, id],
+    [positions, id, list],
   );
   useEffect(() => {
     const el = viewport.current;
@@ -244,14 +282,6 @@ export function History({
           );
         }}
       />
-      {!following && (
-        <Button
-          size="small"
-          onClick={() => list.current?.scrollToIndex({ index: 'LAST', align: 'end' })}
-        >
-          Jump to live tail
-        </Button>
-      )}
     </div>
   );
 }

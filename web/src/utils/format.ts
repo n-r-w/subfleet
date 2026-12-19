@@ -4,6 +4,7 @@ import type {
   TranscriptEntryStatus,
   WebSessionOutcome,
   WebSessionStatus,
+  WorkflowEvent,
 } from '../api/types';
 
 const PREVIEW_MAX_LENGTH = 500;
@@ -175,6 +176,10 @@ export function entryStatusColor(status: TranscriptEntryStatus, kind: Transcript
   }
 }
 
+export function workflowStages(event: WorkflowEvent) {
+  return [event.from?.id, event.to?.id].filter(Boolean).join(' → ');
+}
+
 export function buildEntryPreview(
   entry: TranscriptEntry,
   subagentRoles: Record<string, string>,
@@ -200,16 +205,9 @@ export function buildEntryPreview(
   }
   if (entry.kind === 'workflow' && entry.workflow) {
     const wf = entry.workflow;
-    const transition =
-      wf.from && wf.to
-        ? `${wf.from.id} → ${wf.to.id}`
-        : wf.to
-          ? wf.to.id
-          : wf.from
-            ? wf.from.id
-            : '';
+
     return truncateOneLine(
-      [wf.workflow_id, wf.kind, transition, wf.basis ?? wf.reason ?? '']
+      [wf.workflow_id, wf.kind, workflowStages(wf), wf.basis ?? wf.reason ?? '']
         .filter(Boolean)
         .join(' · '),
     );

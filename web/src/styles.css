@@ -151,8 +151,31 @@ pre {
   outline: none;
 }
 .sf-side {
-  flex: 0 0 clamp(216px, 17vw, 232px);
+  position: relative;
+  min-width: 0;
+  flex: none;
   border-inline: 1px solid var(--sf-border);
+}
+.sf-splitter {
+  border: none;
+  margin: 0;
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: 5px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+.sf-splitter[data-side="Activity"] {
+  left: 0;
+}
+.sf-splitter:is(:hover, :active, :focus-visible) {
+  background: var(--sf-accent);
+}
+.sf-work:has(.sf-splitter:active) {
+  user-select: none;
+  cursor: col-resize;
 }
 .sf-float {
   position: absolute;
@@ -204,20 +227,18 @@ pre {
 .sf-side > header,
 .sf-review > header,
 .sf-task-head,
-.sf-chat-tools,
-.sf-workflows,
-.sf-group {
+.sf-chat-tools {
   background: var(--sf-surface);
   padding: 5px 8px;
   border-bottom: 1px solid var(--sf-border);
 }
 .sf-task-head,
-.sf-workflows,
 .sf-missed {
   max-height: 28%;
   overflow: auto;
 }
 .sf-task-head strong {
+  min-width: min(100%, 8ch);
   font-size: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -238,14 +259,7 @@ pre {
   flex-shrink: 0;
   max-height: 55%;
 }
-.sf-launch select {
-  background: var(--sf-bg);
-  color: var(--sf-text);
-  border: 1px solid var(--sf-border);
-  padding: 5px;
-  border-radius: 6px;
-  max-width: 100%;
-}
+
 .sf-launch [role="alert"] {
   color: var(--sf-hl-keyword);
 }
@@ -263,12 +277,8 @@ pre {
 }
 .sf-card {
   display: block;
-  background: var(--sf-surface);
-  margin: 4px;
-  border: 1px solid var(--sf-border);
-  border-radius: 6px;
   font-size: 12px;
-  padding: 6px 8px;
+  padding: 5px 10px;
   color: inherit;
   text-decoration: none;
 }
@@ -279,23 +289,67 @@ pre {
   background: var(--sf-surface-active);
   box-shadow: inset 3px 0 var(--sf-accent);
 }
-.sf-card strong {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin-bottom: 3px;
-  white-space: pre-wrap;
+
+.sf-card .sf-row,
+.sf-card-meta,
+.sf-group,
+.sf-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
 }
-:where(.sf-card) .sf-muted {
+.sf-card strong,
+.sf-card-meta span:not(.sf-pill),
+.sf-group-toggle span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-card strong {
+  margin-bottom: 2px;
+}
+.sf-card em,
+.sf-card-meta {
+  color: var(--sf-text-muted);
   font-size: 11.5px;
+}
+.sf-card-meta {
+  min-height: 18px;
+  gap: 4px;
+  white-space: nowrap;
+}
+.sf-card-meta .sf-pill {
+  padding-inline: 3px;
+  font-size: 10.5px;
+}
+.sf-card-meta [data-state]:last-child:not(.sf-pill) {
+  flex-shrink: 2;
 }
 .sf-group {
-  font-weight: 600;
-  font-size: 11.5px;
-  color: var(--sf-text-muted);
   position: sticky;
   top: 0;
+  padding: 2px 6px;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--sf-text-muted);
+  background: var(--sf-surface);
+}
+.sf-group-toggle {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 3px 0;
+  cursor: pointer;
+  font: inherit;
+}
+.sf-group-toggle:hover {
+  color: var(--sf-text);
+}
+.sf-group .ant-btn {
+  font-size: 16px;
 }
 .sf-work [role="alert"]:not(.ant-alert) {
   padding: 8px;
@@ -322,7 +376,6 @@ pre {
   color: var(--sf-hl-value);
 }
 .sf-launch,
-.sf-launch-choices label,
 .sf-composer {
   display: grid;
   gap: 8px;
@@ -390,13 +443,22 @@ pre {
 .sf-submit .ant-btn-primary {
   min-width: 80px;
 }
-.sf-toolbar .sf-settings select {
-  max-width: min(160px, 35vw);
-  color: var(--sf-text);
-  background: var(--sf-bg);
-  border: 1px solid var(--sf-border);
-  border-radius: 4px;
-  height: 24px;
+.sf-settings {
+  max-width: calc(100% - 116px);
+  flex-wrap: nowrap;
+}
+.sf-launch input.ant-input::placeholder,
+.sf-chat-tools input.ant-input::placeholder,
+.sf-launch .ant-select-placeholder,
+.sf-settings .ant-select-placeholder {
+  color: var(--sf-text-muted);
+}
+.sf-settings .ant-select {
+  width: min(170px, 40vw);
+  min-width: 0;
+}
+.sf-settings .ant-select + .ant-select {
+  width: min(110px, 38vw);
 }
 .sf-images img {
   display: block;
@@ -523,10 +585,25 @@ pre {
   flex: 1;
   min-height: 0;
 }
-.sf-history > button {
-  position: absolute;
-  bottom: 6px;
-  right: 15px;
+.sf-earlier-bar {
+  margin: 4px auto;
+}
+.sf-earlier-bar .ant-btn {
+  color: var(--sf-text-muted);
+  background: var(--sf-surface);
+  font-size: 12px;
+  box-shadow: none;
+}
+.sf-task-head .sf-latest.ant-btn,
+.sf-transcript-toolbar .ant-btn-primary {
+  background: #095ec4;
+  color: white;
+  font-weight: 600;
+}
+.sf-task-head .sf-latest.ant-btn:hover,
+.sf-transcript-toolbar .ant-btn-primary:hover {
+  background: #064da3;
+  color: white;
 }
 @media (max-width: 480px) {
   .sf-topbar-left,

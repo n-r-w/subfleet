@@ -4,15 +4,50 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { fetchTasks } from '../api/client';
 import type { TaskCard, TaskFilters } from '../api/types';
+import { useStoredValue } from '../state/usePreference';
 import { taskPath } from '../state/useReview';
 import { activityStatus, formatShortTime, formatTimestamp } from '../utils/format';
 
-function Card({ task, branch, grouped }: { task: TaskCard; branch?: string; grouped: boolean }) {
+const projectLimit = 6;
+
+function cardTitle(task: TaskCard) {
+  return task.kind === 'managed' && task.title === task.configuration ? '' : task.title;
+}
+
+function Card({
+  task,
+  branch,
+  grouped,
+  outcome,
+}: {
+  task: TaskCard;
+  branch?: string;
+  grouped: boolean;
+  outcome?: string;
+}) {
   const workflow = task.workflow;
+  const title = cardTitle(task);
+  const config = task.configuration || task.initiator;
+  const context = [config, grouped ? undefined : task.project.name, branch]
+    .filter((value, i, values) => value && values.indexOf(value) === i)
+    .join(' · ');
   return (
     <>
-      <strong>{task.title}</strong>
       <div className="sf-row">
+        <strong title={title || 'New chat'}>{title || <em>New chat</em>}</strong>
+        <time title={formatTimestamp(task.latest_activity_at)}>
+          {formatShortTime(task.latest_activity_at)}
+        </time>
+      </div>
+      <div
+        className="sf-card-meta"
+        title={[context, task.physical_cwd ?? task.project.path].filter(Boolean).join(' · ')}
+      >
+        {outcome && (
+          <span role="img" data-state={outcome} title={outcome} aria-label={outcome}>
+            ●
+          </span>
+        )}
         <span className="sf-pill" data-state={task.status}>
           {activityStatus(task)}
         </span>
@@ -21,24 +56,22 @@ function Card({ task, branch, grouped }: { task: TaskCard; branch?: string; grou
             {task.active_count} active
           </span>
         )}
-        <time title={formatTimestamp(task.latest_activity_at)}>
-          {formatShortTime(task.latest_activity_at)}
-        </time>
+        {context && <span>{context}</span>}
+        {workflow && (
+          <span
+            title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
+            data-state={workflow.status}
+          >
+            {workflow.workflow_id} · {workflow.stage_id}
+          </span>
+        )}
       </div>
-      <div className="sf-muted" title={task.physical_cwd ?? task.project.path}>
-        {[grouped ? undefined : task.project.name, branch, task.configuration, task.initiator]
-          .filter(
-            (value, i, values) => value && value !== task.title && values.indexOf(value) === i,
-          )
-          .join(' · ')}
-      </div>
-      {workflow && (
-        <div data-state={workflow.status}>
-          {workflow.workflow_id} · {workflow.stage_id} · {workflow.status}
-        </div>
-      )}
     </>
   );
+}
+
+function toggle(keys: string[], key: string) {
+  return keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key];
 }
 
 export function Chats({
@@ -47,6 +80,7 @@ export function Chats({
   launch,
   unseen,
   onSelect,
+  onNewInProject,
   error,
 }: {
   branch: (cwd?: string) => string | undefined;
@@ -54,11 +88,22 @@ export function Chats({
   launch: React.ReactNode;
   unseen: Map<string, string>;
   onSelect: () => void;
+  onNewInProject?: (path: string) => void;
   error: Error | null;
 }) {
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [filters, setFilters] = useState<TaskFilters>({ grouping: 'project' });
+  const [collapsed, setCollapsed] = useStoredValue<string[]>(
+    'subfleet:collapsed-projects',
+    [],
+    (raw) => {
+      const value = JSON.parse(raw);
+      return Array.isArray(value) ? value : [];
+    },
+    JSON.stringify,
+  );
+  const [full, setFull] = useState<string[]>([]);
   const [titles] = useState(() => new Map<string, string>());
   useEffect(() => {
     const timer = setTimeout(
@@ -85,7 +130,7 @@ export function Chats({
   );
   useEffect(() => {
     for (const page of pages ?? [])
-      for (const { task } of page.tasks) titles.set(task.id, task.title);
+      for (const { task } of page.tasks) titles.set(task.id, cardTitle(task) || 'New chat');
   }, [pages, titles]);
   const groups = new Map<string, TaskCard[]>();
   for (const { group_key: key, task } of cards.values()) {
@@ -93,7 +138,23 @@ export function Chats({
     group.push(task);
     groups.set(key, group);
   }
-  const hidden = [...unseen].filter(([id]) => !cards.has(id));
+  const grouped = filters.grouping === 'project';
+  const sections = [...groups].map(([key, items]) => {
+    const project = grouped ? items[0]?.project : undefined;
+    const closed = grouped && collapsed.includes(key);
+    const extra = grouped && !filters.q ? Math.max(0, items.length - projectLimit) : 0;
+    const more = full.includes(key);
+    let visible = items;
+    if (closed) visible = [];
+    else if (extra && !more) {
+      visible = items.slice(0, projectLimit);
+      const current = items.find((task) => task.id === selected);
+      if (current && !visible.includes(current)) visible[projectLimit - 1] = current;
+    }
+    return { key, project, closed, extra, more, visible };
+  });
+  const visibleIds = new Set(sections.flatMap(({ visible }) => visible.map((task) => task.id)));
+  const hidden = [...unseen].filter(([id]) => !visibleIds.has(id));
   const active = [filters.project, filters.active_workflow, filters.hide_external].filter(
     Boolean,
   ).length;
@@ -195,7 +256,8 @@ export function Chats({
         <section className="sf-missed" aria-label="Updates outside this list">
           {hidden.map(([id, label]) => (
             <Link className="sf-card" key={id} to={taskPath(id)} onClick={onSelect}>
-              <b data-state={label}>{label}</b> · {titles.get(id) ?? id}
+              <b data-state={label}>{label}</b> ·{' '}
+              {titles.get(id) ?? cards.get(id)?.task.title ?? id}
             </Link>
           ))}
         </section>
@@ -211,14 +273,43 @@ export function Chats({
             </Button>
           </div>
         )}
-        {[...groups].map(([key, items]) => (
+        {sections.map(({ key, project, closed, extra, more, visible }) => (
           <section key={key}>
-            {filters.grouping !== 'feed' && (
+            {project ? (
               <div className="sf-group">
-                {filters.grouping === 'project' ? items[0]?.project.name : key} · {totals.get(key)}
+                <button
+                  type="button"
+                  className="sf-group-toggle"
+                  aria-expanded={!closed}
+                  title={project.path}
+                  onClick={() => setCollapsed(toggle(collapsed, key))}
+                >
+                  <span aria-hidden="true">{closed ? '▸' : '▾'}</span>
+                  <span>
+                    {project.name} · {totals.get(key)}
+                  </span>
+                </button>
+                {project.path && (
+                  <Button
+                    size="small"
+                    type="text"
+                    disabled={!onNewInProject}
+                    aria-label={`New chat in ${project.name}`}
+                    title={`New chat in ${project.name}`}
+                    onClick={() => project.path && onNewInProject?.(project.path)}
+                  >
+                    +
+                  </Button>
+                )}
               </div>
+            ) : (
+              filters.grouping !== 'feed' && (
+                <div className="sf-group">
+                  {key} · {totals.get(key)}
+                </div>
+              )
             )}
-            {items.map((task) => (
+            {visible.map((task) => (
               <Link
                 key={task.id}
                 className="sf-card"
@@ -226,16 +317,19 @@ export function Chats({
                 aria-current={selected === task.id ? 'page' : undefined}
                 onClick={onSelect}
               >
-                {unseen.has(task.id) && (
-                  <b data-state={unseen.get(task.id)}>{unseen.get(task.id)} · </b>
-                )}
                 <Card
+                  outcome={unseen.get(task.id)}
                   task={task}
                   branch={branch(task.physical_cwd)}
-                  grouped={filters.grouping === 'project'}
+                  grouped={grouped}
                 />
               </Link>
             ))}
+            {!closed && extra > 0 && (
+              <Button size="small" type="link" onClick={() => setFull(toggle(full, key))}>
+                {more ? 'Show less' : `Show more (${extra})`}
+              </Button>
+            )}
           </section>
         ))}
         {list.hasNextPage && (

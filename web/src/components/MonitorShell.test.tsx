@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
@@ -524,7 +525,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json(url.includes('/tasks/') ? detail : page);
     });
     browse('/tasks/orch-alpha');
-    await waitFor(() => expect(screen.getByText('Check dependencies')).toBeVisible());
+    await waitFor(() =>
+      expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible(),
+    );
     expect(screen.getAllByTitle(formatTimestamp(PRIOR_DAY_ISO)).length).toBeGreaterThan(0);
     expect(screen.getByText(/view only/i)).toBeVisible();
     expect(screen.queryByRole('button', { name: /send|stop|steer/i })).toBeNull();
@@ -533,8 +536,64 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await waitFor(() =>
       expect(screen.getAllByText(/Network unavailable/).length).toBeGreaterThan(0),
     );
-    expect(screen.getByText('Check dependencies')).toBeVisible();
+    expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible();
     expect(screen.getByRole('link', { name: /Plan migration/ })).toBeVisible();
+  });
+
+  it('keeps the selected chat in capped projects and starts chats at the project path', async () => {
+    localStorage.clear();
+    const tasks = Array.from({ length: 8 }, (_, i) => ({
+      group_key: 'a',
+      task: {
+        ...task,
+        kind: 'managed',
+        configuration: 'pi',
+        title: i === 7 ? 'pi' : `Chat ${i}`,
+        id: i === 7 ? task.id : String(i),
+      },
+    }));
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/orch-alpha')) return Response.json(detail);
+      if (url.endsWith('/launch-options'))
+        return Response.json({
+          configurations: ['pi'],
+          directories: ['/elsewhere'],
+          workflows: [],
+        });
+      if (url.includes('/directories'))
+        return Response.json({ path: task.project.path, entries: [] });
+      return Response.json({
+        ...page,
+        tasks,
+        groups: [{ key: 'a', count: 8 }],
+        matching: 8,
+        total: 8,
+      });
+    });
+    const first = browse('/tasks/orch-alpha');
+    const toggle = () => screen.getByRole('button', { name: /alpha-repo · 8/ });
+    const selected = await screen.findByRole('link', { name: /New chat.*pi/ });
+    expect(selected).toHaveAttribute('aria-current', 'page');
+    expect(screen.getAllByRole('link')).toHaveLength(6);
+    fireEvent.click(screen.getByText('Show more (2)'));
+    expect(screen.getAllByRole('link')).toHaveLength(8);
+    fireEvent.click(screen.getByText('Show less'));
+    fireEvent.click(toggle());
+    expect(screen.queryByRole('link')).toBeNull();
+    first.unmount();
+    browse('/tasks/orch-alpha');
+    await screen.findByText('alpha-repo · 8');
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle());
+    fireEvent.change(screen.getByLabelText('Search chats'), { target: { value: 'chat' } });
+    await waitFor(() => expect(screen.getAllByRole('link')).toHaveLength(8));
+    act(() => StubEventSource.instances.at(-1)?.emitOpen());
+    await screen.findByText('Live');
+    fireEvent.click(screen.getByLabelText('New chat in alpha-repo'));
+    expect(await screen.findByLabelText('Workspace path')).toHaveValue(task.project.path);
+    await waitFor(() => expect(screen.getByText('Start chat').closest('button')).toBeEnabled());
   });
 
   it('keeps server group membership and totals across page overlap and refresh', async () => {
@@ -574,15 +633,16 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse();
     expect(screen.getByLabelText('Grouping')).toHaveValue('project');
     expect(await screen.findByText('alpha-repo · 31')).toBeVisible();
+    fireEvent.click(screen.getByText('Show more (24)'));
     fireEvent.click(screen.getByText('Load more'));
     expect(await screen.findByText('Beta · 1')).toBeVisible();
     expect(screen.getAllByText('Card 29')).toHaveLength(1);
-    expect(screen.getByText('alpha-repo · 31').parentElement).toContainElement(
+    expect(screen.getByText('alpha-repo · 31').closest('section')).toContainElement(
       screen.getByText('End of Alpha'),
     );
     refreshed = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
-    expect((await screen.findByText('Beta · 2')).parentElement).toContainElement(
+    expect((await screen.findByText('Beta · 2')).closest('section')).toContainElement(
       screen.getByText('Added'),
     );
     expect(screen.getAllByText('Card 29')).toHaveLength(1);
@@ -621,7 +681,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
     fireEvent.click(await screen.findByRole('button', { name: /Chats.*1.*failure/i }));
     fireEvent.click(screen.getByRole('link', { name: /failure/i }));
-    await waitFor(() => expect(screen.getByText('Check dependencies')).toBeVisible());
+    await waitFor(() =>
+      expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible(),
+    );
     expect(screen.queryByRole('link', { name: /failure/i })).toBeNull();
     expect(screen.getByLabelText('Hide external')).toBeChecked();
   });
@@ -698,7 +760,69 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.queryByRole('button', { name: /stop|send|steer/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.getByText('session created')).toBeVisible());
-    expect(screen.getByText('Check dependencies')).toBeVisible();
+    expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible();
+  });
+
+  it('opens root progress in the header and expands readable workflow changes without run identifiers', async () => {
+    const run = {
+      run_id: 'opaque',
+      workflow_id: 'coding',
+      stage_id: 'test',
+      stage_summary: 'Exercise changes',
+      description: 'Build feature',
+      cwd: '/other',
+      status: 'active',
+      revision: 417,
+    };
+    const event = {
+      ...run,
+      kind: 'transition',
+      from: { id: 'build', summary: 'Build the patch' },
+      to: { id: 'test' },
+      ground: 'ready',
+      basis: 'Patch built',
+    };
+    const timeline = [
+      { ...detail.timeline[0], workflow: event },
+      {
+        ...detail.timeline[0],
+        cursor: 8,
+        workflow: {
+          ...event,
+          kind: 'replace',
+          successor_id: 'opaque-next',
+          successor_workflow_id: 'review',
+          successor_stage: { id: 'inspect' },
+        },
+      },
+    ];
+    globalThis.fetch = vi.fn(async (input) =>
+      Response.json(
+        String(input).endsWith('/outcomes')
+          ? { outcomes: [] }
+          : String(input).endsWith('/orch-alpha')
+            ? { ...detail, workflows: [run], timeline }
+            : page,
+      ),
+    );
+    browse('/tasks/orch-alpha');
+    const pill = await screen.findByRole('button', { name: 'coding · test' });
+    expect(pill.closest('header')).toHaveTextContent(task.title);
+    expect(screen.getByText('No delegated sessions')).toBeVisible();
+    fireEvent.click(pill);
+    await waitFor(() => expect(screen.getByText('Exercise changes')).toBeVisible());
+    expect(screen.getByText('Build feature')).toBeVisible();
+    expect(screen.getByText('/other')).toBeVisible();
+    const step = await screen.findByText('coding · build → test');
+    expect(step.closest('summary')).toHaveTextContent('Patch built');
+    expect(step.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(step);
+    expect(step.closest('details')).toHaveTextContent('Build the patch');
+    const replacement = screen.getByText('coding → review');
+    await waitFor(() => expect(replacement).toBeVisible());
+    fireEvent.click(replacement);
+    expect(replacement.closest('details')).toHaveTextContent('review · inspect');
+    expect(document.body).not.toHaveTextContent(/Run ID|Revision|Successor run|opaque|417/);
   });
 
   it('uses the same saved runs in Activity and the Session badge even with incomplete history', async () => {
@@ -774,9 +898,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(card.queryByText(/other · plan/)).toBeNull();
     const sibling = within(activity.getByRole('button', { name: /other.*coder/ }));
     expect(sibling.getByText('other · plan · active')).toBeVisible();
-    expect(activity.getByText('orchestrate · plan · active').closest('summary')).toBeVisible();
-    expect(activity.queryByText(/legacy/)).toBeNull();
-    expect(activity.getAllByText(/· plan ·/)).toHaveLength(3);
+    expect(activity.queryByText(/orchestrate|legacy/)).toBeNull();
+    expect(activity.getAllByText(/· plan ·/)).toHaveLength(2);
     expect(await session.findByText('audit · initial_workflow · plan')).toBeVisible();
     expect(session.queryByText('audit · plan')).toBeNull();
     expect(session.queryByText('other · plan')).toBeNull();
@@ -794,7 +917,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     runs = [run, advanced];
     refresh();
     expect(await session.findByText('coding · build')).toBeVisible();
-    expect(activity.getByText('orchestrate · plan · active')).toBeVisible();
+    expect(activity.queryByText(/orchestrate/)).toBeNull();
     expect(card.getByText('coding · build · active')).toBeVisible();
     expect(activity.queryByText('audit · plan · failed')).toBeNull();
 
@@ -1142,7 +1265,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json(url.includes('/tasks/') ? detail : page);
     });
     const first = browse('/tasks/orch-alpha');
-    await screen.findByText('Check dependencies');
+    await screen.findByText('Check dependencies', { selector: 'summary span' });
     expect(await screen.findByRole('link', { name: /New failure/ })).toBeVisible();
     visibility.mockReturnValue('visible');
     fireEvent(document, new Event('visibilitychange'));
@@ -1248,6 +1371,48 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     render(<div hidden role="dialog" />);
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(chats).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('drags and persists docked widths, protects the timeline and resets on double-click', async () => {
+    localStorage.clear();
+    globalThis.fetch = vi.fn(async (input) =>
+      Response.json(String(input).endsWith('/outcomes') ? { outcomes: [] } : page),
+    );
+    const resize = observeWidth();
+    const first = browse();
+    resize(1300);
+    const handle = (side: string) =>
+      screen.getByRole('separator', { name: `Resize ${side} panel` });
+    for (const [side, dx] of [
+      ['Chats', 70],
+      ['Activity', -90],
+    ] as const) {
+      const target = handle(side);
+      target.setPointerCapture = vi.fn();
+      fireEvent.pointerDown(target, { clientX: 500, button: 0, pointerId: 1 });
+      fireEvent.pointerMove(target, { clientX: 500 + dx, pointerId: 1 });
+      fireEvent.pointerUp(target, { pointerId: 1 });
+    }
+    expect(localStorage.getItem('subfleet:chats-width')).toBe('330');
+    expect(localStorage.getItem('subfleet:activity-width')).toBe('410');
+    first.unmount();
+    browse();
+    resize(1300);
+    expect(handle('Chats')).toHaveAttribute('aria-valuenow', '330');
+    expect(handle('Activity')).toHaveAttribute('aria-valuenow', '410');
+    resize(920);
+    const width = (side: string) => Number(handle(side).getAttribute('aria-valuenow'));
+    expect(width('Chats') + width('Activity')).toBeLessThanOrEqual(560);
+    resize(1300);
+    fireEvent.doubleClick(handle('Chats'));
+    fireEvent.doubleClick(handle('Activity'));
+    expect(width('Chats')).toBe(260);
+    expect(width('Activity')).toBe(320);
+    resize(650);
+    fireEvent.click(screen.getByRole('button', { name: 'Chats' }));
+    expect(screen.queryByRole('separator')).toBeNull();
+    await screen.findByText(task.title);
+    localStorage.clear();
   });
 
   it('retains independent panel visibility across resize and reload without promoting a hidden side', async () => {

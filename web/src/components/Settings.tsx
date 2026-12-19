@@ -1,3 +1,4 @@
+import { Select } from 'antd';
 import type { Controls } from '../api/types';
 import type { Workbench } from '../state/useWorkbench';
 
@@ -35,46 +36,38 @@ export function Settings({
   const current = effective ? `${effective.model} ${effective.thinking}`.trim() : '';
   return (
     <div className="sf-settings">
-      <select
+      <Select
+        size="small"
         aria-label="Model"
-        title="Model for next turn"
+        showSearch={{ optionFilterProp: 'label' }}
+        placement="topLeft"
+        popupMatchSelectWidth={false}
+        listHeight={260}
+        placeholder="Model"
         disabled={disabled}
-        value={model ?? ''}
-        onChange={(event) => {
-          const next = event.target.value;
+        value={model || undefined}
+        options={models.map(({ model }) => ({ label: model, value: model }))}
+        onChange={(next: string) => {
           const options = models.find((m) => m.model === next)?.thinking ?? [];
           if (next === target?.model) setChoosing(undefined);
           else if (!options.length) submit(next, '');
           else if (target && options.includes(target.thinking)) submit(next, target.thinking);
           else setChoosing(next);
         }}
-      >
-        {!models.some((m) => m.model === model) && (
-          <option disabled value={model ?? ''}>
-            {model || 'Model'}
-          </option>
-        )}
-        {models.map((m) => (
-          <option key={m.model}>{m.model}</option>
-        ))}
-      </select>
+      />
       {!!levels.length && model && (
-        <select
+        <Select
+          size="small"
           aria-label="Thinking"
-          title="Thinking for next turn"
+          placement="topLeft"
+          popupMatchSelectWidth={false}
+          listHeight={220}
+          placeholder="Choose thinking"
           disabled={disabled}
-          value={thinking ?? ''}
-          onChange={(event) => submit(model, event.target.value)}
-        >
-          {!levels.includes(thinking ?? '') && (
-            <option disabled value={thinking ?? ''}>
-              {thinking || 'Choose thinking'}
-            </option>
-          )}
-          {levels.map((level) => (
-            <option key={level}>{level}</option>
-          ))}
-        </select>
+          value={thinking || undefined}
+          options={levels.map((value) => ({ value, label: value }))}
+          onChange={(value: string) => submit(model, value)}
+        />
       )}
       {(pending || choosing) && (
         <span className="sf-pill" title={current ? `Current turn: ${current}` : undefined}>

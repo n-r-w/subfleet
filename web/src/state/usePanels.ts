@@ -1,14 +1,36 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigationType } from 'react-router';
-import { usePreference } from './usePreference';
+import { usePreference, useStoredValue } from './usePreference';
 
 type Side = 'Chats' | 'Activity';
+
+const sizes = {
+  Chats: { min: 200, initial: 260, max: 420 },
+  Activity: { min: 240, initial: 320, max: 560 },
+};
+
+function useWidth(side: Side) {
+  const { min, initial, max } = sizes[side];
+  return useStoredValue(`subfleet:${side.toLowerCase()}-width`, initial, (raw) => {
+    const value = Number(raw);
+    return value >= min && value <= max ? value : initial;
+  });
+}
 
 export function usePanels() {
   const container = useRef<HTMLDivElement>(null);
   const [left, setLeft] = usePreference('subfleet:chats', 'open', 'closed');
   const [right, setRight] = usePreference('subfleet:activity', 'open', 'closed');
-  const [desktop, setDesktop] = useState(true);
+  const [chatsWidth, setChatsWidth] = useWidth('Chats');
+  const [activityWidth, setActivityWidth] = useWidth('Activity');
+  const [width, setWidth] = useState(window.innerWidth);
+  const desktop = width >= 920;
+  const budget = width - 360;
+  const leftWidth =
+    left === 'open'
+      ? Math.min(chatsWidth, budget - (right === 'open' ? sizes.Activity.min : 0))
+      : 0;
+  const rightWidth = right === 'open' ? Math.min(activityWidth, budget - leftWidth) : 0;
   const [floating, setFloating] = useState<Side>();
   const { key } = useLocation();
   const navigation = useNavigationType();
@@ -17,7 +39,7 @@ export function usePanels() {
 
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setDesktop(entry.contentRect.width >= 920);
+      if (entry) setWidth(Math.floor(entry.contentRect.width));
     });
     if (container.current) observer.observe(container.current);
     return () => observer.disconnect();
@@ -48,7 +70,22 @@ export function usePanels() {
       setPreference('open');
       if (!desktop) setFloating(side);
     }
-    return { side, visible, fixed: desktop, toggle, close };
+    const chats = side === 'Chats';
+    const { min, initial, max } = sizes[side];
+    const limit = Math.min(max, budget - (chats ? rightWidth : leftWidth));
+    const setWidth = chats ? setChatsWidth : setActivityWidth;
+    return {
+      side,
+      visible,
+      fixed: desktop,
+      toggle,
+      close,
+      width: chats ? leftWidth : rightWidth,
+      min,
+      max: limit,
+      resize: (value: number) => setWidth(Math.min(limit, Math.max(min, Math.round(value)))),
+      reset: () => setWidth(initial),
+    };
   }
   return {
     container,

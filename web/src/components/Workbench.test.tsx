@@ -2,7 +2,7 @@ import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { browse, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
-import { connect, managed, peer, ready, typeText } from '../test/workbench';
+import { chooseOption, connect, managed, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed workbench', () => {
   const activity = (
@@ -182,10 +182,51 @@ describe('Managed workbench', () => {
     expect(posts).toHaveLength(0);
   });
 
+  it('filters recent paths, selects in place and browses from the selected project', async () => {
+    const directories = Array.from({ length: 100 }, (_, i) => `/work/${i}/project`);
+    peer((path) => {
+      if (path === 'launch-options')
+        return Response.json({
+          directories,
+          configurations: ['One', 'Two', 'Three', 'Four', 'Five'],
+          workflows: [],
+          revision: 'r',
+        });
+      if (path.startsWith('directories'))
+        return Response.json({ path: '/work/78/project', entries: [] });
+    });
+    localStorage.setItem('subfleet:last-orchestrator', 'Five');
+    browse();
+    await connect();
+    fireEvent.click(screen.getByLabelText('New chat'));
+    const filter = await screen.findByLabelText('Filter recent projects');
+    expect(screen.getByRole('combobox', { name: 'Orchestrator' })).toBeEnabled();
+    await waitFor(() => expect(screen.getByTitle('Five')).toBeVisible());
+    expect(screen.queryByLabelText('Show hidden')).toBeNull();
+    expect(screen.queryByLabelText('Workflow')).toBeNull();
+    fireEvent.change(filter, { target: { value: 'WORK/78/' } });
+    expect(screen.getAllByRole('button', { name: /^\/work/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '/work/78/project' }));
+    expect(filter).toBeVisible();
+    expect(screen.getByText('Selected: /work/78/project')).toBeVisible();
+    expect(screen.getByText('Start chat').closest('button')).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Browse' }));
+    expect(screen.getByLabelText('Workspace path')).toHaveValue('/work/78/project');
+    expect(await screen.findByText('No subfolders')).toBeVisible();
+  });
+
   it('browses host folders and resolves once per click, retaining choices on rejection', async () => {
     const launches: Record<string, string>[] = [];
     const resolved: string[] = [];
+    let revision = 'r';
     peer((path, body) => {
+      if (path === 'launch-options')
+        return Response.json({
+          configurations: ['Review', 'Plan'],
+          workflows: ['audit'],
+          directories: ['/alias'],
+          revision,
+        });
       if (path.startsWith('directories')) {
         const query = new URLSearchParams(path.split('?')[1]);
         const cwd = query.get('path') ?? '/home';
@@ -202,8 +243,10 @@ describe('Managed workbench', () => {
       }
       if (path === 'workspace-resolution') {
         resolved.push(body.cwd ?? '');
-        if (body.cwd === '/stale')
+        if (body.cwd === '/stale') {
+          revision = 'next';
           return Response.json({ field: 'revision', error: 'Catalog changed' }, { status: 409 });
+        }
         if (body.cwd === '/bad')
           return Response.json(
             { field: 'cwd', error: 'missing directory', recovery: 'Choose another directory' },
@@ -228,8 +271,11 @@ describe('Managed workbench', () => {
     browse();
     await connect();
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
-    await screen.findByRole('option', { name: 'Plan' });
-    fireEvent.change(screen.getByLabelText('Orchestrator'), { target: { value: 'Plan' } });
+    expect(await screen.findByRole('button', { name: 'Review' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Browse' }));
     const input = screen.getByLabelText('Workspace path');
     await waitFor(() => expect(input).toHaveValue('/home'));
     expect(screen.queryByText('.hidden')).toBeNull();
@@ -240,12 +286,13 @@ describe('Managed workbench', () => {
     await waitFor(() => expect(screen.getByLabelText('Up one folder')).toBeEnabled());
     fireEvent.click(screen.getByLabelText('Up one folder'));
     expect(input).toHaveValue('/home');
-    const workflow = screen.getByLabelText(/Workflow/);
-    fireEvent.change(workflow, { target: { value: 'audit' } });
+    await chooseOption('Workflow', 'audit');
     fireEvent.click(screen.getByText('Cancel'));
     fireEvent.click(await screen.findByRole('button', { name: 'New chat' }));
-    await waitFor(() => expect(screen.getByLabelText(/Workflow/)).toHaveValue(''));
-    fireEvent.change(screen.getByLabelText(/Workflow/), { target: { value: 'audit' } });
+    await waitFor(() => expect(screen.getByText('Workflow: None')).toBeVisible());
+    fireEvent.click(screen.getByRole('button', { name: 'Plan' }));
+    await chooseOption('Workflow', 'audit');
+    fireEvent.click(screen.getByRole('button', { name: 'Browse' }));
     for (const [value, message] of [
       ['/bad', 'missing directory'],
       ['/stale', 'Catalog changed'],
@@ -254,11 +301,13 @@ describe('Managed workbench', () => {
       fireEvent.click(screen.getByText('Start chat'));
       await screen.findByText(new RegExp(message));
       expect(screen.getByLabelText('Workspace path')).toHaveValue(value);
-      expect(screen.getByLabelText('Orchestrator')).toHaveValue('Plan');
-      expect(screen.getByLabelText(/Workflow/)).toHaveValue('audit');
+      expect(screen.getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByText('audit', { selector: '.ant-select-content' })).toBeVisible();
       expect(launches).toHaveLength(0);
     }
+    fireEvent.click(screen.getByRole('button', { name: /Recent/ }));
     fireEvent.click(screen.getByRole('button', { name: /alias/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Browse' }));
     const path = screen.getByLabelText('Workspace path');
     await waitFor(() => expect(path).toHaveValue('/alias'));
     fireEvent.change(path, { target: { value: '/left/alias/..' } });
@@ -269,12 +318,13 @@ describe('Managed workbench', () => {
     fireEvent.click(start);
     expect(await screen.findByLabelText('Instruction')).toBeVisible();
     expect(resolved).toEqual(['/bad', '/stale', '/right']);
+    expect(localStorage.getItem('subfleet:last-orchestrator')).toBe('Plan');
     expect(launches).toEqual([
       {
         operation_id: expect.any(String),
         cwd: '/right',
         physical_cwd: '/actual',
-        revision: 'r',
+        revision: 'next',
         configuration: 'Plan',
         workflow: 'audit',
       },
@@ -781,8 +831,7 @@ describe('Managed workbench', () => {
     browse();
     await connect();
     fireEvent.click(screen.getByLabelText('New chat'));
-    await screen.findByRole('option', { name: 'Plan' });
-    fireEvent.change(screen.getByLabelText('Orchestrator'), { target: { value: 'Plan' } });
+    await screen.findByRole('button', { name: 'Plan' });
     fireEvent.click(screen.getByRole('button', { name: /alias/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start chat' })).toBeEnabled());
     fireEvent.click(screen.getByText('Start chat'));
@@ -1054,10 +1103,14 @@ describe('Managed workbench', () => {
     const original = await screen.findByRole('link', { name: 'keep' });
     expect(screen.getByRole('link', { name: 'remove' })).toBeVisible();
 
-    // Act by returning to the row after grant expiry without a reconnect or task switch.
-    fireEvent.scroll(scroller, { target: { scrollTop: 450 } });
-    await waitFor(() => expect(original).not.toBeInTheDocument());
+    // Act by using the header shortcut and returning after grant expiry.
+    const latest = await screen.findByRole('button', { name: 'Jump to latest' });
+    expect(latest.closest('header')).toContainElement(screen.getByText('Ready'));
     expired = true;
+    fireEvent.click(latest);
+    expect(await screen.findByText('Recent 19')).toBeVisible();
+    await waitFor(() => expect(screen.queryByLabelText('Jump to latest')).toBeNull());
+    await waitFor(() => expect(original).not.toBeInTheDocument());
     fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
 
     // Assert one source read, rechecking only the changed token.

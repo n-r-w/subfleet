@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { EditorView } from '@codemirror/view';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { detail, page, StubEventSource, task } from './shell';
 
@@ -71,6 +71,11 @@ export function peer(
     throw new Error(`Unexpected ${path}`);
   });
 }
+export async function chooseOption(label: string, value: string) {
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
+  fireEvent.click(await screen.findByText(value, { selector: '.ant-select-item-option-content' }));
+}
+
 export async function connect() {
   await waitFor(() => expect(StubEventSource.instances.at(-1)).toBeDefined());
   act(() => StubEventSource.instances.at(-1)?.emitOpen());

@@ -345,6 +345,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             launch={<Launch work={work} dismiss={dismiss} />}
             selected={id}
             onSelect={dismiss}
+            onNewInProject={work.live ? work.setLaunchIn : undefined}
             unseen={unseen}
             error={error}
           />

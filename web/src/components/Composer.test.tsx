@@ -3,7 +3,15 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { set } from 'idb-keyval';
 import { describe, expect, it, vi } from 'vitest';
 import { browse, PRIOR_DAY_ISO, StubEventSource, task } from '../test/shell';
-import { connect, managed, managedTask, peer, ready, typeText } from '../test/workbench';
+import {
+  chooseOption,
+  connect,
+  managed,
+  managedTask,
+  peer,
+  ready,
+  typeText,
+} from '../test/workbench';
 
 describe('Managed composer', () => {
   const image = { id: 'a/b', size: 50, width: 10, height: 20, media_type: 'image/png' };
@@ -650,30 +658,29 @@ describe('Managed composer', () => {
     typeText(field, 'Proceed');
     const primary = () => screen.getByRole('button', { name: `${action} ↵` });
     await waitFor(() => expect(primary()).toBeEnabled());
-    const choose = (value: string) =>
-      fireEvent.change(screen.getByLabelText('Model'), { target: { value } });
+    const choose = (value: string) => chooseOption('Model', value);
 
     // Act: switch to a model without a compatible thinking level.
-    choose('Deep');
+    await choose('Deep');
 
     // Assert neither submission gesture sends, while Steer remains independent.
     expect(primary()).toBeDisabled();
     fireEvent.keyDown(field, { key: 'Enter' });
     fireEvent.click(primary());
-    expect(screen.getByLabelText('Thinking')).toHaveValue('');
+    expect(screen.getByText('Choose thinking')).toBeVisible();
     if (active) {
       await chooseMode('Steer');
       expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeEnabled();
       await chooseMode('Queue');
     }
-    choose('Vision');
+    await choose('Vision');
     expect(primary()).toBeEnabled();
     expect(sent).toEqual([]);
 
     // Act: complete the pair or select a model that supports model-only selection.
-    choose('Deep');
-    if (active) choose('Auto');
-    else fireEvent.change(screen.getByLabelText('Thinking'), { target: { value: 'max' } });
+    await choose('Deep');
+    if (active) await choose('Auto');
+    else await chooseOption('Thinking', 'max');
 
     // Assert submission becomes available after exactly the requested settings were posted.
     await waitFor(() => expect(primary()).toBeEnabled());
@@ -687,6 +694,32 @@ describe('Managed composer', () => {
       ],
     ]);
     expect(field.textContent).toBe('Proceed');
+  });
+
+  it('filters models by case-insensitive substring without changing the selection', async () => {
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...ready,
+            controls: {
+              ...controls,
+              models: [...controls.models, { model: 'Deep', thinking: [] }],
+            },
+          },
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const model = await screen.findByRole('combobox', { name: 'Model' });
+    fireEvent.mouseDown(model);
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Vision' })).toBeVisible());
+    fireEvent.change(model, { target: { value: 'Ee' } });
+    expect(await screen.findByRole('option', { name: 'Deep' })).toBeVisible();
+    expect(screen.queryByRole('option', { name: 'Vision' })).toBeNull();
+    fireEvent.keyDown(model, { key: 'Escape', keyCode: 27 });
+    expect(screen.getByText('Vision', { selector: '.ant-select-content' })).toBeVisible();
   });
 
   it('keeps effective thinking until confirmed, routes local commands before images and requires workflow replacement confirmation', async () => {
@@ -723,7 +756,7 @@ describe('Managed composer', () => {
     await connect();
     const field = await screen.findByLabelText('Instruction');
     await waitFor(() => expect(screen.getByLabelText('Thinking')).toBeEnabled());
-    fireEvent.change(screen.getByLabelText('Thinking'), { target: { value: 'high' } });
+    await chooseOption('Thinking', 'high');
     await waitFor(() =>
       expect(sent[0]).toEqual([
         'tasks/orch-alpha/settings',
@@ -737,7 +770,7 @@ describe('Managed composer', () => {
         },
       ]),
     );
-    expect(screen.getByLabelText('Thinking')).toHaveValue('low');
+    expect(screen.getByText('low', { selector: '.ant-select-content' })).toBeVisible();
     fireEvent.paste(field, {
       clipboardData: { files: [new File(['bad'], 'bad.gif', { type: 'image/gif' })] },
     });
@@ -860,7 +893,10 @@ describe('Managed composer', () => {
       // Act: replace the advertisement without retyping the name.
       revision++;
       changed();
+      const model = screen.getByRole('combobox', { name: 'Model' });
+      fireEvent.mouseDown(model);
       await screen.findByRole('option', { name: 'Model 5' });
+      fireEvent.keyDown(model, { key: 'Escape', keyCode: 27 });
 
       // Assert arrival alone cannot grant new command intent, even on an argument edit.
       if (initial === 'edited') {

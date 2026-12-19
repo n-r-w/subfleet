@@ -1,9 +1,10 @@
 import { FolderOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Input, Modal } from 'antd';
+import { Button, Input, Modal, Select } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError, launchOptions, listDirectories, resolveWorkspace } from '../api/client';
+import { useStoredValue } from '../state/usePreference';
 import { taskPath } from '../state/useReview';
 import type { Workbench } from '../state/useWorkbench';
 import { OperationStatus } from './ManagedControls';
@@ -13,7 +14,10 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
   const [folder, setFolder] = useState<string>();
   const [typed, setTyped] = useState<string>();
   const [hidden, setHidden] = useState(false);
-  const [name, setName] = useState('');
+  const [last, remember] = useStoredValue('subfleet:last-orchestrator', '', String);
+  const [choice, setChoice] = useState<string>();
+  const [tab, setTab] = useState<'recent' | 'browse'>();
+  const [filter, setFilter] = useState('');
   const [workflow, setWorkflow] = useState('');
   const [checking, setChecking] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -23,16 +27,22 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
     queryFn: ({ signal }) => launchOptions(signal),
     enabled: open && work.live,
   });
+  const data = options.data;
+  const configurations = data?.configurations ?? [];
+  const name = choice ?? (configurations.includes(last) ? last : configurations[0]);
+  const recent = data?.directories ?? [];
+  const browsing = tab ? tab === 'browse' : !!data && !recent.length;
+  const search = filter.trim().toLowerCase();
+  const matches = search ? recent.filter((path) => path.toLowerCase().includes(search)) : recent;
   const listing = useQuery({
     queryKey: ['directories', folder, hidden],
     queryFn: ({ signal }) => listDirectories(folder, hidden, signal),
-    enabled: open && work.live,
+    enabled: open && work.live && browsing && typed === undefined,
     retry: false,
     refetchOnWindowFocus: false,
   });
   const directory = listing.isSuccess && listing.fetchStatus === 'idle' ? listing.data : undefined;
-  const cwd = typed ?? directory?.path ?? folder ?? '';
-  const data = options.data;
+  const cwd = typed ?? (browsing ? directory?.path : undefined) ?? folder ?? '';
   const error = work.errors.create;
   const field = error instanceof ApiError ? error.field : undefined;
   const blocked =
@@ -40,8 +50,19 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
     !!work.pending('create') ||
     checking ||
     options.isFetching ||
-    (typed === undefined && !directory);
+    (browsing && typed === undefined && !directory);
   const missingWorkflow = workflow && !data?.workflows.includes(workflow);
+
+  // Refresh rejected choices without changing the submitted selection or retrying creation.
+  const { refetch } = options;
+  useEffect(() => {
+    if (
+      open &&
+      work.live &&
+      (field === 'revision' || field === 'configuration' || field === 'workflow')
+    )
+      void refetch();
+  }, [open, work.live, field, refetch]);
 
   useEffect(() => () => request.current?.abort(), []);
   const { launchIn, setLaunchIn } = work;
@@ -50,6 +71,9 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
     request.current?.abort();
     setChecking(false);
     setWorkflow('');
+    setTab('browse');
+    setFilter('');
+    setChoice(undefined);
     setFolder(launchIn);
     setTyped(undefined);
     setOpen(true);
@@ -61,8 +85,13 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
     setChecking(false);
     work.report('create');
   }
-  function browse(path?: string) {
+  function selectOrchestrator(value: string) {
     clear();
+    setChoice(value);
+  }
+  function selectPath(mode: 'browse' | 'recent' | undefined, path?: string) {
+    clear();
+    setTab(mode);
     setFolder(path);
     setTyped(undefined);
   }
@@ -72,11 +101,12 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
     clear();
   }
   async function start() {
-    if (!data || blocked) return;
+    if (!data || !name || blocked) return;
     clear();
     const controller = new AbortController();
     request.current = controller;
     setChecking(true);
+    setChoice(name);
     try {
       const resolved = await resolveWorkspace(
         { cwd, configuration: name, revision: data.revision },
@@ -94,6 +124,7 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
         },
       });
       if (!receipt || controller.signal.aborted) return;
+      remember(resolved.configuration);
       close();
       work.acknowledgeCreation();
       dismiss();
@@ -126,7 +157,9 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
         disabled={!work.live}
         icon={<PlusOutlined />}
         onClick={() => {
-          browse();
+          setChoice(undefined);
+          setFilter('');
+          selectPath(undefined);
           setOpen(true);
         }}
       >
@@ -150,132 +183,200 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
               Configure a managed orchestrator and reload config to start a chat.
             </div>
           )}
-          <div className="sf-row">
-            <strong>Workspace</strong>
-            <label>
-              <input
-                type="checkbox"
-                checked={hidden}
-                onChange={(e) => setHidden(e.target.checked)}
-              />{' '}
-              Show hidden
-            </label>
-          </div>
-          {!!data?.directories.length && (
-            <section className="sf-recent" aria-label="Recent workspaces">
-              <small>Recent</small>
-              {data.directories.map((path) => (
-                <Button
-                  size="small"
-                  key={path}
-                  title={path}
-                  aria-label={path}
-                  onClick={() => browse(path)}
-                >
-                  {path.split('/').filter(Boolean).at(-1) || path}
-                </Button>
-              ))}
-            </section>
-          )}
-          <div className="sf-browser">
-            <div className="sf-path-bar">
-              <Button
-                size="small"
-                type="text"
-                aria-label="Up one folder"
-                title="Up one folder"
-                disabled={!directory?.parent_path || typed !== undefined}
-                onClick={() => browse(directory?.parent_path)}
-              >
-                ↑
-              </Button>
-              <Input
-                size="small"
-                aria-label="Workspace path"
-                placeholder="/path/on/subfleet/host"
-                value={cwd}
-                aria-invalid={field === 'cwd'}
-                onChange={(e) => {
-                  clear();
-                  setTyped(e.target.value);
-                }}
-                onPressEnter={() => {
-                  if (cwd) browse(cwd);
-                }}
-              />
-            </div>
-            <div className="sf-directories" key={folder}>
-              {typed !== undefined ? (
-                <small>Press Enter to browse this path.</small>
-              ) : listing.error ? (
-                !error && <div role="alert">{listing.error.message}</div>
-              ) : !directory ? (
-                <small>Loading folders…</small>
-              ) : !directory.entries.length ? (
-                <small>No subfolders</small>
+          {!!configurations.length && (
+            <div className="sf-orchestrators">
+              <strong>Orchestrator</strong>
+              {choice && !configurations.includes(choice) && (
+                <div role="alert">Orchestrator {choice} unavailable.</div>
+              )}
+              {configurations.length <= 4 ? (
+                <fieldset aria-label="Orchestrator">
+                  {configurations.map((value) => (
+                    <Button
+                      key={value}
+                      title={value}
+                      size="small"
+                      type={value === name ? 'primary' : 'text'}
+                      aria-pressed={value === name}
+                      onClick={() => selectOrchestrator(value)}
+                    >
+                      {value}
+                    </Button>
+                  ))}
+                </fieldset>
               ) : (
-                directory.entries.map((entry) => (
-                  <button key={entry.path} type="button" onClick={() => browse(entry.path)}>
-                    <FolderOutlined aria-hidden="true" />
-                    <span>{entry.name}</span>
-                    {entry.is_git && <b className="sf-pill">git</b>}
-                  </button>
-                ))
+                <Select
+                  aria-label="Orchestrator"
+                  showSearch
+                  size="small"
+                  listHeight={220}
+                  aria-invalid={field === 'configuration' || field === 'revision'}
+                  value={name}
+                  onChange={selectOrchestrator}
+                  options={configurations.map((value) => ({ value, label: value }))}
+                />
               )}
             </div>
-          </div>
-          <div className="sf-launch-choices">
-            <label>
-              Orchestrator
-              <select
-                value={name}
-                aria-invalid={field === 'configuration' || field === 'revision'}
-                onChange={(e) => {
+          )}
+          {data && (
+            <div className="sf-row">
+              <div className="sf-directory-modes">
+                <Button
+                  type="text"
+                  size="small"
+                  aria-pressed={!browsing}
+                  onClick={() => selectPath('recent', cwd || undefined)}
+                >
+                  Recent{recent.length ? ` (${recent.length})` : ''}
+                </Button>
+                <Button
+                  type="text"
+                  size="small"
+                  aria-pressed={browsing}
+                  onClick={() => selectPath('browse', cwd || undefined)}
+                >
+                  Browse
+                </Button>
+              </div>
+              {browsing && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={hidden}
+                    onChange={(e) => setHidden(e.target.checked)}
+                  />{' '}
+                  Show hidden
+                </label>
+              )}
+            </div>
+          )}
+          {data && !browsing && (
+            <>
+              <Input
+                size="small"
+                allowClear
+                placeholder="Filter recent projects…"
+                aria-label="Filter recent projects"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+              <section
+                className="sf-directories"
+                data-long={recent.length > 7}
+                aria-label="Recent workspaces"
+              >
+                {!matches.length && (
+                  <small>{recent.length ? 'No matching projects' : 'No recent projects'}</small>
+                )}
+                {matches.map((path) => (
+                  <button
+                    type="button"
+                    key={path}
+                    title={path}
+                    aria-label={path}
+                    aria-pressed={cwd === path}
+                    onClick={() => selectPath('recent', path)}
+                  >
+                    <FolderOutlined aria-hidden="true" />
+                    <strong>{path.split('/').filter(Boolean).at(-1) || path}</strong>
+                    <small>{path.slice(0, path.lastIndexOf('/')) || '/'}</small>
+                  </button>
+                ))}
+              </section>
+            </>
+          )}
+          {browsing && (
+            <>
+              <div className="sf-path-bar">
+                <Button
+                  size="small"
+                  type="text"
+                  aria-label="Up one folder"
+                  title="Up one folder"
+                  disabled={!directory?.parent_path || typed !== undefined}
+                  onClick={() => selectPath('browse', directory?.parent_path)}
+                >
+                  ↑
+                </Button>
+                <Input
+                  size="small"
+                  aria-label="Workspace path"
+                  placeholder="/path/on/subfleet/host"
+                  value={cwd}
+                  aria-invalid={field === 'cwd'}
+                  onChange={(e) => {
+                    clear();
+                    setTyped(e.target.value);
+                  }}
+                  onPressEnter={() => {
+                    if (cwd) selectPath('browse', cwd);
+                  }}
+                />
+              </div>
+              <div className="sf-directories" key={folder}>
+                {typed !== undefined ? (
+                  <small>Press Enter to browse this path.</small>
+                ) : listing.error ? (
+                  !error && <div role="alert">{listing.error.message}</div>
+                ) : !directory ? (
+                  <small>Loading folders…</small>
+                ) : !directory.entries.length ? (
+                  <small>No subfolders</small>
+                ) : (
+                  directory.entries.map((entry) => (
+                    <button
+                      key={entry.path}
+                      type="button"
+                      onClick={() => selectPath('browse', entry.path)}
+                    >
+                      <FolderOutlined aria-hidden="true" />
+                      <span>{entry.name}</span>
+                      {entry.is_git && <b className="sf-pill">git</b>}
+                    </button>
+                  ))
+                )}
+              </div>
+            </>
+          )}
+          {cwd && (
+            <code className="sf-selected" title={cwd}>
+              Selected: {cwd}
+            </code>
+          )}
+          {missingWorkflow && (
+            <div role="alert">
+              Workflow {workflow} unavailable.{' '}
+              <Button
+                type="link"
+                size="small"
+                onClick={() => {
                   clear();
-                  setName(e.target.value);
+                  setWorkflow('');
                 }}
               >
-                <option value="">Choose configuration</option>
-                {name && !data?.configurations.includes(name) && (
-                  <option disabled value={name}>
-                    {name} (unavailable)
-                  </option>
-                )}
-                {data?.configurations.map((choice) => (
-                  <option key={choice}>{choice}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Workflow (optional)
-              <select
-                value={workflow}
-                aria-invalid={field === 'workflow' || !!missingWorkflow}
-                onChange={(e) => {
-                  clear();
-                  setWorkflow(e.target.value);
-                }}
-              >
-                <option value="">None</option>
-                {missingWorkflow && (
-                  <option disabled value={workflow}>
-                    {workflow} (unavailable)
-                  </option>
-                )}
-                {data?.workflows.map((choice) => (
-                  <option key={choice}>{choice}</option>
-                ))}
-              </select>
-            </label>
-          </div>
+                Clear
+              </Button>
+            </div>
+          )}
           {recovered}
           <OperationStatus work={work} id="create" />
           <div className="sf-launch-footer">
-            {(options.error ||
-              field === 'revision' ||
-              field === 'configuration' ||
-              field === 'workflow' ||
-              !!missingWorkflow) && (
+            {!!data?.workflows.length && (
+              <Select
+                size="small"
+                aria-label="Workflow"
+                allowClear
+                placeholder="Workflow: None"
+                aria-invalid={field === 'workflow' || !!missingWorkflow}
+                value={workflow || undefined}
+                onChange={(value) => {
+                  clear();
+                  setWorkflow(value ?? '');
+                }}
+                options={data.workflows.map((value) => ({ value, label: value }))}
+              />
+            )}
+            {(!data || !!options.error || !configurations.length || !!missingWorkflow) && (
               <Button
                 type="text"
                 size="small"
@@ -293,7 +394,11 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
             <Button
               type="primary"
               disabled={
-                blocked || !cwd.trim() || !data?.configurations.includes(name) || !!missingWorkflow
+                blocked ||
+                !cwd.trim() ||
+                !name ||
+                !configurations.includes(name) ||
+                !!missingWorkflow
               }
               onClick={start}
             >
