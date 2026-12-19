@@ -44,6 +44,7 @@ var (
 	_ executionuc.AgentHandle       = (*handle)(nil)
 	_ executionuc.ManagedCommander  = (*handle)(nil)
 	_ executionuc.ManagedSelector   = (*handle)(nil)
+	_ executionuc.ManagedSteerer    = (*handle)(nil)
 	_ executionuc.ManagedRetainable = (*handle)(nil)
 )
 
@@ -57,6 +58,7 @@ const (
 	openCommand
 	nativeCommand
 	selectCommand
+	steerCommand
 )
 
 // command delivers one AgentHandle method call to the protocol-owner goroutine.
@@ -142,6 +144,14 @@ func (h *handle) Command(ctx context.Context, action chat.Action) error {
 func (h *handle) SelectSettings(ctx context.Context, choice chat.Selection) error {
 	cmd := newCommand(ctx, selectCommand)
 	cmd.choice = choice
+	return h.execute(cmd).err
+}
+
+// Steer dispatches concurrent mid-turn guidance when the active ACP profile supports steering.
+func (h *handle) Steer(ctx context.Context, action chat.Action, images []chat.ImageInput) error {
+	cmd := newCommand(ctx, steerCommand)
+	cmd.action = action
+	cmd.input.Images = images
 	return h.execute(cmd).err
 }
 

@@ -10,7 +10,7 @@
 | ISS.06 | Open | [Expanded watch omits arguments expected by the recovery case for a failed `subagent_list`](watch-recovered-subagent-list/problem.md) |
 | ISS.07 | Fixed | [MCP tool descriptions, input schemas, annotations, and companion guidance have gaps and inconsistencies for agents](mcp-tool-descriptions-minimal-sufficiency/problem.md) |
 | ISS.08 | Fixed | [Session header `Last change` timestamp stays stale during active work and should be replaced with agent work duration](session-header-last-change-duration/problem.md) |
-| ISS.09 | Open | [Antigravity ACP sessions in the web UI ignore the Steer sending mode and remain locked to Queue while working](acp-antigravity-web-steering/problem.md) |
+| ISS.09 | Fixed | [Antigravity ACP sessions in the web UI ignore the Steer sending mode and remain locked to Queue while working](acp-antigravity-web-steering/problem.md) |
 | ISS.10 | Fixed | [Web Workbench keeps submitted text in the composer and duplicates "Sending" status while an admitted message awaits delivery acknowledgement](web-composer-admitted-sending-duplication/problem.md) |
 | ISS.11 | Open | [Web Workbench opens attached images in a new tab/page instead of an in-page preview, risking loss of composer draft](web-image-attachment-lightbox/problem.md) |
 | ISS.12 | Open | [Copy button placement and visibility are inconsistent between main chat history and subagent transcripts](web-copy-button-inconsistency/problem.md) |

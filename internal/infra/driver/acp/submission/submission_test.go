@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
@@ -253,4 +254,206 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	require.Equal(t, executionuc.Output, emitted[len(emitted)-2].Kind)
 	require.Equal(t, "turn1-diag", emitted[len(emitted)-2].Progress.MustGet().Text)
 	require.Equal(t, executionuc.TurnSettled, emitted[len(emitted)-1].Kind)
+}
+
+func newManagedSteerTestState(supports bool, out *bytes.Buffer, emitted *[]executionuc.DriverEvent) submission.State {
+	var nextID int64
+	return submission.State{
+		Managed:          true,
+		Epoch:            3,
+		SupportsSteering: supports,
+		Instructions:     "",
+		NativePrompt:     true,
+		FirstPromptSent:  false,
+		Coalescer:        updates.NewCoalescer(nil, nil, nil),
+		Classify:         nil,
+		PlanRetry:        nil,
+		BeforeTurn:       func() {},
+		NextID: func() int64 {
+			nextID++
+			return nextID
+		},
+		Write: out,
+		Emit: func(_ context.Context, ev executionuc.DriverEvent) error {
+			*emitted = append(*emitted, ev)
+			return nil
+		},
+	}
+}
+
+// TestSteerManagedWithImageAndStepBoundary verifies managed steering sends image blocks and correlates ItemID.
+func TestSteerManagedWithImageAndStepBoundary(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an active managed turn on attempt 7 with steering enabled.
+	var out bytes.Buffer
+	var emitted []executionuc.DriverEvent
+	st := newManagedSteerTestState(true, &out, &emitted)
+	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Images:    nil,
+		AttemptID: 7,
+		Text:      "turn1",
+		Context:   "ctx",
+	}, false))
+	action := chat.Action{
+		Images:             nil,
+		ID:                 "op-steer-1",
+		Kind:               chat.Steer,
+		Text:               "adjust",
+		AttemptID:          7,
+		CapabilityRevision: 1,
+	}
+	img := chat.Image{
+		ID:        "img-1",
+		MediaType: chat.PNG,
+		Size:      4,
+		Width:     1,
+		Height:    1,
+	}
+	images := []chat.ImageInput{{
+		Image: img,
+		Data:  []byte("png!"),
+	}}
+
+	// Act: send managed steer, cross step boundary, retire turn 1 RPC, and settle steered RPC.
+	require.NoError(t, st.SteerManaged(t.Context(), "s1", action, images))
+	require.Contains(t, out.String(), `"text":"adjust"`)
+	require.Contains(t, out.String(), `"type":"image"`)
+	require.Contains(t, out.String(), `"mimeType":"image/png"`)
+	require.NoError(t, st.HandleStepBoundary(t.Context()))
+	handled, _, err := st.HandleResponse(t.Context(), framing.Envelope{
+		Version: framing.RPCVersion,
+		ID:      jsontext.Value("1"),
+		Method:  "",
+		Params:  nil,
+		Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+		Error:   nil,
+	})
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.True(t, st.Active())
+	handled, _, err = st.HandleResponse(t.Context(), framing.Envelope{
+		Version: framing.RPCVersion,
+		ID:      jsontext.Value("2"),
+		Method:  "",
+		Params:  nil,
+		Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+		Error:   nil,
+	})
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.False(t, st.Active())
+
+	// Assert TurnEffect and SteeringDelivered carry the operation ItemID before TurnSettled.
+	require.Equal(t, executionuc.TurnEffect, emitted[1].Kind)
+	require.Equal(t, "op-steer-1", emitted[1].ItemID)
+	require.Equal(t, executionuc.SteeringDelivered, emitted[2].Kind)
+	require.Equal(t, "op-steer-1", emitted[2].ItemID)
+	require.Equal(t, executionuc.TurnSettled, emitted[len(emitted)-1].Kind)
+}
+
+// TestSteerManagedPromotesOnEndTurnWithoutUsageUpdate verifies fallback delivery when turn 1 ends before usage_update.
+func TestSteerManagedPromotesOnEndTurnWithoutUsageUpdate(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an active managed turn with a buffered chunk and queued steer.
+	var out bytes.Buffer
+	var emitted []executionuc.DriverEvent
+	st := newManagedSteerTestState(true, &out, &emitted)
+	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Images:    nil,
+		AttemptID: 9,
+		Text:      "turn1",
+		Context:   "",
+	}, false))
+	st.Coalescer.Handle(jsontext.Value(
+		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"pre"}}}`,
+	), true)
+	require.NoError(t, st.SteerManaged(t.Context(), "s1", chat.Action{
+		Images:             nil,
+		ID:                 "op-steer-2",
+		Kind:               chat.Steer,
+		Text:               "next",
+		AttemptID:          9,
+		CapabilityRevision: 1,
+	}, nil))
+
+	// Act: first prompt ends with end_turn before any usage_update notification arrives.
+	handled, _, err := st.HandleResponse(t.Context(), framing.Envelope{
+		Version: framing.RPCVersion,
+		ID:      jsontext.Value("1"),
+		Method:  "",
+		Params:  nil,
+		Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+		Error:   nil,
+	})
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.True(t, st.Active())
+
+	// Assert buffered output flushed before SteeringDelivered and turn 2 settles cleanly.
+	require.Equal(t, executionuc.Output, emitted[2].Kind)
+	require.Equal(t, "pre", emitted[2].Progress.MustGet().Text)
+	require.Equal(t, executionuc.SteeringDelivered, emitted[3].Kind)
+	require.Equal(t, "op-steer-2", emitted[3].ItemID)
+	handled, _, err = st.HandleResponse(t.Context(), framing.Envelope{
+		Version: framing.RPCVersion,
+		ID:      jsontext.Value("2"),
+		Method:  "",
+		Params:  nil,
+		Result:  jsontext.Value(`{"stopReason":"end_turn"}`),
+		Error:   nil,
+	})
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.False(t, st.Active())
+}
+
+// TestSteerManagedRefusals verifies unsupported, idle, wrong-attempt, and duplicate steers return RefusalError.
+func TestSteerManagedRefusals(t *testing.T) {
+	t.Parallel()
+
+	// Arrange states covering unsupported steering, idle state, mismatched attempt, and duplicate steer.
+	var out bytes.Buffer
+	var emitted []executionuc.DriverEvent
+	action := chat.Action{
+		Images:             nil,
+		ID:                 "op-s",
+		Kind:               chat.Steer,
+		Text:               "hi",
+		AttemptID:          5,
+		CapabilityRevision: 1,
+	}
+
+	// Act & Assert: idle or unsupported states refuse with ErrStaleHandle.
+	unsupported := newManagedSteerTestState(false, &out, &emitted)
+	require.NoError(t, unsupported.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Images:    nil,
+		AttemptID: 5,
+		Text:      "turn1",
+		Context:   "",
+	}, false))
+	var ref executionuc.RefusalError
+	require.ErrorAs(t, unsupported.SteerManaged(t.Context(), "s1", action, nil), &ref)
+	require.ErrorIs(t, ref.Cause, executionuc.ErrStaleHandle)
+
+	idle := newManagedSteerTestState(true, &out, &emitted)
+	require.ErrorAs(t, idle.SteerManaged(t.Context(), "s1", action, nil), &ref)
+	require.ErrorIs(t, ref.Cause, executionuc.ErrStaleHandle)
+
+	// Act & Assert: mismatched attempt and duplicate concurrent steer refuse with ErrStaleHandle.
+	active := newManagedSteerTestState(true, &out, &emitted)
+	require.NoError(t, active.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Images:    nil,
+		AttemptID: 5,
+		Text:      "turn1",
+		Context:   "",
+	}, false))
+	wrong := action
+	wrong.AttemptID = 6
+	require.ErrorAs(t, active.SteerManaged(t.Context(), "s1", wrong, nil), &ref)
+	require.ErrorIs(t, ref.Cause, executionuc.ErrStaleHandle)
+	require.NoError(t, active.SteerManaged(t.Context(), "s1", action, nil))
+	require.ErrorAs(t, active.SteerManaged(t.Context(), "s1", action, nil), &ref)
+	require.ErrorIs(t, ref.Cause, executionuc.ErrStaleHandle)
 }

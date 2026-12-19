@@ -94,6 +94,7 @@ func (s *State) clearTurnState() {
 	s.activeAttemptID = 0
 	s.pendingSteerID = 0
 	s.pendingSteerAttemptID = 0
+	s.pendingSteerItemID = ""
 	s.supersededID = 0
 	s.retryPending = false
 	s.retryAttempt = 0

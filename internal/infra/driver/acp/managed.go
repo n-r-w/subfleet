@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -159,6 +160,7 @@ func (p *protocol) applyManagedSession(ctx context.Context, result handshake.Ses
 	if settingsErr := p.applySettings(launch, p.call, choice); settingsErr != nil {
 		return settingsErr
 	}
+	p.sub.SupportsSteering = p.profile.SupportsSteering(p.caps)
 	if publishErr := p.publishCapabilities(launch); publishErr != nil {
 		return publishErr
 	}
@@ -177,6 +179,11 @@ type managedItems struct {
 func (p *protocol) scopeManaged(event *executionuc.DriverEvent) {
 	if event.Kind == executionuc.GuidedInputSent {
 		p.items = managedItems{}
+		return
+	}
+	if event.Kind == executionuc.SteeringDelivered {
+		p.items.kind = ""
+		return
 	}
 	if event.Kind != executionuc.Output && event.Kind != executionuc.TurnSettled {
 		return
@@ -223,4 +230,17 @@ func (p *protocol) command(ctx context.Context, action chat.Action) error {
 	p.commandActive = true
 	defer func() { p.commandActive = false }()
 	return p.sub.Command(cmd, p.rpc, p.sessionID, action.Text)
+}
+
+func (p *protocol) steer(ctx context.Context, action chat.Action, images []chat.ImageInput) error {
+	if !p.sub.Managed || !p.sub.SupportsSteering || action.CapabilityRevision != p.revision {
+		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
+	}
+	writeCtx, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+	defer cancel()
+	err := p.sub.SteerManaged(writeCtx, p.sessionID, action, images)
+	if errors.Is(err, framing.ErrWriteFrame) && p.loss == nil {
+		p.loss = p.withStderr(err)
+	}
+	return err
 }

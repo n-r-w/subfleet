@@ -27,13 +27,14 @@ func (p *protocol) capabilities() chat.Capabilities {
 		Model:    model.CurrentValue,
 		Thinking: thinking.CurrentValue,
 	}
+	steer := p.profile.SupportsSteering(p.caps)
 	caps := chat.Capabilities{
 		Revision:    p.revision,
 		Effective:   mo.TupleToOption(actual, model.CurrentValue != ""),
 		Models:      nil,
 		Commands:    nil,
-		Steer:       false,
-		SteerImages: false,
+		Steer:       steer,
+		SteerImages: steer && p.caps.Images,
 		ImageCounts: nil,
 		ImageBytes:  chat.MaxTotalBytes,
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -28,15 +29,7 @@ func (s *State) submitManaged(ctx context.Context, sessionID string, input execu
 	if input.Text != "" {
 		blocks = append(blocks, textBlock(input.Text))
 	}
-	const image = "image"
-	for _, part := range input.Images {
-		blocks = append(blocks, promptBlock{
-			Type: image,
-			Text: "",
-			Data: part.Data,
-			MIME: part.MediaType,
-		})
-	}
+	blocks = appendImageBlocks(blocks, input.Images)
 	barrier := executionuc.NewBarrierEvent(executionuc.GuidedInputSent, s.Epoch).ForAttempt(input.AttemptID)
 	if err := s.Emit(ctx, barrier); err != nil {
 		return err
@@ -54,6 +47,53 @@ func (s *State) submitManaged(ctx context.Context, sessionID string, input execu
 	s.activeID = id
 	s.activeAttemptID = input.AttemptID
 	return nil
+}
+
+// SteerManaged dispatches concurrent mid-turn guidance with optional image blocks.
+func (s *State) SteerManaged(
+	ctx context.Context, sessionID string, action chat.Action, images []chat.ImageInput,
+) error {
+	if !s.Managed || !s.SupportsSteering || !s.Active() ||
+		s.activeAttemptID != action.AttemptID || s.pendingSteerID != 0 {
+		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
+	}
+	barrier := executionuc.NewBarrierEvent(executionuc.TurnEffect, s.Epoch).ForAttempt(action.AttemptID)
+	barrier.ItemID = action.ID
+	if err := s.Emit(ctx, barrier); err != nil {
+		return executionuc.RefusalError{Cause: err}
+	}
+	blocks := make([]promptBlock, 0, 1+len(images))
+	if action.Text != "" {
+		blocks = append(blocks, textBlock(action.Text))
+	}
+	blocks = appendImageBlocks(blocks, images)
+	id := s.NextID()
+	params := promptParams{
+		SessionID: sessionID,
+		Prompt:    blocks,
+	}
+	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, params); err != nil {
+		return err
+	}
+	s.pendingSteerID = id
+	s.pendingSteerAttemptID = action.AttemptID
+	s.pendingSteerItemID = action.ID
+	s.pendingSteerIsCommand = false
+	s.pendingSteerBlocks = blocks
+	return nil
+}
+
+func appendImageBlocks(blocks []promptBlock, images []chat.ImageInput) []promptBlock {
+	const image = "image"
+	for _, part := range images {
+		blocks = append(blocks, promptBlock{
+			Type: image,
+			Text: "",
+			Data: part.Data,
+			MIME: part.MediaType,
+		})
+	}
+	return blocks
 }
 
 // Command keeps an advertised native command outside ordinary input and workflow delivery.

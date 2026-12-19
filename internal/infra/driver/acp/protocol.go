@@ -77,6 +77,8 @@ func (h *handle) run(
 				err = p.command(cmd.ctx, cmd.action)
 			case selectCommand:
 				err = p.selectSettings(cmd.ctx, cmd.choice)
+			case steerCommand:
+				err = p.steer(cmd.ctx, cmd.action, cmd.input.Images)
 			case resumeCommand:
 				err = p.confirmResume(cmd.ctx, cmd.backendID)
 			case submitCommand:

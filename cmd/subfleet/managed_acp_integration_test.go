@@ -30,7 +30,7 @@ func TestWorkbenchACP(t *testing.T) {
 		"tool", "discovery", "disconnect", "refusal", "late-tool", "controls", "clamp", "load", "wrong-id",
 		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored", "command-failure", "echo", "switch",
 		"fixed", "generic-controls", "generic-approval", "generic-ignored", "generic-load",
-		"startup-retry", "startup-late", "startup-listed", "startup-cancel",
+		"steer", "startup-retry", "startup-late", "startup-listed", "startup-cancel",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario) })
 	}
@@ -83,6 +83,53 @@ func checkWorkflowSwitch(
 		run.RunId = *selected.JSON202.RunId
 		run.Revision = *selected.JSON202.Revision
 	}
+}
+
+func checkACPSteer(
+	t *testing.T,
+	ctx context.Context,
+	client *operator.ClientWithResponses,
+	id string,
+	wait func(func(*operator.WebTaskResponse) bool) *operator.WebTaskResponse,
+	settled func(*operator.WebTaskResponse) bool,
+) {
+	t.Helper()
+	// Wait until the first turn is acknowledged and steering with images is enabled.
+	v := wait(func(cur *operator.WebTaskResponse) bool {
+		return cur.Chat.Status == "working" && cur.Chat.Controls.CanSteer &&
+			cur.Chat.Controls.SteerImages != nil
+	})
+	steerMsg := operator.WebMessage{
+		OperationId:        "steer",
+		Text:               "steer now",
+		Epoch:              &v.Chat.Epoch,
+		CapabilityRevision: &v.Chat.Controls.CapabilityRevision,
+		Command:            nil,
+		SteerAttempt:       v.Chat.AttemptId,
+	}
+	steered, err := upload.SendMessage(ctx, t, client, id, steerMsg, screenshot(t, "png"))
+	require.NoError(t, err)
+	require.NotNil(t, steered.JSON202, string(steered.Body))
+	v = wait(settled)
+	op, err := client.GetOperationWithResponse(ctx, "steer")
+	require.NoError(t, err)
+	require.NotNil(t, op.JSON200)
+	require.Equal(t, "completed", op.JSON200.Disposition)
+	require.Equal(t, "completed", string(*v.Chat.Outcome))
+	var sawSteered, sawFinished bool
+	for _, item := range v.Timeline {
+		if item.Kind == "turn_steered" && item.Chat != nil {
+			require.Equal(t, "steer now", *item.Chat.Text)
+			require.Len(t, lo.FromPtr(item.Chat.Images), 1)
+			sawSteered = true
+		}
+		if item.Kind == "turn_finished" && item.Chat != nil {
+			require.Equal(t, "steered answer", *item.Chat.Text)
+			sawFinished = true
+		}
+	}
+	require.True(t, sawSteered, "expected turn_steered event in timeline")
+	require.True(t, sawFinished, "expected turn_finished with steered answer")
 }
 
 func checkACPHistory(t *testing.T, timeline []operator.WebTaskActivity) {
@@ -305,7 +352,7 @@ orchestrator:
 	require.True(t, v.Chat.CanSend)
 	require.Len(t, v.Workflows, 1)
 	c := v.Chat.Controls
-	require.False(t, c.Steer)
+	require.Equal(t, !generic, c.Steer)
 	require.Equal(t, "high", c.Effective.Thinking)
 	require.Len(t, c.Commands, 1)
 	require.Equal(t, "/compact", c.Commands[0].Name)
@@ -321,6 +368,15 @@ orchestrator:
 		checkWorkflowSwitch(t, ctx, client, options.JSON200.Revision, v, msg, func() *operator.WebTaskResponse {
 			return wait(settled)
 		})
+		return
+	}
+	if scenario == "steer" {
+		require.NotNil(t, c.Images)
+		require.NotNil(t, c.SteerImages)
+		sent, err := upload.SendMessage(ctx, t, client, id, msg)
+		require.NoError(t, err)
+		require.NotNil(t, sent.JSON202, string(sent.Body))
+		checkACPSteer(t, ctx, client, id, wait, settled)
 		return
 	}
 	var images [][]byte
@@ -348,7 +404,7 @@ orchestrator:
 		require.NotNil(t, c.Images)
 		if scenario == "fixed" {
 			require.Empty(t, c.Models)
-			require.Nil(t, c.SteerImages)
+			require.NotNil(t, c.SteerImages)
 		} else {
 			require.Len(t, c.Models, 2)
 			require.Equal(t, []string{"low", "high"}, c.Models[0].Thinking)

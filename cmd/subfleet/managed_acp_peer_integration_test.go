@@ -97,6 +97,7 @@ func TestWorkbenchACPPeer(t *testing.T) {
 	}
 	scanner := bufio.NewScanner(os.Stdin)
 	sent, resumed := false, false
+	firstPromptID := 0
 	startup := slices.Contains([]string{"startup-retry", "startup-late", "startup-listed", "startup-cancel"}, scenario)
 	var replacement map[string]any
 	first := true
@@ -124,7 +125,8 @@ func TestWorkbenchACPPeer(t *testing.T) {
 					"antigravity": map[string]any{"systemPrompt": map[string]bool{"append": true}},
 				},
 				"promptCapabilities": map[string]bool{
-					"image": scenario == "controls" || scenario == "clamp" || scenario == "fixed",
+					"image": scenario == "controls" || scenario == "clamp" || scenario == "fixed" ||
+						scenario == "steer",
 				},
 			}
 			if scenario == "unsupported" {
@@ -277,6 +279,25 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				write(
 					map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": "invalid request"}},
 				)
+				continue
+			}
+			if scenario == "steer" {
+				if firstPromptID == 0 {
+					require.Equal(t, "message", parts[1].(map[string]any)["text"])
+					firstPromptID = req.ID
+					text("working")
+					continue
+				}
+				require.Len(t, parts, 2)
+				require.Equal(t, map[string]any{"type": "text", "text": "steer now"}, parts[0])
+				require.Equal(t, map[string]any{
+					"type": "image", "mimeType": "image/png",
+					"data": base64.StdEncoding.EncodeToString(screenshot(t, "png")),
+				}, parts[1])
+				update(map[string]any{"sessionUpdate": "usage_update"})
+				write(map[string]any{"id": firstPromptID, "result": map[string]string{"stopReason": "end_turn"}})
+				text("steered answer")
+				reply(map[string]string{"stopReason": "end_turn"})
 				continue
 			}
 			require.False(t, sent)

@@ -154,6 +154,7 @@ type State struct {
 	activeAttemptID       int64
 	pendingSteerID        int64
 	pendingSteerAttemptID int64
+	pendingSteerItemID    string
 	supersededID          int64
 	retryPending          bool
 	retryAttempt          int
@@ -304,6 +305,7 @@ func (s *State) HandleStepBoundary(ctx context.Context) error {
 		return nil
 	}
 	delivered := executionuc.NewBarrierEvent(executionuc.SteeringDelivered, s.Epoch).ForAttempt(s.pendingSteerAttemptID)
+	delivered.ItemID = s.pendingSteerItemID
 	if err := s.Emit(ctx, delivered); err != nil {
 		return err
 	}
@@ -315,6 +317,7 @@ func (s *State) HandleStepBoundary(ctx context.Context) error {
 	s.activeAttemptID = s.pendingSteerAttemptID
 	s.pendingSteerID = 0
 	s.pendingSteerAttemptID = 0
+	s.pendingSteerItemID = ""
 	s.retryAttempt = 0
 	s.hasProgress = false
 	s.activeIsCommand = s.pendingSteerIsCommand
@@ -334,6 +337,7 @@ func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (boo
 	if s.pendingSteerID != 0 && framing.IDMatches(frame.ID, s.pendingSteerID) {
 		s.pendingSteerID = 0
 		s.pendingSteerAttemptID = 0
+		s.pendingSteerItemID = ""
 		s.pendingSteerIsCommand = false
 		s.pendingSteerBlocks = nil
 		if _, rpcErr := frame.Response(framing.MethodSessionPrompt); rpcErr != nil {
@@ -344,8 +348,32 @@ func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (boo
 	if s.activeID == 0 || !framing.IDMatches(frame.ID, s.activeID) {
 		return false, TurnRetryDecision{}, nil
 	}
+	if s.Managed && s.pendingSteerID != 0 {
+		if promoted, err := s.promotePendingSteerOnEndTurn(ctx, frame); promoted || err != nil {
+			return true, TurnRetryDecision{}, err
+		}
+	}
 	retry, err := s.settleActive(ctx, frame)
 	return true, retry, err
+}
+
+func (s *State) promotePendingSteerOnEndTurn(ctx context.Context, frame framing.Envelope) (bool, error) {
+	if raw, rpcErr := frame.Response(framing.MethodSessionPrompt); rpcErr == nil &&
+		decodeStopReason(raw) == StopReasonEndTurn {
+		flushed := s.Coalescer.Flush()
+		s.NoteOutputs(flushed)
+		for _, progress := range flushed {
+			if err := s.Emit(ctx, executionuc.NewOutputEvent(s.Epoch, progress)); err != nil {
+				return true, err
+			}
+		}
+		if err := s.HandleStepBoundary(ctx); err != nil {
+			return true, err
+		}
+		s.supersededID = 0
+		return true, nil
+	}
+	return false, nil
 }
 
 // settleActive flushes remaining output, classifies the turn, and either schedules a retry or publishes TurnSettled.
