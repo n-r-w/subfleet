@@ -311,6 +311,9 @@ func exerciseManagedCalls(
 			)
 		}
 		require.Error(t, barrier(uc.RetryInput))
+		if scenario == "tool" {
+			checkOutputBeforeWait(t, ctx, open, session, snapshot)
+		}
 	}
 	if scenario == "workflow" {
 		// Act with a committed workflow effect before native acceptance.

@@ -48,6 +48,11 @@ func (s *Service) beginCall(ctx context.Context, actor *delegation.Identity, cal
 	if !bound && call.Tool != delegation.Start && call.Tool != delegation.Send && call.Tool != delegation.Wait {
 		return ctx, nil
 	}
+	if bound {
+		if err := s.sessions.FlushManagedOutput(ctx, b); err != nil {
+			return ctx, err
+		}
+	}
 	caller := CallOwner{
 		Owner: actor.OrchestratorID.OrEmpty(),
 		Epoch: mo.TupleToOption(b.Epoch, bound),

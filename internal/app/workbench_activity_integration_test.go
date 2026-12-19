@@ -28,6 +28,64 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
+func nextTaskActivity(t *testing.T, reader *bufio.Reader) operator.WebTaskActivity {
+	t.Helper()
+	for {
+		frame := readSSEFrame(t, reader)
+		if frame.event != "task_activity" {
+			continue
+		}
+		var event operator.WebTaskActivity
+		require.NoError(t, json.Unmarshal([]byte(frame.data), &event))
+		require.Equal(t, fmt.Sprint(event.Cursor), frame.id)
+		return event
+	}
+}
+
+// checkOutputBeforeWait verifies that a bound call cannot overtake output while Submit is still pending.
+func checkOutputBeforeWait(
+	t *testing.T,
+	ctx context.Context,
+	open fixtureOpen,
+	session *mcp.ClientSession,
+	snapshot func() *operator.WebTaskResponse,
+) {
+	t.Helper()
+	// Arrange a subscription after the tool-only evidence has already confirmed this turn.
+	before := snapshot()
+	require.Equal(t, "acknowledged", *before.Chat.Delivery)
+	url := fmt.Sprintf("%s/api/v1/web/stream?task=%s&after_seq=%d",
+		open.request.DaemonURL, open.request.Request.ID, before.Cursor)
+	resp, reader := openSSEStream(t, ctx, url, "", nil)
+	defer func() { _ = resp.Body.Close() }()
+	requireSSEConnected(t, reader)
+
+	// Act without a driver barrier between a text delta and the next verified wait.
+	const part = "before wait"
+	require.NoError(t, replyDelta(part).Publish(ctx, open.events))
+	callMCPTool(t, ctx, session, "subagent_wait", map[string]any{
+		"orchestrator_token": "managed", "session_ids": []string{"sf-1"},
+	})
+
+	// Assert the live invocation follows the delta, even before the wait result is folded in.
+	output := nextTaskActivity(t, reader)
+	require.Equal(t, "text", output.Kind)
+	require.Equal(t, part, *output.Chat.Text)
+	invocation := nextTaskActivity(t, reader)
+	require.NotNil(t, invocation.Action)
+	require.Equal(t, delegation.Wait, string(invocation.Action.Tool))
+	require.Greater(t, invocation.Action.Invoked, output.Cursor)
+	require.Nil(t, invocation.Action.Returned)
+
+	// Assert a fresh read keeps the same positions and incorporates the result.
+	timeline := snapshot().Timeline
+	require.Equal(t, output, timeline[len(timeline)-2])
+	last := timeline[len(timeline)-1]
+	require.Equal(t, invocation.Cursor, last.Cursor)
+	require.Equal(t, invocation.Action.Id, last.Action.Id)
+	require.NotNil(t, last.Action.Returned)
+}
+
 func checkActionReplay(
 	t *testing.T,
 	ctx context.Context,
@@ -39,13 +97,7 @@ func checkActionReplay(
 	// Act by draining the subscription through the last observed wait and settlement.
 	var events []operator.WebTaskActivity
 	for {
-		frame := readSSEFrame(t, reader)
-		if frame.event != "task_activity" {
-			continue
-		}
-		var event operator.WebTaskActivity
-		require.NoError(t, json.Unmarshal([]byte(frame.data), &event))
-		require.Equal(t, fmt.Sprint(event.Cursor), frame.id)
+		event := nextTaskActivity(t, reader)
 		events = append(events, event)
 		if event.Cursor >= snapshot.Cursor {
 			break

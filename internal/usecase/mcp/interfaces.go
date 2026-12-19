@@ -64,8 +64,9 @@ type VerifiedBinding struct {
 	ToolsListed          func([]string)
 }
 
-// Sessions controls owner-scoped subagents and reports current residency.
+// Sessions orders managed output, controls owner-scoped subagents and reports current residency.
 type Sessions interface {
+	FlushManagedOutput(ctx context.Context, binding delegation.ManagedBinding) error
 	Start(ctx context.Context, owner string, actor delegation.Identity, req StartRequest) (string, error)
 	Send(ctx context.Context, owner, localID, message string) error
 	Stop(ctx context.Context, owner, localID string) (execution.Outcome, error)

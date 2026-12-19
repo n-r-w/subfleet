@@ -8,6 +8,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
@@ -17,6 +18,19 @@ type chatDeltas struct {
 	first    DriverEvent
 	text     strings.Builder
 	deadline <-chan time.Time
+}
+
+// FlushManagedOutput commits prior observations before a bound tool invocation.
+// The journal rechecks the binding in its own writer transaction.
+func (s *Service) FlushManagedOutput(ctx context.Context, binding delegation.ManagedBinding) error {
+	m := &s.managed
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a := m.handles[binding.Owner]
+	if a == nil || a.epoch != binding.Epoch {
+		return nil
+	}
+	return a.beforeCommand(ctx)
 }
 
 // beforeCommand runs under the managed admission lock. A running pump offers

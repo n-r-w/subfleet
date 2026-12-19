@@ -318,6 +318,20 @@ func (m *MockSessions) EXPECT() *MockSessionsMockRecorder {
 	return m.recorder
 }
 
+// FlushManagedOutput mocks base method.
+func (m *MockSessions) FlushManagedOutput(ctx context.Context, binding delegation.ManagedBinding) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FlushManagedOutput", ctx, binding)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// FlushManagedOutput indicates an expected call of FlushManagedOutput.
+func (mr *MockSessionsMockRecorder) FlushManagedOutput(ctx, binding any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FlushManagedOutput", reflect.TypeOf((*MockSessions)(nil).FlushManagedOutput), ctx, binding)
+}
+
 // Resident mocks base method.
 func (m *MockSessions) Resident(sessionID string) bool {
 	m.ctrl.T.Helper()
