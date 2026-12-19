@@ -118,9 +118,14 @@ export function ChangeList({
   checkout,
   review,
   session,
+  visiblePath,
   open,
   select,
-}: { open: (root: string, path: string) => void; select: (session: string) => void } & Props) {
+}: {
+  visiblePath?: string;
+  open: (root: string, path: string) => void;
+  select: (session: string) => void;
+} & Props) {
   const { error, isFetching } = checkout;
   const data = error ? undefined : checkout.data;
   const detail = error instanceof ApiError ? error.review : undefined;
@@ -150,14 +155,14 @@ export function ChangeList({
           onClick={() => checkout.refetch()}
         />
       </div>
-      {selected?.physical_cwd && selected.physical_cwd !== data?.root && (
-        <code>{selected.physical_cwd}</code>
-      )}
+      {selected?.physical_cwd &&
+        selected.physical_cwd !== visiblePath &&
+        selected.physical_cwd !== data?.root && <code>{selected.physical_cwd}</code>}
       {error && <Problem error={error} />}
       {initial && <div role="alert">{initial}</div>}
       {data && (
         <>
-          <code>{data.root}</code>
+          {data.root !== visiblePath && <code>{data.root}</code>}
           {selected?.shared && <div>Shared worktree · Includes changes by others.</div>}
           {data.restricted && <div>Restricted paths omitted by host policy.</div>}
           {!data.files.length && !data.restricted && <div>No local changes.</div>}
@@ -196,7 +201,10 @@ export function ChangeList({
         if (!id || id === session) return null;
         return (
           <button type="button" key={id} className="sf-card" onClick={() => select(id)}>
-            {id} · {space.physical_cwd || 'Unknown directory'}
+            {id}
+            {space.physical_cwd && space.physical_cwd === selected?.physical_cwd
+              ? ' · same workspace'
+              : ` · ${space.physical_cwd || 'Unknown directory'}`}
             {space.shared ? ' · shared' : ''}
             {space.problem && <div role="alert">{space.problem.error}</div>}
           </button>

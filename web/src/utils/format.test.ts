@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { TranscriptEntry } from '../api/types';
-import { buildEntryPreview, formatShortTime } from './format';
+import { buildEntryPreview, formatElapsed, formatShortTime } from './format';
+
+describe('formatElapsed', () => {
+  it.each([
+    [-100, '0s'],
+    [42999, '42s'],
+    [59999, '59s'],
+    [60000, '1m'],
+    [615000, '10m'],
+    [775000, '12m'],
+    [3599999, '59m'],
+    [3600000, '1h 0m'],
+    [4320000, '1h 12m'],
+  ] as const)('formats %i milliseconds as %s', (ms, expected) => {
+    expect(formatElapsed(ms)).toBe(expected);
+  });
+});
 
 describe('formatShortTime', () => {
   // Verifies Finding #8: same local calendar day renders time-only while prior days include month and day.

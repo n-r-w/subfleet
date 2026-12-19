@@ -36,7 +36,13 @@ describe('Managed composer', () => {
   const working = { ...ready, status: 'working', can_send: false, attempt_id: 11, controls };
   const changed = () => act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
 
-  it.each(['Stop', 'Review stop ↵'])('never retargets a held %s to a successor', async (name) => {
+  async function chooseMode(mode: string) {
+    fireEvent.click(screen.getByLabelText('Settings'));
+    fireEvent.click(await screen.findByRole('radio', { name: mode }));
+    fireEvent.click(screen.getByLabelText('Settings'));
+  }
+
+  it.each(['Stop', 'Stop ↵'])('never retargets a held %s to a successor', async (name) => {
     // Arrange a leaf whose first attempt will be replaced during the gesture.
     let token = 'first';
     const stops: unknown[] = [];
@@ -129,7 +135,7 @@ describe('Managed composer', () => {
     browse('/tasks/orch-alpha');
     const field = await screen.findByLabelText('Instruction');
     await connect();
-    const stop = screen.getByRole('button', { name: 'Stop' });
+    const stop = await screen.findByRole('button', { name: 'Stop' });
     await waitFor(() => expect(stop).toBeEnabled());
     fireEvent.click(stop);
     expect(screen.getByRole('dialog')).toHaveTextContent(/Plan migration.*2 active/);
@@ -154,7 +160,7 @@ describe('Managed composer', () => {
     );
     expect(screen.getByLabelText('Remove image 1')).toBeInTheDocument();
     expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('');
-    await waitFor(() => expect(stop).toBeDisabled());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
   });
 
   it('keeps queue edits inline and versioned, rejecting a stale edit from another tab', async () => {
@@ -296,12 +302,37 @@ describe('Managed composer', () => {
   it.each(['acknowledged', 'uncertain'])(
     'does not present %s delivery as refusal when a turn fails',
     async (delivery) => {
-      peer((_path, body) => {
+      let settled = false;
+      peer((path, body) => {
+        if (path === 'tasks/orch-alpha' && settled)
+          return Response.json({
+            ...managed,
+            chat: {
+              ...ready,
+              status: 'failed',
+              error: 'interrupted',
+              can_send: false,
+              can_open: true,
+              attempt_id: 1,
+              delivery,
+              outcome: 'failed',
+            },
+            timeline: [
+              {
+                cursor: 1,
+                kind: 'turn_finished',
+                created_at: PRIOR_DAY_ISO,
+                outcome: 'failed',
+                chat: { attempt_id: 1, item_id: 'result', error: 'interrupted' },
+              },
+            ],
+          });
         if (body.operation_id)
           return Response.json({
             task_id: task.id,
             kind: 'send',
             disposition: 'failed',
+            attempt_id: 1,
             delivery,
             error: 'interrupted',
           });
@@ -318,6 +349,16 @@ describe('Managed composer', () => {
       expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(
         delivery === 'acknowledged' ? '' : 'Start',
       );
+      // The persisted result and the operation receipt report the same failure.
+      settled = true;
+      changed();
+      expect(await screen.findByText('Resume chat')).toBeVisible();
+      fireEvent.click(screen.getByText('Technical details'));
+      expect(screen.getByText('interrupted')).toBeVisible();
+      expect(screen.getAllByText(/interrupted/)).toHaveLength(1);
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      if (delivery === 'uncertain') expect(screen.getByText(/Delivery uncertain/)).toBeVisible();
+      else expect(screen.getByText(/Accepted/)).toBeVisible();
     },
   );
 
@@ -419,66 +460,92 @@ describe('Managed composer', () => {
     );
   });
 
-  it('keeps Queue and Steer usable during streaming refresh but waits for reconnect reconciliation', async () => {
-    let release!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let hold = false;
-    let reads = 0;
-    peer((path) => {
-      if (path !== 'tasks/orch-alpha') return;
-      const snapshot = () => Response.json({ ...managed, chat: working });
-      if (!hold) return snapshot();
-      reads++;
-      return pending.then(() => Response.json({ error: 'Snapshot unavailable' }, { status: 503 }));
-    });
+  it('remembers the preferred mode and falls back only for unsupported sessions', async () => {
+    let supported = true;
+    peer((path) =>
+      path === 'tasks/orch-alpha'
+        ? Response.json({
+            ...managed,
+            chat: { ...working, controls: { ...controls, steer: supported } },
+          })
+        : undefined,
+    );
+    const first = browse('/tasks/orch-alpha');
+    await connect();
+    await screen.findByText('Queue ↵');
+    expect(screen.queryByRole('button', { name: /Steer/ })).toBeNull();
+    await chooseMode('Steer');
+    expect(screen.queryByText('Queue ↵')).toBeNull();
+    first.unmount();
     browse('/tasks/orch-alpha');
     await connect();
-    const field = await screen.findByLabelText('Instruction');
-    const queue = screen.getByRole('button', { name: /Queue ↵/ });
-    const steer = screen.getByRole('button', { name: 'Steer' });
-    typeText(field, 'Focus');
-    await waitFor(() => expect(steer).toBeEnabled());
-
-    hold = true;
+    await screen.findByText('Steer ↵');
+    supported = false;
     changed();
-    await waitFor(() => expect(reads).toBe(1));
-    typeText(field, 'Focus on tests');
-    expect(queue).toBeEnabled();
-    expect(steer).toBeEnabled();
-
-    act(() => StubEventSource.instances.at(-1)?.emitError());
-    expect(queue).toBeDisabled();
-    await connect();
-    await waitFor(() => expect(reads).toBe(2));
-    act(() =>
-      StubEventSource.instances.at(-1)?.emitEvent('task_activity', {
-        cursor: 10,
-        kind: 'turn_started',
-        created_at: PRIOR_DAY_ISO,
-      }),
-    );
-    expect(queue).toBeDisabled();
-    expect(steer).toBeDisabled();
-    hold = false;
-    release();
-    await screen.findByText(/Snapshot unavailable/);
-    act(() =>
-      StubEventSource.instances.at(-1)?.emitEvent('task_activity', {
-        cursor: 11,
-        kind: 'turn_finished',
-        created_at: PRIOR_DAY_ISO,
-      }),
-    );
-    typeText(field, 'Continue drafting');
-    expect(queue).toBeDisabled();
-    expect(steer).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(queue).toBeEnabled());
-    expect(steer).toBeEnabled();
-    expect(field.textContent).toBe('Continue drafting');
+    await screen.findByText('Queue ↵');
+    expect(screen.queryByText('Steer ↵')).toBeNull();
   });
+
+  it.each(['Queue', 'Steer'])(
+    'keeps %s usable during streaming refresh but waits for reconnect reconciliation',
+    async (mode) => {
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let hold = false;
+      let reads = 0;
+      peer((path) => {
+        if (path !== 'tasks/orch-alpha') return;
+        const snapshot = () => Response.json({ ...managed, chat: working });
+        if (!hold) return snapshot();
+        reads++;
+        return pending.then(() =>
+          Response.json({ error: 'Snapshot unavailable' }, { status: 503 }),
+        );
+      });
+      browse('/tasks/orch-alpha');
+      await connect();
+      const field = await screen.findByLabelText('Instruction');
+      if (mode === 'Steer') await chooseMode(mode);
+      const button = screen.getByRole('button', { name: `${mode} ↵` });
+      typeText(field, 'Focus');
+
+      hold = true;
+      changed();
+      await waitFor(() => expect(reads).toBe(1));
+      typeText(field, 'Focus on tests');
+      expect(button).toBeEnabled();
+
+      act(() => StubEventSource.instances.at(-1)?.emitError());
+      expect(button).toBeDisabled();
+      await connect();
+      await waitFor(() => expect(reads).toBe(2));
+      act(() =>
+        StubEventSource.instances.at(-1)?.emitEvent('task_activity', {
+          cursor: 10,
+          kind: 'turn_started',
+          created_at: PRIOR_DAY_ISO,
+        }),
+      );
+      expect(button).toBeDisabled();
+      hold = false;
+      release();
+      await screen.findByText(/Snapshot unavailable/);
+      act(() =>
+        StubEventSource.instances.at(-1)?.emitEvent('task_activity', {
+          cursor: 11,
+          kind: 'turn_finished',
+          created_at: PRIOR_DAY_ISO,
+        }),
+      );
+      typeText(field, 'Continue drafting');
+      expect(button).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(button).toBeEnabled());
+      expect(field.textContent).toBe('Continue drafting');
+    },
+  );
 
   it('never retargets a held Steer or converts a rejected correction to queue', async () => {
     let attempt = 11;
@@ -507,17 +574,18 @@ describe('Managed composer', () => {
     browse('/tasks/orch-alpha');
     await connect();
     const field = await screen.findByLabelText('Instruction');
+    await chooseMode('Steer');
     typeText(field, 'Focus');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer' })).toBeEnabled());
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Steer' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeEnabled());
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Steer ↵' }));
     attempt = 12;
     changed();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer' })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeDisabled());
     attempt = 13;
     changed();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Steer' }), { detail: 1 });
-    fireEvent.click(screen.getByRole('button', { name: 'Steer' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Steer ↵' }), { detail: 1 });
+    fireEvent.keyDown(field, { key: 'Enter' });
     expect(await screen.findByText(/Turn ended/)).toBeVisible();
     expect(sent).toEqual([
       [
@@ -534,6 +602,7 @@ describe('Managed composer', () => {
     expect(field.textContent).toBe('Focus');
 
     // Queue unrelated work. It must not consume the failed correction.
+    await chooseMode('Queue');
     typeText(field, 'Unrelated');
     fireEvent.click(screen.getByRole('button', { name: /Queue ↵/ }));
     await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
@@ -592,7 +661,11 @@ describe('Managed composer', () => {
     fireEvent.keyDown(field, { key: 'Enter' });
     fireEvent.click(primary());
     expect(screen.getByLabelText('Thinking')).toHaveValue('');
-    if (active) expect(screen.getByRole('button', { name: 'Steer' })).toBeEnabled();
+    if (active) {
+      await chooseMode('Steer');
+      expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeEnabled();
+      await chooseMode('Queue');
+    }
     choose('Vision');
     expect(primary()).toBeEnabled();
     expect(sent).toEqual([]);

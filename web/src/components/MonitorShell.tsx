@@ -251,6 +251,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         <div className={route.path ? 'sf-split reviewing' : 'sf-split'}>
           <ChangeList
             checkout={member}
+            visiblePath={route.root ?? undefined}
             review={route}
             session={sessionId}
             open={(root, path) => route.diff(root, path, sessionId)}
@@ -308,30 +309,15 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         onToggleTheme={onToggleTheme}
         onReloadConfig={postReload}
         onReconnect={reconnectNow}
-        navigation={
-          <>
-            <Button size="small" aria-expanded={chats.visible} onClick={chats.toggle}>
-              Chats
-              {unseen.size > 0 && (
-                <b data-state={failures ? 'failed' : 'finished'}>
-                  {unseen.size} new
-                  {failures ? ` · ${failures} failure${failures === 1 ? '' : 's'}` : ''}
-                </b>
-              )}
-            </Button>
-            <Button
-              ref={inspectorButton}
-              size="small"
-              aria-expanded={activity.visible}
-              onClick={activity.toggle}
-            >
-              Activity
-              {!activity.visible && snapshot?.task.active_count
-                ? ` · ${snapshot.task.active_count}`
-                : ''}
-            </Button>
-          </>
-        }
+        navigation={{
+          chats,
+          activity,
+          inspectorButton,
+          unseen: unseen.size,
+          failures,
+          active: snapshot?.task.active_count ?? 0,
+        }}
+        sending={work.sending}
       />
       <FileViewerDrawer
         review={route}
@@ -373,11 +359,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             )}
             {!id ? (
               <div className="sf-center-pad">
-                <Empty description="Choose a chat to inspect its activity">
-                  <Button onClick={chats.toggle} disabled={chats.visible}>
-                    Browse chats
-                  </Button>
-                </Empty>
+                <Empty description="Choose a chat to inspect its activity" />
               </div>
             ) : task.isLoading ? (
               <Spin />
@@ -469,14 +451,18 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 <Button
                   size="small"
                   aria-label="Show activity"
-                  type={route.panel ? 'text' : 'primary'}
+                  aria-pressed={!route.panel}
+                  className="sf-tab"
+                  type="text"
                   onClick={() => route.tab(false)}
                 >
                   Activity
                 </Button>
                 <Button
                   size="small"
-                  type={route.panel ? 'primary' : 'text'}
+                  aria-pressed={route.panel}
+                  className="sf-tab"
+                  type="text"
                   onClick={() => route.tab(true)}
                 >
                   Changes
@@ -488,6 +474,11 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           {snapshot && route.panel ? (
             <ChangeList
               checkout={root}
+              visiblePath={
+                reviewing
+                  ? (route.root ?? undefined)
+                  : snapshot.task.physical_cwd || snapshot.task.cwd
+              }
               review={route}
               open={(checkout, path) => {
                 dismiss();

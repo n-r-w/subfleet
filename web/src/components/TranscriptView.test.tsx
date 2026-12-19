@@ -39,8 +39,7 @@ function mockScrollMetrics(
 }
 
 describe('TranscriptView folding and auto-follow', () => {
-  // Verifies all entry categories render collapsed by default, support single and bulk toggles, and preserve activeKeys across live updates.
-  it('collapses entries by default, supports single and bulk toggle, and preserves activeKeys across live patches', () => {
+  it('shows messages in full, folds activity and preserves manual toggles across live patches', () => {
     // Arrange prompt, answer, thinking, and tool entries.
     const promptEntry = makeEntry(0, { kind: 'prompt', text: 'UNIQUE_PROMPT_FULL_BODY' });
     const thinkingEntry = makeEntry(1, { kind: 'thinking', text: 'UNIQUE_THINKING_FULL_BODY' });
@@ -61,11 +60,15 @@ describe('TranscriptView folding and auto-follow', () => {
       <TranscriptView sessionId="sf-1" entries={initialEntries} subagentRoles={{}} />,
     );
 
-    // Assert every entry body is collapsed by default.
-    expect(screen.queryByText('UNIQUE_ANSWER_SECOND_LINE')).not.toBeInTheDocument();
+    // Assert the prompt and answer show their bodies once without expanding activity.
+    expect(screen.getByText('UNIQUE_PROMPT_FULL_BODY')).toBeVisible();
+    expect(screen.getByText('UNIQUE_ANSWER_SECOND_LINE')).toBeVisible();
+    const answerHeader = screen.getByText('Answer').closest('.ant-collapse-header');
+    fireEvent.click(screen.getByText('Answer'));
+    expect(answerHeader).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('UNIQUE_TOOL_RESULT_BODY')).not.toBeInTheDocument();
 
-    // Act expand only entry 2 (tool) by clicking its collapse header.
+    // Act expand entry 2 (tool) by clicking its collapse header.
     const toolHeader = screen.getByText(/run_command/i).closest('.ant-collapse-header');
     expect(toolHeader).not.toBeNull();
     if (!toolHeader) {
@@ -73,7 +76,6 @@ describe('TranscriptView folding and auto-follow', () => {
     }
     fireEvent.click(toolHeader);
     expect(screen.getByText('UNIQUE_TOOL_RESULT_BODY')).toBeInTheDocument();
-    expect(screen.queryByText('UNIQUE_ANSWER_SECOND_LINE')).not.toBeInTheDocument();
 
     // Act apply live patch updating entry 2 and appending entry 4.
     const updatedEntries: TranscriptEntry[] = [
@@ -89,9 +91,10 @@ describe('TranscriptView folding and auto-follow', () => {
     ];
     rerender(<TranscriptView sessionId="sf-1" entries={updatedEntries} subagentRoles={{}} />);
 
-    // Assert entry 2 stayed expanded with updated content while newly appended entry 4 stayed collapsed.
+    // Assert both manual choices survived and the new answer is readable immediately.
     expect(screen.getByText('UPDATED_TOOL_RESULT_BODY')).toBeInTheDocument();
-    expect(screen.queryByText('UNIQUE_STREAMED_BODY')).not.toBeInTheDocument();
+    expect(answerHeader).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('UNIQUE_STREAMED_BODY')).toBeVisible();
 
     // Act click Expand all -> reveals all bodies.
     fireEvent.click(screen.getByRole('button', { name: /expand all/i }));
@@ -292,6 +295,7 @@ describe('TranscriptView folding and auto-follow', () => {
       );
 
       // Copy directly from a collapsed message without changing its reading state.
+      fireEvent.click(screen.getByText('Collapse all'));
       const copyButton = screen.getByRole('button', { name: 'Copy message' });
 
       // Act click Copy, advance 1000ms, then click again so the reset timer must extend.

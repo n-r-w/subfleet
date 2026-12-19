@@ -83,7 +83,7 @@ export function Composer({
       };
     if (local === '/stop')
       return {
-        label: 'Review stop',
+        label: stop.descendants ? 'Review stop…' : 'Stop',
         intent: stop.intent,
         disabled: stop.disabled,
         run: () => stop.request(true),
@@ -106,6 +106,22 @@ export function Composer({
         run: () => submit('command', { text, ...command }),
       };
     }
+    if (working && controls?.steer && work.sending[0] === 'steer') {
+      const issue = images.problem(controls.steer_images);
+      return {
+        label: 'Steer',
+        intent: `steer:${version}:${attempt_id}`,
+        issue,
+        disabled: disabled || submitted || blank || !!issue || !controls.can_steer || !attempt_id,
+        run: () =>
+          submit('steer', {
+            text,
+            epoch,
+            capability_revision: controls.capability_revision,
+            steer_attempt: attempt_id,
+          }),
+      };
+    }
     const issue = choosing
       ? 'Choose a thinking level or return to the previous model.'
       : images.problem(controls?.images);
@@ -119,51 +135,9 @@ export function Composer({
     };
   }
   const action = primary();
-  const steerIssue = images.problem(controls?.steer_images);
-  const steer: Action | undefined =
-    working && controls?.steer && !command && !local
-      ? {
-          label: 'Steer',
-          intent: `steer:${version}:${attempt_id}`,
-          issue: steerIssue,
-          disabled:
-            disabled || submitted || blank || !!steerIssue || !controls.can_steer || !attempt_id,
-          run: () =>
-            submit('steer', {
-              text,
-              epoch,
-              capability_revision: controls.capability_revision,
-              steer_attempt: attempt_id,
-            }),
-        }
-      : undefined;
-  function button(choice: Action, main: boolean) {
-    return (
-      <IntentButton
-        key={choice.intent}
-        intent={choice.intent}
-        source={draft}
-        type={main ? 'primary' : 'default'}
-        disabled={choice.disabled}
-        onClick={choice.run}
-      >
-        {choice.label}
-        {main ? ' ↵' : ''}
-      </IntentButton>
-    );
-  }
   return (
     <section className="sf-composer">
       <div className="sf-composer-body">
-        {chat.error && (
-          <div role="alert">
-            {chat.delivery && `${chat.delivery} · `}
-            {chat.error}{' '}
-            {chat.can_open
-              ? 'Reopen this chat to continue.'
-              : 'Review the history or start a new chat.'}
-          </div>
-        )}
         <OperationStatus work={work} id={id} chat={chat} current={current} />
         {controls && <Queue work={work} id={id} controls={controls} disabled={disabled} />}
         {images.previews}
@@ -172,7 +146,6 @@ export function Composer({
             {action.label}: {action.issue}
           </div>
         )}
-        {steer?.issue && <div role="alert">Steer: {steer.issue}</div>}
         {work.ready && (
           <DraftEditor
             task={work.live ? id : undefined}
@@ -232,8 +205,16 @@ export function Composer({
           />
         )}
         <div className="sf-submit">
-          {steer && button(steer, false)}
-          {button(action, true)}
+          <IntentButton
+            key={action.intent}
+            intent={action.intent}
+            source={draft}
+            type="primary"
+            disabled={action.disabled}
+            onClick={action.run}
+          >
+            {action.label} ↵
+          </IntentButton>
         </div>
       </div>
       {workflow && (

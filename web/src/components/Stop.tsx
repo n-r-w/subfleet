@@ -72,7 +72,8 @@ export function useStop(
   // A retained failure still blocks chat commands, but not an explicit Stop retry.
   const stopping = preview?.stopping || results.some((r) => r.data?.disposition === 'stopping');
   const blocked = !chat || !work.enabled || !!pending || !!stopping || !!scope.error;
-  const disabled = blocked || !preview?.available;
+  const available = preview?.available && (!!session || !chat?.can_open || preview.descendants > 0);
+  const disabled = blocked || !available;
   function close() {
     setReview(undefined);
     work.report(key);
@@ -94,9 +95,16 @@ export function useStop(
   }
   const retry = results.some((r) => r.data?.disposition === 'failed');
   const intent = `stop:${preview?.scope_token}`;
-  const button = (
+  const startup = !session && chat?.status === 'starting' && !chat.attempt_id;
+  const button = (session || available || stopping || pending || startup) && (
     <IntentButton intent={intent} danger disabled={disabled} onClick={() => request()}>
-      {stopping ? 'Stopping…' : retry && preview?.available ? 'Retry stop' : 'Stop'}
+      {stopping
+        ? 'Stopping…'
+        : startup
+          ? 'Cancel'
+          : retry && preview?.available
+            ? 'Retry stop'
+            : 'Stop'}
     </IntentButton>
   );
   const status = (
@@ -170,6 +178,7 @@ export function useStop(
   );
   return {
     button,
+    descendants: preview?.descendants,
     status,
     intent,
     disabled,

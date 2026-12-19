@@ -34,6 +34,22 @@ function makeDetail(overrides: Partial<WebSessionDetail> = {}): WebSessionDetail
 }
 
 describe('SessionHeader compact layout', () => {
+  it.each(['completed', 'failed', 'stopped'] as const)(
+    'shows %s instead of idle but prioritizes a resumed turn',
+    (outcome) => {
+      const { rerender } = render(
+        <SessionHeader session={makeDetail({ status: 'idle', outcome })} />,
+      );
+      expect(screen.getByText(outcome)).toBeVisible();
+      expect(screen.queryByText('idle')).toBeNull();
+      expect(screen.getByText('analyst')).toBeVisible();
+      rerender(<SessionHeader session={makeDetail({ status: 'running', outcome })} />);
+      expect(screen.getByText('running')).toBeVisible();
+      expect(screen.queryByText(outcome)).toBeNull();
+      rerender(<SessionHeader session={makeDetail({ status: 'idle', outcome: undefined })} />);
+      expect(screen.getByText('idle')).toBeVisible();
+    },
+  );
   // Verifies compact header shows only Created and Last change dates, omits removed fields, and links Parent.
   it('shows only Created and Last change dates and lets the user navigate to Parent', () => {
     // Arrange session detail with parent session and selection callback.

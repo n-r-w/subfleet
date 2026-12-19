@@ -37,7 +37,6 @@ describe('transcript file links', () => {
       />
     );
     const { rerender } = render(body('first'));
-    fireEvent.click(screen.getByText('Expand all'));
     expect(screen.getByRole('link', { name: 'source' })).toHaveAttribute(
       'href',
       '/files/first#L2-L4',

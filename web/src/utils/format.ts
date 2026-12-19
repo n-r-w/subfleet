@@ -26,6 +26,14 @@ export function formatTimestamp(iso?: string): string {
   });
 }
 
+export function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
 export function formatShortTime(iso?: string, now: Date = new Date()): string {
   if (!iso) {
     return '';
@@ -84,7 +92,7 @@ export function sessionStatusColor(status: WebSessionStatus): string {
 }
 
 export function activityStatus({ waiting, status }: { waiting: boolean; status: string }) {
-  return waiting ? 'Waiting on subagents' : status;
+  return waiting ? 'Waiting' : status;
 }
 
 export function attributed(outcome?: string, by?: string) {

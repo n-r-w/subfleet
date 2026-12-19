@@ -7,20 +7,29 @@ import type { TaskCard, TaskFilters } from '../api/types';
 import { taskPath } from '../state/useReview';
 import { activityStatus, formatShortTime, formatTimestamp } from '../utils/format';
 
-function Card({ task, branch }: { task: TaskCard; branch?: string }) {
+function Card({ task, branch, grouped }: { task: TaskCard; branch?: string; grouped: boolean }) {
   const workflow = task.workflow;
   return (
     <>
       <strong>{task.title}</strong>
       <div className="sf-row">
-        <span data-state={task.status}>{activityStatus(task)}</span> · {task.active_count} active
+        <span className="sf-pill" data-state={task.status}>
+          {activityStatus(task)}
+        </span>
+        {task.active_count > 0 && (
+          <span className="sf-pill" data-state="active">
+            {task.active_count} active
+          </span>
+        )}
         <time title={formatTimestamp(task.latest_activity_at)}>
           {formatShortTime(task.latest_activity_at)}
         </time>
       </div>
       <div className="sf-muted" title={task.physical_cwd ?? task.project.path}>
-        {[task.project.name, branch, task.configuration, task.initiator]
-          .filter(Boolean)
+        {[grouped ? undefined : task.project.name, branch, task.configuration, task.initiator]
+          .filter(
+            (value, i, values) => value && value !== task.title && values.indexOf(value) === i,
+          )
           .join(' · ')}
       </div>
       {workflow && (
@@ -49,7 +58,7 @@ export function Chats({
 }) {
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState(false);
-  const [filters, setFilters] = useState<TaskFilters>({ grouping: 'feed' });
+  const [filters, setFilters] = useState<TaskFilters>({ grouping: 'project' });
   const [titles] = useState(() => new Map<string, string>());
   useEffect(() => {
     const timer = setTimeout(
@@ -220,7 +229,11 @@ export function Chats({
                 {unseen.has(task.id) && (
                   <b data-state={unseen.get(task.id)}>{unseen.get(task.id)} · </b>
                 )}
-                <Card task={task} branch={branch(task.physical_cwd)} />
+                <Card
+                  task={task}
+                  branch={branch(task.physical_cwd)}
+                  grouped={filters.grouping === 'project'}
+                />
               </Link>
             ))}
           </section>

@@ -1,5 +1,6 @@
 import type { components, operations } from './schema.gen';
 export type TaskFilters = NonNullable<operations['GetTasks']['parameters']['query']>;
+export type DirectoryListing = components['schemas']['WebDirectoryListing'];
 export type LaunchOptions = components['schemas']['WebLaunchOptions'];
 export type Workspace = components['schemas']['WebWorkspace'];
 export type Resolution = components['schemas']['WebResolution'];

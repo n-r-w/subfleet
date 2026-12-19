@@ -1,13 +1,8 @@
 import { BranchesOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, Tag } from 'antd';
 import type { TaskSnapshot, WebSessionDetail } from '../api/types';
-import {
-  activityStatus,
-  attributed,
-  formatTimestamp,
-  sessionOutcomeColor,
-  sessionStatusColor,
-} from '../utils/format';
+import { formatTimestamp } from '../utils/format';
+import { SessionStatus } from './SessionStatus';
 
 export interface SessionHeaderProps {
   session: WebSessionDetail;
@@ -28,12 +23,7 @@ export function SessionHeader({ session, activeWorkflow, onSelectSession }: Sess
       <div className="sf-detail-title-row">
         <div className="sf-detail-title-left">
           <code className="sf-detail-id">{session.id}</code>
-          <Tag color={sessionStatusColor(session.status)}>{activityStatus(session)}</Tag>
-          {session.outcome ? (
-            <Tag color={sessionOutcomeColor(session.outcome)}>
-              {attributed(session.outcome, session.stopped_by)}
-            </Tag>
-          ) : null}
+          <SessionStatus session={session} />
           <Tag color="purple">{session.agent}</Tag>
           {activeWorkflow ? (
             <Tag

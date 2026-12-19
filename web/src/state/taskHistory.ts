@@ -61,7 +61,13 @@ function emptyHistory(sessionCursors = ImmutableMap<string, number>()) {
 
 function project(history: ReturnType<typeof emptyHistory>, row: Activity) {
   const sessionCursors = trackSessions(history.sessionCursors, row);
-  if (row.action?.caller_session_id) return { ...history, sessionCursors };
+  // Keep internal lifecycle facts in the raw timeline for cursor and page reconciliation.
+  if (
+    row.action?.caller_session_id ||
+    row.kind === 'launch_bound' ||
+    row.kind === 'observation_lost'
+  )
+    return { ...history, sessionCursors };
   const { rows, indices } = history;
   const key = itemKey(row);
   const index = indices.get(key, rows.size);

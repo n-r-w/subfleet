@@ -3,7 +3,6 @@ import { Button, Input } from 'antd';
 import { useState } from 'react';
 import type { Chat } from '../api/types';
 import type { Operation, Workbench } from '../state/useWorkbench';
-import { attributed } from '../utils/format';
 import { Attachments } from './Attachments';
 
 function Recovery({
@@ -11,18 +10,22 @@ function Recovery({
   id,
   operation,
   pending = false,
+  reported = false,
 }: {
   work: Workbench;
   id: string;
   operation: Operation;
   pending?: boolean;
+  reported?: boolean;
 }) {
   const { intent, source, receipt: failed } = operation;
   const original = intent.kind === 'edit' ? work.local.edits[id] : work.local.drafts[id];
+  const recoverable = source && source !== original && failed?.delivery !== 'acknowledged';
+  if (reported && !recoverable) return null;
   return (
     <>
       {!pending && operation.error && <div role="alert">{operation.error}</div>}
-      {failed && (
+      {failed && !reported && (
         <div role="alert">
           {failed.kind} ·{' '}
           {failed.disposition === 'uncertain' || failed.delivery === 'uncertain'
@@ -33,7 +36,7 @@ function Recovery({
           {failed.error}
         </div>
       )}
-      {source && source !== original && failed?.delivery !== 'acknowledged' && (
+      {recoverable && (
         <details>
           <summary>Original instruction</summary>
           <pre className="sf-plain-text">{source.text}</pre>
@@ -77,7 +80,17 @@ export function OperationStatus({
       {work.storageError && <div role="alert">{work.storageError}</div>}
       {error && <div role="alert">{error.message}</div>}
       {work.local.failed?.[id]?.map((item) => (
-        <Recovery key={item.id} work={work} id={id} operation={item} />
+        <Recovery
+          key={item.id}
+          work={work}
+          id={id}
+          operation={item}
+          reported={
+            !!chat?.error &&
+            chat.error === item.receipt?.error &&
+            chat.attempt_id === item.receipt.attempt_id
+          }
+        />
       ))}
       {op && <Recovery work={work} id={id} operation={op} pending />}
       {work.awaiting(id).map((delivery) => (
@@ -109,14 +122,17 @@ export function OperationStatus({
   );
 }
 
-interface Props {
+export function RenameChat({
+  work,
+  id,
+  current,
+  title,
+}: {
   work: Workbench;
   id: string;
-  chat: Chat;
   current: boolean;
-}
-
-export function ManageChat({ work, id, chat, current, title }: Props & { title: string }) {
+  title: string;
+}) {
   const [rename, setRename] = useState<string>();
   const disabled = !current || !work.enabled;
   if (rename !== undefined)
@@ -148,27 +164,12 @@ export function ManageChat({ work, id, chat, current, title }: Props & { title: 
       </form>
     );
   return (
-    <>
-      <Button
-        type="text"
-        size="small"
-        aria-label="Rename chat"
-        icon={<EditOutlined />}
-        onClick={() => setRename(title)}
-      />
-      <span data-state={chat.status}>{chat.status}</span>
-      {chat.outcome === 'stopped' && (
-        <span data-state={chat.outcome}>{attributed(chat.outcome, chat.stopped_by)}</span>
-      )}
-      {chat.can_open && (
-        <Button
-          size="small"
-          disabled={disabled || work.blocksOpen(id)}
-          onClick={() => void work.run({ kind: 'open', task: id })}
-        >
-          {chat.status === 'released' || chat.attempt_id ? 'Resume chat' : 'Retry launch'}
-        </Button>
-      )}
-    </>
+    <Button
+      type="text"
+      size="small"
+      aria-label="Rename chat"
+      icon={<EditOutlined />}
+      onClick={() => setRename(title)}
+    />
   );
 }

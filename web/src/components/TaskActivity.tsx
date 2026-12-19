@@ -1,15 +1,12 @@
 import { Button } from 'antd';
-import { useState } from 'react';
-import type { WebSessionStatus } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { Workbench } from '../state/useWorkbench';
-import { activityStatus, attributed } from '../utils/format';
 import { Composer } from './Composer';
 import type { FileRequest } from './fileviewer/linkText';
 import { History, type HistoryPositions } from './History';
-import { ManageChat } from './ManagedControls';
 import { SessionsPane } from './SessionsPane';
 import { useStop } from './Stop';
+import { ChatNotice, TaskHeader } from './TaskHeader';
 
 interface ActivityProps {
   snapshot: TaskState;
@@ -17,68 +14,37 @@ interface ActivityProps {
 }
 
 export function Inspector({ snapshot, onSelect, selected }: { selected?: string } & ActivityProps) {
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<WebSessionStatus>();
-  const [role, setRole] = useState<string>();
-  const all = snapshot.sessions;
-  const matches = all.filter(
-    (s) =>
-      (!role || s.agent === role) &&
-      (!status || s.status === status) &&
-      [s.id, s.local_id, s.agent, s.description, s.initiator, s.cwd, s.physical_cwd].some((value) =>
-        value.toLowerCase().includes(search.trim().toLowerCase()),
-      ),
-  );
-  const visible = new Map(matches.map((s) => [s.id, s]));
-  const byId = new Map(all.map((s) => [s.id, s]));
-  for (const session of matches) {
-    let parent = session.parent_session_id;
-    while (parent && !visible.has(parent)) {
-      const row = byId.get(parent);
-      if (!row) break;
-      visible.set(parent, { ...row, context_only: true });
-      parent = row.parent_session_id;
-    }
+  const workspace = snapshot.task.physical_cwd || snapshot.task.cwd;
+  // Task workflows arrive active first, then newest first for each owner.
+  const workflows = new Map<string, TaskState['workflows'][number]>();
+  for (const run of snapshot.workflows) {
+    const owner = run.session_id || '';
+    if (!workflows.has(owner)) workflows.set(owner, run);
   }
+  const root = workflows.get('');
   return (
     <>
-      {snapshot.workflows.length > 0 && (
+      {root && (
         <div className="sf-workflows">
-          {snapshot.workflows.map((run) => (
-            <details key={run.run_id}>
-              <summary data-state={run.status}>
-                {run.workflow_id} · {run.stage_id} · {run.status}
-              </summary>
-              {run.session_id && (
-                <Button size="small" onClick={() => onSelect(run.session_id as string)}>
-                  {run.session_id}
-                </Button>
-              )}
-              <div>{run.description}</div>
-              <div>{run.stage_summary}</div>
-              <div>{run.reason}</div>
-              <code>{run.physical_cwd || run.cwd}</code>
-            </details>
-          ))}
+          <details key={root.run_id}>
+            <summary data-state={root.status}>
+              {root.workflow_id} · {root.stage_id} · {root.status}
+            </summary>
+            <div>{root.description}</div>
+            <div>{root.stage_summary}</div>
+            <div>{root.reason}</div>
+            {(root.physical_cwd || root.cwd) !== workspace && (
+              <code>{root.physical_cwd || root.cwd}</code>
+            )}
+          </details>
         </div>
       )}
-      {all.length ? (
+      {snapshot.sessions.length ? (
         <SessionsPane
-          taskId={snapshot.task.id}
-          availableRoles={[...new Set(all.map((s) => s.agent))]}
-          sessions={all.flatMap((s) => visible.get(s.id) ?? [])}
+          workspace={workspace}
+          sessions={snapshot.sessions}
+          workflows={workflows}
           selectedSessionId={selected}
-          searchInput={search}
-          roleFilter={role}
-          statusFilter={status}
-          onSearchChange={setSearch}
-          onStatusChange={setStatus}
-          onRoleChange={setRole}
-          onResetFilters={() => {
-            setSearch('');
-            setRole(undefined);
-            setStatus(undefined);
-          }}
           onSelectSession={onSelect}
         />
       ) : (
@@ -105,86 +71,26 @@ export function Timeline({
   loadOlder: () => void;
   busy: boolean;
 }) {
-  const { task, sessions, workflows } = snapshot;
+  const { task } = snapshot;
   const chat = task.kind === 'managed' ? snapshot.chat : undefined;
   const stop = useStop(work, task.id, onSelect, chat);
   const writable = current && !stop.stopping;
-  const hasEvents = snapshot.timeline.size > 0;
+  const hasEvents = snapshot.history.rows.size > 0;
   return (
     <>
-      <header className="sf-task-head">
-        <div className="sf-row">
-          <strong>{task.title}</strong>
-          <span data-state={task.status}>{activityStatus(task)}</span>
-          {chat && (
-            <ManageChat
-              id={task.id}
-              title={task.title}
-              chat={chat}
-              work={work}
-              current={writable}
-            />
-          )}
-          {chat && stop.button}
-          {task.kind === 'external' && <b>View only</b>}
-        </div>
-        <div>
-          {[
-            task.project.name,
-            task.physical_cwd || task.cwd,
-            task.configuration,
-            task.initiator,
-            `${task.origin} origin`,
-            `${task.active_count} active`,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </div>
-        {task.workflow && (
-          <div data-state={task.workflow.status}>
-            {task.workflow.workflow_id} · {task.workflow.stage_id} · {task.workflow.status}{' '}
-            {task.workflow.stage_summary}
-          </div>
-        )}
-      </header>
+      <TaskHeader snapshot={snapshot} work={work} current={writable} stop={stop.button} />
       {chat && stop.status}
       {snapshot.has_more && (
         <Button size="small" disabled={busy || !work.live} onClick={loadOlder}>
           Earlier activity
         </Button>
       )}
-      {hasEvents ? (
+      {hasEvents && (
         <History snapshot={snapshot} onSelect={onSelect} positions={positions} onFile={onFile} />
-      ) : (
-        <div className="sf-empty-pad sf-history">
-          {chat ? 'No messages yet' : 'No recorded events'}
-        </div>
       )}
-      {chat ? (
+      <ChatNotice chat={chat} empty={!hasEvents} />
+      {chat && (
         <Composer snapshot={snapshot} work={work} chat={chat} current={writable} stop={stop} />
-      ) : (
-        <div className="sf-external">
-          {workflows
-            .filter((run) => !task.workflow || run.run_id !== task.workflow.run_id || run.reason)
-            .map((run) => (
-              <div key={run.run_id}>
-                {run.workflow_id} · {run.stage_id} · {run.status} {run.reason}
-              </div>
-            ))}
-          {!!sessions.length && (
-            <details open={!hasEvents}>
-              <summary>Delegated sessions · {sessions.length}</summary>
-              {sessions.map((s) => (
-                <div key={s.id}>
-                  <Button type="link" onClick={() => onSelect(s.id)}>
-                    {s.agent} · {s.id}
-                  </Button>
-                  {s.description} · {activityStatus(s)} {attributed(s.outcome, s.stopped_by)}
-                </div>
-              ))}
-            </details>
-          )}
-        </div>
       )}
     </>
   );

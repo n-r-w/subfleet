@@ -24,7 +24,7 @@ import { TranscriptEntryBody } from './TranscriptEntryBody';
 const SCROLL_THRESHOLD_PX = 20;
 
 export interface TranscriptPosition {
-  activeKeys: string[];
+  overrides: Record<string, boolean>;
   autoFollow: boolean;
   top: number;
   anchor?: string;
@@ -53,7 +53,7 @@ export function TranscriptView({
   subagentRoles,
 }: TranscriptViewProps) {
   const [saved] = useState(() => positions?.get(sessionId));
-  const [activeKeys, setActiveKeys] = useState<string[]>(saved?.activeKeys ?? []);
+  const [overrides, setOverrides] = useState<Record<string, boolean>>(saved?.overrides ?? {});
   const [autoFollow, setAutoFollow] = useState(saved?.autoFollow ?? true);
   const [isScrolledFromTop, setIsScrolledFromTop] = useState(
     (saved?.top ?? 0) > SCROLL_THRESHOLD_PX,
@@ -83,13 +83,13 @@ export function TranscriptView({
       );
       positions.set(sessionId, {
         autoFollow,
-        activeKeys,
+        overrides,
         top: el.scrollTop,
         anchor: anchor?.dataset.entry,
         offset: anchor ? anchor.getBoundingClientRect().top - top : 0,
       });
     };
-  }, [positions, sessionId, autoFollow, activeKeys]);
+  }, [positions, sessionId, autoFollow, overrides]);
 
   useLayoutEffect(() => {
     if (!autoFollow) {
@@ -140,42 +140,40 @@ export function TranscriptView({
     setAutoFollow(true);
   }, []);
 
-  const expandableEntryKeys = useMemo(
+  // Persist explicit folds, not a snapshot of the keys that existed before a live patch.
+  const expandable = useMemo(() => entries.filter(hasExpandableTranscriptBody), [entries]);
+  const active = useMemo(
     () =>
-      entries
-        .filter((entry) => hasExpandableTranscriptBody(entry))
-        .map((entry) => String(entry.index)),
-    [entries],
+      new Set(
+        expandable
+          .filter(
+            (entry) =>
+              overrides[entry.index] ?? (entry.kind === 'answer' || entry.kind === 'prompt'),
+          )
+          .map((entry) => String(entry.index)),
+      ),
+    [expandable, overrides],
   );
-
-  const activeKeySet = useMemo(() => new Set(activeKeys), [activeKeys]);
-
-  const allExpanded =
-    expandableEntryKeys.length > 0 && expandableEntryKeys.every((key) => activeKeySet.has(key));
-
-  const handleToggleAll = () => {
-    if (allExpanded) {
-      setActiveKeys([]);
-    } else {
-      setActiveKeys(expandableEntryKeys);
-    }
-  };
-
+  const allExpanded = expandable.length === active.size;
+  function handleToggleAll() {
+    setOverrides(Object.fromEntries(expandable.map((entry) => [entry.index, !allExpanded])));
+  }
   const handleCollapseChange: CollapseProps['onChange'] = (keys) => {
-    if (Array.isArray(keys)) {
-      setActiveKeys(keys.map(String));
-    } else if (typeof keys === 'string' || typeof keys === 'number') {
-      setActiveKeys([String(keys)]);
-    } else {
-      setActiveKeys([]);
+    const selected = new Set((Array.isArray(keys) ? keys : [keys]).map(String));
+    const next = { ...overrides };
+    for (const { index } of expandable) {
+      const key = String(index);
+      if (selected.has(key) !== active.has(key)) next[key] = selected.has(key);
     }
+    setOverrides(next);
   };
-
   const collapseItems = useMemo<NonNullable<CollapseProps['items']>>(() => {
     type Panel = NonNullable<CollapseProps['items']>[number];
     function panel(entry: TranscriptEntry, row?: SessionDetailCache['history'][number]): Panel {
       const key = String(entry.index);
-      const preview = buildEntryPreview(entry, subagentRoles);
+      const message = entry.kind === 'prompt' || entry.kind === 'answer';
+      const preview =
+        message && active.has(key) ? undefined : buildEntryPreview(entry, subagentRoles);
       const expandable = hasExpandableTranscriptBody(entry);
       return {
         key,
@@ -196,15 +194,17 @@ export function TranscriptView({
                   {entry.settlement}
                 </Tag>
               ) : null}
-              <span className="sf-entry-preview" title={preview}>
-                {preview}
-              </span>
+              {preview ? (
+                <span className="sf-entry-preview" title={preview}>
+                  {preview}
+                </span>
+              ) : (
+                entry.kind === 'answer' && <span className="sf-muted">{sessionId}</span>
+              )}
             </div>
             <span className="sf-entry-time">
               <time>{formatShortTime(entry.created_at)}</time>
-              {(entry.kind === 'answer' || entry.kind === 'prompt') && entry.text && (
-                <CopyButton message text={entry.text} />
-              )}
+              {message && entry.text && <CopyButton message text={entry.text} />}
             </span>
           </div>
         ),
@@ -242,10 +242,13 @@ export function TranscriptView({
               <Delegation action={row.action} onSelect={onSelect} />
             ) : (
               <div className="sf-row">
-                <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
-                <span>
-                  #{row.prompt_number} · {row.kind?.replaceAll('_', ' ')}
-                </span>
+                <b
+                  className="sf-pill"
+                  data-state={row.outcome}
+                  title={row.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
+                >
+                  {row.outcome}
+                </b>
                 <time>{formatShortTime(row.created_at)}</time>
               </div>
             )}
@@ -256,7 +259,7 @@ export function TranscriptView({
     // Include visible entries not referenced by the history snapshot.
     for (const entry of remaining.values()) ordered.push(panel(entry));
     return ordered;
-  }, [entries, history, onSelect, subagentRoles, onOpenFile]);
+  }, [entries, history, onSelect, subagentRoles, onOpenFile, active, sessionId]);
 
   return (
     <div className="sf-transcript-wrapper">
@@ -280,7 +283,7 @@ export function TranscriptView({
               Jump to live tail
             </Button>
           ) : null}
-          {expandableEntryKeys.length > 0 ? (
+          {expandable.length > 0 ? (
             <Button
               size="small"
               icon={allExpanded ? <ShrinkOutlined /> : <ExpandAltOutlined />}
@@ -306,7 +309,7 @@ export function TranscriptView({
           <Collapse
             size="small"
             destroyOnHidden
-            activeKey={activeKeys}
+            activeKey={[...active]}
             onChange={handleCollapseChange}
             items={collapseItems}
             className="sf-transcript-collapse"

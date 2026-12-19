@@ -1,65 +1,95 @@
-import { Button } from 'antd';
-import type { Action } from '../api/types';
+import type { Action, WebSessionSummary } from '../api/types';
 import { attributed, formatShortTime, formatTimestamp } from '../utils/format';
 
 export function Delegation({
   action,
   onSelect,
+  session,
 }: {
   action: Action;
   onSelect: (id: string) => void;
+  session?: WebSessionSummary;
 }) {
   const wait = action.tool === 'subagent_wait';
-  const returned = action.returned !== undefined;
-  const count = action.targets.filter((target) => target.outcome).length;
-  const status = action.diagnostic
+  const start = action.tool === 'subagent_start';
+  const target = action.target_id;
+  const count = action.targets.filter((t) => t.outcome).length;
+  const result = action.diagnostic
     ? 'Error'
     : action.timed_out
       ? 'Timed out'
-      : returned
-        ? 'Returned'
-        : action.effect
-          ? 'Confirmed'
-          : 'Awaiting result';
-  const label = wait ? 'Wait' : action.tool === 'subagent_start' ? 'Start' : 'Follow-up';
-  const target = action.target_id;
+      : wait && action.returned !== undefined
+        ? `${count} of ${action.targets.length} results`
+        : action.returned === undefined && !action.effect
+          ? 'Pending'
+          : undefined;
+  const summary = wait
+    ? `Waiting for ${action.targets.map((t) => t.session_id ?? t.local_id).join(', ')}`
+    : start
+      ? target
+        ? `Started ${target}${session ? ` (${session.agent}): ${session.description}` : ''}`
+        : 'Start subagent'
+      : target
+        ? `Follow-up to ${target}`
+        : 'Send follow-up';
   return (
     <div className="sf-row sf-action">
-      <strong>
-        {label}
-        {action.caller_prompt ? ` · #${action.caller_prompt}` : ''}
-      </strong>
-      <b data-state={action.diagnostic ? 'failed' : undefined}>{status}</b>
-      {wait && (
-        <span>
-          {action.any ? 'Any' : 'All'} · {count} of {action.targets.length} results ·{' '}
-          {action.timeout_seconds}s
-        </span>
-      )}
-      {target && (
-        <Button size="small" onClick={() => onSelect(target)}>
-          {target}
-          {action.target_prompt ? ` · #${action.target_prompt}` : ''}
-        </Button>
-      )}
-      {action.targets.map((t) => {
-        if (target && t.session_id === target && !t.diagnostic && !t.outcome) return null;
-        const id = t.session_id;
-        return (
-          <span key={t.local_id}>
-            {id ? (
-              <Button size="small" onClick={() => onSelect(id)}>
-                {id}
-              </Button>
-            ) : (
-              t.local_id
-            )}{' '}
-            <b data-state={t.outcome}>{attributed(t.outcome, t.stopped_by)}</b>
-            {t.diagnostic && <span role="alert">{t.diagnostic}</span>}
-          </span>
-        );
-      })}
-      {action.diagnostic && <span role="alert">{action.diagnostic}</span>}
+      <span className="sf-pill" data-state={wait ? 'Waiting' : 'active'}>
+        {wait ? 'Wait' : 'Agent'}
+      </span>
+      {target && !wait ? (
+        <button className="sf-action-link" type="button" onClick={() => onSelect(target)}>
+          {summary}
+        </button>
+      ) : null}
+      <details>
+        <summary aria-label={target && !wait ? `Details for ${target}` : undefined}>
+          {(!target || wait) && <span>{summary}</span>}
+          {result && (
+            <b data-state={action.diagnostic ? 'failed' : action.timed_out ? 'Waiting' : undefined}>
+              {result}
+            </b>
+          )}
+        </summary>
+        <div>
+          {action.caller_prompt && <span>Instruction #{action.caller_prompt} · </span>}
+          {action.target_prompt && <span>Target instruction #{action.target_prompt} · </span>}
+          {wait && (
+            <span>
+              {action.any ? 'Any' : 'All'} · {action.timeout_seconds}s
+              {(action.timed_out || action.diagnostic) &&
+                ` · ${count} of ${action.targets.length} results`}
+            </span>
+          )}
+          {!wait && (
+            <span>
+              {action.returned !== undefined
+                ? 'Returned'
+                : action.effect
+                  ? 'Confirmed'
+                  : 'Awaiting result'}
+            </span>
+          )}
+          {action.targets.map((t) => {
+            const id = t.session_id;
+            if (id === target && target && !t.outcome && !t.diagnostic) return null;
+            return (
+              <div key={t.local_id}>
+                {id ? (
+                  <button className="sf-action-link" type="button" onClick={() => onSelect(id)}>
+                    {id}
+                  </button>
+                ) : (
+                  t.local_id
+                )}{' '}
+                <b data-state={t.outcome}>{attributed(t.outcome, t.stopped_by)}</b>
+                {t.diagnostic && <span role="alert">{t.diagnostic}</span>}
+              </div>
+            );
+          })}
+          {action.diagnostic && <span role="alert">{action.diagnostic}</span>}
+        </div>
+      </details>
       <time title={formatTimestamp(action.invoked_at)}>{formatShortTime(action.invoked_at)}</time>
     </div>
   );

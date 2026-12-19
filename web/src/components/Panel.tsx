@@ -1,4 +1,4 @@
-import { CloseOutlined, PushpinFilled, PushpinOutlined } from '@ant-design/icons';
+import { CloseOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import type { usePanels } from '../state/usePanels';
@@ -14,7 +14,7 @@ export function Panel({
   title?: ReactNode;
   inert: boolean;
 }) {
-  const { side, visible, pinned, fixed, close, pin } = panel;
+  const { side, visible, fixed, close } = panel;
   const ref = useRef<HTMLElement>(null);
   const overlay = visible && !fixed;
   useLayoutEffect(() => {
@@ -25,7 +25,6 @@ export function Panel({
       if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
     };
   }, [overlay]);
-  const label = (pinned ? 'Unpin ' : 'Pin ') + side;
   return (
     <aside
       ref={ref}
@@ -35,27 +34,20 @@ export function Panel({
       inert={inert}
       className={`sf-side ${overlay ? 'sf-float' : ''}`}
     >
-      <header className="sf-row">
-        <strong>{title ?? side}</strong>
-        <Button
-          size="small"
-          type="text"
-          aria-pressed={pinned}
-          aria-label={label}
-          title={
-            pinned && !fixed ? 'Pinned. Will dock when space is available. Click to unpin.' : label
-          }
-          onClick={pin}
-          icon={pinned ? <PushpinFilled /> : <PushpinOutlined />}
-        />
-        <Button
-          size="small"
-          type="text"
-          aria-label={`Close ${side}`}
-          onClick={close}
-          icon={<CloseOutlined />}
-        />
-      </header>
+      {(title || overlay) && (
+        <header className="sf-row">
+          <strong>{title ?? side}</strong>
+          {overlay && (
+            <Button
+              size="small"
+              type="text"
+              aria-label={`Close ${side}`}
+              onClick={close}
+              icon={<CloseOutlined />}
+            />
+          )}
+        </header>
+      )}
       {children}
     </aside>
   );

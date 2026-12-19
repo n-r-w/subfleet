@@ -20,6 +20,7 @@ function renderTopBar(
         onToggleTheme={vi.fn()}
         onReloadConfig={postReloadFn}
         navigation={null}
+        sending={['queue', vi.fn()]}
         onReconnect={vi.fn()}
         {...overrides}
       />

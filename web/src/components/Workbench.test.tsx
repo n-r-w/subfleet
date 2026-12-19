@@ -163,7 +163,8 @@ describe('Managed workbench', () => {
     finished = true;
     await screen.findByText(/sf-two.*completed/, {}, { timeout: 3000 });
     expect(await screen.findByText('stopped by you')).toBeVisible();
-    expect(screen.getByText('released')).toBeVisible();
+    expect(screen.getByText('Stopped')).toBeVisible();
+    expect(screen.queryByText('released')).toBeNull();
     const retry = await screen.findByRole('button', { name: 'Retry stop' });
     expect(retry).toBeEnabled();
     fireEvent.click(retry);
@@ -181,10 +182,28 @@ describe('Managed workbench', () => {
     expect(posts).toHaveLength(0);
   });
 
-  it('reviews host resolution and permitted workflow before launch, retaining choices on rejection', async () => {
+  it('browses host folders and resolves once per click, retaining choices on rejection', async () => {
     const launches: Record<string, string>[] = [];
+    const resolved: string[] = [];
     peer((path, body) => {
+      if (path.startsWith('directories')) {
+        const query = new URLSearchParams(path.split('?')[1]);
+        const cwd = query.get('path') ?? '/home';
+        return Response.json({
+          path: cwd,
+          parent_path: '/home',
+          entries: [
+            { name: 'Project', path: '/home/Project', is_git: true },
+            ...(query.get('show_hidden') === 'true'
+              ? [{ name: '.hidden', path: '/home/.hidden' }]
+              : []),
+          ],
+        });
+      }
       if (path === 'workspace-resolution') {
+        resolved.push(body.cwd ?? '');
+        if (body.cwd === '/stale')
+          return Response.json({ field: 'revision', error: 'Catalog changed' }, { status: 409 });
         if (body.cwd === '/bad')
           return Response.json(
             { field: 'cwd', error: 'missing directory', recovery: 'Choose another directory' },
@@ -211,17 +230,38 @@ describe('Managed workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
     await screen.findByRole('option', { name: 'Plan' });
     fireEvent.change(screen.getByLabelText('Orchestrator'), { target: { value: 'Plan' } });
-    fireEvent.change(screen.getByLabelText('Workspace path'), { target: { value: '/bad' } });
-    fireEvent.click(screen.getByText('Review workspace'));
-    await waitFor(() => expect(screen.getByText(/missing directory/)).toBeVisible());
-    expect(screen.getByLabelText('Orchestrator')).toHaveValue('Plan');
-    fireEvent.change(screen.getByLabelText('Workspace'), { target: { value: '/alias' } });
-    fireEvent.click(screen.getByText('Review workspace'));
-    await waitFor(() => expect(screen.getByText('/actual')).toBeVisible());
-    expect(launches).toHaveLength(0);
-    fireEvent.change(screen.getByLabelText('Initial workflow'), { target: { value: 'audit' } });
+    const input = screen.getByLabelText('Workspace path');
+    await waitFor(() => expect(input).toHaveValue('/home'));
+    expect(screen.queryByText('.hidden')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Show hidden'));
+    await screen.findByText('.hidden');
+    fireEvent.click(screen.getByRole('button', { name: /Project.*git/ }));
+    expect(input).toHaveValue('/home/Project');
+    await waitFor(() => expect(screen.getByLabelText('Up one folder')).toBeEnabled());
+    fireEvent.click(screen.getByLabelText('Up one folder'));
+    expect(input).toHaveValue('/home');
+    const workflow = screen.getByLabelText(/Workflow/);
+    fireEvent.change(workflow, { target: { value: 'audit' } });
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(await screen.findByRole('button', { name: 'New chat' }));
+    await waitFor(() => expect(screen.getByLabelText(/Workflow/)).toHaveValue(''));
+    fireEvent.change(screen.getByLabelText(/Workflow/), { target: { value: 'audit' } });
+    for (const [value, message] of [
+      ['/bad', 'missing directory'],
+      ['/stale', 'Catalog changed'],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText('Workspace path'), { target: { value } });
+      fireEvent.click(screen.getByText('Start chat'));
+      await screen.findByText(new RegExp(message));
+      expect(screen.getByLabelText('Workspace path')).toHaveValue(value);
+      expect(screen.getByLabelText('Orchestrator')).toHaveValue('Plan');
+      expect(screen.getByLabelText(/Workflow/)).toHaveValue('audit');
+      expect(launches).toHaveLength(0);
+    }
+    fireEvent.click(screen.getByRole('button', { name: /alias/ }));
     fireEvent.click(screen.getByText('Start chat'));
     expect(await screen.findByLabelText('Instruction')).toBeVisible();
+    expect(resolved).toEqual(['/bad', '/stale', '/alias']);
     expect(launches).toEqual([
       {
         operation_id: expect.any(String),
@@ -235,7 +275,9 @@ describe('Managed workbench', () => {
   });
 
   it('gates send on current controls, retries launch without text and renames without sending', async () => {
-    let chat = { ...ready, status: 'failed', can_send: false, can_open: true };
+    let chat = { ...ready, status: 'starting', can_send: false };
+    const diagnostic = 'Assistant failed to start: unavailable';
+    const timeline = [activity(1, 'launch_bound', 'binding')];
     const commands: unknown[] = [];
     peer((path, body) => {
       if (body.operation_id) {
@@ -247,12 +289,37 @@ describe('Managed workbench', () => {
           kind: path.endsWith('open') ? 'open' : 'rename',
         });
       }
-      if (path === 'tasks/orch-alpha') return Response.json({ ...managed, chat });
+      if (path.endsWith('/stop-scope'))
+        return Response.json({
+          available: chat.status === 'starting',
+          descendants: 0,
+          scope_token: 'startup',
+          operations: [],
+        });
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          timeline,
+          chat: { ...chat, error: chat.status === 'failed' ? diagnostic : undefined },
+        });
     });
     browse('/tasks/orch-alpha');
     const field = await screen.findByLabelText('Instruction');
     await connect();
     typeText(field, 'draft');
+    expect(await screen.findByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(screen.getByText('Starting…')).toBeVisible();
+    expect(screen.getByText(/Preparing/)).toBeVisible();
+    expect(screen.queryByText('launch bound')).toBeNull();
+    expect(screen.queryByText('Stop')).toBeNull();
+    chat = { ...ready, status: 'failed', can_send: false, can_open: true };
+    timeline.push(activity(2, 'observation_lost', diagnostic));
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    await screen.findByText('Launch failed');
+    expect(screen.queryByText('observation lost')).toBeNull();
+    expect(screen.queryByText('Stop')).toBeNull();
+    fireEvent.click(screen.getByText('Technical details'));
+    expect(screen.getByText(diagnostic)).toBeVisible();
     expect(screen.getByRole('button', { name: /Send/ })).toBeDisabled();
     fireEvent.click(screen.getByText('Retry launch'));
     await waitFor(() => expect(commands).toHaveLength(1));
@@ -260,6 +327,8 @@ describe('Managed workbench', () => {
     chat = ready;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     await waitFor(() => expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(screen.getByText('Ready')).toBeVisible();
     fireEvent.click(screen.getByLabelText('Rename chat'));
     fireEvent.change(screen.getByLabelText('Chat title'), { target: { value: 'New title' } });
     fireEvent.click(screen.getByText('Save title'));
@@ -270,6 +339,47 @@ describe('Managed workbench', () => {
       ]),
     );
     expect(field.textContent).toBe('draft');
+  });
+
+  it('allows Stop beside recovery only for remaining descendants and clears failure on resume', async () => {
+    const failed = {
+      ...ready,
+      status: 'failed',
+      attempt_id: 4,
+      can_send: false,
+      can_open: true,
+      outcome: 'failed',
+      error: 'Turn lost',
+    };
+    let chat = failed;
+    let descendants = 1;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha') return Response.json({ ...managed, chat });
+      if (path.endsWith('/stop-scope'))
+        return Response.json({
+          available: descendants > 0 || chat.status === 'starting',
+          descendants,
+          scope_token: chat.status,
+          operations: [],
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
+    expect(screen.getByText('Resume chat')).toBeVisible();
+    descendants = 0;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    await waitFor(() => expect(screen.queryByText('Stop')).toBeNull());
+    expect(screen.getByText('Resume chat')).toBeVisible();
+    // Opening the same owner retains its previous attempt outcome until the next Send.
+    chat = { ...failed, status: 'starting', error: '', can_open: false };
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    await screen.findByText('Starting…');
+    expect(screen.queryByRole('alert')).toBeNull();
+    chat = { ...chat, ...ready };
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    expect(await screen.findByText('Ready')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('reconciles lost Send by ID across disconnect and reload without replay or erasing later edits', async () => {
@@ -527,9 +637,8 @@ describe('Managed workbench', () => {
     fireEvent.click(screen.getByLabelText('New chat'));
     await screen.findByRole('option', { name: 'Plan' });
     fireEvent.change(screen.getByLabelText('Orchestrator'), { target: { value: 'Plan' } });
-    fireEvent.change(screen.getByLabelText('Workspace'), { target: { value: '/alias' } });
-    fireEvent.click(screen.getByText('Review workspace'));
-    fireEvent.click(await screen.findByText('Start chat'));
+    fireEvent.click(screen.getByRole('button', { name: /alias/ }));
+    fireEvent.click(screen.getByText('Start chat'));
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.click(await dialog.findByRole('link', { name: 'Open new chat' }));
     expect(await screen.findByLabelText('Instruction')).toBeVisible();
@@ -591,7 +700,8 @@ describe('Managed workbench', () => {
     });
     browse('/tasks/orch-alpha');
     await connect();
-    expect(await screen.findByText('Waiting on subagents')).toBeVisible();
+    expect(await screen.findByText('Waiting')).toBeVisible();
+    await waitFor(() => expect(screen.getByText(/Waiting for one, two/)).toBeVisible());
     expect(screen.getByText(/10 active/)).toBeVisible();
     const stream = StubEventSource.instances.at(-1);
     async function refresh() {

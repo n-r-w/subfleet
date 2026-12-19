@@ -1,11 +1,13 @@
-import { MoonOutlined, ReloadOutlined, SunOutlined } from '@ant-design/icons';
+import { MoonOutlined, ReloadOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
-import { Alert, Button, Space, Tag, Tooltip } from 'antd';
-import { useRef, useState } from 'react';
+import { Alert, Button, Popover, Tag, Tooltip } from 'antd';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import type { ReloadResult } from '../api/types';
 import type { ThemeMode } from '../state/theme';
+import type { usePanels } from '../state/usePanels';
 import type { StreamConnectionState } from '../state/useWebStream';
+import type { Workbench } from '../state/useWorkbench';
 
 interface ReloadBannerState {
   type: 'success' | 'warning' | 'error';
@@ -13,9 +15,114 @@ interface ReloadBannerState {
   description?: string;
 }
 
+type Panel = ReturnType<typeof usePanels>['chats'];
+function SidebarToggle({
+  panel,
+  count,
+  failures = 0,
+  toggleRef,
+}: {
+  panel: Panel;
+  count: number;
+  failures?: number;
+  toggleRef?: React.Ref<HTMLButtonElement>;
+}) {
+  const left = panel.side === 'Chats';
+  const notice = count
+    ? ` · ${count} ${left ? 'new' : 'active'}${failures ? ` · ${failures} failure${failures === 1 ? '' : 's'}` : ''}`
+    : '';
+  return (
+    <Button
+      ref={toggleRef}
+      className="sf-sidebar-toggle"
+      size="small"
+      type="text"
+      aria-expanded={panel.visible}
+      aria-label={panel.side + notice}
+      title={
+        (panel.visible ? 'Hide ' : 'Show ') + (left ? 'chats' : 'activity and changes') + notice
+      }
+      onClick={panel.toggle}
+    >
+      <svg
+        aria-hidden="true"
+        width="17"
+        height="17"
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+      >
+        <rect x="1.8" y="3" width="16.4" height="14" rx="2" />
+        <path d={left ? 'M7 3v14' : 'M13 3v14'} />
+      </svg>
+      {count > 0 && <b data-state={failures ? 'failed' : left ? 'finished' : 'active'}>{count}</b>}
+    </Button>
+  );
+}
+
+function SendingSettings({ sending: [mode, update] }: Pick<TopBarProps, 'sending'>) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function close(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      setOpen(false);
+      trigger.current?.focus();
+    }
+    window.addEventListener('keydown', close, true);
+    return () => window.removeEventListener('keydown', close, true);
+  }, [open]);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      trigger="click"
+      placement="bottomRight"
+      content={
+        <fieldset className="sf-sending">
+          <legend>Sending while working</legend>
+          {(['queue', 'steer'] as const).map((value) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="sending"
+                checked={mode === value}
+                onChange={() => update(value)}
+              />
+              {value === 'queue' ? 'Queue' : 'Steer'}
+            </label>
+          ))}
+          <small>Steer guides the current turn when supported. Otherwise, messages queue.</small>
+        </fieldset>
+      }
+    >
+      <Button
+        ref={trigger}
+        size="small"
+        type="text"
+        aria-label="Settings"
+        title="Settings"
+        aria-expanded={open}
+        icon={<SettingOutlined />}
+      />
+    </Popover>
+  );
+}
+
 export interface TopBarProps {
   connectionState: StreamConnectionState;
-  navigation: React.ReactNode;
+  navigation: {
+    chats: Panel;
+    activity: Panel;
+    inspectorButton: React.Ref<HTMLButtonElement>;
+    unseen: number;
+    failures: number;
+    active: number;
+  } | null;
+  sending: Workbench['sending'];
   themeMode: ThemeMode;
   onToggleTheme: () => void;
   onReloadConfig: () => Promise<ReloadResult>;
@@ -25,6 +132,7 @@ export interface TopBarProps {
 export function TopBar({
   connectionState,
   navigation,
+  sending,
   themeMode,
   onToggleTheme,
   onReloadConfig,
@@ -79,6 +187,13 @@ export function TopBar({
     <div className="sf-topbar-wrap">
       <header className="sf-topbar">
         <div className="sf-topbar-left">
+          {navigation && (
+            <SidebarToggle
+              panel={navigation.chats}
+              count={navigation.unseen}
+              failures={navigation.failures}
+            />
+          )}
           <span className="sf-brand">
             <img src="/favicon.svg" alt="Subfleet" width="21" height="21" />
             <span aria-hidden="true">Subfleet</span>
@@ -102,30 +217,37 @@ export function TopBar({
               </Tag>
             )}
           </div>
-          {navigation}
         </div>
 
-        <Space size={8} wrap className="sf-topbar-right">
+        <div className="sf-topbar-right">
+          <Button
+            size="small"
+            type="text"
+            icon={<ReloadOutlined />}
+            aria-label="Reload config"
+            title="Reload config"
+            loading={reloadMutation.isPending}
+            disabled={reloadMutation.isPending || connectionState !== 'live'}
+            onClick={handleReloadClick}
+          />
+          <SendingSettings sending={sending} />
           <Tooltip title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
             <Button
               size="small"
+              type="text"
               icon={themeMode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
               onClick={onToggleTheme}
               aria-label="Toggle theme"
             />
           </Tooltip>
-
-          <Button
-            size="small"
-            type="default"
-            icon={<ReloadOutlined />}
-            loading={reloadMutation.isPending}
-            disabled={reloadMutation.isPending || connectionState !== 'live'}
-            onClick={handleReloadClick}
-          >
-            Reload config
-          </Button>
-        </Space>
+          {navigation && (
+            <SidebarToggle
+              toggleRef={navigation.inspectorButton}
+              panel={navigation.activity}
+              count={navigation.active}
+            />
+          )}
+        </div>
       </header>
 
       {reloadBanner ? (

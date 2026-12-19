@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, fetchReceipt, submit } from '../api/client';
 import type { ImagePart, Intent, Receipt } from '../api/types';
 import type { TaskState } from './taskHistory';
+import { usePreference } from './usePreference';
 
 function randomId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
@@ -101,6 +102,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
   const [ready, setReady] = useState(false);
   const [errors, setErrors] = useState<Record<string, Error | undefined>>({});
   const [launchIn, setLaunchIn] = useState<string>();
+  const sendingMode = usePreference('subfleet:sending', 'queue', 'steer');
   const [local, setLocal] = useState<Local>({ drafts: {}, edits: {}, pending: {} });
   const current = useRef(local);
   const key = useRef('');
@@ -487,6 +489,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
     edit,
     launchIn,
     setLaunchIn,
+    sending: sendingMode,
     run,
     acknowledgeCreation,
     report,

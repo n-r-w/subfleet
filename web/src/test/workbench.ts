@@ -64,6 +64,7 @@ export function peer(
         operations: [],
       });
     if (path === 'launch-options') return Response.json(options);
+    if (path.startsWith('directories')) return Response.json({ path: '/home', entries: [] });
     if (path === 'tasks/outcomes') return Response.json({ outcomes: [] });
     if (path.startsWith('tasks?')) return Response.json(page);
     if (path === 'tasks/orch-alpha') return Response.json(managed);

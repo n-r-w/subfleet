@@ -1,6 +1,7 @@
 import type {
   Changes,
   Diff,
+  DirectoryListing,
   ErrorDetail,
   Intent,
   LaunchOptions,
@@ -84,6 +85,20 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 const tasksUrl = '/api/v1/web/tasks';
+
+export function listDirectories(
+  path: string | undefined,
+  showHidden: boolean,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams();
+  if (path) query.set('path', path);
+  if (showHidden) query.set('show_hidden', 'true');
+  return requestJson<DirectoryListing>(`/api/v1/web/directories${query.size ? `?${query}` : ''}`, {
+    signal,
+    cache: 'no-store',
+  });
+}
 
 export function launchOptions(signal: AbortSignal) {
   return requestJson<LaunchOptions>('/api/v1/web/launch-options', { signal });

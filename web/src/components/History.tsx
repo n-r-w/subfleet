@@ -26,22 +26,75 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
     [available, chat?.file_links],
   );
   const open = (request: FileRequest) => onFile(request, itemKey(row));
+  const id = row.action?.target_id || chat?.target_id || row.session_id;
+  const session = id ? snapshot.sessions.find((s) => s.id === id) : undefined;
   if (row.action)
     return (
       <article data-anchor={itemKey(row)}>
-        <Delegation action={row.action} onSelect={onSelect} />
+        <Delegation action={row.action} onSelect={onSelect} session={session} />
       </article>
     );
-  const id = chat?.target_id || row.session_id;
-  const session = id ? snapshot.sessions.find((s) => s.id === id) : undefined;
   const steer = kind === 'turn_steered';
   const prompt = chat && (kind === 'input_sent' || kind === 'turn_accepted' || steer);
   const answer = chat && (kind === 'text' || (kind === 'turn_finished' && chat.text));
   const text = chat?.text;
+  const tool = kind === 'tool_call' || kind === 'tool_result' || !!chat?.tool;
+  const timestamp = (
+    <time title={formatTimestamp(row.created_at)}>{formatShortTime(row.created_at)}</time>
+  );
+  if (tool || kind === 'thinking')
+    return (
+      <article data-anchor={itemKey(row)}>
+        <details className="sf-step">
+          <summary className="sf-row">
+            <strong className="sf-pill" data-state={tool ? 'tool' : 'thinking'}>
+              {tool ? 'Tool' : 'Thinking'}
+            </strong>
+            <span className={!chat?.tool && !chat?.tool_subject ? 'sf-step-preview' : undefined}>
+              {[chat?.tool, chat?.tool_subject].filter(Boolean).join(' · ') || text}
+            </span>
+            {chat?.tool_failed && <b data-state="failed">Failed</b>}
+            {timestamp}
+          </summary>
+          {id && (
+            <Button size="small" onClick={() => onSelect(id)}>
+              {session?.agent} · {id}
+            </Button>
+          )}
+          {chat?.tool_id && (
+            <div>
+              Tool ID: <code>{chat.tool_id}</code>
+            </div>
+          )}
+          {chat?.call_id && (
+            <div>
+              Call ID: <code>{chat.call_id}</code>
+            </div>
+          )}
+          {chat?.tool_args && (
+            <pre className="sf-code-block">{JSON.stringify(chat.tool_args, null, 2)}</pre>
+          )}
+          {text && (
+            <pre className="sf-plain-text">
+              {renderTextWithFileLinks(text, links, row.cursor, open)}
+            </pre>
+          )}
+          {chat?.error && <div role="alert">{chat.error}</div>}
+        </details>
+      </article>
+    );
+  const speaker = prompt ? 'You' : answer ? 'Answer' : undefined;
   return (
-    <article className={prompt || answer ? 'sf-message' : ''} data-anchor={itemKey(row)}>
+    <article
+      className={speaker ? 'sf-message' : ''}
+      data-speaker={speaker}
+      data-anchor={itemKey(row)}
+    >
       <div className="sf-row">
-        <strong>{prompt ? 'You' : answer ? 'Assistant' : kind.replaceAll('_', ' ')}</strong>
+        <strong className="sf-pill" data-state={speaker}>
+          {speaker ?? (kind === 'turn_finished' ? 'Turn' : kind.replaceAll('_', ' '))}
+        </strong>
+        {answer && snapshot.task.configuration}
         {prompt && (
           <span>
             {steer
@@ -52,9 +105,6 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
           </span>
         )}
         {answer && kind !== 'turn_finished' && <span>Partial</span>}
-        {chat?.tool && <span>{chat.tool}</span>}
-        {chat?.tool_subject && <span>{chat.tool_subject}</span>}
-        {chat?.tool_failed && <b data-state="failed">Failed</b>}
         {id && (
           <Button size="small" onClick={() => onSelect(id)}>
             {session?.agent} · {id}
@@ -63,31 +113,13 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
         {row.prompt_number && <span>#{row.prompt_number}</span>}
         <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
         <span className="sf-message-time">
-          <time title={formatTimestamp(row.created_at)}>{formatShortTime(row.created_at)}</time>
+          {timestamp}
           {(prompt || answer) && text && <CopyButton message text={text} />}
         </span>
       </div>
       {session && <div>{session.description}</div>}
       {row.workflow && <WorkflowEventBody event={row.workflow} />}
       {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
-      {(chat?.tool_args || chat?.tool_id || chat?.call_id) && (
-        <details>
-          <summary>Tool details</summary>
-          {chat.tool_id && (
-            <div>
-              Tool ID: <code>{chat.tool_id}</code>
-            </div>
-          )}
-          {chat.call_id && (
-            <div>
-              Call ID: <code>{chat.call_id}</code>
-            </div>
-          )}
-          {chat.tool_args && (
-            <pre className="sf-plain-text">{JSON.stringify(chat.tool_args, null, 2)}</pre>
-          )}
-        </details>
-      )}
       {text &&
         (answer ? (
           <Answer text={text} links={links} index={row.cursor} onOpenFile={open} />
@@ -101,7 +133,13 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
             <pre className="sf-plain-text">{text}</pre>
           </details>
         ))}
-      {chat?.error && <div role="alert">{chat.error}</div>}
+      {chat?.error &&
+        (chat.error !== snapshot.chat?.error || chat.attempt_id !== snapshot.chat?.attempt_id) && (
+          <details className="sf-failure">
+            <summary>Technical details</summary>
+            <pre className="sf-plain-text">{chat.error}</pre>
+          </details>
+        )}
     </article>
   );
 }
