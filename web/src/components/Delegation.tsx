@@ -54,7 +54,7 @@ export function Delegation({
     <details className="sf-step">
       <summary className="sf-row">
         {!wait && (
-          <strong className="sf-pill" data-state="running">
+          <strong className="sf-pill" data-state="active">
             {start ? 'Started' : 'Sent'}
           </strong>
         )}

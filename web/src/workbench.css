@@ -407,6 +407,9 @@
 .sf-timeline article.sf-subagent-result {
   padding: 2px 12px;
 }
+.sf-timeline .sf-row > strong {
+  flex: none;
+}
 .sf-subagent-result > .sf-row {
   flex-wrap: nowrap;
   padding-inline-start: 20px;
