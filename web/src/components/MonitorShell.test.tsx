@@ -514,10 +514,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(screen.getByText('switch session'));
     await screen.findByText('Expand all');
     fireEvent.click(screen.getByText('return to session'));
-    expect(await screen.findByText('Jump to live tail')).toBeVisible();
-    expect(screen.getByRole('button', { name: /Jump to live tail/ })).toHaveClass(
-      'ant-btn-default',
-    );
+    expect(await screen.findByText('Latest')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Latest/ })).toHaveClass('ant-btn-default');
     expect(screen.getByTestId('transcript-scroll-container').scrollTop).toBe(118);
     expect(screen.getByText('Collapse all')).toBeVisible();
   });
@@ -768,10 +766,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(main.queryByText(/Delegated sessions/)).toBeNull();
     expect(main.queryByText(/observed origin/)).toBeNull();
     const start = await main.findByRole('button', {
-      name: 'Started coder: Cached task description',
+      name: 'coder: Cached task description',
     });
     expect(start).toHaveAttribute('title', 'sf-cached-1');
     const details = start.closest('details');
+    expect(details).toHaveTextContent('Started');
     fireEvent.click(start);
     expect(details).not.toHaveAttribute('open');
     await screen.findByLabelText('Session detail');
@@ -844,25 +843,32 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       name: 'coder: Cached task description',
     });
     expect(result.closest('article')).toBe(finished);
-    expect(result.querySelector('[data-entity="subagent"]')).toBeVisible();
+    expect(finished.querySelector('[data-entity="subagent"]')).toBeVisible();
     expect(main.getByRole('img', { name: 'Workflow' })).toBeVisible();
     expect(result).toHaveAttribute('title', session.id);
     expect(finished).not.toHaveTextContent(/Turn|#1|completed/);
     expect(finished).toHaveTextContent('Cached task description');
     await waitFor(() => expect(main.getByText('1 result')).toBeVisible());
-    const send = main.getByRole('button', {
-      name: 'Sent message to coder: Cached task description',
+    const sentPill = main.getByText('Sent', { selector: 'strong.sf-pill' });
+    const sentSummary = sentPill.closest('summary');
+    if (!sentSummary) throw Error('Missing sent summary');
+    const send = within(sentSummary).getByRole('button', {
+      name: 'coder: Cached task description',
     });
     expect(send).toHaveAttribute('title', session.id);
-    for (const label of ['Agent', 'Wait']) {
-      const icon = main.getByRole('img', { name: label });
+    for (const icon of [
+      within(sentSummary).getByRole('img', { name: 'Agent' }),
+      main.getByRole('img', { name: 'Wait' }),
+    ]) {
       fireEvent.click(icon);
       const expanded = icon.closest('details');
       if (!expanded) throw Error('Missing action details');
       expect(expanded).toHaveAttribute('open');
       expect(expanded).not.toHaveTextContent(/sf-cached|instruction #/i);
+      const body = expanded.querySelector('div');
+      if (!body) throw Error('Missing action body');
       expect(
-        within(expanded).getByRole('button', { name: 'coder: Cached task description' }),
+        within(body).getByRole('button', { name: 'coder: Cached task description' }),
       ).toHaveAttribute('title', session.id);
     }
   });
@@ -1355,32 +1361,38 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(mainCard).toHaveTextContent('trunk');
     expect(otherCard).not.toHaveTextContent('trunk');
     fireEvent.click(screen.getByRole('button', { name: /other tree/ }));
-    const pane = within(await screen.findByLabelText('Session detail'));
-    expect(pane.queryByText(/view only/i)).toBeNull();
-    await pane.findByText(/fix\/tax/);
+    const inspector = screen.getByRole('complementary', { name: 'Activity' });
+    expect(screen.queryByLabelText('Session detail')).toBeNull();
+    expect(within(inspector).queryByText(/view only/i)).toBeNull();
+    await within(inspector).findByText(/fix\/tax/);
+    expect(within(inspector).getByRole('button', { name: 'Main repo' })).toBeVisible();
     expect(otherCard).toHaveTextContent('fix/tax');
     expect(mainCard).not.toHaveTextContent('fix/tax');
-    fireEvent.click(pane.getByRole('button', { name: /a\.ts/ }));
+    fireEvent.click(within(inspector).getByRole('button', { name: /a\.ts/ }));
     await waitFor(() => expect(paths).toEqual(['src/a.ts']));
-    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
-    fireEvent.click(pane.getByLabelText('Next file'));
+    const diffPane = within(await screen.findByLabelText('Diff'));
+    fireEvent.click(diffPane.getByLabelText('Next file'));
     await waitFor(() => expect(paths).toEqual(['src/a.ts', 'src/b.ts']));
-    expect(pane.getByRole('button', { name: /b\.ts/ })).toHaveAttribute('aria-current', 'true');
-    fireEvent.click(pane.getByRole('button', { name: 'Back' }));
-    await waitFor(() => expect(pane.queryByLabelText('Next file')).toBeNull());
-    expect(pane.getByText(/fix\/tax/)).toBeVisible();
+    expect(within(inspector).getByRole('button', { name: /b\.ts/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    fireEvent.click(within(screen.getByLabelText('Diff')).getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
+    expect(within(inspector).getByText(/fix\/tax/)).toBeVisible();
     branch = undefined;
-    fireEvent.click(pane.getByLabelText('Refresh changes'));
+    fireEvent.click(within(inspector).getByLabelText('Refresh changes'));
     await waitFor(() => expect(otherCard).not.toHaveTextContent('fix/tax'));
     expect(mainCard).toHaveTextContent('trunk');
-    fireEvent.click(pane.getByRole('button', { name: /a\.ts/ }));
-    await pane.findByText('Preview unavailable: binary');
+    fireEvent.click(within(inspector).getByRole('button', { name: /a\.ts/ }));
+    const binaryDiff = within(await screen.findByLabelText('Diff'));
+    await binaryDiff.findByText('Preview unavailable: binary');
     revoked = true;
-    fireEvent.click(pane.getByLabelText('Refresh diff'));
-    await waitFor(() => expect(pane.queryByText('Preview unavailable: binary')).toBeNull());
-    expect(pane.getAllByText('Checkout unavailable').length).toBeGreaterThan(0);
-    expect(pane.queryByRole('button', { name: /a\.ts/ })).toBeNull();
-    expect(pane.getByLabelText('Next file')).toBeDisabled();
+    fireEvent.click(binaryDiff.getByLabelText('Refresh diff'));
+    await waitFor(() => expect(binaryDiff.queryByText('Preview unavailable: binary')).toBeNull());
+    expect(screen.getAllByText('Checkout unavailable').length).toBeGreaterThan(0);
+    expect(within(inspector).queryByRole('button', { name: /a\.ts/ })).toBeNull();
+    expect(binaryDiff.getByLabelText('Next file')).toBeDisabled();
   });
 
   it('only acknowledges a visible snapshot, keeping subsequent outcomes distinct from viewed failures', async () => {
@@ -1636,8 +1648,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(
       within(sessionPane).getByRole('button', { name: 'Back' }).closest('.sf-review-actions'),
     ).not.toBeNull();
-    fireEvent.click(within(sessionPane).getByRole('button', { name: 'Session' }));
-    expect(screen.getByLabelText('Session detail')).toBeVisible();
+    expect(within(sessionPane).queryByRole('button', { name: 'Changes' })).toBeNull();
+    expect(within(sessionPane).queryByRole('button', { name: 'Close session' })).toBeNull();
     fireEvent.click(subagentCard);
     await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
 

@@ -124,7 +124,7 @@ export function ChangeList({
 }: {
   visiblePath?: string;
   open: (root: string, path: string) => void;
-  select: (session: string) => void;
+  select: (session?: string) => void;
 } & Props) {
   const { error, isFetching } = checkout;
   const data = error ? undefined : checkout.data;
@@ -174,6 +174,11 @@ export function ChangeList({
           {data ? data.branch || 'Detached HEAD' : 'Changes'}
           {data?.unborn ? ' · unborn' : ''}
         </strong>
+        {session && (
+          <Button size="small" onClick={() => select(undefined)}>
+            Main repo
+          </Button>
+        )}
         <Button
           size="small"
           title="Refresh changes"
@@ -205,11 +210,7 @@ export function ChangeList({
                   key={file.path}
                   type="button"
                   className="sf-file-row"
-                  aria-current={
-                    review.path === file.path &&
-                    review.root === data.root &&
-                    review.changes === !!session
-                  }
+                  aria-current={review.path === file.path && review.root === data.root}
                   title={[file.original, file.path, file.diagnostic].filter(Boolean).join(' → ')}
                   onClick={() => open(data.root, file.path)}
                 >
@@ -325,7 +326,7 @@ export function DiffView({
   }, []);
   const page = (i: number) => {
     const file = files[i];
-    if (file && data) review.diff(data.root, file.path, session);
+    if (file && data) review.diff(data.root, file.path);
   };
   return (
     <section aria-label="Diff" tabIndex={-1} ref={focus} className="sf-diff sf-scroll">

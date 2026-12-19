@@ -763,7 +763,7 @@ pre {
 .sf-detail-title-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 6px 12px;
 }
@@ -773,6 +773,8 @@ pre {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  flex: 1;
+  min-width: 0;
 }
 
 .sf-detail-title-left .ant-tag {

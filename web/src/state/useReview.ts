@@ -12,14 +12,19 @@ export function useReview(task?: string, session?: string) {
   const navigate = useNavigate();
   const query = new URLSearchParams(location.search);
   const panel = query.get('panel') === 'changes';
+  const worktree = query.get('worktree') || undefined;
   const base = task ? taskPath(task) : '/';
-  const inspector = () => new URLSearchParams(panel ? { panel: 'changes' } : {});
+  const inspector = () => {
+    const params = new URLSearchParams();
+    if (panel) params.set('panel', 'changes');
+    if (panel && worktree) params.set('worktree', worktree);
+    return params;
+  };
   const depth: number = location.state?.reviewDepth ?? 0;
   const fileDepth: number = location.state?.fileDepth ?? 0;
   const path = query.get('diff');
   const root = query.get('root');
   const files = query.getAll('file');
-  const changes = !!session && (query.get('view') === 'changes' || !!path);
   function visit(
     pathname: string,
     params: URLSearchParams,
@@ -32,27 +37,29 @@ export function useReview(task?: string, session?: string) {
       { replace, state: { reviewDepth: level, fileDepth: fileLevel } },
     );
   }
-  function select(target: string, showChanges = false) {
-    if (session === target && showChanges === changes && !path) return;
-    const params = inspector();
-    if (showChanges) params.set('view', 'changes');
-    visit(`${task ? base : ''}/sessions/${encodeURIComponent(target)}`, params);
+  function select(target: string) {
+    if (session === target && !path) return;
+    visit(`${task ? base : ''}/sessions/${encodeURIComponent(target)}`, inspector());
   }
   function tab(showChanges: boolean) {
     if (!session && !path && showChanges === panel) return;
-    visit(base, new URLSearchParams(showChanges ? { panel: 'changes' } : {}), false, 0);
+    const params = new URLSearchParams();
+    if (showChanges) {
+      params.set('panel', 'changes');
+      if (worktree) params.set('worktree', worktree);
+    }
+    visit(base, params, false, 0);
   }
-  function diff(checkout: string, file: string, member?: string) {
-    const params = inspector();
-    if (member) params.set('view', 'changes');
-    else params.set('panel', 'changes');
-    params.set('root', checkout);
-    params.set('diff', file);
-    visit(
-      member ? location.pathname : base,
-      params,
-      !!path && root === checkout && member === session,
-    );
+  function selectWorktree(target?: string) {
+    if (!session && !path && panel && worktree === target) return;
+    const params = new URLSearchParams({ panel: 'changes' });
+    if (target) params.set('worktree', target);
+    visit(base, params, false, 0);
+  }
+  function diff(checkout: string, file: string) {
+    const params = new URLSearchParams({ panel: 'changes', root: checkout, diff: file });
+    if (worktree) params.set('worktree', worktree);
+    visit(base, params, !!path && root === checkout);
   }
   function openFile(request: FileRequest, item?: string) {
     const params = new URLSearchParams(query);
@@ -86,8 +93,7 @@ export function useReview(task?: string, session?: string) {
     } else if (path) {
       params.delete('diff');
       params.delete('root');
-    } else if (changes) params.delete('view');
-    else return close();
+    } else return close();
     visit(location.pathname, params, true, 0);
   }
   function closeFiles() {
@@ -96,11 +102,12 @@ export function useReview(task?: string, session?: string) {
   }
   return {
     panel,
+    worktree,
     inTask: location.pathname.startsWith('/tasks/'),
-    changes,
     root,
     path,
     select,
+    selectWorktree,
     tab,
     diff,
     back,

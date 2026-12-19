@@ -120,7 +120,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
   const speaker = prompt ? 'You' : answer ? 'Answer' : undefined;
   return (
     <article
-      className={speaker ? 'sf-message' : ''}
+      className={speaker ? 'sf-message' : finished ? 'sf-subagent-result' : ''}
       data-speaker={speaker}
       data-anchor={itemKey(row)}
     >
@@ -139,14 +139,17 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
         {answer && kind !== 'turn_finished' && <span>Partial</span>}
         {id &&
           (finished ? (
-            <button
-              type="button"
-              className="sf-action-link"
-              title={id}
-              onClick={() => onSelect(id)}
-            >
-              <EntityIcon kind="subagent" /> {label}
-            </button>
+            <>
+              <EntityIcon kind="subagent" title="Agent" />
+              <button
+                type="button"
+                className="sf-action-link"
+                title={id}
+                onClick={() => onSelect(id)}
+              >
+                {label}
+              </button>
+            </>
           ) : (
             sessionButton
           ))}

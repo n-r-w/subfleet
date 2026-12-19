@@ -282,12 +282,12 @@ export function TranscriptView({
         <Space size={8}>
           {isScrolledFromTop ? (
             <Button size="small" icon={<ArrowUpOutlined />} onClick={handleJumpToTop}>
-              Jump to top
+              Top
             </Button>
           ) : null}
           {!autoFollow ? (
             <Button size="small" icon={<ArrowDownOutlined />} onClick={handleJumpToLiveTail}>
-              Jump to live tail
+              Latest
             </Button>
           ) : null}
           {expandable.length > 0 ? (

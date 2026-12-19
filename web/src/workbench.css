@@ -360,6 +360,13 @@
   margin-inline: 7px;
   font-size: 12px;
 }
+.sf-timeline article.sf-subagent-result {
+  padding: 2px 9px;
+}
+.sf-subagent-result > .sf-row {
+  flex-wrap: nowrap;
+  padding-inline-start: 20px;
+}
 .sf-timeline article.sf-subagent-step {
   margin-inline-start: 16px;
 }
@@ -453,6 +460,12 @@
 }
 .sf-action-link:hover {
   text-decoration: underline;
+}
+.sf-subagent-result .sf-action-link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 0 1 auto;
 }
 .sf-tabs .sf-tab.ant-btn {
   position: relative;

@@ -46,13 +46,18 @@ export function Delegation({
   const summary = wait
     ? `${action.returned === undefined ? 'Waiting' : 'Waited'} for ${targets.map((item) => (targets.length === 1 ? item.label : item.short)).join(', ')}`
     : target
-      ? `${start ? 'Started' : 'Sent message to'} ${sessionLabel(session, 'Subagent')}`
+      ? sessionLabel(session, 'Subagent')
       : start
-        ? 'Start subagent'
-        : 'Sent message';
+        ? 'Subagent'
+        : 'Message';
   return (
     <details className="sf-step">
       <summary className="sf-row">
+        {!wait && (
+          <strong className="sf-pill" data-state="running">
+            {start ? 'Started' : 'Sent'}
+          </strong>
+        )}
         <EntityIcon kind={wait ? 'wait' : 'subagent'} title={wait ? 'Wait' : 'Agent'} />
         {target && !wait ? (
           <button

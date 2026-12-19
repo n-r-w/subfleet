@@ -118,21 +118,15 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const route = useReview(id, sessionId);
   const reviewing = !!sessionId || !!route.path;
   const { branch, remember } = useBranches();
-  const root = useCheckout(
+  const checkout = useCheckout(
     snapshot,
-    undefined,
-    (activity.visible && route.panel) || (!sessionId && !!route.path),
+    route.worktree,
+    (activity.visible && route.panel) || !!route.path,
     remember,
   );
-  const member = useCheckout(
-    snapshot,
-    sessionId,
-    route.changes && owner === id && !!owner,
-    remember,
-  );
-  const handleSelectSession = (target: string, showChanges = false) => {
+  const handleSelectSession = (target: string) => {
     dismiss();
-    route.select(target, showChanges);
+    route.select(target);
   };
   // A verified action can settle without advancing the native session sequence.
   // Don't abort an in-flight read for every new frame; catch up after it returns.
@@ -250,29 +244,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       return null;
     }
 
-    if (route.changes && id)
-      return (
-        <div className={route.path ? 'sf-split reviewing' : 'sf-split'}>
-          <ChangeList
-            checkout={member}
-            visiblePath={route.root ?? undefined}
-            review={route}
-            session={sessionId}
-            open={(root, path) => route.diff(root, path, sessionId)}
-            select={(target) => handleSelectSession(target, true)}
-          />
-          {route.path && (
-            <DiffView
-              key={route.path}
-              checkout={member}
-              task={id}
-              session={sessionId}
-              review={route}
-              theme={themeMode}
-            />
-          )}
-        </div>
-      );
     return (
       <>
         {sessionErrorMessage && (
@@ -293,6 +264,29 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             (run) => run.session_id === sessionDetail.session.id && run.status === 'active',
           )}
           onSelectSession={handleSelectSession}
+          actions={
+            <>
+              {branchChat && id && sessionId && (
+                <BranchStop
+                  key={sessionId}
+                  work={work}
+                  task={id}
+                  session={sessionId}
+                  onSelect={handleSelectSession}
+                  chat={branchChat}
+                />
+              )}
+              <span className="sf-review-actions">
+                <Button
+                  size="small"
+                  icon={<ArrowLeftOutlined aria-hidden="true" />}
+                  onClick={route.back}
+                >
+                  Back
+                </Button>
+              </span>
+            </>
+          }
         />
         <TranscriptView
           key={sessionId}
@@ -395,61 +389,28 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               tabIndex={-1}
               className="sf-review"
             >
-              {sessionId && (
-                <header className="sf-row">
-                  <span className="sf-tabs">
-                    <Button
-                      size="small"
-                      type="text"
-                      className="sf-tab"
-                      aria-pressed={!route.changes}
-                      onClick={() => handleSelectSession(sessionId)}
-                    >
-                      Session
-                    </Button>
-                    <Button
-                      size="small"
-                      type="text"
-                      className="sf-tab"
-                      aria-pressed={route.changes}
-                      onClick={() => handleSelectSession(sessionId, true)}
-                    >
-                      Changes
-                    </Button>
-                  </span>
-                  {branchChat && id && (
-                    <BranchStop
-                      key={sessionId}
-                      work={work}
-                      task={id}
-                      session={sessionId}
-                      onSelect={handleSelectSession}
-                      chat={branchChat}
-                    />
-                  )}
-                  <span className="sf-review-actions">
-                    <Button
-                      size="small"
-                      icon={<ArrowLeftOutlined aria-hidden="true" />}
-                      onClick={route.back}
-                    >
-                      Back
-                    </Button>
-                    {route.path && (
-                      <Button size="small" aria-label="Close session" onClick={route.close}>
-                        ×
+              {sessionId &&
+                (!sessionDetail || detailNotFound || (taskId && owner && taskId !== owner)) && (
+                  <header className="sf-row">
+                    <span className="sf-review-actions">
+                      <Button
+                        size="small"
+                        icon={<ArrowLeftOutlined aria-hidden="true" />}
+                        onClick={route.back}
+                      >
+                        Back
                       </Button>
-                    )}
-                  </span>
-                </header>
-              )}
+                    </span>
+                  </header>
+                )}
               {sessionId
                 ? renderDetailPane()
                 : id && (
                     <DiffView
-                      key={route.path}
-                      checkout={root}
+                      key={`${route.worktree ?? ''}:${route.path ?? ''}`}
+                      checkout={checkout}
                       task={id}
+                      session={route.worktree}
                       review={route}
                       theme={themeMode}
                       back={route.back}
@@ -489,22 +450,23 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         >
           {snapshot && route.panel ? (
             <ChangeList
-              checkout={root}
+              checkout={checkout}
               visiblePath={
                 reviewing
                   ? (route.root ?? undefined)
                   : snapshot.task.physical_cwd || snapshot.task.cwd
               }
               review={route}
-              open={(checkout, path) => {
+              session={route.worktree}
+              open={(targetRoot, path) => {
                 dismiss();
-                if (!sessionId && route.root === checkout && route.path === path) {
+                if (!sessionId && route.root === targetRoot && route.path === path) {
                   route.close();
                   return;
                 }
-                route.diff(checkout, path);
+                route.diff(targetRoot, path);
               }}
-              select={(target) => handleSelectSession(target, true)}
+              select={(target) => route.selectWorktree(target)}
             />
           ) : snapshot ? (
             <Inspector
@@ -512,7 +474,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               snapshot={snapshot}
               selected={sessionId}
               onSelect={(target) => {
-                if (target === sessionId && !route.changes) {
+                if (target === sessionId) {
                   dismiss();
                   route.close();
                   return;

@@ -1,5 +1,6 @@
 import { WarningOutlined } from '@ant-design/icons';
 import { Alert, Tag } from 'antd';
+import type { ReactNode } from 'react';
 import type { TaskSnapshot, WebSessionDetail } from '../api/types';
 import { isActiveStatus } from '../state/sessionTree';
 import { formatTimestamp } from '../utils/format';
@@ -11,6 +12,7 @@ export interface SessionHeaderProps {
   parentLabel?: string;
   activeWorkflow?: TaskSnapshot['workflows'][number];
   onSelectSession?: (sessionId: string) => void;
+  actions?: ReactNode;
 }
 
 export function SessionHeader({
@@ -18,6 +20,7 @@ export function SessionHeader({
   activeWorkflow,
   onSelectSession,
   parentLabel,
+  actions,
 }: SessionHeaderProps) {
   const modelDisplay = [session.model, session.thinking].filter(Boolean).join(' · ');
   const workflowTitle = activeWorkflow
@@ -50,18 +53,7 @@ export function SessionHeader({
             </Tag>
           ) : null}
         </div>
-        <div className="sf-detail-dates">
-          <span>
-            <span className="sf-meta-key">Created:</span> {formatTimestamp(session.created_at)}
-          </span>
-          <span className="sf-meta-sep" aria-hidden="true">
-            ·
-          </span>
-          <span>
-            <span className="sf-meta-key">Last change:</span>{' '}
-            {formatTimestamp(session.latest_activity_at)}
-          </span>
-        </div>
+        {actions}
       </div>
 
       <div className="sf-detail-meta-strip">
@@ -107,6 +99,18 @@ export function SessionHeader({
         <span className="sf-meta-chip sf-meta-chip-cwd">
           <span className="sf-meta-key">Dir</span>
           <code className="sf-wrap-code">{session.physical_cwd || 'Unknown directory'}</code>
+        </span>
+        <span className="sf-detail-dates">
+          <span>
+            <span className="sf-meta-key">Created:</span> {formatTimestamp(session.created_at)}
+          </span>
+          <span className="sf-meta-sep" aria-hidden="true">
+            ·
+          </span>
+          <span>
+            <span className="sf-meta-key">Last change:</span>{' '}
+            {formatTimestamp(session.latest_activity_at)}
+          </span>
         </span>
       </div>
 

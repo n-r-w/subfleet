@@ -132,14 +132,14 @@ describe('TranscriptView folding and auto-follow', () => {
       />,
     );
     expect(scroller.scrollTop).toBe(1200);
-    expect(screen.queryByRole('button', { name: /jump to live tail/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /latest/i })).not.toBeInTheDocument();
 
     // Act user scrolls up well above the 20px bottom threshold.
     scroller.scrollTop = 200;
     fireEvent.scroll(scroller);
 
-    // Assert Jump to live tail button appears and incoming entries do not jump scrollTop.
-    const jumpButton = screen.getByRole('button', { name: /jump to live tail/i });
+    // Assert Latest button appears and incoming entries do not jump scrollTop.
+    const jumpButton = screen.getByRole('button', { name: /latest/i });
     expect(jumpButton).toBeInTheDocument();
 
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1500 });
@@ -152,10 +152,10 @@ describe('TranscriptView folding and auto-follow', () => {
     );
     expect(scroller.scrollTop).toBe(200);
 
-    // Act click Jump to live tail -> scrolls to bottom and hides the button.
+    // Act click Latest -> scrolls to bottom and hides the button.
     fireEvent.click(jumpButton);
     expect(scroller.scrollTop).toBe(1500);
-    expect(screen.queryByRole('button', { name: /jump to live tail/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /latest/i })).not.toBeInTheDocument();
   });
 
   // Verifies SubagentCallBody hides raw_result on init while displaying structured subagent/workflow lists.
@@ -401,14 +401,14 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(screen.getByText('future_event_v9')).toBeInTheDocument();
     expect(screen.queryByText('(no additional details)')).not.toBeInTheDocument();
 
-    // Assert Jump to top appears when scrolled away from top and scrolls back to top while pausing auto-follow.
+    // Assert Top appears when scrolled away from top and scrolls back to top while pausing auto-follow.
     const scroller = screen.getByTestId('transcript-scroll-container');
     mockScrollMetrics(scroller, { scrollHeight: 1200, clientHeight: 400, scrollTop: 500 });
     fireEvent.scroll(scroller);
 
-    const jumpTopButton = screen.getByRole('button', { name: /jump to top/i });
+    const jumpTopButton = screen.getByRole('button', { name: /top/i });
     fireEvent.click(jumpTopButton);
     expect(scroller.scrollTop).toBe(0);
-    expect(screen.getByRole('button', { name: /jump to live tail/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /latest/i })).toBeInTheDocument();
   });
 });
