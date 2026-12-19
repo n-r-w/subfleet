@@ -572,6 +572,53 @@ details[open] > summary > .sf-chevron,
   border: 1px solid var(--sf-border);
   border-radius: 4px;
 }
+.sf-preview-trigger {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  line-height: 0;
+  border-radius: 4px;
+}
+.sf-preview-trigger:focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: 2px;
+}
+.sf-lightbox-modal .ant-modal-header {
+  margin-bottom: 12px;
+  padding-right: 32px;
+}
+.sf-lightbox-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.sf-lightbox-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.sf-lightbox-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.sf-lightbox-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sf-lightbox-image {
+  display: block;
+  margin: 0 auto;
+  max-width: min(88vw, 1100px);
+  max-height: 78vh;
+  object-fit: contain;
+}
 .sf-draft {
   overflow: hidden;
   background: transparent;

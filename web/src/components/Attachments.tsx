@@ -1,5 +1,6 @@
-import { Button } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { DownloadOutlined, ExportOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { Button, Modal } from 'antd';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { imageUrl } from '../api/client';
 import type { ImageLimits } from '../api/types';
 import type { Attachment } from '../state/useWorkbench';
@@ -25,7 +26,14 @@ function Preview({
   index,
   remove,
   measured,
-}: Omit<Props, 'images'> & { image: Attachment; index: number }) {
+  onOpen,
+  onReady,
+}: Omit<Props, 'images'> & {
+  image: Attachment;
+  index: number;
+  onOpen: (id: string) => void;
+  onReady: (id: string, src: string | undefined) => void;
+}) {
   const file = 'file' in image ? image.file : undefined;
   const [url, setUrl] = useState<string>();
   const [error, setError] = useState(false);
@@ -51,10 +59,19 @@ function Preview({
     };
   }, [file, image.id, measured]);
   const src = file ? url : imageUrl(task, image.id);
+  useEffect(() => {
+    onReady(image.id, src && !error ? src : undefined);
+    return () => onReady(image.id, undefined);
+  }, [image.id, src, error, onReady]);
   return (
     <div className="sf-preview">
       {src && !error ? (
-        <a href={src} target="_blank" rel="noreferrer">
+        <button
+          type="button"
+          className="sf-preview-trigger"
+          aria-label={`Preview ${file?.name ?? `Attachment ${index + 1}`}`}
+          onClick={() => onOpen(image.id)}
+        >
           <img
             src={src}
             alt={`Attachment ${index + 1}`}
@@ -67,7 +84,7 @@ function Preview({
               if (file) measured?.(image.id, { width: 0, height: 0 });
             }}
           />
-        </a>
+        </button>
       ) : (
         <span>
           {file?.name ?? 'Image'}
@@ -84,12 +101,139 @@ function Preview({
 }
 
 export function Attachments({ images, ...props }: Props) {
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const handleReady = useCallback((id: string, src: string | undefined) => {
+    setUrls((old) => {
+      if (src === undefined) {
+        if (!(id in old)) return old;
+        const next = { ...old };
+        delete next[id];
+        return next;
+      }
+      if (old[id] === src) return old;
+      return { ...old, [id]: src };
+    });
+  }, []);
+  const viewable = useMemo(
+    () =>
+      images.flatMap((image, index) => {
+        const file = 'file' in image ? image.file : undefined;
+        const src = urls[image.id] ?? (file ? undefined : imageUrl(props.task, image.id));
+        if (!src) return [];
+        return [
+          {
+            id: image.id,
+            src,
+            alt: `Attachment ${index + 1}`,
+            title: file?.name ?? `Attachment ${index + 1}`,
+            downloadName: file?.name ?? `attachment-${index + 1}`,
+          },
+        ];
+      }),
+    [images, urls, props.task],
+  );
+  const activePos = activeId ? viewable.findIndex((item) => item.id === activeId) : -1;
+  const current = activePos >= 0 ? viewable[activePos] : undefined;
+  const step = useCallback(
+    (delta: number) => {
+      if (viewable.length < 2 || activePos < 0) return;
+      const next = viewable[(activePos + delta + viewable.length) % viewable.length];
+      if (next) setActiveId(next.id);
+    },
+    [viewable, activePos],
+  );
+  useEffect(() => {
+    if (!current || viewable.length < 2) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        step(-1);
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        step(1);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [current, viewable.length, step]);
   return images.length ? (
-    <div className="sf-images">
-      {images.map((image, index) => (
-        <Preview key={image.id} image={image} index={index} {...props} />
-      ))}
-    </div>
+    <>
+      <div className="sf-images">
+        {images.map((image, index) => (
+          <Preview
+            key={image.id}
+            image={image}
+            index={index}
+            onOpen={setActiveId}
+            onReady={handleReady}
+            {...props}
+          />
+        ))}
+      </div>
+      <Modal
+        open={!!current}
+        footer={null}
+        onCancel={() => setActiveId(null)}
+        centered
+        width="auto"
+        className="sf-lightbox-modal"
+        destroyOnHidden
+        title={
+          current && (
+            <div className="sf-lightbox-toolbar">
+              <span className="sf-lightbox-title">
+                {current.title}
+                {viewable.length > 1 ? ` (${activePos + 1} / ${viewable.length})` : ''}
+              </span>
+              <div className="sf-lightbox-actions">
+                {viewable.length > 1 && (
+                  <>
+                    <Button
+                      size="small"
+                      icon={<LeftOutlined />}
+                      aria-label="Previous image"
+                      title="Previous image"
+                      onClick={() => step(-1)}
+                    />
+                    <Button
+                      size="small"
+                      icon={<RightOutlined />}
+                      aria-label="Next image"
+                      title="Next image"
+                      onClick={() => step(1)}
+                    />
+                  </>
+                )}
+                <Button
+                  size="small"
+                  icon={<DownloadOutlined />}
+                  href={current.src}
+                  download={current.downloadName}
+                  aria-label="Download"
+                  title="Download"
+                />
+                <Button
+                  size="small"
+                  icon={<ExportOutlined />}
+                  href={current.src}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open in new tab"
+                  title="Open in new tab"
+                />
+              </div>
+            </div>
+          )
+        }
+      >
+        {current && (
+          <div className="sf-lightbox-body">
+            <img className="sf-lightbox-image" src={current.src} alt={current.alt} />
+          </div>
+        )}
+      </Modal>
+    </>
   ) : null;
 }
 
