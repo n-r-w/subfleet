@@ -792,7 +792,7 @@ describe('Managed composer', () => {
     });
   });
 
-  it('keeps the last confirmed settings visible when no choices are currently available', async () => {
+  it('keeps the last confirmed settings visible as quiet text when no choices are currently available', async () => {
     peer((path) =>
       path === 'tasks/orch-alpha'
         ? Response.json({
@@ -801,16 +801,22 @@ describe('Managed composer', () => {
               ...ready,
               status: 'failed',
               can_send: false,
-              controls: { ...controls, can_queue: false, models: [] },
+              controls: {
+                ...controls,
+                can_queue: false,
+                models: [],
+                pending: true,
+                desired: { model: 'Vision', thinking: 'low' },
+              },
             },
           })
         : undefined,
     );
     browse('/tasks/orch-alpha');
     await connect();
-    expect(await screen.findByLabelText('Model')).toBeDisabled();
-    expect(screen.getByLabelText('Thinking')).toBeDisabled();
-    expect(screen.getByText('low', { selector: '.ant-select-content' })).toBeVisible();
+    expect(await screen.findByText('Vision · low')).toBeVisible();
+    expect(screen.queryByText(/unavailable/)).toBeNull();
+    expect(screen.queryByLabelText('Model')).toBeNull();
   });
   it('shows effective settings and warns if the saved model disappeared', async () => {
     peer((path) =>

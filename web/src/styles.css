@@ -517,6 +517,14 @@ details[open] > summary > .sf-chevron,
   max-width: calc(100% - 116px);
   flex-wrap: nowrap;
 }
+.sf-settings-static {
+  font-size: 12px;
+  color: var(--sf-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 .sf-launch input.ant-input::placeholder,
 .sf-chat-tools input.ant-input::placeholder,
 .sf-chat-tools .ant-select-placeholder,
