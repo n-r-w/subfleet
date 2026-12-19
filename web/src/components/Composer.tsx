@@ -153,6 +153,15 @@ export function Composer({
               task={work.live ? id : undefined}
               editor={editor}
               disabled={failed}
+              placeholderText={
+                failed
+                  ? chat.can_open
+                    ? chat.attempt_id
+                      ? 'Resume chat to write a message'
+                      : 'Retry launch to write a message'
+                    : 'Start a new chat to continue'
+                  : undefined
+              }
               text={text}
               commands={commands}
               change={(text, picked) =>

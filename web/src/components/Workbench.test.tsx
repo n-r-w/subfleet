@@ -562,7 +562,7 @@ describe('Managed workbench', () => {
   });
   it('shows exceptional delivery and answer states without routine success badges', async () => {
     const timeline = [
-      ...[undefined, 'refused', 'uncertain', 'acknowledged'].map((delivery, index) => {
+      ...[undefined, 'canceled', 'refused', 'uncertain', 'acknowledged'].map((delivery, index) => {
         const row = activity(
           index + 1,
           'input_sent',
@@ -573,10 +573,10 @@ describe('Managed workbench', () => {
         );
         return { ...row, chat: { ...row.chat, delivery } };
       }),
-      activity(5, 'turn_steered', 'Correction', false, 5),
-      activity(6, 'text', 'In progress', false, 6),
+      activity(6, 'turn_steered', 'Correction', false, 6),
+      activity(7, 'text', 'In progress', false, 7),
       ...['failed', 'stopped', 'completed'].map((outcome, index) => ({
-        ...activity(index + 7, 'turn_finished', `Reply ${index}`, false, index + 7),
+        ...activity(index + 8, 'turn_finished', `Reply ${index}`, false, index + 8),
         outcome,
       })),
     ];
@@ -588,6 +588,7 @@ describe('Managed workbench', () => {
     await waitFor(() => expect(screen.getByText('Reply 2')).toBeVisible());
     for (const state of [
       'Pending',
+      'Canceled',
       'Not delivered',
       'Delivery uncertain',
       'Steered',
@@ -596,7 +597,7 @@ describe('Managed workbench', () => {
       'stopped',
     ])
       expect(screen.getByText(state)).toBeVisible();
-    expect(screen.getByText('Request 3')).toBeVisible();
+    expect(screen.getByText('Request 4')).toBeVisible();
     expect(screen.queryByText('Accepted')).toBeNull();
     expect(screen.queryByText('completed')).toBeNull();
   });

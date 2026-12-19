@@ -16,6 +16,7 @@ import type { Controls } from '../api/types';
 
 interface Props {
   disabled?: boolean;
+  placeholderText?: string;
   task?: string;
   text: string;
   change: (text: string, pickedCommand?: boolean) => void;
@@ -38,6 +39,7 @@ export function DraftEditor(props: Props) {
   const view = useRef<EditorView | null>(null);
   const latest = useRef(props);
   const disabled = !!props.disabled;
+  const placeholderText = props.placeholderText;
   useLayoutEffect(() => {
     const parent = node.current;
     if (!parent) return;
@@ -94,11 +96,7 @@ export function DraftEditor(props: Props) {
         }),
         EditorView.lineWrapping,
         placeholder(
-          cancel
-            ? 'Add text or remove this message'
-            : disabled
-              ? 'Retry launch to write a message'
-              : 'Write a message…',
+          cancel ? 'Add text or remove this message' : (placeholderText ?? 'Write a message…'),
         ),
         history(),
         keymap.of(historyKeymap),
@@ -183,7 +181,7 @@ export function DraftEditor(props: Props) {
       view.current = null;
       cm.destroy();
     };
-  }, [disabled]);
+  }, [disabled, placeholderText]);
   useLayoutEffect(() => {
     const cm = view.current;
     const old = latest.current;

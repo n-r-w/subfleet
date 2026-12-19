@@ -137,13 +137,15 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
     prompt && (steer || chat.delivery !== 'acknowledged')
       ? steer
         ? 'Steered'
-        : chat.delivery === 'refused'
-          ? 'Not delivered'
-          : chat.delivery === 'uncertain'
-            ? 'Delivery uncertain'
-            : chat.delivery === 'dispatching'
-              ? 'Sending'
-              : 'Pending'
+        : chat.delivery === 'canceled'
+          ? 'Canceled'
+          : chat.delivery === 'refused'
+            ? 'Not delivered'
+            : chat.delivery === 'uncertain'
+              ? 'Delivery uncertain'
+              : chat.delivery === 'dispatching'
+                ? 'Sending'
+                : 'Pending'
       : undefined;
   const showOutcome = !finished && row.outcome && !(answer && row.outcome === 'completed');
   if (prompt) {
