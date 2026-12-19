@@ -1,6 +1,6 @@
 import { type Query, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Modal } from 'antd';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ApiError, fetchReceipt, fetchStopScope } from '../api/client';
 import type { Chat, Receipt, StopScope } from '../api/types';
 import { stopKey, type Workbench } from '../state/useWorkbench';
@@ -33,8 +33,20 @@ export function useStop(
   const [observed, setObserved] = useState<{ last?: string; ids: string[] }>({ ids: [] });
   const operations = preview?.operations;
   if (operations?.length && operations !== observed.ids) setObserved({ last, ids: operations });
-  const following = operations?.length ? operations : observed.last === last ? observed.ids : [];
-  const ids = Array.from(new Set(last ? [last, ...following] : following));
+  const ids = useMemo(() => {
+    const following = operations?.length ? operations : observed.last === last ? observed.ids : [];
+    return Array.from(new Set(last ? [last, ...following] : following));
+  }, [operations, observed, last]);
+  // Cleanup in another tab can clear retention on an otherwise terminal receipt.
+  useEffect(() => {
+    if (!operations) return;
+    for (const id of ids) {
+      if (operations.includes(id)) continue;
+      const queryKey = ['stopReceipt', id];
+      if (client.getQueryData<Receipt>(queryKey)?.members?.some((member) => member.retained))
+        void client.invalidateQueries({ queryKey });
+    }
+  }, [client, operations, ids]);
   const results = useQueries({
     queries: ids.map((id) => ({
       queryKey: ['stopReceipt', id],

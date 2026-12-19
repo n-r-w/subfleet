@@ -298,9 +298,6 @@ pre {
 [data-state="working"] {
   color: var(--sf-hl-value);
 }
-.sf-timeline {
-  padding: 10px 16px;
-}
 .sf-launch,
 .sf-launch label,
 .sf-composer {
@@ -511,16 +508,13 @@ pre {
   flex: 1;
   min-height: 0;
 }
-.sf-history .sf-timeline {
-  padding: 0 12px;
-}
 .sf-history > button {
   position: absolute;
   bottom: 6px;
   right: 15px;
 }
 .sf-timeline article {
-  padding: 10px 0;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--sf-border);
 }
 .sf-timeline article .sf-row {
@@ -548,9 +542,6 @@ pre {
   }
   .sf-connection {
     width: 82px;
-  }
-  .sf-timeline {
-    padding: 6px 9px;
   }
 }
 

@@ -36,8 +36,27 @@ function merge(previous: TaskSnapshot | undefined, latest: TaskSnapshot) {
 }
 
 export function appendActivity(snapshot: TaskSnapshot | undefined, row: Activity) {
-  if (!snapshot || row.cursor <= snapshot.cursor) return snapshot;
-  return { ...snapshot, cursor: row.cursor, timeline: [...snapshot.timeline, row] };
+  if (!snapshot) return snapshot;
+  if (row.cursor > snapshot.cursor)
+    return { ...snapshot, cursor: row.cursor, timeline: [...snapshot.timeline, row] };
+
+  // A snapshot can overtake a streamed effect or result without refreshing
+  // its invocation on an older page. Only advance that action, not the cursor.
+  const { action } = row;
+  if (!action) return snapshot;
+  const known = snapshot.timeline.findLast((item) => item.action?.id === action.id)?.action;
+  if (
+    !known ||
+    row.cursor <=
+      Math.max(known.invoked, known.effect ?? 0, known.returned ?? 0, known.target_cursor ?? 0)
+  )
+    return snapshot;
+  return {
+    ...snapshot,
+    timeline: snapshot.timeline.map((item) =>
+      item.action?.id === action.id ? { ...item, action } : item,
+    ),
+  };
 }
 
 // A page boundary can split a stream of deltas, or separate an empty

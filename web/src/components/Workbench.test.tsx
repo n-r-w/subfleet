@@ -106,6 +106,7 @@ describe('Managed workbench', () => {
 
   it('follows an existing stop to settlement without replay and separates chat state from attribution', async () => {
     let finished = false;
+    let cleaned = false;
     const posts: string[] = [];
     peer((path, body) => {
       if (body.operation_id) posts.push(path);
@@ -118,18 +119,18 @@ describe('Managed workbench', () => {
                 status: 'released',
                 outcome: 'stopped',
                 stopped_by: 'user',
-                stopping: true,
+                stopping: !cleaned,
               }
             : { ...ready, stopping: true },
         });
       if (path.endsWith('/stop-scope'))
         return Response.json({
           name: task.title,
-          available: true,
-          descendants: finished ? 1 : 2,
+          available: !cleaned,
+          descendants: cleaned ? 0 : finished ? 1 : 2,
           scope_token: 'scope',
           stopping: !finished,
-          operations: ['existing'],
+          operations: cleaned ? [] : ['existing'],
         });
       if (path === 'operations/existing')
         return Response.json({
@@ -143,7 +144,7 @@ describe('Managed workbench', () => {
               name: 'Lead',
               disposition: 'failed',
               error: 'cannot cancel',
-              retained: true,
+              retained: !cleaned,
             },
             {
               id: 'sf-two',
@@ -168,6 +169,15 @@ describe('Managed workbench', () => {
     fireEvent.click(retry);
     expect(await screen.findByRole('button', { name: 'Stop chat' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Review branch sf-failed' })).toBeEnabled();
+    expect(screen.getByText(/cannot cancel/)).toHaveTextContent('resource retained');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Another tab cleaned up the resource. The original failure is still historical fact.
+    cleaned = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    await waitFor(() =>
+      expect(screen.getByText(/cannot cancel/)).not.toHaveTextContent('resource retained'),
+    );
     expect(posts).toHaveLength(0);
   });
 
@@ -526,7 +536,7 @@ describe('Managed workbench', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('folds verified wait results at invocation without replacing current activity', async () => {
+  it.each(['stream', 'snapshot'])('folds wait results with %s first', async (first) => {
     const targets = [
       { local_id: 'first', session_id: 'one' },
       { local_id: 'second', session_id: 'two' },
@@ -584,6 +594,12 @@ describe('Managed workbench', () => {
     expect(await screen.findByText('Waiting on subagents')).toBeVisible();
     expect(screen.getByText(/10 active/)).toBeVisible();
     const stream = StubEventSource.instances.at(-1);
+    async function refresh() {
+      paged = true;
+      act(() => stream?.emitEvent('task_changed', {}));
+      await screen.findByText('Latest page');
+    }
+    if (first === 'snapshot') await refresh();
     act(() => {
       stream?.emitEvent('task_activity', {
         ...row,
@@ -601,8 +617,9 @@ describe('Managed workbench', () => {
       });
     });
     await screen.findByText(/Timed out/);
+    await screen.findByText('stopped by you');
     const entries = await screen.findAllByRole('article');
-    expect(entries).toHaveLength(3);
+    expect(entries).toHaveLength(paged ? 4 : 3);
     expect(entries[0]).toHaveTextContent(/1 of 2/);
     expect(entries[0]).toHaveTextContent('stopped by you');
     expect(entries[1]).toHaveTextContent('unit tests');
@@ -610,11 +627,9 @@ describe('Managed workbench', () => {
     expect(entries[1]).not.toHaveTextContent('stopped by you');
     expect(entries[1]).toHaveTextContent('web');
     expect(entries[1]).toHaveTextContent('raw result');
-    expect(entries[2]).not.toHaveTextContent('stopped by you');
+    expect(entries.at(-1)).not.toHaveTextContent('stopped by you');
     // A snapshot folds results at invocation, which can now be on a previous page.
-    paged = true;
-    act(() => stream?.emitEvent('task_changed', {}));
-    await screen.findByText('Latest page');
+    if (!paged) await refresh();
     expect(screen.getAllByText('stopped by you')).toHaveLength(1);
     expect(screen.getAllByText('Timed out')).toHaveLength(1);
   });

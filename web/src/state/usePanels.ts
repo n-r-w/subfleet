@@ -23,9 +23,7 @@ export function usePanels() {
   const { key } = useLocation();
   const navigation = useNavigationType();
   const sources = useRef(new Set<string>());
-  useLayoutEffect(() => {
-    if (navigation === 'POP') setFloating(sources.current.has(key) ? 'Activity' : undefined);
-  }, [key, navigation]);
+  const previous = useRef(key);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
@@ -37,6 +35,12 @@ export function usePanels() {
   }, []);
   const docked = layout.pins.filter((side) => !layout.closed.includes(side)).slice(0, capacity);
   const overlay = floating && !docked.includes(floating) ? floating : undefined;
+  useLayoutEffect(() => {
+    if (previous.current !== key && navigation === 'POP') {
+      setFloating(sources.current.has(key) ? 'Activity' : undefined);
+    } else if (overlay === 'Activity') sources.current.add(key);
+    previous.current = key;
+  }, [key, navigation, overlay]);
   useLayoutEffect(() => {
     if (floating && !overlay) setFloating(undefined);
   }, [floating, overlay]);
@@ -77,10 +81,7 @@ export function usePanels() {
   return {
     container,
     overlay,
-    dismiss: () => {
-      if (overlay === 'Activity') sources.current.add(key);
-      setFloating(undefined);
-    },
+    dismiss: () => setFloating(undefined),
     chats: panel('Chats'),
     activity: panel('Activity'),
   };

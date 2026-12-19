@@ -1,6 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Link, MemoryRouter, Route, Routes } from 'react-router';
+import {
+  createMemoryRouter,
+  Link,
+  MemoryRouter,
+  Route,
+  RouterProvider,
+  Routes,
+} from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
 import { browse, detail, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
@@ -664,8 +671,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   it('scopes changes and diff paging to the selected physical checkout and keeps review open independently', async () => {
     localStorage.clear();
     const root = '/other tree';
+    let joined = false;
     const workspaces = [
       { physical_cwd: '/main', root: '/main', shared: true },
+      { physical_cwd: '/main/sub', root: '/main', session_id: 'sf-shared', shared: true },
       { physical_cwd: root, root, session_id: 'sf-cached-1', shared: false },
     ];
     const files = ['src/a.ts', 'src/b.ts'].map((path) => ({
@@ -681,7 +690,15 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
       if (url.pathname.endsWith('/sf-cached-1')) return Response.json(snapshot);
       if (url.pathname.endsWith('/orch-alpha'))
-        return Response.json({ ...detail, sessions: SAMPLE_SESSIONS });
+        return Response.json({
+          ...detail,
+          sessions: joined
+            ? [
+                ...SAMPLE_SESSIONS,
+                { ...SAMPLE_SESSIONS[0], id: 'sf-shared', physical_cwd: '/main/sub' },
+              ]
+            : [],
+        });
       if (url.pathname.endsWith('/changes') && revoked)
         return Response.json(
           { code: 'protected', error: 'Checkout unavailable', workspaces },
@@ -691,7 +708,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         return Response.json(
           url.searchParams.get('session_id') === 'sf-cached-1'
             ? { workspaces, root, branch: 'fix/tax', files }
-            : { workspaces, root: '/main', restricted: true, files: [] },
+            : { workspaces: joined ? workspaces : [], root: '/main', restricted: true, files: [] },
         );
       if (url.pathname.endsWith('/diff')) {
         expect(url.searchParams.get('root')).toBe(root);
@@ -706,6 +723,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
     expect(await screen.findByText(/restricted/i)).toBeVisible();
     expect(screen.queryByText(/clean|no local changes/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /other tree/ })).toBeNull();
+    joined = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    expect(await screen.findByRole('button', { name: /sf-shared.*shared/ })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /other tree/ }));
     const pane = within(await screen.findByLabelText('Session detail'));
     await pane.findByText(/fix\/tax/);
@@ -748,6 +769,38 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     cursor++;
     browse();
     expect(await screen.findByRole('link', { name: /New outcome/ })).toBeVisible();
+    localStorage.clear();
+  });
+
+  it('restores both tabs of the floating inspector on Back and Forward', async () => {
+    localStorage.setItem('subfleet:layout', JSON.stringify({ pins: ['Chats'], closed: [] }));
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/changes')) return Response.json({ root: '/main', files: [] });
+      return Response.json(url.endsWith('/orch-alpha') ? detail : page);
+    });
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/tasks/:taskId',
+          element: <MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />,
+        },
+      ],
+      { initialEntries: ['/tasks/orch-alpha'] },
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
+    expect(await screen.findByText('/main')).toBeVisible();
+    await act(() => router.navigate(-1));
+    expect(screen.getByText('No delegated sessions')).toBeVisible();
+    await act(() => router.navigate(1));
+    expect(await screen.findByText('/main')).toBeVisible();
     localStorage.clear();
   });
 

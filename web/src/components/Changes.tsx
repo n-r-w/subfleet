@@ -19,7 +19,7 @@ export function useCheckout(
   const task = snapshot?.task.id;
   const settlement = snapshot?.timeline.findLast((row) => row.outcome)?.cursor;
   const query = useQuery({
-    queryKey: ['changes', task, session],
+    queryKey: ['changes', task, session, snapshot?.sessions.map((member) => member.id)],
     enabled: enabled && !!task,
     queryFn: ({ signal }) => fetchChanges(task as string, session, signal),
     gcTime: 0,
