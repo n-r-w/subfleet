@@ -66,8 +66,8 @@ describe('SessionHeader compact layout', () => {
     expect(document.body).not.toHaveTextContent(/sf-|orch-|Initiator|Orchestrator/);
 
     // Assert compact dates and metadata chips are shown without removed noisy fields.
-    expect(screen.getByText('Created:')).toBeInTheDocument();
-    expect(screen.getByText('Duration:').parentElement).toHaveTextContent('10m');
+    expect(screen.getByText('Created')).toBeInTheDocument();
+    expect(screen.getByText('Duration').parentElement).toHaveTextContent('10m');
     expect(screen.queryByText('suspended')).toBeNull();
     expect(screen.getByText('~/subfleet-go')).toHaveAttribute('title', '/home/user/subfleet-go');
     expect(screen.queryByText(/Local ID/i)).not.toBeInTheDocument();
@@ -88,7 +88,7 @@ describe('SessionHeader compact layout', () => {
     try {
       vi.setSystemTime(new Date('2026-12-17T13:09:10Z'));
       const { rerender } = render(<SessionHeader session={makeDetail({ status: 'running' })} />);
-      const duration = () => screen.getByText('Duration:').parentElement;
+      const duration = () => screen.getByText('Duration').parentElement;
       expect(duration()).toHaveTextContent('4s');
       act(() => vi.advanceTimersByTime(1000));
       expect(duration()).toHaveTextContent('5s');

@@ -112,13 +112,13 @@ export function SessionHeader({
         </span>
         <span className="sf-detail-dates">
           <span>
-            <span className="sf-meta-key">Created:</span> {formatTimestamp(session.created_at)}
+            <span className="sf-meta-key">Created</span> {formatTimestamp(session.created_at)}
           </span>
           <span className="sf-meta-sep" aria-hidden="true">
             ·
           </span>
           <span>
-            <span className="sf-meta-key">Duration:</span> <Duration session={session} />
+            <span className="sf-meta-key">Duration</span> <Duration session={session} />
           </span>
         </span>
       </div>

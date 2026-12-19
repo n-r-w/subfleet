@@ -1080,7 +1080,7 @@ details[open] > summary > .sf-chevron,
   > .ant-collapse-header {
   cursor: default;
   color: var(--sf-text);
-  padding-inline-start: 32px;
+  padding-inline-start: 34px;
 }
 
 .sf-transcript-collapse.ant-collapse
@@ -1157,11 +1157,11 @@ details[open] > summary > .sf-chevron,
   transition: opacity 0.12s ease;
 }
 .sf-entry-time:has(.sf-message-copy:is(:focus-visible, :has(.anticon-check))) > time,
-.sf-entry-panel:is(:hover, :focus-within) .sf-entry-time:has(.sf-message-copy) > time {
+.sf-entry-panel:hover .sf-entry-time:has(.sf-message-copy) > time {
   opacity: 0;
 }
 .sf-entry-time .sf-message-copy:is(:focus-visible, :has(.anticon-check)),
-.sf-entry-panel:is(:hover, :focus-within) .sf-entry-time .sf-message-copy {
+.sf-entry-panel:hover .sf-entry-time .sf-message-copy {
   opacity: 1;
   pointer-events: auto;
 }

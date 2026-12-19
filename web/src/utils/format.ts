@@ -232,6 +232,13 @@ export function subagentLabel(call: TranscriptSubagentCall) {
   return labels[call.op];
 }
 
+function stripInlineMarkdown(value: string): string {
+  return value
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1');
+}
+
 export function buildEntryPreview(
   entry: TranscriptEntry,
   subagentRoles: Record<string, string>,
@@ -268,11 +275,12 @@ export function buildEntryPreview(
     return truncateOneLine(entry.detail || 'Session suspended');
   }
   const primary = entry.text || entry.detail || entry.result || entry.outcome || entry.event_kind;
+  const formatted = entry.kind === 'thinking' && primary ? stripInlineMarkdown(primary) : primary;
   if (entry.settlement) {
     const prefix = `[${entry.settlement}] `;
-    return truncateOneLine(prefix + (primary ?? ''));
+    return truncateOneLine(prefix + (formatted ?? ''));
   }
-  return truncateOneLine(primary || '(empty)');
+  return truncateOneLine(formatted || '(empty)');
 }
 
 export function fitsThinkingPreview(text: string) {

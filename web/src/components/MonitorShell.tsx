@@ -491,9 +491,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 handleSelectSession(target);
               }}
             />
-          ) : (
-            <div className="sf-center-pad">{id ? 'No activity available' : 'Select a chat'}</div>
-          )}
+          ) : id ? (
+            <div className="sf-center-pad">No activity available</div>
+          ) : null}
         </Panel>
       </div>
     </div>

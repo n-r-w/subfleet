@@ -95,25 +95,15 @@ export function TranscriptEntryBody({
   }
 
   if (entry.kind === 'tool') {
+    const showFullDetail =
+      Boolean(entry.detail) && (entry.detail?.includes('\n') || (entry.detail?.length ?? 0) > 100);
     return (
       <div className="sf-structured-body">
-        <div className="sf-tool-meta">
-          <code>{entry.tool_name ?? 'tool'}</code>
-          {entry.tool_state ? (
-            <Tag
-              color={
-                entry.tool_state === 'failed'
-                  ? 'error'
-                  : entry.tool_state === 'succeeded'
-                    ? 'success'
-                    : 'processing'
-              }
-            >
-              {entry.tool_state}
-            </Tag>
-          ) : null}
-          {entry.detail ? <span className="sf-muted">{entry.detail}</span> : null}
-        </div>
+        {showFullDetail ? (
+          <div className="sf-tool-meta">
+            <span className="sf-muted">{entry.detail}</span>
+          </div>
+        ) : null}
 
         {entry.tool_args && entry.tool_args.length > 0 ? (
           <div className="sf-section">
