@@ -57,7 +57,7 @@ export function useOutcomes(snapshot?: TaskState) {
     for (const item of query.data?.outcomes ?? []) {
       const last = Math.max(seen.get(item.id) ?? 0, viewed(item.id));
       if (item.cursor > last)
-        markers.set(item.id, (item.failure_cursor ?? 0) > last ? 'New failure' : 'New outcome');
+        markers.set(item.id, (item.failure_cursor ?? 0) > last ? 'Failed' : 'Updated');
     }
     return markers;
   }, [seen, query.data]);

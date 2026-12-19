@@ -165,6 +165,7 @@ pre {
   min-width: 0;
   flex: none;
   border-inline: 1px solid var(--sf-border);
+  outline: none;
 }
 .sf-splitter {
   border: none;
@@ -246,6 +247,7 @@ pre {
 .sf-missed {
   max-height: 28%;
   overflow: auto;
+  border-bottom: 1px solid var(--sf-border);
 }
 .sf-task-head strong {
   min-width: 0;
@@ -309,6 +311,22 @@ details[open] > summary > .sf-chevron,
 .sf-session-card[aria-current="true"] {
   background: var(--sf-surface-active);
   box-shadow: inset 3px 0 var(--sf-accent);
+}
+.sf-missed .sf-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sf-missed .sf-card b {
+  flex: none;
+}
+.sf-missed-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--sf-text-muted);
 }
 
 .sf-card .sf-row,
@@ -399,8 +417,7 @@ details[open] > summary > .sf-chevron,
 .sf-work [role="alert"]:not(.ant-alert),
 [data-state="Failed"],
 [data-state="Launch failed"],
-[data-state="failed"],
-[data-state="New failure"] {
+[data-state="failed"] {
   color: var(--sf-hl-keyword);
 }
 [data-state="Answer"],
@@ -408,7 +425,7 @@ details[open] > summary > .sf-chevron,
 [data-state="ready"],
 [data-state="Completed"],
 [data-state="completed"],
-[data-state="New outcome"] {
+[data-state="Updated"] {
   color: var(--sf-hl-addition);
 }
 [data-state="Starting…"],

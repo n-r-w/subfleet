@@ -117,7 +117,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { unseen, error } = useOutcomes(snapshot);
   const { chats, activity, overlay, dismiss } = panels;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
-  const failures = [...unseen.values()].filter((label) => label === 'New failure').length;
+  const failures = [...unseen.values()].filter((label) => label === 'Failed').length;
   const route = useReview(id, sessionId);
   const reviewing = !!sessionId || !!route.path;
   const { branch, remember } = useBranches();

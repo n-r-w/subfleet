@@ -712,7 +712,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     failure = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
     fireEvent.click(await screen.findByRole('button', { name: /Chats.*1.*failure/i }));
-    fireEvent.click(screen.getByRole('link', { name: /failure/i }));
+    fireEvent.click(screen.getByRole('link', { name: /failed/i }));
     await waitFor(() =>
       expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible(),
     );
@@ -1447,7 +1447,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     const first = browse('/tasks/orch-alpha');
     await screen.findByText('Check dependencies', { selector: 'summary span' });
-    expect(await screen.findByRole('link', { name: /New failure/ })).toBeVisible();
+    expect(await screen.findByRole('link', { name: /Failed/ })).toBeVisible();
     const toggle = screen.getByRole('button', { name: /Chats · 1 new/ });
     expect(toggle).not.toHaveTextContent('1');
     fireEvent.click(toggle);
@@ -1455,11 +1455,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(toggle);
     visibility.mockReturnValue('visible');
     fireEvent(document, new Event('visibilitychange'));
-    await waitFor(() => expect(screen.queryByRole('link', { name: /New failure/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Failed/ })).toBeNull());
     first.unmount();
     cursor++;
     browse();
-    expect(await screen.findByRole('link', { name: /New outcome/ })).toBeVisible();
+    expect(await screen.findByRole('link', { name: /Updated/ })).toBeVisible();
     localStorage.clear();
   });
 

@@ -60,7 +60,7 @@ function Card({
           <span
             className="sf-chat-dot"
             role="img"
-            data-state={outcome === 'New failure' ? 'failed' : 'active'}
+            data-state={outcome === 'Failed' ? 'failed' : 'active'}
             title={outcome}
             aria-label={outcome}
           />
@@ -193,7 +193,7 @@ export function Chats({
     return { key, project, closed, extra, more, visible };
   });
   const visibleIds = new Set(sections.flatMap(({ visible }) => visible.map((task) => task.id)));
-  const hidden = [...unseen].filter(([id]) => !visibleIds.has(id));
+  const hidden = [...unseen].filter(([id, label]) => label === 'Failed' && !visibleIds.has(id));
   const active = [filters.project, filters.active_workflow, filters.hide_external].filter(
     Boolean,
   ).length;
@@ -309,13 +309,16 @@ export function Chats({
         </div>
       )}
       {hidden.length > 0 && (
-        <section className="sf-missed" aria-label="Updates outside this list">
-          {hidden.map(([id, label]) => (
-            <Link className="sf-card" key={id} to={taskPath(id)} onClick={onSelect}>
-              <b data-state={label}>{label}</b> ·{' '}
-              {titles.get(id) ?? cards.get(id)?.task.title ?? 'Open chat'}
-            </Link>
-          ))}
+        <section className="sf-missed" aria-label="Failed chats outside current filter">
+          {hidden.map(([id, label]) => {
+            const title = titles.get(id) ?? cards.get(id)?.task.title ?? 'Open chat';
+            return (
+              <Link className="sf-card" key={id} to={taskPath(id)} title={title} onClick={onSelect}>
+                <b data-state={label}>Failed outside filter</b>
+                <span className="sf-missed-title">{title}</span>
+              </Link>
+            );
+          })}
         </section>
       )}
       <div className="sf-scroll" key={JSON.stringify(filters)}>
