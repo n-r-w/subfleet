@@ -45,12 +45,12 @@ func (s *Service) InterruptMember(ctx context.Context, n branch.Node) {
 		var r branch.Result
 		var err error
 		switch {
+		case n.Owner == "":
+			err = s.stopManaged(ctx, n, &r)
 		case n.Preparing:
 			s.cancelPreparation(n.ID)
 			r.Disposition = branch.Stopped
 			r.StoppedBy = mo.Some(branch.User)
-		case n.Owner == "":
-			err = s.stopManaged(ctx, n, &r)
 		default:
 			err = s.stopDelegated(ctx, n, &r)
 		}
@@ -133,7 +133,11 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 				r.StoppedBy = mo.Some(branch.User)
 				return stopChat(record, nil), nil
 			}
-			r.Disposition = string(state.Outcome.OrElse(execution.Stopped))
+			// A content-free open preserves the previous instruction's outcome.
+			r.Disposition = branch.Stopped
+			if !n.Preparing {
+				r.Disposition = string(state.Outcome.OrElse(execution.Stopped))
+			}
 			if r.Disposition == branch.Stopped {
 				r.StoppedBy = mo.Some(branch.User)
 			}

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router';
 import { buildFileContentUrl, fetchWebFile, WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { FileViewerBody } from './FileViewerBody';
@@ -7,6 +8,7 @@ import { FileViewerHeader, type MarkdownMode, startNativeDownload } from './File
 import type { FileTarget } from './linkText';
 
 interface ViewerProps extends FileTarget {
+  positions: Map<string, number>;
   onClose?: () => void;
   onBack?: () => void;
   onNavigateFile: (target: FileTarget) => void;
@@ -15,6 +17,7 @@ interface ViewerProps extends FileTarget {
 
 export function FileViewer({
   token,
+  positions,
   lineStart,
   lineEnd,
   onClose,
@@ -55,6 +58,18 @@ export function FileViewer({
       }
     },
   });
+  const { key } = useLocation();
+  const body = useRef<HTMLDivElement>(null);
+  const preview = !error && data?.preview_kind === 'markdown' && mode === 'preview';
+  useLayoutEffect(() => {
+    const element = body.current;
+    if (!element || !preview) return;
+    element.scrollTop = positions.get(key) ?? 0;
+    return () => {
+      positions.set(key, element.scrollTop);
+    };
+  }, [key, positions, preview]);
+
   const viewer = useRef<HTMLDivElement>(null);
   const pendingDownload = useRef(false);
   async function recoverDownload() {
@@ -88,7 +103,7 @@ export function FileViewer({
         onClose={onClose}
         onBack={onBack}
       />
-      <div className="sf-viewer-body">
+      <div ref={body} className="sf-viewer-body">
         <FileViewerBody
           file={data}
           onDownloadFailure={recoverDownload}

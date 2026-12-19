@@ -236,7 +236,7 @@ func (s *Service) sessionDetail(
 		Thinking:      mo.EmptyableToOption(launch.Thinking),
 		LastEventSeq:  record.View.LastSeq,
 		HasRuntime:    record.View.HasRuntime,
-		Response:      record.View.Response,
+		Response:      record.View.Current().Response,
 		TurnStartedAt: record.TurnStartedAt,
 	}, key
 }

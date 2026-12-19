@@ -102,6 +102,7 @@ describe('Managed composer', () => {
 
   it('keeps queue edits inline and versioned, rejecting a stale edit from another tab', async () => {
     let version = 7;
+    let stopped = false;
     const mutations: unknown[] = [];
     peer((path, body) => {
       if (path === 'tasks/orch-alpha')
@@ -109,7 +110,14 @@ describe('Managed composer', () => {
           ...managed,
           chat: {
             ...working,
-            controls: { ...controls, queue: [{ ...item, revision: version }, controls.queue[1]] },
+            status: stopped ? 'stopped' : 'working',
+            controls: {
+              ...controls,
+              paused: stopped,
+              can_queue: !stopped,
+              images: stopped ? undefined : limits,
+              queue: [{ ...item, revision: version }, controls.queue[1]],
+            },
           },
         });
       if (body.operation_id || path.includes('?operation_id=')) {
@@ -142,9 +150,20 @@ describe('Managed composer', () => {
     fireEvent.click(screen.getByLabelText('Remove image 1'));
     expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
     fireEvent.keyDown(second, { key: 'Escape' });
+
+    // Stop removes the live upload capability, not the queued image.
+    stopped = true;
+    changed();
+    await screen.findByRole('button', { name: 'Resume queue' });
     edit();
     const third = screen.getByLabelText('Queued message');
     typeText(third, 'Edit');
+    fireEvent.paste(third, {
+      clipboardData: { files: [new File(['new'], 'new.png', { type: 'image/png' })] },
+    });
+    expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Remove image 2'));
+    expect(screen.getByRole('button', { name: /Save/ })).toBeEnabled();
     fireEvent.keyDown(third, { key: 'Enter' });
     await waitFor(() =>
       expect(mutations[0]).toEqual([
@@ -341,6 +360,67 @@ describe('Managed composer', () => {
         'tasks/orch-alpha/queue/resume',
       ]),
     );
+  });
+
+  it('keeps Queue and Steer usable during streaming refresh but waits for reconnect reconciliation', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let hold = false;
+    let reads = 0;
+    peer((path) => {
+      if (path !== 'tasks/orch-alpha') return;
+      const snapshot = () => Response.json({ ...managed, chat: working });
+      if (!hold) return snapshot();
+      reads++;
+      return pending.then(() => Response.json({ error: 'Snapshot unavailable' }, { status: 503 }));
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    const queue = screen.getByRole('button', { name: /Queue ↵/ });
+    const steer = screen.getByRole('button', { name: 'Steer' });
+    typeText(field, 'Focus');
+    await waitFor(() => expect(steer).toBeEnabled());
+
+    hold = true;
+    changed();
+    await waitFor(() => expect(reads).toBe(1));
+    typeText(field, 'Focus on tests');
+    expect(queue).toBeEnabled();
+    expect(steer).toBeEnabled();
+
+    act(() => StubEventSource.instances.at(-1)?.emitError());
+    expect(queue).toBeDisabled();
+    await connect();
+    await waitFor(() => expect(reads).toBe(2));
+    act(() =>
+      StubEventSource.instances.at(-1)?.emitEvent('task_activity', {
+        cursor: 10,
+        kind: 'turn_started',
+        created_at: PRIOR_DAY_ISO,
+      }),
+    );
+    expect(queue).toBeDisabled();
+    expect(steer).toBeDisabled();
+    hold = false;
+    release();
+    await screen.findByText(/Snapshot unavailable/);
+    act(() =>
+      StubEventSource.instances.at(-1)?.emitEvent('task_activity', {
+        cursor: 11,
+        kind: 'turn_finished',
+        created_at: PRIOR_DAY_ISO,
+      }),
+    );
+    typeText(field, 'Continue drafting');
+    expect(queue).toBeDisabled();
+    expect(steer).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(queue).toBeEnabled());
+    expect(steer).toBeEnabled();
+    expect(field.textContent).toBe('Continue drafting');
   });
 
   it('never retargets a held Steer or converts a rejected correction to queue', async () => {

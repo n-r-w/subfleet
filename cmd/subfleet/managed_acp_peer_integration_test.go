@@ -60,11 +60,6 @@ func TestWorkbenchACPPeer(t *testing.T) {
 		})
 	}
 	var previousRun string
-	activeRun := func() string {
-		runs := managedCall(t, t.Context(), client, "workflow_find", map[string]any{})["runs"].([]any)
-		require.Len(t, runs, 1)
-		return runs[0].(map[string]any)["run_id"].(string)
-	}
 	model, thinking := "fixture", "low"
 	options := func() []any {
 		return []any{
@@ -141,7 +136,7 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				require.NotNil(t, p["_meta"])
 				if scenario == "switch" {
 					// Assert only the frozen configuration is installed persistently.
-					previousRun = activeRun()
+					previousRun = activeRun(t, client)
 					meta := p["_meta"].(map[string]any)["antigravity"].(map[string]any)
 					require.Equal(t, "Shared", meta["systemPrompt"].(map[string]any)["append"])
 				}
@@ -194,14 +189,22 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				continue
 			}
 			if scenario == "switch" {
-				// Assert run identity, independent of activation wording.
-				current := activeRun()
-				require.NotEqual(t, previousRun, current)
-				require.Contains(t, parts[0].(map[string]any)["text"], current)
-				require.NotContains(t, parts[0].(map[string]any)["text"], previousRun)
+				previousRun = checkReplacedRun(t, client, previousRun, parts[0].(map[string]any)["text"].(string))
 				require.Equal(t, "message", parts[1].(map[string]any)["text"])
-				previousRun = current
 				reply(map[string]string{"stopReason": "end_turn"})
+				continue
+			}
+			if scenario == "late-tool" && sent {
+				require.Equal(t, "second", parts[1].(map[string]any)["text"])
+				update(map[string]any{
+					"sessionUpdate": "tool_call_update",
+					"toolCallId":    "first",
+					"status":        "completed",
+					"rawOutput":     "late",
+				})
+				write(
+					map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": "invalid request"}},
+				)
 				continue
 			}
 			require.False(t, sent)
@@ -238,6 +241,8 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				update(map[string]any{"sessionUpdate": "config_option_update", "configOptions": options()})
 				text("  ⚠ Veri")
 				text("fication Required")
+			case "late-tool":
+				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "first", "title": "read"})
 			case "limit":
 				text("partial reply")
 				reply(map[string]string{"stopReason": "max_tokens"})
@@ -279,6 +284,23 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			t.Fatalf("unexpected method %s", req.Method)
 		}
 	}
+}
+
+func activeRun(t *testing.T, client *mcp.ClientSession) string {
+	t.Helper()
+	runs := managedCall(t, t.Context(), client, "workflow_find", map[string]any{})["runs"].([]any)
+	require.Len(t, runs, 1)
+	return runs[0].(map[string]any)["run_id"].(string)
+}
+
+// checkReplacedRun verifies run identity independently of how the guidance is worded.
+func checkReplacedRun(t *testing.T, client *mcp.ClientSession, previous, guidance string) string {
+	t.Helper()
+	current := activeRun(t, client)
+	require.NotEqual(t, previous, current)
+	require.Contains(t, guidance, current)
+	require.NotContains(t, guidance, previous)
+	return current
 }
 
 func connectACPBridge(t *testing.T, entry map[string]any) *mcp.ClientSession {

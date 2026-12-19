@@ -95,7 +95,7 @@ func checkRegistration(raw jsontext.Value, want launch.Registration) error {
 
 func ignoreNotification(framing.Envelope) error { return nil }
 
-func checkThread(raw jsontext.Value, cwd, model string) error {
+func checkThread(raw jsontext.Value, cwd, model, effort string) error {
 	var reply struct {
 		Thread struct {
 			CWD       string `json:"cwd"`
@@ -110,7 +110,8 @@ func checkThread(raw jsontext.Value, cwd, model string) error {
 		Sandbox  struct {
 			Type string `json:"type"`
 		} `json:"sandbox"`
-		Model string `json:"model"`
+		Model  string `json:"model"`
+		Effort string `json:"reasoningEffort"`
 	}
 	if err := json.Unmarshal(raw, &reply); err != nil {
 		return fmt.Errorf("decode managed Codex thread: %w", err)
@@ -140,6 +141,9 @@ func checkThread(raw jsontext.Value, cwd, model string) error {
 	}
 	if model != "" && reply.Model != model {
 		return fmt.Errorf("managed Codex selected model %q instead of %q", reply.Model, model)
+	}
+	if effort != "" && reply.Effort != effort {
+		return fmt.Errorf("managed Codex selected reasoning effort %q instead of %q", reply.Effort, effort)
 	}
 	return nil
 }

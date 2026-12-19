@@ -338,14 +338,21 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       '/api/v1/web/files/img/content',
     );
     expect(drawer.queryByRole('button', { name: 'Back' })).toBeNull();
+    const viewer = () => document.querySelector('.sf-viewer-body') as HTMLElement;
+    viewer().scrollTop = 320;
     fireEvent.click(drawer.getByText('next.md'));
-    fireEvent.click(await drawer.findByRole('link', { name: 'gone' }));
+    const gone = await drawer.findByRole('link', { name: 'gone' });
+    expect(viewer().scrollTop).toBe(0);
+    viewer().scrollTop = 75;
+    fireEvent.click(gone);
     expect(await drawer.findByRole('alert')).toHaveAttribute('data-code', 'grant_invalid');
     expect(snapshots).toBe(1);
     fireEvent.click(drawer.getByRole('button', { name: 'Back' }));
     expect(await drawer.findByRole('link', { name: 'gone' })).toBeInTheDocument();
+    expect(viewer().scrollTop).toBe(75);
     fireEvent.click(drawer.getByRole('button', { name: 'Back' }));
     expect(await drawer.findByRole('link', { name: 'next.md' })).toBeInTheDocument();
+    expect(viewer().scrollTop).toBe(320);
     expect(drawer.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(scroll.scrollTop).toBe(90);
     expect(report).toBeInTheDocument();
@@ -672,6 +679,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     localStorage.clear();
     const root = '/other tree';
     let joined = false;
+    let branch: string | undefined = 'fix/tax';
     const workspaces = [
       { physical_cwd: '/main', root: '/main', shared: true },
       { physical_cwd: '/main/sub', root: '/main', session_id: 'sf-shared', shared: true },
@@ -707,8 +715,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.pathname.endsWith('/changes'))
         return Response.json(
           url.searchParams.get('session_id') === 'sf-cached-1'
-            ? { workspaces, root, branch: 'fix/tax', files }
-            : { workspaces: joined ? workspaces : [], root: '/main', restricted: true, files: [] },
+            ? { workspaces, root, branch, files }
+            : {
+                workspaces: joined ? workspaces : [],
+                root: '/main',
+                branch: 'trunk',
+                restricted: true,
+                files: [],
+              },
         );
       if (url.pathname.endsWith('/diff')) {
         expect(url.searchParams.get('root')).toBe(root);
@@ -717,9 +731,17 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         paths.push(path);
         return Response.json({ file: files.find((f) => f.path === path), index: '', worktree: '' });
       }
-      return Response.json(page);
+      return Response.json({
+        ...page,
+        tasks: [
+          { ...task, physical_cwd: '/main/sub' },
+          { ...task, id: 'other', title: 'Other checkout', physical_cwd: root },
+        ],
+      });
     });
     browse('/tasks/orch-alpha');
+    const mainCard = await screen.findByRole('link', { name: /Plan migration/ });
+    const otherCard = screen.getByRole('link', { name: /Other checkout/ });
     fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
     expect(await screen.findByText(/restricted/i)).toBeVisible();
     expect(screen.queryByText(/clean|no local changes/i)).toBeNull();
@@ -727,9 +749,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     joined = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     expect(await screen.findByRole('button', { name: /sf-shared.*shared/ })).toBeVisible();
+    expect(mainCard).toHaveTextContent('trunk');
+    expect(otherCard).not.toHaveTextContent('trunk');
     fireEvent.click(screen.getByRole('button', { name: /other tree/ }));
     const pane = within(await screen.findByLabelText('Session detail'));
     await pane.findByText(/fix\/tax/);
+    expect(otherCard).toHaveTextContent('fix/tax');
+    expect(mainCard).not.toHaveTextContent('fix/tax');
     fireEvent.click(pane.getByRole('button', { name: /a\.ts/ }));
     await waitFor(() => expect(paths).toEqual(['src/a.ts']));
     fireEvent.click(screen.getByLabelText('Close Activity'));
@@ -739,6 +765,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(pane.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(pane.queryByLabelText('Next file')).toBeNull());
     expect(pane.getByText(/fix\/tax/)).toBeVisible();
+    branch = undefined;
+    fireEvent.click(pane.getByLabelText('Refresh changes'));
+    await waitFor(() => expect(otherCard).not.toHaveTextContent('fix/tax'));
+    expect(mainCard).toHaveTextContent('trunk');
     fireEvent.click(pane.getByRole('button', { name: /a\.ts/ }));
     await pane.findByText('Preview unavailable: binary');
     revoked = true;
@@ -777,7 +807,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
       if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
-      if (url.endsWith('/changes')) return Response.json({ root: '/main', files: [] });
+      if (url.endsWith('/changes'))
+        return Response.json({ root: '/main', files: [], workspaces: [] });
       return Response.json(url.endsWith('/orch-alpha') ? detail : page);
     });
     const router = createMemoryRouter(

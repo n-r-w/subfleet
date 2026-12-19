@@ -27,7 +27,7 @@ func (s *Service) PrepareLaunch(
 	return s.prepare(ctx, snapshot, physicalCWD)
 }
 
-// PrepareManaged freezes only installation and model settings, never the live bridge.
+// PrepareManaged freezes launch settings and instructions, never the live bridge or workflow.
 func (s *Service) PrepareManaged(
 	ctx context.Context,
 	settings executionuc.ManagedSettings,

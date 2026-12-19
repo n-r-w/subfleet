@@ -261,7 +261,9 @@ func checkFollowupStop(
 		require.True(check, scope.JSON200.Available)
 		token = scope.JSON200.ScopeToken
 	}, 3*time.Second, 10*time.Millisecond)
-	require.Nil(t, snapshot().Sessions[0].Outcome)
+	pending := snapshot()
+	require.Nil(t, pending.Sessions[0].Outcome)
+	require.Equal(t, 1, pending.Task.ActiveCount)
 	confirmStop(t, ctx, c, operator.WebStop{
 		OperationId: "stop-pending",
 		TaskId:      id,
@@ -272,6 +274,13 @@ func checkFollowupStop(
 	require.True(t, <-sent)
 	result = callMCPTool(t, ctx, session, "subagent_wait", args)
 	require.Equal(t, "user", result["results"].([]any)[0].(map[string]any)["stopped_by"])
+	require.Zero(t, snapshot().Task.ActiveCount)
+	detail, err := c.GetSessionDetailWithResponse(ctx, target)
+	require.NoError(t, err)
+	require.NotNil(t, detail.JSON200)
+	require.Equal(t, new(operator.WebSessionOutcomeStopped), detail.JSON200.Session.Outcome)
+	require.Equal(t, new("user"), detail.JSON200.Session.StoppedBy)
+	require.Nil(t, detail.JSON200.Session.Response)
 }
 
 func confirmStop(

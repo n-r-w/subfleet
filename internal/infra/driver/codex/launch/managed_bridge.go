@@ -103,7 +103,6 @@ func NewPlan(
 		return Plan{}, errors.New("encode Codex server override")
 	}
 	snapshot.ExtraArgs = append(slices.Clone(snapshot.ExtraArgs), shortConfig, ServerKey+"="+strings.TrimSpace(value))
-	snapshot.Instructions = open.Guidance
 	return Plan{
 		Snapshot:        snapshot,
 		ManagedControls: false,

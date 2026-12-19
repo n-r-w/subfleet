@@ -302,6 +302,10 @@ func (c *Coalescer) appendChunk(kind execution.OutputKind, text string) []execut
 
 // handleToolCall publishes the initial call immediately and its merged result once at settlement.
 func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execution.Progress {
+	// A patch can arrive after its turn settled. Only a call in this turn owns the result.
+	if body.SessionUpdate == KindToolCallUpdate && c.tools[body.ToolCallID] == nil {
+		return nil
+	}
 	payload := c.toolPayload(body, raw)
 	st := c.mergeToolState(body, payload)
 	var out []execution.Progress

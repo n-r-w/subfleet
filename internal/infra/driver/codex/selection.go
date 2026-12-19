@@ -43,7 +43,7 @@ func SavedSelections(saved driver.SavedLaunch) (driver.LaunchSelection, error) {
 
 // cliSelections recognizes only unambiguous top-level model and reasoning effort assignments in saved config options.
 func cliSelections(args []string) (selectedModel, selectedEffort string) {
-	const endOptions, modelKey, effortKey = "--", "model", "model_reasoning_effort"
+	const endOptions, modelKey = "--", "model"
 	var model, effort common.Selector
 	for i := 0; i < len(args) && args[i] != endOptions; i++ {
 		assignment, end, ok := launch.ConfigOperand(args, i)
@@ -65,9 +65,9 @@ func cliSelections(args []string) (selectedModel, selectedEffort string) {
 		case strings.HasPrefix(key, modelKey+"."):
 			// A nested assignment under model does not establish a scalar selection.
 			model.Add("")
-		case key == effortKey && assigned:
+		case key == launch.EffortKey && assigned:
 			effort.Add(configStringValue(value))
-		case strings.HasPrefix(key, effortKey+"."):
+		case strings.HasPrefix(key, launch.EffortKey+"."):
 			// A nested assignment under model_reasoning_effort does not establish a scalar selection.
 			effort.Add("")
 		}

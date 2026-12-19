@@ -32,6 +32,9 @@ const (
 	longConfig  = "--config"
 )
 
+// EffortKey is the native reasoning setting for CLI and thread config overrides.
+const EffortKey = "model_reasoning_effort"
+
 // HomeEnv selects the Codex user directory for both version probes and launches.
 const HomeEnv = "CODEX_HOME"
 
@@ -87,7 +90,8 @@ func Capture(settings executionuc.LaunchSettings) (Snapshot, error) {
 
 // CaptureManaged selects the workspace policy independently of delegated roles.
 func CaptureManaged(settings executionuc.ManagedSettings) (Snapshot, error) {
-	return capture(settings.Backend, WorkspaceWrite, settings.Choice.Model, settings.Choice.Thinking, "")
+	choice := settings.Choice
+	return capture(settings.Backend, WorkspaceWrite, choice.Model, choice.Thinking, choice.Instructions)
 }
 
 func capture(backend config.Backend, mode, model, effort, instructions string) (Snapshot, error) {

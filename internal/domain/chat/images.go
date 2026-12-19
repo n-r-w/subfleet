@@ -87,6 +87,10 @@ func (s State) ResolveImages(kind string, r Request) ([]Image, error) {
 		}
 		parts = append(parts, part)
 	}
+	// Retaining stored parts needs no live handle. Dispatch checks the resumed model.
+	if s.Status == Released && kind == Edit && slices.Equal(parts, prior) {
+		return parts, nil
+	}
 	caps := s.Controls.Capabilities
 	choice := caps.Effective.OrEmpty()
 	if kind == Native {

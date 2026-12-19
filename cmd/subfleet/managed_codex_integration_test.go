@@ -34,7 +34,7 @@ func TestWorkbenchCodex(t *testing.T) {
 	for _, scenario := range []string{
 		"tool-disconnect", "confirmation", "controls", "clamp", "resume", "wrong-thread", "inventory", "policy", "approval",
 		"steer-disconnect", "text-only", "refusal", "wrong-client", "interrupted", "active", "lost-reply",
-		"failed", "aborted",
+		"failed", "aborted", "switch", "initial-clamp",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchCodex(t, scenario) })
 	}
@@ -47,6 +47,7 @@ func checkWorkbenchCodex(t *testing.T, scenario string) {
 	defer cancel()
 	dir := t.TempDir()
 	flows, worker := managedFixtures(t, dir)
+	require.NoError(t, os.Link(filepath.Join(flows, "review.yaml"), filepath.Join(flows, "build.yaml")))
 	exe, err := os.Executable()
 	require.NoError(t, err)
 	bin := filepath.Join(dir, "codex")
@@ -64,7 +65,7 @@ agents:
   worker: {backend: fixture, description: Worker}
 orchestrator:
   agents: [worker]
-  workflows: [review]
+  workflows: [review, build]
   managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
 `, flows, dir, worker, bin, dir, scenario), 0o600))
 	load := func() (config.Config, error) { return app.LoadConfig(cfgPath) }
@@ -132,21 +133,23 @@ orchestrator:
 	}
 	view := snapshot()
 	require.Len(t, view.Workflows, 1)
-	// Assert a filtered inventory or interactive effective policy fails before Send.
-	if scenario == "inventory" || scenario == "policy" || scenario == "approval" || scenario == "active" {
+	// Assert an unqualified thread fails before Send.
+	rejected := map[string]string{
+		"inventory": "subagent_start", "policy": "prompt", "approval": "on-request", "active": "active",
+		"initial-clamp": "low",
+	}
+	if detail, ok := rejected[scenario]; ok {
 		require.Equal(t, "failed", view.Chat.Status)
 		require.False(t, view.Chat.CanSend)
 		require.NotNil(t, view.Chat.Error)
-		rejected := map[string]string{
-			"inventory": "subagent_start", "policy": "prompt", "approval": "on-request", "active": "active",
-		}
-		require.Contains(t, *view.Chat.Error, rejected[scenario])
+		require.Contains(t, *view.Chat.Error, detail)
 		return
 	}
 	if view.Chat.Error != nil {
 		t.Fatal(*view.Chat.Error)
 	}
 	require.True(t, view.Chat.CanSend)
+	require.Equal(t, "high", view.Chat.Controls.Effective.Thinking)
 	// Arrange a crash boundary immediately after the first native confirmation commit.
 	var cutoff *sql.DB
 	if scenario == "confirmation" {
@@ -165,6 +168,10 @@ orchestrator:
 		Epoch:              nil,
 		CapabilityRevision: nil,
 		Text:               "  Hello\n\n**world**\n",
+	}
+	if scenario == "switch" {
+		checkWorkflowSwitch(t, ctx, client, options.JSON200.Revision, view, message, snapshot)
+		return
 	}
 	var images [][]byte
 	if scenario == "refusal" {
@@ -352,6 +359,7 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 	line := func(s string) { _, err := fmt.Fprintln(os.Stdout, s); require.NoError(t, err) }
 	write := func(v any) { data, e := json.Marshal(v); require.NoError(t, e); line(string(data)) }
 	var client *mcp.ClientSession
+	var previousRun string
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		var req struct {
@@ -374,13 +382,23 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 			require.Equal(t, "never", p["approvalPolicy"])
 			require.Equal(t, "workspace-write", p["sandbox"])
 			require.Equal(t, "fixture", p["model"])
-			entry := p["config"].(map[string]any)["mcp_servers.subfleet"].(map[string]any)
+			config := p["config"].(map[string]any)
+			effort, _ := config["model_reasoning_effort"].(string)
+			if effort == "" || scenario == "initial-clamp" {
+				effort = "low"
+			}
+			entry := config["mcp_servers.subfleet"].(map[string]any)
 			wire, err := json.Marshal(server)
 			require.NoError(t, err)
 			var expected map[string]any
 			require.NoError(t, json.Unmarshal(wire, &expected))
 			require.Equal(t, expected, entry)
 			client = connectCodexBridge(t, entry)
+			if scenario == "switch" {
+				// Assert only the operator's frozen instructions persist for the lifetime of the thread.
+				require.Equal(t, "Shared", p["developerInstructions"])
+				previousRun = activeRun(t, client)
+			}
 			native := "native"
 			if req.Method == "thread/resume" {
 				require.Equal(t, "native", p["threadId"])
@@ -411,7 +429,7 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 					"cwd":             p["cwd"],
 					"sandbox":         map[string]string{"type": "workspaceWrite"},
 					"model":           "fixture",
-					"reasoningEffort": "high",
+					"reasoningEffort": effort,
 				},
 			)
 		case "model/list", "thread/settings/update", "turn/steer":
@@ -449,8 +467,14 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 				assertNativeImage(t, p["input"].([]any)[1], "jpeg")
 				assertNativeImage(t, p["input"].([]any)[2], "png")
 			}
-			if text == "B" || text == "accept" || text == "reject" {
-				if scenario == "text-only" {
+			turn := "second"
+			if scenario == "switch" {
+				additional := p["additionalContext"].(map[string]any)["subfleet"].(map[string]any)
+				previousRun = checkReplacedRun(t, client, previousRun, additional["value"].(string))
+				turn = p["clientUserMessageId"].(string)
+			}
+			if scenario == "switch" || text == "B" || text == "accept" || text == "reject" {
+				if scenario == "text-only" || scenario == "switch" {
 					require.Equal(t, "fixture", p["model"])
 					require.Equal(t, "high", p["effort"])
 				} else {
@@ -461,26 +485,26 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 					write(map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": "denied"}})
 					continue
 				}
-				reply(map[string]any{"turn": map[string]string{"id": "second", "status": "inProgress"}})
+				reply(map[string]any{"turn": map[string]string{"id": turn, "status": "inProgress"}})
 				write(
 					map[string]any{
 						"method": "item/started",
 						"params": map[string]any{
 							"threadId": "native",
-							"turnId":   "second",
+							"turnId":   turn,
 							"item": map[string]any{
 								"type":     "userMessage",
-								"id":       "second",
+								"id":       turn,
 								"clientId": p["clientUserMessageId"],
 								"content":  p["input"],
 							},
 						},
 					},
 				)
-				if scenario == "text-only" || text == "accept" {
-					line(
-						`{"method":"turn/completed","params":{"threadId":"native","turn":{"id":"second","status":"completed"}}}`,
-					)
+				if scenario == "text-only" || scenario == "switch" || text == "accept" {
+					write(map[string]any{"method": "turn/completed", "params": map[string]any{
+						"threadId": "native", "turn": map[string]string{"id": turn, "status": "completed"},
+					}})
 				}
 				continue
 			}

@@ -38,7 +38,7 @@ func (t *Transport) qualify(
 	events chan<- uc.DriverEvent,
 ) error {
 	// Codex materializes a fresh rollout only on user input, not thread/start.
-	if err := checkThread(raw, req.PhysicalCWD, plan.Model); err != nil {
+	if err := checkThread(raw, req.PhysicalCWD, plan.Model, plan.Effort); err != nil {
 		return err
 	}
 	if err := t.checkTools(ctx, id, plan.Bridge.OrEmpty()); err != nil {

@@ -112,6 +112,8 @@ describe('standalone viewer', () => {
     fetcher.mockResolvedValueOnce(
       Response.json({ ...file, token: 'next', name: 'next.md', text: 'one\ntwo' }),
     );
+    const viewer = () => document.querySelector('.sf-viewer-body') as HTMLElement;
+    viewer().scrollTop = 210;
     fireEvent.click(screen.getByText('next'));
     expect(await screen.findByText('next.md')).toBeInTheDocument();
     expect(window.location.pathname + window.location.hash).toBe('/files/next#L1-L2');
@@ -119,6 +121,7 @@ describe('standalone viewer', () => {
     window.history.back();
     expect(await screen.findByRole('link', { name: 'next' })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/files/grant');
+    expect(viewer().scrollTop).toBe(210);
   });
 
   it('opens line locators in raw mode and jumps back from preview on demand', async () => {

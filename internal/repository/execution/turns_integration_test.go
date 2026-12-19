@@ -335,14 +335,18 @@ func TestFollowupAdmission(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, repo.AdmitAttempt(mcp.WithCall(t.Context(), callID), candidate, 2))
 	require.NoError(t, repo.FinishCall(t.Context(), callID, mcp.WaitResult{}, nil))
-	monitor := webmonitor.New(queries, live.New(), nil, nil, "")
-	page, err := monitor.GetTask(t.Context(), web.TaskQuery{
+	observations := live.New()
+	monitor := webmonitor.New(queries, observations, nil, nil, "")
+	query := web.TaskQuery{
 		ID:     "orch-1",
 		Limit:  1,
 		Before: mo.None[int64](),
-	})
+	}
+	page, err := monitor.GetTask(t.Context(), query)
 	// Assert the effect refers to the admitted attempt rather than the previous answer.
 	require.NoError(t, err)
+	require.Equal(t, 1, page.Task.ActiveCount)
+	require.Equal(t, execution.Starting, page.Sessions[0].Status)
 	require.Len(t, page.Timeline, 1)
 	action := page.Timeline[0].Action.MustGet()
 	require.Equal(t, candidate.Version.AttemptID, action.TargetAttempt.MustGet())
@@ -352,9 +356,21 @@ func TestFollowupAdmission(t *testing.T) {
 	require.Greater(t, action.Returned.MustGet(), action.Effect.MustGet())
 	detail, err := monitor.GetSessionDetail(t.Context(), view.ID)
 	require.NoError(t, err)
+	require.True(t, detail.Session.Response.IsNone())
 	last := detail.History[len(detail.History)-1]
 	require.Equal(t, execution.Completed, last.Outcome.MustGet())
 	require.EqualValues(t, 1, last.PromptNumber)
+
+	// Act with a matching write fault while the cold follow-up is still pending.
+	fault := done.View
+	fault.State = candidate
+	fault.Status = execution.Error
+	observations.PublishFault(fault)
+	affected, err := monitor.GetTask(t.Context(), query)
+	// Assert the fault takes precedence over pending activity in both projections.
+	require.NoError(t, err)
+	require.Zero(t, affected.Task.ActiveCount)
+	require.True(t, affected.Sessions[0].HasWriteFault)
 	require.Error(t, repo.AdmitAttempt(t.Context(), candidate, 2))
 	records, err := repo.ReadRecovery(t.Context())
 

@@ -85,6 +85,15 @@ func managedPeer(
 	peer = NewMockManagedDriver(ctrl)
 	handle := NewMockAgentHandle(ctrl)
 	var live uc.AgentHandle = handle
+	if scenario == "stop-images" {
+		live = struct {
+			*MockAgentHandle
+			*MockManagedSelector
+		}{
+			MockAgentHandle:     handle,
+			MockManagedSelector: NewMockManagedSelector(ctrl),
+		}
+	}
 	if scenario == "commands" {
 		native := NewMockManagedCommander(ctrl)
 		live = struct {
@@ -143,7 +152,7 @@ func managedPeer(
 		AnyTimes()
 	handle.EXPECT().Close().Return(nil).AnyTimes()
 	switch scenario {
-	case "stop":
+	case "stop", "stop-images":
 		handle.EXPECT().Interrupt(gomock.Any()).Return(nil, nil)
 	case "drain":
 		event := uc.NewSettlementEvent(1, execution.Settlement{
@@ -186,11 +195,14 @@ func managedPeer(
 		}).
 		Times(submissions)
 
-	if scenario == "restart" || scenario == "unsent" {
-		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(1)
-		peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(1)
-		handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any()).Return(nil).Times(1)
-
+	if scenario == "restart" || scenario == "unsent" || scenario == "drain" || scenario == "stop-images" {
+		resumes := 1
+		if scenario == "restart" {
+			resumes++
+		}
+		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(resumes)
+		peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(resumes)
+		handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any()).Return(nil).Times(resumes)
 	}
 	return peer, opened, submitted, submittedDone
 }

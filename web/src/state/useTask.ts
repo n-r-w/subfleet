@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import { fetchTask } from '../api/client';
 import type { Activity, TaskSnapshot } from '../api/types';
 
@@ -77,6 +77,27 @@ export function useTask(id?: string) {
   const [reset] = useState(() => new Set<string>());
   const [loading, setLoading] = useState<string>();
   const [failure, setFailure] = useState<{ id: string; error: Error }>();
+  // Activity and older pages also write the query cache. Only a snapshot read
+  // confirms controls or clears a read failure after selection or reconnect.
+  const [snapshotRead, setSnapshotRead] = useState<'ready' | Error>();
+  useLayoutEffect(() => {
+    setSnapshotRead(undefined);
+    return client.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated') return;
+      const [family, task] = event.query.queryKey;
+      if (family !== 'task' || task !== id) return;
+      const { action } = event;
+      if (action.type === 'success' && !action.manual) setSnapshotRead('ready');
+      if (action.type === 'error') setSnapshotRead(action.error);
+    });
+  }, [client, id]);
+  const onReconnect = useCallback(() => {
+    if (!id) return;
+    setSnapshotRead(undefined);
+    // Let the stream refresh start a new read rather than join a pre-outage request.
+    void client.cancelQueries({ queryKey: ['task', id] });
+  }, [client, id]);
+
   const current = () => client.getQueryData<TaskSnapshot>(key);
   const query = useQuery({
     queryKey: key,
@@ -121,6 +142,9 @@ export function useTask(id?: string) {
   }
   return {
     query,
+    onReconnect,
+    confirmed: snapshotRead === 'ready',
+    readError: snapshotRead instanceof Error ? snapshotRead : query.error,
     loadOlder,
     loading: !!id && loading === id,
     olderError: failure?.id === id ? failure?.error : undefined,

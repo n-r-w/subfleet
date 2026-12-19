@@ -33,7 +33,8 @@ func review(ctx context.Context, tx *sql.Tx, target branch.Target) (branch.Scope
 	root.ID = target.Task
 	root.Epoch = state.Epoch
 	root.Attempt = state.Version.AttemptID
-	root.Active = state.InFlight() || state.Status == chat.Starting || state.Active.IsSome()
+	root.Preparing = state.Status == chat.Starting
+	root.Active = state.InFlight() || root.Preparing || state.Active.IsSome()
 	root.Action = state.Active.OrEmpty().ID
 	const title = "SELECT coalesce(title,configuration) FROM managed_chats WHERE orchestrator_id=?"
 	if readErr := tx.QueryRowContext(ctx, title, state.ID).Scan(&root.Name); readErr != nil {

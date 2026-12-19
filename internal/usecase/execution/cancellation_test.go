@@ -126,6 +126,7 @@ func TestStopDuringPreparation(t *testing.T) {
 			stops.EXPECT().ForgetLaunch(gomock.Any(), id)
 			var n branch.Node
 			n.ID = id
+			n.Owner = "owner"
 			n.Preparing = true
 			complete := make(chan struct{}, 1)
 			stops.EXPECT().FinishMember(gomock.Any(), n, gomock.Cond(func(r branch.Result) bool {

@@ -24,13 +24,16 @@ function QueueEdit({
   const change = (value: Partial<Edit>) => work.edit(id, { ...edit, ...value });
   const cancel = () => work.edit(id);
   const images = useImages(id, edit.images, (next) => change({ images: next }));
+  const files = uploads(edit.images);
   const issue = !item
     ? 'No longer queued. Copy your changes before cancelling.'
     : item.revision !== edit.revision
       ? 'Message changed in another tab. Cancel and reopen to edit the latest version.'
       : localCommand(edit.text)
         ? 'Use the main composer for this command.'
-        : images.problem(controls.images);
+        : files.length
+          ? images.problem(controls.images)
+          : undefined;
   const blocked = disabled || !!issue || (!edit.text.trim() && !edit.images.length);
   function submit() {
     if (blocked) return;
@@ -38,7 +41,7 @@ function QueueEdit({
       kind: 'edit',
       task: id,
       item: edit.item,
-      images: uploads(edit.images),
+      images: files,
       body: {
         revision: edit.revision,
         text: edit.text,

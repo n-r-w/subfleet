@@ -198,7 +198,11 @@ func Acquire(
 		if err := t.checkConfig(ctx, req.PhysicalCWD, bridge.Entry); err != nil {
 			return "", err
 		}
-		params["config"] = map[string]launch.Registration{launch.ServerKey: bridge.Entry}
+		config := map[string]any{launch.ServerKey: bridge.Entry}
+		if plan.Effort != "" {
+			config[launch.EffortKey] = plan.Effort
+		}
+		params["config"] = config
 	}
 	if plan.Model != "" {
 		params["model"] = plan.Model

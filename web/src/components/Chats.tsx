@@ -7,7 +7,7 @@ import type { TaskCard, TaskFilters } from '../api/types';
 import { taskPath } from '../state/useReview';
 import { activityStatus, formatShortTime, formatTimestamp } from '../utils/format';
 
-function Card({ task }: { task: TaskCard }) {
+function Card({ task, branch }: { task: TaskCard; branch?: string }) {
   const workflow = task.workflow;
   return (
     <>
@@ -19,7 +19,9 @@ function Card({ task }: { task: TaskCard }) {
         </time>
       </div>
       <div className="sf-muted" title={task.physical_cwd ?? task.project.path}>
-        {[task.project.name, task.configuration, task.initiator].filter(Boolean).join(' · ')}
+        {[task.project.name, branch, task.configuration, task.initiator]
+          .filter(Boolean)
+          .join(' · ')}
       </div>
       {workflow && (
         <div data-state={workflow.status}>
@@ -31,12 +33,14 @@ function Card({ task }: { task: TaskCard }) {
 }
 
 export function Chats({
+  branch,
   selected,
   launch,
   unseen,
   onSelect,
   error,
 }: {
+  branch: (cwd?: string) => string | undefined;
   selected?: string;
   launch: React.ReactNode;
   unseen: Map<string, string>;
@@ -216,7 +220,7 @@ export function Chats({
                 {unseen.has(task.id) && (
                   <b data-state={unseen.get(task.id)}>{unseen.get(task.id)} · </b>
                 )}
-                <Card task={task} />
+                <Card task={task} branch={branch(task.physical_cwd)} />
               </Link>
             ))}
           </section>

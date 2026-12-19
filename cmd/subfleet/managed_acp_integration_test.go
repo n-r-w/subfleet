@@ -26,7 +26,7 @@ import (
 func TestWorkbenchACP(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
-		"tool", "discovery", "disconnect", "refusal", "controls", "clamp", "load", "wrong-id",
+		"tool", "discovery", "disconnect", "refusal", "late-tool", "controls", "clamp", "load", "wrong-id",
 		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored", "command-failure", "echo", "switch",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario) })
@@ -48,6 +48,37 @@ func startACPDaemon(t *testing.T, ctx context.Context, path string) (*operator.C
 	return client, func() {
 		cancel()
 		require.NoError(t, <-done)
+	}
+}
+
+func checkWorkflowSwitch(
+	t *testing.T, ctx context.Context, client *operator.ClientWithResponses, revision string,
+	v *operator.WebTaskResponse, msg operator.WebMessage, snapshot func() *operator.WebTaskResponse,
+) {
+	t.Helper()
+	id := v.Task.Id
+	// Act by replacing the workflow before the first turn and again on the same idle handle.
+	run := v.Workflows[0]
+	for i, name := range []string{"build", "review"} {
+		selected, e := client.SelectWorkflowWithResponse(ctx, id, operator.WebWorkflowChoice{
+			OperationId:     "select-" + name,
+			Workflow:        name,
+			CatalogRevision: revision,
+			RunId:           &run.RunId,
+			Revision:        &run.Revision,
+		})
+		require.NoError(t, e)
+		require.NotNil(t, selected.JSON202, string(selected.Body))
+		msg.OperationId = "send-" + name
+		sent, e := upload.SendMessage(ctx, t, client, id, msg)
+		require.NoError(t, e)
+		require.NotNil(t, sent.JSON202, string(sent.Body))
+		v = snapshot()
+		// Assert the peer verified the active run on this turn, not a previous one.
+		require.EqualValues(t, i+1, *v.Chat.AttemptId)
+		require.Equal(t, "completed", string(*v.Chat.Outcome))
+		run.RunId = *selected.JSON202.RunId
+		run.Revision = *selected.JSON202.Revision
 	}
 }
 
@@ -183,29 +214,9 @@ orchestrator:
 		SteerAttempt:       nil,
 	}
 	if scenario == "switch" {
-		// Act by replacing the workflow before the first turn and again on the same idle handle.
-		run := v.Workflows[0]
-		for i, name := range []string{"build", "review"} {
-			selected, e := client.SelectWorkflowWithResponse(ctx, id, operator.WebWorkflowChoice{
-				OperationId:     "select-" + name,
-				Workflow:        name,
-				CatalogRevision: options.JSON200.Revision,
-				RunId:           &run.RunId,
-				Revision:        &run.Revision,
-			})
-			require.NoError(t, e)
-			require.NotNil(t, selected.JSON202, string(selected.Body))
-			msg.OperationId = "send-" + name
-			sent, e := upload.SendMessage(ctx, t, client, id, msg)
-			require.NoError(t, e)
-			require.NotNil(t, sent.JSON202, string(sent.Body))
-			v = wait(settled)
-			// Assert the peer verified the active run on this turn, not a previous one.
-			require.EqualValues(t, i+1, *v.Chat.AttemptId)
-			require.Equal(t, "completed", string(*v.Chat.Outcome))
-			run.RunId = *selected.JSON202.RunId
-			run.Revision = *selected.JSON202.Revision
-		}
+		checkWorkflowSwitch(t, ctx, client, options.JSON200.Revision, v, msg, func() *operator.WebTaskResponse {
+			return wait(settled)
+		})
 		return
 	}
 	var images [][]byte
@@ -317,6 +328,29 @@ orchestrator:
 		}
 	}
 	require.Equal(t, 1, inputs)
+	if scenario == "late-tool" {
+		// Act after A settled with an outstanding tool. Its result arrives while B awaits a reply.
+		msg.OperationId, msg.Text = "second", "second"
+		second, e := upload.SendMessage(ctx, t, client, id, msg)
+		require.NoError(t, e)
+		require.NotNil(t, second.JSON202, string(second.Body))
+		v = wait(settled)
+		// Assert B was refused, with no second accepted message or tool result attributed to B.
+		require.NotNil(t, v.Chat.Delivery)
+		require.Equal(t, "refused", *v.Chat.Delivery)
+		require.True(t, v.Chat.CanSend)
+		var deliveries []string
+		for _, item := range v.Timeline {
+			switch item.Kind {
+			case "input_sent":
+				deliveries = append(deliveries, *item.Chat.Delivery)
+			case "tool_call", "tool_result":
+				require.Equal(t, int64(1), item.Chat.AttemptId)
+			}
+		}
+		require.Equal(t, []string{"acknowledged", "refused"}, deliveries)
+		return
+	}
 	if scenario == "controls" {
 		require.Equal(t, "next", v.Chat.Controls.Effective.Model)
 		require.Equal(t, "low", v.Chat.Controls.Effective.Thinking)

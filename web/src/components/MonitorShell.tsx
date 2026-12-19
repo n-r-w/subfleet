@@ -17,7 +17,7 @@ import { useReview } from '../state/useReview';
 import { useTask } from '../state/useTask';
 import { sessionDetailQueryKey, useWebStream } from '../state/useWebStream';
 import { useWorkbench } from '../state/useWorkbench';
-import { ChangeList, DiffView, useCheckout } from './Changes';
+import { ChangeList, DiffView, useBranches, useCheckout } from './Changes';
 import { Chats } from './Chats';
 import { FileViewerDrawer } from './fileviewer/FileViewerDrawer';
 
@@ -90,11 +90,21 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
 
   const owner = sessionDetail?.session.root_orchestrator_id;
   const id = taskId || owner;
-  const { query: task, loading, loadOlder, olderError, reset } = useTask(id);
+  const {
+    query: task,
+    loading,
+    loadOlder,
+    olderError,
+    reset,
+    confirmed,
+    readError,
+    onReconnect,
+  } = useTask(id);
   const snapshot = task.data;
   const [historyPositions] = useState<HistoryPositions>(() => new Map());
   const { connectionState, isSessionMissing, reconnectNow } = useWebStream({
     sessionId,
+    onReconnect,
     taskId: taskId ? snapshot?.task.id : undefined,
     reset,
     sessionDetailReady: Boolean(
@@ -113,12 +123,19 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const failures = [...unseen.values()].filter((label) => label === 'New failure').length;
   const route = useReview(id, sessionId);
   const reviewing = !!sessionId || !!route.path;
+  const { branch, remember } = useBranches();
   const root = useCheckout(
     snapshot,
     undefined,
     (activity.visible && route.panel) || (!sessionId && !!route.path),
+    remember,
   );
-  const member = useCheckout(snapshot, sessionId, route.changes && owner === id && !!owner);
+  const member = useCheckout(
+    snapshot,
+    sessionId,
+    route.changes && owner === id && !!owner,
+    remember,
+  );
   const handleSelectSession = (target: string, showChanges = false) => {
     dismiss();
     route.select(target, showChanges);
@@ -322,6 +339,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         )}
         <Panel panel={chats} inert={overlay === 'Activity'}>
           <Chats
+            branch={branch}
             launch={<Launch work={work} dismiss={dismiss} />}
             selected={id}
             onSelect={dismiss}
@@ -332,9 +350,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         <main inert={!!overlay}>
           <section className="sf-task" inert={reviewing} key={id}>
             {olderError && <div role="alert">{olderError.message}</div>}
-            {task.error && (
+            {readError && (
               <div role="alert">
-                {task.error.message}{' '}
+                {readError.message}{' '}
                 <Button size="small" onClick={() => task.refetch()}>
                   Retry
                 </Button>
@@ -357,7 +375,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   work={work}
                   positions={historyPositions}
                   onFile={route.openFile}
-                  current={!task.error && !task.isFetching}
+                  current={confirmed}
                   onSelect={handleSelectSession}
                   busy={loading}
                   loadOlder={loadOlder}

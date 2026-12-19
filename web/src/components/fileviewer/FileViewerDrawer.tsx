@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Drawer, Spin } from 'antd';
+import { useState } from 'react';
 import { fetchTask, fetchWebFile, WebFileApiError } from '../../api/client';
 import type { SessionDetailCache, TaskSnapshot, TranscriptFileLink } from '../../api/types';
 import type { Review } from '../../state/useReview';
@@ -14,6 +15,7 @@ interface DrawerProps {
 }
 
 export function FileViewerDrawer({ review, session, task, sessionId, refetch }: DrawerProps) {
+  const [positions] = useState(() => new Map<string, number>());
   const { query, files } = review;
   const source = Number(query.get('source'));
   const arg = query.get('arg');
@@ -78,6 +80,7 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
       {data ? (
         <FileViewer
           key={key}
+          positions={positions}
           token={data.token}
           lineStart={data.line_start}
           lineEnd={data.line_end}

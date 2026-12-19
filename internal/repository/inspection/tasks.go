@@ -10,9 +10,9 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
-	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
-
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -33,13 +33,21 @@ const taskRuns = `runs AS (
 const runOrder = `(status='` + workflow.Active + `') DESC, (session_id IS NULL) DESC,
  updated_at_ms DESC, cursor DESC, id`
 
+// Match delegation.View.Current before applying a version-matched live fault.
+const pendingFollowup = `s.attempt_id>1 AND s.outcome IS NOT NULL AND a.stopped_by IS NULL
+ AND a.phase IN ('` + string(execution.Preparing) + `','` + string(execution.Dispatching) + `','` +
+	string(execution.Queued) + `')`
+
 // The first observable direct origin is only a grouping hint. Do not mix the
 // registration's directory with a child's Git metadata or use nested worktrees.
 const taskNavigation = `, ` + taskRuns + `,
  members AS (
- SELECT o.task_id, count(*) FILTER (WHERE coalesce(fo.status,s.status) IN ` + activeStatuses + `) AS active,
+ SELECT o.task_id, count(*) FILTER (WHERE coalesce(fo.status IN ` + activeStatuses + `,
+        s.status IN ` + activeStatuses + ` OR (` + pendingFollowup + `))) AS active,
         max(s.updated_at_ms) AS updated
- FROM task_owners o JOIN sessions s ON s.orchestrator_id=o.owner_id ` + faultOverrideJoin + `
+ FROM task_owners o JOIN sessions s ON s.orchestrator_id=o.owner_id
+ LEFT JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id
+ ` + faultOverrideJoin + `
  GROUP BY o.task_id
  ), origins AS (
  SELECT s.orchestrator_id AS task_id,s.cwd,s.physical_cwd,s.git_common_dir,s.description,s.initiator,a.cursor,s.id

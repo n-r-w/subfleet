@@ -16,12 +16,100 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
-
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
+
+// checkReleasedEdit keeps a pending image through Stop and an edit without a live model.
+func checkReleasedEdit(
+	t *testing.T, ctx context.Context, c *operator.ClientWithResponses, id string,
+	open fixtureOpen, snapshot func() *operator.WebTaskResponse, connect func() fixtureOpen, watch func(int64, string),
+) {
+	t.Helper()
+	// Arrange a pending image on a capable handle, then release the handle.
+	event := uc.NewBarrierEvent(uc.CapabilitiesChanged, open.request.Request.Epoch)
+	event.Capabilities = chat.Capabilities{
+		Revision:    1,
+		SteerImages: false,
+		ImageBytes:  chat.MaxTotalBytes,
+		Steer:       false,
+		Effective: mo.Some(chat.Selection{
+			Model:    "vision",
+			Thinking: "",
+		}),
+		Models:   []chat.Model{{Name: "vision", Thinking: nil, Images: true}},
+		Commands: nil,
+	}
+	require.NoError(t, event.Publish(ctx, open.events))
+	var data bytes.Buffer
+	require.NoError(t, png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))))
+	queued, err := upload.QueueMessage(ctx, t, c, id, operator.WebQueuedMessage{
+		OperationId: "queue",
+		Text:        "later",
+	}, data.Bytes())
+	require.NoError(t, err)
+	require.NotNil(t, queued.JSON202, string(queued.Body))
+	item := snapshot().Chat.Controls.Queue[0]
+	require.Len(t, item.Images, 1)
+	scope, err := c.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
+	require.NoError(t, err)
+	confirmStop(t, ctx, c, operator.WebStop{
+		OperationId: "stop",
+		TaskId:      id,
+		SessionId:   nil,
+		ScopeToken:  scope.JSON200.ScopeToken,
+	}, false)
+
+	// Act with a replacement, then change only text while keeping the original image.
+	edit := operator.WebEditMessage{
+		OperationId: "replace",
+		Text:        "edited",
+		ImageIds:    []string{""},
+		Revision:    item.Revision,
+	}
+	replaced, err := upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit, data.Bytes())
+	require.NoError(t, err)
+	require.NotNil(t, replaced.JSON409)
+	edit.OperationId = "edit"
+	edit.ImageIds = []string{item.Images[0].Id}
+	saved, err := upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit)
+	require.NoError(t, err)
+	require.NotNil(t, saved.JSON202, string(saved.Body))
+
+	// Assert the same item and its attachment are still paused.
+	controls := snapshot().Chat.Controls
+	require.True(t, controls.Paused)
+	require.Len(t, controls.Queue, 1)
+	require.Equal(t, item.Id, controls.Queue[0].Id)
+	require.Equal(t, edit.Text, controls.Queue[0].Text)
+	require.Equal(t, item.Images, controls.Queue[0].Images)
+
+	// Act by resuming on a handle that no longer advertises images.
+	reopened, err := c.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "reopen"})
+	require.NoError(t, err)
+	require.NotNil(t, reopened.JSON202)
+	connect()
+	watch(0, "ready")
+	resumed, err := c.ResumeQueueWithResponse(ctx, id, operator.WebResumeQueue{
+		OperationId: "resume",
+		Revision:    controls.QueueRevision,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, resumed.JSON202)
+	watch(0, "ready")
+	// Assert preflight holds the entire edited message without a second Submit.
+	held := snapshot().Chat
+	require.NotNil(t, held.Error)
+	require.True(t, held.Controls.Paused)
+	require.Len(t, held.Controls.Queue, 1)
+	require.Equal(t, controls.Queue[0].Text, held.Controls.Queue[0].Text)
+	require.Equal(t, controls.Queue[0].Images, held.Controls.Queue[0].Images)
+}
 
 // TestWorkbenchUploadValidation rejects invalid content before attempting task admission.
 func TestWorkbenchUploadValidation(t *testing.T) {

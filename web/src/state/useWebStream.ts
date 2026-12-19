@@ -27,6 +27,7 @@ export interface UseWebStreamOptions {
   sessionDetailReady: boolean;
   taskId?: string;
   reset?: Set<string>;
+  onReconnect?: () => void;
 }
 
 export interface UseWebStreamResult {
@@ -40,6 +41,7 @@ export function useWebStream({
   sessionDetailReady,
   taskId,
   reset,
+  onReconnect,
 }: UseWebStreamOptions): UseWebStreamResult {
   const queryClient = useQueryClient();
   const [connectionState, setConnectionState] = useState<StreamConnectionState>('connecting');
@@ -139,10 +141,9 @@ export function useWebStream({
       backoffAttemptRef.current = 0;
       setConnectionState('live');
 
-      // Even the first connection can miss changes after the initial HTTP reads.
-      fleetRefreshRef.current?.requestAll();
       if (wasDisconnectedRef.current) {
         wasDisconnectedRef.current = false;
+        onReconnect?.();
 
         // A restart invalidates grants even for previously healthy sessions.
         void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
@@ -154,6 +155,8 @@ export function useWebStream({
           });
         }
       }
+      // Even the first connection can miss changes after the initial HTTP reads.
+      fleetRefreshRef.current?.requestAll();
     };
 
     eventSource.onerror = () => {
@@ -281,7 +284,15 @@ export function useWebStream({
       eventSource.removeEventListener('session_missing', onSessionMissing);
       eventSource.close();
     };
-  }, [attachedSessionId, clearReconnectTimer, queryClient, reconnectNonce, taskId, reset]);
+  }, [
+    attachedSessionId,
+    clearReconnectTimer,
+    queryClient,
+    reconnectNonce,
+    taskId,
+    reset,
+    onReconnect,
+  ]);
 
   return {
     connectionState,

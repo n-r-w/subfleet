@@ -1,7 +1,7 @@
 import { ArrowLeftOutlined, ArrowRightOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Spin } from 'antd';
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, fetchChanges, fetchDiff } from '../api/client';
 import type { Changes, Diff, TaskSnapshot } from '../api/types';
 import type { ThemeMode } from '../state/theme';
@@ -11,17 +11,47 @@ const PatchDiff = lazy(() =>
   import('@pierre/diffs/react').then(({ PatchDiff }) => ({ default: PatchDiff })),
 );
 
+// A project may span several checkouts, and a checkout may contain several chat directories.
+export function useBranches() {
+  const [{ roots, branches }, update] = useState(() => ({
+    roots: new Map<string, string>(),
+    branches: new Map<string, string>(),
+  }));
+  const remember = useCallback((data: Changes) => {
+    update((previous) => {
+      const roots = new Map(previous.roots);
+      const branches = new Map(previous.branches);
+      for (const space of data.workspaces) {
+        if (space.root) roots.set(space.physical_cwd, space.root);
+        else roots.delete(space.physical_cwd);
+      }
+      if (data.branch) branches.set(data.root, data.branch);
+      else branches.delete(data.root);
+      return { roots, branches };
+    });
+  }, []);
+  return {
+    remember,
+    branch: (cwd?: string) => (cwd ? branches.get(roots.get(cwd) ?? cwd) : undefined),
+  };
+}
+
 export function useCheckout(
   snapshot: TaskSnapshot | undefined,
   session: string | undefined,
   enabled: boolean,
+  remember: (data: Changes) => void,
 ) {
   const task = snapshot?.task.id;
   const settlement = snapshot?.timeline.findLast((row) => row.outcome)?.cursor;
   const query = useQuery({
     queryKey: ['changes', task, session, snapshot?.sessions.map((member) => member.id)],
     enabled: enabled && !!task,
-    queryFn: ({ signal }) => fetchChanges(task as string, session, signal),
+    queryFn: async ({ signal }) => {
+      const data = await fetchChanges(task as string, session, signal);
+      if (!signal.aborted) remember(data);
+      return data;
+    },
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: true,

@@ -39,7 +39,7 @@ func TestManagedFirstTurn(t *testing.T) {
 	for _, scenario := range []string{
 		"tool", "discovery", "output", "storage", "refusal", "restart", "unsent",
 		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
-		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting",
+		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting", "stop-images",
 		"stop-followup", "stop-fault", "stop-retained",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario, empty) })
@@ -191,9 +191,13 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.Equal(t, retry.JSON202.Epoch, shared.JSON202.Epoch)
 		require.Equal(t, before.Workflows, snapshot().Workflows)
 	}
-	if scenario == "stop-starting" {
+	cancelOpen := func() {
 		// Act before a bound tool listing is available.
-		<-opened
+		select {
+		case <-opened:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
 		preview, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
 		require.NoError(t, e)
 		require.True(t, preview.JSON200.Available)
@@ -205,6 +209,27 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		}, false)
 		// Assert a canceled open never requires input and can be reopened.
 		require.True(t, snapshot().Chat.CanOpen)
+		progress, e := client.GetOperationWithResponse(ctx, "cancel-open")
+		require.NoError(t, e)
+		require.NotNil(t, progress.JSON200)
+		member := (*progress.JSON200.Members)[0]
+		require.Equal(t, "stopped", member.Disposition)
+		require.Equal(t, new("user"), member.StoppedBy)
+	}
+	cancelResume := func() {
+		// Act by stopping a content-free Resume after a settled turn.
+		prior := snapshot().Chat
+		reopened, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "canceled-resume"})
+		require.NoError(t, e)
+		require.NotNil(t, reopened.JSON202)
+		cancelOpen()
+		// Assert cancellation belongs to the launch, not the prior instruction.
+		after := snapshot().Chat
+		require.Equal(t, prior.Outcome, after.Outcome)
+		require.Nil(t, after.StoppedBy)
+	}
+	if scenario == "stop-starting" {
+		cancelOpen()
 		return
 	}
 	open := connect()
@@ -308,6 +333,10 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		)
 	}
 	switch scenario {
+	case "stop-images":
+		require.NoError(t, barrier(uc.TurnAccepted))
+		checkReleasedEdit(t, ctx, client, id, open, snapshot, connect, watch)
+		return
 	case "stop-followup":
 		require.NoError(t, barrier(uc.TurnAccepted))
 		checkFollowupStop(t, ctx, client, id, dir, open, snapshot)
@@ -396,6 +425,9 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	case "stop", "branch", "drain", "stop-error", "idle-branch":
 		require.NoError(t, barrier(uc.TurnAccepted))
 		checkStop(t, ctx, client, id, dir, scenario, open, snapshot)
+		if scenario == "drain" {
+			cancelResume()
+		}
 		return
 	}
 	if scenario == "fifo" || scenario == "pause" {
@@ -569,6 +601,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.True(t, view.Chat.CanSend)
 	}
 	if scenario == "restart" {
+		cancelResume()
 		resumed, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
 		require.NoError(t, e)
 		require.NotNil(t, resumed.JSON202)
