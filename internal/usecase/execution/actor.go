@@ -224,6 +224,10 @@ func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply exec
 	if a.view.Status == execution.Starting {
 		return current, current, cause
 	}
+	// A pending follow-up shadows the settled answer in monitoring, but not in wait.
+	if a.view.Current().Status == execution.Starting {
+		return reply, reply, cause
+	}
 	return current, reply, cause
 }
 

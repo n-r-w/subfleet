@@ -424,20 +424,37 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 	// Arrange failures while writing progress or recording the conclusion of the pending candidate.
 	cases := []struct {
 		name           string
+		settled        bool
 		candidateErr   error
 		uncertain      bool
 		mayHaveEffects bool
 	}{
-		{name: "active output write", candidateErr: nil, uncertain: true, mayHaveEffects: false},
-		{name: "uncertain candidate", candidateErr: context.Canceled, uncertain: true, mayHaveEffects: false},
+		{name: "follow-up acceptance", settled: true, candidateErr: nil, uncertain: true, mayHaveEffects: false},
+		{
+			name:           "refused follow-up",
+			settled:        true,
+			candidateErr:   RefusalError{Cause: errors.New("known refusal")},
+			uncertain:      false,
+			mayHaveEffects: false,
+		},
+		{name: "active output write", settled: false, candidateErr: nil, uncertain: true, mayHaveEffects: false},
+		{
+			name:           "uncertain candidate",
+			settled:        false,
+			candidateErr:   context.Canceled,
+			uncertain:      true,
+			mayHaveEffects: false,
+		},
 		{
 			name:           "refused candidate",
+			settled:        false,
 			candidateErr:   RefusalError{Cause: errors.New("known refusal")},
 			uncertain:      false,
 			mayHaveEffects: false,
 		},
 		{
 			name:           "handled candidate",
+			settled:        false,
 			candidateErr:   HandledInputError{Cause: errors.New("extension handled input")},
 			uncertain:      false,
 			mayHaveEffects: true,
@@ -462,6 +479,11 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 				Response:   mo.None[string](),
 				Failure:    mo.None[execution.FailureError](),
 			}
+			if tc.settled {
+				turnState.Status = execution.Idle
+				turnState.Outcome = mo.Some(execution.Completed)
+				turnState.Response = mo.Some("settled answer")
+			}
 			a, repo, reply := newFaultActor(t, delegation.View{
 				State:       turnState,
 				LocalID:     "sf-1",
@@ -472,7 +494,9 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 			repo.EXPECT().CommitTurn(gomock.Any(), gomock.Any()).Return(int64(0), writeErr)
 			published := expectFault(t, a)
 			// Act on a failed commit while a different attempted prompt still awaits a reply.
-			if tc.candidateErr == nil {
+			if tc.settled && tc.candidateErr == nil {
+				require.ErrorIs(t, a.acceptTurn(t.Context(), NewBarrierEvent(TurnAccepted, a.epoch)), writeErr)
+			} else if tc.candidateErr == nil {
 				require.ErrorIs(t, a.recordOutput(t.Context(), NewOutputEvent(a.epoch, execution.Progress{})), writeErr)
 			} else {
 				require.ErrorIs(
@@ -481,7 +505,7 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 					writeErr,
 				)
 			}
-			// Assert the submitted prompt's facts are not shown against the accepted turn.
+			// Assert the diagnostic describes the visible prompt without replacing a settled answer.
 			var sendFault execution.FailureError
 			require.ErrorAs(t, (<-reply).err, &sendFault)
 			require.Equal(t, tc.uncertain, sendFault.Uncertain)
@@ -490,8 +514,14 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 			require.Equal(t, int64(5), stored.LastSeq)
 			fault := stored.Failure.OrEmpty()
 			require.Equal(t, codeStorage, fault.Code)
-			require.False(t, fault.Uncertain)
-			require.False(t, fault.MayHaveEffects)
+			if tc.settled {
+				require.Equal(t, "settled answer", stored.WaitResponse().OrEmpty())
+				require.Equal(t, sendFault.Uncertain, fault.Uncertain)
+				require.Equal(t, sendFault.MayHaveEffects, fault.MayHaveEffects)
+			} else {
+				require.False(t, fault.Uncertain)
+				require.False(t, fault.MayHaveEffects)
+			}
 			require.ErrorContains(t, fault, writeErr.Error())
 			require.ErrorIs(t, fault, writeErr)
 			require.ErrorIs(t, sendFault, writeErr)
