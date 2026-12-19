@@ -481,27 +481,11 @@
 }
 .sf-step > summary.sf-row {
   flex-wrap: nowrap;
-  list-style: none;
-  cursor: pointer;
   padding: 3px 4px;
   border-radius: 5px;
 }
 .sf-step > summary.sf-row:hover {
   background: var(--sf-surface-hover);
-}
-.sf-step > summary::-webkit-details-marker {
-  display: none;
-}
-.sf-step > summary::before {
-  content: "▸";
-  width: 14px;
-  flex: 0 0 14px;
-  text-align: center;
-  line-height: 14px;
-  color: var(--sf-text-muted);
-}
-.sf-step[open] > summary::before {
-  transform: rotate(90deg);
 }
 .sf-step[open] summary .sf-step-preview {
   display: none;
@@ -644,12 +628,13 @@
 }
 .sf-select-chevron {
   display: inline-flex;
+  transform: rotate(90deg);
   align-items: center;
   justify-content: center;
   transition: transform 0.14s ease;
 }
 .sf-select-chevron[data-open="true"] {
-  transform: rotate(180deg);
+  transform: rotate(270deg);
 }
 .sf-settings .ant-select.ant-select-outlined:not(.ant-select-disabled) {
   border-color: transparent;

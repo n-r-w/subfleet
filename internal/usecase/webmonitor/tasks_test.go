@@ -1,0 +1,125 @@
+//go:build !integration
+
+package webmonitor
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+)
+
+// TestTaskOrdering separates stable sidebar sections from the live feed.
+func TestTaskOrdering(t *testing.T) {
+	t.Parallel()
+	// Arrange an older working chat with newer activity, ties, and an unknown project.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
+	rows := []TaskRow{
+		navigationRow("a", "/alpha", chat.Working, 1, 9),
+		navigationRow("b", "/alpha", chat.Working, 2, 8),
+		navigationRow("c", "/alpha", chat.Working, 2, 8),
+		navigationRow("d", "", "external", 3, 7),
+		navigationRow("e", "/Zeta", "finished", 4, 6),
+		navigationRow("f", "/Zeta", "created", 5, 5),
+		navigationRow("g", "/Zeta", chat.Failed, 4, 4),
+	}
+	for _, tc := range []struct {
+		grouping    web.Grouping
+		ids, groups []string
+	}{
+		{
+			grouping: web.GroupProject,
+			ids:      []string{"c", "b", "a", "f", "g", "e", "d"},
+			groups:   []string{"alpha", "Zeta", "Unknown project"},
+		},
+		{
+			grouping: web.GroupActivity,
+			ids:      []string{"c", "b", "a", "g", "f", "e", "d"},
+			groups:   []string{"working", "failed", "created", "finished", "external"},
+		},
+		{
+			grouping: web.GroupFeed,
+			ids:      []string{"a", "c", "b", "d", "e", "f", "g"},
+			groups:   []string{"feed"},
+		},
+	} {
+		repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(slices.Clone(rows), nil)
+		source.EXPECT().InspectLiveFaults().Return(nil)
+		source.EXPECT().ChatFaults().Return(nil)
+		// Act before pagination so both section and row order are observable.
+		page, err := svc.ListTasks(t.Context(), web.TasksQuery{
+			Grouping:       tc.grouping,
+			Project:        mo.None[string](),
+			Search:         mo.None[string](),
+			HideExternal:   false,
+			ActiveWorkflow: false,
+			Limit:          len(rows),
+			Offset:         0,
+		})
+		// Assert the section sequence and descending ID tie breaks in each view.
+		require.NoError(t, err)
+		var ids, groups []string
+		for _, card := range page.Tasks {
+			ids = append(ids, card.ID)
+		}
+		names := make(map[string]string)
+		for _, project := range page.Projects {
+			names[project.Key] = project.Name
+		}
+		for _, group := range page.Groups {
+			key := group.Key
+			if tc.grouping == web.GroupProject {
+				key = names[key]
+			}
+			groups = append(groups, key)
+		}
+		require.Equal(t, tc.groups, groups, string(tc.grouping))
+		require.Equal(t, tc.ids, ids, string(tc.grouping))
+	}
+}
+
+func navigationRow(id, path, status string, created, latest int64) TaskRow {
+	managed := status != "external"
+	state := chat.State{
+		Stopping:   false,
+		ID:         id,
+		Epoch:      0,
+		Version:    execution.Version{},
+		Status:     status,
+		Delivery:   "",
+		Outcome:    mo.TupleToOption(execution.Completed, status == "finished"),
+		Diagnostic: "",
+		Blocked:    false,
+		Controls:   chat.Controls{},
+		Queue:      nil,
+		Active:     mo.None[chat.Action](),
+	}
+	return TaskRow{
+		Waiting:          false,
+		Chat:             mo.TupleToOption(state, managed),
+		ID:               id,
+		Configuration:    mo.TupleToOption("Review", managed),
+		Title:            mo.None[string](),
+		Registered:       managed,
+		CWD:              path,
+		PhysicalCWD:      path,
+		GitCommonDir:     "",
+		Initiator:        "",
+		Description:      "",
+		ActiveCount:      0,
+		CreatedAt:        time.UnixMilli(created),
+		LatestActivityAt: time.UnixMilli(latest),
+		Cursor:           0,
+		Workflow:         mo.None[RunRow](),
+	}
+}

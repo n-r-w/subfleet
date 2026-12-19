@@ -12,6 +12,7 @@ import {
   formatShortTime,
   formatTimestamp,
 } from '../utils/format';
+import { Chevron } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import { SearchSelect } from './SearchSelect';
 
@@ -339,7 +340,7 @@ export function Chats({
                   title={project.path}
                   onClick={() => setCollapsed(toggle(collapsed, key))}
                 >
-                  <span aria-hidden="true">{closed ? '▸' : '▾'}</span>
+                  <Chevron />
                   <EntityIcon kind="project" />
                   <span>{project.name}</span>{' '}
                   {(totals.get(key) ?? 0) > 1 && (

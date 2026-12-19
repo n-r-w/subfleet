@@ -25,6 +25,7 @@ const (
 	unknownOrigin    = "unknown"
 	createdStatus    = "created"
 	workingStatus    = "working"
+	finishedStatus   = "finished"
 )
 
 // ListTasks filters the unified navigation projection before grouping and paging.
@@ -33,6 +34,13 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	if err != nil {
 		return web.TasksPage{}, err
 	}
+	// Preserve this order within each section before pagination.
+	slices.SortFunc(rows, func(a, b TaskRow) int {
+		if query.Grouping == web.GroupFeed {
+			return cmp.Or(b.LatestActivityAt.Compare(a.LatestActivityAt), cmp.Compare(b.ID, a.ID))
+		}
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(b.ID, a.ID))
+	})
 	chatFaults := s.source.ChatFaults()
 	projects := make(map[string]web.TaskProject)
 	matches := make([]web.Task, 0, len(rows))
@@ -54,11 +62,17 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 		matches = append(matches, card)
 	}
 	choices := lo.Values(projects)
-	slices.SortFunc(
-		choices,
-		func(a, b web.TaskProject) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Key, b.Key)) },
-	)
-	ordered, groups := groupTasks(matches, query.Grouping)
+	slices.SortFunc(choices, func(a, b web.TaskProject) int {
+		if a.Path.IsNone() != b.Path.IsNone() {
+			if a.Path.IsNone() {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
+			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Key, b.Key))
+	})
+	ordered, groups := groupTasks(matches, query.Grouping, choices)
 	start := min(query.Offset, len(ordered))
 	end := start + min(query.Limit, len(ordered)-start)
 	return web.TasksPage{
@@ -72,11 +86,20 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	}, nil
 }
 
-func groupTasks(matches []web.Task, grouping web.Grouping) ([]web.TaskCard, []web.TaskGroup) {
-	// The repository returns most recent first. Keep that order within each group
-	// and order project groups by their first matching task.
+func groupTasks(
+	matches []web.Task,
+	grouping web.Grouping,
+	projects []web.TaskProject,
+) ([]web.TaskCard, []web.TaskGroup) {
 	byGroup := make(map[string][]web.TaskCard)
-	keys := make([]string, 0)
+	keys := []string{string(web.GroupFeed)}
+	switch grouping {
+	case web.GroupProject:
+		keys = lo.Map(projects, func(p web.TaskProject, _ int) string { return p.Key })
+	case web.GroupActivity:
+		keys = []string{workingStatus, chat.Failed, createdStatus, finishedStatus, string(web.TaskExternal)}
+	case web.GroupFeed:
+	}
 	for i := range matches {
 		key := string(web.GroupFeed)
 		switch grouping {
@@ -86,9 +109,6 @@ func groupTasks(matches []web.Task, grouping web.Grouping) ([]web.TaskCard, []we
 			key = matches[i].Status
 		case web.GroupFeed:
 		}
-		if _, ok := byGroup[key]; !ok {
-			keys = append(keys, key)
-		}
 		byGroup[key] = append(byGroup[key], web.TaskCard{
 			Task:     matches[i],
 			GroupKey: key,
@@ -97,6 +117,9 @@ func groupTasks(matches []web.Task, grouping web.Grouping) ([]web.TaskCard, []we
 	groups := make([]web.TaskGroup, 0, len(keys))
 	ordered := make([]web.TaskCard, 0, len(matches))
 	for _, key := range keys {
+		if len(byGroup[key]) == 0 {
+			continue
+		}
 		groups = append(groups, web.TaskGroup{
 			Key:   key,
 			Count: len(byGroup[key]),
@@ -147,14 +170,13 @@ func taskCard(row *TaskRow) web.Task {
 		kind, status = web.TaskManaged, createdStatus
 		title = row.Title.OrElse(configuration)
 		state := row.Chat.OrEmpty()
-		const finished = "finished"
 		switch {
 		case state.Status == chat.Failed || state.Outcome.OrEmpty() == execution.Failed:
 			status = chat.Failed
 		case row.ActiveCount > 0 || state.Status == chat.Working || state.Status == chat.Starting:
 			status = workingStatus
 		case state.Outcome.IsSome():
-			status = finished
+			status = finishedStatus
 		}
 	}
 	return web.Task{

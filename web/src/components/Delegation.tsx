@@ -1,5 +1,6 @@
 import type { Action, WebSessionSummary } from '../api/types';
 import { attributed, formatElapsed, formatShortTime, formatTimestamp } from '../utils/format';
+import { DisclosureSummary } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 
 export function sessionLabel(session: WebSessionSummary | undefined, fallback: string) {
@@ -84,7 +85,7 @@ export function Delegation({
     return <div className="sf-step sf-row">{header}</div>;
   return (
     <details className="sf-step">
-      <summary className="sf-row">{header}</summary>
+      <DisclosureSummary className="sf-row">{header}</DisclosureSummary>
       <div>
         {wait && (
           <span>
@@ -107,7 +108,7 @@ export function Delegation({
               <b data-state={t.outcome}>{attributed(t.outcome, t.stopped_by)}</b>
               {t.diagnostic && (
                 <details>
-                  <summary>Technical details</summary>
+                  <DisclosureSummary>Technical details</DisclosureSummary>
                   {t.diagnostic}
                 </details>
               )}
@@ -116,7 +117,7 @@ export function Delegation({
         })}
         {action.diagnostic && (
           <details>
-            <summary>Technical details</summary>
+            <DisclosureSummary>Technical details</DisclosureSummary>
             {action.diagnostic}
           </details>
         )}

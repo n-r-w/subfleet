@@ -5,6 +5,7 @@ import { ApiError, fetchReceipt, fetchStopScope } from '../api/client';
 import type { Chat, Receipt, StopScope } from '../api/types';
 import { stopKey, type Workbench } from '../state/useWorkbench';
 import { attributed } from '../utils/format';
+import { DisclosureSummary } from './Disclosure';
 import { IntentButton } from './IntentButton';
 
 export function useStop(
@@ -164,7 +165,7 @@ export function useStop(
             Confirming stop…{' '}
             {pending.error && (
               <details>
-                <summary>Technical details</summary>
+                <DisclosureSummary>Technical details</DisclosureSummary>
                 {pending.error}
               </details>
             )}{' '}

@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import type { TaskSnapshot, WebSessionDetail } from '../api/types';
 import { isActiveStatus } from '../state/sessionTree';
 import { abbreviateHomePath, formatElapsed, formatTimestamp } from '../utils/format';
+import { DisclosureSummary } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import { SessionStatus } from './SessionStatus';
 
@@ -133,7 +134,7 @@ export function SessionHeader({
                 'Delivery is uncertain. Check history before retrying.'}
               {session.write_fault && (
                 <details>
-                  <summary>Technical details</summary>
+                  <DisclosureSummary>Technical details</DisclosureSummary>
                   {session.write_fault.code}: <span>{session.write_fault.message}</span>
                 </details>
               )}
@@ -152,7 +153,7 @@ export function SessionHeader({
               {session.failure.uncertain && 'The result is uncertain. '}
               {session.failure.may_have_effects && 'Check for changes before retrying.'}
               <details>
-                <summary>Technical details</summary>
+                <DisclosureSummary>Technical details</DisclosureSummary>
                 {session.failure.code}: {session.failure.message}
               </details>
             </>

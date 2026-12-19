@@ -1,6 +1,7 @@
 import { Descriptions, Tag } from 'antd';
 import type { TranscriptSubagentCall } from '../api/types';
 import { formatElapsed, subagentLabel, subagentRole } from '../utils/format';
+import { DisclosureSummary } from './Disclosure';
 
 export interface SubagentCallBodyProps {
   call: TranscriptSubagentCall;
@@ -166,7 +167,7 @@ export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps)
       {call.error_text ? (
         <div className="sf-section">
           <details>
-            <summary>Technical details</summary>
+            <DisclosureSummary>Technical details</DisclosureSummary>
             <pre className="sf-code-block sf-code-error">{call.error_text}</pre>
           </details>
         </div>

@@ -1,6 +1,6 @@
 # Problem Statement
 
-**ISS.08 — Open.**
+**ISS.08 — Fixed.**
 
 ## Context
 

@@ -16,6 +16,7 @@ import {
 import { Attachments } from './Attachments';
 import { CopyButton } from './CopyButton';
 import { Delegation, sessionLabel } from './Delegation';
+import { DisclosureSummary } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import { type FileRequest, renderTextWithFileLinks } from './fileviewer/linkText';
 import { Answer } from './TranscriptEntryBody';
@@ -79,7 +80,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
     return (
       <article data-anchor={itemKey(row)} className={id ? 'sf-subagent-step' : undefined}>
         <details className="sf-step">
-          <summary className="sf-row">
+          <DisclosureSummary className="sf-row">
             <EntityIcon kind="workflow" title="Workflow" />
             <span title={action}>{action}</span>
             {id && <span className="sf-pill">{session?.agent || 'Subagent'}</span>}
@@ -90,7 +91,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
               <span className="sf-step-preview">{event.basis || event.reason}</span>
             )}
             {timestamp}
-          </summary>
+          </DisclosureSummary>
           {sessionButton}
           <WorkflowEventBody event={event} />
         </details>
@@ -109,14 +110,14 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
     return (
       <article data-anchor={itemKey(row)}>
         <details className="sf-step">
-          <summary className="sf-row">
+          <DisclosureSummary className="sf-row">
             <EntityIcon kind={tool ? 'tool' : 'thinking'} title={tool ? 'Tool' : 'Thinking'} />
             <span className={!chat?.tool && !chat?.tool_subject ? 'sf-step-preview' : undefined}>
               {[chat?.tool, chat?.tool_subject].filter(Boolean).join(' · ') || text}
             </span>
             {chat?.tool_failed && <b data-state="failed">Failed</b>}
             {timestamp}
-          </summary>
+          </DisclosureSummary>
           {sessionButton}
           {chat?.tool_args && (
             <pre className="sf-code-block">{JSON.stringify(chat.tool_args, null, 2)}</pre>
@@ -163,7 +164,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
             (chat.error !== snapshot.chat?.error ||
               chat.attempt_id !== snapshot.chat?.attempt_id) && (
               <details className="sf-failure">
-                <summary>Technical details</summary>
+                <DisclosureSummary>Technical details</DisclosureSummary>
                 <pre className="sf-plain-text">{chat.error}</pre>
               </details>
             )}
@@ -190,7 +191,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
           (chat.error !== snapshot.chat?.error ||
             chat.attempt_id !== snapshot.chat?.attempt_id) && (
             <details className="sf-failure">
-              <summary>Technical details</summary>
+              <DisclosureSummary>Technical details</DisclosureSummary>
               <pre className="sf-plain-text">{chat.error}</pre>
             </details>
           )}
@@ -237,14 +238,14 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
       {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
       {text && (
         <details>
-          <summary>Details</summary>
+          <DisclosureSummary>Details</DisclosureSummary>
           <pre className="sf-plain-text">{text}</pre>
         </details>
       )}
       {chat?.error &&
         (chat.error !== snapshot.chat?.error || chat.attempt_id !== snapshot.chat?.attempt_id) && (
           <details className="sf-failure">
-            <summary>Technical details</summary>
+            <DisclosureSummary>Technical details</DisclosureSummary>
             <pre className="sf-plain-text">{chat.error}</pre>
           </details>
         )}

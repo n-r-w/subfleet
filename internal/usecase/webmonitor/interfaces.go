@@ -102,7 +102,7 @@ type TaskRow struct {
 	Registered                                             bool
 	CWD, PhysicalCWD, GitCommonDir, Initiator, Description string
 	ActiveCount                                            int
-	LatestActivityAt                                       time.Time
+	CreatedAt, LatestActivityAt                            time.Time
 	Cursor                                                 int64
 	Workflow                                               mo.Option[RunRow]
 }

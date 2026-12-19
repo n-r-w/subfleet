@@ -596,6 +596,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const toggle = () => screen.getByRole('button', { name: /alpha-repo 8/ });
     const selected = await screen.findByRole('link', { name: /New chat.*pi/ });
     expect(selected).toHaveAttribute('aria-current', 'page');
+    expect(
+      toggle().querySelector('svg[aria-hidden="true"][width="12"][height="12"]'),
+    ).toBeVisible();
     expect(toggle().querySelector('[data-entity="project"]')).toBeVisible();
     expect(within(selected).getByRole('img', { name: 'working' })).toHaveAttribute(
       'data-state',
@@ -1381,7 +1384,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.getByText('Permission denied')).toBeVisible();
     const removed = screen.getByText('/gone');
     expect(removed).not.toBeVisible();
-    fireEvent.click(screen.getByText('Removed worktrees'));
+    const summary = screen.getByText('Removed worktrees');
+    expect(summary.querySelector('svg[aria-hidden="true"][width="12"][height="12"]')).toBeVisible();
+    fireEvent.click(summary);
     expect(removed).toBeVisible();
     expect(removed).toHaveTextContent(/^\/gone$/);
     expect(screen.queryByRole('alert')).toBeNull();

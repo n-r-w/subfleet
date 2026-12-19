@@ -1,6 +1,7 @@
 import { CheckOutlined, SearchOutlined } from '@ant-design/icons';
 import { Input, type InputRef, Select, type SelectProps } from 'antd';
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Chevron } from './Disclosure';
 
 export interface SearchSelectOption {
   value: string;
@@ -17,22 +18,10 @@ export type SearchSelectProps = Omit<
   renderOption?: (option: SearchSelectOption) => ReactNode;
 };
 
-function Chevron({ open }: { open: boolean }) {
+function SelectChevron({ open }: { open: boolean }) {
   return (
     <span className="sf-select-chevron" data-open={open} aria-hidden="true">
-      <svg
-        aria-hidden="true"
-        width="12"
-        height="12"
-        viewBox="0 0 12 12"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M3 4.5l3 3 3-3" />
-      </svg>
+      <Chevron />
     </span>
   );
 }
@@ -128,7 +117,7 @@ export function SearchSelect({
       value={value}
       open={open}
       options={options}
-      suffix={<Chevron open={open} />}
+      suffix={<SelectChevron open={open} />}
       onOpenChange={setOpen}
       onChange={(next, option) => {
         setQuery('');

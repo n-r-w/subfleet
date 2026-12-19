@@ -141,16 +141,31 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Len(t, grouped.Projects, 3)
 	require.Equal(t, managed.Project.Key, grouped.Tasks[0].GroupKey)
 
-	// Act on an offset crossing the end of the first project into the next one.
+	// Act on an offset crossing from main into repo.
 	query.Project, query.Offset, query.Limit = mo.None[string](), 1, 2
 	across, err := monitor.ListTasks(ctx, query)
 	// Assert each card carries its own membership, independent of global group totals.
 	require.NoError(t, err)
 	require.Len(t, across.Tasks, 2)
-	require.Equal(t, 2, across.Groups[0].Count)
-	require.Equal(t, grouped.Tasks[0].GroupKey, across.Tasks[0].GroupKey)
-	require.Equal(t, across.Groups[1].Key, across.Tasks[1].GroupKey)
+	require.Len(t, across.Groups, 3)
+	require.Equal(t, 2, across.Groups[2].Count)
+	require.Equal(t, "old", across.Tasks[0].ID)
+	require.Equal(t, "managed", across.Tasks[1].ID)
+	require.Equal(t, across.Groups[1].Key, across.Tasks[0].GroupKey)
+	require.Equal(t, grouped.Tasks[0].GroupKey, across.Tasks[1].GroupKey)
+	require.Equal(t, across.Groups[2].Key, across.Tasks[1].GroupKey)
 	require.NotEqual(t, across.Tasks[0].GroupKey, across.Tasks[1].GroupKey)
+
+	// Act across all activity sections, including two equally old registrations.
+	query.Offset, query.Limit, query.Grouping = 0, 4, web.GroupActivity
+	activity, err := monitor.ListTasks(ctx, query)
+	// Assert the standalone run uses its creation time and equal registrations use descending IDs.
+	require.NoError(t, err)
+	require.Len(t, activity.Tasks, 4)
+	require.Equal(t, "managed", activity.Tasks[0].ID)
+	require.Equal(t, "old", activity.Tasks[1].ID)
+	require.Equal(t, "orch-2", activity.Tasks[2].ID)
+	require.Equal(t, "orch-1", activity.Tasks[3].ID)
 
 	// Act with literal search, visibility and active workflow filters.
 	query.Project, query.Offset, query.Limit = mo.Some(managed.Project.Key), 0, 1

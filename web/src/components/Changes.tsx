@@ -8,6 +8,7 @@ import type { TaskState } from '../state/taskHistory';
 import type { ThemeMode } from '../state/theme';
 import type { Review } from '../state/useReview';
 import { abbreviateHomePath } from '../utils/format';
+import { DisclosureSummary } from './Disclosure';
 
 const PatchDiff = lazy(() =>
   import('@pierre/diffs/react').then(({ PatchDiff }) => ({ default: PatchDiff })),
@@ -140,7 +141,7 @@ function Problem({ error }: { error: Error }) {
         <>
           {reviewMessage(problem.code)}
           <details>
-            <summary>Technical details</summary>
+            <DisclosureSummary>Technical details</DisclosureSummary>
             {error.message}
           </details>
         </>
@@ -254,10 +255,10 @@ export function ChangeList({
           {!data.files.length && !data.restricted && <div>No local changes.</div>}
           {[...dirs].map(([dir, files]) => (
             <details open key={dir}>
-              <summary>
+              <DisclosureSummary>
                 {dir}
                 {files.length > 1 && <span className="sf-count">{files.length}</span>}
-              </summary>
+              </DisclosureSummary>
               {files.map((file) => (
                 <button
                   key={file.path}
@@ -284,10 +285,10 @@ export function ChangeList({
       )}
       {removed.length > 0 && (
         <details className="sf-removed-worktrees">
-          <summary>
+          <DisclosureSummary>
             Removed worktrees
             {removed.length > 1 && <span className="sf-count">{removed.length}</span>}
-          </summary>
+          </DisclosureSummary>
           {removed}
         </details>
       )}

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { Chat } from '../api/types';
 import type { Operation, Workbench } from '../state/useWorkbench';
 import { Attachments } from './Attachments';
+import { DisclosureSummary } from './Disclosure';
 
 const progress: Record<Operation['intent']['kind'], string> = {
   create: 'Starting chat',
@@ -55,7 +56,7 @@ function Recovery({
                 : `${progress[intent.kind]} failed.`}
           {failed.error && (
             <details>
-              <summary>Technical details</summary>
+              <DisclosureSummary>Technical details</DisclosureSummary>
               <pre className="sf-plain-text">{failed.error}</pre>
             </details>
           )}
@@ -63,7 +64,7 @@ function Recovery({
       )}
       {recoverable && (
         <details>
-          <summary>Original message</summary>
+          <DisclosureSummary>Original message</DisclosureSummary>
           <pre className="sf-plain-text">{source.text}</pre>
           <Attachments task={id} images={source.images} />
           {!pending && !original && intent.kind !== 'edit' && (
@@ -108,7 +109,7 @@ export function OperationStatus({
           {error.message}
           {error.cause instanceof Error && (
             <details>
-              <summary>Technical details</summary>
+              <DisclosureSummary>Technical details</DisclosureSummary>
               {error.cause.message}
             </details>
           )}
@@ -136,7 +137,7 @@ export function OperationStatus({
           {progress[op.intent.kind]}…{' '}
           {op.error && (
             <details>
-              <summary>Technical details</summary>
+              <DisclosureSummary>Technical details</DisclosureSummary>
               {op.error}
             </details>
           )}

@@ -4,6 +4,7 @@ import type { Chat } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { Workbench } from '../state/useWorkbench';
 import { abbreviateHomePath, attributed, stoppedChat } from '../utils/format';
+import { DisclosureSummary } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import { RenameChat } from './ManagedControls';
 
@@ -175,7 +176,7 @@ export function ChatNotice({ chat, empty }: { chat?: Chat; empty: boolean }) {
           {!chat.can_send && !chat.can_open && !chat.stopping && ' Start a new chat to continue.'}
           {chat.error && (
             <details>
-              <summary>Technical details</summary>
+              <DisclosureSummary>Technical details</DisclosureSummary>
               <pre className="sf-plain-text">{chat.error}</pre>
             </details>
           )}

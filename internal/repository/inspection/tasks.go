@@ -61,7 +61,7 @@ const taskNavigation = `, ` + taskRuns + `,
         coalesce(nullif(t.physical_cwd,''),f.physical_cwd,''),
         CASE WHEN coalesce(t.physical_cwd,'')<>'' THEN coalesce(t.git_common_dir,'')
             ELSE coalesce(f.git_common_dir,'') END,
-        coalesce(f.initiator,''),coalesce(f.description,''),coalesce(m.active,0),
+        coalesce(f.initiator,''),coalesce(f.description,''),coalesce(m.active,0),t.initialized_at_ms,
         coalesce(x.created_at_ms,a.created_at_ms,
                  max(t.initialized_at_ms,coalesce(m.updated,0),coalesce(p.updated,0))) AS latest,
         coalesce(a.cursor,0) AS boundary,
@@ -99,7 +99,7 @@ func (s *Service) ListTaskRows(ctx context.Context, faults []webmonitor.FaultOve
 	cte, args := buildFaultOverridesCTE(faults)
 	rows, err := s.reader.QueryContext(
 		ctx,
-		`WITH `+cte+taskNavigation+` ORDER BY latest DESC,boundary DESC,t.id`,
+		`WITH `+cte+taskNavigation,
 		args...)
 	if err != nil {
 		return nil, fmt.Errorf("query tasks: %w", err)
@@ -112,7 +112,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 	var tasks []webmonitor.TaskRow
 	for rows.Next() {
 		var row webmonitor.TaskRow
-		var latest int64
+		var created, latest int64
 		var state chat.State
 
 		var run webmonitor.RunRow
@@ -127,6 +127,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			&row.Initiator,
 			&row.Description,
 			&row.ActiveCount,
+			&created,
 			&latest,
 			&row.Cursor,
 			&run.ID,
@@ -155,6 +156,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			state.ID = row.ID
 			row.Chat = mo.Some(state)
 		}
+		row.CreatedAt = time.UnixMilli(created).UTC()
 		row.LatestActivityAt = time.UnixMilli(latest).UTC()
 		row.Workflow = mo.TupleToOption(run, run.ID != "")
 		tasks = append(tasks, row)
