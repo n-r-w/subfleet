@@ -205,7 +205,7 @@ func TestShortOrchestratorToken(t *testing.T) {
 	require.Equal(t, delegation.InvalidOrchestratorToken.WithDiagnostic(emptyErr.Error()), emptyErr)
 }
 
-// TestRetiredDiscovery checks a late successful list cannot mark an abandoned launch ready.
+// TestRetiredDiscovery checks a late successful list cannot qualify a replacement or a retired handle.
 func TestRetiredDiscovery(t *testing.T) {
 	t.Parallel()
 	// Arrange an authenticated listing still in progress at release.
@@ -219,8 +219,22 @@ func TestRetiredDiscovery(t *testing.T) {
 		},
 		HasSessions: false,
 		HasRuns:     false,
-	}, nil)
-	caller, err := service.VerifyBinding(t.Context(), issued.Proof)
+	}, nil).Times(2)
+	abandoned, err := service.VerifyBinding(t.Context(), issued.Proof)
+	require.NoError(t, err)
+	// Act by replacing the bridge while its authenticated listing is in flight.
+	replacement, ok := issued.RetryProof()
+	require.True(t, ok)
+	abandoned.ToolsListed([]string{"init"})
+	// Assert neither the old callback nor a new request with that proof can qualify the replacement.
+	select {
+	case <-issued.Ready:
+		t.Fatal("abandoned discovery qualified replacement")
+	default:
+	}
+	_, err = service.VerifyBinding(t.Context(), issued.Proof)
+	require.Error(t, err)
+	caller, err := service.VerifyBinding(t.Context(), replacement)
 	require.NoError(t, err)
 	// Act by releasing before the SDK has finished listing.
 	issued.Retire()
@@ -231,7 +245,7 @@ func TestRetiredDiscovery(t *testing.T) {
 		t.Fatal("retired handle became ready")
 	default:
 	}
-	_, err = service.VerifyBinding(t.Context(), issued.Proof)
+	_, err = service.VerifyBinding(t.Context(), replacement)
 	require.Error(t, err)
 }
 

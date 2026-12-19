@@ -23,7 +23,7 @@ type Service struct {
 	faults   WriteFaultReader
 	now      func() time.Time
 	mu       sync.Mutex
-	listings map[string]func([]string)
+	listings map[string]bridgeListing
 }
 
 var (
@@ -45,7 +45,7 @@ func New(
 		faults:   faults,
 		now:      now,
 		mu:       sync.Mutex{},
-		listings: make(map[string]func([]string)),
+		listings: make(map[string]bridgeListing),
 	}
 }
 

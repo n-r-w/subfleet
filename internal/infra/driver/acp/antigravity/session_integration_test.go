@@ -410,6 +410,14 @@ done
 			DaemonURL: "http://127.0.0.1:1234",
 			Proof:     "fixture",
 			Ready:     ready,
+			RetryProof: func() (string, bool) {
+				select {
+				case <-ready:
+					return "", false
+				default:
+					return "replacement", true
+				}
+			},
 			ListedTools: func(ctx context.Context) ([]string, error) {
 				<-ctx.Done()
 				return nil, ctx.Err()

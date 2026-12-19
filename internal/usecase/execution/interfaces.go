@@ -58,6 +58,7 @@ type BindingIssuer interface {
 // ManagedProof stays with the handle. Persist only Verifier; retire on every exit path.
 type ManagedProof struct {
 	Proof, Verifier string
+	RetryProof      func() (string, bool)
 	Ready           <-chan struct{}
 	ListedTools     func(context.Context) ([]string, error)
 	Retire          func()

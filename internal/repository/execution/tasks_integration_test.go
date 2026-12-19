@@ -323,8 +323,7 @@ func TestTaskBrowsing(t *testing.T) {
 func TestNestedWaitHistory(t *testing.T) {
 	t.Parallel()
 	// Arrange a running caller with two targets under its own registration.
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	db, writer := openStores(t)
 	parent := reserveSession(t, store.New(db, nil))
 	_, err := writer.ExecContext(ctx, `INSERT INTO sequences VALUES ('orchestrator',1);
@@ -434,8 +433,12 @@ func TestNestedWaitHistory(t *testing.T) {
 
 	var updates []web.TaskActivity
 	readUpdates := func(count int) {
+		t.Helper()
+		// Bound only the stream drain, not setup or the later observer cancellation.
+		drain, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
 		for len(updates) < count {
-			event, e := stream.ReadNext(ctx)
+			event, e := stream.ReadNext(drain)
 			require.NoError(t, e)
 			if a, ok := event.Activity.Get(); ok {
 				updates = append(updates, a)

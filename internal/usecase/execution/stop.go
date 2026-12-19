@@ -179,6 +179,18 @@ func (s *Service) actionDisposition(ctx context.Context, id string, r *branch.Re
 
 // interrupt keeps the event pump available while native cancellation drains.
 func (a *chatActor) interrupt(ctx context.Context) {
+	// Stop may win the pump select even though the command already replied.
+	// Settle that reply normally, but never wait for an outstanding command.
+	if a.record.State.Active.OrEmpty().Kind == chat.Native {
+		select {
+		case job := <-a.jobs:
+			a.finishJob(ctx, job)
+			if a.fault != nil {
+				return
+			}
+		default:
+		}
+	}
 	if a.cancelWork != nil {
 		a.cancelWork()
 	}

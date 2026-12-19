@@ -97,7 +97,8 @@ func TestWorkbenchACPPeer(t *testing.T) {
 	}
 	scanner := bufio.NewScanner(os.Stdin)
 	sent, resumed := false, false
-	startup := scenario == "startup-retry" || scenario == "startup-listed" || scenario == "startup-cancel"
+	startup := slices.Contains([]string{"startup-retry", "startup-late", "startup-listed", "startup-cancel"}, scenario)
+	var replacement map[string]any
 	first := true
 	for scanner.Scan() {
 		var req struct {
@@ -147,7 +148,17 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				continue
 			}
 			transient := startup && first && req.Method == "session/new"
-			if scenario != "ignored" && (!transient || scenario == "startup-listed") {
+			switch {
+			case scenario == "startup-late" && transient:
+				// Arrange an initialized bridge that has not listed tools yet.
+				client = connectACPBridge(t, servers[0].(map[string]any))
+			case scenario == "startup-late" && req.Method == "session/new":
+				// Act only once the replacement request has arrived.
+				_, listErr := client.ListTools(t.Context(), nil)
+				// Assert the abandoned bridge no longer qualifies the replacement.
+				require.Error(t, listErr)
+				replacement = servers[0].(map[string]any)
+			case scenario != "ignored" && (!transient || scenario == "startup-listed"):
 				client = connectACPBridge(t, servers[0].(map[string]any))
 				require.Contains(t, inventory(t, t.Context(), client), "subagent_start")
 			}
@@ -201,14 +212,15 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			reply(map[string]any{"sessionId": id, "configOptions": options()})
 		case "session/set_config_option":
 			require.Equal(t, "native", p["sessionId"])
-			if p["configId"] == "vendor" {
+			switch p["configId"] {
+			case "vendor":
 				if scenario != "clamp" {
 					model = p["value"].(string)
 					if model == "next" {
 						thinking = "off"
 					}
 				}
-			} else {
+			default:
 				if model == "next" {
 					require.True(t, resumed && sharedLow, "only the saved level is selectable after reopen")
 				}
@@ -219,6 +231,12 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				model = "other"
 			}
 			reply(map[string]any{"configOptions": options()})
+			if replacement != nil {
+				wait()
+				client = connectACPBridge(t, replacement)
+				require.Contains(t, inventory(t, t.Context(), client), "subagent_start")
+				replacement = nil
+			}
 			if scenario == "ignored" {
 				wait()
 				os.Exit(1)

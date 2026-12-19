@@ -94,14 +94,9 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 			if authErr := authorizePreparation(attempt, open.Request, p.handle.events); authErr != nil {
 				return handshake.SessionResult{}, authErr
 			}
-			// A prior session's inventory cannot prove readiness for a replacement.
 			if retrying {
-				select {
-				case <-open.Ready:
-					return handshake.SessionResult{}, errors.New(
-						"ACP startup retry after bridge discovery requires a fresh binding",
-					)
-				default:
+				if retryErr := replaceBridgeProof(open, &server); retryErr != nil {
+					return handshake.SessionResult{}, retryErr
 				}
 			}
 			retrying = true
@@ -128,6 +123,19 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 		return err
 	}
 	return p.applyManagedSession(launch, result)
+}
+
+// A prior session's inventory cannot prove readiness for a replacement.
+func replaceBridgeProof(open executionuc.ManagedOpen, server *handshake.MCPServer) error {
+	if open.RetryProof == nil {
+		return errors.New("ACP startup retry requires a fresh bridge proof")
+	}
+	proof, ok := open.RetryProof()
+	if !ok {
+		return errors.New("ACP startup retry after bridge discovery requires a fresh binding")
+	}
+	server.Env[0].Value = proof
+	return nil
 }
 
 func (p *protocol) applyManagedSession(ctx context.Context, result handshake.SessionResult) error {

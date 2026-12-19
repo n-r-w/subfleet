@@ -6,8 +6,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
-// CurrentWithFault applies a matching fault to the visible attempt, not the
-// accepted turn retained in the fault snapshot. Wait keeps settled results.
+// CurrentWithFault applies a matching fault to the current projection, not
+// the turn retained in the fault snapshot. Wait keeps settled results.
 // Callers choose whether to expose the diagnostic separately.
 func (v View) CurrentWithFault(snapshot mo.Option[View], includeSettled bool) (View, bool) {
 	current := v.Current()
@@ -28,7 +28,9 @@ func (v View) CurrentWithFault(snapshot mo.Option[View], includeSettled bool) (V
 	current.Status = fault.Status
 	if current.Outcome.IsNone() {
 		current.Outcome = mo.Some(execution.Failed)
-		current.ResultAttempt = mo.Some(v.Version.AttemptID)
+		// A running prompt keeps its owner across a refused steer. Only an
+		// unaccepted candidate has no visible owner and uses the admission.
+		current.ResultAttempt = mo.Some(current.ResultAttempt.OrElse(v.Version.AttemptID))
 	}
 	return current, true
 }

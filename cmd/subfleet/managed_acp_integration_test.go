@@ -29,7 +29,7 @@ func TestWorkbenchACP(t *testing.T) {
 		"tool", "discovery", "disconnect", "refusal", "late-tool", "controls", "clamp", "load", "wrong-id",
 		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored", "command-failure", "echo", "switch",
 		"fixed", "generic-controls", "generic-approval", "generic-ignored", "generic-load",
-		"startup-retry", "startup-listed", "startup-cancel",
+		"startup-retry", "startup-late", "startup-listed", "startup-cancel",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario) })
 	}
@@ -82,6 +82,54 @@ func checkWorkflowSwitch(
 		run.RunId = *selected.JSON202.RunId
 		run.Revision = *selected.JSON202.Revision
 	}
+}
+
+func checkACPHistory(t *testing.T, timeline []operator.WebTaskActivity) {
+	t.Helper()
+	// Assert each contiguous group of deltas owns one distinct position in History.
+	var blocks [][2]string
+	seen := make(map[string]bool)
+	var lastID, finalID, finalText string
+	for _, item := range timeline {
+		if item.Chat == nil {
+			continue
+		}
+		var value string
+		switch item.Kind {
+		case "text", "thinking":
+			require.Equal(t, new(true), item.Chat.Delta)
+			value = *item.Chat.Text
+		case "tool_call":
+			value = *item.Chat.Tool
+		case "turn_finished":
+			require.Equal(t, lastID, item.Chat.ItemId)
+			finalID, finalText = item.Chat.ItemId, *item.Chat.Text
+			continue
+		default:
+			continue
+		}
+		key := item.Chat.ItemId
+		require.NotEmpty(t, key)
+		if key != lastID {
+			require.False(t, seen[key], "reused item for %s", value)
+			seen[key] = true
+			lastID = key
+			blocks = append(blocks, [2]string{item.Kind, ""})
+		}
+		blocks[len(blocks)-1][1] += value
+	}
+	require.Equal(t, [][2]string{
+		{"text", "partial"},
+		{"tool_call", "read"},
+		{"text", "after"},
+		{"thinking", "planning"},
+		{"text", "more"},
+		{"thinking", "check"},
+		{"text", "done"},
+	}, blocks)
+	// Assert the terminal snapshot replaces just the last text block.
+	require.Equal(t, lastID, finalID)
+	require.Equal(t, "done", finalText)
 }
 
 func checkWorkbenchACP(t *testing.T, scenario string) {
@@ -192,13 +240,18 @@ orchestrator:
 		require.NoError(t, e)
 		require.NotNil(t, stopResult.JSON202, string(stopResult.Body))
 	}
-	if scenario == "ignored" {
-		// Assert an open session with capabilities cannot accept input before the injected bridge lists tools.
-		pending := wait(func(v *operator.WebTaskResponse) bool { return len(v.Chat.Controls.Commands) > 0 })
+	if scenario == "ignored" || scenario == "startup-late" {
+		// Assert capabilities alone cannot enable input, even after an abandoned bridge tried to list.
+		pending := wait(
+			func(v *operator.WebTaskResponse) bool { return settled(v) || len(v.Chat.Controls.Commands) > 0 },
+		)
 		require.Equal(t, "starting", pending.Chat.Status)
 		require.False(t, pending.Chat.CanSend)
+		// Act by releasing the peer to discover through its replacement bridge or disconnect.
 		_, err = signal.WriteString("x")
 		require.NoError(t, err)
+	}
+	if scenario == "ignored" {
 		failed := wait(settled)
 		require.Equal(t, "failed", failed.Chat.Status)
 		return
@@ -209,7 +262,7 @@ orchestrator:
 		calls, e := os.ReadFile(filepath.Join(dir, "startup-calls"))
 		require.NoError(t, e)
 		require.Nil(t, v.Chat.Delivery)
-		if scenario != "startup-retry" {
+		if scenario != "startup-retry" && scenario != "startup-late" {
 			require.Equal(t, "session/new\n", string(calls))
 			require.False(t, v.Chat.CanSend)
 			if scenario == "startup-listed" {
@@ -460,50 +513,7 @@ orchestrator:
 		} else {
 			require.NotNil(t, change.JSON409)
 		}
-		// Assert each contiguous group of deltas owns one distinct position in History.
-		var blocks [][2]string
-		seen := make(map[string]bool)
-		var lastID, finalID, finalText string
-		for _, item := range v.Timeline {
-			if item.Chat == nil {
-				continue
-			}
-			var value string
-			switch item.Kind {
-			case "text", "thinking":
-				require.Equal(t, new(true), item.Chat.Delta)
-				value = *item.Chat.Text
-			case "tool_call":
-				value = *item.Chat.Tool
-			case "turn_finished":
-				require.Equal(t, lastID, item.Chat.ItemId)
-				finalID, finalText = item.Chat.ItemId, *item.Chat.Text
-				continue
-			default:
-				continue
-			}
-			key := item.Chat.ItemId
-			require.NotEmpty(t, key)
-			if key != lastID {
-				require.False(t, seen[key], "reused item for %s", value)
-				seen[key] = true
-				lastID = key
-				blocks = append(blocks, [2]string{item.Kind, ""})
-			}
-			blocks[len(blocks)-1][1] += value
-		}
-		require.Equal(t, [][2]string{
-			{"text", "partial"},
-			{"tool_call", "read"},
-			{"text", "after"},
-			{"thinking", "planning"},
-			{"text", "more"},
-			{"thinking", "check"},
-			{"text", "done"},
-		}, blocks)
-		// Assert the terminal snapshot replaces just the last text block.
-		require.Equal(t, lastID, finalID)
-		require.Equal(t, "done", finalText)
+		checkACPHistory(t, v.Timeline)
 		if !generic {
 			return
 		}

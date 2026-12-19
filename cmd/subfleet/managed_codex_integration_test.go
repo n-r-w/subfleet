@@ -523,6 +523,7 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 					"cwd":             p["cwd"],
 					"sandbox":         map[string]string{"type": "workspaceWrite"},
 					"model":           "fixture",
+					"modelProvider":   "fixture-provider",
 					"reasoningEffort": effort,
 				},
 			)

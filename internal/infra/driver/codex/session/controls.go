@@ -126,7 +126,7 @@ func modelDiagnostic(err error, plan launch.Plan) string {
 }
 
 func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, map[string]int, error) {
-	params := map[string]string{}
+	params := map[string]any{"includeHidden": true}
 	if provider != "" {
 		params["modelProvider"] = provider
 	}

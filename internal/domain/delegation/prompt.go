@@ -11,7 +11,7 @@ import (
 // View associates the conversation with its address and task in the owning registration.
 type View struct {
 	execution.State
-	// ResultAttempt owns the visible result; Version fences the latest admission.
+	// ResultAttempt owns the running prompt or visible result; Version fences the latest admission.
 	ResultAttempt mo.Option[int64]
 
 	LocalID     string

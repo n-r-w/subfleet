@@ -97,6 +97,7 @@ func TestManagedPiInterrupt(t *testing.T) {
 		},
 		DaemonURL:   rt.url,
 		Proof:       proof.Proof,
+		RetryProof:  proof.RetryProof,
 		Ready:       proof.Ready,
 		ListedTools: proof.ListedTools,
 		Guidance:    "initial",

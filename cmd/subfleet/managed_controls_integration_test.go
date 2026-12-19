@@ -252,23 +252,32 @@ func replyControl(
 		if scenario != "text-only" {
 			next = append(next, "image")
 		}
-		reply(
-			map[string]any{
-				"data": []any{
-					map[string]any{
-						"model":                     "fixture",
-						"hidden":                    scenario == "catalog-hidden",
-						"inputModalities":           []string{"text", "image"},
-						"supportedReasoningEfforts": []any{map[string]string{"reasoningEffort": "high"}},
-					},
-					map[string]any{
-						"model":                     "next",
-						"inputModalities":           next,
-						"supportedReasoningEfforts": []any{map[string]string{"reasoningEffort": "low"}},
-					},
-				},
-			},
-		)
+		current := map[string]any{
+			"model":                     "fixture",
+			"hidden":                    scenario == "catalog-hidden",
+			"inputModalities":           []string{"text", "image"},
+			"supportedReasoningEfforts": []any{map[string]string{"reasoningEffort": "high"}},
+		}
+		alternative := map[string]any{
+			"model":                     "next",
+			"inputModalities":           next,
+			"supportedReasoningEfforts": []any{map[string]string{"reasoningEffort": "low"}},
+		}
+		if scenario == "catalog-hidden" {
+			// Arrange a provider-scoped catalog that omits hidden rows unless explicitly requested.
+			require.Equal(t, "fixture-provider", p["modelProvider"])
+			switch {
+			case p["includeHidden"] != true:
+				reply(map[string]any{"data": []any{alternative}})
+			case p["cursor"] == nil:
+				reply(map[string]any{"data": []any{alternative}, "nextCursor": "more"})
+			default:
+				require.Equal(t, "more", p["cursor"])
+				reply(map[string]any{"data": []any{current}})
+			}
+			return
+		}
+		reply(map[string]any{"data": []any{current, alternative}})
 	case "thread/settings/update":
 		require.NotEqual(t, "text-only", scenario)
 		require.Equal(t, "next", p["model"])

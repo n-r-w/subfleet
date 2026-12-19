@@ -4,6 +4,7 @@ package execution_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -11,19 +12,148 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	api "github.com/n-r-w/subfleet/api/operator"
 	controller "github.com/n-r-w/subfleet/internal/controller/http"
+	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
+	"github.com/n-r-w/subfleet/internal/repository/registration"
+	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/usecase/catalog"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
+
+// TestWaitAfterRefusedSteer records a failed output write against the running prompt, not the refused steer.
+func TestWaitAfterRefusedSteer(t *testing.T) {
+	t.Parallel()
+	// Arrange a verified parent and a resumable session with a completed first answer.
+	ctx := t.Context()
+	dir := t.TempDir()
+	db, err := sqlite.New(ctx, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	writer := openMigrationDB(t, dir)
+	repo := store.New(db, nil)
+	reads := inspection.New(db.Reader)
+	signals := live.New()
+	identity := orchestrator.New(registration.New(db), nil, signals, time.Now)
+	token, _, err := identity.Initialize(ctx, mo.None[string](), mo.None[string]())
+	require.NoError(t, err)
+	creds := mcpcontroller.Caller{
+		Credentials: delegation.Credentials{
+			SessionID: mo.None[string](),
+			Token:     token,
+		},
+		Binding: mo.None[delegation.ManagedBinding](),
+	}
+	view := reserveSession(t, repo)
+	answerFirstPrompt(t, repo, view, mo.None[string]())
+	saved, _, err := repo.ReadLaunch(ctx, view.ID)
+	require.NoError(t, err)
+	ctrl := gomock.NewController(t)
+	adapter := NewMockDriver(ctrl)
+	handle := NewMockAgentHandle(ctrl)
+	var events chan<- uc.DriverEvent
+	var epoch uint64
+	adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, "/physical").Return(saved.Prepared, nil)
+	adapter.EXPECT().Launch(gomock.Any(), saved.Prepared, gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ uc.PreparedLaunch, req uc.LaunchRequest, ch chan<- uc.DriverEvent) (uc.AgentHandle, error) {
+			events, epoch = ch, req.Epoch
+			return handle, nil
+		})
+	handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any())
+	refusal := errors.New("steer refused")
+	handle.EXPECT().Submit(gomock.Any(), gomock.Any(), gomock.Any()).Times(2).DoAndReturn(
+		func(ctx context.Context, input uc.Input, followUp bool) error {
+			if err := uc.NewBarrierEvent(uc.InputSent, epoch).
+				ForAttempt(input.AttemptID).
+				Publish(ctx, events); err != nil {
+				return err
+			}
+			if followUp {
+				return uc.RefusalError{Cause: refusal}
+			}
+			return uc.NewBarrierEvent(uc.TurnAccepted, epoch).ForAttempt(input.AttemptID).Publish(ctx, events)
+		})
+	handle.EXPECT().Close()
+	flows := workflow.New(nil, signals, nil, catalog.New(config.Config{}, nil), workflow.ActivationText{})
+	svc := uc.New(repo, reads, nil, nil, flows, signals, map[driver.Kind]uc.Driver{driver.ACP: adapter})
+	defer func() { require.NoError(t, svc.Close(ctx)) }()
+	tools := mcp.New(nil, identity, status.New(reads, signals, svc.Shutdown(), time.Now), nil, nil, repo, signals)
+	call := mcp.SessionCall{
+		Owner: "orch-1",
+		ID:    mo.None[string](),
+	}
+
+	// Act by resuming the session and steering the accepted continuation.
+	require.NoError(t, svc.Send(ctx, call, view.LocalID, "continue"))
+	err = svc.Send(ctx, call, view.LocalID, "steer")
+	// Assert the steer was explicitly refused before the write fault.
+	require.ErrorIs(t, err, refusal)
+
+	// Arrange a failure limited to output, leaving the wait journal writable.
+	_, err = writer.ExecContext(ctx, `CREATE TRIGGER reject_output BEFORE INSERT ON session_events
+ WHEN NEW.kind='output' BEGIN SELECT RAISE(ABORT,'output rejected'); END`)
+	require.NoError(t, err)
+	// Act by writing output only after the parent observes the running turn.
+	wait, err := tools.WaitSubagents(ctx, creds, mcpcontroller.WaitRequest{
+		LocalIDs: []string{view.LocalID},
+		Any:      false,
+		Timeout:  time.Second,
+	}, func(observation context.Context, progress mcpcontroller.WaitProgress) {
+		if progress.Settled == 0 {
+			output := uc.NewBarrierEvent(uc.Output, epoch)
+			require.ErrorContains(t, output.Publish(observation, events), "output rejected")
+		}
+	})
+	// Assert wait fences the steer but attributes the fault to the accepted continuation.
+	require.NoError(t, err)
+	require.False(t, wait.TimedOut)
+	require.Len(t, wait.Results, 1)
+	failed := wait.Results[0]
+	require.Equal(t, execution.Refused, failed.Attempt)
+	require.EqualValues(t, 3, failed.Version.AttemptID)
+	require.Equal(t, execution.Failed, failed.Outcome.MustGet())
+	require.ErrorContains(t, failed.Failure.MustGet(), "output rejected")
+	assert.EqualValues(t, 2, failed.ResultAttempt.MustGet())
+
+	// Act through the separate status read.
+	current, err := tools.SubagentStatus(ctx, creds, view.LocalID)
+	// Assert both projections agree on the failure, owner and fence.
+	require.NoError(t, err)
+	assert.Equal(t, wait.Results, current)
+
+	// Act by reloading the verified wait without the live fault.
+	task, err := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "").GetTask(ctx, web.TaskQuery{
+		ID:     call.Owner,
+		Limit:  1,
+		Before: mo.None[int64](),
+	})
+	// Assert the recorded target retains the same outcome, owner and diagnostic.
+	require.NoError(t, err)
+	require.Len(t, task.Timeline, 1)
+	action := task.Timeline[0].Action.MustGet()
+	require.Len(t, action.Targets, 1)
+	target := action.Targets[0]
+	assert.Equal(t, view.ID, target.SessionID.MustGet())
+	assert.Equal(t, execution.Failed, target.Outcome.MustGet())
+	assert.EqualValues(t, 2, target.Attempt.MustGet())
+	assert.Equal(t, failed.Failure.MustGet().Error(), target.Diagnostic.MustGet())
+}
 
 // TestFollowupWriteFault distinguishes a live follow-up from a failed send over a settled turn.
 func TestFollowupWriteFault(t *testing.T) {
@@ -83,6 +213,7 @@ func TestFollowupWriteFault(t *testing.T) {
 	require.Len(t, views, 1)
 	assert.Equal(t, execution.Error, views[0].Status)
 	assert.Equal(t, mo.Some(execution.Failed), views[0].Outcome)
+	assert.Equal(t, mo.Some(candidate.Version.AttemptID), views[0].ResultAttempt)
 	assert.True(t, views[0].Response.IsNone())
 	assert.Equal(t, fault.Failure, views[0].Failure)
 
