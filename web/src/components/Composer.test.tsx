@@ -696,6 +696,35 @@ describe('Managed composer', () => {
     expect(field.textContent).toBe('Proceed');
   });
 
+  it('locks ready settings until a native command settles', async () => {
+    let busy = true;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...ready,
+            can_send: !busy,
+            controls: {
+              ...controls,
+              can_queue: false,
+              queue: [],
+              active_operation: busy ? 'native' : undefined,
+            },
+          },
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    await screen.findByLabelText('Instruction');
+    for (const name of ['Model', 'Thinking']) expect(screen.getByLabelText(name)).toBeDisabled();
+    busy = false;
+    changed();
+    await waitFor(() => {
+      for (const name of ['Model', 'Thinking']) expect(screen.getByLabelText(name)).toBeEnabled();
+    });
+  });
+
   it('filters models by case-insensitive substring without changing the selection', async () => {
     peer((path) => {
       if (path === 'tasks/orch-alpha')

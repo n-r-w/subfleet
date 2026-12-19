@@ -246,6 +246,16 @@
   margin-inline: 7px;
   font-size: 12px;
 }
+.sf-timeline article.sf-subagent-step {
+  margin-inline-start: 16px;
+}
+.sf-subagent-step .sf-step {
+  border-inline-start: 2px solid var(--sf-border);
+  padding-inline-start: 7px;
+}
+.sf-subagent-step .sf-step:not([open]) {
+  opacity: 0.9;
+}
 .sf-timeline [data-item-index] {
   padding-block: 3px;
 }

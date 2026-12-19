@@ -314,8 +314,10 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 }
 
 func (r ManagedRecord) missingContinuation() bool {
-	return r.NativeID == "" && r.State.Delivery != "" &&
-		r.State.Delivery != execution.Preparing && r.State.Delivery != execution.Refused
+	return r.NativeID == "" && (r.State.Blocked ||
+		r.State.Delivery == execution.Dispatching ||
+		r.State.Delivery == execution.Acknowledged ||
+		r.State.Delivery == execution.Uncertain)
 }
 
 func releaseChat(r ManagedRecord) ManagedChange {

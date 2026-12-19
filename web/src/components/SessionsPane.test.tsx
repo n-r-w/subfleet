@@ -75,7 +75,7 @@ describe('SessionsPane', () => {
       <SessionsPane
         sessions={[
           makeSession({ id: 'sf-1' }),
-          makeSession({ id: 'sf-2', status: 'running', agent: 'Scout' }),
+          makeSession({ id: 'sf-2', status: 'running', agent: 'Scout', description: 'Analyze' }),
           makeSession({
             id: 'sf-3',
             parent_session_id: 'sf-1',
@@ -98,6 +98,11 @@ describe('SessionsPane', () => {
     expect(screen.getByText('No matching subagents')).toBeVisible();
     fireEvent.click(screen.getByText('Reset'));
     change('Search subagents', 'ANALYZE');
+    const matches = screen.getAllByRole('listitem');
+    expect(matches).toHaveLength(2);
+    for (const match of matches) expect(match).not.toHaveClass('sf-nested');
+    change('Search subagents', '');
+    expect(screen.getByText('sf-3').closest('li')).toHaveClass('sf-nested');
     change('Filter by status', 'failed');
     fireEvent.click(screen.getByText('sf-3'));
     expect(select).toHaveBeenCalledWith('sf-3');

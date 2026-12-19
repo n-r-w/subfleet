@@ -420,8 +420,7 @@ func prepareManaged(ctx context.Context, d ManagedDriver, r ManagedRecord) (Prep
 	switch {
 	case r.NativeID != "":
 		return d.PrepareResume(ctx, r.Prepared, r.CWD)
-	case r.State.Blocked || r.State.Delivery == execution.Dispatching ||
-		r.State.Delivery == execution.Acknowledged || r.State.Delivery == execution.Uncertain:
+	case r.missingContinuation():
 		return PreparedLaunch{}, errors.New(noContinuation)
 	case r.Prepared.HandlerID == "":
 		return d.PrepareManaged(ctx, r.Settings, r.CWD)

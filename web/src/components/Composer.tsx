@@ -201,7 +201,7 @@ export function Composer({
             work={work}
             epoch={epoch}
             controls={controls}
-            disabled={disabled || (chat.status !== 'ready' && !working)}
+            disabled={disabled || (!(chat.status === 'ready' && can_send) && !working)}
           />
         )}
         <div className="sf-submit">

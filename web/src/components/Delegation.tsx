@@ -14,24 +14,28 @@ export function Delegation({
   const start = action.tool === 'subagent_start';
   const target = action.target_id;
   const count = action.targets.filter((t) => t.outcome).length;
+  const results =
+    count === action.targets.length
+      ? `${count} result${count === 1 ? '' : 's'}`
+      : `${count} of ${action.targets.length} results`;
   const result = action.diagnostic
     ? 'Error'
     : action.timed_out
       ? 'Timed out'
       : wait && action.returned !== undefined
-        ? `${count} of ${action.targets.length} results`
+        ? results
         : action.returned === undefined && !action.effect
           ? 'Pending'
           : undefined;
   const summary = wait
-    ? `Waiting for ${action.targets.map((t) => t.session_id ?? t.local_id).join(', ')}`
+    ? `${action.returned === undefined ? 'Waiting' : 'Waited'} for ${action.targets.map((t) => t.session_id ?? t.local_id).join(', ')}`
     : start
       ? target
         ? `Started ${target}${session ? ` (${session.agent}): ${session.description}` : ''}`
         : 'Start subagent'
       : target
-        ? `Follow-up to ${target}`
-        : 'Send follow-up';
+        ? `Sent message to ${target}${session ? ` (${session.agent})` : ''}`
+        : 'Sent message';
   return (
     <div className="sf-row sf-action">
       <span className="sf-pill" data-state={wait ? 'Waiting' : 'active'}>
@@ -57,8 +61,7 @@ export function Delegation({
           {wait && (
             <span>
               {action.any ? 'Any' : 'All'} · {action.timeout_seconds}s
-              {(action.timed_out || action.diagnostic) &&
-                ` · ${count} of ${action.targets.length} results`}
+              {(action.timed_out || action.diagnostic) && ` · ${results}`}
             </span>
           )}
           {!wait && (

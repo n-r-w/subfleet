@@ -29,6 +29,56 @@ func TestMissingContinuation(t *testing.T) {
 	}
 }
 
+// TestStopBeforeDispatch preserves a fresh chat through a content-free reopen and shutdown.
+func TestStopBeforeDispatch(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a first send that is still starting its handle.
+	r := begin(ManagedRecord{}, chat.Message{}, false)
+	r.State.Status = chat.Starting
+
+	// Act before dispatch.
+	stopped := stopChat(r, nil).Record
+
+	// Assert cancellation did not require a native conversation.
+	require.Equal(t, execution.Canceled, stopped.State.Delivery)
+	require.False(t, stopped.State.Blocked)
+	require.True(t, stopped.State.CanOpen())
+
+	// Act by reopening without sending, then releasing the ready handle again.
+	stopped.State.Status = chat.Starting
+	ready, err := (&chatActor{}).readyChat(stopped)
+	require.NoError(t, err)
+	require.Equal(t, chat.Ready, ready.Record.State.Status)
+	released, err := shutdownChat(ready.Record)
+
+	// Assert the next send can still start a fresh conversation.
+	require.NoError(t, err)
+	require.Equal(t, chat.Released, released.Record.State.Status)
+	require.False(t, released.Record.State.Blocked)
+	require.True(t, released.Record.State.CanSend())
+}
+
+// TestStopAfterDispatch blocks a canceled input that may have reached the backend.
+func TestStopAfterDispatch(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a first send past the barrier without a durable ID.
+	r := begin(ManagedRecord{}, chat.Message{}, false)
+	sent, err := inputBarrier(r, mo.None[string]())
+	require.NoError(t, err)
+	require.Equal(t, execution.Dispatching, sent.Record.State.Delivery)
+
+	// Act before acknowledgment.
+	stopped := stopChat(sent.Record, nil).Record
+
+	// Assert cancellation preserves the continuity requirement.
+	require.Equal(t, execution.Canceled, stopped.State.Delivery)
+	require.True(t, stopped.State.Blocked)
+	require.False(t, stopped.State.CanSend())
+	require.True(t, stopped.missingContinuation())
+}
+
 // TestSettlementBeforeEvidenceWake keeps a resumable handle when tool evidence precedes its notification.
 func TestSettlementBeforeEvidenceWake(t *testing.T) {
 	t.Parallel()

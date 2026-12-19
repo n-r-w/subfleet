@@ -26,7 +26,7 @@ export function SessionsPane({
   const [status, setStatus] = useState('all');
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return sessionRows(sessions, sort).filter(({ session }) => {
+    const matchingSessions = sessions.filter((session) => {
       const outcome = isActiveStatus(session.status)
         ? 'active'
         : (session.outcome ?? (session.status === 'error' ? 'failed' : undefined));
@@ -39,6 +39,7 @@ export function SessionsPane({
         )
       );
     });
+    return sessionRows(matchingSessions, sort);
   }, [sessions, sort, search, status, workflows]);
   const active = sessions.some((s) => isActiveStatus(s.status));
   const [now, setNow] = useState(Date.now);

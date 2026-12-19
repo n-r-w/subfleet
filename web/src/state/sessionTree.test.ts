@@ -45,7 +45,7 @@ describe('sessionRows', () => {
       makeSummary({ id: 'a' }),
       makeSummary({ id: 'b', latest_activity_at: '2026-12-17T10:06:00Z' }),
       makeSummary({ id: 'c', parent_session_id: 'a', latest_activity_at: '2026-12-17T10:07:00Z' }),
-      makeSummary({ id: 'd', parent_session_id: 'a' }),
+      makeSummary({ id: 'd', parent_session_id: 'a', created_at: '2026-12-17T10:01:00Z' }),
       makeSummary({ id: 'e', parent_session_id: 'd', status: 'starting' }),
     ];
     const order = (sort?: 'active' | 'newest' | 'oldest') =>
@@ -54,7 +54,7 @@ describe('sessionRows', () => {
         .join('');
     expect(order()).toBe('adecb');
     expect(order('newest')).toBe('bacde');
-    expect(order('oldest')).toBe('acdeb');
+    expect(order('oldest')).toBe('adecb');
   });
   it('keeps every card reachable once even for a parent cycle', () => {
     const sessions = [

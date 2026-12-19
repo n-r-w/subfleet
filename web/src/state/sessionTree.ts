@@ -21,26 +21,25 @@ export function sessionRows(sessions: WebSessionSummary[], sort: SessionSort = '
     children.set(parent, siblings);
   }
 
-  if (sort !== 'oldest') {
-    const active = new Set<string>();
-    if (sort === 'active') {
-      const byId = new Map(sessions.map((s) => [s.id, s]));
-      for (const session of sessions) {
-        if (!isActiveStatus(session.status)) continue;
-        let branch: WebSessionSummary | undefined = session;
-        while (branch && !active.has(branch.id)) {
-          active.add(branch.id);
-          branch = byId.get(branch.parent_session_id ?? '');
-        }
+  const direction = sort === 'oldest' ? 1 : -1;
+  const active = new Set<string>();
+  if (sort === 'active') {
+    const byId = new Map(sessions.map((s) => [s.id, s]));
+    for (const session of sessions) {
+      if (!isActiveStatus(session.status)) continue;
+      let branch: WebSessionSummary | undefined = session;
+      while (branch && !active.has(branch.id)) {
+        active.add(branch.id);
+        branch = byId.get(branch.parent_session_id ?? '');
       }
     }
-    const compare = (a: WebSessionSummary, b: WebSessionSummary) =>
-      Number(active.has(b.id)) - Number(active.has(a.id)) ||
-      Date.parse(b.latest_activity_at) - Date.parse(a.latest_activity_at) ||
-      Date.parse(b.created_at) - Date.parse(a.created_at);
-    roots.sort(compare);
-    for (const siblings of children.values()) siblings.sort(compare);
   }
+  const compare = (a: WebSessionSummary, b: WebSessionSummary) =>
+    Number(active.has(b.id)) - Number(active.has(a.id)) ||
+    direction * (Date.parse(a.latest_activity_at) - Date.parse(b.latest_activity_at)) ||
+    direction * (Date.parse(a.created_at) - Date.parse(b.created_at));
+  roots.sort(compare);
+  for (const siblings of children.values()) siblings.sort(compare);
 
   const rows: { session: WebSessionSummary; depth: number }[] = [];
   function append(session: WebSessionSummary, depth: number) {

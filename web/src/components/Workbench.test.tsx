@@ -926,6 +926,7 @@ describe('Managed workbench', () => {
     await screen.findByText('stopped by you');
     const entries = await screen.findAllByRole('article');
     expect(entries).toHaveLength(paged ? 4 : 3);
+    expect(entries[0]).toHaveTextContent('Waited for one, two');
     expect(entries[0]).toHaveTextContent(/1 of 2/);
     expect(entries[0]).toHaveTextContent('stopped by you');
     expect(entries[1]).toHaveTextContent('unit tests');
@@ -1148,6 +1149,10 @@ describe('Managed workbench', () => {
         activity(3, 'text', 'reply', true),
       ];
       const prefix = kind === 'text' ? prior.slice(2) : prior;
+      let finishPrior: () => void;
+      const preceding = new Promise<Response>((resolve) => {
+        finishPrior = () => resolve(Response.json({ ...managed, timeline: prior }));
+      });
       const reads: string[] = [];
       peer((path) => {
         if (path === 'tasks/orch-alpha')
@@ -1165,8 +1170,7 @@ describe('Managed workbench', () => {
             has_more: prefix.length < prior.length,
             timeline: [...prefix, ...rows.slice(0, split)],
           });
-        if (path === 'tasks/orch-alpha?before=4')
-          return Response.json({ ...managed, timeline: prior });
+        if (path === 'tasks/orch-alpha?before=4') return preceding;
       });
       browse('/tasks/orch-alpha');
       await screen.findByText('Next request');
@@ -1193,12 +1197,20 @@ describe('Managed workbench', () => {
         within(reply.closest('article') ?? reply).getByRole('button', { name: 'Copy message' }),
       );
       expect(writeText.mock.calls).toEqual([['Original request'], ['First part']]);
-      expect(reads).toEqual(['tasks/orch-alpha?before=9', `tasks/orch-alpha?before=${split + 4}`]);
+      // The short page still fits the viewport, so Virtuoso reaches the new start.
+      await waitFor(() =>
+        expect(reads).toEqual([
+          'tasks/orch-alpha?before=9',
+          `tasks/orch-alpha?before=${split + 4}`,
+          'tasks/orch-alpha?before=4',
+        ]),
+      );
       expect(screen.queryByText('reply')).toBeNull();
       expect(screen.queryByText('Earlier request')).toBeNull();
 
-      // Act by requesting the preceding turn separately.
-      fireEvent.click(screen.getByText('Earlier activity'));
+      // Act by completing the automatic request for the preceding turn.
+      expect(screen.getByRole('button', { name: 'Earlier activity' })).toBeDisabled();
+      await act(async () => finishPrior());
 
       // Assert the omitted prefix is still reachable and appears exactly once.
       expect(await screen.findByText('Earlier reply')).toBeVisible();

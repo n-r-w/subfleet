@@ -37,7 +37,7 @@ function Card({
   return (
     <>
       <div className="sf-row">
-        {managed ? (
+        {managed && (
           <span
             className="sf-chat-dot"
             data-state={task.status}
@@ -46,10 +46,6 @@ function Card({
             aria-label={status}
             role="img"
           />
-        ) : (
-          <span aria-hidden="true" title="External session">
-            ↗
-          </span>
         )}
         <strong title={title || 'New chat'}>{title || <em>New chat</em>}</strong>
         {outcome && (

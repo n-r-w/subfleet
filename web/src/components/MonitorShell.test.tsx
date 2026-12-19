@@ -745,6 +745,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     browse('/tasks/orch-alpha');
     const earlier = await screen.findByText('Earlier activity');
+    expect(earlier.closest('.sf-timeline')).not.toBeNull();
     const main = within(screen.getByRole('main'));
     expect(main.getByText('External session')).toBeVisible();
     expect(main.queryByText(/Delegated sessions/)).toBeNull();
@@ -769,6 +770,59 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.getByText('session created')).toBeVisible());
     expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible();
+  });
+
+  it('distinguishes delegated steps, results and messages from root activity', async () => {
+    const session = snapshot.session;
+    const step = { ...detail.timeline[0], session_id: session.id };
+    const action = (tool: string, cursor: number) => ({
+      cursor,
+      kind: 'tool_call',
+      created_at: PRIOR_DAY_ISO,
+      action: {
+        tool,
+        id: tool,
+        invoked: cursor,
+        invoked_at: PRIOR_DAY_ISO,
+        returned: cursor + 1,
+        target_id: tool === 'subagent_wait' ? undefined : session.id,
+        targets: [{ local_id: 'one', session_id: session.id, outcome: 'completed' }],
+      },
+    });
+    const timeline = [
+      step,
+      {
+        cursor: 8,
+        created_at: PRIOR_DAY_ISO,
+        kind: 'turn_finished',
+        session_id: session.id,
+        prompt_number: 1,
+        outcome: 'completed',
+      },
+      action('subagent_wait', 9),
+      action('subagent_send', 11),
+    ];
+    globalThis.fetch = vi.fn(async (input) =>
+      Response.json(
+        String(input).endsWith('/outcomes')
+          ? { outcomes: [] }
+          : String(input).endsWith('/orch-alpha')
+            ? { ...detail, cursor: 14, sessions: [session], timeline }
+            : page,
+      ),
+    );
+    browse('/tasks/orch-alpha');
+    const main = within(screen.getByRole('main'));
+    const preview = await main.findByText('Check dependencies', { selector: 'summary span' });
+    expect(preview.closest('article')).toHaveClass('sf-subagent-step');
+    const pill = main.getByText('Done', { selector: 'strong' });
+    expect(pill).toHaveAttribute('data-state', 'completed');
+    const finished = pill.closest('article');
+    expect(finished).toHaveTextContent('coder · sf-cached-1');
+    expect(finished).not.toHaveTextContent(/Turn|#1|completed/);
+    expect(finished).toHaveTextContent('Cached task description');
+    await waitFor(() => expect(main.getByText('1 result')).toBeVisible());
+    expect(main.getByText('Sent message to sf-cached-1 (coder)')).toBeVisible();
   });
 
   it('opens root progress in the header and expands readable workflow changes without run identifiers', async () => {
@@ -816,6 +870,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse('/tasks/orch-alpha');
     const pill = await screen.findByRole('button', { name: 'coding · test' });
     expect(pill.closest('header')).toHaveTextContent(task.title);
+    expect(document.body).not.toHaveTextContent('↗');
     expect(screen.getByText('No delegated sessions')).toBeVisible();
     fireEvent.click(pill);
     await waitFor(() => expect(screen.getByText('Exercise changes')).toBeVisible());

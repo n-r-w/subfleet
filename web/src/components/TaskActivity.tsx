@@ -1,4 +1,3 @@
-import { Button } from 'antd';
 import { useRef, useState } from 'react';
 import type { VirtuosoHandle } from 'react-virtuoso';
 import type { TaskState } from '../state/taskHistory';
@@ -70,15 +69,11 @@ export function Timeline({
         jumpToLatest={hasEvents && !following ? jumpToLatest : undefined}
       />
       {chat && stop.status}
-      {snapshot.has_more && (
-        <div className="sf-earlier-bar">
-          <Button size="small" shape="round" disabled={busy || !work.live} onClick={loadOlder}>
-            Earlier activity
-          </Button>
-        </div>
-      )}
       {hasEvents && (
         <History
+          hasMore={snapshot.has_more}
+          loadOlder={loadOlder}
+          loadingOlder={busy || !work.live}
           list={list}
           setFollowing={setFollowing}
           snapshot={snapshot}

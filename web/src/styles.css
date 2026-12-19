@@ -621,10 +621,11 @@ pre {
   flex: 1;
   min-height: 0;
 }
-.sf-earlier-bar {
-  margin: 4px auto;
+.sf-earlier {
+  padding-block: 4px;
+  text-align: center;
 }
-.sf-earlier-bar .ant-btn {
+.sf-earlier .ant-btn {
   color: var(--sf-text-muted);
   background: var(--sf-surface);
   font-size: 12px;

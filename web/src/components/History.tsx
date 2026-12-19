@@ -18,6 +18,19 @@ interface Props {
   onFile: (request: FileRequest, item: string) => void;
 }
 
+function finishLabel(outcome: Activity['outcome']) {
+  switch (outcome) {
+    case 'completed':
+      return 'Done';
+    case 'failed':
+      return 'Failed';
+    case 'stopped':
+      return 'Stopped';
+    default:
+      return 'Finished';
+  }
+}
+
 function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activity }) {
   const { chat, kind } = row;
   const available = useTaskFiles(snapshot.task.id, row);
@@ -49,7 +62,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
       : `${event.workflow_id} · ${event.kind === 'exit' ? 'exited' : workflowStages(event) || event.kind}`;
     const owner = id && [session?.agent, id].filter(Boolean).join(' · ');
     return (
-      <article data-anchor={itemKey(row)}>
+      <article data-anchor={itemKey(row)} className={id ? 'sf-subagent-step' : undefined}>
         <details className="sf-step">
           <summary className="sf-row">
             <strong className="sf-pill" data-state="workflow">
@@ -118,6 +131,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
         </details>
       </article>
     );
+  const finished = kind === 'turn_finished' && !answer;
   const speaker = prompt ? 'You' : answer ? 'Answer' : undefined;
   return (
     <article
@@ -126,8 +140,12 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
       data-anchor={itemKey(row)}
     >
       <div className="sf-row">
-        <strong className="sf-pill" data-state={speaker}>
-          {speaker ?? (kind === 'turn_finished' ? 'Turn' : kind.replaceAll('_', ' '))}
+        <strong
+          className="sf-pill"
+          data-state={finished ? row.outcome : speaker}
+          title={finished && row.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
+        >
+          {finished ? finishLabel(row.outcome) : (speaker ?? kind.replaceAll('_', ' '))}
         </strong>
         {answer && snapshot.task.configuration}
         {prompt && (steer || chat.delivery !== 'acknowledged') && (
@@ -139,8 +157,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
             {session?.agent} · {id}
           </Button>
         )}
-        {row.prompt_number && <span>#{row.prompt_number}</span>}
-        {row.outcome && !(answer && row.outcome === 'completed') && (
+        {!finished && row.outcome && !(answer && row.outcome === 'completed') && (
           <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
         )}
         <span className="sf-message-time">
@@ -179,6 +196,27 @@ export type HistoryPositions = Map<
   { key: string; offset: number; state?: StateSnapshot; index?: number }
 >;
 
+interface Paging {
+  hasMore: boolean;
+  loadingOlder: boolean;
+  loadOlder: () => void;
+}
+
+function EarlierActivity({ context }: { context: Paging }) {
+  return context.hasMore ? (
+    <div className="sf-earlier">
+      <Button
+        size="small"
+        shape="round"
+        disabled={context.loadingOlder}
+        onClick={context.loadOlder}
+      >
+        Earlier activity
+      </Button>
+    </div>
+  ) : null;
+}
+
 export function History({
   snapshot,
   onSelect,
@@ -186,11 +224,15 @@ export function History({
   positions,
   list,
   setFollowing,
-}: Props & {
-  positions: HistoryPositions;
-  list: RefObject<VirtuosoHandle | null>;
-  setFollowing: (value: boolean) => void;
-}) {
+  hasMore,
+  loadingOlder,
+  loadOlder,
+}: Props &
+  Paging & {
+    positions: HistoryPositions;
+    list: RefObject<VirtuosoHandle | null>;
+    setFollowing: (value: boolean) => void;
+  }) {
   const id = snapshot.task.id;
   const { rows, indices } = snapshot.history;
   const [saved] = useState(() => positions.get(id));
@@ -255,6 +297,11 @@ export function History({
     <div className="sf-history">
       <Virtuoso
         ref={list}
+        components={{ Header: EarlierActivity }}
+        context={{ hasMore, loadingOlder, loadOlder }}
+        startReached={() => {
+          if (hasMore && !loadingOlder) loadOlder();
+        }}
         scrollerRef={(el) => {
           viewport.current = el instanceof HTMLElement ? el : null;
         }}
