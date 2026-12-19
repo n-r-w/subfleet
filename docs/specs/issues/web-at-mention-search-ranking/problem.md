@@ -1,6 +1,6 @@
 # Problem Statement
 
-**ISS.16 — Open.**
+**ISS.16 — Fixed.**
 
 ## Key definitions and abbreviations
 

@@ -319,3 +319,29 @@ func TestReviewGitEnvironment(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"file"}, matches)
 }
+
+// TestReviewSearchRanksBeyondLimit verifies exact directories and files beat alphabetically earlier descendants.
+func TestReviewSearchRanksBeyondLimit(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a Git repo with more alphabetically earlier descendants than limit, plus exact directory/file matches.
+	dir := reviewDir(t)
+	runGit(t, dir, "init")
+	for i := range 10 {
+		writeReviewFile(t, dir, fmt.Sprintf("docs/specs/issues/aaa-%02d/problem.md", i), "")
+	}
+	writeReviewFile(t, dir, "docs/specs/issues/issues.md", "")
+	writeReviewFile(t, dir, "web/src/components/Disclosure.tsx", "")
+	runGit(t, dir, "add", ".")
+	svc := NewReview(hostfile.New())
+
+	// Act: search for "issues" with limit smaller than total matching paths.
+	matches, more, err := svc.Search(t.Context(), dir, "issues", 5)
+
+	// Assert exact directory and exact stem file appear first and truncation is still reported.
+	require.NoError(t, err)
+	require.True(t, more)
+	require.Len(t, matches, 5)
+	require.Equal(t, "docs/specs/issues/", matches[0])
+	require.Equal(t, "docs/specs/issues/issues.md", matches[1])
+}

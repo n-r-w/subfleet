@@ -1020,6 +1020,33 @@ describe('Managed composer', () => {
     expect(sent).toEqual([]);
   });
 
+  it('renders directory and file mention rows with icons, parent paths, highlights, and trailing slash insertion', async () => {
+    peer((path) => {
+      if (path === 'tasks/orch-alpha/mentions?q=issues')
+        return Response.json({
+          paths: ['docs/specs/issues/', 'docs/specs/issues/issues.md'],
+          truncated: true,
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    typeText(field, 'See @issues');
+
+    // Assert structured folder and file options, section hint, and highlight marks appear.
+    expect(await screen.findByText('More matches · keep typing')).toBeVisible();
+    const folderIcon = document.querySelector('.sf-mention-icon[data-kind="folder"]');
+    const fileIcon = document.querySelector('.sf-mention-icon[data-kind="file"]');
+    expect(folderIcon).not.toBeNull();
+    expect(fileIcon).not.toBeNull();
+    expect(document.querySelectorAll('mark.sf-mention-match').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('docs/specs')).toBeVisible();
+
+    // Act: accept the top ranked directory match and confirm trailing slash is preserved.
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(field.textContent).toBe('See docs/specs/issues/'));
+  });
+
   it('filters commands at the caret and selects before executing, even for a colliding name', async () => {
     const sent: string[] = [];
     peer((path, body) => {

@@ -656,7 +656,86 @@ details[open] > summary > .sf-chevron,
 .cm-tooltip.cm-tooltip-autocomplete {
   color: var(--sf-text);
   background: var(--sf-surface);
-  border-color: var(--sf-border);
+  border: 1px solid var(--sf-border);
+  border-radius: 8px;
+  min-width: 320px;
+  max-width: min(560px, 90vw);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+.cm-tooltip-autocomplete > ul {
+  max-height: 280px;
+  font-family: var(--sf-font-sans);
+  padding: 4px;
+}
+.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  line-height: 1.35;
+}
+.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--sf-accent-soft, rgba(59, 130, 246, 0.16));
+  color: var(--sf-text);
+}
+.cm-tooltip-autocomplete > ul > li:has(.sf-mention-item) .cm-completionLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sf-mention-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sf-text-muted);
+}
+.sf-mention-icon[data-kind="folder"] {
+  color: var(--sf-accent);
+}
+.sf-mention-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.sf-mention-name {
+  font-weight: 500;
+  color: var(--sf-text);
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-mention-parent {
+  font-size: 12px;
+  color: var(--sf-text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-mention-match {
+  background: transparent;
+  color: var(--sf-accent);
+  font-weight: 600;
+}
+.sf-mention-hint {
+  display: list-item;
+  list-style: none;
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--sf-text-muted);
+  border-bottom: 1px solid var(--sf-border);
 }
 .sf-chat-tools .sf-row .ant-input-affix-wrapper {
   flex: 1;

@@ -1,6 +1,7 @@
 import {
   acceptCompletion,
   autocompletion,
+  type Completion,
   type CompletionContext,
   closeCompletion,
   completionStatus,
@@ -13,6 +14,78 @@ import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view';
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { fetchMentions } from '../api/client';
 import type { Controls } from '../api/types';
+import { matchRanges, splitMentionPath } from '../utils/mentions';
+
+interface MentionMeta {
+  path: string;
+  query: string;
+}
+
+const mentionMeta = new WeakMap<Completion, MentionMeta>();
+
+function renderHighlighted(text: string, query: string): DocumentFragment {
+  const frag = document.createDocumentFragment();
+  const ranges = matchRanges(text, query);
+  let pos = 0;
+  for (const [start, end] of ranges) {
+    if (start > pos) frag.append(text.slice(pos, start));
+    const mark = document.createElement('mark');
+    mark.className = 'sf-mention-match';
+    mark.textContent = text.slice(start, end);
+    frag.append(mark);
+    pos = end;
+  }
+  if (pos < text.length) frag.append(text.slice(pos));
+  return frag;
+}
+
+function renderMentionIcon(isDir: boolean): HTMLElement {
+  const span = document.createElement('span');
+  span.className = 'sf-mention-icon';
+  span.dataset.kind = isDir ? 'folder' : 'file';
+  span.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute(
+    'd',
+    isDir
+      ? 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'
+      : 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6',
+  );
+  svg.append(path);
+  span.append(svg);
+  return span;
+}
+
+function renderMentionBody(meta: MentionMeta): HTMLElement {
+  const { isDir, name, parent } = splitMentionPath(meta.path);
+  const query = meta.query.trim().replaceAll('\\', '/').replace(/^\.\//, '');
+  const row = document.createElement('span');
+  row.className = 'sf-mention-item';
+  const nameEl = document.createElement('span');
+  nameEl.className = 'sf-mention-name';
+  const nameQuery = query.includes('/') ? (query.replace(/\/$/, '').split('/').pop() ?? '') : query;
+  nameEl.append(renderHighlighted(isDir ? name.slice(0, -1) : name, nameQuery));
+  if (isDir) nameEl.append('/');
+  row.append(nameEl);
+  if (parent) {
+    const parentEl = document.createElement('span');
+    parentEl.className = 'sf-mention-parent';
+    parentEl.append(
+      renderHighlighted(parent, query.includes('/') ? query.replace(/\/$/, '') : query),
+    );
+    row.append(parentEl);
+  }
+  return row;
+}
 
 interface Props {
   disabled?: boolean;
@@ -54,15 +127,28 @@ export function DraftEditor(props: Props) {
         const request = new AbortController();
         context.addEventListener('abort', () => request.abort(), { onDocChange: true });
         try {
-          const result = await fetchMentions(task, word.text.slice(1), request.signal);
+          const query = word.text.slice(1);
+          const result = await fetchMentions(task, query, request.signal);
           if (context.aborted) return null;
+          const section = result.truncated
+            ? {
+                name: 'more-matches',
+                header: () => {
+                  const el = document.createElement('li');
+                  el.className = 'sf-mention-hint';
+                  el.textContent = 'More matches · keep typing';
+                  return el;
+                },
+              }
+            : undefined;
           return {
             from: word.from,
             filter: false,
-            options: result.paths.map((label, i) => ({
-              label,
-              detail: !i && result.truncated ? 'More matches · keep typing' : undefined,
-            })),
+            options: result.paths.map((label) => {
+              const option: Completion = { label, section };
+              mentionMeta.set(option, { path: label, query });
+              return option;
+            }),
           };
         } catch (error) {
           if (context.aborted) return null;
@@ -109,6 +195,26 @@ export function DraftEditor(props: Props) {
                 aboveCursor: true,
                 activateOnTypingDelay: 0,
                 interactionDelay: 0,
+                icons: false,
+                maxRenderedOptions: 100,
+                addToOptions: [
+                  {
+                    position: 20,
+                    render(completion) {
+                      const meta = mentionMeta.get(completion);
+                      if (!meta) return null;
+                      return renderMentionIcon(meta.path.endsWith('/'));
+                    },
+                  },
+                  {
+                    position: 45,
+                    render(completion) {
+                      const meta = mentionMeta.get(completion);
+                      if (!meta) return null;
+                      return renderMentionBody(meta);
+                    },
+                  },
+                ],
               }),
             ],
         Prec.highest(
