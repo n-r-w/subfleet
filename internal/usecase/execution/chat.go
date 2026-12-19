@@ -163,7 +163,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 		s.startChat(ctx, i.Target, receipt.Epoch, proof)
 	} else {
 		s.live.ExecutionCommitted(i.Target)
-		if needsDispatch(i.Kind) {
+		if needsDispatch(receipt) {
 			a.wake()
 		}
 	}
@@ -177,12 +177,12 @@ func (m *managedRuntime) openChat(r ManagedRecord) (ManagedChange, ManagedProof)
 	c.Bind = proof.Verifier
 	c.Record.State.Status = chat.Starting
 	c.Record.State.Diagnostic = ""
-	c.Record.State.Controls.Capabilities = chat.Capabilities{}
 	return c, proof
 }
 
-func needsDispatch(kind string) bool {
-	return kind == chat.Send || kind == chat.Resume || kind == chat.Steer || kind == chat.Native
+func needsDispatch(r chat.Receipt) bool {
+	return r.Disposition == chat.Admitted &&
+		(r.Kind == chat.Send || r.Kind == chat.Resume || r.Kind == chat.Steer || r.Kind == chat.Native)
 }
 
 // startChat is called under the managed admission lock. A prior generation
@@ -205,6 +205,7 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 		fault:      nil,
 		jobs:       make(chan chatJob, 1),
 		busy:       false,
+		discovered: false,
 		stop:       make(chan struct{}, 1),
 		stopErr:    nil,
 		cancelWork: nil,
@@ -323,7 +324,6 @@ func (r ManagedRecord) missingContinuation() bool {
 func releaseChat(r ManagedRecord) ManagedChange {
 	c := change(r)
 	c.Record.State.Status = chat.Released
-	c.Record.State.Controls.Capabilities = chat.Capabilities{}
 	abandonAction(&c)
 	c.Revoke = true
 	if r.missingContinuation() {

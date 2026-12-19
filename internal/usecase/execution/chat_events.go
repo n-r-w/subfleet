@@ -333,9 +333,10 @@ func (a *chatActor) available(caps chat.Capabilities) chat.Capabilities {
 }
 
 func (a *chatActor) replaceCapabilities(r ManagedRecord, caps chat.Capabilities) (ManagedChange, error) {
-	if caps.Revision <= r.State.Controls.Capabilities.Revision {
+	if caps.Revision <= 0 || a.discovered && caps.Revision <= r.State.Controls.Capabilities.Revision {
 		return ManagedChange{}, nil
 	}
+	a.discovered = true
 	caps.Commands = slices.DeleteFunc(
 		slices.Clone(caps.Commands),
 		func(cmd chat.Command) bool { return chat.Reserved(cmd.Name) },

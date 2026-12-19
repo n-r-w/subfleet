@@ -43,7 +43,8 @@ func TestFileInspection(t *testing.T) {
 	// Arrange an empty source file.
 	svc, files := fileHandler(t)
 	files.EXPECT().InspectFile(gomock.Any(), "tok").Return(FileInspectView{
-		Token: "tok",
+		HomePath: mo.None[string](),
+		Token:    "tok",
 		Origin: FileOrigin{
 			Kind: FileOriginSession,
 			ID:   "s",
@@ -71,7 +72,8 @@ func TestFileInspection(t *testing.T) {
 
 	// Arrange a Markdown preview with a line reference.
 	files.EXPECT().InspectFile(gomock.Any(), "doc").Return(FileInspectView{
-		Token: "doc",
+		HomePath: mo.None[string](),
+		Token:    "doc",
 		Origin: FileOrigin{
 			Kind: FileOriginTask,
 			ID:   "s",

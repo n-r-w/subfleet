@@ -91,13 +91,20 @@ func managedPeer(
 	peer = NewMockManagedDriver(ctrl)
 	handle := NewMockAgentHandle(ctrl)
 	var live uc.AgentHandle = handle
-	if scenario == "stop-images" {
+	if scenario == "stop-images" || scenario == "auto-resume" {
+		selector := NewMockManagedSelector(ctrl)
+		if scenario == "auto-resume" {
+			selector.EXPECT().SelectSettings(gomock.Any(), chat.Selection{
+				Model:    "vision",
+				Thinking: "",
+			}).Return(nil)
+		}
 		live = struct {
 			*MockAgentHandle
 			*MockManagedSelector
 		}{
 			MockAgentHandle:     handle,
-			MockManagedSelector: NewMockManagedSelector(ctrl),
+			MockManagedSelector: selector,
 		}
 	}
 	commandStarted := make(chan struct{})

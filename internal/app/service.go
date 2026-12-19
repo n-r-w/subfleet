@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -164,10 +163,7 @@ func New(
 		return slices.Concat(terminal.ProtectedPaths(active), acpDriver.ProtectedPaths(active))
 	})
 	hostFiles := hostfile.New(agDenier)
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		homeDir = ""
-	}
+	homeDir := projectdir.HomePath().OrEmpty()
 	webFiles := webfile.New(hostFiles, time.Now, homeDir)
 	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,

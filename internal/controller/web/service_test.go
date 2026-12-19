@@ -378,6 +378,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	monitor.EXPECT().GetSessionDetail(gomock.Any(), "sf-missing").Return(SessionDetailView{}, ErrUnknownSession)
 	monitor.EXPECT().GetSessionDetail(gomock.Any(), "sf-err").Return(SessionDetailView{}, errors.New("boom"))
 	monitor.EXPECT().GetSessionDetail(gomock.Any(), "sf-1").Return(SessionDetailView{
+		HomePath:     mo.None[string](),
 		Cursor:       0,
 		History:      nil,
 		ProjectKey:   "p_abc",

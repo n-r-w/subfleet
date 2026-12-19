@@ -85,25 +85,27 @@ func checkReleasedControls(
 	id string,
 	epoch int64,
 	revision string,
+	prior operator.WebTaskWorkflow,
 ) {
 	t.Helper()
-	// Act with live-only requests against the released epoch.
+	// Act with a confirmed replacement, a stale snapshot and a live-only command.
 	workflow, err := c.SelectWorkflowWithResponse(ctx, id, operator.WebWorkflowChoice{
 		OperationId:     "switch",
 		Workflow:        "build",
 		CatalogRevision: revision,
-		RunId:           nil,
-		Revision:        nil,
+		RunId:           &prior.RunId,
+		Revision:        &prior.Revision,
 	})
 	require.NoError(t, err)
-	settings, err := c.ChangeSettingsWithResponse(ctx, id, operator.WebSettings{
+	choice := operator.WebSettings{
 		OperationId:        "settings",
 		Epoch:              epoch,
 		CapabilityRevision: 1,
 		Revision:           0,
-		Model:              "model",
+		Model:              "vision",
 		Thinking:           "",
-	})
+	}
+	settings, err := c.ChangeSettingsWithResponse(ctx, id, choice)
 	require.NoError(t, err)
 	native, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
 		OperationId:        "native",
@@ -114,10 +116,38 @@ func checkReleasedControls(
 		SteerAttempt:       nil,
 	})
 	require.NoError(t, err)
-	// Assert every live-only operation conflicts.
-	require.NotNil(t, workflow.JSON409)
+	// Assert live-only commands and stale catalog revisions still conflict.
+	require.NotNil(t, workflow.JSON202, string(workflow.Body))
 	require.NotNil(t, settings.JSON409, string(settings.Body))
 	require.NotNil(t, native.JSON409)
+
+	// Act against the retained catalog.
+	choice.CapabilityRevision = 2
+	saved, err := c.ChangeSettingsWithResponse(ctx, id, choice)
+	// Assert the next turn can use the durable choice.
+	require.NoError(t, err)
+	require.NotNil(t, saved.JSON202, string(saved.Body))
+	require.Equal(t, new(int64(1)), saved.JSON202.Revision)
+}
+
+// publishModel reports a model catalog independently of the tool-listing readiness barrier.
+func publishModel(t *testing.T, ctx context.Context, open fixtureOpen, revision int64, model string, count int) {
+	t.Helper()
+	changed := uc.NewBarrierEvent(uc.CapabilitiesChanged, open.request.Request.Epoch)
+	changed.Capabilities = chat.Capabilities{
+		Revision:    revision,
+		SteerImages: false,
+		ImageCounts: map[string]int{model: count},
+		ImageBytes:  chat.MaxTotalBytes,
+		Steer:       false,
+		Effective: mo.Some(chat.Selection{
+			Model:    model,
+			Thinking: "",
+		}),
+		Models:   []chat.Model{{Name: model, Thinking: nil, ModelOnly: true}},
+		Commands: nil,
+	}
+	require.NoError(t, changed.Publish(ctx, open.events))
 }
 
 func advertiseCommands(t *testing.T, ctx context.Context, open fixtureOpen) uc.DriverEvent {

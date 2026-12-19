@@ -11,6 +11,36 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// TestPauseQueue checks the item guard independently of live handle availability.
+func TestPauseQueue(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{Starting, Working, Ready, Released, Failed} {
+		// Arrange a pending item and an obsolete edit target.
+		var s State
+		s.Status = status
+		item := s.NewMessage("later", nil)
+		s.Queue = []Message{item}
+		var req Request
+		req.ItemID = item.ID
+		// Act with the wrong revision.
+		_, ok := s.MutateQueue(Pause, req, nil)
+		// Assert no hold was installed.
+		require.False(t, ok)
+		require.False(t, s.Controls.Paused)
+
+		// Act with two distinct pause requests on the same pending revision.
+		req.Revision = item.Revision
+		for rev := int64(1); rev <= 2; rev++ {
+			_, ok = s.MutateQueue(Pause, req, nil)
+			// Assert each hold invalidates prior resume decisions, not the edit target.
+			require.True(t, ok)
+			require.True(t, s.Controls.Paused)
+			require.Equal(t, rev, s.Controls.QueueRevision)
+			require.Equal(t, []Message{item}, s.Queue)
+		}
+	}
+}
+
 // TestSendReadiness distinguishes recoverable sends from controls requiring a live idle handle.
 func TestSendReadiness(t *testing.T) {
 	t.Parallel()
@@ -24,6 +54,8 @@ func TestSendReadiness(t *testing.T) {
 		{Failed, false, false, false, false, false},
 		{Starting, false, false, false, false, false},
 		{Working, false, false, false, false, false},
+		{Working, false, true, false, false, false},
+		{Working, true, false, false, false, false},
 		{Ready, false, true, false, false, false},
 		{Released, false, true, false, false, false},
 		{Ready, false, false, true, false, false},
@@ -55,11 +87,12 @@ func TestSendReadiness(t *testing.T) {
 		selected := s.Select(req)
 		_, claimed := s.Claim(true)
 
-		// Assert only Send can reopen a released handle; selection also works during a turn.
+		// Assert an explicit resume can reopen, but an active turn must finish before claiming.
 		require.Equal(t, tc.send, send, tc)
+		require.Equal(t, tc.send, s.CanSelectWorkflow(), tc)
 		require.Equal(t, tc.idle, idle, tc)
-		require.Equal(t, tc.idle, resume, tc)
-		require.Equal(t, tc.idle || tc.status == Working, selected, tc)
-		require.Equal(t, tc.idle, claimed, tc)
+		require.Equal(t, tc.send || tc.status == Working && !tc.stopping && !tc.blocked, resume, tc)
+		require.Equal(t, tc.send || tc.status == Working && !tc.stopping, selected, tc)
+		require.Equal(t, tc.send, claimed, tc)
 	}
 }

@@ -1177,6 +1177,7 @@ type SessionDetailResponse struct {
 	Cursor       int64                `json:"cursor"`
 	Entries      []TranscriptEntry    `json:"entries"`
 	History      []WebSessionActivity `json:"history"`
+	HomePath     *string              `json:"home_path,omitempty"`
 	LastEventSeq int64                `json:"last_event_seq"`
 	ProjectKey   string               `json:"project_key"`
 
@@ -1561,6 +1562,7 @@ type WebFilePreviewKind string
 type WebFileResponse struct {
 	// FileLinks Direct file and image grants for this Markdown preview, resolved beside the opened file.
 	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
+	HomePath  *string               `json:"home_path,omitempty"`
 
 	// Language Optional language hint for offline frontend syntax highlighting when preview_kind is text.
 	Language  *string `json:"language,omitempty"`
@@ -1659,6 +1661,15 @@ type WebModelChoice struct {
 type WebNativeCommand struct {
 	Name   string `json:"name"`
 	Source string `json:"source"`
+}
+
+// WebPauseQueue defines model for WebPauseQueue.
+type WebPauseQueue struct {
+	ItemId      int64  `json:"item_id"`
+	OperationId string `json:"operation_id"`
+
+	// Revision Revision of the pending item, not the queue.
+	Revision int64 `json:"revision"`
 }
 
 // WebPendingMessage defines model for WebPendingMessage.
@@ -2043,6 +2054,7 @@ type WebTasksResponse struct {
 	// Groups Counts after filtering but before pagination, in page traversal order.
 	Groups   []WebTaskGroup `json:"groups"`
 	HasMore  bool           `json:"has_more"`
+	HomePath *string        `json:"home_path,omitempty"`
 	Matching int            `json:"matching"`
 
 	// Projects Unfiltered project choices.
@@ -2283,6 +2295,9 @@ type OpenTaskJSONRequestBody = WebIntent
 // QueueMessageMultipartRequestBody defines body for QueueMessage for multipart/form-data ContentType.
 type QueueMessageMultipartRequestBody = WebUploadWebQueuedMessage
 
+// PauseQueueJSONRequestBody defines body for PauseQueue for application/json ContentType.
+type PauseQueueJSONRequestBody = WebPauseQueue
+
 // ResumeQueueJSONRequestBody defines body for ResumeQueue for application/json ContentType.
 type ResumeQueueJSONRequestBody = WebResumeQueue
 
@@ -2366,6 +2381,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/web/tasks/{id}/queue)
 	QueueMessage(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/queue/pause)
+	PauseQueue(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/web/tasks/{id}/queue/resume)
 	ResumeQueue(w http.ResponseWriter, r *http.Request, id string)
@@ -3203,6 +3221,32 @@ func (siw *ServerInterfaceWrapper) QueueMessage(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// PauseQueue operation middleware
+func (siw *ServerInterfaceWrapper) PauseQueue(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PauseQueue(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ResumeQueue operation middleware
 func (siw *ServerInterfaceWrapper) ResumeQueue(w http.ResponseWriter, r *http.Request) {
 
@@ -3578,6 +3622,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/messages", wrapper.SendMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/open", wrapper.OpenTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue", wrapper.QueueMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/pause", wrapper.PauseQueue)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/resume", wrapper.ResumeQueue)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/{item}", wrapper.WithdrawMessage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/{item}", wrapper.EditQueuedMessage)
@@ -5029,6 +5074,71 @@ func (response QueueMessage500JSONResponse) VisitQueueMessageResponse(w http.Res
 	return err
 }
 
+type PauseQueueRequestObject struct {
+	Id   string `json:"id"`
+	Body *PauseQueueJSONRequestBody
+}
+
+type PauseQueueResponseObject interface {
+	VisitPauseQueueResponse(w http.ResponseWriter) error
+}
+
+type PauseQueue202JSONResponse WebReceipt
+
+func (response PauseQueue202JSONResponse) VisitPauseQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PauseQueue400JSONResponse WebCommandError
+
+func (response PauseQueue400JSONResponse) VisitPauseQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PauseQueue409JSONResponse WebCommandError
+
+func (response PauseQueue409JSONResponse) VisitPauseQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PauseQueue500JSONResponse WebCommandError
+
+func (response PauseQueue500JSONResponse) VisitPauseQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ResumeQueueRequestObject struct {
 	Id   string `json:"id"`
 	Body *ResumeQueueJSONRequestBody
@@ -5539,6 +5649,9 @@ type StrictServerInterface interface {
 
 	// (POST /api/v1/web/tasks/{id}/queue)
 	QueueMessage(ctx context.Context, request QueueMessageRequestObject) (QueueMessageResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/queue/pause)
+	PauseQueue(ctx context.Context, request PauseQueueRequestObject) (PauseQueueResponseObject, error)
 
 	// (POST /api/v1/web/tasks/{id}/queue/resume)
 	ResumeQueue(ctx context.Context, request ResumeQueueRequestObject) (ResumeQueueResponseObject, error)
@@ -6205,6 +6318,39 @@ func (sh *strictHandler) QueueMessage(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(QueueMessageResponseObject); ok {
 		if err := validResponse.VisitQueueMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PauseQueue operation middleware
+func (sh *strictHandler) PauseQueue(w http.ResponseWriter, r *http.Request, id string) {
+	var request PauseQueueRequestObject
+
+	request.Id = id
+
+	var body PauseQueueJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PauseQueue(ctx, request.(PauseQueueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PauseQueue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PauseQueueResponseObject); ok {
+		if err := validResponse.VisitPauseQueueResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

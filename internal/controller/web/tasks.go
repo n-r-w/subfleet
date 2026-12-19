@@ -39,6 +39,7 @@ func (s *Service) GetTasks(
 		return webapi.GetTasks500JSONResponse{Error: err.Error()}, nil
 	}
 	return webapi.GetTasks200JSONResponse{
+		HomePath: page.HomePath.ToPointer(),
 		Tasks: lo.Map(page.Tasks, func(card TaskCard, _ int) webapi.WebTaskCard {
 			return webapi.WebTaskCard{
 				GroupKey: card.GroupKey,

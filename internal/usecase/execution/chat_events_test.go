@@ -13,6 +13,42 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// TestReopenedCapabilities keeps the last snapshot for display but only trusts this handle at readiness.
+func TestReopenedCapabilities(t *testing.T) {
+	t.Parallel()
+	// Arrange a previously active handle with a higher discovery revision.
+	var r ManagedRecord
+	r.State.Controls.Capabilities.Revision = 8
+	r.State.Controls.Capabilities.ImageBytes = 100
+	released := releaseChat(r).Record
+	require.Equal(t, r.State.Controls.Capabilities, released.State.Controls.Capabilities)
+	released.State.Status = chat.Starting
+
+	// Act without a new discovery event.
+	ready, err := (&chatActor{}).readyChat(released)
+	// Assert the old image budget cannot authorize dispatch.
+	require.NoError(t, err)
+	require.Empty(t, ready.Record.State.Controls.Capabilities)
+
+	// Act with a lower first revision followed by a duplicate from the same handle.
+	a := &chatActor{}
+	var caps chat.Capabilities
+	caps.Revision = 1
+	caps.ImageBytes = 50
+	caps.Steer = true
+	first, err := a.replaceCapabilities(released, caps)
+	require.NoError(t, err)
+	caps.ImageBytes = 10
+	duplicate, err := a.replaceCapabilities(first.Record, caps)
+	require.NoError(t, err)
+	ready, err = a.readyChat(first.Record)
+	// Assert the first revision wins and unsupported steering is removed.
+	require.NoError(t, err)
+	require.Empty(t, duplicate)
+	require.EqualValues(t, 50, ready.Record.State.Controls.Capabilities.ImageBytes)
+	require.False(t, ready.Record.State.Controls.Capabilities.Steer)
+}
+
 // TestMissingContinuation requires a native identity only once delivery may have occurred.
 func TestMissingContinuation(t *testing.T) {
 	t.Parallel()

@@ -1313,6 +1313,48 @@ paths:
             encoding:
               metadata:
                 contentType: application/json
+  /api/v1/web/tasks/{id}/queue/pause:
+    post:
+      operationId: PauseQueue
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebPauseQueue'
   /api/v1/web/tasks/{id}/queue/resume:
     post:
       operationId: ResumeQueue
@@ -2379,6 +2421,8 @@ components:
         - entries
         - subagent_roles
       properties:
+        home_path:
+          type: string
         cursor:
           type: integer
           format: int64
@@ -3230,6 +3274,8 @@ components:
         - media_type
         - preview_kind
       properties:
+        home_path:
+          type: string
         token:
           type: string
         origin:
@@ -3426,6 +3472,21 @@ components:
           type: string
         source:
           type: string
+    WebPauseQueue:
+      type: object
+      required:
+        - item_id
+        - revision
+      properties:
+        item_id:
+          type: integer
+          format: int64
+        revision:
+          type: integer
+          format: int64
+          description: Revision of the pending item, not the queue.
+      allOf:
+        - $ref: '#/components/schemas/WebIntent'
     WebPendingMessage:
       type: object
       required:
@@ -4173,6 +4234,8 @@ components:
         - matching
         - has_more
       properties:
+        home_path:
+          type: string
         tasks:
           type: array
           items:

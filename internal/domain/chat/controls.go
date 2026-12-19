@@ -14,6 +14,7 @@ const (
 	Queue     = "queue"
 	Edit      = "edit"
 	Withdraw  = "withdraw"
+	Pause     = "pause"
 	Resume    = "resume"
 	Steer     = "steer"
 	Native    = "command"
@@ -146,8 +147,13 @@ func (s State) CanSteer() bool {
 	return s.CanQueue() && s.Delivery == execution.Acknowledged && s.Controls.Capabilities.Steer && s.Active.IsNone()
 }
 
-// CanResume requires an idle handle and held work.
-func (s State) CanResume() bool { return s.ReadyIdle() && s.Controls.Paused && len(s.Queue) > 0 }
+// CanSelectWorkflow permits a durable workflow change between turns.
+func (s State) CanSelectWorkflow() bool { return s.CanSend() }
+
+// CanResume allows a held queue to restart immediately or after the current turn.
+func (s State) CanResume() bool {
+	return !s.Blocked && (s.CanSend() || s.CanQueue()) && s.Controls.Paused && len(s.Queue) > 0
+}
 
 // Current binds a selection to its originating snapshot.
 func (s State) Current(r Request) bool {
@@ -157,7 +163,7 @@ func (s State) Current(r Request) bool {
 // Select changes only the desired pair for the next ordinary turn.
 func (s *State) Select(r Request) bool {
 	c := &s.Controls
-	if !s.ReadyIdle() && !s.InFlight() || !s.Current(r) || r.Revision != c.SettingsRevision ||
+	if !s.CanSend() && !s.CanQueue() || !s.Current(r) || r.Revision != c.SettingsRevision ||
 		!c.Capabilities.Supports(r.Choice) {
 		return false
 	}
@@ -192,6 +198,11 @@ func (s *State) MutateQueue(kind string, r Request, images []Image) (Message, bo
 		if m.ID != r.ItemID || m.Revision != r.Revision {
 			continue
 		}
+		s.Controls.QueueRevision++
+		if kind == Pause {
+			s.Controls.Paused = true
+			return m, true
+		}
 		m.Revision++
 		s.Queue = slices.Clone(s.Queue)
 		if kind == Withdraw {
@@ -204,7 +215,6 @@ func (s *State) MutateQueue(kind string, r Request, images []Image) (Message, bo
 			m.Images = images
 			s.Queue[n] = m
 		}
-		s.Controls.QueueRevision++
 		return m, true
 	}
 	return Message{}, false
@@ -212,7 +222,11 @@ func (s *State) MutateQueue(kind string, r Request, images []Image) (Message, bo
 
 // Claim consumes only the oldest pending item and never implicitly releases a pause.
 func (s *State) Claim(resume bool) (Message, bool) {
-	if !s.ReadyIdle() || len(s.Queue) == 0 || resume != s.Controls.Paused {
+	if resume {
+		if !s.CanResume() || s.InFlight() {
+			return Message{}, false
+		}
+	} else if !s.ReadyIdle() || s.Controls.Paused || len(s.Queue) == 0 {
 		return Message{}, false
 	}
 	m := s.Queue[0]

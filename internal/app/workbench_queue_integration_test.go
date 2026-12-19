@@ -17,6 +17,76 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// checkWorkingPause verifies versioned holds and unpause without claiming the current turn.
+func checkWorkingPause(
+	t *testing.T, ctx context.Context, c *operator.ClientWithResponses, id string,
+	snapshot func() *operator.WebTaskResponse,
+) {
+	t.Helper()
+	// Arrange a pending edit while another turn is still running.
+	before := snapshot().Chat
+	item := before.Controls.Queue[0]
+	pause := operator.WebPauseQueue{
+		OperationId: "hold",
+		ItemId:      item.Id,
+		Revision:    item.Revision - 1,
+	}
+	// Act against the pre-edit revision.
+	stale, err := c.PauseQueueWithResponse(ctx, id, pause)
+	// Assert the stale target cannot hold unrelated work.
+	require.NoError(t, err)
+	require.NotNil(t, stale.JSON409)
+	require.Equal(t, new("queue"), stale.JSON409.Field)
+	require.Equal(t, before, snapshot().Chat)
+
+	// Act with a current revision and replay the same operation.
+	pause.Revision = item.Revision
+	held, err := c.PauseQueueWithResponse(ctx, id, pause)
+	require.NoError(t, err)
+	require.NotNil(t, held.JSON202, string(held.Body))
+	replay, err := c.PauseQueueWithResponse(ctx, id, pause)
+	// Assert replay neither changes the item nor advances the queue twice.
+	require.NoError(t, err)
+	require.Equal(t, held.JSON202, replay.JSON202)
+	require.Equal(t, "completed", held.JSON202.Disposition)
+	controls := snapshot().Chat.Controls
+	require.True(t, controls.Paused)
+	require.True(t, controls.CanResume)
+	require.Equal(t, before.Controls.QueueRevision+1, controls.QueueRevision)
+	require.Equal(t, before.Controls.Queue, controls.Queue)
+
+	// Act with a second hold, then try the first tab's resume.
+	pause.OperationId = "hold-again"
+	again, err := c.PauseQueueWithResponse(ctx, id, pause)
+	require.NoError(t, err)
+	require.NotNil(t, again.JSON202)
+	resume := operator.WebResumeQueue{
+		OperationId: "unpause",
+		Revision:    controls.QueueRevision,
+	}
+	old, err := c.ResumeQueueWithResponse(ctx, id, resume)
+	// Assert a new hold invalidates the stale resume.
+	require.NoError(t, err)
+	require.NotNil(t, old.JSON409)
+	require.Equal(t, new("queue"), old.JSON409.Field)
+
+	// Act with a fresh queue revision.
+	resume.Revision++
+	unpaused, err := c.ResumeQueueWithResponse(ctx, id, resume)
+	require.NoError(t, err)
+	require.NotNil(t, unpaused.JSON202, string(unpaused.Body))
+	// Assert the receipt is not attached to the running attempt.
+	require.Equal(t, "completed", unpaused.JSON202.Disposition)
+	require.Nil(t, unpaused.JSON202.AttemptId)
+	require.Nil(t, unpaused.JSON202.Delivery)
+	require.Nil(t, unpaused.JSON202.ItemId)
+	require.Equal(t, new(resume.Revision+1), unpaused.JSON202.Revision)
+	after := snapshot().Chat
+	require.False(t, after.Controls.Paused)
+	require.Equal(t, before.AttemptId, after.AttemptId)
+	require.Equal(t, before.Controls.Queue, after.Controls.Queue)
+}
+
 // checkQueue exercises admission races on the real writer and verifies every dispatch.
 func checkQueue(
 	t *testing.T,
@@ -149,6 +219,7 @@ func checkQueue(
 		require.NoError(t, err)
 		require.NotNil(t, resume.JSON202, string(resume.Body))
 	} else {
+		checkWorkingPause(t, ctx, c, id, snapshot)
 		finish(1, nil)
 	}
 	// Assert settlement and B's claim are inseparable; no late edit can reach the driver.
@@ -160,6 +231,17 @@ func checkQueue(
 	})
 	require.NoError(t, e)
 	require.NotNil(t, late.JSON409)
+	// Act after the head was claimed.
+	tooLate, err := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
+		OperationId: "late-pause",
+		ItemId:      b,
+		Revision:    2,
+	})
+	// Assert the stale pause cannot hold D.
+	require.NoError(t, err)
+	require.NotNil(t, tooLate.JSON409)
+	require.Equal(t, new("queue"), tooLate.JSON409.Field)
+
 	// Act with a competing save against the next claim. Either ordering must match delivery.
 	active := receive("B2")
 	wg.Go(func() {
@@ -179,9 +261,34 @@ func checkQueue(
 	wg.Wait()
 	expected := map[int]string{202: "D2", 409: "D"}[<-statuses]
 	require.NotEmpty(t, expected)
-	finish(receive(expected), nil)
+	last := receive(expected)
 	if scenario == "pause" {
+		// Act by holding the last queued item before the current turn succeeds.
+		item := snapshot().Chat.Controls.Queue[0]
+		hold, err := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
+			OperationId: "edit-hold",
+			ItemId:      item.Id,
+			Revision:    item.Revision,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, hold.JSON202)
+		finish(last, nil)
+		// Assert automatic dispatch lost the race and the edit target is unchanged.
+		held := snapshot().Chat.Controls
+		require.True(t, held.CanResume)
+		require.Equal(t, []operator.WebPendingMessage{item}, held.Queue)
+		// Act by explicitly releasing the hold.
+		resume, err := c.ResumeQueueWithResponse(ctx, id, operator.WebResumeQueue{
+			OperationId: "resume-last",
+			Revision:    held.QueueRevision,
+		})
+		// Assert only the pending message is claimed.
+		require.NoError(t, err)
+		require.NotNil(t, resume.JSON202)
+		require.Equal(t, new(item.Id), resume.JSON202.ItemId)
 		finish(receive("E"), nil)
+	} else {
+		finish(last, nil)
 	}
 	view := snapshot()
 	require.True(t, view.Chat.CanSend)

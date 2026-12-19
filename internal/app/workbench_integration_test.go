@@ -300,6 +300,14 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.Equal(t, id, o.request.Request.ID)
 		require.NotEmpty(t, o.request.Proof)
 		require.Equal(t, "http://"+daemon.Addr(), o.request.DaemonURL)
+		if o.request.Request.BackendID != "" {
+			switch scenario {
+			case "auto-resume":
+				publishModel(t, ctx, o, 1, "vision", 1)
+			case "stop-images":
+				publishModel(t, ctx, o, 1, "limited", 1)
+			}
+		}
 		session := connectManagedTestMCP(t, ctx, o.request.DaemonURL+mcpwire.Path, o.request.Proof)
 		defer func() { _ = session.Close() }()
 		_, e := session.ListTools(ctx, nil)
@@ -764,14 +772,22 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 			stop = nil
 			daemon, client, stop = start()
 		}
+		publishModel(t, ctx, open, 2, "vision", chat.MaxImages)
 		finish()
+		known := snapshot().Chat.Controls
 		restart()
 		released := snapshot().Chat
 		require.Equal(t, "released", released.Status)
 		require.True(t, released.CanOpen)
 		require.True(t, released.CanSend)
-		require.False(t, released.Controls.CanSelectWorkflow)
-		checkReleasedControls(t, ctx, client, id, released.Epoch, options.JSON200.Revision)
+		require.True(t, released.Controls.CanSelectWorkflow)
+		require.Equal(t, known, released.Controls)
+		fresh, e := client.GetLaunchOptionsWithResponse(ctx)
+		require.NoError(t, e)
+		require.NotNil(t, fresh.JSON200)
+		checkReleasedControls(t, ctx, client, id, released.Epoch, fresh.JSON200.Revision, snapshot().Workflows[0])
+		require.Len(t, snapshot().Workflows, 2)
+		require.True(t, snapshot().Chat.Controls.Pending)
 
 		// Act without a separate Open and replay before native readiness.
 		message.OperationId, message.Text = "continue", "follow up"
@@ -783,6 +799,12 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		replay, e := upload.SendMessage(ctx, t, client, id, message)
 		require.NoError(t, e)
 		require.Equal(t, next.JSON202, replay.JSON202)
+
+		// Assert selectors remain visible while reconnecting, before the next discovery.
+		starting := snapshot().Chat
+		require.Equal(t, "starting", starting.Status)
+		require.Equal(t, known.Models, starting.Controls.Models)
+		require.Equal(t, known.CapabilityRevision, starting.Controls.CapabilityRevision)
 
 		// Assert a single resumed handle dispatches and settles the new attempt.
 		open = connect()
@@ -798,6 +820,8 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.NoError(t, barrier(uc.GuidedInputSent))
 		finish()
 		require.Equal(t, new(operator.WebSessionOutcomeCompleted), snapshot().Chat.Outcome)
+		require.EqualValues(t, 1, snapshot().Chat.Controls.CapabilityRevision)
+		require.False(t, snapshot().Chat.Controls.Pending)
 
 		// Act after a second release with a peer that fails the next open.
 		restart()

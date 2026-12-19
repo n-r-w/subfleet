@@ -351,6 +351,8 @@ func liveViewerLinks(
 	}
 	// Assert live grants work before any snapshot can issue them, including prompt and tool references.
 	links := viewerLinks(t, live, promptURI, targets)
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
 	for target, expected := range map[string]string{promptURI: "input", "tool.txt": "tool", viewerSource: "package main"} {
 		_, body := viewerRequest(t, e, http.MethodGet, viewerAPI+links[target], nil, 200)
 		var preview operator.WebFileResponse
@@ -360,11 +362,13 @@ func liveViewerLinks(
 			Id:   id,
 		}, preview.Origin)
 		require.Equal(t, viewerPath(cwd, target), preview.Path)
+		require.Equal(t, new(filepath.Clean(home)), preview.HomePath)
 		require.NotNil(t, preview.Text)
 		require.Contains(t, *preview.Text, expected)
 	}
 	// Act and assert the session snapshot exposes the same deduplicated capabilities.
 	detail := viewerSnapshot(t, e, id)
+	require.Equal(t, new(filepath.Clean(home)), detail.HomePath)
 	require.Equal(t, links, viewerLinks(t, detail.Entries, promptURI, targets))
 	return id, links
 }

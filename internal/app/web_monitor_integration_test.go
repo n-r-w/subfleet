@@ -472,6 +472,9 @@ agents:
 	require.NoError(t, err)
 	require.NotNil(t, empty.JSON200)
 	require.Zero(t, empty.JSON200.Total)
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	require.Equal(t, new(filepath.Clean(home)), empty.JSON200.HomePath)
 
 	// Act while watching only the fleet, before any delegation.
 	fleetCtx, cancelFleet := context.WithCancel(ctx)

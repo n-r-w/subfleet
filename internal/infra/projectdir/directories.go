@@ -16,18 +16,22 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
+// HomePath returns the absolute host prefix used for browsing and file references.
+func HomePath() mo.Option[string] {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return mo.None[string]()
+	}
+	return mo.Some(filepath.Clean(home))
+}
+
 // ListDirectories follows directory links while preserving their names for parent navigation.
 func (s *Service) ListDirectories(
 	ctx context.Context,
 	targetPath string,
 	showHidden bool,
 ) (workbench.DirectoryListing, error) {
-	home, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) {
-		home = ""
-	} else {
-		home = filepath.Clean(home)
-	}
+	home := HomePath().OrEmpty()
 	if strings.TrimSpace(targetPath) == "" {
 		targetPath = cmp.Or(home, string(filepath.Separator))
 	}

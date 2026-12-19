@@ -32,7 +32,7 @@ func mapControls(s chat.State) *webapi.WebControls {
 		ActiveOperation:    mo.EmptyableToOption(s.Active.OrEmpty().ID).ToPointer(),
 		CanQueue:           s.CanQueue(),
 		CanResume:          s.CanResume(),
-		CanSelectWorkflow:  s.ReadyIdle(),
+		CanSelectWorkflow:  s.CanSelectWorkflow(),
 		CanSteer:           s.CanSteer(),
 		CapabilityRevision: caps.Revision,
 		Steer:              caps.Steer,
@@ -94,6 +94,13 @@ func (s *Service) QueueMessage(
 	}
 }
 
+func queueItemCommand(kind, operation, task, text string, item, revision int64) Command {
+	cmd := taskCommand(kind, operation, task, text)
+	cmd.ItemID = item
+	cmd.Revision = revision
+	return cmd
+}
+
 // EditQueuedMessage admits one versioned operator request.
 func (s *Service) EditQueuedMessage(
 	ctx context.Context,
@@ -103,9 +110,7 @@ func (s *Service) EditQueuedMessage(
 	if err := readMetadata(req.Body, &b); err != nil {
 		return webapi.EditQueuedMessage400JSONResponse(uploadError(fieldMetadata, err)), nil
 	}
-	cmd := taskCommand(chat.Edit, b.OperationId, req.Id, b.Text)
-	cmd.ItemID = req.Item
-	cmd.Revision = b.Revision
+	cmd := queueItemCommand(chat.Edit, b.OperationId, req.Id, b.Text, req.Item, b.Revision)
 	if issue := cmd.readImages(req.Body, b.ImageIds); issue != nil {
 		return webapi.EditQueuedMessage400JSONResponse(*issue), nil
 	}
@@ -129,11 +134,9 @@ func (s *Service) WithdrawMessage(
 	ctx context.Context,
 	req webapi.WithdrawMessageRequestObject,
 ) (webapi.WithdrawMessageResponseObject, error) {
-	b := req.Params
-	cmd := taskCommand(chat.Withdraw, b.OperationId, req.Id, "")
-	cmd.ItemID = req.Item
-	cmd.Revision = b.Revision
-	receipt, err := s.workbench.Execute(ctx, cmd)
+	receipt, err := s.workbench.Execute(ctx, queueItemCommand(
+		chat.Withdraw, req.Params.OperationId, req.Id, "", req.Item, req.Params.Revision,
+	))
 	if err == nil {
 		return webapi.WithdrawMessage202JSONResponse(mapReceipt(receipt)), nil
 	}
@@ -145,6 +148,28 @@ func (s *Service) WithdrawMessage(
 		return webapi.WithdrawMessage409JSONResponse(detail), nil
 	default:
 		return webapi.WithdrawMessage500JSONResponse(detail), nil
+	}
+}
+
+// PauseQueue admits one versioned operator request.
+func (s *Service) PauseQueue(
+	ctx context.Context,
+	req webapi.PauseQueueRequestObject,
+) (webapi.PauseQueueResponseObject, error) {
+	receipt, err := s.workbench.Execute(ctx, queueItemCommand(
+		chat.Pause, req.Body.OperationId, req.Id, "", req.Body.ItemId, req.Body.Revision,
+	))
+	if err == nil {
+		return webapi.PauseQueue202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.PauseQueue400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.PauseQueue409JSONResponse(detail), nil
+	default:
+		return webapi.PauseQueue500JSONResponse(detail), nil
 	}
 }
 

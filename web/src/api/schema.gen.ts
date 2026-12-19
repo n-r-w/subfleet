@@ -455,6 +455,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/tasks/{id}/queue/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PauseQueue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/tasks/{id}/queue/resume": {
         parameters: {
             query?: never;
@@ -889,6 +905,7 @@ export interface components {
         };
         /** @description Transcript at last_event_seq and ordered history at the enclosing task cursor. */
         SessionDetailResponse: {
+            home_path?: string;
             /** Format: int64 */
             cursor: number;
             history: components["schemas"]["WebSessionActivity"][];
@@ -1239,6 +1256,7 @@ export interface components {
         WebFilePreviewKind: "markdown" | "text" | "image" | "pdf" | "oversized" | "binary";
         /** @description Metadata and optional inline text payload for one transcript-authorized file. */
         WebFileResponse: {
+            home_path?: string;
             token: string;
             origin: components["schemas"]["WebFileOrigin"];
             name: string;
@@ -1329,6 +1347,15 @@ export interface components {
             name: string;
             source: string;
         };
+        WebPauseQueue: {
+            /** Format: int64 */
+            item_id: number;
+            /**
+             * Format: int64
+             * @description Revision of the pending item, not the queue.
+             */
+            revision: number;
+        } & components["schemas"]["WebIntent"];
         WebPendingMessage: {
             images: components["schemas"]["WebImage"][];
             /** Format: int64 */
@@ -1643,6 +1670,7 @@ export interface components {
             reason?: string;
         };
         WebTasksResponse: {
+            home_path?: string;
             tasks: components["schemas"]["WebTaskCard"][];
             /** @description Counts after filtering but before pagination, in page traversal order. */
             groups: components["schemas"]["WebTaskGroup"][];
@@ -3228,6 +3256,59 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["WebUpload<WebQueuedMessage>"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    PauseQueue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebPauseQueue"];
             };
         };
         responses: {

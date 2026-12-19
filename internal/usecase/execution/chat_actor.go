@@ -30,6 +30,7 @@ type chatActor struct {
 	fault       error
 	jobs        chan chatJob
 	busy        bool
+	discovered  bool // The stored capabilities came from this handle, not a prior epoch.
 }
 
 type chatJob struct {
@@ -326,7 +327,11 @@ func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 		return ManagedChange{}, nil
 	}
 	c := change(r)
-	c.Record.State.Controls.Capabilities = a.available(r.State.Controls.Capabilities)
+	if a.discovered {
+		c.Record.State.Controls.Capabilities = a.available(r.State.Controls.Capabilities)
+	} else {
+		c.Record.State.Controls.Capabilities = chat.Capabilities{}
+	}
 	c.Record.State.Status = chat.Ready
 	if r.State.Delivery == execution.Preparing {
 		c.Record.State.Status = chat.Working

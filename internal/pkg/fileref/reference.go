@@ -26,8 +26,8 @@ const (
 var (
 	plainURI     = regexp.MustCompile(`(?:^|[^A-Za-z0-9+.-])((?i:file://).+)`)
 	otherScheme  = regexp.MustCompile(`(?i)^(?:[a-z][a-z0-9+.\-]*://|mailto:|javascript:|data:|tel:|about:)`)
-	fragmentLine = regexp.MustCompile(`(?i)^L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$`)
-	suffixLine   = regexp.MustCompile(`:(\d+)(?::\d+|-(\d+))?$`)
+	fragmentLine = regexp.MustCompile(`(?i)^L(\d+)(?:C\d+)?(?:[-–—]L?(\d+)(?:C\d+)?)?$`)
+	suffixLine   = regexp.MustCompile(`:(\d+)(?::\d+|[-–—](\d+))?$`)
 )
 
 // Ref is a resolved local path and optional line range.

@@ -79,6 +79,7 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 	}
 	format := classify(key.path, file.Path)
 	view := web.FileInspectView{
+		HomePath:          mo.EmptyableToOption(s.homeDir),
 		Token:             token,
 		Origin:            key.origin,
 		Name:              filepath.Base(key.path),

@@ -194,6 +194,7 @@ func (s *Service) GetSessionDetail(
 	}
 
 	return webcontroller.SessionDetailView{
+		HomePath:      mo.EmptyableToOption(s.homeDir),
 		Cursor:        history.Cursor,
 		History:       mergeActions(timeline, history.Actions),
 		ProjectKey:    key,

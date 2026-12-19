@@ -1167,6 +1167,7 @@ type SessionDetailResponse struct {
 	Cursor       int64                `json:"cursor"`
 	Entries      []TranscriptEntry    `json:"entries"`
 	History      []WebSessionActivity `json:"history"`
+	HomePath     *string              `json:"home_path,omitempty"`
 	LastEventSeq int64                `json:"last_event_seq"`
 	ProjectKey   string               `json:"project_key"`
 
@@ -1551,6 +1552,7 @@ type WebFilePreviewKind string
 type WebFileResponse struct {
 	// FileLinks Direct file and image grants for this Markdown preview, resolved beside the opened file.
 	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
+	HomePath  *string               `json:"home_path,omitempty"`
 
 	// Language Optional language hint for offline frontend syntax highlighting when preview_kind is text.
 	Language  *string `json:"language,omitempty"`
@@ -1649,6 +1651,15 @@ type WebModelChoice struct {
 type WebNativeCommand struct {
 	Name   string `json:"name"`
 	Source string `json:"source"`
+}
+
+// WebPauseQueue defines model for WebPauseQueue.
+type WebPauseQueue struct {
+	ItemId      int64  `json:"item_id"`
+	OperationId string `json:"operation_id"`
+
+	// Revision Revision of the pending item, not the queue.
+	Revision int64 `json:"revision"`
 }
 
 // WebPendingMessage defines model for WebPendingMessage.
@@ -2033,6 +2044,7 @@ type WebTasksResponse struct {
 	// Groups Counts after filtering but before pagination, in page traversal order.
 	Groups   []WebTaskGroup `json:"groups"`
 	HasMore  bool           `json:"has_more"`
+	HomePath *string        `json:"home_path,omitempty"`
 	Matching int            `json:"matching"`
 
 	// Projects Unfiltered project choices.
@@ -2329,6 +2341,9 @@ type OpenTaskJSONRequestBody = WebIntent
 
 // QueueMessageMultipartRequestBody defines body for QueueMessage for multipart/form-data ContentType.
 type QueueMessageMultipartRequestBody = WebUploadWebQueuedMessage
+
+// PauseQueueJSONRequestBody defines body for PauseQueue for application/json ContentType.
+type PauseQueueJSONRequestBody = WebPauseQueue
 
 // ResumeQueueJSONRequestBody defines body for ResumeQueue for application/json ContentType.
 type ResumeQueueJSONRequestBody = WebResumeQueue

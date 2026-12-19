@@ -87,6 +87,7 @@ func (s *Service) GetWebFile(
 		}
 	}
 	return webapi.GetWebFile200JSONResponse{
+		HomePath:          view.HomePath.ToPointer(),
 		Token:             view.Token,
 		Origin:            mapFileOrigin(view.Origin),
 		Name:              view.Name,

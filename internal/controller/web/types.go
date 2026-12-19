@@ -151,6 +151,7 @@ const (
 
 // FileInspectView contains metadata and optionally the bounded text preview.
 type FileInspectView struct {
+	HomePath          mo.Option[string]
 	Token             string
 	Origin            FileOrigin
 	Name              string
@@ -283,6 +284,7 @@ type SessionActivity struct {
 
 // SessionDetailView holds a session detail header together with its bounded transcript snapshot.
 type SessionDetailView struct {
+	HomePath      mo.Option[string]
 	Cursor        int64
 	History       []SessionActivity
 	ProjectKey    string

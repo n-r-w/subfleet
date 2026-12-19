@@ -738,6 +738,7 @@ model WebTaskCard {
 }
 
 model WebTasksResponse {
+  home_path?: string;
   tasks: WebTaskCard[];
   /** Counts after filtering but before pagination, in page traversal order. */
   groups: WebTaskGroup[];
@@ -822,6 +823,12 @@ model WebMessage extends WebQueuedMessage {
 model WebEditMessage extends WebQueuedMessage {
   /** Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all. */
   image_ids: string[];
+  revision: int64;
+}
+
+model WebPauseQueue extends WebIntent {
+  item_id: int64;
+  /** Revision of the pending item, not the queue. */
   revision: int64;
 }
 
@@ -1119,6 +1126,15 @@ op editQueuedMessage(@path id: string, @path item: int64, @multipartBody input: 
 @operationId("WithdrawMessage")
 @tag("web")
 op withdrawMessage(@path id: string, @path item: int64, @query operation_id: string, @query revision: int64): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/tasks/{id}/queue/pause")
+@operationId("PauseQueue")
+@tag("web")
+op pauseQueue(@path id: string, @body input: WebPauseQueue): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
   | { @statusCode status: 409; @body detail: WebCommandError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
@@ -1522,6 +1538,7 @@ model WebSessionActivity {
 
 /** Transcript at last_event_seq and ordered history at the enclosing task cursor. */
 model SessionDetailResponse {
+  home_path?: string;
   cursor: int64;
   history: WebSessionActivity[];
   project_key: string;
@@ -1676,6 +1693,7 @@ model WebFileErrorDetail {
 
 /** Metadata and optional inline text payload for one transcript-authorized file. */
 model WebFileResponse {
+  home_path?: string;
   token: string;
   origin: WebFileOrigin;
   name: string;

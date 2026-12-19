@@ -101,6 +101,13 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		contract.Components.Schemas["WebDirectoryEntry"].Required,
 	)
 
+	// Assert each independently opened surface can abbreviate host paths.
+	for _, name := range []string{"WebTasksResponse", "SessionDetailResponse", "WebFileResponse"} {
+		schema := contract.Components.Schemas[name]
+		require.Equal(t, "string", schema.Properties["home_path"].Type, name)
+		require.NotContains(t, schema.Required, "home_path")
+	}
+
 	// Assert launch, recovery and admission use the same generated web subset as browsing.
 	for path, id := range map[string]string{
 		"/api/v1/web/workspace-resolution":    "ResolveWorkspace",
@@ -108,6 +115,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		"/api/v1/web/tasks/{id}/open":         "OpenTask",
 		"/api/v1/web/tasks/{id}/messages":     "SendMessage",
 		"/api/v1/web/tasks/{id}/queue":        "QueueMessage",
+		"/api/v1/web/tasks/{id}/queue/pause":  "PauseQueue",
 		"/api/v1/web/tasks/{id}/queue/resume": "ResumeQueue",
 		"/api/v1/web/tasks/{id}/workflow":     "SelectWorkflow",
 	} {

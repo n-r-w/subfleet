@@ -85,6 +85,7 @@ type TaskGroup struct {
 
 // TasksPage includes unfiltered choices even for an empty search result.
 type TasksPage struct {
+	HomePath        mo.Option[string]
 	Tasks           []TaskCard
 	Groups          []TaskGroup
 	Projects        []TaskProject

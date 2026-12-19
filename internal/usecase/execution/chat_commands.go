@@ -21,6 +21,17 @@ func rejected(v chat.State, field string, cause error) (ManagedChange, error) {
 	}
 }
 
+func requiresActor(kind, status string) bool {
+	switch kind {
+	case chat.Edit, chat.Withdraw, chat.Pause:
+		return false
+	case chat.Send, chat.Resume, chat.Settings, chat.Workflow:
+		return status != chat.Released
+	default:
+		return true
+	}
+}
+
 func (m *managedRuntime) admit(
 	r ManagedRecord,
 	a *chatActor,
@@ -35,27 +46,18 @@ func (m *managedRuntime) admit(
 	if i.Kind == chat.Send && !v.CanSend() {
 		return ManagedChange{}, unavailable(v)
 	}
-	reopen := i.Kind == chat.Send && v.Status == chat.Released
-	if !reopen && i.Kind != chat.Edit && i.Kind != chat.Withdraw && (a == nil || a.epoch != v.Epoch) {
+	if requiresActor(i.Kind, v.Status) && (a == nil || a.epoch != v.Epoch) {
 		return ManagedChange{}, unavailable(v)
 	}
 	images, err := v.ResolveImages(i.Kind, req)
 	if err != nil {
 		return rejected(v, "images", err)
 	}
-	if i.Kind != chat.Send {
-		return m.admitControl(r, i, req, images)
+	c, err := m.admitControl(r, i, req, images)
+	if err == nil && v.Status == chat.Released && c.Record.State.InFlight() {
+		c, *proof = m.openChat(c.Record)
 	}
-	c := change(r)
-	if reopen {
-		c, *proof = m.openChat(r)
-	}
-	msg := c.Record.State.NewMessage(req.Text, images)
-	c.Record = begin(c.Record, msg, false)
-	if reopen {
-		c.Record.State.Status = chat.Starting
-	}
-	return c, nil
+	return c, err
 }
 
 func (m *managedRuntime) admitControl(
@@ -65,7 +67,10 @@ func (m *managedRuntime) admitControl(
 	images []chat.Image,
 ) (ManagedChange, error) {
 	switch i.Kind {
-	case chat.Queue, chat.Withdraw, chat.Edit, chat.Resume:
+	case chat.Send:
+		msg := r.State.NewMessage(req.Text, images)
+		return change(begin(r, msg, false)), nil
+	case chat.Queue, chat.Withdraw, chat.Edit, chat.Pause, chat.Resume:
 		return queueCommand(r, i, req, images)
 	case chat.Settings:
 		if !r.State.Select(req) {
@@ -82,7 +87,7 @@ func (m *managedRuntime) admitControl(
 }
 
 func (m *managedRuntime) selectWorkflow(r ManagedRecord, req chat.Request) (ManagedChange, error) {
-	if !r.State.ReadyIdle() {
+	if !r.State.CanSelectWorkflow() {
 		return ManagedChange{}, unavailable(r.State)
 	}
 	def, err := m.services.Catalog.ManagedDefinition(req.Workflow, req.CatalogRevision)
@@ -240,7 +245,7 @@ func queueCommand(r ManagedRecord, i chat.Intent, req chat.Request, images []cha
 	c := change(r)
 	v := &c.Record.State
 	switch i.Kind {
-	case chat.Queue, chat.Withdraw, chat.Edit:
+	case chat.Queue, chat.Withdraw, chat.Edit, chat.Pause:
 		msg, ok := v.MutateQueue(i.Kind, req, images)
 		if !ok {
 			return rejected(*v, "queue", chat.ErrUnavailable)
@@ -248,8 +253,13 @@ func queueCommand(r ManagedRecord, i chat.Intent, req chat.Request, images []cha
 		c.Pending = mo.Some(msg)
 		c.Remove = i.Kind == chat.Withdraw
 	case chat.Resume:
-		if req.Revision != v.Controls.QueueRevision {
+		if req.Revision != v.Controls.QueueRevision || !v.CanResume() {
 			return rejected(*v, "queue", chat.ErrUnavailable)
+		}
+		if v.InFlight() {
+			v.Controls.Paused = false
+			v.Controls.QueueRevision++
+			break
 		}
 		msg, ok := v.Claim(true)
 		if !ok {

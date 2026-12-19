@@ -62,6 +62,7 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	start := min(query.Offset, len(ordered))
 	end := start + min(query.Limit, len(ordered)-start)
 	return web.TasksPage{
+		HomePath: mo.EmptyableToOption(s.homeDir),
 		Tasks:    ordered[start:end],
 		Groups:   groups,
 		Projects: choices,

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
@@ -221,7 +222,9 @@ orchestrator:
 		return nil
 	}
 	settled := func(v *operator.WebTaskResponse) bool {
-		return v.Chat.Status != "working" && v.Chat.Status != "starting" && v.Chat.Controls.ActiveOperation == nil
+		// Stop can release the handle before its exclusion is cleared.
+		return !lo.FromPtr(v.Chat.Stopping) && v.Chat.Status != "working" && v.Chat.Status != "starting" &&
+			v.Chat.Controls.ActiveOperation == nil
 	}
 	if scenario == "startup-cancel" {
 		// Act when the peer has returned a transient catalog failure, before the next attempt.
@@ -270,7 +273,7 @@ orchestrator:
 			} else {
 				require.Equal(t, "released", v.Chat.Status)
 				require.True(t, v.Chat.CanSend)
-				require.False(t, v.Chat.Controls.CanSelectWorkflow)
+				require.True(t, v.Chat.Controls.CanSelectWorkflow)
 			}
 			return
 		}
