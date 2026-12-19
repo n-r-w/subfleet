@@ -36,17 +36,17 @@ Also covers FRQ.04, NRQ.02 and NRQ.04.
 
 **Actor:** Operator starting from an empty Workbench or an existing chat.
 
-**Pre-conditions:** The host has known workspaces and another eligible directory. A permitted workflow delegates its first task.
+**Pre-conditions:** The host has directories under the operator's home directory, with or without previously used workspaces. A permitted workflow delegates its first task.
 
-**Triggers:** Choose a workspace, configuration and optional workflow. Submit the first instruction. Repeat with a missing directory, unavailable assistant and a workflow that fails to start.
+**Triggers:** Open `New chat` from an empty Workbench (and again from an existing chat), browse host directories (and test manual path entry), select an orchestrator and optional workflow, and click `Start chat` once. Repeat with a missing directory, unavailable assistant and a workflow that fails to start.
 
 **Shall:**
-- Identify the actual host directory and chosen name before submission. Apply the selected workflow before task execution. Allow permitted delegation and clarification through chat without a separate CLI setup or approval screen.
-- On failure preserve the draft and correct choices, highlight the affected field or action in red, explain recovery in text and do not silently substitute another workspace, assistant or free-form execution.
+- Allow browsing host directories even with zero previous chats (starting at host home, with optional hidden-folder display and manual path entry). Launch in one `Start chat` click without a mandatory separate workspace-review click. Apply the selected workflow before task execution and reset workflow selection on Cancel. Allow permitted delegation and clarification through chat without a separate CLI setup or approval screen.
+- During startup show a clear startup status and `Cancel` (not `Stop`) without raw `launch bound` rows. On failure show one status in the header, replace `Stop` with `Retry launch` in the header lifecycle slot (when no active descendants remain), explain the failure once with expandable technical details, preserve the draft and correct choices, highlight the affected field or action in red, and do not silently substitute another workspace, assistant or free-form execution.
 
 ### How to test
 
-- Try both the picker and a custom path. Observe the first delegated task. Make each failure occur separately, work in another chat while launch is pending, then correct the problem and retry.
+- Start from a fresh state directory with zero historical workspaces, browse folders to a target directory, and launch in one click; repeat with a typed custom path. Observe startup and the first delegated task. Make each failure occur separately, work in another chat while launch is pending, then correct the problem and retry.
 
 ### Examples
 
@@ -161,12 +161,12 @@ Also covers FRQ.01, FRQ.02 and FRQ.07.1.
 **Triggers:** Start a reply, submit guidance, then repeat with rejection or with completion just before delivery.
 
 **Shall:**
-- When idle, offer Send. While working, offer Queue and only the supported Steer action. Indicate the Enter action. A state change does not put Steer or Stop under the pointer in place of Send or Queue.
+- When idle, offer `Send`. While working, show one trailing submission button (`Queue` by default, or `Steer` when chosen in the header settings menu and supported by the active session, automatically falling back to `Queue` when steering is unsupported). Indicate the Enter action on that button. A state change does not put `Stop` under the pointer or silently convert a failed Steer into Queue.
 - Apply successful guidance to the current reply. If it cannot be delivered, report that fact, preserve the text and do not start or queue another turn.
 
 ### How to test
 
-- Observe the recipient and active task at delivery. Try the same correction using Queue. Switch to the non-steering chat and check its controls.
+- Observe the recipient and active task at delivery in `Queue` mode, switch the header setting to `Steer` and repeat. Switch to the non-steering chat and verify the button stays `Queue`. Test a late Steer when the turn finishes first.
 
 ### Examples
 
@@ -210,7 +210,7 @@ Also covers FRQ.07.1, FRQ.11.1 and FRQ.12.
 
 **Shall:**
 - Insert the trigger at the caret and keep input focus. Selection fills the draft without executing it. Distinguish command sources and retain Subfleet semantics for reserved names.
-- Never enqueue a local command or send its draft image. New chat opens in the current workspace. Stop presents its scope using the header's availability rule. Workflow selection is disabled while working. When idle, permit only allowed choices and confirm replacement.
+- Never enqueue a local command or send its draft image. New chat opens in the current workspace. Stop uses the header's availability rule, showing `Stop` for a leaf and `Review stop…` when active descendants require confirmation. Workflow selection is disabled while working. When idle, permit only allowed choices and confirm replacement.
 
 ### How to test
 
@@ -257,7 +257,7 @@ Also covers FRQ.07, FRQ.11 and NRQ.04.
 **Triggers:** Request Stop from the chat header, cancel once and then confirm. Repeat through `/stop` and with a descendant that cannot stop immediately.
 
 **Shall:**
-- Keep Stop away from submission controls. Identify the target and active descendant count before cascading. Cancellation changes nothing.
+- Keep the header lifecycle slot away from submission controls: `Cancel` during pre-input startup, `Stop` while stoppable work exists, and `Retry launch` / `Resume chat` on recoverable failure when no active descendants remain. Identify the target and active descendant count before cascading. Cancellation changes nothing.
 - Distinguish stopping from stopped. Stop the selected chat and its active descendants, including work starting during the request. Preserve prior and concurrent completions. Identify any work that could not be stopped. Leave unrelated work untouched and queued messages paused.
 
 ### How to test
@@ -364,7 +364,7 @@ Also covers FRQ.12, FRQ.16 and NRQ.02.
 
 `invoice.ts` has different edits on `main` and `fix/tax`. Each view opens its own edit. A file unique to `fix/tax` never appears in `main` suggestions. A non-Git folder offers file mentions without claiming a clean checkout.
 
-## FRQ.16.3: Preserve independent panel preferences
+## FRQ.16.3: Predictable independent panel visibility
 
 Also covers NRQ.03 and NRQ.04.
 
@@ -372,21 +372,21 @@ Also covers NRQ.03 and NRQ.04.
 
 **Actor:** Operator using the same workspace at different window widths.
 
-**Pre-conditions:** Both side panels are pinned on desktop.
+**Pre-conditions:** Both side panels are open on desktop.
 
-**Triggers:** Narrow the window until one column fits, pin and unpin each side, hide and reopen the visible column, then widen and reload. Repeat in reverse order.
+**Triggers:** Toggle left (`Chats`) and right (`Activity` / `Changes`) panels from their respective top-bar corners, reload, narrow the window to single-column and mobile widths, open/close overlays via toggle, `×`, backdrop and `Escape`, and press browser `Back` after closing the right panel.
 
 **Shall:**
-- Keep stored pin states independent of visibility. Show the real preference on each icon and explain deferred docking. Do not evict an existing column when another is pinned. Do not reserve space for hidden panels.
-- Restore the preferred layout when space returns. Preserve compact controls, accessible names, theme choices and a single composer toolbar. Keep all views reachable on narrow screens.
+- Show familiar directional sidebar toggles in the left and right corners of the top bar with clear open/closed state and no separate `Pin` controls. Persist desktop open/closed state per panel across tasks and reloads. Do not reserve space for hidden panels.
+- Closing one panel must never automatically open the opposite panel. Browser `Back` navigation must never reopen an explicitly closed panel or block docking when space returns. Preserve compact controls, accessible names, theme choices and a single composer toolbar. Keep all views reachable on narrow screens.
 
 ### How to test
 
-- Check both pin orders at widths accommodating two, one and no side columns. Use the toolbar, ×, Escape and backdrop clicks. Close the inspector while a review remains open.
+- Test toggles at wide, medium and narrow widths. Close the visible panel at medium width and verify the opposite panel stays closed. Open Changes in narrow overlay, close it, press `Back` and widen to desktop, verifying it stays closed and can reopen cleanly. Close the inspector while a review remains open.
 
 ### Examples
 
-With room for one side column, the right panel opens over the chat with a filled pin while the left stays docked. Hiding the left frees the column. Closing the right inspector does not close an open diff.
+- At wide width, clicking the left sidebar toggle hides `Chats` without affecting `Activity`/`Changes`. At narrow width, closing `Changes` and pressing `Back` does not bring `Changes` back onto the screen. Closing the right inspector does not close an open diff.
 
 ## FRQ.16.4: Navigate through a review without replaying work
 

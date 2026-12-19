@@ -3,1038 +3,817 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Subfleet · Workbench concept</title>
+<title>Subfleet · Web Workbench conceptual mockup</title>
 <style>
-* { box-sizing:border-box }
-[hidden] { display:none !important }
-body { margin:0; color:var(--foreground,#202936); background:var(--background,#fff); font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif }
-#monitor, dialog {
-  color-scheme:dark; --base:#0e1116; --paper:#161b22; --hover:#1f2630; --wash:#1c2430; --line:#30363d;
-  --ink:#e6edf3; --dim:#9da7b3; --blue:#79c0ff; --green:#7ee787; --red:#ff8581; --amber:#e3b341; --alert:#361c20;
-  color:var(--ink); background:var(--base); border:1px solid var(--line)
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--background, #0d1117);
+  color: var(--foreground, #e6edf3);
+  font: 12.5px/1.4 var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
-body.light #monitor, body.light dialog {
-  color-scheme:light; --base:#f5f7fa; --paper:#fff; --hover:#f0f4f8; --wash:#e6f4ff; --line:#d9dee5;
-  --ink:#1f2328; --dim:#59636e; --blue:#0550ae; --green:#116329; --red:#cf1322; --amber:#975800; --alert:#fff0ef
+
+.preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 10px;
+  background: #161b22;
+  border-bottom: 1px solid #30363d;
+  color: #8b949e;
+  font-size: 11.5px;
 }
-button, input, select, textarea { font:inherit; color:inherit; min-width:0 }
-button, select, input { background:var(--base); border:1px solid var(--line); border-radius:3px; padding:1px 7px; min-height:24px }
-button, select, summary { cursor:pointer }
-button { white-space:nowrap }
-button:hover:not(:disabled), .selected { color:var(--blue); background:var(--hover) }
-:disabled { opacity:.5; cursor:default }
-:focus-visible { outline:1px solid var(--blue); outline-offset:1px }
-.primary { background:#1668dc; color:white; border-color:#1668dc }
-.primary:hover:not(:disabled) { color:white; background:#1677ff }
-#list .error { margin:6px }
-#list .row { font-size:11.5px; gap:4px; margin-top:3px }
-#list time { margin-left:auto }
-#filter.selected { border-color:var(--blue) }
-#detail .current { background:var(--wash); color:var(--blue); box-shadow:inset 2px 0 #1677ff }
-.stop { color:var(--red) }
-.stop:hover:not(:disabled) { color:var(--red); background:var(--alert); border-color:currentColor }
-.plain, .link { background:none; border-color:transparent }
-.link { color:var(--blue); padding:0; min-height:0; text-decoration:underline; white-space:normal }
-.row { display:flex; align-items:center; gap:6px; min-width:0; flex-wrap:wrap }
-.between { justify-content:space-between }
-.stack { display:grid; gap:8px; min-width:0 }
-h1,h2,p { margin:0; overflow-wrap:anywhere }
-h1 { font-size:14px; font-weight:600 }
-h2, #list summary { font-size:11.5px; text-transform:uppercase; letter-spacing:.06em; font-weight:600; color:var(--dim) }
-small, .muted, time { color:var(--dim); font-size:11.5px }
-small { display:block; overflow-wrap:anywhere }
-time,code,pre,.count { font:11.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace }
-.good { color:var(--green) }
-.live { color:var(--blue) }
-.bad { color:var(--red) }
-.tag { font-size:11px; padding:1px 5px; background:var(--base); border-radius:2px }
-.bar { padding:6px 12px; background:var(--paper); border-bottom:1px solid var(--line) }
-.bar strong { display:inline-flex; align-items:center; gap:6px; font-size:15px }
-.bar, .bar > .row { flex-wrap:nowrap; white-space:nowrap }
-#connection { display:inline-flex; align-items:center }
-#reconnect { color:var(--red); border-color:currentColor; font-size:12px }
-#reconnect:hover { background:var(--alert) }
-@media (max-width:370px) { #reload span { display:none } }
-#work { height:640px; display:flex; position:relative; overflow:hidden; isolation:isolate }
-nav, aside, main { min-width:0; display:flex; flex-direction:column }
-nav, aside { background:var(--paper); width:252px; flex:none; border-right:1px solid var(--line) }
-aside { width:288px; border-right:0; border-left:1px solid var(--line) }
-nav.closed, aside.closed { display:none }
-.scroll { overflow:auto; flex:1; min-height:0; scrollbar-width:thin; overflow-wrap:anywhere }
-nav > .row, #filters { padding:5px 10px }
-nav .row:first-child { padding-top:9px }
-nav > .chat-actions { border-top:1px solid var(--line); padding-block:8px; flex-wrap:nowrap }
-.chat-actions .primary { margin-right:6px }
-#search { flex:1; width:0 }
-#filters { gap:5px }
-#filters input { min-height:0 }
-#filters select { max-width:100% }
-#list summary, #list h3 { margin:0; padding:6px 10px; background:var(--base); border-block:1px solid var(--line) }
-#list h3 { font-weight:500; font-size:12px }
-.chat, .session { display:block; text-align:left; white-space:normal; overflow-wrap:anywhere; width:100%; padding:7px 10px; background:none; border:0; border-bottom:1px solid var(--line); border-radius:0 }
-.chat.selected { background:var(--wash); box-shadow:inset 3px 0 #1677ff; color:var(--ink) }
-.chat small, .session small { margin-top:3px }
-main { flex:1 }
-header { padding:7px 12px; background:var(--paper); border-bottom:1px solid var(--line); gap:8px; display:flex; align-items:center }
-header > div { flex:1; min-width:0 }
-#messages { padding:12px 16px; line-height:1.55 }
-#messages > * { margin-bottom:10px }
-.mine { background:var(--wash); border-left:2px solid #1677ff; padding:7px 10px; white-space:pre-wrap }
-#messages summary, .event { background:var(--paper); border:1px solid var(--line); border-radius:4px; padding:5px 8px; font-size:12px }
-#messages details p { font-size:12px; margin:4px 0; padding-left:12px }
-.event { display:flex; align-items:baseline; gap:7px; flex-wrap:wrap }
-.event time { margin-left:auto }
-#messages .event { margin-bottom:5px }
-#messages details .event { padding:2px 6px; border:0; margin:2px 0 }
-.note, .error { background:var(--paper); border:1px solid var(--line); border-radius:4px; padding:8px }
-[aria-invalid="true"] { border-color:var(--red) }
-.error { background:var(--alert); color:var(--red); border-color:currentColor }
-.tabs { padding:0 10px; border-bottom:1px solid var(--line); display:flex; gap:12px }
-.tabs button { border:0; border-radius:0; color:var(--dim); background:none; padding:6px 1px }
-.tabs button.selected { border-bottom:2px solid #1677ff; color:var(--ink) }
-.tabs .panel-actions { display:flex; gap:4px; margin-left:auto; padding-left:8px; border-left:1px solid var(--line) }
-.tabs .pin, .tabs .dismiss, .pin, .dismiss { padding:1px 5px; font-size:12px; color:var(--dim); background:transparent; border:1px solid transparent }
-.pin[aria-pressed=true] { color:var(--blue); background:var(--wash); border-color:var(--line) }
-.icon { width:16px; height:16px; vertical-align:middle; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round }
-.pin[aria-pressed=true] .icon { fill:currentColor }
-button:has(> .icon), .tabs button:has(> .icon) { display:inline-flex; align-items:center; justify-content:center; padding:3px; min-width:24px; gap:4px }
-#chats h2 { margin-right:auto }
-.pin:hover:not(:disabled), .dismiss:hover { background:var(--hover); color:var(--ink) }
-.tabs { align-items:center; gap:5px }
-#progressTab, #filesTab { font-size:12px; margin-right:4px }
-#progress { font-size:11.5px; white-space:nowrap }
-.headline { display:flex; align-items:center; gap:8px; min-width:0 }
-.headline h1 { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.headline .stop { flex:none; margin-left:3px; color:var(--red); display:flex; align-items:center; gap:5px }
-.headline .stop::before { content:""; width:8px; height:8px; background:currentColor; border-radius:1px }
-#context { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-#activityCount { font-size:11.5px; color:var(--blue); padding:1px 4px; background:var(--wash) }
-#detail h2, #detail > small { padding:8px 10px }
-.steps { list-style:none; margin:0; padding:0 10px 8px; color:var(--dim); border-bottom:1px solid var(--line) }
-.steps li { padding:1px 0 }
-.files { padding:5px 7px }
-.files summary { color:var(--dim); font-size:12px; padding:3px 0; overflow-wrap:anywhere }
-.files summary .count { float:right }
-.file { display:flex; gap:6px; width:100%; padding:2px 0 2px 16px; align-items:center; border:0; background:none }
-.file .path { flex:1; overflow:hidden; text-align:left; text-overflow:ellipsis }
-.file b { width:14px; font-size:11px }
-.file svg { width:13px; height:15px; color:var(--blue) }
-#footer { padding:6px 10px 10px }
-.sheetTitle { position:sticky; top:-12px; margin:-12px -12px 4px; padding:8px 10px; background:var(--paper); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; z-index:1 }
-.sheetTitle h1 { min-width:0; font-size:13px }
-.sheetTitle .dismiss { margin-left:auto }
-.sheetTitle .stop { flex:none }
-.entry { display:flex; gap:7px; align-items:baseline; padding:6px 0; border-bottom:1px solid var(--line) }
-.entry .tag, .entry time { flex:none }
-.entry .tag { min-width:58px; text-align:center }
-.entry .message { flex:1; min-width:0; overflow-wrap:anywhere }
-.entry time { margin-left:auto }
-#sheet .stack { gap:3px }
-#sheet .files { padding:3px }
-.session.nested { padding-left:25px }
-.session.nested::before { content:'↳'; margin-left:-15px; position:absolute; color:var(--dim) }
-.session .row { flex-wrap:nowrap }
-#detail .sticky { position:sticky; top:0; background:var(--paper); border-bottom:1px solid var(--line) }
-#box { border:1px solid var(--line); background:var(--paper); border-radius:6px; padding:7px 8px; position:relative }
-#box:focus-within { border-color:var(--blue) }
-textarea { width:100%; border:0; background:transparent; resize:none; display:block; padding:2px; min-height:42px; max-height:150px; field-sizing:content }
-textarea:focus { outline:none }
-#tools { gap:6px; margin-top:5px; flex-wrap:nowrap }
-#tools button { flex:none }
-#tools #options { margin-left:auto; min-width:0; font-size:12px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; flex:0 1 auto }
-#options::after { content:' ▾' }
-#tools #options:hover { color:var(--ink) }
-#tools #plus { margin-right:auto }
-#plus .icon { width:18px; height:18px }
-#palette, #quick, #settings { position:absolute; bottom:calc(100% + 4px); left:0; max-width:100%; z-index:2; box-shadow:0 4px 12px #0002 }
-#palette { width:310px }
-#quick { width:180px }
-#quick button, #palette button { display:flex; align-items:center; gap:8px; width:100%; text-align:left; white-space:normal; padding:4px 6px }
-#quick button span { margin-left:auto; color:var(--dim) }
-#settings { left:auto; right:0; width:230px }
-#settings select { margin:2px 0 6px; width:100% }
-#settings .row { margin-bottom:5px }
-@media (max-width:480px) { .headline { gap:5px } .headline h1 { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical } }
-#pending { max-height:142px; overflow:auto; font-size:12px; overflow-wrap:anywhere }
-#pending textarea { min-height:32px; flex:1; border:1px solid var(--blue); background:var(--base); border-radius:3px; padding:4px }
-#pending .row { padding:2px 0 }
-#image svg { width:32px; height:22px; vertical-align:middle; margin-right:6px }
-#monitor #rename { min-width:17px; padding:0; color:var(--dim) }
-#name { overflow-wrap:anywhere }
-#messages .turn-time { display:block; font-size:11px; margin:4px 0; color:var(--dim) }
-#messages .turn-time:not(:first-child) { padding-top:6px; border-top:1px solid var(--line) }
-#messages .generating { color:var(--blue); font-size:12px }
-#messages .reply time { float:right; margin:2px 0 2px 8px }
-.copyable { position:relative }
-.copy-message { position:absolute; top:-1px; right:0; color:var(--dim); opacity:0; pointer-events:none }
-.entry .copy-message { top:4px }
-.mine .copy-message { top:-22px }
-.copyable:hover .copy-message, .copy-message:focus-visible, .copy-message.copied { opacity:1; pointer-events:auto }
-@media (hover:hover) and (pointer:fine) {
-  .copyable:is(:hover,:has(.copy-message:focus-visible,.copy-message.copied)) > time { visibility:hidden }
-  .mine.copyable:hover::before { content:''; position:absolute; inset:-22px 0 auto; height:22px }
+.preview-btn {
+  appearance: none;
+  border: 1px solid #30363d;
+  background: #1c2128;
+  color: #e6edf3;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font: 11.5px/1.2 inherit;
+  cursor: pointer;
 }
-.copy-message.copied { color:var(--green) }
-.copy-message .icon { width:15px; height:15px }
-#copyText { max-height:260px; border:1px solid var(--line); padding:6px; background:var(--base) }
-@media (pointer:coarse), (hover:none) {
-  #monitor .copyable { min-height:36px; padding-right:40px }
-  #monitor .copy-message { opacity:1; pointer-events:auto; top:2px; right:2px; min-height:32px; min-width:32px }
+.preview-btn:hover { background: #21262d; }
+.preview-btn.active { background: #1f6feb; border-color: #1f6feb; color: #ffffff; }
+.preview-note {
+  padding: 6px 10px;
+  font-size: 11px;
+  color: #8b949e;
+  background: #0d1117;
+  border-top: 1px solid #21262d;
 }
-@media (hover:hover) and (pointer:fine) and (max-width:520px) {
-  #monitor .copy-message { min-height:24px; min-width:24px }
+
+.sf-app {
+  --sf-bg: #0d1117;
+  --sf-surface: #161b22;
+  --sf-elevated: #1c2128;
+  --sf-hover: #21262d;
+  --sf-selected: #13233a;
+  --sf-border: #30363d;
+  --sf-border-soft: #21262d;
+  --sf-text: #e6edf3;
+  --sf-text-muted: #8b949e;
+  --sf-text-dim: #6e7681;
+  --sf-blue: #58a6ff;
+  --sf-blue-bg: rgba(56, 139, 253, 0.15);
+  --sf-blue-border: rgba(56, 139, 253, 0.4);
+  --sf-green: #3fb950;
+  --sf-green-text: #7ee787;
+  --sf-green-bg: rgba(46, 160, 67, 0.16);
+  --sf-amber-text: #e3b341;
+  --sf-amber-bg: rgba(210, 153, 34, 0.16);
+  --sf-red-text: #ffa198;
+  --sf-red-bg: rgba(248, 81, 73, 0.14);
+  --sf-red-border: rgba(248, 81, 73, 0.4);
+  --sf-purple-text: #d2a8ff;
+  --sf-purple-bg: rgba(163, 113, 247, 0.16);
+  --sf-cyan-text: #79c0ff;
+  --sf-cyan-bg: rgba(56, 139, 253, 0.15);
+  --sf-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  color-scheme: dark;
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  display: flex;
+  flex-direction: column;
+  height: 600px;
+  position: relative;
 }
-#pending:not(:empty) { background:var(--paper); border:1px solid var(--line); padding:4px 8px; margin-bottom:5px }
-#pending span { min-width:0; flex:1 }
-#sheet { position:absolute; inset:0 var(--inspector,0px) 0 auto; width:min(600px,calc(100% - var(--inspector,0px))); background:var(--paper); border-left:1px solid var(--line); z-index:5; padding:12px; overflow:auto; overflow-wrap:anywhere; box-shadow:-8px 0 24px #0003 }
-#sheet:focus { outline:none }
-#sheet .tabs { padding:0 }
-#shade { position:absolute; inset:0; background:#080d1660; z-index:2 }
-#work.reviewing #shade { z-index:4 }
-#work.reviewing.side #info { position:relative; z-index:5 }
-#work.reviewing.side #info.overlay { position:absolute }
-#palette .picked { background:var(--wash); color:var(--blue) }
-#queue { min-width:68px }
-#tools #send { min-width:68px }
-#draft { resize:none; overflow:auto }
-#context { cursor:help }
-#tools #options { min-width:36px }
-#tools kbd { font:12px system-ui; opacity:.85; margin-left:3px }
-#quick .plain:focus-visible { background:var(--wash) }
-pre { background:var(--base); padding:10px; white-space:pre-wrap; overflow-wrap:anywhere }
-dialog { width:min(385px,94%); padding:14px; border-radius:4px }
-dialog::backdrop { background:#10172588 }
-label { font-size:12px }
-label select, label input:not([type=checkbox]) { display:block; width:100%; font-size:13px; margin-top:3px }
-.demo { font-size:12px; margin:8px 0 }
-.demo button, .demo select { background:var(--secondary,#f2f4f7); color:var(--secondary-foreground,#293344); border-color:var(--border,#ddd) }
-.demo button:hover:not(:disabled) { background:var(--accent,#e0e8f4); color:var(--accent-foreground,#193458) }
-.demo p { opacity:.8 }
-nav.overlay,aside.overlay { position:absolute; inset:0 auto 0 0; z-index:3; max-width:100%; overflow:auto }
-aside.overlay { right:0; left:auto }
-@media(max-width:520px) {
-  #monitor button, #monitor select, #monitor #rename { min-height:32px; min-width:32px }
-  #monitor .link { min-width:0; min-height:0 }
-  #monitor #send, #monitor #queue { min-width:65px }
-  #monitor #options { min-width:25px }
-  .headline .stop { padding:0 4px }
-  .headline .stop::before { display:none }
-  header { padding:6px; flex-wrap:wrap }
-  #footer { padding:0 6px 6px }
-  #messages { padding:8px }
-  .row { gap:4px }
-  .bar { padding:5px }
+.sf-app.light {
+  --sf-bg: #f6f8fa;
+  --sf-surface: #ffffff;
+  --sf-elevated: #f6f8fa;
+  --sf-hover: #eaeef2;
+  --sf-selected: #ddf4ff;
+  --sf-border: #d0d7de;
+  --sf-border-soft: #e5e9ee;
+  --sf-text: #1f2328;
+  --sf-text-muted: #59636e;
+  --sf-text-dim: #6e7781;
+  --sf-blue: #0969da;
+  --sf-blue-bg: #ddf4ff;
+  --sf-blue-border: #54aeff;
+  --sf-green: #1a7f37;
+  --sf-green-text: #116329;
+  --sf-green-bg: #dafbe1;
+  --sf-amber-text: #7d4e00;
+  --sf-amber-bg: #fff8c5;
+  --sf-red-text: #a40e26;
+  --sf-red-bg: #ffebe9;
+  --sf-red-border: #ff8182;
+  --sf-purple-text: #8250df;
+  --sf-purple-bg: #fbefff;
+  --sf-cyan-text: #0969da;
+  --sf-cyan-bg: #ddf4ff;
+  color-scheme: light;
 }
+
+.sf-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+.sf-topbar {
+  height: 34px;
+  flex: none;
+  background: var(--sf-surface);
+  border-bottom: 1px solid var(--sf-border);
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  position: relative;
+}
+.sf-topbar-left, .sf-topbar-right { display: flex; align-items: center; gap: 6px; }
+.sf-brand { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
+.sf-brand img { width: 18px; height: 18px; display: block; }
+
+.sf-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 4px; line-height: 1.35; white-space: nowrap; }
+.sf-pill-green { background: var(--sf-green-bg); color: var(--sf-green-text); }
+.sf-pill-blue { background: var(--sf-blue-bg); color: var(--sf-blue); }
+.sf-pill-amber { background: var(--sf-amber-bg); color: var(--sf-amber-text); }
+.sf-pill-red { background: var(--sf-red-bg); color: var(--sf-red-text); }
+.sf-pill-purple { background: var(--sf-purple-bg); color: var(--sf-purple-text); }
+.sf-pill-muted { background: var(--sf-elevated); color: var(--sf-text-muted); border: 1px solid var(--sf-border-soft); }
+
+.sf-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 24px; padding: 0 8px; border-radius: 5px;
+  border: 1px solid var(--sf-border); background: var(--sf-elevated); color: var(--sf-text);
+  font: 11.5px/1 inherit; font-weight: 500; cursor: pointer; white-space: nowrap;
+}
+.sf-btn:hover:not(:disabled) { background: var(--sf-hover); border-color: var(--sf-text-dim); }
+.sf-btn:disabled { opacity: 0.45; cursor: default; }
+.sf-btn-icon { width: 24px; padding: 0; }
+.sf-btn-toggle.on { background: var(--sf-selected); border-color: var(--sf-blue-border); color: var(--sf-blue); }
+.sf-btn-primary { background: #1f6feb; border-color: #1f6feb; color: #ffffff; }
+.sf-btn-primary:hover:not(:disabled) { background: #388bfd; border-color: #388bfd; }
+.sf-btn-danger { background: var(--sf-red-bg); border-color: var(--sf-red-border); color: var(--sf-red-text); }
+.sf-btn-danger:hover:not(:disabled) { background: rgba(248, 81, 73, 0.25); }
+.sf-btn-ghost { background: transparent; border-color: transparent; color: var(--sf-text-muted); }
+.sf-btn-ghost:hover:not(:disabled) { background: var(--sf-hover); color: var(--sf-text); }
+
+.sf-popover {
+  position: absolute;
+  top: 36px;
+  right: 8px;
+  width: 240px;
+  background: var(--sf-surface);
+  border: 1px solid var(--sf-border);
+  border-radius: 7px;
+  padding: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sf-popover-title { font-size: 11.5px; font-weight: 700; color: var(--sf-text); }
+.sf-radio-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 5px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.sf-radio-row:hover { background: var(--sf-elevated); }
+.sf-radio-row small { display: block; color: var(--sf-text-muted); font-size: 10.5px; margin-top: 1px; }
+
+.sf-body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
+
+.sf-left {
+  width: 216px; flex: none; background: var(--sf-surface); border-right: 1px solid var(--sf-border);
+  display: flex; flex-direction: column; min-height: 0;
+}
+.sf-left.hidden { display: none; }
+.sf-left-tools { padding: 6px; border-bottom: 1px solid var(--sf-border-soft); display: flex; gap: 5px; }
+.sf-input {
+  flex: 1; min-width: 0; height: 24px; padding: 0 7px; border-radius: 5px;
+  border: 1px solid var(--sf-border); background: var(--sf-bg); color: var(--sf-text); font: 11.5px/1 inherit;
+}
+.sf-input:focus { outline: none; border-color: var(--sf-blue); }
+.sf-list { flex: 1; overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 8px; }
+.sf-group-head { padding: 0 4px 3px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--sf-text-muted); }
+.sf-chat-card {
+  border: 1px solid var(--sf-border-soft); background: var(--sf-bg); border-radius: 5px;
+  padding: 6px 8px; cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+  text-align: left; width: 100%; color: inherit;
+}
+.sf-chat-card + .sf-chat-card { margin-top: 4px; }
+.sf-chat-card:hover { background: var(--sf-elevated); border-color: var(--sf-border); }
+.sf-chat-card.selected { background: var(--sf-selected); border-color: var(--sf-blue-border); box-shadow: inset 3px 0 0 var(--sf-blue); }
+.sf-chat-title { font-weight: 600; font-size: 12px; line-height: 1.28; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sf-chat-meta { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.sf-chat-tags { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.sf-time { font-family: var(--sf-mono); font-size: 10.5px; color: var(--sf-text-dim); flex: none; }
+
+.sf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--sf-bg); }
+.sf-main-header {
+  padding: 7px 10px; background: var(--sf-surface); border-bottom: 1px solid var(--sf-border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.sf-main-title-wrap { min-width: 0; flex: 1; }
+.sf-main-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sf-main-title { font-size: 13px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-main-sub { margin-top: 2px; font-size: 11px; color: var(--sf-text-muted); display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sf-mono { font-family: var(--sf-mono); }
+.sf-main-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+
+.sf-scroll { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+
+.sf-msg-card {
+  background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 6px;
+  padding: 7px 10px 8px; display: flex; flex-direction: column; gap: 4px;
+}
+.sf-msg-card.answer { border-left: 3px solid var(--sf-green); }
+.sf-msg-card.user { background: var(--sf-selected); border-color: var(--sf-blue-border); border-left: 3px solid var(--sf-blue); }
+.sf-msg-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sf-msg-head-left { display: flex; align-items: center; gap: 6px; }
+.sf-msg-body { font-size: 12.5px; line-height: 1.48; color: var(--sf-text); width: 100%; }
+.sf-msg-body p { margin: 0 0 4px; }
+.sf-msg-body p:last-child { margin-bottom: 0; }
+.sf-msg-body ol { margin: 2px 0 0; padding-left: 17px; }
+.sf-msg-body li { margin-bottom: 3px; }
+.sf-msg-body code { font-family: var(--sf-mono); font-size: 11px; background: var(--sf-bg); padding: 0 4px; border-radius: 3px; border: 1px solid var(--sf-border-soft); }
+
+.sf-step { background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 5px; overflow: hidden; }
+.sf-step summary { list-style: none; display: flex; align-items: center; gap: 6px; padding: 5px 8px; cursor: pointer; user-select: none; }
+.sf-step summary::-webkit-details-marker { display: none; }
+.sf-step summary:hover { background: var(--sf-elevated); }
+.sf-chev { color: var(--sf-text-dim); font-size: 10px; width: 10px; text-align: center; flex: none; transition: transform .12s; }
+.sf-step[open] .sf-chev { transform: rotate(90deg); }
+.sf-step-summary-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--sf-text); }
+.sf-step-summary-text code { font-family: var(--sf-mono); font-size: 11px; color: var(--sf-cyan-text); }
+.sf-step-body { border-top: 1px solid var(--sf-border-soft); padding: 6px 9px; background: var(--sf-bg); font-size: 12px; line-height: 1.45; color: var(--sf-text-muted); }
+.sf-step-body pre { margin: 0; font-family: var(--sf-mono); font-size: 11px; color: var(--sf-text); white-space: pre-wrap; }
+
+.sf-tag { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 4px; flex: none; text-align: center; }
+.sf-tag-tool { background: var(--sf-green-bg); color: var(--sf-green-text); }
+.sf-tag-think { background: var(--sf-purple-bg); color: var(--sf-purple-text); }
+.sf-tag-flow { background: var(--sf-cyan-bg); color: var(--sf-cyan-text); }
+.sf-tag-wait { background: var(--sf-amber-bg); color: var(--sf-amber-text); }
+.sf-tag-ans { background: var(--sf-green-bg); color: var(--sf-green-text); }
+
+.sf-deleg-row {
+  background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 5px;
+  padding: 5px 8px; display: flex; align-items: center; gap: 6px; cursor: pointer; width: 100%; text-align: left; color: inherit;
+}
+.sf-deleg-row:hover { background: var(--sf-elevated); border-color: var(--sf-blue-border); }
+
+.sf-state-card {
+  margin: auto; max-width: 440px; width: 100%; background: var(--sf-surface);
+  border: 1px solid var(--sf-border); border-radius: 8px; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.sf-state-card.error { border-color: var(--sf-red-border); background: linear-gradient(180deg, var(--sf-red-bg), var(--sf-surface) 76px); }
+.sf-state-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+.sf-state-desc { color: var(--sf-text-muted); font-size: 12.5px; line-height: 1.45; margin: 0; }
+.sf-details { border: 1px solid var(--sf-border); border-radius: 5px; background: var(--sf-bg); padding: 6px 8px; font-size: 11.5px; }
+.sf-details summary { cursor: pointer; color: var(--sf-text-muted); font-weight: 500; }
+.sf-details pre { margin: 6px 0 0; font-family: var(--sf-mono); font-size: 11px; color: var(--sf-red-text); white-space: pre-wrap; word-break: break-word; }
+.sf-dot-pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--sf-blue); display: inline-block; box-shadow: 0 0 0 3px var(--sf-blue-bg); }
+
+.sf-composer-wrap { padding: 6px 10px 8px; border-top: 1px solid var(--sf-border-soft); background: var(--sf-bg); }
+.sf-composer { background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.sf-composer.disabled { opacity: 0.6; }
+.sf-textarea { width: 100%; background: transparent; border: 0; color: var(--sf-text); font: 12.5px/1.4 inherit; resize: none; min-height: 28px; outline: none; }
+.sf-composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sf-composer-left, .sf-composer-right { display: flex; align-items: center; gap: 4px; }
+
+.sf-right {
+  width: 232px; flex: none; background: var(--sf-surface); border-left: 1px solid var(--sf-border);
+  display: flex; flex-direction: column; min-height: 0;
+}
+.sf-right.hidden { display: none; }
+.sf-tabs { display: flex; align-items: center; padding: 0 8px; border-bottom: 1px solid var(--sf-border); gap: 6px; height: 32px; flex: none; }
+.sf-tab {
+  appearance: none; background: none; border: 0; border-bottom: 2px solid transparent;
+  color: var(--sf-text-muted); font: 11.5px/1 inherit; font-weight: 600; height: 32px; padding: 0 6px;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+}
+.sf-tab:hover { color: var(--sf-text); }
+.sf-tab.active { color: var(--sf-text); border-bottom-color: var(--sf-blue); }
+.sf-tab-count { font-family: var(--sf-mono); font-size: 10px; background: var(--sf-elevated); border: 1px solid var(--sf-border); border-radius: 999px; padding: 0 4px; color: var(--sf-text-muted); }
+.sf-right-body { flex: 1; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.sf-sec-head { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--sf-text-muted); }
+.sf-agent-card {
+  background: var(--sf-bg); border: 1px solid var(--sf-border); border-radius: 5px; padding: 7px 8px;
+  display: flex; flex-direction: column; gap: 4px; cursor: pointer; text-align: left; color: inherit; width: 100%;
+}
+.sf-agent-card:hover { background: var(--sf-elevated); border-color: var(--sf-blue-border); }
+.sf-agent-card.selected { background: var(--sf-selected); border-color: var(--sf-blue-border); box-shadow: inset 3px 0 0 var(--sf-blue); }
+.sf-agent-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.sf-agent-desc { font-size: 11.5px; line-height: 1.32; color: var(--sf-text); }
+.sf-agent-foot { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; color: var(--sf-text-muted); }
+.sf-workflow-box { background: var(--sf-bg); border: 1px solid var(--sf-border-soft); border-radius: 5px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.sf-wf-steps { display: flex; gap: 4px; flex-wrap: wrap; }
+.sf-branch-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sf-file-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 7px;
+  border-radius: 5px; background: var(--sf-bg); border: 1px solid var(--sf-border-soft); font-size: 11.5px; cursor: pointer;
+}
+.sf-file-row:hover { border-color: var(--sf-blue-border); background: var(--sf-elevated); }
+.sf-diff-add { color: var(--sf-green-text); font-family: var(--sf-mono); font-size: 10.5px; }
+
+.sf-modal-backdrop { position: absolute; inset: 0; background: rgba(1, 4, 9, 0.72); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 20; }
+.sf-modal-backdrop.hidden { display: none; }
+.sf-modal { width: 100%; max-width: 450px; background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); overflow: hidden; }
+.sf-modal-head { padding: 9px 12px; border-bottom: 1px solid var(--sf-border); display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 13px; }
+.sf-modal-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }
+.sf-field { display: flex; flex-direction: column; gap: 4px; }
+.sf-field-head { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 600; color: var(--sf-text-muted); }
+.sf-recent-row { display: flex; gap: 4px; flex-wrap: wrap; }
+.sf-browser { border: 1px solid var(--sf-border); border-radius: 6px; background: var(--sf-bg); overflow: hidden; }
+.sf-path-bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--sf-elevated); border-bottom: 1px solid var(--sf-border-soft); }
+.sf-path-input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--sf-text); font-family: var(--sf-mono); font-size: 11.5px; outline: none; padding: 2px 4px; }
+.sf-dir-list { max-height: 126px; overflow: auto; padding: 3px; display: flex; flex-direction: column; gap: 2px; }
+.sf-dir-item { display: flex; align-items: center; justify-content: space-between; padding: 4px 7px; border-radius: 4px; border: 1px solid transparent; background: transparent; color: var(--sf-text); font-size: 12px; cursor: pointer; width: 100%; text-align: left; }
+.sf-dir-item:hover { background: var(--sf-hover); }
+.sf-dir-item.selected { background: var(--sf-selected); border-color: var(--sf-blue-border); }
+.sf-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sf-select { height: 26px; padding: 0 7px; border-radius: 5px; border: 1px solid var(--sf-border); background: var(--sf-bg); color: var(--sf-text); font: 12px/1 inherit; }
+.sf-modal-foot { padding: 8px 12px; border-top: 1px solid var(--sf-border); display: flex; align-items: center; justify-content: flex-end; gap: 6px; background: var(--sf-elevated); }
 </style>
 </head>
 <body>
-<svg width="0" height="0" aria-hidden="true" style="position:absolute">
-  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
-  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M14 3l7 7-3 1-5 5v4l-9-9h4l5-5z M3 21l6-6"/></symbol>
-  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
-  <symbol id="i-left" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16"/></symbol>
-  <symbol id="i-right" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM15 4v16"/></symbol>
-  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M9 18h6"/></symbol>
-  <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-  <symbol id="i-image" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 17l5-5 4 4 4-5 5 5M10 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"/></symbol>
-  <symbol id="i-theme" viewBox="0 0 24 24"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1"/></symbol>
-</svg>
-<div id="monitor">
-<div class="bar row between">
-  <div class="row">
-    <strong><img src="../../../../web/public/favicon.svg" width="24" height="24" alt="">subfleet</strong>
-    <div id="connection" role="status" aria-atomic="true">
-      <span id="liveStatus" class="tag good">Live</span>
-      <button id="reconnect" hidden onclick="connection(false)" title="Offline. Showing the last known state. Drafts are kept." aria-label="Reconnect" aria-description="Offline. Showing the last known state. Drafts are kept.">↻ Reconnect</button>
-    </div>
-  </div>
-  <div class="row">
-    <button title="Switch theme" aria-label="Switch theme" onclick="document.body.classList.toggle('light')"><svg aria-hidden="true" class="icon"><use href="#i-theme"/></svg></button>
-    <button id="reload" title="Reload config" aria-label="Reload config" onclick="this.querySelector('span').textContent=' Config reloaded'">↻<span> Reload config</span></button>
-  </div>
-</div>
-<div id="work">
-  <nav id="chats" aria-label="Chats">
-    <div class="row between"><h2>Chats</h2><button id="pin-chats" aria-label="Pin chats" class="pin" onclick="pin('chats')"><svg aria-hidden="true" class="icon"><use href="#i-pin"/></svg></button><button class="dismiss" onclick="panel('chats')" title="Close" aria-label="Close chats"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div>
-    <div class="row chat-actions">
-      <button class="primary" title="New chat" aria-label="New chat" onclick="newChat()"><svg aria-hidden="true" class="icon"><use href="#i-add"/></svg></button>
-      <input type="search" placeholder="Search chats" aria-label="Search chats" id="search" oninput="sidebar()"><button id="filter" title="Filter and group chats" aria-label="Filter and group chats" onclick="el('filters').hidden = !el('filters').hidden; sidebar()"><svg aria-hidden="true" class="icon"><use href="#i-filter"/></svg></button>
-    </div>
-    <div class="stack" id="filters" hidden onchange="sidebar()">
-      <label>Group by<select id="group"><option>Activity</option><option>Project</option><option>Recent first</option></select></label>
-      <label>Project<select id="project"><option>All</option><option>Ledger</option><option>Store</option></select></label>
-      <label><input id="managed" type="checkbox"> Hide external chats</label>
-      <label><input id="flows" type="checkbox"> Active workflows only</label>
-    </div>
-    <div class="scroll" id="list"></div>
 
-  </nav>
-  <main>
-    <header>
-      <button onclick="panel('chats')" title="Show or hide chats" aria-label="Chats"><svg aria-hidden="true" class="icon"><use href="#i-left"/></svg><span id="updates" hidden></span></button>
-      <div>
-        <div class="headline"><h1 id="name"></h1><button class="plain" id="rename" title="Rename chat" aria-label="Rename chat" onclick="renameChat()">✎</button><span id="progress"></span>
-          <button class="stop" id="stop" onclick="requestStop()" title="Stop this chat and all its running subagents">Stop</button>
-        </div>
-        <small id="context"></small>
-      </div>
-      <button id="inspectorButton" onclick="panel('info')" title="Show or hide details" aria-label="Details"><svg aria-hidden="true" class="icon"><use href="#i-right"/></svg><span id="activityCount"></span></button>
-    </header>
-    <div class="scroll" id="messages"></div>
-    <div id="footer">
-      <div id="pending"></div>
+<div class="preview-bar" role="tablist" aria-label="Mockup scenarios">
+  <span>Scenario:</span>
+  <button class="preview-btn active" data-sc="managed" onclick="setScenario('managed')">Managed (idle)</button>
+  <button class="preview-btn" data-sc="working" onclick="setScenario('working')">Managed (working)</button>
+  <button class="preview-btn" data-sc="external" onclick="setScenario('external')">External session</button>
+  <button class="preview-btn" data-sc="subagent" onclick="setScenario('subagent')">Subagent transcript</button>
+  <button class="preview-btn" data-sc="starting" onclick="setScenario('starting')">Starting</button>
+  <button class="preview-btn" data-sc="failed" onclick="setScenario('failed')">Launch failed</button>
+  <button class="preview-btn" data-sc="newchat" onclick="setScenario('newchat')">New chat</button>
+</div>
 
-      <div id="box">
-        <div class="note" id="palette" hidden></div>
-        <div class="note" id="quick" hidden>
-          <button class="plain" id="attach" onclick="chat.image=true; closeMenus(); controls()">Attach image</button>
-          <button class="plain" onclick="insertTrigger('@')">Mention a file <span>@</span></button>
-          <button class="plain" onclick="insertTrigger('/')">Commands <span>/</span></button>
+<div class="sf-app" id="app">
+  <div class="sf-topbar">
+    <div class="sf-topbar-left">
+      <button class="sf-btn sf-btn-icon sf-btn-toggle on" id="btnLeft" title="Toggle chats sidebar" aria-label="Toggle chats sidebar" onclick="toggleLeft()">
+        <svg class="sf-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+      </button>
+      <span class="sf-brand"><img src="../../../../web/public/favicon.svg" alt="">subfleet</span>
+      <span class="sf-pill sf-pill-green">Live</span>
+    </div>
+    <div class="sf-topbar-right">
+      <button class="sf-btn sf-btn-ghost sf-btn-icon" title="Reload configuration" aria-label="Reload configuration" onclick="this.style.color='var(--sf-green-text)'">
+        <svg class="sf-icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      </button>
+      <button class="sf-btn sf-btn-ghost sf-btn-icon" id="btnSettings" title="Workbench settings" aria-label="Workbench settings" onclick="toggleSettings()">
+        <svg class="sf-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+      <button class="sf-btn sf-btn-ghost sf-btn-icon" title="Switch theme" aria-label="Switch theme" onclick="document.getElementById('app').classList.toggle('light')">
+        <svg class="sf-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <button class="sf-btn sf-btn-toggle on" id="btnRight" title="Toggle inspector sidebar (Activity / Changes)" aria-label="Toggle inspector sidebar" onclick="toggleRight()">
+        <svg class="sf-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+        <span class="sf-tab-count">2</span>
+      </button>
+    </div>
+
+    <div class="sf-popover" id="settingsMenu" hidden>
+      <div class="sf-popover-title">Sending while working</div>
+      <label class="sf-radio-row">
+        <input type="radio" name="busyMode" value="queue" checked onchange="setBusyMode('queue')">
+        <span><strong>Queue</strong> (default)<small>Hold message until the current turn finishes.</small></span>
+      </label>
+      <label class="sf-radio-row">
+        <input type="radio" name="busyMode" value="steer" onchange="setBusyMode('steer')">
+        <span><strong>Steer</strong><small>Guide the active turn when supported; otherwise Queue.</small></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="sf-body">
+    <aside class="sf-left" id="leftPane">
+      <div class="sf-left-tools">
+        <button class="sf-btn sf-btn-primary" onclick="setScenario('newchat')">+ New</button>
+        <input class="sf-input" type="search" placeholder="Search…">
+      </div>
+      <div class="sf-list">
+        <div>
+          <div class="sf-group-head">subfleet-go</div>
+          <button class="sf-chat-card" id="card-external" onclick="setScenario('external')">
+            <div class="sf-chat-title">External session · master</div>
+            <div class="sf-chat-meta">
+              <div class="sf-chat-tags">
+                <span class="sf-pill sf-pill-muted">external</span>
+                <span class="sf-pill sf-pill-blue">2 agents</span>
+              </div>
+              <span class="sf-time">12:42</span>
+            </div>
+          </button>
         </div>
-        <div class="note" id="settings" hidden>
-          <div class="row between"><strong>Next message</strong><button class="dismiss" onclick="closeMenus()" title="Close" aria-label="Close"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div>
-          <label id="modelField">Model<select id="model" onchange="chat.model=this.value; chat.optionsChanged=true; updateOptions()"></select></label>
-          <label id="thinkingField">Thinking<select id="thinking" onchange="chat.thinking=this.value; chat.optionsChanged=true; updateOptions()"><option>High</option><option>Medium</option><option>Low</option></select></label>
+
+        <div>
+          <div class="sf-group-head">ideas</div>
+          <button class="sf-chat-card selected" id="card-managed" onclick="setScenario('managed')">
+            <div class="sf-chat-title">Draft RFC for local caching</div>
+            <div class="sf-chat-meta">
+              <div class="sf-chat-tags">
+                <span class="sf-pill sf-pill-muted">pi</span>
+                <span class="sf-pill sf-pill-green">Ready</span>
+              </div>
+              <span class="sf-time">12:35</span>
+            </div>
+          </button>
+          <button class="sf-chat-card" id="card-failed" onclick="setScenario('failed')">
+            <div class="sf-chat-title">New pi chat</div>
+            <div class="sf-chat-meta">
+              <div class="sf-chat-tags">
+                <span class="sf-pill sf-pill-muted">pi</span>
+                <span class="sf-pill sf-pill-red">Launch failed</span>
+              </div>
+              <span class="sf-time">12:28</span>
+            </div>
+          </button>
         </div>
-        <div id="image" hidden><button title="Remove image" onclick="chat.image=false; controls()"><svg role="img" aria-label="Receipt preview" viewBox="0 0 36 24"><rect width="36" height="24" rx="2" fill="#829db4"/><path fill="#fff" d="M10 1h16v22H10z"/><path stroke="#34475a" d="M12 5h12m-12 4h8m-8 3h12m-12 5h12"/></svg>receipt.png ×</button></div>
-        <textarea rows="2" id="draft" aria-label="Message" placeholder="Write a message…" oninput="inputChanged()"></textarea>
-        <div class="row" id="tools">
-          <button class="plain" id="plus" title="Add to message" aria-label="Add to message" onclick="toggleMenu('quick')"><svg aria-hidden="true" class="icon"><use href="#i-add"/></svg></button>
-          <button class="plain" id="options" onclick="toggleMenu('settings')"></button>
-          <button id="steer" title="Guide the current reply now" onclick="send('now')">Steer</button>
-          <button id="queue" class="primary" onclick="send('later')" title="Queue for later (Enter)">Queue<kbd>↵</kbd></button>
-          <button id="startNew" hidden onclick="send('new')">New chat…<kbd>↵</kbd></button>
-          <button id="chooseFlow" hidden onclick="send('workflow')">Workflow…<kbd>↵</kbd></button>
-          <button id="reviewStop" hidden onclick="requestStop(null,true)" title="Review what will stop">Review stop…<kbd>↵</kbd></button>
-          <button id="send" class="primary" onclick="send('start')" title="Send message (Enter)">Send<kbd>↵</kbd></button>
+      </div>
+    </aside>
+
+    <main class="sf-main" id="mainPane"></main>
+
+    <aside class="sf-right" id="rightPane">
+      <div class="sf-tabs">
+        <button class="sf-tab active" id="tabActivity" onclick="setRightTab('activity')">Activity <span class="sf-tab-count">2</span></button>
+        <button class="sf-tab" id="tabChanges" onclick="setRightTab('changes')">Changes <span class="sf-tab-count">1</span></button>
+      </div>
+      <div class="sf-right-body" id="rightBody"></div>
+    </aside>
+
+    <div class="sf-modal-backdrop hidden" id="newChatModal" onclick="if(event.target===this) setScenario('managed')">
+      <div class="sf-modal">
+        <div class="sf-modal-head">
+          <span>New chat</span>
+          <button class="sf-btn sf-btn-ghost sf-btn-icon" onclick="setScenario('managed')" title="Close">✕</button>
+        </div>
+        <div class="sf-modal-body">
+          <div class="sf-field">
+            <div class="sf-field-head">
+              <span>Workspace on host</span>
+              <label style="font-weight:400;display:inline-flex;align-items:center;gap:4px;cursor:pointer">
+                <input type="checkbox" id="showHidden" onchange="renderDirs()"> Show hidden
+              </label>
+            </div>
+            <div class="sf-recent-row">
+              <button class="sf-btn" onclick="pickFolder('/home/user/dev/subfleet-go')">Recent: subfleet-go</button>
+              <button class="sf-btn" onclick="pickFolder('/home/user/dev/ideas')">Recent: ideas</button>
+            </div>
+            <div class="sf-browser">
+              <div class="sf-path-bar">
+                <button class="sf-btn sf-btn-ghost sf-btn-icon" title="Up one folder" onclick="pickFolder('/home/user/dev')">↑</button>
+                <input class="sf-path-input" id="manualPath" value="/home/user/dev/ideas" placeholder="/path/on/subfleet/host">
+              </div>
+              <div class="sf-dir-list" id="dirList"></div>
+            </div>
+          </div>
+          <div class="sf-grid-2">
+            <div class="sf-field">
+              <label class="sf-field-head">Orchestrator</label>
+              <select class="sf-select"><option>pi</option><option>codex</option><option>antigravity</option></select>
+            </div>
+            <div class="sf-field">
+              <label class="sf-field-head">Workflow (optional)</label>
+              <select class="sf-select"><option>None</option><option>coding</option><option>tech-solution</option></select>
+            </div>
+          </div>
+        </div>
+        <div class="sf-modal-foot">
+          <button class="sf-btn" onclick="setScenario('managed')">Cancel</button>
+          <button class="sf-btn sf-btn-primary" onclick="setScenario('starting')">Start chat</button>
         </div>
       </div>
     </div>
-  </main>
-  <aside id="info">
-    <div class="tabs"><button id="progressTab" onclick="tab(false)">Activity</button><button id="filesTab" onclick="tab(true)"></button><div class="panel-actions"><button id="pin-info" aria-label="Pin details" class="pin" onclick="pin('info')"><svg aria-hidden="true" class="icon"><use href="#i-pin"/></svg></button><button class="dismiss" onclick="panel('info')" title="Close" aria-label="Close details"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div></div>
-    <div class="scroll" id="detail"></div>
-  </aside>
-  <div id="shade" hidden onclick="view?closeSheet():panel(floating)"></div>
-  <section id="sheet" tabindex="-1" aria-label="Review" hidden></section>
-</div>
-</div>
-<div class="demo row">
-  <strong>Preview</strong>
-  <select id="example" aria-label="Example" onchange="choose(this.value)"></select>
-  <button onclick="newChat(true)">Show launch error</button>
-  <button onclick="choose('fleet'); openPanel('info')">10 agents</button>
-  <button onclick="choose('export'); tab(true)">Changes</button>
-  <button onclick="choose('export'); agent(13)">Coder session</button>
-  <button id="timeout" onclick="choose('export'); chat.wait='Timed out'; conversation(); controls(); sidebar()">Wait timeout</button>
-  <button onclick="connection(true)">Connection loss</button>
-  <button onclick="location.reload()">Reset preview</button>
-</div>
-<dialog id="manualCopy" aria-labelledby="copyHeading">
-  <div class="stack">
-    <div class="row between"><h1 id="copyHeading">Copy message</h1><button class="dismiss" onclick="el('manualCopy').close()" title="Close" aria-label="Close"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div>
-    <p class="bad">Automatic copying is unavailable.</p>
-    <p>Use Ctrl+C, ⌘C or the Copy action on the selected text.</p>
-    <textarea id="copyText" aria-label="Message text" readonly></textarea>
   </div>
-</dialog>
-<dialog id="launch">
-  <form class="stack" onsubmit="startChat(event)">
-    <div class="row between"><h1>New chat</h1><button type="button" class="dismiss" onclick="el('launch').close()" title="Close" aria-label="Close"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div>
-    <label>Workspace<select id="known" onchange="pickWorkspace()"><option>~/work/ledger</option><option>~/work/ledger-tax</option><option>~/work/store</option><option value="">Other folder…</option></select></label>
-    <input id="path" aria-label="Workspace path" oninput="clearError()" aria-describedby="launchError" placeholder="/path/on/subfleet/host">
-    <div id="launchError" class="error" role="alert" hidden><strong>⚠ Workspace not found</strong><p>Check the path or choose another folder on the Subfleet host.</p><button type="button" class="link" onclick="el('known').value='~/work/ledger'; pickWorkspace(); el('known').focus()">Use ~/work/ledger</button></div>
-    <label>Orchestrator<select id="profile" required></select></label>
-    <small id="emptyCatalog" hidden>No orchestrators configured. Add one in Subfleet and reload the configuration.</small>
-    <label>Workflow (optional)<select id="workflow"><option value="">None</option><option>Coding</option><option>Review</option></select></label>
-    <div class="row between"><button type="button" onclick="el('launch').close()">Cancel</button><button class="primary" id="start">Start chat</button></div>
-  </form>
-</dialog>
-<div class="demo"><p>Concept only: this illustrates structure and interaction, not final styling or production code. The picker uses a sample configuration, not the host's settings. Names, data and capabilities are illustrative. No tasks run.</p></div>
-<dialog id="confirmStop" aria-labelledby="stopTitle">
-  <form method="dialog" class="stack">
-    <div class="row between"><h1 id="stopTitle"></h1><button class="dismiss" value="cancel" title="Close" aria-label="Close"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div>
-    <p id="stopScope"></p>
-    <div class="row between"><button autofocus value="cancel">Cancel</button><button class="stop" id="confirmAction" value="stop">Stop</button></div>
-  </form>
-</dialog>
-<dialog id="flowDialog">
-  <form class="stack" onsubmit="changeWorkflow(event)">
-    <div class="row between"><h1>Choose workflow</h1><button type="button" class="dismiss" onclick="el('flowDialog').close()" title="Close" aria-label="Close"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div>
-    <p id="flowNote"></p>
-    <select id="flowChoice" aria-label="Workflow" required></select>
-    <div class="row between"><button type="button" onclick="el('flowDialog').close()">Cancel</button><button class="primary" id="applyFlow"></button></div>
-  </form>
-</dialog>
-<dialog id="renameDialog">
-  <form class="stack" onsubmit="saveName(event)">
-    <div class="row between"><h1>Rename chat</h1><button type="button" class="dismiss" onclick="el('renameDialog').close()" title="Close" aria-label="Close"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div>
-    <label>Chat name<input id="newName" required></label>
-    <div class="row between"><button type="button" onclick="el('renameDialog').close()">Cancel</button><button class="primary">Save</button></div>
-  </form>
-</dialog>
+</div>
+
+<div class="preview-note">
+  Concept only: this file defines overall visual structure and core behavior rather than literal visual forms or production code. Sample paths, orchestrator names and events are illustrative.
+</div>
+
 <script>
-const el = id => document.getElementById(id);
-const panes=['chats','info'];
-let pinned=['chats','info'];
-try { pinned=JSON.parse(localStorage.getItem('rm12-pins')||'null')||pinned; } catch {}
-let floating=null, docked=[], offline=false;
-function connection(lost) {
-  offline=lost;
-  el('liveStatus').hidden=lost;
-  el('reconnect').hidden=!lost;
-  controls({keepQueue:true});
-  const stop=el('sheet').querySelector('.stop');
-  if(stop) stop.disabled=lost;
-}
-function renameChat() {
-  el('newName').value=chat.name;el('renameDialog').showModal();el('newName').select();
-}
-function saveName(event) {
-  event.preventDefault();
-  if(!el('newName').value.trim()) return;
-  chat.name=el('newName').value.trim();el('name').textContent=chat.name;
-  sidebar();el('renameDialog').close();
-}
-const collapsed=new Set();
-function text(value) { const node=document.createElement('span'); node.textContent=value; return node.innerHTML; }
-// Illustrative catalog from Subfleet configuration, with sample session capabilities.
-const catalog = {
-  Codex: { models:['GPT-5.4','GPT-5.3 Codex'], thinking:true, images:true, steer:true, commands:['/compact'] },
-  'Codex Review': { models:['GPT-5.3 Codex','GPT-5.4'], thinking:true, images:true, steer:true, commands:['/compact'] },
-  Pi: { models:['Sonnet','GPT-5.4'], thinking:true, images:true, steer:true, commands:['/review','/compact'] },
-  Antigravity: { models:['Gemini Pro','Gemini Flash'], thinking:true, images:true, steer:true, commands:['/plan'] },
-  'Agent A': {models:[], commands:[]},
-  'Agent B': {models:['Standard','Fast'], images:true, commands:['/plan']}
-};
-const mainFiles = [
-  ['src/export/invoices.ts','+ export const columns = ["date", "number", "amount"];',12,3,'M'],
-  ['src/export/format.ts','+ return value.toFixed(2);',8,1,'M'],
-  ['tests/export.ts','+ expect(row.amount).toEqual("12.50");',16,0,'U']
+let currentScenario = 'managed';
+let currentRightTab = 'activity';
+let busyMode = 'queue';
+let selectedFolder = '/home/user/dev/ideas';
+
+const folders = [
+  { name: '.config', path: '/home/user/dev/.config', git: false, hidden: true },
+  { name: 'ideas', path: '/home/user/dev/ideas', git: false, hidden: false },
+  { name: 'subfleet-go', path: '/home/user/dev/subfleet-go', git: true, hidden: false },
+  { name: 'itestkit', path: '/home/user/dev/itestkit', git: true, hidden: false },
 ];
-const otherFiles = [
-  ['src/export/csv.ts','- return fields.join(",");\n+ return fields.map(quote).join(",");',6,1,'M'],
-  ['tests/csv.ts','+ expect(parse(line)[1]).toEqual("EU,103");',9,0,'U']
-];
-const chats = {
-  export:{name:'Export invoices to CSV',project:'Ledger',branch:'main',profile:'Codex',running:true,flow:'Coding',files:mainFiles,team:true,
-    agents:[{num:13,role:'coder',task:'Handle invoice numbers with commas',state:'Working'},{num:12,role:'analyst',task:'Check invoice fields',state:'Done'}]},
-  fleet:{name:'Review the checkout release',project:'Store',branch:'checkout',profile:'Pi',running:true,flow:'Review',files:[],
-    agents:['Payment flow','Card validation','Refunds','Tax rules','Discount codes','Shipping options','Guest checkout','Translations','Screen readers','Keyboard shortcuts'].map((task,i)=>({
-      num:20+i,task,role:i===0?'lead':i<3?'tester':'reviewer',parent:i===1||i===2?20:null,state:'Working'
-    }))},
-  basic:{name:'Check invoice totals',project:'Ledger',path:'~/work/ledger-tax',branch:'fix/tax',profile:'Agent A',running:true,files:[]},
-  review:{name:'Review checkout forms',project:'Store',branch:'checkout',profile:'Pi',files:[]},
-  external:{name:'Plan receipt search',project:'Store',branch:'main',profile:'Claude Code',external:true,flow:'Planning',files:[]},
-  failed:{name:'Update payment reports',project:'Ledger',branch:'main',profile:'Codex Review',failed:true,unseen:true,files:[]},
-  done:{name:'Fix the receipt layout',project:'Store',branch:'print',profile:'Antigravity',files:[]}
-};
-let id, chat, showFiles=false;
-Object.values(chats).forEach((c,i)=>{
-  c.changed=14*60+53-i;
-  c.replyTime=i===0?'14:52':timestamp(c);
-});
-function timestamp(c) { return [Math.floor(c.changed/60),c.changed%60].map(n=>String(n).padStart(2,'0')).join(':'); }
-function stage(c) { return c.flow?c.flow+' · '+({Planning:'Requirements',Review:'Review',Coding:'Implementation'}[c.flow]||'Started'):''; }
-function status(c) {
-  return c.stopping?'Stopping…':c.external?'External':c.running?(c.agents&&!c.wait?'Waiting':'Working'):c.failed?'Failed':c.stopped?'Stopped':'Ready';
+
+function renderDirs() {
+  const includeHidden = document.getElementById('showHidden').checked;
+  const visible = folders.filter(f => includeHidden || !f.hidden);
+  document.getElementById('dirList').innerHTML = visible.map(f => `
+    <button class="sf-dir-item ${selectedFolder === f.path ? 'selected' : ''}" onclick="pickFolder('${f.path}')">
+      <span>📁 ${f.name}</span>
+      ${f.git ? '<span class="sf-pill sf-pill-muted">git</span>' : '<span style="font-size:10.5px;color:var(--sf-text-dim)">folder</span>'}
+    </button>
+  `).join('');
+  document.getElementById('manualPath').value = selectedFolder;
 }
-function changed() {
-  chat.changed=Math.max(...Object.values(chats).map(c=>c.changed))+1;
+function pickFolder(p) { selectedFolder = p; renderDirs(); }
+function toggleSettings() { document.getElementById('settingsMenu').hidden = !document.getElementById('settingsMenu').hidden; }
+function setBusyMode(mode) { busyMode = mode; if (currentScenario === 'working') setScenario('working'); }
+
+function toggleLeft() {
+  const pane = document.getElementById('leftPane');
+  pane.classList.toggle('hidden');
+  document.getElementById('btnLeft').classList.toggle('on', !pane.classList.contains('hidden'));
 }
-const agents = () => chat.agents||[];
-const active = a => a.state==='Working';
-function eventRow(time,action,refs,result='') {
-  const links=refs.map(ref=>`<button class="link" onclick="agent(${ref})">${ref===13?'coder':'analyst'} · sf-${ref}</button>`).join(', ');
-  return `<div class="event"><span class="tag ${action==='Waiting'?'live':''}">${action}</span>${links}<span class="muted">${result}</span><time>${time}</time></div>`;
+function toggleRight() {
+  const pane = document.getElementById('rightPane');
+  pane.classList.toggle('hidden');
+  document.getElementById('btnRight').classList.toggle('on', !pane.classList.contains('hidden'));
 }
-function layout() {
-  const width=el('work').clientWidth;
-  const capacity=width>=980?2:width>=630?1:0;
-  // Width can change presentation, never the operator's pin preferences.
-  const available=pinned.filter(name=>!collapsed.has(name));
-  docked=[...new Set([...docked.filter(name=>available.includes(name)),...available])].slice(0,capacity);
-  if(docked.includes(floating)) floating=null;
-  for(const name of panes) {
-    const fixed=docked.includes(name), pin=el('pin-'+name);
-    el(name).classList.toggle('overlay',!fixed);
-    el(name).classList.toggle('closed',!fixed && floating!==name);
-    const kept=pinned.includes(name);
-    pin.setAttribute('aria-pressed',String(kept));
-    pin.title=kept?(fixed?'Unpin panel':'Pinned. Will dock when space is available. Click to unpin.'):capacity?'Pin panel':'Pin panel for wider screens';
-  }
-  layers();
+function setRightTab(tab) {
+  currentRightTab = tab;
+  document.getElementById('tabActivity').classList.toggle('active', tab === 'activity');
+  document.getElementById('tabChanges').classList.toggle('active', tab === 'changes');
+  renderRight();
 }
-function layers() {
-  const reviewing=!!view, side=reviewing && el('work').clientWidth>=630 && !el('info').classList.contains('closed');
-  el('work').classList.toggle('reviewing',reviewing);
-  el('work').classList.toggle('side',side);
-  el('work').style.setProperty('--inspector',side?el('info').offsetWidth+'px':'0px');
-  el('shade').hidden=!floating&&!reviewing;
-  const updates=Object.values(chats).filter(c=>c.unseen);
-  el('updates').hidden=!updates.length||!el('chats').classList.contains('closed');
-  el('updates').textContent=updates.length;
-  el('updates').className=updates.some(c=>c.failed)?'bad':'live';
-  el('updates').title='Unseen chat updates';
-  el('activityCount').hidden=!el('info').classList.contains('closed')||!agents().some(active);
-  document.querySelector('main').inert=reviewing||!!floating;
-  el('chats').inert=reviewing||floating==='info';
-  el('info').inert=reviewing?!side:floating==='chats';
-}
-function setPin(name,on) {
-  pinned=pinned.filter(other=>other!==name);
-  if(on) pinned.push(name);
-  try { localStorage.setItem('rm12-pins',JSON.stringify(pinned)); } catch {}
-}
-function pin(name) {
-  setPin(name,!pinned.includes(name));
-  floating=name; layout();
-}
-function openPanel(name) {
-  collapsed.delete(name);
-  floating=name; layout();
-}
-function panel(name) {
-  if(el(name).classList.contains('closed')) return openPanel(name);
-  if(!el(name).classList.contains('overlay')) collapsed.add(name);
-  floating=null; layout();
-  if(view) el('sheet').focus({preventScroll:true});
-}
-new ResizeObserver(layout).observe(el('work'));
-function sidebar() {
-  el('example').replaceChildren(...Object.entries(chats).map(([key,c])=>new Option(status(c)+' · '+c.profile,key)));
-  el('example').value=id;
-  const query=el('search').value.toLowerCase(), project=el('project').value;
-  const items=Object.entries(chats).filter(([,c])=>[c.name,c.project,c.branch,c.profile].join(' ').toLowerCase().includes(query) &&
-    (project==='All'||c.project===project) && !(el('managed').checked && c.external) && (!el('flows').checked || c.flow));
-  const group=el('group').value;
-  const filtered=project!=='All'||el('managed').checked||el('flows').checked;
-  el('filter').classList.toggle('selected',filtered||!el('filters').hidden);
-  const cards=list=>list.map(([key,c])=>{
-    const count=c.agents?.filter(active).length;
-    return `<button class="chat ${key===id?'selected':''}" onclick="choose('${key}')">${text(c.name)}
-      <span class="row"><span class="${c.failed?'bad':c.running?'live':'muted'}">${status(c)}</span>
-      ${count?count+' active':''}${c.unseen?'· New':''}<time>${timestamp(c)}</time></span>
-      <small>${text([group==='Project'?'':c.project,c.branch,c.profile].filter(Boolean).join(' · '))}</small>
-      ${c.flow?'<small>'+stage(c)+'</small>':''}</button>`;
-  }).join('');
-  const section=(title,list)=>list.length?`<details open><summary>${text(title)} · ${list.length}</summary>${cards(list)}</details>`:'';
-  items.sort(([,a],[,b])=>b.changed-a.changed);
-  const activeChat=c=>c.running || c.agents?.some(active);
-  el('list').innerHTML=!items.length?'<div class="note">No matching chats. <button class="link" onclick="resetSearch()">Clear search and filters</button></div>':
-    group==='Recent first'?cards(items):
-    group==='Project'?[...Map.groupBy(items,([,c])=>c.project)].map(([name,list])=>section(name,list)).join(''):
-    section('Needs attention',items.filter(([,c])=>c.failed))+
-    section('Working',items.filter(([,c])=>activeChat(c)))+section('External',items.filter(([,c])=>c.external))+
-    section('Finished',items.filter(([,c])=>!activeChat(c)&&!c.external&&!c.failed));
-}
-function resetSearch() {
-  el('search').value=''; el('project').value='All'; el('managed').checked=el('flows').checked=false; sidebar();
-}
-// Only navigation creates history entries. Restoring a view never replays a command.
-let view=null, depth=0, restoring=false;
-function remember(replace=false) {
-  if(restoring) return;
-  const state={key:id,files:showFiles,view,depth,inspecting:floating==='info'};
-  history[replace?'replaceState':'pushState'](state,'');
-}
-function tab(files) {
-  if(view) { view=null; depth=0; renderView(); }
-  openPanel('info');
-  if(files===showFiles) { remember(true); return; }
-  details(files);remember();
-}
-function choose(key) {
-  const change=id && key!==id;
-  if(change && !restoring && !view) remember(true);
-  if(chat && change) chat.scroll=el('messages').scrollTop;
-  id=key; chat=chats[key]; chat.queue??=[]; chat.messages??=[]; chat.unseen=false;
-  view=null; depth=0; floating=null; layout();
-  if(!chat.external) chat.capabilities??=structuredClone(catalog[chat.profile]);
-  el('sheet').hidden=true; closeMenus();
-  el('name').textContent=chat.name;
-  el('rename').hidden=!!chat.external;
-  const path=chat.path||'~/work/'+chat.project.toLowerCase();
-  el('context').textContent=[path,chat.branch,chat.profile,stage(chat),chat.external?'View only':''].filter(Boolean).join(' · ');
-  el('context').title=el('context').textContent;
-  el('draft').value=chat.draft||'';
-  el('footer').hidden=!!chat.external;
-  if(!chat.external) {
-    const caps=chat.capabilities;
-    el('model').replaceChildren(...caps.models.map(m=>new Option(m)));
-    el('modelField').hidden=!caps.models.length; el('model').value=chat.model||caps.models[0];
-    el('thinkingField').hidden=!caps.thinking; el('thinking').value=chat.thinking||'High';
-    updateOptions();
-    el('attach').hidden=!caps.images; el('steer').hidden=!caps.steer;
-  }
-  sidebar(); conversation(); details(false); controls();
-  if(chat.scroll!=null) el('messages').scrollTop=chat.scroll;
-  remember(!change);
-}
-async function copyMessageText(source) {
-  if(navigator.clipboard?.writeText) return navigator.clipboard.writeText(source);
-  // Match the file viewer's fallback for browsers without the async clipboard API.
-  const field=document.createElement('textarea');
-  const previous=document.activeElement;
-  field.value=source;
-  field.style.cssText='position:fixed;inset:0 auto auto 0;opacity:0';
-  document.body.append(field);
-  try {
-    field.select();
-    if(!document.execCommand('copy')) throw new Error('Clipboard unavailable');
-  } finally {
-    field.remove(); previous?.focus({preventScroll:true});
+
+function renderRight() {
+  const body = document.getElementById('rightBody');
+  if (currentRightTab === 'changes') {
+    body.innerHTML = `
+      <div class="sf-branch-row">
+        <span style="font-weight:700;font-size:12px">⎇ master</span>
+        <span class="sf-pill sf-pill-muted">Shared worktree</span>
+      </div>
+      <div style="font-size:11px;color:var(--sf-text-muted)">docs/specs/features/web-workbench/</div>
+      <div class="sf-file-row">
+        <span class="sf-mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">prd.md</span>
+        <span style="display:flex;gap:4px;flex:none"><span class="sf-diff-add">+18</span><span class="sf-pill sf-pill-amber">M</span></span>
+      </div>
+    `;
+  } else {
+    body.innerHTML = `
+      <div class="sf-workflow-box">
+        <div class="sf-sec-head"><span>Workflow · coding</span></div>
+        <div class="sf-wf-steps">
+          <span class="sf-pill sf-pill-green">✓ scope</span>
+          <span class="sf-pill sf-pill-blue">● implement</span>
+          <span class="sf-pill sf-pill-muted">verify</span>
+        </div>
+      </div>
+      <div class="sf-sec-head"><span>Subagents</span><span>2 active</span></div>
+      <button class="sf-agent-card ${currentScenario === 'subagent' ? 'selected' : ''}" onclick="setScenario('subagent')">
+        <div class="sf-agent-top">
+          <span class="sf-pill sf-pill-purple">investigator · sf-1</span>
+          <span class="sf-pill sf-pill-blue">Running</span>
+        </div>
+        <div class="sf-agent-desc">Investigate Pi managed chat startup timeout</div>
+        <div class="sf-agent-foot"><span>1m 42s</span><span style="color:var(--sf-blue)">Open →</span></div>
+      </button>
+      <button class="sf-agent-card" onclick="setScenario('subagent')">
+        <div class="sf-agent-top">
+          <span class="sf-pill sf-pill-purple">investigator · sf-2</span>
+          <span class="sf-pill sf-pill-blue">Running</span>
+        </div>
+        <div class="sf-agent-desc">Inspect Web Workbench components and contracts</div>
+        <div class="sf-agent-foot"><span>1m 41s</span><span style="color:var(--sf-blue)">Open →</span></div>
+      </button>
+    `;
   }
 }
-function addCopyAction(row,source) {
-  if(!source.trim()) return;
-  const button=document.createElement('button');
-  button.className='plain copy-message';
-  button.innerHTML='<svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>';
-  const icon=button.querySelector('use');
-  let reset;
-  function feedback(copied) {
-    button.classList.toggle('copied',copied);
-    button.title=copied?'Copied':'Copy message';
-    button.setAttribute('aria-label',button.title);
-    icon.setAttribute('href',copied?'#i-check':'#i-copy');
+
+function setScenario(sc) {
+  currentScenario = sc;
+  document.querySelectorAll('.preview-btn').forEach(b => b.classList.toggle('active', b.dataset.sc === sc));
+  document.getElementById('newChatModal').classList.toggle('hidden', sc !== 'newchat');
+
+  document.querySelectorAll('.sf-chat-card').forEach(el => el.classList.remove('selected'));
+  if (sc === 'external' || sc === 'subagent') document.getElementById('card-external').classList.add('selected');
+  if (sc === 'managed' || sc === 'working' || sc === 'starting' || sc === 'newchat') document.getElementById('card-managed').classList.add('selected');
+  if (sc === 'failed') document.getElementById('card-failed').classList.add('selected');
+  renderRight();
+
+  const main = document.getElementById('mainPane');
+  if (sc === 'managed' || sc === 'newchat') {
+    main.innerHTML = `
+      <div class="sf-main-header">
+        <div class="sf-main-title-wrap">
+          <div class="sf-main-title-row">
+            <h1 class="sf-main-title">Draft RFC for local caching</h1>
+            <span class="sf-pill sf-pill-green">Ready</span>
+          </div>
+          <div class="sf-main-sub"><span class="sf-mono">~/dev/ideas</span><span>·</span><span><b>pi</b></span></div>
+        </div>
+      </div>
+      <div class="sf-scroll">
+        <div class="sf-msg-card user">
+          <div class="sf-msg-head"><div class="sf-msg-head-left"><strong>You</strong></div><span class="sf-time">12:34:10</span></div>
+          <div class="sf-msg-body">Outline the caching trade-offs for offline draft sync in 3 bullets.</div>
+        </div>
+        <details class="sf-step">
+          <summary>
+            <span class="sf-chev">▸</span>
+            <span class="sf-tag sf-tag-tool">Tool</span>
+            <span class="sf-step-summary-text">read_file <code>notes/sync-architecture.md</code></span>
+            <span class="sf-time">12:34:14</span>
+          </summary>
+          <div class="sf-step-body"><pre>Read 84 lines from notes/sync-architecture.md</pre></div>
+        </details>
+        <div class="sf-msg-card answer">
+          <div class="sf-msg-head">
+            <div class="sf-msg-head-left"><span class="sf-tag sf-tag-ans">Answer</span><span style="font-size:11px;color:var(--sf-text-muted)">pi</span></div>
+            <span class="sf-time">12:34:28</span>
+          </div>
+          <div class="sf-msg-body">
+            <ol>
+              <li>Keep drafts local in <code>IndexedDB</code> keyed by task ID so browser refreshes never lose text.</li>
+              <li>Reconcile submissions using stable operation IDs on reconnect to avoid duplicate turns.</li>
+              <li>Show offline status inline in the top bar without shifting the layout.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+      <div class="sf-composer-wrap">
+        <div class="sf-composer">
+          <textarea class="sf-textarea" placeholder="Write a message to pi… (@ files, / commands)"></textarea>
+          <div class="sf-composer-bar">
+            <div class="sf-composer-left">
+              <button class="sf-btn sf-btn-ghost sf-btn-icon" title="Attach image, @ file, or / command">+</button>
+              <button class="sf-btn sf-btn-ghost">gpt-6.3-astra · High ▾</button>
+            </div>
+            <div class="sf-composer-right"><button class="sf-btn sf-btn-primary">Send ↵</button></div>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (sc === 'working') {
+    const submitLabel = busyMode === 'steer' ? 'Steer ↵' : 'Queue ↵';
+    main.innerHTML = `
+      <div class="sf-main-header">
+        <div class="sf-main-title-wrap">
+          <div class="sf-main-title-row">
+            <h1 class="sf-main-title">Draft RFC for local caching</h1>
+            <span class="sf-pill sf-pill-blue">Working</span>
+          </div>
+          <div class="sf-main-sub"><span class="sf-mono">~/dev/ideas</span><span>·</span><span><b>pi</b></span></div>
+        </div>
+        <div class="sf-main-actions"><button class="sf-btn sf-btn-danger">■ Stop</button></div>
+      </div>
+      <div class="sf-scroll">
+        <div class="sf-msg-card user">
+          <div class="sf-msg-head"><div class="sf-msg-head-left"><strong>You</strong></div><span class="sf-time">12:36:02</span></div>
+          <div class="sf-msg-body">Compare SQLite WAL and IndexedDB failure modes and draft the RFC section.</div>
+        </div>
+        <details class="sf-step" open>
+          <summary>
+            <span class="sf-chev">▸</span>
+            <span class="sf-tag sf-tag-think">Thinking</span>
+            <span class="sf-step-summary-text">Checking recovery guarantees during tab close and reconnect…</span>
+            <span class="sf-time">12:36:09</span>
+          </summary>
+          <div class="sf-step-body">Comparing browser storage eviction policies against daemon receipt reconciliation.</div>
+        </details>
+      </div>
+      <div class="sf-composer-wrap">
+        <div class="sf-composer">
+          <textarea class="sf-textarea" placeholder="${busyMode === 'steer' ? 'Guide the active reply… (change default in Settings)' : 'Queue next message… (change default in Settings)'}"></textarea>
+          <div class="sf-composer-bar">
+            <div class="sf-composer-left">
+              <button class="sf-btn sf-btn-ghost sf-btn-icon" title="Attach image, @ file, or / command">+</button>
+              <button class="sf-btn sf-btn-ghost">gpt-6.3-astra · High ▾</button>
+            </div>
+            <div class="sf-composer-right"><button class="sf-btn sf-btn-primary">${submitLabel}</button></div>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (sc === 'external') {
+    main.innerHTML = `
+      <div class="sf-main-header">
+        <div class="sf-main-title-wrap">
+          <div class="sf-main-title-row">
+            <h1 class="sf-main-title">External session · subfleet-go</h1>
+            <span class="sf-pill sf-pill-blue">2 agents</span>
+          </div>
+          <div class="sf-main-sub"><span class="sf-mono">~/dev/subfleet-go</span><span>·</span><span><b>master</b></span></div>
+        </div>
+        <div class="sf-main-actions"><span class="sf-pill sf-pill-muted">Read-only</span></div>
+      </div>
+      <div class="sf-scroll">
+        <button class="sf-deleg-row" onclick="setScenario('subagent')">
+          <span class="sf-tag sf-tag-flow">Started</span>
+          <span class="sf-step-summary-text"><code>sf-1</code> (investigator): Investigate Pi managed chat startup timeout</span>
+          <span class="sf-time">12:40:27</span>
+        </button>
+        <button class="sf-deleg-row" onclick="setScenario('subagent')">
+          <span class="sf-tag sf-tag-flow">Started</span>
+          <span class="sf-step-summary-text"><code>sf-2</code> (investigator): Inspect Web Workbench components and contracts</span>
+          <span class="sf-time">12:40:28</span>
+        </button>
+        <div class="sf-deleg-row" style="cursor:default">
+          <span class="sf-tag sf-tag-wait">Waiting</span>
+          <span class="sf-step-summary-text">Waiting for <code>sf-1</code> and <code>sf-2</code> (0 of 2 done)</span>
+          <span class="sf-time">12:40:32</span>
+        </div>
+      </div>
+    `;
+  } else if (sc === 'subagent') {
+    main.innerHTML = `
+      <div class="sf-main-header">
+        <div class="sf-main-title-wrap">
+          <div class="sf-main-title-row">
+            <button class="sf-btn sf-btn-ghost" style="padding:0 5px" onclick="setScenario('external')">← Back</button>
+            <h1 class="sf-main-title">sf-1</h1>
+            <span class="sf-pill sf-pill-purple">investigator</span>
+            <span class="sf-pill sf-pill-green">Completed</span>
+          </div>
+          <div class="sf-main-sub"><span>Investigate Pi managed chat startup timeout</span><span>·</span><span class="sf-mono">pi</span></div>
+        </div>
+      </div>
+      <div class="sf-scroll">
+        <details class="sf-step">
+          <summary>
+            <span class="sf-chev">▸</span>
+            <span class="sf-tag sf-tag-tool">Tool</span>
+            <span class="sf-step-summary-text">read_file <code>internal/infra/driver/pi/launch/managed_extension.js</code></span>
+            <span class="sf-time">12:41:02</span>
+          </summary>
+          <div class="sf-step-body"><pre>Line 18 clears inherited SUBFLEET_MANAGED_PROOF; line 19 registers MCP server "subfleet".</pre></div>
+        </details>
+        <div class="sf-msg-card answer">
+          <div class="sf-msg-head">
+            <div class="sf-msg-head-left"><span class="sf-tag sf-tag-ans">Answer</span><span style="font-size:11px;color:var(--sf-text-muted)">sf-1</span></div>
+            <span class="sf-time">12:42:10</span>
+          </div>
+          <div class="sf-msg-body">
+            <p><strong>Root cause confirmed:</strong> Global <code>~/.pi/agent/mcp.json</code> overrides Subfleet's managed extension registration under the same name <code>subfleet</code>.</p>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (sc === 'starting') {
+    main.innerHTML = `
+      <div class="sf-main-header">
+        <div class="sf-main-title-wrap">
+          <div class="sf-main-title-row">
+            <h1 class="sf-main-title">New pi chat</h1>
+            <span class="sf-pill sf-pill-blue"><span class="sf-dot-pulse" style="width:6px;height:6px;box-shadow:none"></span> Starting…</span>
+          </div>
+          <div class="sf-main-sub"><span class="sf-mono">~/dev/ideas</span><span>·</span><span><b>pi</b></span></div>
+        </div>
+        <div class="sf-main-actions"><button class="sf-btn sf-btn-ghost" onclick="setScenario('failed')">Cancel</button></div>
+      </div>
+      <div class="sf-scroll">
+        <div class="sf-state-card">
+          <div class="sf-state-title"><span class="sf-dot-pulse"></span> Preparing Pi session</div>
+          <p class="sf-state-desc">Launching <b>pi</b> in <span class="sf-mono">~/dev/ideas</span> and connecting Subfleet tools.</p>
+        </div>
+      </div>
+      <div class="sf-composer-wrap">
+        <div class="sf-composer disabled">
+          <textarea class="sf-textarea" disabled placeholder="Waiting for pi to finish starting…"></textarea>
+          <div class="sf-composer-bar"><div></div><button class="sf-btn sf-btn-primary" disabled>Send ↵</button></div>
+        </div>
+      </div>
+    `;
+  } else if (sc === 'failed') {
+    main.innerHTML = `
+      <div class="sf-main-header">
+        <div class="sf-main-title-wrap">
+          <div class="sf-main-title-row">
+            <h1 class="sf-main-title">New pi chat</h1>
+            <span class="sf-pill sf-pill-red">Launch failed</span>
+          </div>
+          <div class="sf-main-sub"><span class="sf-mono">~/dev/ideas</span><span>·</span><span><b>pi</b></span></div>
+        </div>
+        <div class="sf-main-actions"><button class="sf-btn sf-btn-primary" onclick="setScenario('starting')">↻ Retry launch</button></div>
+      </div>
+      <div class="sf-scroll">
+        <div class="sf-state-card error">
+          <div class="sf-state-title" style="color:var(--sf-red-text)">⚠ Pi did not become ready</div>
+          <p class="sf-state-desc">Subfleet could not connect its tools inside the Pi session within 30 seconds.</p>
+          <details class="sf-details">
+            <summary>Technical details</summary>
+            <pre>wait for Pi extension and active Subfleet tools: context deadline exceeded</pre>
+          </details>
+        </div>
+      </div>
+      <div class="sf-composer-wrap">
+        <div class="sf-composer disabled">
+          <textarea class="sf-textarea" disabled placeholder="Chat unavailable until launch succeeds"></textarea>
+          <div class="sf-composer-bar"><div></div><button class="sf-btn sf-btn-primary" disabled>Send ↵</button></div>
+        </div>
+      </div>
+    `;
   }
-  feedback(false);
-  button.onclick=async()=>{
-    clearTimeout(reset);
-    feedback(false);
-    try {
-      await copyMessageText(source);
-    } catch {
-      const field=el('copyText');
-      field.value=source;
-      el('manualCopy').showModal();
-      field.focus(); field.select();
-      return;
-    }
-    feedback(true);
-    reset=setTimeout(()=>feedback(false),1500);
-  };
-  row.classList.add('copyable');
-  row.append(button);
 }
-function conversation() {
-  const thread=el('messages');
-  const reading=thread.dataset.chat===id && thread.scrollHeight-thread.scrollTop-thread.clientHeight>8;
-  const previousTop=thread.scrollTop; thread.dataset.chat=id;
-  if(chat.external) {
-    thread.innerHTML=`<h1>Planning · Requirements</h1>
-      <div class="note">Continue this conversation in Claude Code. <button class="link" onclick="tab(false)">View workflow</button></div>
-      <h2>Activity in Subfleet</h2><div class="event">Planning started · Scope<time>14:42</time></div>
-      <div class="event">Moved to Requirements<time>14:49</time></div>`;
-    return;
-  }
-  const initial={
-    export:`<p class="mine">Add a CSV export for invoices. Keep the date, invoice number and amount in that order.</p>
-      <details open><summary>2 subagents · 4 actions</summary>
-      ${eventRow('14:51:01','Started',[12],'Check invoice fields')}
-      ${eventRow('14:51:06','Started',[13],'Build the CSV export')}
-      ${eventRow('14:51:07','Waited',[12,13],'First result: sf-12')}
-      ${eventRow('14:51:26','Waited',[13],'Received the export')}</details>
-      <p>The columns match <button class="link" data-source="[sample.csv](sample.csv)" onclick="sample()">sample.csv</button>. Invoice “EU,103” splits into two cells, so I’ll ask the coder to fix it.</p>
-      ${eventRow('14:52:03','Follow-up',[13],'Handle numbers with commas')}
-      ${eventRow('14:52:04',chat.wait?'Waited':'Waiting',[13],chat.wait)}`,
-    fleet:`<p class="mine">Review the checkout release, including payments and accessibility.</p>
-      <details><summary>8 sessions started · 2 more delegated by the lead</summary>
-      ${agents().filter(a=>!a.parent).map(a=>`<div class="event">Started <button class="link" onclick="agent(${a.num})">${a.role} · sf-${a.num}</button>${a.task}</div>`).join('')}</details>
-      <p>The lead is checking card payments and refunds. The other reviewers are checking the remaining checkout steps.</p>
-      <div class="event"><span class="tag ${chat.wait?'':'live'}">${chat.wait?'Waited':'Waiting'}</span><button class="link" onclick="tab(false)">8 direct sessions</button>${chat.wait||''}<time>14:53:00</time></div>`,
-    basic:'<p class="mine">Why does the invoice total differ from the checkout?</p><p>I found a rounding difference on invoices with a discount. I’m checking the tax calculation.</p>',
-    review:'<p class="mine">Can customers check out with a blank email?</p><p>No. The form flags the missing email before payment. All six checkout tests passed.</p>',
-    failed:'<p class="mine">Update the monthly payment reports.</p><div class="error" role="alert">⚠ The workspace was moved. Open a new chat in the correct folder. <button class="link" onclick="newChat()">New chat</button></div>',
-    done:'<p class="mine">Make the receipt fit on one page.</p><p>The totals now fit on the first page, including for orders with a discount.</p>'
-  };
-  const initialTime={export:'14:51',fleet:'14:52',basic:'14:50',review:'14:49',failed:'14:48',done:'14:47'};
-  const time=value=>`<time class="turn-time">${value}</time>`;
-  const reply=(initial[id]||'').replace('<p>',`<p class="reply"><time>${chat.replyTime}</time>`);
-  thread.innerHTML=(reply?time(initialTime[id])+reply:'')+
-    chat.messages.map(m=>time(m.time)+`<p class="${m.mine?'mine':'reply'}">${m.image?'<span class="attachment">▧ receipt.png</span><br>':''}${text(m.body)}</p>`).join('');
-  for(const row of thread.querySelectorAll(':scope > .mine, :scope > .reply')) {
-    const message=row.cloneNode(true);
-    message.querySelectorAll('time,.attachment').forEach(element=>element.remove());
-    message.querySelectorAll('[data-source]').forEach(element=>element.replaceWith(element.dataset.source));
-    addCopyAction(row,message.textContent);
-  }
-  if(chat.running && !chat.agents) thread.insertAdjacentHTML('beforeend','<div class="generating">● Working…</div>');
-  if(!thread.innerHTML) thread.innerHTML='<h1>What would you like to work on?</h1><p>Write your first message below.</p>';
-  thread.scrollTop=reading?previousTop:thread.scrollHeight;
-}
-function updateOptions() {
-  const values=['model','thinking'].filter(key=>!el(key+'Field').hidden).map(key=>el(key).value);
-  el('options').hidden=!values.length;
-  el('options').textContent=(chat.running && chat.optionsChanged?'Next: ':'')+values.join(' · ');
-  el('options').title='Next message: '+values.join(' · ');
-}
-function closeMenus() {
-  for(const name of ['palette','quick','settings']) el(name).hidden=true;
-}
-function toggleMenu(name) {
-  const open=el(name).hidden;
-  closeMenus();
-  el(name).hidden=!open;
-}
-document.addEventListener('pointerdown',event=>{
-  if(!event.target.closest('#palette,#quick,#settings,#options,#plus')) closeMenus();
-});
-function canStop() {
-  return !offline&&!chat.external&&!chat.stopping&&(chat.running||agents().some(active));
-}
-function localCommand() {
-  const value=chat.draft?.trim();
-  return ['/stop','/new','/workflow'].includes(value)?value:null;
-}
-function controls({keepQueue=false}={}) {
-  const busy=!!chat.running, empty=!chat.draft?.trim()&&!chat.image;
-  const count=agents().filter(active).length;
-  el('progress').textContent=chat.external?'':'● '+status(chat);
-  el('progress').className=chat.failed?'bad':busy?'live':'muted';
-  layers();
-  el('activityCount').textContent=count;
-  el('activityCount').title=count+' active subagents';
-  el('timeout').disabled=!!chats.export.wait;
-  el('image').hidden=!chat.image;
-  el('stop').hidden=!!chat.external;
-  const command=localCommand();
-  const blocked=offline||chat.stopping;
-  el('chooseFlow').hidden=command!=='/workflow';
-  el('chooseFlow').disabled=blocked||busy;
-  el('chooseFlow').title=busy?'Choose a workflow when this reply finishes':'Choose workflow';
-  el('stop').disabled=!canStop();
-  el('startNew').hidden=command!=='/new';
-  el('startNew').disabled=offline;
-  el('reviewStop').hidden=command!=='/stop';
-  el('reviewStop').disabled=!canStop();
-  el('queue').hidden=command||!busy;
-  el('steer').hidden=command||!busy||!chat.capabilities?.steer;
-  el('steer').disabled=el('queue').disabled=blocked||empty;
-  el('send').hidden=command||busy;
-  el('send').disabled=blocked||empty;
-  el('options').disabled=!!blocked;
-  el('rename').disabled=offline;
-  el('reload').disabled=offline;
-  document.querySelector('#chats [aria-label="New chat"]').disabled=offline;
-  el('draft').placeholder=(busy?'Follow up':'Ask anything')+'…  @ files, / commands';
-  const paused=chat.queue.length&&chat.paused;
-  if(!keepQueue) el('pending').innerHTML=chat.queue.length?`<div class="row between"><b>${paused?'Paused':'Queue'} · ${chat.queue.length}</b>
-    ${paused?'<button onclick="resume()" '+(blocked||busy?'disabled':'')+'>Resume queue</button>':''}</div>`+chat.queue.map((m,i)=>`<div class="row" data-pending="${i}">
-      <span>${m.image?'▧ receipt.png · ':''}${text(m.body)}</span><button class="plain" onclick="editQueued(${i})">Edit</button><button class="plain" onclick="chat.queue.splice(${i},1); controls()">Remove</button></div>`).join(''):'';
-  el('pending').querySelectorAll('button:not(.cancel)').forEach(button=>button.disabled=!!blocked);
-  if(!chat.external) updateOptions();
-}
-function editQueued(i) {
-  const field=document.createElement('textarea');
-  const item=chat.queue[i];
-  field.value=item.body; field.setAttribute('aria-label','Queued message');
-  const save=document.createElement('button'); save.textContent='Save';
-  const cancel=document.createElement('button'); cancel.textContent='Cancel';
-  field.rows=1;
-  const image=document.createElement('button');
-  image.hidden=!item.image;
-  image.textContent='receipt.png ×';
-  image.onclick=()=>{ image.hidden=true; field.focus(); };
-  save.onclick=()=>{
-    if(!field.value.trim() && image.hidden) { field.placeholder='Add text or remove this message'; field.focus(); return; }
-    chat.queue[i]={body:field.value,image:!image.hidden}; controls();
-  };
-  cancel.className='cancel';
-  cancel.onclick=()=>controls();
-  field.onkeydown=event=>{
-    if(event.isComposing || event.shiftKey) return;
-    if(event.key!=='Enter' && event.key!=='Escape') return;
-    event.preventDefault(); event.stopPropagation();
-    if(event.key==='Enter') save.click(); else cancel.click();
-  };
-  el('pending').querySelector('[data-pending="'+i+'"]').replaceChildren(image,field,save,cancel);
-  field.focus();
-}
-function requestStop(num=null,command=false) {
-  if(!canStop()) return;
-  const target=agents().find(a=>a.num===num);
-  const children=parent=>agents().filter(a=>a.parent===parent).flatMap(a=>[a,...children(a.num)]);
-  const count=(target?children(num):agents()).filter(active).length;
-  const apply=()=>{
-    if(command) chat.draft=el('draft').value='';
-    if(target) stopBranchOf(target); else stopChat();
-  };
-  if(!count&&!command) {apply();return;}
-  const dialog=el('confirmStop');
-  el('stopTitle').textContent=target?'Stop sf-'+num+'?':'Stop this chat?';
-  el('stopScope').textContent=(target?target.role+' · sf-'+num:chat.name)+
-    (count?' and '+count+' active subagent'+(count===1?'':'s'):'')+' will stop.'+
-    (!target&&chat.queue.length?' Queued messages will be paused.':'')+
-    (command&&chat.image?' Your image stays in the draft.':'');
-  el('confirmAction').textContent=target?'Stop branch':'Stop chat';
-  dialog.returnValue='cancel';
-  dialog.onclose=()=>{if(dialog.returnValue==='stop') apply();};
-  dialog.showModal();
-}
-function stopChat() {
-  const owner=chat;
-  owner.stopping=true; owner.paused=!!owner.queue.length;
-  controls(); sidebar();
-  // Preview the interval between a request and its result.
-  setTimeout(()=>{
-    owner.running=false;owner.stopped=true;owner.stopping=false;
-    owner.unseen=owner!==chat;
-    (owner.agents||[]).filter(active).forEach(a=>a.state='Stopped');
-    if(owner.agents&&!owner.wait) owner.wait='Stopped by you';
-    if(owner===chat) {
-      changed(); conversation(); controls(); details(showFiles); if(view) renderView();
-    }
-    sidebar();
-  },800);
-}
-function stopBranchOf(target) {
-  if(!active(target)) return;
-  function stopBranch(parent) {
-    if(active(parent)) parent.state='Stopped';
-    agents().filter(a=>a.parent===parent.num).forEach(stopBranch);
-  }
-  stopBranch(target);
-  if(!chat.wait && !agents().some(a=>!a.parent&&active(a))) chat.wait='Stopped by you';
-  conversation(); controls(); sidebar(); details(showFiles);
-  renderView();
-}
-function resume() {
-  if(offline||chat.stopping||chat.running) return;
-  chat.paused=false;
-  changed(); chat.messages.push({mine:true,...chat.queue.shift(),time:timestamp(chat)}); chat.running=true;
-  chat.optionsChanged=false; conversation(); controls(); sidebar();
-}
-function changeWorkflow(event) {
-  event.preventDefault();
-  chat.flow=el('flowChoice').value; chat.draft='';
-  el('flowDialog').close(); choose(id);
-}
-function send(mode) {
-  if(offline) return;
-  const command=localCommand();
-  if(command==='/new') {
-    chat.draft=el('draft').value=''; closeMenus(); controls(); return newChat();
-  }
-  if(chat.stopping) return;
-  if(command==='/stop') return requestStop(null,true);
-  if(command==='/workflow') {
-    if(chat.running) return;
-    closeMenus();
-    const available=Array.from(el('workflow').options).filter(o=>o.value&&o.value!==chat.flow);
-    el('flowChoice').replaceChildren(...available.map(o=>new Option(o.value)));
-    el('flowNote').textContent=chat.flow?'Replace the active '+chat.flow+' workflow?':'Choose a workflow for this chat.';
-    el('applyFlow').textContent=chat.flow?'Replace workflow':'Start workflow';
-    el('flowDialog').showModal(); return;
-  }
-  const body=chat.draft||'';
-  changed();
-  if(mode==='later') {
-    if(!chat.queue.length) chat.paused=false;
-    chat.queue.push({body,image:!!chat.image});
-  }
-  else {
-    if(mode==='start') chat.optionsChanged=false;
-    chat.messages.push({mine:true,body,image:!!chat.image,time:timestamp(chat)}); chat.running=true; chat.failed=false;
-  }
-  if(chat.name==='New chat') {
-    chat.name=body.slice(0,55)||'receipt.png';
-    el('name').textContent=chat.name;
-  }
-  chat.image=false; chat.draft=el('draft').value=''; el('palette').hidden=true;
-  controls(); conversation(); sidebar();
-}
-el('draft').addEventListener('keydown',event=>{
-  if(event.isComposing || event.shiftKey) return;
-  if(!el('palette').hidden && ['ArrowDown','ArrowUp','Enter'].includes(event.key)) {
-    event.preventDefault();
-    const matches=Array.from(el('palette').querySelectorAll('button:not(:disabled)'));
-    if(!matches.length) return;
-    const picked=el('palette').querySelector('.picked');
-    if(event.key==='Enter') return picked?.click();
-    const index=(matches.indexOf(picked)+(event.key==='ArrowDown'?1:-1)+matches.length)%matches.length;
-    picked?.classList.remove('picked'); matches[index].classList.add('picked');
-    return;
-  }
-  if(event.key==='Enter') {
-    event.preventDefault();
-    const primary=['startNew','chooseFlow','reviewStop','queue','send'].map(el).find(button=>!button.hidden);
-    primary?.click();
-  }
-});
-function insertTrigger(kind) {
-  const draft=el('draft');
-  const before=draft.value.slice(0,draft.selectionStart);
-  draft.setRangeText((/\S$/.test(before)?' ':'')+kind,draft.selectionStart,draft.selectionEnd,'end');
-  draft.focus(); inputChanged();
-}
-function inputChanged() {
-  const draft=el('draft');
-  chat.draft=draft.value; controls();
-  const token=draft.value.slice(0,draft.selectionStart).match(/(?:^|\s)([@/])(\S*)$/);
-  if(token&&!localCommand()) palette(token[1],token[2],draft.selectionStart);
-  else el('palette').hidden=true;
-}
-function palette(kind,query,end) {
-  closeMenus(); const pop=el('palette'); pop.hidden=false;
-  el('draft').focus();
-  const entries=kind==='@'?(chat.team?['sample.csv','src/invoices.ts']:['README.md']):['/new','/workflow','/stop',...chat.capabilities.commands];
-  pop.replaceChildren(...entries.filter(item=>item.toLowerCase().includes(query.toLowerCase())).map(item=>{
-    const button=document.createElement('button'); button.className='plain';
-    button.textContent=item+(item.startsWith('/')?' · '+({'/new':'New chat','/stop':'Stop','/workflow':'Choose workflow'}[item]||chat.profile):'');
-    button.disabled=offline||item==='/stop'&&!canStop()||item==='/workflow'&&chat.running;
-    if(item==='/workflow'&&chat.running) button.title='Available when this reply finishes';
-    button.onclick=()=>{
-      pop.hidden=true;
-      const draft=el('draft');
-      const space=/^\s/.test(draft.value.slice(end))?'':' ';
-      draft.setRangeText((kind==='@'?'@':'')+item+space,end-query.length-1,end,'end');
-      draft.focus();inputChanged();
-    };
-    return button;
-  }));
-  if(!pop.childElementCount) pop.textContent='No matches';
-  pop.querySelector('button:not(:disabled)')?.classList.add('picked');
-}
-function details(files) {
-  showFiles=files;
-  el('progressTab').classList.toggle('selected',!files); el('filesTab').classList.toggle('selected',files);
-  el('filesTab').textContent='Changes · '+chat.files.length;
-  if(files) {
-    el('detail').innerHTML=fileList(chat.files,chat.project+' · '+chat.branch,false)+(chat.team?'<h2>Other worktrees</h2><button class="session" onclick="agent(13,true)">coder · fix/csv <span class="count" style="float:right">2 ›</span></button>':''); return;
-  }
-  const steps=chat.external?['Scope','Requirements','Plan']:chat.flow==='Review'?['Scope','Review','Report']:['Plan','Implementation','Tests'];
-  const flow=chat.flow?`<h2>${chat.flow} workflow</h2><ul class="steps"><li class="good">✓ ${steps[0]}</li><li class="live">● ${steps[1]}</li><li>○ ${steps[2]}</li></ul>`:'';
-  const list=agents().map(a=>`<button data-session="${a.num}" class="session ${a.parent?'nested':''}" onclick="agent(${a.num})">
-    <span class="row between"><b>sf-${a.num} · ${a.role}</b><span class="tag ${active(a)?'live':a.state==='Done'?'good':'muted'}">${a.state} · ${a.num===12?'16s':a.num===13?'1m 09s':(54-a.num)+'s'}</span></span>
-    ${a.task}${a.num===13?'<small>Codex · fix/csv · 2 requests</small>':''}</button>`).join('');
-  el('detail').innerHTML=flow+(list?`<h2 class="sticky">Sessions · ${agents().filter(active).length}/${agents().length} active</h2>${list}`:'<small>No subagents yet.</small>');
-}
-function fileList(files,location,other) {
-  const groups=Map.groupBy(files,([path])=>path.slice(0,path.lastIndexOf('/')));
-  const tree=Array.from(groups,([dir,entries])=>`<details class="files" open><summary><span class="count">${entries.length}</span><svg width="14" height="12" viewBox="0 0 16 13" fill="none" stroke="currentColor"><path d="M1 11V1h5l2 2h6v2H4l-3 6h12l2-6"/></svg> ${dir}</summary>${entries.map(entry=>{
-    const [path,,added,removed,status]=entry;
-    return `<button title="${path}" data-file="${files.indexOf(entry)}" class="file" onclick="diff(${files.indexOf(entry)},${other})">
-      <svg viewBox="0 0 16 18" fill="none" stroke="currentColor"><path d="M2 1h8l4 4v12H2zM10 1v5h4M5 9h6M5 12h6"/></svg>
-      <span class="path">${path.split('/').pop()}</span><span class="count good">+${added}</span><span class="count bad">${removed?'−'+removed:''}</span><b style="color:var(--${status==='U'?'green':'amber'})">${status}</b></button>`;
-  }).join('')}</details>`).join('');
-  return `<h2>${text(location)}</h2>`+(tree||'<small>No local changes.</small>');
-}
-let returnFocus;
-function visit(next) {
-  if(JSON.stringify(view)===JSON.stringify(next)) return;
-  if(!view) { returnFocus=document.activeElement; remember(true); }
-  const paging=view?.type==='diff' && next.type==='diff' && view.other===next.other;
-  closeMenus(); view=next;
-  if(!paging) depth++;
-  remember(paging); renderView();
-}
-function agent(num,changes=false) { visit({type:'agent',num,changes}); }
-function sample() { visit({type:'sample'}); }
-function diff(i,other) { visit({type:'diff',i,other}); }
-function closeSheet() {
-  if(depth) history.go(-depth);
-  else el('sheet').hidden=true;
-}
-function sheet(title,body,target) {
-  const stop=target && active(target)?`<button class="stop" ${canStop()?'':'disabled'} onclick="requestStop(${target.num})" title="Stop sf-${target.num} and its subagents">■ Stop</button>`:'';
-  const back=depth>1?'<button class="plain" title="Back" aria-label="Back" onclick="history.back()">←</button>':'';
-  el('sheet').hidden=false;
-  el('sheet').innerHTML=`<div class="sheetTitle">${back}<h1>${text(title)}</h1>${stop}<button class="dismiss" onclick="closeSheet()" title="Close" aria-label="Close"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div>${body}`;
-  for(const row of el('sheet').querySelectorAll('.entry:not(.delegation)')) {
-    addCopyAction(row,row.querySelector('.message').textContent);
-  }
-  el('sheet').focus({preventScroll:true});
-}
-function entry(time,label,body) {
-  const tone=label==='Done'?'good':label==='Working'?'live':'muted';
-  return `<div class="entry${label==='Started'?' delegation':''}"><span class="tag ${tone}">${label}</span><span class="message">${body}</span><time>${time}</time></div>`;
-}
-function renderView() {
-  layers();
-  el('detail').querySelector('.current')?.classList.remove('current');
-  if(!view) {
-    el('sheet').hidden=true;
-    if(returnFocus?.isConnected) returnFocus.focus({preventScroll:true});
-    else if(!el('info').classList.contains('closed')) el(showFiles?'filesTab':'progressTab').focus({preventScroll:true});
-    return;
-  }
-  el('sheet').scrollTop=0;
-  if(view.type==='agent') el('detail').querySelector('[data-session="'+view.num+'"]')?.classList.add('current');
-  if(view.type==='diff'&&!view.other) el('detail').querySelector('[data-file="'+view.i+'"]')?.classList.add('current');
-  if(view.type==='sample') return sheet('sample.csv','<pre>Date,Number,Amount\n2026-03-10,"EU,103",12.50</pre>');
-  if(view.type==='diff') {
-    const [path,change]=(view.other?otherFiles:chat.files)[view.i];
-    const lines=change.split('\n').map(line=>`<span class="${line.startsWith('+')?'good':'bad'}">${text(line)}</span>`).join('\n');
-    const files=view.other?otherFiles:chat.files;
-    const move=(step,icon)=>`<button title="${step<0?'Previous file':'Next file'}" ${files[view.i+step]?'':'disabled'} onclick="diff(${view.i+step},${view.other})">${icon}</button>`;
-    return sheet(path,`<div class="row"><small>${view.other?'~/work/ledger-csv · fix/csv':'~/work/ledger · main'}</small>
-      <span style="margin-left:auto">${move(-1,'‹')} ${view.i+1} / ${files.length} ${move(1,'›')}</span></div><pre>${lines}</pre>`);
-  }
-  const {num,changes}=view;
-  const target=agents().find(a=>a.num===num);
-  if(!target) return;
-  const coder=num===13, files=coder?otherFiles:chat.files;
-  const previous=coder?entry('14:51:06','Prompt','Build the CSV export.')+entry('14:51:33','Done','Invoices now export as date, invoice number and amount.'):'';
-  const reply=target.state==='Stopped'?'Stopped by you':coder?'Checking the quoted invoice number in the exported row.':num===12?'All three columns match the sample.':'Checking '+target.task.toLowerCase()+'.';
-  const subagents=agents().filter(a=>a.parent===num);
-  const delegated=subagents.map(a=>entry('14:52:55','Started',`<button class="link" onclick="agent(${a.num})">sf-${a.num} · ${a.task}</button>`)).join('');
-  const activity=previous+entry(coder?'14:52:03':num===12?'14:51:01':'14:52:50','Prompt',target.task)+delegated+
-    entry(num===12?'14:51:17':'14:53:12',target.state,reply);
-  const title=`sf-${num} · ${target.role} · ${coder?'fix/csv':chat.branch}`;
-  sheet(title,`<div class="tabs"><button class="${changes?'':'selected'}" onclick="agent(${num})">Session</button><button class="${changes?'selected':''}" onclick="agent(${num},true)">Changes · ${files.length}</button></div>`+
-    (changes?(coder?'':'<small>Shared worktree · Includes changes by others.</small>')+fileList(files,coder?'~/work/ledger-csv':chat.project+' · '+chat.branch,coder):activity),target);
-}
-window.addEventListener('popstate',({state})=>{
-  if(!state || !chats[state.key]) return;
-  restoring=true;
-  if(id!==state.key) choose(state.key);
-  el('palette').hidden=true;
-  for(const dialog of document.querySelectorAll('dialog[open]')) dialog.close('cancel');
-  floating=state.inspecting?'info':null;
-  layout();
-  if(showFiles!==state.files) details(state.files);
-  view=state.view; depth=state.depth; renderView();
-  restoring=false;
-});
-function clearError() { el('path').removeAttribute('aria-invalid'); el('launchError').hidden=true; el('start').disabled=el('profile').disabled; }
-function pickWorkspace() {
-  const folder=el('known').value;
-  el('path').value=folder; el('path').hidden=!!folder; el('path').required=!folder;
-  clearError();
-}
-function newChat(error=false) {
-  const path=chat.path||'~/work/'+chat.project.toLowerCase();
-  el('known').value=!error&&Array.from(el('known').options).some(o=>o.value===path)?path:'';
-  pickWorkspace();
-  if(error) el('path').value='~/work/ledger-old';
-  else if(chat.path) el('path').value=chat.path;
-  const names=Object.keys(catalog);
-  el('profile').replaceChildren(...names.map(name=>new Option(name,name)));
-  if(!chat.external && names.includes(chat.profile)) el('profile').value=chat.profile;
-  el('emptyCatalog').hidden=!!names.length;
-  el('profile').disabled=!names.length;
-  el('start').disabled=!names.length;
-  if(error) {el('path').setAttribute('aria-invalid','true'); el('launchError').hidden=false; el('start').disabled=true;}
-  el('launch').showModal();
-}
-function startChat(event) {
-  event.preventDefault(); const path=el('path').value.trim();
-  const key='chat'+Object.keys(chats).length;
-  chats[key]={changed:0,name:'New chat',path,project:path.split('/').filter(Boolean).pop()||path,branch:'',profile:el('profile').value,flow:el('workflow').value,files:[]};
-  const name=chats[key].project;
-  if(!Array.from(el("project").options).some(o=>o.value===name)) el("project").add(new Option(name));
-  el('launch').close(); choose(key); changed(); sidebar();
-}
-document.addEventListener('keydown',event=>{
-  if(event.key!=='Escape'||document.querySelector('dialog[open]')) return;
-  if(!el('sheet').hidden) closeSheet();
-  else if(['palette','quick','settings'].some(key=>!el(key).hidden)) closeMenus();
-  else if(floating) panel(floating);
-});
-choose('export');
+
+renderDirs();
+setScenario('managed');
 </script>
 </body>
 </html>
