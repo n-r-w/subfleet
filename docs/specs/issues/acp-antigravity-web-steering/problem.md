@@ -37,7 +37,7 @@ Selecting `Steer` in **Sending while working** activates steering in the web UI 
 
 ## Desired State
 
-When an operator selects `Steer` under **Sending while working** during an active Antigravity ACP session in the web UI, the composer switches to `Steer` and sends the message as mid-turn steering for the active reply (and reflects steering availability accurately, including image limits if applicable).
+When an operator selects `Steer` under **Sending while working** during an active Antigravity ACP session in the web UI, the composer switches to `Steer` and sends the message as mid-turn steering for the active reply. Steering supports image attachments alongside text whenever the session supports images (`SteerImages` matches session image support, passing image content blocks in concurrent `session/prompt`).
 
 ## Problem Boundary
 
@@ -49,4 +49,4 @@ This issue covers mid-turn steering in the Subfleet web UI for Antigravity ACP s
 
 ## Open Questions
 
-- Should web UI steering for Antigravity ACP also support image attachments during a steer, or text-only initially? (Purpose: clarify the expected user-facing capability scope before design; without an answer, image support during steering remains ambiguous.)
+No open questions.

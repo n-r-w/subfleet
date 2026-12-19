@@ -39,20 +39,20 @@ Make Subfleet's entire MCP tool surface and companion agent-facing texts minimal
 
 ### Functional Requirements
 
-- [ ] FRQ.01: `subagent_wait` and its `mode` and `session_ids` descriptions must state that already-finished sessions return immediately, `mode: "any"` returns as soon as at least one session finishes and may return multiple finished results, and callers must pass only remaining `session_ids` after either a timeout or a `mode: "any"` return.
+- [X] FRQ.01: `subagent_wait` and its `mode` and `session_ids` descriptions must state that already-finished sessions return immediately, `mode: "any"` returns as soon as at least one session finishes and may return multiple finished results, and callers must pass only remaining `session_ids` after either a timeout or a `mode: "any"` return.
 - [X] FRQ.02: All non-discovery MCP tool parameter descriptions, `prompts/get` standalone guidance, controller tool-error advice, and external `SessionStart` hook rules must avoid requiring or naming hidden discovery tools (`init`, `subagent_list`, `workflow_list`) in ways that break under `--managed-by-hooks` or conflict with zero-argument `workflow_list`.
-- [ ] FRQ.03: `subagent_send` must state that it sends follow-ups in the background to `idle`, `suspended`, or `running` sessions, that callers use `subagent_wait` for the new result, and that lost-response retry caution applies to the message rather than the call response.
-- [ ] FRQ.04: Ordinary `init` must explain that calling `init` again creates a separate session without access to earlier subagents or workflow runs, remove redundant cross-tool tutorials and empty-array commentary, align token guidance with tools that accept `orchestrator_token`, and clarify `init.cwd` omission in delegated and managed sessions. Managed `init` must replace `"Repeat to rediscover this task."` with accurate catalog-refresh wording.
-- [ ] FRQ.05: `subagent_status` must clarify that it returns summary status and outcome without subagent response text and direct callers to `subagent_wait` for results; `subagent_start` and `subagent_stop` must disambiguate lost call responses from task results, clarify `subagent_start.cwd` (existing directory) and `subagent_start.description` (status summary not sent to the subagent), and clarify `subagent_stop` outcome-only output and continuation without relying on an unobservable resumability flag.
-- [ ] FRQ.06: `workflow_find` must state that it returns active runs without `revision` or instructions and that `cwd` is an exact directory filter for non-delegated runs; `workflow_activate` must specify inspecting the original `run_id` when replacement is uncertain, make both replacement and delegated `cwd` omission explicit, state that omitting `description` on replacement preserves the existing description, and use consistent `non-delegated` / `delegated subagent` terminology across all `workflow_*` parameters; `workflow_inspect` must align on `"transitions"` instead of `"allowed moves"`; `session_id`, `session_ids`, and `run_id` descriptions must avoid unmarked closed source lists.
-- [X] FRQ.07: `subagent_wait`'s `inputSchema` must include machine-readable JSON Schema constraints (`enum: ["all", "any"]` and `default: "all"` on `mode`, `default: 1800` on `timeout_seconds`, plus `minItems: 1` and `exclusiveMinimum: 0` subject to `QST.01`), with affected validation error tests updated for SDK-level validation routing.
+- [X] FRQ.03: `subagent_send` must state that it sends follow-ups in the background to `idle`, `suspended`, or `running` sessions, that callers use `subagent_wait` for the new result, and that lost-response retry caution applies to the message rather than the call response.
+- [X] FRQ.04: Ordinary `init` must explain that calling `init` again creates a separate session without access to earlier subagents or workflow runs, remove redundant cross-tool tutorials and empty-array commentary, align token guidance with tools that accept `orchestrator_token`, and clarify `init.cwd` omission in delegated and managed sessions. Managed `init` must replace `"Repeat to rediscover this task."` with accurate catalog-refresh wording.
+- [X] FRQ.05: `subagent_status` must clarify that it returns summary status and outcome without subagent response text and direct callers to `subagent_wait` for results; `subagent_start` and `subagent_stop` must disambiguate lost call responses from task results, clarify `subagent_start.cwd` (existing directory) and `subagent_start.description` (status summary not sent to the subagent), and clarify `subagent_stop` outcome-only output and continuation without relying on an unobservable resumability flag.
+- [X] FRQ.06: `workflow_find` must state that it returns active runs without `revision` or instructions and that `cwd` is an exact directory filter for non-delegated runs; `workflow_activate` must specify inspecting the original `run_id` when replacement is uncertain, make both replacement and delegated `cwd` omission explicit, state that omitting `description` on replacement preserves the existing description, and use consistent `non-delegated` / `delegated subagent` terminology across all `workflow_*` parameters; `workflow_inspect` must align on `"transitions"` instead of `"allowed moves"`; `session_id`, `session_ids`, and `run_id` descriptions must avoid unmarked closed source lists.
+- [X] FRQ.07: `subagent_wait`'s `inputSchema` must include machine-readable JSON Schema constraints (`enum: ["all", "any"]` and `default: "all"` on `mode`, `default: 1800` and `exclusiveMinimum: 0` on `timeout_seconds`, and `minItems: 1` on `session_ids`), with affected validation error tests updated for SDK-level validation routing.
 - [X] FRQ.08: All 13 registered MCP tools (including the managed-chat `init` override) must expose accurate MCP `ToolAnnotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) reflecting their actual state-modification semantics.
-- [ ] FRQ.09: [docs/mcp-contract.md](../../../mcp-contract.md) must be updated to match the revised tool descriptions, parameter schemas, and `subagent_wait` semantics.
+- [X] FRQ.09: [docs/mcp-contract.md](../../../mcp-contract.md) must be updated to match the revised tool descriptions, parameter schemas, and `subagent_wait` semantics.
 
 ### Non-Functional Requirements
 
-- [ ] NRQ.01: Every revised tool and parameter description must be concise and minimally sufficient: plain English, consistent terminology across sibling tools, no parenthetical clutter or redundant restatement of runtime errors or sibling tool descriptions, and no unobservable preconditions.
-- [ ] NRQ.02: Automated tests must verify tool availability, parameter schemas, `ToolAnnotations`, and runtime/validation behavior without asserting exact prose wording of tool descriptions or prompt guidance.
+- [X] NRQ.01: Every revised tool and parameter description must be concise and minimally sufficient: plain English, consistent terminology across sibling tools, no parenthetical clutter or redundant restatement of runtime errors or sibling tool descriptions, and no unobservable preconditions.
+- [X] NRQ.02: Automated tests must verify tool availability, parameter schemas, `ToolAnnotations`, and runtime/validation behavior without asserting exact prose wording of tool descriptions or prompt guidance.
 
 ## Justification of Requirements
 
@@ -69,26 +69,16 @@ Make Subfleet's entire MCP tool surface and companion agent-facing texts minimal
 
 ## Critical Scenarios
 
-- SCN.01 (`FRQ.01`, `FRQ.07`): In `tools/list`, `subagent_wait` exposes `mode` with `enum: ["all", "any"]` and `default: "all"`, `timeout_seconds` with `default: 1800` (and `minItems: 1` / `exclusiveMinimum: 0` if selected in `QST.01`). An agent inspecting the tool schema sees that already-finished sessions return immediately, `mode: "any"` may return multiple finished results, and follow-up waits after timeout or `mode: "any"` must pass only remaining `session_ids`.
+- SCN.01 (`FRQ.01`, `FRQ.07`): In `tools/list`, `subagent_wait` exposes `mode` with `enum: ["all", "any"]` and `default: "all"`, `timeout_seconds` with `default: 1800` and `exclusiveMinimum: 0`, and `session_ids` with `minItems: 1`. An agent inspecting the tool schema sees that already-finished sessions return immediately, `mode: "any"` may return multiple finished results, and follow-up waits after timeout or `mode: "any"` must pass only remaining `session_ids`.
 - SCN.02 (`FRQ.02`, `FRQ.04`): In a hook-managed session (`--managed-by-hooks`), `tools/list` hides `init`, `subagent_list`, and `workflow_list`; none of the 10 visible tools, `prompts/get` responses, or validation/rejection errors require calling a hidden tool. In a non-hook session with hooks enabled, the `SessionStart` token rule does not instruct passing `orchestrator_token` to `workflow_list`.
 - SCN.03 (`FRQ.04`, `FRQ.08`): In a managed chat, `tools/list` serves the managed `init` description and `readOnlyHint: true` annotation, whereas an external standalone client receives the ordinary `init` description (warning about separate-session isolation on repeat calls) and `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`.
 - SCN.04 (`FRQ.08`): For every caller mode, `tools/list` includes `ToolAnnotations` where the 6 read-only tools (`subagent_list`, `subagent_status`, `subagent_wait`, `workflow_list`, `workflow_find`, `workflow_inspect`) set `readOnlyHint: true` and `openWorldHint: false`, while state-changing tools carry their corresponding non-read-only hints.
-- SCN.05 (`FRQ.07`, `NRQ.02`): Calling `subagent_wait` with an invalid `mode` (or empty `session_ids` / non-positive `timeout_seconds` if constrained in schema) is rejected cleanly by SDK schema validation and mapped through `presentSDKToolErrors`, with unit and integration tests passing under `task check`.
+- SCN.05 (`FRQ.07`, `NRQ.02`): Calling `subagent_wait` with an invalid `mode`, empty `session_ids`, or non-positive `timeout_seconds` is rejected cleanly by SDK schema validation and mapped through `presentSDKToolErrors`, with unit and integration tests passing under `task check`.
 - `FRQ.03`, `FRQ.05`, `FRQ.06`, `FRQ.09`, `NRQ.01`: no wording-assertion test scenario per `NRQ.02`; verified by manual inspection of live `tools/list` output and [docs/mcp-contract.md](../../../mcp-contract.md) against runtime behavior.
 
 ## Open Questions
 
-### QST.01: Include `minItems: 1` and `exclusiveMinimum: 0` alongside `enum` and `default` in `waitInputSchema`
-- Purpose: Decide whether `FRQ.07` constrains only `mode` (`enum` + `default`) and `timeout_seconds` (`default`), or also moves empty `session_ids` (`minItems: 1`) and non-positive `timeout_seconds` (`exclusiveMinimum: 0`) into JSON Schema.
-- Impact: MEDIUM. Moving `minItems: 1` and `exclusiveMinimum: 0` into `waitInputSchema` makes all three constraints machine-readable in `tools/list`, at the cost of replacing specific controller messages (`session_ids must not be empty`, `timeout_seconds is out of range...`) with the generic `presentSDKToolErrors` message (`For subagent_wait, supply all required arguments, match the listed types and omit extra arguments.`) and updating existing tests asserting those messages.
-- Expected answer: Confirmation of full schema constraints (`enum` + `default` + `minItems` + `exclusiveMinimum`) vs `enum` + `default` only.
-- Done so far: Verified validation pipeline (`SDK` -> `presentSDKToolErrors` -> `waitInput.validate()`).
-
-### QST.02: Final review of proposed English wording and `ToolAnnotations` matrix
-- Purpose: Confirm the exact English descriptions in the Technical Supplement and the per-tool `ToolAnnotations` values before code edits start.
-- Impact: LOW. Allows implementing all edits in one clean pass without rework.
-- Expected answer: Approval or edits to any specific strings or annotation flags in the Technical Supplement.
-- Done so far: Audited every tool, parameter, companion text, and SDK `ToolAnnotations` field against runtime code.
+No open questions.
 
 ## Technical Supplement
 
@@ -142,8 +132,8 @@ All strings below are proposed drop-in English replacements verified against cur
 
 In `waitInputSchema` ([internal/controller/mcp/turns.go](../../../../internal/controller/mcp/turns.go#L78-L86)):
 - `mode`: add `"enum": ["all", "any"]` and `"default": "all"`.
-- `timeout_seconds`: add `"default": 1800` (and `"exclusiveMinimum": 0` if confirmed in `QST.01`).
-- `session_ids`: add `"minItems": 1` if confirmed in `QST.01`.
+- `timeout_seconds`: add `"default": 1800` and `"exclusiveMinimum": 0`.
+- `session_ids`: add `"minItems": 1`.
 - Keep runtime validation in `waitInput.validate()` ([internal/controller/mcp/turns.go](../../../../internal/controller/mcp/turns.go#L231-L266)) as defense-in-depth (still required for blank IDs and `MaxInt64` overflow), and update unit/integration tests that expect specific error strings for cases now intercepted by SDK schema validation via `presentSDKToolErrors` ([internal/controller/mcp/presentation.go](../../../../internal/controller/mcp/presentation.go#L93-L103)).
 
 ### 4. Proposed MCP `ToolAnnotations` matrix (`FRQ.08`)

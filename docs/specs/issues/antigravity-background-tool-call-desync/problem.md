@@ -1,6 +1,8 @@
 # Problem Statement
 
-**ISS.02 · Open.** Antigravity `tmux_session` runtime defects: backgrounded tool calls desynchronize `tool_result` correlation, detached child process groups survive `tmux` teardown, and concurrent `agy` processes contend on the shared state directory.
+**ISS.02 · Fixed.** Antigravity `tmux_session` runtime defects: backgrounded tool calls desynchronize `tool_result` correlation, detached child process groups survive `tmux` teardown, and concurrent `agy` processes contend on the shared state directory.
+
+> **Resolution:** `PRM.01` (backgrounded tool-call tracking) and `PRM.02` (detached child process-tree teardown via `SUBFLEET_TMUX_LAUNCH` and `internal/infra/driver/proc/process_tree.go`) were fixed in commits `480e187` and `3b4c1fc`; see [tmux-antigravity-hardening solution](../../features/tmux-antigravity-hardening/solution.md) and end-to-end cases [background_tools.jsonc](../../../../tests/cases/drivers/antigravity/background_tools.jsonc) and [detached_teardown.jsonc](../../../../tests/cases/drivers/antigravity/detached_teardown.jsonc). `PRM.03` (shared `~/.gemini/antigravity-cli` state-directory contention) is closed as superseded by Antigravity ACP mode (`internal/infra/driver/acp/antigravity`).
 
 ## Key definitions and abbreviations
 
@@ -102,23 +104,4 @@ Operators and orchestrators running Antigravity sessions in `tmux_session` mode 
 
 ## Open Questions
 
-- QST.01: What is the complete set of `status` values that Antigravity CLI can emit on `GENERIC` records (beyond `"DONE"`, `"ERROR"`, and `"RUNNING"`), and can a backgrounded step ever emit a subsequent `GENERIC` record in addition to or instead of `SYSTEM_MESSAGE`?
-  - Purpose: Establish all native transcript transitions that affect a queued tool call.
-  - Goal: Ensure no other non-terminal or terminal `GENERIC` status causes the same queue drift.
-  - If unanswered: A fix limited to `"RUNNING"` could still drift on other statuses (for example canceled, skipped, or timed-out tool records).
-- QST.02: When a single `PLANNER_RESPONSE` contains multiple parallel tool calls, can Antigravity write their `GENERIC` records to `transcript_full.jsonl` out of `tool_calls` order (for example, a faster second call completing before a slower first call)?
-  - Purpose: Verify whether FIFO ordering holds for concurrent foreground tool calls even without background tasks.
-  - Goal: Determine whether tool-result misattribution also occurs on parallel foreground calls, not only on backgrounded commands.
-  - If unanswered: Parallel tool calls in a single turn could still have their `DONE`/`ERROR` results swapped in `watch` and `session_events`.
-- QST.03: Does Antigravity's per-conversation SQLite database (`conversations/<id>.db`) or any other field in `transcript_full.jsonl` store a stable tool-call identifier or explicit link between `PLANNER_RESPONSE.tool_calls[i]` and the corresponding `GENERIC` / `SYSTEM_MESSAGE` step?
-  - Purpose: Confirm what primary correlation signals exist in Antigravity's persisted artifacts.
-  - Goal: Establish the factual basis for correlating tool calls and background task completions without guesswork.
-  - If unanswered: Later solution design will not know whether exact correlation is available natively or must rely on step ordering and task-ID matching.
-- QST.04: Does interactive `agy 1.5.25` (outside `agy acp`) accept state-directory isolation flags (such as `--gemini-dir`, `--app-data-dir`, or `--cli_dir_name`, which appear in `agy acp --help` but not `agy --help`) or environment overrides, and do two normal parallel interactive `agy` sessions trigger crash-recovery or SQLite lock contention when sharing `~/.gemini/antigravity-cli`?
-  - Purpose: Determine both whether `PRM.03` reproduces during normal parallel `tmux_session` runs and what isolation surface interactive `agy` exposes while preserving authentication and managed agent definitions.
-  - Goal: Confirm the exact trigger conditions and platform constraints for `PRM.03` before designing a solution.
-  - If unanswered: The severity of `PRM.03` under normal multi-agent usage remains unverified, and solution design could rely on CLI flags that interactive `agy` does not support.
-- QST.05: On Linux and macOS, how does Antigravity spawn `run_command` child processes (direct child in a new PTY/PGID vs. daemonized/reparented helper), and do those descendants remain reachable through the `tmux` pane process tree at teardown time (both while `agy` is alive and after `agy` exits)?
-  - Purpose: Establish the exact process ancestry of detached child process groups in `tmux_session` mode.
-  - Goal: Confirm which descendant processes stay identifiable as belonging to the `tmux` session during teardown.
-  - If unanswered: Later solution design cannot verify whether process-tree inspection covers all detached `run_command` children or whether OS-level grouping (such as cgroups or subreaper tracking) is needed.
+No open questions.

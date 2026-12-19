@@ -50,7 +50,11 @@ Subfleet treats missing delivery confirmation, handle-cleanup errors, and text-c
 
 ## Desired State
 
-Failures, stops, cleanup errors, and uncertain deliveries never permanently lock an operator out of attempting to continue a managed chat when a native session exists (or can be probed via its provisional ID), or starting a fresh native session if no turn has been persisted yet. When continuation genuinely fails at the backend (for example, a missing or corrupted native session), Subfleet reports the actual cause clearly and displays accurate, consistent recovery controls in Web Workbench.
+Failures, stops, cleanup errors, and uncertain deliveries never permanently lock an operator out of continuing a managed chat:
+
+- When an interrupted first prompt leaves no confirmed `NativeID` and probing `ProvisionalID` confirms that no native session exists on disk (as happens for Pi and Codex before the first turn is persisted), Subfleet does not block the chat and does not display the unsent/unpersisted prompt as a completed turn; the operator can start a fresh native session inside the same chat and resend if needed.
+- Permanent `Blocked` locking is removed whenever a `NativeID` exists: if resuming fails, the chat transitions to `failed` with the actual backend error (without `no durable native conversation is available. Start a new chat`), while Retry, model/configuration changes, and Send remain available.
+- When continuation genuinely fails at the backend, Subfleet reports the actual cause clearly and displays accurate, consistent recovery controls in Web Workbench.
 
 ## Problem Boundary
 
@@ -62,5 +66,4 @@ This issue covers managed-chat continuity and blocking policy across all managed
 
 ## Open Questions
 
-- When a first prompt was dispatched (`Delivery == Dispatching` or `Uncertain`), no `NativeID` was confirmed, and probing `ProvisionalID` confirms that no native session exists on disk (as happens for Pi and Codex before the first turn is persisted), should Subfleet allow starting a fresh native session inside the same chat after warning the operator, or only allow resuming confirmed/probed sessions? (Purpose: clarify the desired continuity boundary for interrupted first turns with no on-disk file; without an answer, it remains unclear whether empty-on-disk first turns should fall back to a fresh native launch or stay blocked.)
-- If a backend repeatedly fails to resume a genuinely corrupted native conversation on disk, should Subfleet keep allowing manual retry (for example, after changing model or backend config) indefinitely with a warning, rather than locking the chat permanently? (Purpose: confirm whether the `Blocked` state should be removed entirely for existing `NativeID`s or retained only for verified, unrecoverable cases; without an answer, the boundary between warning and lock remains ambiguous.)
+No open questions.

@@ -43,7 +43,7 @@ The [expanded list view](../../../../internal/controller/watch/render/subagent_e
 
 ## Desired State
 
-Operators and maintainers have a consistent understanding of what expanding a recovered failed list call reveals, and the recovery case verifies that behavior.
+Expanded `watch` keeps its specialized semantic error display for a failed `subagent_list` call (showing the refusal error without dumping raw request JSON or `orchestrator_token`, consistent with other `subagent_*` calls), and the stale expectation in [tests/cases/recovery/active.jsonc](../../../../tests/cases/recovery/active.jsonc) is updated to match.
 
 ## Problem Boundary
 
@@ -51,8 +51,8 @@ This discrepancy concerns expanded watch output for a recovered failed `subagent
 
 ## Assumptions
 
-No assumption that either the current display or the recovery assertion defines the intended behavior.
+The specialized error display is the intended behavior for operators inspecting failed `subagent_list` calls in `watch`, so raw request JSON and `orchestrator_token` remain omitted.
 
 ## Open Questions
 
-Should expanded watch show the original arguments for a failed `subagent_list` call alongside the refusal, or is the specialized error display sufficient?
+No open questions.

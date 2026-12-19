@@ -37,7 +37,7 @@ Every attached image thumbnail is a `<a href={src} target="_blank" rel="noreferr
 
 ## Desired State
 
-Clicking any attached image in Web Workbench (draft, queue, or chat timeline) opens an in-page lightbox/modal preview over the current chat (with keyboard dismiss such as `Escape` and navigation between multiple images in the same group when applicable), keeping the active chat and composer draft intact.
+Clicking any attached image in Web Workbench (draft, queue, or chat timeline) opens an in-page lightbox/modal preview over the current chat (with keyboard dismiss such as `Escape`, navigation between multiple images in the same group when applicable, and compact "Open in new tab" and "Download" actions in the toolbar consistent with the file viewer), keeping the active chat and composer draft intact.
 
 ## Problem Boundary
 
@@ -45,4 +45,4 @@ This issue covers image attachment previews rendered by `Attachments` in `web/sr
 
 ## Open Questions
 
-- Should the in-page image lightbox also include an optional "Open in new tab" or "Download" action in its toolbar for full-resolution inspection outside the modal?
+No open questions.

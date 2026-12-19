@@ -42,7 +42,7 @@ Resumed Antigravity ACP sessions and default-model launches bypass model-catalog
 
 ## Desired State
 
-Both fresh and resumed Antigravity ACP sessions (with or without an explicit configured model) verify model-catalog readiness with appropriate retry handling before sending prompts, and a transient empty-catalog / unresolved-model failure does not misclassify an intact native conversation as permanently poisoned.
+Both fresh and resumed Antigravity ACP sessions (with or without an explicit configured model) verify model-catalog readiness with appropriate retry handling before sending prompts, and a transient empty-catalog / unresolved-model failure does not misclassify an intact native conversation as permanently poisoned. Stopping a managed ACP turn keeps a healthy `agy acp` subprocess alive after `session/cancel` (until idle timeout or error) instead of terminating the subprocess on every Stop, avoiding unnecessary cold resumes.
 
 ## Problem Boundary
 
@@ -55,4 +55,3 @@ This issue covers Antigravity ACP startup and resume model-catalog readiness and
 ## Open Questions
 
 - On `agy 1.6.1`, why did `session/resume` return an empty model catalog (`Models: []`, `Effective: null`, single `/usage` command): is it the same transient startup model-catalog timeout seen on `session/new`, or a `1.6.1`-specific `session/resume` behavior? (Purpose: determine whether retrying `session/resume` or waiting for catalog/config updates resolves it reliably; without an answer, retry alone might repeat the same empty response.)
-- Does stopping a managed ACP turn need to terminate the `agy acp` subprocess immediately, or could keeping a healthy process alive after `session/cancel` avoid unnecessary cold resumes altogether? (Purpose: clarify whether process teardown on Stop is an intentional invariant or an avoidable trigger for resume failures; without an answer, resume reliability remains on the critical path of every Stop.)

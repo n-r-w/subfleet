@@ -3,7 +3,7 @@
 | ID | Status | Issue |
 | --- | --- | --- |
 | ISS.01 | Fixed | [An open stdio bridge stops working after a daemon restart](stdio-bridge-daemon-restart/problem.md) |
-| ISS.02 | Open | [Antigravity `tmux_session` runtime defects: backgrounded tool-call desync, detached child process teardown, and shared state-directory contention](antigravity-background-tool-call-desync/problem.md) |
+| ISS.02 | Fixed | [Antigravity `tmux_session` runtime defects: backgrounded tool-call desync, detached child process teardown, and shared state-directory contention](antigravity-background-tool-call-desync/problem.md) |
 | ISS.03 | Fixed | [Codex `app-server` orchestrator sessions do not receive Subfleet orchestrator instructions](codex-app-server-orchestrator-instructions/problem.md) |
 | ISS.04 | Fixed | [Codex async user-messaging tools break non-interactive Subfleet subagent delegation](codex-subagent-async-user-messaging/problem.md) |
 | ISS.05 | Fixed | [A follow-up can fail when workflow activity is recorded during cold session resume](cold-session-workflow-append/problem.md) |
@@ -16,3 +16,4 @@
 | ISS.12 | Open | [Copy button placement and visibility are inconsistent between main chat history and subagent transcripts](web-copy-button-inconsistency/problem.md) |
 | ISS.13 | Open | [Antigravity ACP resume and default-model launch skip model-catalog readiness checks, causing resumed turns to fail with `MODEL_PLACEHOLDER_*` and be misclassified as poisoned](acp-antigravity-resume-empty-model-catalog/problem.md) |
 | ISS.14 | Open | [Managed chats become permanently blocked and unresumable after recoverable failures, handle-cleanup errors, or unacknowledged stops, with misleading diagnostics and UI](managed-chat-permanent-block-resumability/problem.md) |
+| ISS.15 | Open | [Newly opened Pi managed chat times out waiting for Pi extension and Subfleet tools](pi-managed-chat-readiness-timeout/problem.md) |

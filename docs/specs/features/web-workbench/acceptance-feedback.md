@@ -44,6 +44,8 @@ wait for Pi extension and active Subfleet tools (check mcp.json overrides): cont
 
 **Expected:** A newly opened Pi chat becomes ready to accept the first message. This failure blocks the trial regardless of how the error is displayed.
 
+Tracked as [ISS.15](../../issues/pi-managed-chat-readiness-timeout/problem.md).
+
 ### FND.05: One failure appears as multiple errors and statuses
 
 **Location:** Chat header, transcript, composer and chat list (screenshot 3).

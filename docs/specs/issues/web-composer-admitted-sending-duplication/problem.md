@@ -41,7 +41,7 @@ Admitted messages remain in the composer input box with a disabled `Queue ↵` b
 
 ## Desired State
 
-As soon as a submitted message is admitted by the daemon and represented in the chat timeline, the composer clears immediately so the operator can type a follow-up without manual deletion, and the sending state is shown in one clear place without duplicating `Sending` and `Sending message…`. If delivery later fails (`refused` or `uncertain`), the original text remains recoverable without losing user input.
+As soon as a submitted message is admitted by the daemon and represented in the chat timeline, the composer clears immediately so the operator can type a follow-up without manual deletion, and the sending state is shown in one clear place without duplicating `Sending` and `Sending message…`. If delivery later fails (`refused` or `uncertain`) while the composer is empty, the UI does not automatically overwrite or restore text into the composer; the unsent message is not shown as sent, and the operator can write again or use existing failure recovery.
 
 ## Problem Boundary
 
@@ -49,4 +49,4 @@ This issue covers Web Workbench composer draft clearing and in-flight/admitted s
 
 ## Open Questions
 
-- If an admitted message later fails delivery (`refused` or `uncertain`) while the composer is empty, should the original text be automatically restored into the composer, or only offered via the existing `Restore draft` action in the failure recovery block?
+No open questions.
