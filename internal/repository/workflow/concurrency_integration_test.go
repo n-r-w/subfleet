@@ -120,10 +120,11 @@ transitions: [{from: first, to: last, type: advance}]
 	require.NotEmpty(t, winnerID)
 
 	// Act by starting a parallel standalone run for a different orchestrator in the same directory.
-	peerChange, err := s.Activate(ctx, mcp.WorkflowCaller{
+	peerCaller := mcp.WorkflowCaller{
 		Identity: peer,
 		Resident: false,
-	}, mcp.Activation{
+	}
+	peerChange, err := s.Activate(ctx, peerCaller, mcp.Activation{
 		Catalog:     cfg.Catalog(),
 		CWD:         mo.Some(alias),
 		WorkflowID:  "work",
@@ -273,6 +274,43 @@ transitions: [{from: first, to: last, type: advance}]
 	require.Equal(t, alias, remaining[0].CWD)
 	require.Equal(t, "Primary task", remaining[0].Description)
 	require.Empty(t, s.RecentFailures())
+
+	// Arrange an idle peer and a request for a missing directory.
+	external := start
+	external.CWD = mo.Some(filepath.Join(root, "missing"))
+	_, err = s.Exit(ctx, peerCaller, mcp.Selection{
+		ID:       peerChange.ID,
+		Revision: peerChange.Revision,
+	}, "done")
+	require.NoError(t, err)
+
+	// Act with call correlation but no managed workspace.
+	_, err = s.Activate(mcp.WithCall(ctx, "correlation"), peerCaller, external)
+
+	// Assert correlation cannot bypass external workspace validation.
+	require.ErrorIs(t, err, workflow.ErrWorkflowDirectory)
+
+	// Arrange a fresh activation with a verified managed workspace.
+	bound := peerCaller
+	bound.Identity.Origin = delegation.Origin{
+		Initiator:    config.Orchestrator,
+		CWD:          root,
+		PhysicalCWD:  root,
+		GitCommonDir: mo.None[string](),
+	}
+	managed := start
+	managed.CWD = mo.None[string]()
+
+	// Act without call correlation or a requested directory.
+	run, err := s.Activate(ctx, bound, managed)
+	require.NoError(t, err)
+	active, err := s.Find(ctx, peer, root)
+
+	// Assert the verified workspace is used without re-resolving a directory.
+	require.NoError(t, err)
+	require.Len(t, active, 1)
+	require.Equal(t, run.ID, active[0].ID)
+	require.Equal(t, root, active[0].CWD)
 }
 
 // storedEvent observes the winner's canonical event after all concurrent changes return.

@@ -2,7 +2,8 @@ import { PlusOutlined } from '@ant-design/icons';
 import type { EditorView } from '@codemirror/view';
 import { Button, Dropdown } from 'antd';
 import { useMemo, useRef, useState } from 'react';
-import type { Chat, Intent, TaskSnapshot } from '../api/types';
+import type { Chat, Intent } from '../api/types';
+import type { TaskState } from '../state/taskHistory';
 import type { Draft, Workbench } from '../state/useWorkbench';
 import { uploads, useImages } from './Attachments';
 import { commandIntent, localCommand, palette } from './commands';
@@ -31,7 +32,7 @@ export function Composer({
   stop,
 }: {
   work: Workbench;
-  snapshot: TaskSnapshot;
+  snapshot: TaskState;
   chat: Chat;
   current: boolean;
   stop: ReturnType<typeof useStop>;

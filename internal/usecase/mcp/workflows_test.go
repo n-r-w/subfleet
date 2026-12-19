@@ -126,6 +126,35 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		assert.Equal(t, wantRun, got)
 	})
 
+	t.Run("external activation still requires resolution when cwd is omitted", func(t *testing.T) {
+		t.Parallel()
+		// Arrange an external caller without a bound workspace.
+		m := newTestMocks(t)
+		m.catalog.EXPECT().WorkflowCatalog().Return(cat)
+		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), standaloneCreds).Return(standalone, nil)
+		m.workflows.EXPECT().Activate(t.Context(), WorkflowCaller{
+			Identity: standalone,
+			Resident: false,
+		}, Activation{
+			Catalog:     cat,
+			WorkflowID:  "review",
+			CWD:         mo.Some(""),
+			Description: mo.None[string](),
+			Replace:     mo.None[Selection](),
+		}).Return(workflow.Run{}, workflow.ErrWorkflowDirectory)
+
+		// Act without supplying a directory.
+		_, err := m.service.ActivateWorkflow(t.Context(), standaloneCreds, mcpcontroller.Activation{
+			WorkflowID:  "review",
+			CWD:         mo.None[string](),
+			Description: mo.None[string](),
+			Replace:     mo.None[mcpcontroller.Selection](),
+		})
+
+		// Assert omission cannot select a bound workspace.
+		require.ErrorIs(t, err, workflow.ErrWorkflowDirectory)
+	})
+
 	t.Run("delegated replacement returns its successor and refuses a stale retry", func(t *testing.T) {
 		t.Parallel()
 		// Arrange a successful replacement and a second request with the stale revision.

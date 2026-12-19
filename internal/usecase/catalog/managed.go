@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 
@@ -46,8 +45,8 @@ func (s *Service) ManagedLaunch(
 	name, revision, initial string,
 ) (uc.ManagedSettings, mo.Option[workflow.Definition], error) {
 	p := s.active.Load()
-	selection, err := p.selectManaged(name, revision)
-	if err != nil {
+	choice, ok := p.cfg.ManagedOrchestrators[name]
+	if p.revision != revision || !ok {
 		return uc.ManagedSettings{}, mo.None[workflow.Definition](), errors.New(
 			"managed selection changed; review the configuration",
 		)
@@ -56,49 +55,11 @@ func (s *Service) ManagedLaunch(
 	if initial != "" && !allowed {
 		return uc.ManagedSettings{}, mo.None[workflow.Definition](), workflow.ErrWorkflowForbidden
 	}
+	backend := p.cfg.Backends[choice.Backend]
 	return uc.ManagedSettings{
-		Choice:         selection.Choice,
-		Backend:        selection.Backend,
-		ServerSettings: selection.ServerSettings,
-		IdleTTLSeconds: p.cfg.IdleTTLSeconds,
-	}, mo.TupleToOption(def, allowed), nil
-}
-
-// ManagedChoices returns configured names and the revision to use for selection.
-func (s *Service) ManagedChoices() (names []string, revision string) {
-	options := s.LaunchOptions()
-	return options.Names, options.Revision
-}
-
-// ManagedSelection contains immutable root settings from one reviewed publication.
-type ManagedSelection struct {
-	Choice         config.ManagedOrchestrator
-	Backend        config.Backend
-	ServerSettings []byte
-	Permissions    config.Permissions
-	MaxDepth       uint64
-}
-
-// SelectManaged selects a root without looking up a delegated role or consuming depth.
-func (s *Service) SelectManaged(name, revision string) (ManagedSelection, error) {
-	return s.active.Load().selectManaged(name, revision)
-}
-
-func (current *publication) selectManaged(name, revision string) (ManagedSelection, error) {
-	if current.revision != revision {
-		return ManagedSelection{}, errors.New("catalog changed; review the managed configuration again")
-	}
-	cfg := current.cfg
-	choice, ok := cfg.ManagedOrchestrators[name]
-	if !ok {
-		return ManagedSelection{}, fmt.Errorf("managed configuration %q is not configured", name)
-	}
-	backend := cfg.Backends[choice.Backend]
-	return ManagedSelection{
 		Choice:         choice,
 		Backend:        backend,
-		ServerSettings: cfg.ServerDriverSettings[backend.Driver],
-		Permissions:    cfg.Orchestrator,
-		MaxDepth:       cfg.MaxDepth,
-	}, nil
+		ServerSettings: p.cfg.ServerDriverSettings[backend.Driver],
+		IdleTTLSeconds: p.cfg.IdleTTLSeconds,
+	}, mo.TupleToOption(def, allowed), nil
 }

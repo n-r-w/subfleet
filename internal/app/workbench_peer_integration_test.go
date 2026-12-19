@@ -330,5 +330,16 @@ func exerciseManagedCalls(
 			},
 		)
 		require.Error(t, barrier(uc.RetryInput))
+
+		// Act on the bound connection with a different directory supplied by the assistant.
+		callMCPTool(t, ctx, session, "workflow_activate", map[string]any{
+			"orchestrator_token": "managed", "workflow_id": "build", "cwd": t.TempDir(),
+		})
+		found := callMCPTool(t, ctx, session, "workflow_find", map[string]any{
+			"orchestrator_token": "managed", "cwd": dir,
+		})
+
+		// Assert the new run is discoverable in the reviewed physical workspace.
+		require.Len(t, found["runs"], 1)
 	}
 }

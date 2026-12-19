@@ -4,14 +4,13 @@ import { buildWebStreamUrl } from '../api/client';
 import type {
   Activity,
   SessionDetailCache,
-  TaskSnapshot,
   WebSessionDetail,
   WebStreamSessionMissing,
   WebStreamTranscriptPatches,
 } from '../api/types';
 import { createFleetRefreshCoalescer, type FleetRefreshCoalescer } from './fleetRefresh';
 import { applySessionUpdated, applyTranscriptPatches } from './sessionCache';
-import { appendActivity } from './useTask';
+import { appendActivity, type TaskState } from './taskHistory';
 
 export type StreamConnectionState = 'connecting' | 'live' | 'disconnected';
 
@@ -112,7 +111,7 @@ export function useWebStream({
       ? buildWebStreamUrl(attachedSessionId, lastEventSeqRef.current)
       : buildWebStreamUrl(
           null,
-          queryClient.getQueryData<TaskSnapshot>(['task', taskId])?.cursor,
+          queryClient.getQueryData<TaskState>(['task', taskId])?.cursor,
           taskId,
         );
 
@@ -190,6 +189,8 @@ export function useWebStream({
       eventSource.close();
       setConnectionState('connecting');
       reset?.add(taskId);
+      // A missed nested action may no longer be present on the latest page.
+      void queryClient.invalidateQueries({ queryKey: ['sessionDetail'] });
       await queryClient.invalidateQueries({ queryKey: ['task', taskId] });
       if (!disposed) setReconnectNonce((value) => value + 1);
     };
@@ -197,7 +198,7 @@ export function useWebStream({
       if (disposed || !taskId) return;
       try {
         const row = JSON.parse((event as MessageEvent<string>).data) as Activity;
-        queryClient.setQueryData<TaskSnapshot>(['task', taskId], (snapshot) =>
+        queryClient.setQueryData<TaskState>(['task', taskId], (snapshot) =>
           appendActivity(snapshot, row),
         );
       } catch {

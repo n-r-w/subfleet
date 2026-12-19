@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"reflect"
 	"slices"
 
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
@@ -85,6 +86,9 @@ func storeControls(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev, v 
 		); err != nil {
 			return err
 		}
+	}
+	if reflect.DeepEqual(prev.Controls, v.Controls) {
+		return nil
 	}
 	data, err := json.Marshal(v.Controls)
 	if err != nil {

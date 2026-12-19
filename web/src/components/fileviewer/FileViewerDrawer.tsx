@@ -3,12 +3,13 @@ import { Drawer, Spin } from 'antd';
 import { useState } from 'react';
 import { fetchTask, fetchWebFile, WebFileApiError } from '../../api/client';
 import type { SessionDetailCache, TaskSnapshot, TranscriptFileLink } from '../../api/types';
+import type { TaskState } from '../../state/taskHistory';
 import type { Review } from '../../state/useReview';
 import { FileViewer } from './FileViewer';
 
 interface DrawerProps {
   review: Review;
-  task?: TaskSnapshot;
+  task?: TaskState;
   session?: SessionDetailCache;
   sessionId?: string;
   refetch: () => Promise<{ data?: SessionDetailCache; isError: boolean }>;
@@ -33,11 +34,11 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
       if (!result?.isError)
         links = arg === null ? entry?.file_links : entry?.tool_args?.[Number(arg)]?.file_links;
     } else if (taskId) {
-      const find = (snapshot?: TaskSnapshot) =>
+      const find = (snapshot?: TaskSnapshot | TaskState) =>
         snapshot?.timeline.find(
           (row) =>
             row.cursor === source &&
-            row.chat &&
+            !!row.chat &&
             `${row.chat.attempt_id}:${row.chat.item_id}` === item,
         )?.chat?.file_links;
       links = renew ? undefined : find(task);

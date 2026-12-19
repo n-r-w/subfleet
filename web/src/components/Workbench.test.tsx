@@ -711,21 +711,36 @@ describe('Managed workbench', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     let reset = false;
+    // Once folded, an older fragment should not be read again on a live update.
+    const fragment = activity(6, 'text', 'ear', true, 1);
+    const readFragment = vi.fn(() => fragment.chat);
     peer((path) => {
-      if (path === 'tasks/orch-alpha')
-        return Response.json({
-          ...managed,
-          cursor: reset ? 21 : 9,
-          timeline: reset
-            ? [activity(21, 'turn_finished', 'Recovered')]
-            : [activity(6, 'text', 'earlier', false, 1), activity(9, 'text', 'par', true, 2)],
-        });
+      if (path !== 'tasks/orch-alpha') return;
+      const response = Response.json({});
+      vi.spyOn(response, 'json').mockResolvedValue({
+        ...managed,
+        cursor: reset ? 21 : 9,
+        timeline: reset
+          ? [activity(21, 'turn_finished', 'Recovered')]
+          : [
+              {
+                ...fragment,
+                get chat() {
+                  return readFragment();
+                },
+              },
+              activity(7, 'text', 'lier', true, 1),
+              activity(9, 'text', 'par', true, 2),
+            ],
+      });
+      return response;
     });
     browse('/tasks/orch-alpha');
     await screen.findByText('earlier');
     await connect();
     const stream = StubEventSource.instances.at(-1);
     expect(stream?.url).toBe('/api/v1/web/stream?task=orch-alpha&after_seq=9');
+    readFragment.mockClear();
     const delta = activity(12, 'text', 'tial', true, 2);
     act(() => {
       stream?.emitEvent('task_activity', delta);
@@ -733,6 +748,7 @@ describe('Managed workbench', () => {
     });
     await waitFor(() => expect(screen.getByText('partial')).toBeVisible());
     expect(screen.getAllByText(/partial/i).length).toBeGreaterThan(1);
+    expect(readFragment).not.toHaveBeenCalled();
     const markdown = '**final**\n\n    indented';
     act(() =>
       stream?.emitEvent('task_activity', activity(14, 'turn_finished', markdown, false, 2)),

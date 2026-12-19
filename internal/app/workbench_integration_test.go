@@ -27,6 +27,32 @@ import (
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
+func replyDelta(text string) uc.DriverEvent {
+	event := uc.NewOutputEvent(1, execution.Progress{
+		Kind:    execution.Text,
+		Text:    text,
+		Tool:    "",
+		ToolID:  "",
+		Subject: "",
+		Args:    nil,
+		Failed:  false,
+	}).ForAttempt(1)
+	event.Delta, event.ItemID = true, "reply"
+	return event
+}
+
+func assertPartialReply(t *testing.T, view *operator.WebTaskResponse) {
+	t.Helper()
+	var progress string
+	for _, item := range view.Timeline {
+		if item.Kind == "text" {
+			require.Equal(t, "reply", item.Chat.ItemId)
+			progress += *item.Chat.Text
+		}
+	}
+	require.Equal(t, "partial", progress)
+}
+
 // TestManagedFirstTurn exercises real binding discovery, operator receipts, ordered activity and cold recovery.
 func TestManagedFirstTurn(t *testing.T) {
 	t.Parallel()
@@ -37,7 +63,7 @@ func TestManagedFirstTurn(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 	for _, scenario := range []string{
-		"tool", "discovery", "output", "storage", "refusal", "restart", "unsent",
+		"tool", "discovery", "output", "shutdown", "storage", "refusal", "restart", "unsent",
 		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
 		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting", "stop-images",
 		"stop-followup", "stop-fault", "stop-retained",
@@ -333,6 +359,19 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		)
 	}
 	switch scenario {
+	case "shutdown":
+		// Act by shutting down immediately after a burst, without another driver barrier.
+		require.NoError(t, replyDelta("par").Publish(ctx, open.events))
+		require.NoError(t, replyDelta("tial").Publish(ctx, open.events))
+		stop()
+		stop = nil
+		daemon, client, stop = start()
+		// Assert the interrupted reply survives before its terminal event.
+		current := snapshot()
+		require.Equal(t, "acknowledged", *current.Chat.Delivery)
+		assertPartialReply(t, current)
+		require.Equal(t, "turn_finished", current.Timeline[len(current.Timeline)-1].Kind)
+		return
 	case "stop-images":
 		require.NoError(t, barrier(uc.TurnAccepted))
 		checkReleasedEdit(t, ctx, client, id, open, snapshot, connect, watch)
@@ -497,19 +536,21 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 			return
 		}
 	} else if scenario == "output" {
-		p := execution.Progress{
-			Kind:    execution.Text,
-			Text:    "partial",
-			Tool:    "",
-			ToolID:  "",
-			Subject: "",
-			Args:    nil,
-			Failed:  false,
+		// Arrange a writer that rejects unnecessary controls changes during output.
+		inject(`CREATE TRIGGER reject_controls BEFORE UPDATE OF controls ON managed_chats
+ BEGIN SELECT RAISE(ABORT,'unchanged controls'); END`)
+		// Act with adjacent deltas, including stale data that must not join this reply.
+		stale := replyDelta("old handle")
+		stale.HandleEpoch++
+		for _, event := range []uc.DriverEvent{
+			replyDelta("pa"), replyDelta("wrong attempt").ForAttempt(42), replyDelta("r"), stale, replyDelta("tial"),
+		} {
+			require.NoError(t, event.Publish(ctx, open.events))
 		}
-		update := uc.NewOutputEvent(1, p).ForAttempt(1)
-		update.Delta = true
-		update.ItemID = "reply"
-		require.NoError(t, update.Publish(ctx, open.events))
+		require.NoError(t, barrier(uc.TurnAccepted))
+		// Assert only eligible output is durable at the barrier.
+		assertPartialReply(t, snapshot())
+		inject(`DROP TRIGGER reject_controls`)
 		// Act with a failed native tool whose name resembles a verified delegation action.
 		native := execution.Progress{
 			Kind:    execution.ToolResult,
@@ -531,7 +572,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 			Stopped:      false,
 			NonResumable: false,
 		}).ForAttempt(1)
-		settled.ItemID = update.ItemID
+		settled.ItemID = "reply"
 		require.NoError(t, settled.Publish(ctx, open.events))
 		watch(0, "ready")
 	} else if scenario == "refusal" {

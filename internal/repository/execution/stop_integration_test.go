@@ -26,7 +26,9 @@ func TestRetainedStop(t *testing.T) {
 		ctx,
 		`UPDATE orchestrators SET physical_cwd='/project',managed_epoch=1 WHERE id='orch-1';
  INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','Review');
- INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,0,'released')`,
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,0,'released');
+ CREATE TRIGGER unchanged_controls BEFORE UPDATE OF controls ON managed_chats
+ BEGIN SELECT RAISE(ABORT, 'unexpected rewrite of empty queue controls'); END`,
 	)
 	require.NoError(t, err)
 	target := branch.Target{

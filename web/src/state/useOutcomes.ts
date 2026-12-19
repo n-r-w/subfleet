@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchOutcomes } from '../api/client';
-import type { TaskSnapshot } from '../api/types';
+import type { TaskState } from './taskHistory';
 
 const prefix = 'subfleet:viewed:';
 function viewed(id: string) {
@@ -12,7 +12,7 @@ function viewed(id: string) {
   }
 }
 
-export function useOutcomes(snapshot?: TaskSnapshot) {
+export function useOutcomes(snapshot?: TaskState) {
   const query = useQuery({
     queryKey: ['outcomes'],
     queryFn: ({ signal }) => fetchOutcomes(signal),

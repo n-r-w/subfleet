@@ -612,6 +612,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   it('reads session history by entry index and refreshes a nested wait at unchanged event seq', async () => {
     localStorage.clear();
     let cursor = 9;
+    let reads = 0;
+    const selectedSession = () => ({
+      ...snapshot.session,
+      waiting: cursor < 12,
+      last_activity_at: cursor >= 14 ? '2026-12-10T14:22:30Z' : undefined,
+    });
     const action = {
       id: 'w',
       caller_session_id: 'sf-cached-1',
@@ -623,15 +629,21 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
       if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
-      if (url.endsWith('/sf-cached-1'))
+      if (url.endsWith('/sf-cached-1')) {
+        reads++;
         return Response.json({
           ...snapshot,
           cursor,
-          session: { ...snapshot.session, waiting: cursor === 9 },
+          session: selectedSession(),
           entries: [
             { ...original, index: 10, text: 'First answer' },
             { ...original, index: 11, turn_number: 2, kind: 'prompt', text: 'Second request' },
-            { ...original, index: 12, turn_number: 2, text: 'Second answer' },
+            {
+              ...original,
+              index: 12,
+              turn_number: 2,
+              text: cursor >= 16 ? 'Recovered answer' : 'Second answer',
+            },
           ],
           history: [
             { cursor: 2, entry_index: 0, prompt_number: 1 },
@@ -639,7 +651,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
             { cursor: 6, entry_index: 1, prompt_number: 2 },
             {
               cursor: 8,
-              action: cursor === 9 ? action : { ...action, returned: cursor, timed_out: true },
+              action: cursor < 12 ? action : { ...action, returned: 12, timed_out: true },
             },
             {
               cursor: 9,
@@ -651,8 +663,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
             },
           ],
         });
+      }
       if (url.endsWith('/orch-alpha'))
-        return Response.json({ ...detail, cursor, sessions: SAMPLE_SESSIONS });
+        return Response.json({
+          ...detail,
+          cursor,
+          task: { ...detail.task, title: cursor === 15 ? 'Updated name' : detail.task.title },
+          sessions: [selectedSession()],
+        });
       return Response.json(page);
     });
     browse('/tasks/orch-alpha/sessions/sf-cached-1');
@@ -664,15 +682,69 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'stopped by parent',
     );
     await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('task=orch-alpha'));
-    cursor++;
+    const stream = StubEventSource.instances.at(-1);
+    // A sibling settlement and a root reply advance the task, not this transcript.
+    cursor = 11;
+    act(() => {
+      stream?.emitEvent('task_activity', {
+        cursor: 10,
+        session_id: 'other',
+        kind: 'turn_finished',
+        created_at: PRIOR_DAY_ISO,
+      });
+      stream?.emitEvent('task_activity', {
+        cursor: 11,
+        kind: 'text',
+        created_at: PRIOR_DAY_ISO,
+        chat: { attempt_id: 1, item_id: 'reply', text: 'Root progress', delta: true },
+      });
+    });
+    await screen.findByText('Root progress');
+    expect(reads).toBe(1);
+
+    cursor = 12;
     act(() =>
-      StubEventSource.instances.at(-1)?.emitEvent('task_activity', {
+      stream?.emitEvent('task_activity', {
         cursor,
         action: { ...action, returned: cursor, timed_out: true },
       }),
     );
     expect(await within(history).findByText(/Timed out/)).toBeVisible();
     expect(history).toHaveTextContent(/First answer.*completed.*Second request/);
+    expect(reads).toBe(2);
+
+    cursor = 13;
+    act(() =>
+      stream?.emitEvent('task_activity', {
+        cursor,
+        kind: 'turn_finished',
+        session_id: 'sf-cached-1',
+        created_at: PRIOR_DAY_ISO,
+      }),
+    );
+    await waitFor(() => expect(reads).toBe(3));
+
+    // Native output may change the session summary without a task timeline row.
+    cursor = 14;
+    act(() => stream?.emitEvent('task_changed', {}));
+    await waitFor(() => expect(reads).toBe(4));
+
+    // A snapshot can overtake a nested result whose invocation is outside the page.
+    cursor = 15;
+    act(() => stream?.emitEvent('task_changed', {}));
+    await screen.findByText('Updated name');
+    expect(reads).toBe(4);
+    act(() =>
+      stream?.emitEvent('task_activity', {
+        cursor,
+        action: { ...action, id: 'older', invoked: 3, returned: cursor },
+      }),
+    );
+    await waitFor(() => expect(reads).toBe(5));
+
+    cursor = 16;
+    act(() => stream?.emitEvent('task_reset', {}));
+    expect(await within(history).findByText('Recovered answer')).toBeVisible();
   });
 
   it('scopes changes and diff paging to the selected physical checkout and keeps review open independently', async () => {

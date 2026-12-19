@@ -142,7 +142,21 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   };
   // A verified action can settle without advancing the native session sequence.
   // Don't abort an in-flight read for every new frame; catch up after it returns.
-  const cursor = snapshot?.cursor;
+  const summary = snapshot?.sessions.find((session) => session.id === sessionId);
+  const selected = sessionDetail?.session;
+  // Native output may only be reflected in the snapshot's session summary.
+  // Never apply that summary at a newer, unrelated streaming cursor.
+  const changed =
+    summary &&
+    selected &&
+    (summary.updated_at !== selected.updated_at ||
+      summary.last_activity_at !== selected.last_activity_at ||
+      summary.status !== selected.status ||
+      summary.waiting !== selected.waiting);
+  const cursor = Math.max(
+    sessionId ? (snapshot?.history.sessionCursors.get(sessionId) ?? 0) : 0,
+    changed ? (snapshot?.snapshotCursor ?? 0) : 0,
+  );
   const { refetch, isFetching, isError } = sessionDetailQuery;
   useEffect(() => {
     if (

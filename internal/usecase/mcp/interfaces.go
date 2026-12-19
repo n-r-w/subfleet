@@ -126,6 +126,8 @@ type WorkflowTransition struct {
 }
 
 // Activation selects either a fresh task or one specific run to replace against one catalog snapshot.
+// For a fresh task, CWD requests external directory resolution (including an omitted path as Some("")).
+// None uses the verified managed or delegated workspace in WorkflowCaller.Identity.Origin.
 type Activation struct {
 	Catalog     config.WorkflowCatalog
 	WorkflowID  string

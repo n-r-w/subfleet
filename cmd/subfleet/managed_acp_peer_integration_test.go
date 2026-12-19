@@ -265,7 +265,9 @@ func TestWorkbenchACPPeer(t *testing.T) {
 					"type": "image", "mimeType": "image/png",
 					"data": base64.StdEncoding.EncodeToString(screenshot(t, "png")),
 				}, parts[2])
-				text("part")
+				for _, chunk := range "part" {
+					text(string(chunk))
+				}
 				wait()
 				text("ial")
 				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "tool", "title": "read"})

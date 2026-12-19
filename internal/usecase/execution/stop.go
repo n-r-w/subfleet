@@ -23,7 +23,13 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 		return chat.Receipt{}, branch.Scope{}, err
 	}
 	defer s.actors.Done()
-	receipt, current, err := s.managed.services.Stops.Fence(ctx, i, reviewed)
+	m := &s.managed
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.handles[i.Target].beforeCommand(ctx); err != nil {
+		return chat.Receipt{}, branch.Scope{}, err
+	}
+	receipt, current, err := m.services.Stops.Fence(ctx, i, reviewed)
 	if err == nil {
 		s.managedNotify(i.Target)
 	}
@@ -124,7 +130,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 			}
 			// A failed actor may have retired before the operator requested Stop.
 			// Settle its durable admission too; otherwise restart could replay unsent work.
-			if state.InFlight() || state.Status == chat.Starting || state.Active.IsSome() {
+			if state.HasWork() {
 				if cause != nil {
 					r.Retained = true
 					return ManagedChange{}, cause
@@ -175,15 +181,17 @@ func (a *chatActor) drain(ctx context.Context) error {
 	}()
 	for {
 		select {
+		case <-a.deltas.deadline:
+			_ = a.flush(ctx)
 		case event := <-a.events:
 			a.respond(ctx, event)
 		case job := <-result:
 			for i := range job.drained {
-				if err := a.event(ctx, job.drained[i]); err != nil && !errors.Is(err, ErrStaleHandle) {
+				if err := a.observe(ctx, job.drained[i]); err != nil && !errors.Is(err, ErrStaleHandle) {
 					return errors.Join(job.err, err)
 				}
 			}
-			return job.err
+			return errors.Join(job.err, a.flush(ctx))
 		}
 	}
 }
@@ -191,7 +199,7 @@ func (a *chatActor) drain(ctx context.Context) error {
 // stopChat applies only to unfinished work. A terminal observation in the drain
 // keeps its original outcome, and an unsubmitted queue claim goes back first.
 func stopChat(r ManagedRecord, cause error) ManagedChange {
-	if !r.State.InFlight() && r.State.Status != chat.Starting && r.State.Active.IsNone() {
+	if !r.State.HasWork() {
 		return releaseChat(r)
 	}
 	if cause != nil {

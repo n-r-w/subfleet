@@ -2,7 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { get, set } from 'idb-keyval';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, fetchReceipt, submit } from '../api/client';
-import type { ImagePart, Intent, Receipt, TaskSnapshot } from '../api/types';
+import type { ImagePart, Intent, Receipt } from '../api/types';
+import type { TaskState } from './taskHistory';
 
 function randomId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
@@ -94,7 +95,7 @@ async function orphanedJournal(tab: string) {
 
 export type Workbench = ReturnType<typeof useWorkbench>;
 
-export function useWorkbench(live: boolean, snapshot?: TaskSnapshot) {
+export function useWorkbench(live: boolean, snapshot?: TaskState) {
   const client = useQueryClient();
   const [storageError, setStorageError] = useState<string>();
   const [ready, setReady] = useState(false);

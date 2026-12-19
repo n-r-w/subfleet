@@ -22,6 +22,8 @@ type chatActor struct {
 	epoch       int64
 	proof       ManagedProof
 	events      chan DriverEvent
+	deltas      chatDeltas
+	barriers    chan (<-chan error)
 	input, done chan struct{}
 	record      ManagedRecord
 	handle      AgentHandle
@@ -92,32 +94,45 @@ func (a *chatActor) run(ctx context.Context) {
 		}
 	}(a.record)
 	defer func() { cancel(); a.release(ctx) }()
+	if a.pump(ctx, lifetime, wake) {
+		a.interrupt(ctx)
+	}
+}
+
+// pump returns true when Stop requires an interrupt. Offer command barriers only
+// while pumping, never while waiting for a prior handle or draining the CLI.
+func (a *chatActor) pump(ctx, lifetime context.Context, wake <-chan struct{}) bool {
+	m := &a.manager.managed
+	m.mu.Lock()
+	a.barriers = make(chan (<-chan error))
+	m.mu.Unlock()
+	defer close(a.barriers)
+	flushed := make(chan error)
 	const readinessTimeout = 60 * time.Second
 	timer := time.NewTimer(readinessTimeout)
 	defer timer.Stop()
 	listing := a.proof.Ready
 	for a.fault == nil && a.record.State.Status != chat.Failed {
 		if err := a.checkReady(ctx, listing); err != nil {
-			return
-		}
-		var input <-chan struct{}
-		if !a.busy {
-			input = a.input
+			return false
 		}
 		select {
 		case <-a.stop:
-			a.interrupt(ctx)
-			return
+			return a.flush(ctx) == nil
 		case <-a.manager.shutdown:
-			_ = a.apply(ctx, shutdownChat)
-			return
+			a.shutdown(ctx)
+			return false
+		case a.barriers <- flushed:
+			flushed <- a.flush(ctx)
+		case <-a.deltas.deadline:
+			_ = a.flush(ctx)
 		case <-a.deadline(timer):
 			if a.expire(ctx) {
-				return
+				return false
 			}
 		case <-listing:
 			listing = nil
-		case <-input:
+		case <-a.nextInput():
 			a.dispatch(lifetime)
 		case job := <-a.jobs:
 			a.finishJob(ctx, job)
@@ -127,6 +142,7 @@ func (a *chatActor) run(ctx context.Context) {
 			a.respond(ctx, event)
 		}
 	}
+	return false
 }
 
 func (a *chatActor) checkReady(ctx context.Context, listing <-chan struct{}) error {
@@ -149,13 +165,23 @@ func (a *chatActor) observeEvidence(ctx context.Context) {
 }
 
 func (a *chatActor) respond(ctx context.Context, event DriverEvent) {
-	err := a.event(ctx, event)
+	err := a.observe(ctx, event)
 	if event.Ack != nil {
 		event.Ack <- err
 	}
 }
 
+func (a *chatActor) nextInput() <-chan struct{} {
+	if a.busy {
+		return nil
+	}
+	return a.input
+}
+
 func (a *chatActor) dispatch(ctx context.Context) {
+	if a.flush(ctx) != nil {
+		return
+	}
 	if err := a.apply(ctx, observeChat); err != nil {
 		return
 	}
@@ -198,6 +224,12 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 	if job.handle != nil {
 		a.handle = job.handle
 	}
+	if job.err == nil && job.action == "" {
+		return
+	}
+	if a.flush(ctx) != nil {
+		return
+	}
 	if job.err != nil {
 		if err := a.apply(ctx, observeChat); err != nil || a.record.State.Stopping {
 			return
@@ -207,23 +239,23 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 		a.settleAction(ctx, job.action, job.err)
 		return
 	}
-	if job.err != nil {
-		if job.attempt == 0 {
-			a.fail(ctx, job.err, false)
-			return
-		}
-		_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
-			if r.State.Version.AttemptID != job.attempt || !r.State.InFlight() {
-				return ManagedChange{}, nil
-			}
-			_, refused := errors.AsType[RefusalError](job.err)
-			if r.State.Delivery == execution.Preparing ||
-				refused && !r.Evidence && r.State.Delivery != execution.Acknowledged {
-				return holdChat(r, job.err), nil
-			}
-			return failChat(r, job.err, false), nil
-		})
+	if job.attempt == 0 {
+		a.fail(ctx, job.err, false)
+		return
 	}
+	_ = a.apply(ctx, job.failedSubmission)
+}
+
+func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
+	if r.State.Version.AttemptID != job.attempt || !r.State.InFlight() {
+		return ManagedChange{}, nil
+	}
+	_, refused := errors.AsType[RefusalError](job.err)
+	if r.State.Delivery == execution.Preparing ||
+		refused && !r.Evidence && r.State.Delivery != execution.Acknowledged {
+		return holdChat(r, job.err), nil
+	}
+	return failChat(r, job.err, false), nil
 }
 
 func (a *chatActor) release(ctx context.Context) {
@@ -245,6 +277,12 @@ func (a *chatActor) release(ctx context.Context) {
 		if a.fault == nil {
 			a.fail(ctx, err, true)
 		}
+	}
+}
+
+func (a *chatActor) shutdown(ctx context.Context) {
+	if a.flush(ctx) == nil {
+		_ = a.apply(ctx, shutdownChat)
 	}
 }
 

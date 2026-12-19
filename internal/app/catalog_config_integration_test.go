@@ -39,15 +39,23 @@ func TestManagedCatalogReload(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act and assert omission creates no implicit choices.
-	names, emptyRevision := service.ManagedChoices()
-	require.Empty(t, names)
-	_, err = service.SelectManaged("local", emptyRevision)
+	empty := service.LaunchOptions()
+	require.Empty(t, empty.Names)
+	_, _, err = service.ManagedLaunch("local", empty.Revision, "")
 	require.Error(t, err)
 
-	// Arrange two choices and an unrelated role sharing a name.
-	const choices = `agents: {review: {backend: local, description: Worker}}
+	// Arrange two choices and a same-named role with different grants.
+	flows := filepath.Join(filepath.Dir(path), "flows")
+	require.NoError(t, os.Mkdir(flows, 0o700))
+	const graph = "description: Review\nstages: [{id: work, initial: true, final: true, goal: Review, prompt: Check}]"
+	for _, name := range []string{"audit.yml", "worker.yml"} {
+		require.NoError(t, os.WriteFile(filepath.Join(flows, name), []byte(graph), 0o600))
+	}
+	const choices = `workflows_dir: flows
+agents: {review: {backend: local, description: Worker, workflows: [worker]}}
 orchestrator:
   agents: [review]
+  workflows: [audit]
   instructions: Shared
   managed:
     review: {backend: local, model: small, thinking: high, instructions: Extra, instructions_file: extra.md}
@@ -59,24 +67,45 @@ orchestrator:
 	// Act by publishing and selecting by name from the reviewed revision.
 	_, err = lifecycle.Reload(t.Context())
 	require.NoError(t, err)
-	names, revision := service.ManagedChoices()
-	selected, err := service.SelectManaged("review", revision)
+	options := service.LaunchOptions()
+	selected, initial, err := service.ManagedLaunch("review", options.Revision, "audit")
 
 	// Assert backend identity, configured settings and top-level policy, not role policy.
 	require.NoError(t, err)
-	require.Equal(t, []string{"coding", "review"}, names)
+	require.Equal(t, []string{"coding", "review"}, options.Names)
+	require.Equal(t, []string{"audit"}, options.Workflows)
+	require.Equal(t, "audit", initial.MustGet().ID)
 	require.Equal(t, "unavailable-cli", selected.Backend.Bin)
 	require.Equal(t, "small", selected.Choice.Model)
 	require.Equal(t, "high", selected.Choice.Thinking)
 	require.Equal(t, "Shared\n\nExtra\n\nFile", selected.Choice.Instructions)
-	require.True(t, selected.Permissions.Agents.Allows("review"))
-	require.Equal(t, cfg.MaxDepth, selected.MaxDepth)
+	require.Equal(t, cfg.IdleTTLSeconds, selected.IdleTTLSeconds)
+	require.Equal(t, cfg.MaxDepth, service.Config().MaxDepth)
 	require.Len(t, service.Config().Agents, 1)
 	require.Equal(t, "Shared", service.Config().OrchestratorInstructions)
-	other, err := service.SelectManaged("coding", revision)
+
+	// Act as the managed root using the current delegation policy.
+	root := delegation.Identity{
+		Agent:          config.Orchestrator,
+		SessionID:      mo.None[string](),
+		OrchestratorID: mo.Some("root"),
+		Depth:          0,
+		Origin:         delegation.Origin{},
+	}
+	child, _, err := service.SelectLaunch(root, "review")
+
+	// Assert the root may delegate at depth zero but cannot use the role's workflow grant.
 	require.NoError(t, err)
+	require.Equal(t, uint64(1), child.Depth)
+	_, _, err = service.ManagedLaunch("review", options.Revision, "worker")
+	require.ErrorIs(t, err, model.ErrWorkflowForbidden)
+
+	// Act and assert free-form selection works only on the current publication.
+	other, noWorkflow, err := service.ManagedLaunch("coding", options.Revision, "")
+	require.NoError(t, err)
+	require.True(t, noWorkflow.IsNone())
 	require.Equal(t, "Shared", other.Choice.Instructions)
-	_, err = service.SelectManaged("review", emptyRevision)
+	_, _, err = service.ManagedLaunch("review", empty.Revision, "")
 	require.Error(t, err)
 
 	// Act by reloading a broken reference.
@@ -86,9 +115,10 @@ orchestrator:
 
 	// Assert even the reviewed revision remains valid.
 	require.ErrorContains(t, err, "missing")
-	retained, err := service.SelectManaged("review", revision)
+	retained, retainedInitial, err := service.ManagedLaunch("review", options.Revision, "audit")
 	require.NoError(t, err)
 	require.Equal(t, selected, retained)
+	require.Equal(t, initial, retainedInitial)
 }
 
 // TestManagedCatalogExample verifies the shipped example against production decoders.
@@ -101,10 +131,10 @@ func TestManagedCatalogExample(t *testing.T) {
 	// Act through the startup loader and catalog.
 	cfg, err := LoadConfig(path)
 	require.NoError(t, err)
-	names, _ := catalog.New(cfg, nil).ManagedChoices()
+	options := catalog.New(cfg, nil).LaunchOptions()
 
 	// Assert the picker lists configured names, not distinct backends or protocols.
-	require.Equal(t, []string{"alternate", "coding", "daily", "design", "review"}, names)
+	require.Equal(t, []string{"alternate", "coding", "daily", "design", "review"}, options.Names)
 }
 
 // TestLoadCatalogSettings checks that driver options and workflow selections survive startup loading.

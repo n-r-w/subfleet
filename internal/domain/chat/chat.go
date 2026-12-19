@@ -62,6 +62,12 @@ func (s State) CanOpen() bool {
 // InFlight includes admitted input before native acceptance.
 func (s State) InFlight() bool { return s.Status == Working }
 
+// HasWork includes launch and native actions as well as an unfinished turn.
+// Stop covers this work even when a fence is already installed.
+func (s State) HasWork() bool {
+	return s.Status == Starting || s.InFlight() || s.Active.IsSome()
+}
+
 // Title bounds the first nonblank line without altering the message.
 func (m Message) Title() string {
 	const imageTitle = "Image"

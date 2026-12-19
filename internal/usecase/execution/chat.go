@@ -119,6 +119,9 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a := m.handles[i.Target]
+	if err := a.beforeCommand(ctx); err != nil {
+		return chat.Receipt{}, err
+	}
 	var proof ManagedProof
 	receipt, replayed, err := m.services.Store.ChangeChat(
 		ctx,
@@ -185,6 +188,8 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 		epoch:      epoch,
 		proof:      proof,
 		events:     make(chan DriverEvent),
+		deltas:     chatDeltas{},
+		barriers:   nil,
 		input:      make(chan struct{}, 1),
 		done:       make(chan struct{}),
 		record:     ManagedRecord{},
@@ -231,8 +236,7 @@ func (s *Service) restoreChats(ctx context.Context) error {
 			id,
 			mo.None[chat.Intent](),
 			func(r ManagedRecord) (ManagedChange, error) {
-				if r.State.Stopping &&
-					(r.State.Status == chat.Starting || r.State.InFlight() || r.State.Active.IsSome()) {
+				if r.State.Stopping && r.State.HasWork() {
 					return stopChat(r, nil), nil
 				}
 				switch r.State.Status {

@@ -51,10 +51,11 @@ func (s *Service) ActivateWorkflow(
 	if selected, ok := req.Replace.Get(); ok {
 		replace = mo.Some(Selection(selected))
 	}
+	external := actor.SessionID.IsNone() && mcpcontroller.ManagedBinding(ctx).IsNone()
 	return s.workflows.Activate(ctx, s.workflowWriter(actor), Activation{
 		Catalog:     catalog,
 		WorkflowID:  req.WorkflowID,
-		CWD:         req.CWD,
+		CWD:         mo.TupleToOption(req.CWD.OrEmpty(), external),
 		Description: req.Description,
 		Replace:     replace,
 	})

@@ -280,12 +280,19 @@ orchestrator:
 	if scenario == "controls" {
 		// Assert incremental output is visible before a kind change or terminal response.
 		wait(func(v *operator.WebTaskResponse) bool {
+			var partial string
+			var chunks int
 			for _, item := range v.Timeline {
-				if item.Chat != nil && item.Chat.Text != nil && *item.Chat.Text == "part" {
-					return true
+				if item.Kind == "text" {
+					partial += *item.Chat.Text
+					chunks++
 				}
 			}
-			return false
+			if partial != "part" {
+				return false
+			}
+			require.Less(t, chunks, len(partial), "the burst should not require one commit per character")
+			return true
 		})
 		_, err = signal.WriteString("x")
 		require.NoError(t, err)
@@ -356,7 +363,7 @@ orchestrator:
 		require.Equal(t, "low", v.Chat.Controls.Effective.Thinking)
 		require.False(t, v.Chat.Controls.Pending)
 		// Assert each contiguous group of deltas owns one distinct position in History.
-		var blocks [][]string
+		var blocks [][2]string
 		seen := make(map[string]bool)
 		var lastID, finalID, finalText string
 		for _, item := range v.Timeline {
@@ -371,6 +378,7 @@ orchestrator:
 			case "tool_call":
 				value = *item.Chat.Tool
 			case "turn_finished":
+				require.Equal(t, lastID, item.Chat.ItemId)
 				finalID, finalText = item.Chat.ItemId, *item.Chat.Text
 				continue
 			default:
@@ -382,18 +390,18 @@ orchestrator:
 				require.False(t, seen[key], "reused item for %s", value)
 				seen[key] = true
 				lastID = key
-				blocks = append(blocks, []string{item.Kind})
+				blocks = append(blocks, [2]string{item.Kind, ""})
 			}
-			blocks[len(blocks)-1] = append(blocks[len(blocks)-1], value)
+			blocks[len(blocks)-1][1] += value
 		}
-		require.Equal(t, [][]string{
-			{"text", "part", "ial"},
+		require.Equal(t, [][2]string{
+			{"text", "partial"},
 			{"tool_call", "read"},
 			{"text", "after"},
-			{"thinking", "plan", "ning"},
+			{"thinking", "planning"},
 			{"text", "more"},
 			{"thinking", "check"},
-			{"text", "do", "ne"},
+			{"text", "done"},
 		}, blocks)
 		// Assert the terminal snapshot replaces just the last text block.
 		require.Equal(t, lastID, finalID)

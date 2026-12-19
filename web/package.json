@@ -23,6 +23,7 @@
     "dompurify": "^3.5.1",
     "highlight.js": "^11.13.0",
     "idb-keyval": "^6.3.0",
+    "immutable": "^5.1.9",
     "marked": "^18.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

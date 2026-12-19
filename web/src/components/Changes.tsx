@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Spin } from 'antd';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, fetchChanges, fetchDiff } from '../api/client';
-import type { Changes, Diff, TaskSnapshot } from '../api/types';
+import type { Changes, Diff } from '../api/types';
+import type { TaskState } from '../state/taskHistory';
 import type { ThemeMode } from '../state/theme';
 import type { Review } from '../state/useReview';
 
@@ -37,13 +38,13 @@ export function useBranches() {
 }
 
 export function useCheckout(
-  snapshot: TaskSnapshot | undefined,
+  snapshot: TaskState | undefined,
   session: string | undefined,
   enabled: boolean,
   remember: (data: Changes) => void,
 ) {
   const task = snapshot?.task.id;
-  const settlement = snapshot?.timeline.findLast((row) => row.outcome)?.cursor;
+  const settlement = snapshot?.history.settlement;
   const query = useQuery({
     queryKey: ['changes', task, session, snapshot?.sessions.map((member) => member.id)],
     enabled: enabled && !!task,

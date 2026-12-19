@@ -43,7 +43,14 @@ func checkQueue(
 		require.Equal(t, r.JSON202, replay.JSON202)
 		return *r.JSON202.ItemId
 	}
-	b, remove, d := appendItem("B"), appendItem("C"), appendItem("D")
+	// Act with a queue command immediately after the driver publishes progress.
+	const part = "before queue"
+	require.NoError(t, replyDelta(part).Publish(ctx, open.events))
+	b := appendItem("B")
+	// Assert the command cannot overtake the previous output.
+	progress := snapshot().Timeline
+	require.Equal(t, part, *progress[len(progress)-1].Chat.Text)
+	remove, d := appendItem("C"), appendItem("D")
 	require.Less(t, b, remove)
 	require.Less(t, remove, d)
 	for _, local := range []string{" /stop ", "/new", "/workflow", ""} {

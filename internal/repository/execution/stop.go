@@ -34,7 +34,7 @@ func review(ctx context.Context, tx *sql.Tx, target branch.Target) (branch.Scope
 	root.Epoch = state.Epoch
 	root.Attempt = state.Version.AttemptID
 	root.Preparing = state.Status == chat.Starting
-	root.Active = state.InFlight() || root.Preparing || state.Active.IsSome()
+	root.Active = state.HasWork()
 	root.Action = state.Active.OrEmpty().ID
 	const title = "SELECT coalesce(title,configuration) FROM managed_chats WHERE orchestrator_id=?"
 	if readErr := tx.QueryRowContext(ctx, title, state.ID).Scan(&root.Name); readErr != nil {
@@ -126,8 +126,9 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 			return state, branch.ErrChanged
 		}
 		if scope.Target.Session == "" {
+			prev := state
 			state.Hold(mo.None[chat.Message]())
-			if writeErr := storeControls(ctx, tx, uc.ManagedChange{}, state, state); writeErr != nil {
+			if writeErr := storeControls(ctx, tx, uc.ManagedChange{}, prev, state); writeErr != nil {
 				return state, writeErr
 			}
 		}

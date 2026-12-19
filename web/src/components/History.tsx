@@ -1,7 +1,8 @@
 import { Button } from 'antd';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
-import type { Activity, TaskSnapshot } from '../api/types';
+import type { Activity } from '../api/types';
+import { itemKey, type TaskState } from '../state/taskHistory';
 import { useAvailableFiles } from '../state/useAvailableFiles';
 import { attributed, formatShortTime, formatTimestamp } from '../utils/format';
 import { Attachments } from './Attachments';
@@ -11,48 +12,8 @@ import { type FileRequest, renderTextWithFileLinks } from './fileviewer/linkText
 import { Answer } from './TranscriptEntryBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
-function itemKey(row: Activity) {
-  if (row.action) return `action:${row.action.id}`;
-  return row.chat?.item_id ? `${row.chat.attempt_id}:${row.chat.item_id}` : String(row.cursor);
-}
-
-// The first update reserves the item's place. Admission updates carry no
-// message body; the full settlement is authoritative, not another delta.
-function project(rows: Activity[]) {
-  const items = new Map<string, Activity>();
-  for (const row of rows.toSorted(
-    (a, b) => (a.action?.invoked ?? a.cursor) - (b.action?.invoked ?? b.cursor),
-  )) {
-    const key = itemKey(row);
-    const previous = items.get(key);
-    if (row.action) {
-      if (!row.action.caller_session_id && (!previous || previous.cursor <= row.cursor))
-        items.set(key, row);
-      continue;
-    }
-    const chat = row.chat;
-    if (!previous?.chat || !chat) {
-      items.set(key, row);
-      continue;
-    }
-    const text =
-      row.kind === 'turn_accepted'
-        ? previous.chat.text
-        : chat.delta
-          ? (previous.chat.text ?? '') + (chat.text ?? '')
-          : chat.text;
-    items.set(key, {
-      ...row,
-      cursor: row.kind === 'turn_accepted' ? previous.cursor : row.cursor,
-      created_at: previous.created_at,
-      chat: { ...previous.chat, ...chat, text },
-    });
-  }
-  return [...items.values()];
-}
-
 interface Props {
-  snapshot: TaskSnapshot;
+  snapshot: TaskState;
   onSelect: (id: string) => void;
   onFile: (request: FileRequest, item: string) => void;
 }
@@ -157,23 +118,28 @@ export function History({
   positions,
 }: Props & { positions: HistoryPositions }) {
   const id = snapshot.task.id;
-  const rows = useMemo(() => project(snapshot.timeline), [snapshot.timeline]);
+  const { rows, indices } = snapshot.history;
   const [saved] = useState(() => positions.get(id));
-  const [origin] = useState(() => rows[0] && itemKey(rows[0]));
-  const start = rows.findIndex((row) => itemKey(row) === origin);
-  const anchor = rows.findIndex((row) => itemKey(row) === saved?.key);
+  const [origin] = useState(() => {
+    const first = rows.first();
+    return first && itemKey(first);
+  });
+  const firstItemIndex = 1000000 - (origin ? indices.get(origin, 0) : 0);
+  const anchor = saved ? indices.get(saved.key, -1) : -1;
+  const at = (index: number) =>
+    index >= firstItemIndex ? rows.get(index - firstItemIndex) : undefined;
   const viewport = useRef<HTMLElement | null>(null);
   const list = useRef<VirtuosoHandle>(null);
   const [following, setFollowing] = useState(!saved);
-  const latest = useRef(rows);
-  latest.current = rows;
+  const latest = useRef(indices);
+  latest.current = indices;
   useLayoutEffect(
     () => () => {
       const reading = positions.get(id);
       if (reading)
         list.current?.getState((state) => {
           reading.state = state;
-          reading.index = latest.current.findIndex((row) => itemKey(row) === reading.key);
+          reading.index = latest.current.get(reading.key);
         });
     },
     [positions, id],
@@ -222,9 +188,12 @@ export function History({
         }}
         className="sf-timeline"
         restoreStateFrom={saved?.index === anchor ? saved.state : undefined}
-        data={rows}
-        computeItemKey={(_, item) => itemKey(item)}
-        firstItemIndex={1000000 - Math.max(0, start)}
+        totalCount={rows.size}
+        computeItemKey={(index) => {
+          const row = at(index);
+          return row ? itemKey(row) : index;
+        }}
+        firstItemIndex={firstItemIndex}
         initialTopMostItemIndex={
           anchor >= 0
             ? { index: anchor, align: 'start', offset: saved?.offset }
@@ -232,9 +201,14 @@ export function History({
         }
         followOutput
         atBottomStateChange={setFollowing}
-        itemContent={(_, row) => (
-          <ActivityItem row={row} snapshot={snapshot} onSelect={onSelect} onFile={onFile} />
-        )}
+        itemContent={(index) => {
+          const row = at(index);
+          return (
+            row && (
+              <ActivityItem row={row} snapshot={snapshot} onSelect={onSelect} onFile={onFile} />
+            )
+          );
+        }}
       />
       {!following && (
         <Button

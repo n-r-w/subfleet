@@ -1,6 +1,7 @@
 import { Button } from 'antd';
 import { useState } from 'react';
-import type { TaskSnapshot, WebSessionStatus } from '../api/types';
+import type { WebSessionStatus } from '../api/types';
+import type { TaskState } from '../state/taskHistory';
 import type { Workbench } from '../state/useWorkbench';
 import { activityStatus, attributed } from '../utils/format';
 import { Composer } from './Composer';
@@ -11,7 +12,7 @@ import { SessionsPane } from './SessionsPane';
 import { useStop } from './Stop';
 
 interface ActivityProps {
-  snapshot: TaskSnapshot;
+  snapshot: TaskState;
   onSelect: (id: string) => void;
 }
 
@@ -108,7 +109,7 @@ export function Timeline({
   const chat = task.kind === 'managed' ? snapshot.chat : undefined;
   const stop = useStop(work, task.id, onSelect, chat);
   const writable = current && !stop.stopping;
-  const hasEvents = snapshot.timeline.length > 0;
+  const hasEvents = snapshot.timeline.size > 0;
   return (
     <>
       <header className="sf-task-head">
