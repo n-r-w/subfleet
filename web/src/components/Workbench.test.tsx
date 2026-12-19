@@ -1,7 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { browse, PRIOR_DAY_ISO, StubEventSource, task } from '../test/shell';
+import { browse, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
 import { connect, managed, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed workbench', () => {
@@ -681,6 +681,142 @@ describe('Managed workbench', () => {
       '/files/new',
     );
   });
+
+  it('renews earlier task links in place on reconnect and rechecks removed files', async () => {
+    // Arrange a page which will be retained outside the next snapshot.
+    let restarted = false;
+    let active = 0;
+    let earlierReads = 0;
+    const other = { ...task, id: 'beta', title: 'Other task' };
+    peer((path) => {
+      if (path.startsWith('tasks?'))
+        return Response.json({
+          ...page,
+          tasks: [...page.tasks, { group_key: 'feed', task: other }],
+        });
+      if (path === 'tasks/beta') return Response.json({ ...managed, task: other });
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          task: { ...managed.task, active_count: active },
+          has_more: true,
+          timeline: [activity(9, 'input_sent', 'Recent', false, 2, 'instruction')],
+        });
+      if (path.startsWith('tasks/orch-alpha?before=')) {
+        earlierReads++;
+        const row = activity(7, 'turn_finished', '[keep](kept.md) [remove](removed.md)');
+        return Response.json({
+          ...managed,
+          timeline: [
+            {
+              ...row,
+              chat: {
+                ...row.chat,
+                file_links: [
+                  { raw_target: 'kept.md', token: restarted ? 'fresh' : 'old' },
+                  { raw_target: 'removed.md', token: restarted ? 'removed' : 'present' },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      if (path.startsWith('file-availability?'))
+        return Response.json(restarted ? ['fresh'] : ['old', 'present']);
+    });
+    browse('/tasks/orch-alpha');
+    await screen.findByText('Recent');
+    await connect();
+    fireEvent.click(await screen.findByText('Earlier activity'));
+    const anchor = (await screen.findByRole('link', { name: 'keep' })).closest('article');
+    expect(screen.getByRole('link', { name: 'remove' })).toBeVisible();
+
+    // Act by reopening the stream after the daemon lost its grant store.
+    restarted = true;
+    const stream = StubEventSource.instances.at(-1);
+    act(() => {
+      stream?.emitError();
+      stream?.emitOpen();
+    });
+
+    // Assert the existing row stays mounted and only a surviving file activates.
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'keep' })).toHaveAttribute('href', '/files/fresh'),
+    );
+    expect(screen.getByText('keep').closest('article')).toBe(anchor);
+    expect(screen.getByText('remove')).not.toHaveAttribute('href');
+    expect(screen.queryByText('Earlier activity')).toBeNull();
+
+    // Act on an unrelated controls refresh, then unmount and revisit the page.
+    active = 4;
+    act(() => stream?.emitEvent('task_changed', {}));
+    await screen.findByText(/4 active/);
+    expect(earlierReads).toBe(2);
+    fireEvent.click(screen.getByRole('link', { name: /Other task/ }));
+    await waitFor(() => expect(anchor).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('link', { name: /Plan migration/ }));
+
+    // Assert a remounted row requests availability with the renewed grant.
+    expect(await screen.findByRole('link', { name: 'keep' })).toHaveAttribute(
+      'href',
+      '/files/fresh',
+    );
+    expect(screen.getByText('remove')).not.toHaveAttribute('href');
+  });
+
+  it.each(['turn_accepted', 'text'])(
+    'completes an older page starting with %s in one click',
+    async (kind) => {
+      // Arrange the reserved input, bodyless acceptance and a split reply before a complete page.
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+      const input = activity(1, 'input_sent', 'Original request', false, 1, 'instruction');
+      const accepted = activity(2, 'turn_accepted', '', false, 1, 'instruction');
+      const rows = [
+        { ...input, chat: { ...input.chat, images: [{ id: 'preview' }] } },
+        { ...accepted, chat: { ...accepted.chat, delivery: 'acknowledged' } },
+        activity(3, 'text', 'First ', true),
+        activity(4, 'text', 'part', true),
+      ];
+      const split = kind === 'turn_accepted' ? 1 : 3;
+      peer((path) => {
+        if (path === 'tasks/orch-alpha')
+          return Response.json({
+            ...managed,
+            has_more: true,
+            timeline: [activity(9, 'input_sent', 'Next request', false, 2, 'instruction')],
+          });
+        if (path === 'tasks/orch-alpha?before=9')
+          return Response.json({ ...managed, has_more: true, timeline: rows.slice(split) });
+        if (path === `tasks/orch-alpha?before=${split + 1}`)
+          return Response.json({ ...managed, timeline: rows.slice(0, split) });
+      });
+      browse('/tasks/orch-alpha');
+      await screen.findByText('Next request');
+      await connect();
+
+      // Act once, even when acceptance became a separate row at first output.
+      fireEvent.click(screen.getByText('Earlier activity'));
+
+      // Assert complete, ordered messages with original attachment and copy payloads.
+      const first = await screen.findByText('Original request');
+      const instruction = within(first.closest('article') ?? first);
+      await waitFor(() => expect(instruction.getByText('Accepted')).toBeVisible());
+      expect(instruction.getByRole('img', { name: 'Attachment 1' })).toHaveAttribute(
+        'src',
+        '/api/v1/web/tasks/orch-alpha/images/preview',
+      );
+      expect(screen.getAllByText('Original request')).toHaveLength(1);
+      const reply = screen.getByText('First part');
+      expect(first.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(instruction.getByRole('button', { name: 'Copy message' }));
+      fireEvent.click(
+        within(reply.closest('article') ?? reply).getByRole('button', { name: 'Copy message' }),
+      );
+      expect(writeText.mock.calls).toEqual([['Original request'], ['First part']]);
+      expect(screen.queryByText('Earlier activity')).toBeNull();
+    },
+  );
 
   it('recovers the start of a message split across durable pages before copying it', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);

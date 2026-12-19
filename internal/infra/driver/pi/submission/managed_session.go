@@ -31,11 +31,17 @@ const (
 	modelSeparator  = "/"
 )
 
+type readiness struct {
+	Nonce     string                 `json:"nonce"`
+	Tools     []string               `json:"tools"`
+	Selection mo.Option[nativeState] `json:"selection"`
+}
+
 // managedSession belongs to the serialized command worker. Only the readiness channel
 // and immutable extension identity are shared with the ordered reader.
 type managedSession struct {
 	extension launch.Extension
-	ready     chan []string
+	ready     chan readiness
 	caps      chat.Capabilities
 }
 
@@ -43,7 +49,7 @@ type managedSession struct {
 func (t *Transport) Attach(ext launch.Extension) {
 	t.managed = &managedSession{
 		extension: ext,
-		ready:     make(chan []string, 1),
+		ready:     make(chan readiness, 1),
 		caps:      chat.Capabilities{},
 	}
 }
@@ -52,7 +58,15 @@ func (t *Transport) Attach(ext launch.Extension) {
 func (t *Transport) Qualify(ctx context.Context, snapshot launch.Snapshot, open uc.ManagedOpen) error {
 	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
-	if err := t.checkTools(ctx, open); err != nil {
+	var report readiness
+	select {
+	case report = <-t.managed.ready:
+	case <-t.readerDone:
+		return errors.New("backend Pi closed before managed startup")
+	case <-ctx.Done():
+		return fmt.Errorf("wait for Pi extension and active Subfleet tools (check mcp.json overrides): %w", ctx.Err())
+	}
+	if err := report.checkTools(ctx, open); err != nil {
 		return err
 	}
 	state, err := t.idle(ctx)
@@ -67,18 +81,17 @@ func (t *Transport) Qualify(ctx context.Context, snapshot launch.Snapshot, open 
 	if err != nil {
 		return err
 	}
+	// Only change a verified continuation. Pi has already bound any inline key
+	// to the launch provider; the normal RPC setters never carry it.
+	if saved, ok := report.Selection.Get(); ok && open.Request.BackendID != "" &&
+		saved.selection() != state.selection() {
+		return t.applySelection(ctx, state, saved.selection())
+	}
 	return t.discover(ctx, state)
 }
 
-func (t *Transport) checkTools(ctx context.Context, open uc.ManagedOpen) error {
-	var tools []string
-	select {
-	case tools = <-t.managed.ready:
-	case <-t.readerDone:
-		return errors.New("backend Pi closed before managed startup")
-	case <-ctx.Done():
-		return fmt.Errorf("wait for Pi extension and active Subfleet tools (check mcp.json overrides): %w", ctx.Err())
-	}
+func (r readiness) checkTools(ctx context.Context, open uc.ManagedOpen) error {
+	tools := r.Tools
 	listed, err := open.ListedTools(ctx)
 	if err != nil {
 		return fmt.Errorf("verify bound Pi bridge (check mcp.json overrides): %w", err)
@@ -92,6 +105,13 @@ func (t *Transport) checkTools(ctx context.Context, open uc.ManagedOpen) error {
 		return fmt.Errorf("unexpected Pi Subfleet inventory: %v", tools)
 	}
 	return nil
+}
+
+func (state nativeState) selection() chat.Selection {
+	return chat.Selection{
+		Model:    state.Model.name(),
+		Thinking: state.Thinking,
+	}
 }
 
 func (state nativeState) validateFresh(snapshot launch.Snapshot) error {
@@ -234,12 +254,9 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Cap
 		Revision:    revision,
 		Steer:       false,
 		SteerImages: false,
-		Effective: mo.Some(chat.Selection{
-			Model:    state.Model.name(),
-			Thinking: state.Thinking,
-		}),
-		Models:   nil,
-		Commands: nil,
+		Effective:   mo.Some(state.selection()),
+		Models:      nil,
+		Commands:    nil,
 	}
 	for _, m := range r.Models {
 		if m.ID == "" || m.Provider == "" {
@@ -310,6 +327,11 @@ func (t *Transport) SelectSettings(ctx context.Context, choice chat.Selection) e
 	if !t.managed.caps.Supports(choice) {
 		return errors.New("unsupported Pi selection")
 	}
+	return t.applySelection(ctx, before, choice)
+}
+
+func (t *Transport) applySelection(ctx context.Context, before nativeState, choice chat.Selection) error {
+	var err error
 	if before.Model.name() != choice.Model {
 		call, e := newRPCCall(setModel, "", "", "")
 		if e != nil {
@@ -318,7 +340,7 @@ func (t *Transport) SelectSettings(ctx context.Context, choice chat.Selection) e
 		call.command.Provider, call.command.ModelID, _ = strings.Cut(choice.Model, modelSeparator)
 		err = t.request(ctx, call)
 	}
-	if err == nil && (before.Model.name() != choice.Model || before.Thinking != choice.Thinking) {
+	if err == nil && before.selection() != choice {
 		call, e := newRPCCall(setThinking, "", "", "")
 		if e != nil {
 			return e
@@ -330,7 +352,7 @@ func (t *Transport) SelectSettings(ctx context.Context, choice chat.Selection) e
 	if readErr != nil {
 		return errors.Join(err, readErr)
 	}
-	if after.Model.name() != choice.Model || after.Thinking != choice.Thinking {
+	if after.selection() != choice {
 		err = errors.Join(err, fmt.Errorf("effective Pi selection %s / %s instead of %s / %s",
 			after.Model.name(), after.Thinking, choice.Model, choice.Thinking))
 	}

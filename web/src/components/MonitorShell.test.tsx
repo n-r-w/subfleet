@@ -106,6 +106,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     file_links: [{ raw_target: 'src.go#L2', line_start: 2, token }],
   });
   const snapshot = {
+    cursor: detail.cursor,
     session: { ...SAMPLE_SESSIONS[0], last_event_seq: 1 },
     project_key: 'p_alpha',
     entries: [],
@@ -113,9 +114,26 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     subagent_roles: {},
   };
 
+  async function taskStream() {
+    await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('task=orch-alpha'));
+    return StubEventSource.instances.at(-1);
+  }
+
+  function advanceSession(cursor: number) {
+    act(() =>
+      StubEventSource.instances.at(-1)?.emitEvent('task_activity', {
+        cursor,
+        session_id: 'sf-cached-1',
+        kind: 'turn_finished',
+        created_at: PRIOR_DAY_ISO,
+      }),
+    );
+  }
+
   it('shows text before availability arrives and checks only new tokens on live updates', async () => {
     // Arrange two references to the same file and an unavailable path.
     const { pending, resolveRefresh } = pendingRefresh();
+    let cursor = snapshot.cursor;
     const batches: string[][] = [];
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -125,6 +143,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       }
       return Response.json({
         ...snapshot,
+        cursor,
         entries: [
           {
             ...entry('src'),
@@ -136,6 +155,17 @@ describe('MonitorShell cached data preservation and timestamps', () => {
               { raw_target: 'missing.md', token: 'missing' },
             ],
           },
+          ...(cursor >= 10 ? [{ ...entry('new'), index: 2 }] : []),
+          ...(cursor >= 11
+            ? [
+                {
+                  ...entry('missing'),
+                  index: 3,
+                  text: '[created](missing.md)',
+                  file_links: [{ raw_target: 'missing.md', token: 'missing' }],
+                },
+              ]
+            : []),
         ],
       });
     });
@@ -152,31 +182,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     resolveRefresh(Response.json(['src']));
     await waitFor(() => expect(scroll.querySelectorAll('a[href]')).toHaveLength(2));
     expect(scroll).toHaveTextContent('missing.md');
-    act(() =>
-      StubEventSource.instances.at(-1)?.emitEvent('transcript_patches', {
-        seq: 2,
-        patches: [{ op: 'append', entry: { ...entry('new'), index: 2 } }],
-      }),
-    );
+    await taskStream();
+    advanceSession(++cursor);
     await waitFor(() => expect(batches).toEqual([['src', 'missing'], ['new']]));
 
     // Act when an answer mentions the previously missing file after creating it.
-    act(() =>
-      StubEventSource.instances.at(-1)?.emitEvent('transcript_patches', {
-        seq: 3,
-        patches: [
-          {
-            op: 'append',
-            entry: {
-              ...entry('missing'),
-              index: 3,
-              text: '[created](missing.md)',
-              file_links: [{ raw_target: 'missing.md', token: 'missing' }],
-            },
-          },
-        ],
-      }),
-    );
+    advanceSession(++cursor);
     // Assert the original prompt also gets a working link.
     expect(await screen.findByRole('link', { name: 'missing.md' })).toHaveAttribute(
       'href',
@@ -186,23 +197,22 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   });
 
   it.each([503, 404])(
-    'handles a %i detail refresh after the session stream reconnects',
+    'handles a %i detail refresh after the task stream reconnects',
     async (status) => {
-      // Arrange an initial snapshot and a failure on every subsequent detail request.
+      // Arrange a detail failure during reconnect, followed by new activity.
       let requests = 0;
+      let recovered = false;
       globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.includes('/file-availability?')) return availableResponse(url);
+        if (recovered) return Response.json({ ...snapshot, cursor: 10, entries: [entry('live')] });
         if (++requests === 1) return Response.json(snapshot);
         return Response.json({ error: 'refresh failed' }, { status });
       });
       const client = renderSession();
-      await waitFor(() =>
-        expect(StubEventSource.instances.at(-1)?.url).toContain('session=sf-cached-1'),
-      );
+      const stream = await taskStream();
 
       // Act by reconnecting and letting detail retries finish.
-      const stream = StubEventSource.instances.at(-1);
       act(() => {
         stream?.emitError();
         stream?.emitOpen();
@@ -211,19 +221,15 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         expect(client.getQueryState(['sessionDetail', 'sf-cached-1'])?.status).toBe('error'),
       );
 
-      // Assert only a missing session detaches from its transcript stream.
+      // Assert a missing session stays unavailable; a transient failure can recover.
       if (status === 404) {
         expect(await screen.findByText('refresh failed')).toBeInTheDocument();
         expect(StubEventSource.instances.at(-1)?.url).not.toContain('session=');
         return;
       }
-      expect(StubEventSource.instances.at(-1)?.url).toContain('session=sf-cached-1');
-      act(() =>
-        stream?.emitEvent('transcript_patches', {
-          seq: 2,
-          patches: [{ op: 'append', entry: entry('live') }],
-        }),
-      );
+      expect(StubEventSource.instances.at(-1)).toBe(stream);
+      recovered = true;
+      advanceSession(10);
       fireEvent.click(await screen.findByRole('button', { name: /Expand all/ }));
       expect(await screen.findByRole('link', { name: 'src' })).toHaveAttribute(
         'href',
@@ -262,7 +268,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
     // Act by switching away and back with a pending grant refresh.
     fireEvent.click(screen.getByText('switch session'));
-    await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('session=other'));
+    await screen.findByText('other');
     fireEvent.click(screen.getByText('return to session'));
     expect(await screen.findByText('Collapse all')).toBeVisible();
 
@@ -421,8 +427,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         const url = String(input);
         if (url.includes('/file-availability?')) return availableResponse(url);
         requests.push(url);
-        if (url.includes('/api/v1/sessions/'))
-          return requests.indexOf(url) === requests.length - 1 ? Response.json(snapshot) : pending;
+        if (url.includes('/api/v1/sessions/')) {
+          if (requests.length === 1) return Response.json(snapshot);
+          if (requests.length === 2)
+            return Response.json({ ...snapshot, cursor: 10, entries: [entry('old')] });
+          return pending;
+        }
         if (result === 'internal_error' && url.endsWith('/fresh'))
           return Response.json({ code: result, error: 'read failure' }, { status: 500 });
         if (success && url.endsWith('/fresh'))
@@ -440,15 +450,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       });
       renderSession();
       const scroll = await screen.findByTestId('transcript-scroll-container');
-      await waitFor(() =>
-        expect(StubEventSource.instances.at(-1)?.url).toContain('session=sf-cached-1'),
-      );
-      act(() =>
-        StubEventSource.instances.at(-1)?.emitEvent('transcript_patches', {
-          seq: 2,
-          patches: [{ op: 'append', entry: entry('old') }],
-        }),
-      );
+      await taskStream();
+      advanceSession(10);
       fireEvent.click(await screen.findByRole('button', { name: /Expand all/ }));
       Object.defineProperties(scroll, {
         scrollHeight: { value: 1200 },
@@ -459,7 +462,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       fireEvent.click(await screen.findByRole('link', { name: 'src' }));
       const dialog = await screen.findByRole('dialog');
       await waitFor(() =>
-        expect(requests.filter((u) => u.endsWith('/sessions/sf-cached-1'))).toHaveLength(2),
+        expect(requests.filter((u) => u.endsWith('/sessions/sf-cached-1'))).toHaveLength(3),
       );
       expect(within(dialog).queryByRole('alert')).toBeNull();
       expect(dialog.querySelector('.ant-spin')).not.toBeNull();
@@ -479,7 +482,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         '/api/v1/web/files/old',
         '/api/v1/web/files/fresh',
       ]);
-      expect(requests.filter((u) => u.endsWith('/sessions/sf-cached-1'))).toHaveLength(2);
+      expect(requests.filter((u) => u.endsWith('/sessions/sf-cached-1'))).toHaveLength(3);
       expect(scroll.scrollTop).toBe(115);
       await waitFor(() =>
         expect(scroll.querySelector('a')).toHaveAttribute('href', '/files/fresh#L2'),
@@ -760,13 +763,23 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(await session.findByText('check · plan')).toBeVisible();
   });
 
-  it('reads session history by entry index and refreshes a nested wait at unchanged event seq', async () => {
+  it.each(['/sessions/sf-cached-1', '/tasks/orch-alpha/sessions/sf-cached-1'])(
+    'reads ordered history, nested waits and live faults at unchanged event seq via %s',
+    checkOrderedHistory,
+  );
+
+  async function checkOrderedHistory(path: string) {
+    // Arrange a wait whose invocation is older than the loaded task page.
     localStorage.clear();
+    let fault: string | undefined;
+    let stale = false;
     let cursor = 9;
     let reads = 0;
-    const selectedSession = () => ({
+    const selectedSession = (message = fault) => ({
       ...snapshot.session,
       waiting: cursor < 12,
+      has_write_fault: !!message,
+      write_fault: message ? { code: 'storage', message, uncertain: false } : undefined,
       last_activity_at: cursor >= 14 ? '2026-12-10T14:22:30Z' : undefined,
     });
     const action = {
@@ -793,7 +806,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
               ...original,
               index: 12,
               turn_number: 2,
-              text: cursor >= 16 ? 'Recovered answer' : 'Second answer',
+              text:
+                cursor >= 18 ? 'Reset answer' : cursor >= 17 ? 'Recovered answer' : 'Second answer',
             },
           ],
           history: [
@@ -820,20 +834,21 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           ...detail,
           cursor,
           task: { ...detail.task, title: cursor === 15 ? 'Updated name' : detail.task.title },
-          sessions: [selectedSession()],
+          sessions: [selectedSession(stale ? 'Already resolved' : fault)],
         });
       return Response.json(page);
     });
-    browse('/tasks/orch-alpha/sessions/sf-cached-1');
+    // Act by entering the session directly or through its task.
+    browse(path);
     const history = await screen.findByTestId('transcript-scroll-container');
+    // Assert the same interleaving and subscription on both routes.
     expect(history).toHaveTextContent(
       /First answer.*completed.*Second request.*child.*Second answer/,
     );
     expect(within(history).getByText('Second answer').parentElement).toHaveTextContent(
       'stopped by parent',
     );
-    await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('task=orch-alpha'));
-    const stream = StubEventSource.instances.at(-1);
+    const stream = await taskStream();
     // A sibling settlement and a root reply advance the task, not this transcript.
     cursor = 11;
     act(() => {
@@ -893,10 +908,52 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     );
     await waitFor(() => expect(reads).toBe(5));
 
-    cursor = 16;
-    act(() => stream?.emitEvent('task_reset', {}));
+    // Act on fault changes independent of either history cursor.
+    const pane = within(screen.getByRole('region', { name: 'Session detail' }));
+    fault = 'Write failed';
+    act(() => stream?.emitEvent('task_changed', {}));
+    expect(await pane.findByText(fault)).toBeVisible();
+    fault = 'Storage full';
+    act(() => stream?.emitEvent('task_changed', {}));
+    expect(await pane.findByText(fault)).toBeVisible();
+    fault = undefined;
+    act(() => stream?.emitEvent('task_changed', {}));
+    // Assert recovery clears the original diagnostic without a new event.
+    await waitFor(() => expect(pane.queryByText('Storage full')).toBeNull());
+    expect(reads).toBe(8);
+
+    // Act with a racing task read: the fault cleared before detail was read.
+    stale = true;
+    act(() => stream?.emitEvent('task_changed', {}));
+    await waitFor(() => expect(reads).toBe(9));
+    act(() =>
+      stream?.emitEvent('task_activity', {
+        cursor: 16,
+        kind: 'text',
+        created_at: PRIOR_DAY_ISO,
+        chat: { attempt_id: 1, item_id: 'reply', text: 'Root finished' },
+      }),
+    );
+    // Assert the stale summary neither wins nor triggers a refetch loop.
+    await screen.findByText('Root finished');
+    expect(pane.queryByText('Already resolved')).toBeNull();
+    expect(reads).toBe(9);
+
+    // Act by missing a change while disconnected, then resetting the stream.
+    stale = false;
+    cursor = 17;
+    act(() => {
+      stream?.emitError();
+      stream?.emitOpen();
+    });
+    // Assert both reads retain ordered history without duplicating the wait.
     expect(await within(history).findByText('Recovered answer')).toBeVisible();
-  });
+    cursor = 18;
+    act(() => stream?.emitEvent('task_reset', {}));
+    await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('after_seq=18'));
+    expect(await within(history).findByText('Reset answer')).toBeVisible();
+    expect(within(history).getAllByText(/Timed out/)).toHaveLength(1);
+  }
 
   it('scopes changes and diff paging to the selected physical checkout and keeps review open independently', async () => {
     localStorage.clear();

@@ -273,7 +273,7 @@ func TestReviewUnreadable(t *testing.T) {
 
 // TestReviewGitEnvironment isolates inherited discovery overrides and distinguishes missing Git from clean.
 func TestReviewGitEnvironment(t *testing.T) {
-	// Arrange invalid inherited Git settings and a clean, detached checkout.
+	// Arrange a clean, detached checkout and inherited overrides targeting another repository.
 	dir := reviewDir(t)
 	runGit(t, dir, "init")
 	runGit(
@@ -289,12 +289,21 @@ func TestReviewGitEnvironment(t *testing.T) {
 		"base",
 	)
 	runGit(t, dir, "checkout", "--detach")
-	t.Setenv("GIT_DIR", t.TempDir())
-	t.Setenv("GIT_WORK_TREE", t.TempDir())
+	other := reviewDir(t)
+	runGit(t, other, "init")
+	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+	t.Setenv("GIT_WORK_TREE", other)
 	t.Setenv("GIT_INDEX_FILE", t.TempDir())
 	svc := NewReview(hostfile.New())
-	// Act and assert the detached checkout is clean.
+	// Act through the launch grouping and review adapters for the selected directory.
+	common, err := New().ResolveGitCommonDir(t.Context(), dir)
+	require.NoError(t, err)
+	root, err := svc.Worktree(t.Context(), dir)
+	require.NoError(t, err)
 	status, err := svc.Status(t.Context(), dir)
+	// Assert both identify the selected checkout, which is detached and clean.
+	require.Equal(t, dir, root)
+	require.Equal(t, filepath.Join(root, ".git"), common.OrEmpty())
 	require.NoError(t, err)
 	require.Empty(t, status.Files)
 	require.True(t, status.Branch.IsNone())

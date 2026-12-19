@@ -108,6 +108,15 @@ func gitOutput(ctx context.Context, dir string, in io.Reader, limit int, args ..
 	return out, err
 }
 
+// Discovery and review must both target cmd.Dir, not an inherited repository.
+func checkoutEnv(cmd *exec.Cmd) []string {
+	return append(
+		slices.DeleteFunc(cmd.Environ(), func(v string) bool { return strings.HasPrefix(v, gitEnvironment) }),
+		noLocks,
+		localeC,
+	)
+}
+
 // Git receives neither ambient repository overrides nor browser-selected options.
 func readGit(ctx context.Context, dir string, in io.Reader, consume func(io.Reader) error, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
@@ -121,11 +130,7 @@ func readGit(ctx context.Context, dir string, in io.Reader, consume func(io.Read
 	//nolint:gosec // G204: fixed Git commands; literal paths come only from the current status or index.
 	cmd := exec.CommandContext(ctx, gitBinary, append(options, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(
-		slices.DeleteFunc(cmd.Environ(), func(v string) bool { return strings.HasPrefix(v, gitEnvironment) }),
-		noLocks,
-		localeC,
-	)
+	cmd.Env = checkoutEnv(cmd)
 	var diagnostic limitedOutput
 	diagnostic.limit = maxGitError
 	cmd.Stdin, cmd.Stderr = in, &diagnostic

@@ -96,14 +96,15 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 		dir:          dir,
 		instructions: snapshot.Instructions,
 	}
-	if err = ext.install(open); err != nil {
-		return nil, Extension{}, errors.Join(err, ext.Close())
-	}
 	// Never put the guidance on argv.
 	snapshot.Instructions = ""
 	args := buildArgs(snapshot, id, req.BackendID != "")
+	var restoreBranch bool
 	if req.BackendID != "" {
-		args = restoreSelection(args)
+		args, restoreBranch = restoreSelection(args)
+	}
+	if err = ext.install(open, restoreBranch); err != nil {
+		return nil, Extension{}, errors.Join(err, ext.Close())
 	}
 	args = append(args, argNoExtensions, argExtension, builtinMCP, argExtension, filepath.Join(dir, extensionFile))
 	if err = uc.NewBarrierEvent(uc.PrepareEffect, req.Epoch).Publish(ctx, events); err != nil {
@@ -119,22 +120,33 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 	return process, ext, err
 }
 
-// Let Pi restore the saved model and thinking. The initial selector can span
-// structured settings and extra_args, so strip it from the assembled argv.
-func restoreSelection(args []string) []string {
+// Pi normally restores its own selection. An inline key requires the original
+// CLI model/provider pair; restore the branch selection over RPC in that case.
+func restoreSelection(args []string) ([]string, bool) {
+	inline := false
+	for i := range optionFlags(args) {
+		if args[i] == argAPIKey {
+			inline = i+1 < len(args) && args[i+1] != ""
+		}
+	}
 	const flagAndValue = 2
 	kept, start := args[:0], 0
 	for i := range optionFlags(args) {
 		switch args[i] {
-		case ArgProvider, ArgModel, ArgThinking:
+		case ArgProvider, ArgModel:
+			if inline {
+				continue
+			}
+			fallthrough
+		case ArgThinking:
 			kept = append(kept, args[start:i]...)
 			start = min(i+flagAndValue, len(args))
 		}
 	}
-	return append(kept, args[start:]...)
+	return append(kept, args[start:]...), inline
 }
 
-func (e Extension) install(open uc.ManagedOpen) error {
+func (e Extension) install(open uc.ManagedOpen, restoreBranch bool) error {
 	exe, args, err := proc.ManagedBridge(open.DaemonURL)
 	if err != nil {
 		return err
@@ -146,6 +158,7 @@ func (e Extension) install(open uc.ManagedOpen) error {
 	config, err := json.Marshal(map[string]any{
 		"command": exe, "args": args,
 		"proofEnv": env.ManagedProofEnv, "nonce": e.Nonce, "guidance": path,
+		"restoreBranch": restoreBranch,
 	})
 	if err != nil {
 		return err

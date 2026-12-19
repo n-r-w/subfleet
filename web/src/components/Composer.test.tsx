@@ -35,6 +35,62 @@ describe('Managed composer', () => {
   const working = { ...ready, status: 'working', can_send: false, attempt_id: 11, controls };
   const changed = () => act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
 
+  it.each(['Stop', 'Review stop ↵'])('never retargets a held %s to a successor', async (name) => {
+    // Arrange a leaf whose first attempt will be replaced during the gesture.
+    let token = 'first';
+    const stops: unknown[] = [];
+    peer((path, body) => {
+      if (path.endsWith('/stop-scope'))
+        return Response.json({
+          name: 'Plan migration',
+          available: true,
+          descendants: 0,
+          scope_token: token,
+          stopping: false,
+          operations: token === 'first' ? [] : ['previous'],
+        });
+      if (path === 'operations/previous')
+        return Response.json({
+          task_id: task.id,
+          disposition: 'completed',
+          members: [{ id: task.id, name: 'Previous attempt', disposition: 'stopped' }],
+        });
+      if (path === 'stops') {
+        stops.push(body.scope_token);
+        return Response.json({
+          task_id: task.id,
+          operation_id: body.operation_id,
+          disposition: 'completed',
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    if (name !== 'Stop') typeText(field, '/stop');
+    const button = () => screen.getByRole('button', { name });
+    await waitFor(() => expect(button()).toBeEnabled());
+
+    // Act: finish the gesture after the new preview and its prior receipt are visible.
+    fireEvent.pointerDown(button());
+    token = 'successor';
+    changed();
+    await screen.findByText(/Previous attempt/);
+    const current = button();
+    fireEvent.pointerUp(current);
+    fireEvent.click(current, { detail: 1 });
+
+    // Assert the old gesture did not start a stop.
+    expect(current).toBeEnabled();
+    expect(stops).toEqual([]);
+
+    // Act and assert a fresh gesture still stops the new leaf directly.
+    fireEvent.pointerDown(current);
+    fireEvent.pointerUp(current);
+    fireEvent.click(current, { detail: 1 });
+    await waitFor(() => expect(stops).toEqual(['successor']));
+  });
+
   it('reviews a cascade, cancels and reconfirms changed work through /stop without sending images', async () => {
     const stops: unknown[] = [];
     let paused = false;
@@ -488,6 +544,77 @@ describe('Managed composer', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it.each(['Send', 'Queue'])('waits for a complete next-turn choice before %s', async (action) => {
+    // Arrange distinct thinking choices and a model with no advertised levels.
+    const active = action === 'Queue';
+    const sent: unknown[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...(active ? working : ready),
+            controls: {
+              ...controls,
+              can_queue: active,
+              models: [
+                ...controls.models,
+                { model: 'Deep', thinking: ['max'] },
+                { model: 'Auto', thinking: [] },
+              ],
+            },
+          },
+        });
+      if (body.operation_id) {
+        sent.push([path, body]);
+        return Response.json({
+          task_id: task.id,
+          disposition: 'completed',
+          operation_id: body.operation_id,
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    typeText(field, 'Proceed');
+    const primary = () => screen.getByRole('button', { name: `${action} ↵` });
+    await waitFor(() => expect(primary()).toBeEnabled());
+    const choose = (value: string) =>
+      fireEvent.change(screen.getByLabelText('Model'), { target: { value } });
+
+    // Act: switch to a model without a compatible thinking level.
+    choose('Deep');
+
+    // Assert neither submission gesture sends, while Steer remains independent.
+    expect(primary()).toBeDisabled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.click(primary());
+    expect(screen.getByLabelText('Thinking')).toHaveValue('');
+    if (active) expect(screen.getByRole('button', { name: 'Steer' })).toBeEnabled();
+    choose('Vision');
+    expect(primary()).toBeEnabled();
+    expect(sent).toEqual([]);
+
+    // Act: complete the pair or select a model that supports model-only selection.
+    choose('Deep');
+    if (active) choose('Auto');
+    else fireEvent.change(screen.getByLabelText('Thinking'), { target: { value: 'max' } });
+
+    // Assert submission becomes available after exactly the requested settings were posted.
+    await waitFor(() => expect(primary()).toBeEnabled());
+    expect(sent).toEqual([
+      [
+        'tasks/orch-alpha/settings',
+        expect.objectContaining({
+          model: active ? 'Auto' : 'Deep',
+          thinking: active ? '' : 'max',
+        }),
+      ],
+    ]);
+    expect(field.textContent).toBe('Proceed');
+  });
+
   it('keeps effective thinking until confirmed, routes local commands before images and requires workflow replacement confirmation', async () => {
     let active = true;
     const sent: unknown[] = [];
@@ -615,6 +742,86 @@ describe('Managed composer', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(sent).toHaveLength(0);
   });
+
+  it.each(['ordinary', 'edited', 'stale command'])(
+    'requires explicit selection of the same command text (draft: %s)',
+    async (initial) => {
+      // Arrange a draft written before the current command advertisement.
+      let revision = 4;
+      const sent: unknown[] = [];
+      peer((path, body) => {
+        if (path === 'tasks/orch-alpha')
+          return Response.json({
+            ...managed,
+            chat: {
+              ...ready,
+              controls: {
+                ...controls,
+                can_queue: false,
+                capability_revision: revision,
+                commands: initial !== 'stale command' && revision === 4 ? [] : controls.commands,
+                models: [{ model: `Model ${revision}`, thinking: [] }],
+              },
+            },
+          });
+        if (body.operation_id) {
+          sent.push([path, body]);
+          return Response.json({
+            task_id: task.id,
+            disposition: 'completed',
+            operation_id: body.operation_id,
+          });
+        }
+      });
+      browse('/tasks/orch-alpha');
+      await connect();
+      const field = await screen.findByLabelText('Instruction');
+      typeText(field, '/explain');
+      if (initial === 'stale command') {
+        await screen.findByText('reviewer');
+        fireEvent.keyDown(field, { key: 'Escape' });
+        expect(screen.queryByText('reviewer')).toBeNull();
+      }
+
+      // Act: replace the advertisement without retyping the name.
+      revision++;
+      changed();
+      await screen.findByRole('option', { name: 'Model 5' });
+
+      // Assert arrival alone cannot grant new command intent, even on an argument edit.
+      if (initial === 'edited') {
+        typeText(field, '/explain details');
+        typeText(field, '/explain');
+      }
+      if (initial === 'stale command')
+        expect(screen.getByRole('button', { name: /Run command/ })).toBeDisabled();
+      else expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled();
+
+      // Act: explicitly pick the same text from the current palette.
+      fireEvent.keyDown(field, { key: ' ', code: 'Space', ctrlKey: true });
+      await screen.findByText('reviewer');
+      fireEvent.keyDown(field, { key: 'Enter' });
+
+      // Assert selection only binds the command; submission carries the new revision.
+      expect(field.textContent).toBe('/explain');
+      expect(screen.getByRole('button', { name: /Run command/ })).toBeEnabled();
+      expect(sent).toEqual([]);
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await waitFor(() =>
+        expect(sent).toEqual([
+          [
+            'tasks/orch-alpha/messages',
+            expect.objectContaining({
+              text: '/explain',
+              command: '/explain',
+              epoch: 1,
+              capability_revision: 5,
+            }),
+          ],
+        ]),
+      );
+    },
+  );
 
   it('previews accepted images and gates unsupported images, runs only advertised commands as such', async () => {
     const sent: unknown[] = [];

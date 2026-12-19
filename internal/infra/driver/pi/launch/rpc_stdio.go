@@ -33,6 +33,7 @@ const (
 	ArgModel        = common.ModelFlag         // ArgModel selects the configured model.
 	ArgProvider     = "--provider"             // ArgProvider selects the model provider separately from the model.
 	ArgThinking     = "--thinking"             // ArgThinking selects the configured thinking level.
+	argAPIKey       = "--api-key"              // argAPIKey binds an inline key to the CLI model provider.
 	argTools        = "--tools"                // argTools selects the allowed tools.
 	argExcludeTools = "--exclude-tools"        // argExcludeTools selects the excluded tools.
 	ArgSubagent     = "--subagent"             // ArgSubagent selects a named native agent.
@@ -157,7 +158,6 @@ func optionFlags(args []string) iter.Seq2[int, string] {
 func ConsumesLiteral(arg string) bool {
 	// Other native options and extension flags cannot consume either token.
 	const (
-		apiKey            = "--api-key"
 		name              = "--name"
 		shortName         = "-n"
 		models            = "--models"
@@ -169,7 +169,7 @@ func ConsumesLiteral(arg string) bool {
 		theme             = "--theme"
 	)
 	switch arg {
-	case ArgProvider, ArgModel, apiKey, argSystemPrompt, argAppendPrompt, name, shortName,
+	case ArgProvider, ArgModel, argAPIKey, argSystemPrompt, argAppendPrompt, name, shortName,
 		sessionPath, ArgSessionID, ArgFork, argSessionDir, models, argTools, shortTools,
 		argExcludeTools, shortExcludeTools, ArgThinking, exportPath, argExtension, shortExtension,
 		skill, promptTemplate, theme:

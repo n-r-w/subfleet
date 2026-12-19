@@ -149,7 +149,8 @@ func TestManagedPiInterrupt(t *testing.T) {
 func TestWorkbenchPi(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
-		"resume", "alias", "missing", "inventory", "nonce", "refused", "handled", "queued", "unknown", "failed",
+		"resume", "alias", "inline", "inline-switch", "missing", "inventory", "nonce", "refused", "handled",
+		"queued", "unknown", "failed",
 		"interrupt", "clamp", "aborted", "question", "changed-command", "extension-error", "image-limit", "unavailable",
 	} {
 		t.Run(scenario, func(t *testing.T) {
@@ -169,8 +170,15 @@ func checkWorkbenchPi(t *testing.T, scenario string) {
 	bin := piRPCFixture(t, dir)
 	path := filepath.Join(dir, "config.yaml")
 	selector, extra := "model: fixture, thinking: high,", "--provider, local"
-	if scenario == "alias" {
+	nextModel := "local/next"
+	switch scenario {
+	case "alias":
 		selector, extra = "", "--model, local/fixture, --thinking, high"
+	case "inline":
+		selector, extra = "", "--model, local/fixture, --api-key, dummy, --thinking, high"
+	case "inline-switch":
+		extra += ", --api-key, dummy"
+		nextModel = "other/next"
 	}
 	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `workflows_dir: %q
 server: {state_dir: %q, port: 0}
@@ -285,12 +293,13 @@ orchestrator:
 	require.Equal(t, "local/fixture", c.Effective.Model)
 	require.Equal(t, "high", c.Effective.Thinking)
 	require.Len(t, c.Models, 2)
-	require.Equal(t, "local/next", c.Models[1].Model)
+	require.Equal(t, nextModel, c.Models[1].Model)
 	require.Contains(t, c.Models[1].Thinking, "low")
 	// Assert the notification-only /mcp status command is absent but a standalone extension remains available.
 	require.Equal(t, []operator.WebNativeCommand{{Name: "/fixture", Source: "extension"}}, c.Commands)
 	require.NotNil(t, c.Images)
-	if scenario == "resume" || scenario == "clamp" || scenario == "changed-command" {
+	imageTurn := scenario == "resume" || scenario == "inline-switch" || scenario == "clamp"
+	if imageTurn || scenario == "changed-command" {
 		// Act on an extension command without sending a task or consuming workflow guidance.
 		sent, e := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
 			OperationId:        "command",
@@ -321,7 +330,7 @@ orchestrator:
 			Epoch:              view.Chat.Epoch,
 			CapabilityRevision: c.CapabilityRevision,
 			Revision:           c.SettingsRevision,
-			Model:              "local/next",
+			Model:              nextModel,
 			Thinking:           "low",
 		})
 		require.NoError(t, e)
@@ -355,7 +364,7 @@ orchestrator:
 		require.NoError(t, e)
 		require.NotNil(t, missing.JSON404)
 	}
-	if scenario == "resume" || scenario == "clamp" {
+	if imageTurn {
 		message.Text = ""
 		images = append(images, screenshot(t, "png"))
 	}
@@ -481,7 +490,7 @@ orchestrator:
 		}
 		if event.Kind == "input_sent" {
 			count++
-			if scenario == "resume" {
+			if imageTurn {
 				require.NotNil(t, event.Chat.Images)
 			} else {
 				require.Equal(t, &message.Text, event.Chat.Text)

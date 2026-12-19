@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { replaceEqualDeep, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
@@ -101,10 +101,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { connectionState, isSessionMissing, reconnectNow } = useWebStream({
     sessionId,
     onReconnect,
-    taskId: taskId ? snapshot?.task.id : undefined,
+    taskId: snapshot?.task.id,
     reset,
     sessionDetailReady: Boolean(
-      !taskId && sessionId && sessionDetail?.session.id === sessionId && !detailNotFound,
+      !id && sessionId && sessionDetail?.session.id === sessionId && !detailNotFound,
     ),
   });
 
@@ -147,23 +147,29 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     (summary.updated_at !== selected.updated_at ||
       summary.last_activity_at !== selected.last_activity_at ||
       summary.status !== selected.status ||
-      summary.waiting !== selected.waiting);
+      summary.waiting !== selected.waiting ||
+      summary.has_write_fault !== selected.has_write_fault ||
+      replaceEqualDeep(summary.write_fault, selected.write_fault) !== summary.write_fault ||
+      replaceEqualDeep(summary.failure, selected.failure) !== summary.failure);
   const cursor = Math.max(
     sessionId ? (snapshot?.history.sessionCursors.get(sessionId) ?? 0) : 0,
     changed ? (snapshot?.snapshotCursor ?? 0) : 0,
   );
-  const { refetch, isFetching, isError } = sessionDetailQuery;
+  const { refetch, isFetching } = sessionDetailQuery;
+  // A live fault can change at the same cursor. A racing detail read can also
+  // be newer than the summary: reconcile once per signal, not until equal.
+  const requested = useRef<{ cursor: number; summary: typeof summary } | undefined>(undefined);
   useEffect(() => {
-    if (
-      !isFetching &&
-      !isError &&
-      cursor &&
-      sessionDetail &&
-      owner === id &&
-      sessionDetail.cursor < cursor
-    )
-      void refetch();
-  }, [cursor, sessionDetail, owner, id, isFetching, isError, refetch]);
+    if (!sessionDetail || owner !== id || detailNotFound) return;
+    if (sessionDetail.cursor > cursor || (sessionDetail.cursor === cursor && !changed)) {
+      requested.current = undefined;
+      return;
+    }
+    const last = requested.current;
+    if (isFetching || (last?.cursor === cursor && last.summary === summary)) return;
+    requested.current = { cursor, summary };
+    void refetch();
+  }, [cursor, summary, changed, sessionDetail, owner, id, detailNotFound, isFetching, refetch]);
 
   const returnFocus = useRef<Element | null>(null);
   useLayoutEffect(() => {

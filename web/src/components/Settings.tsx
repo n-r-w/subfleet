@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { Controls } from '../api/types';
 import type { Workbench } from '../state/useWorkbench';
 
@@ -8,15 +7,18 @@ export function Settings({
   controls,
   epoch,
   disabled,
+  choosing,
+  setChoosing,
 }: {
   id: string;
   work: Workbench;
   controls: Controls;
   epoch: number;
   disabled: boolean;
+  choosing?: string;
+  setChoosing: (model: string | undefined) => void;
 }) {
   const { models, effective, desired, pending, settings_revision, capability_revision } = controls;
-  const [choosing, setChoosing] = useState<string>();
   if (!models.length) return null;
   const target = pending ? desired : effective;
   const model = choosing ?? target?.model;

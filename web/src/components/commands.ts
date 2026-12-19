@@ -15,9 +15,12 @@ export function palette(commands: NonNullable<Chat['controls']>['commands'] = []
   ];
 }
 
-export function commandIntent(draft: Draft, text: string, chat: Chat) {
-  const command = text.trim().split(/\s+/)[0];
-  if (command === draft.command?.command) return draft.command;
+const firstWord = (text: string) => text.trimStart().split(/\s+/, 1)[0];
+
+export function commandIntent(draft: Draft, text: string, chat: Chat, picked?: boolean) {
+  const command = firstWord(text);
+  // Editing arguments must not adopt a newer advertisement for the same name.
+  if (!picked && command === firstWord(draft.text)) return draft.command;
   const controls = chat.controls;
   if (!command || local.includes(command) || !controls?.commands.some((c) => c.name === command))
     return;

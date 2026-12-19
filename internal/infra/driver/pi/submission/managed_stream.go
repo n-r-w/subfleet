@@ -43,10 +43,7 @@ func (m *managedSession) observeUI(record framing.Envelope) error {
 		return fmt.Errorf("unsupported interactive Pi request: %s", record.Method)
 	case uiNotify:
 		var text string
-		var report struct {
-			Nonce string   `json:"nonce"`
-			Tools []string `json:"tools"`
-		}
+		var report readiness
 		isReadiness := json.Unmarshal(record.Message, &text) == nil &&
 			json.Unmarshal([]byte(text), &report) == nil && report.Nonce != ""
 		if !isReadiness {
@@ -56,7 +53,7 @@ func (m *managedSession) observeUI(record framing.Envelope) error {
 			return errors.New("wrong Pi extension readiness nonce")
 		}
 		select {
-		case m.ready <- report.Tools:
+		case m.ready <- report:
 		default:
 		}
 	}

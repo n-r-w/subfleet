@@ -5,6 +5,7 @@ import { ApiError, fetchReceipt, fetchStopScope } from '../api/client';
 import type { Chat, Receipt, StopScope } from '../api/types';
 import { stopKey, type Workbench } from '../state/useWorkbench';
 import { attributed } from '../utils/format';
+import { IntentButton } from './IntentButton';
 
 export function useStop(
   work: Workbench,
@@ -92,10 +93,11 @@ export function useStop(
     else submit(preview, fromCommand);
   }
   const retry = results.some((r) => r.data?.disposition === 'failed');
+  const intent = `stop:${preview?.scope_token}`;
   const button = (
-    <Button danger size="small" disabled={disabled} onClick={() => request()}>
+    <IntentButton intent={intent} danger disabled={disabled} onClick={() => request()}>
       {stopping ? 'Stopping…' : retry && preview?.available ? 'Retry stop' : 'Stop'}
-    </Button>
+    </IntentButton>
   );
   const status = (
     <>
@@ -169,6 +171,7 @@ export function useStop(
   return {
     button,
     status,
+    intent,
     disabled,
     request,
     stopping: !!stopping || !!pending || (!session && !!chat?.stopping),

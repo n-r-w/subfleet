@@ -55,6 +55,9 @@ export function Composer({
   const limits =
     controls?.images ?? (working && controls?.steer ? controls.steer_images : undefined);
   const version = `${epoch}:${controls?.capability_revision}`;
+  const settingsKey = `${id}:${version}:${controls?.settings_revision}`;
+  const [choosing, setChoosing] = useState<{ key: string; model: string }>();
+  if (choosing && choosing.key !== settingsKey) setChoosing(undefined);
   const submit = (
     kind: 'send' | 'queue' | 'steer' | 'command',
     body: Extract<Intent, { kind: 'send' | 'steer' | 'command' }>['body'],
@@ -81,7 +84,7 @@ export function Composer({
     if (local === '/stop')
       return {
         label: 'Review stop',
-        intent: local,
+        intent: stop.intent,
         disabled: stop.disabled,
         run: () => stop.request(true),
       };
@@ -103,7 +106,9 @@ export function Composer({
         run: () => submit('command', { text, ...command }),
       };
     }
-    const issue = images.problem(controls?.images);
+    const issue = choosing
+      ? 'Choose a thinking level or return to the previous model.'
+      : images.problem(controls?.images);
     const kind = working ? 'queue' : 'send';
     return {
       label: working ? 'Queue' : 'Send',
@@ -174,8 +179,8 @@ export function Composer({
             editor={editor}
             text={text}
             commands={commands}
-            change={(text) =>
-              work.draft(id, { ...draft, text, command: commandIntent(draft, text, chat) })
+            change={(text, picked) =>
+              work.draft(id, { ...draft, text, command: commandIntent(draft, text, chat, picked) })
             }
             attach={images.attach}
             submit={() => {
@@ -217,7 +222,8 @@ export function Composer({
         </Dropdown>
         {controls && (
           <Settings
-            key={`${version}:${controls.settings_revision}`}
+            choosing={choosing?.model}
+            setChoosing={(model) => setChoosing(model ? { key: settingsKey, model } : undefined)}
             id={id}
             work={work}
             epoch={epoch}

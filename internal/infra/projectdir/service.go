@@ -53,10 +53,10 @@ func New() *Service { return &Service{} }
 func (*Service) ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	const revParse, absolute, commonDir, locale = "rev-parse", "--path-format=absolute", "--git-common-dir", "LC_ALL=C"
-	cmd := exec.CommandContext(ctx, gitBinary, revParse, absolute, commonDir)
+	const absolute, commonDir = "--path-format=absolute", "--git-common-dir"
+	cmd := exec.CommandContext(ctx, gitBinary, revParseCommand, absolute, commonDir)
 	cmd.Dir = cwd
-	cmd.Env = append(cmd.Environ(), locale)
+	cmd.Env = checkoutEnv(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		if failed, ok := errors.AsType[*exec.ExitError](err); ok && failed.ExitCode() == 128 {

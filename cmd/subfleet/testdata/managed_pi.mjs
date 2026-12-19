@@ -12,10 +12,11 @@ assert.equal(value('--mode'), 'rpc');
 const selectors = {};
 for (let i = 0; i < args.length; i++) {
     const flag = args[i];
-    if (['--provider', '--model', '--thinking'].includes(flag)) selectors[flag] = args[++i];
+    if (['--provider', '--model', '--thinking', '--api-key'].includes(flag)) selectors[flag] = args[++i];
     else if (['--append-system-prompt', '-n', '--system-prompt'].includes(flag)) i++;
 }
 assert(!selectors['--provider'] || selectors['--model'], '--provider requires --model');
+assert(!selectors['--api-key'] || selectors['--model'], '--api-key requires a CLI model');
 if (scenario === 'resume') {
     assert.equal(value('--append-system-prompt'), '--fork');
     assert.equal(value('-n'), '--');
@@ -32,8 +33,15 @@ const sessionId = value('--session-id');
 const sessionFile = process.cwd()+'/history';
 const resume = existsSync(sessionFile);
 const saved = resume && JSON.parse(readFileSync(sessionFile, 'utf8'));
-if (resume) {
-    assert.equal(saved.id, sessionId);
+if (resume) assert.equal(saved.id, sessionId);
+if (scenario === 'inline' || scenario === 'inline-switch') {
+    // The inline option must still bind to the original provider, even after switching models.
+    const expected = scenario === 'inline'
+        ? {'--model':'local/fixture', '--api-key':'dummy'}
+        : {'--provider':'local', '--model':'fixture', '--api-key':'dummy'};
+    if (!resume) expected['--thinking'] = 'high';
+    assert.deepEqual(selectors, expected);
+} else if (resume) {
     assert.deepEqual(selectors, {});
 } else {
     assert.deepEqual(selectors, scenario === 'alias'
@@ -44,7 +52,14 @@ const line = obj => console.log(JSON.stringify(obj));
 const events = {};
 let server;
 let tools = [];
-const context = { mode: 'rpc', cwd: process.cwd(), ui: { notify(message, notifyType) {
+const context = { mode: 'rpc', cwd: process.cwd(), sessionManager: {
+    getBranch: () => [
+        {type:'model_change', provider:'local', modelId:'fixture'},
+        {type:'thinking_level_change', thinkingLevel:'high'},
+        {type:'model_change', provider:saved.provider, modelId:saved.model},
+        {type:'thinking_level_change', thinkingLevel:saved.thinkingLevel},
+    ],
+}, ui: { notify(message, notifyType) {
     if (scenario === 'nonce') message = JSON.stringify({...JSON.parse(message), nonce:'foreign'});
     line({type:'extension_ui_request', method:'notify', id:'ready', message, notifyType});
 } } };
@@ -100,8 +115,10 @@ async function discover() {
 if (resume) await discover();
 const models = ['fixture', 'next'].map(id => ({provider:'local', id, reasoning:true, input:['text','image']}));
 if (scenario === 'interrupt') models[0].inputLimits = {images:{maxPerMessage:1}};
-if (scenario === 'resume' || scenario === 'clamp') models[1].inputLimits = {images:{maxPerMessage:3,maxPerRequest:1}};
-let model = resume ? models.find(m => m.id === saved.model) : models[0];
+if (scenario === 'inline-switch') models[1].provider = 'other';
+if (['resume','inline-switch','clamp'].includes(scenario)) models[1].inputLimits = {images:{maxPerMessage:3,maxPerRequest:1}};
+// An explicit CLI model wins over Pi's native restoration.
+let model = resume && !selectors['--model'] ? models.find(m => m.id === saved.model) : models[0];
 let thinkingLevel = resume ? saved.thinkingLevel : 'high', queries = 0, cleared = false;
 for await (const input of createInterface({input:process.stdin})) {
     const req = JSON.parse(input);
@@ -122,7 +139,9 @@ for await (const input of createInterface({input:process.stdin})) {
         case 'get_commands': reply({commands:[{name:'mcp', source:'extension'},
             {name:'fixture', source:scenario === 'changed-command' && queries++ > 0 ? 'prompt' : 'extension'}, {name:'review',source:'prompt'},
             {name:'skill:review',source:'skill'}, {name:'stop',source:'extension'}]}); break;
-        case 'set_model': assert.equal(req.provider,'local'); assert.equal(req.modelId,'next'); model = models[1]; reply(model); break;
+        case 'set_model':
+            assert.equal(req.provider,models[1].provider); assert.equal(req.modelId,'next');
+            model = models[1]; thinkingLevel = 'high'; reply(model); break;
         case 'set_thinking_level': assert.equal(req.level,'low'); if (scenario !== 'clamp') thinkingLevel = req.level; reply(); break;
         case 'clear_queue': cleared = true; reply({steering:[],followUp:[]}); break;
         case 'abort':
@@ -146,7 +165,7 @@ for await (const input of createInterface({input:process.stdin})) {
             const event = {messageType:'user', prompt:req.message, systemPromptOptions:{appendSystemPrompt:''}};
             await events.before_agent_start(event, context);
             assert(event.systemPromptOptions.appendSystemPrompt && !event.systemPromptOptions.appendSystemPrompt.includes(proof));
-            if (scenario === 'resume') {
+            if (scenario === 'resume' || scenario === 'inline-switch') {
                 assert.equal(req.message,'');
                 assert.equal(model.id,'next'); assert.equal(thinkingLevel,'low');
                 assert.equal(req.images[0].mimeType, 'image/png'); assert.equal(req.images[0].type,'image');
@@ -157,7 +176,7 @@ for await (const input of createInterface({input:process.stdin})) {
             reply({disposition:'started'});
             if (scenario === 'interrupt') break;
             writeFileSync(sessionFile, JSON.stringify({
-                type:'session', id:sessionId, model:model.id, thinkingLevel, cwd:process.cwd(), timestamp:'2025-01-01T00:00:00Z',
+                type:'session', id:sessionId, provider:model.provider, model:model.id, thinkingLevel, cwd:process.cwd(), timestamp:'2025-01-01T00:00:00Z',
             }));
             await discover();
             line({type:'tool_execution_start', toolCallId:'tool',toolName:'read',args:{path:'one'}});

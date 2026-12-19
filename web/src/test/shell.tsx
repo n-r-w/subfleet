@@ -122,6 +122,10 @@ export function browse(path = '/') {
           <MemoryRouter initialEntries={[path]}>
             <Routes>
               <Route
+                path="/sessions/:sessionId"
+                element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+              />
+              <Route
                 path="/:section?/:taskId?/sessions?/:sessionId?"
                 element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
               />

@@ -4,6 +4,7 @@ import {
   type CompletionContext,
   closeCompletion,
   completionStatus,
+  pickedCompletion,
   startCompletion,
 } from '@codemirror/autocomplete';
 import { history, historyKeymap, insertNewline } from '@codemirror/commands';
@@ -16,7 +17,7 @@ import type { Controls } from '../api/types';
 interface Props {
   task?: string;
   text: string;
-  change: (text: string) => void;
+  change: (text: string, pickedCommand?: boolean) => void;
   submit: () => void;
   cancel?: () => void;
   commands?: Controls['commands'];
@@ -149,7 +150,14 @@ export function DraftEditor(props: Props) {
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             const text = update.state.doc.toString();
-            if (text !== latest.current.text) latest.current.change(text);
+            const picked = update.transactions.some((tr) => {
+              const option = tr.annotation(pickedCompletion);
+              return (
+                option?.label.startsWith('/') &&
+                tr.state.sliceDoc(0, tr.state.selection.main.head).trimStart() === option.label
+              );
+            });
+            if (picked || text !== latest.current.text) latest.current.change(text, picked);
           }
         }),
       ],
