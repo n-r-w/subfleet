@@ -364,7 +364,7 @@ describe('TranscriptView folding and auto-follow', () => {
     const suspendedEntry = makeEntry(2, {
       kind: 'session_suspended',
       event_kind: 'session_suspended',
-      text: undefined,
+      text: 'Session suspended',
     });
     const unknownEntry = makeEntry(3, {
       kind: 'unknown_event',
@@ -383,7 +383,7 @@ describe('TranscriptView folding and auto-follow', () => {
 
     // Assert empty lifecycle entries have readable previews, carry the static class, and have no expand arrow.
     expect(screen.getByText('Session started')).toBeInTheDocument();
-    expect(screen.getByText('Session suspended')).toBeInTheDocument();
+    expect(screen.queryByText('Session suspended')).toBeNull();
     const staticPanels = document.querySelectorAll('.sf-entry-static');
     expect(staticPanels).toHaveLength(2);
     for (const panel of staticPanels) {
@@ -395,8 +395,14 @@ describe('TranscriptView folding and auto-follow', () => {
 
     // Assert thinking body is visible without a redundant internal "output" pill, while unknown_event keeps its raw event_kind tag.
     expect(
-      screen.getAllByText('Checking internal layout carefully.').length,
-    ).toBeGreaterThanOrEqual(2);
+      screen.getByText('Checking internal layout carefully.').closest('.sf-entry-static'),
+    ).not.toBeNull();
+    const copy = screen
+      .getByText('opaque payload', { selector: '.sf-entry-preview' })
+      .closest('.sf-entry-header')
+      ?.querySelector('button');
+    expect(copy).toHaveAccessibleName('Copy');
+    expect(copy).toHaveTextContent(/^$/);
     expect(screen.queryByText('output')).not.toBeInTheDocument();
     expect(screen.getByText('future_event_v9')).toBeInTheDocument();
     expect(screen.queryByText('(no additional details)')).not.toBeInTheDocument();

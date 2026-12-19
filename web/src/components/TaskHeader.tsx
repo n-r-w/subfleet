@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { Chat } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { Workbench } from '../state/useWorkbench';
-import { attributed } from '../utils/format';
+import { abbreviateHomePath, attributed, stoppedChat } from '../utils/format';
 import { EntityIcon } from './EntityIcon';
 import { RenameChat } from './ManagedControls';
 
@@ -15,7 +15,7 @@ function status({ chat, task }: TaskState) {
   if (chat.status === 'failed') return chat.attempt_id ? 'Failed' : 'Launch failed';
   if (chat.error) return 'Failed';
   if (chat.status === 'released') {
-    if (chat.outcome === 'stopped' || chat.stopped_by) return 'Stopped';
+    if (stoppedChat(chat)) return 'Stopped';
     if (chat.outcome === 'failed') return 'Failed';
   }
   return undefined;
@@ -26,6 +26,7 @@ function iconState({ chat, task }: TaskState) {
   if (chat.status === 'failed' || chat.error || chat.outcome === 'failed') return 'Failed';
   if (chat.status === 'working' || chat.status === 'starting') return 'Working';
   if (task.waiting) return 'Waiting';
+  if (stoppedChat(chat)) return 'Stopped';
   return 'Ready';
 }
 
@@ -38,12 +39,14 @@ function title({ task, sessions }: TaskState) {
 }
 
 export function TaskHeader({
+  homePath,
   snapshot,
   work,
   current,
   stop,
   jumpToLatest,
 }: {
+  homePath?: string;
   snapshot: TaskState;
   work: Workbench;
   current: boolean;
@@ -83,14 +86,14 @@ export function TaskHeader({
               {label}
             </span>
           )}
-          {chat?.can_open && !chat.can_send && (
+          {chat?.status === 'failed' && chat.can_open && !chat.can_send && (
             <Button
               size="small"
               type="primary"
               disabled={!current || !work.enabled || work.blocksOpen(task.id)}
               onClick={() => void work.run({ kind: 'open', task: task.id })}
             >
-              {chat.status === 'released' || chat.attempt_id ? 'Resume chat' : 'Retry launch'}
+              {chat.attempt_id ? 'Resume chat' : 'Retry launch'}
             </Button>
           )}
           {chat && stop}
@@ -106,7 +109,7 @@ export function TaskHeader({
           )}
         </span>
       </div>
-      <div className="sf-task-meta">
+      <div className="sf-task-meta" title={workspace}>
         {root && (
           <Popover
             trigger="click"
@@ -119,11 +122,13 @@ export function TaskHeader({
                 {root.description && <div>{root.description}</div>}
                 {root.stage_summary && <div>{root.stage_summary}</div>}
                 {root.reason && <div>{root.reason}</div>}
-                {directory && directory !== workspace && <code>{directory}</code>}
+                {directory && directory !== workspace && (
+                  <code title={directory}>{abbreviateHomePath(directory, homePath)}</code>
+                )}
               </div>
             }
           >
-            <button type="button" className="sf-root-workflow" data-state={root.status}>
+            <button type="button" className="sf-root-workflow">
               <EntityIcon kind="workflow" size={12} /> {root.workflow_id} · {root.stage_id}
             </button>
           </Popover>
@@ -131,24 +136,31 @@ export function TaskHeader({
         {[
           task.configuration,
           task.initiator !== 'orchestrator' && task.initiator,
-          workspace || task.project.name,
-          task.active_count ? `${task.active_count} active` : undefined,
+          workspace ? abbreviateHomePath(workspace, homePath) : task.project.name,
         ]
-          .filter((value, i, values) => value && value !== name && values.indexOf(value) === i)
+          .filter(
+            (value, i, values) =>
+              value && value !== (untitled ? 'New chat' : name) && values.indexOf(value) === i,
+          )
           .join(' · ')}
+        {task.active_count > 0 && (
+          <span className="sf-running" data-state="active">
+            {task.active_count} active
+          </span>
+        )}
       </div>
     </header>
   );
 }
 
 function failureSummary(chat: Chat) {
-  if (chat.status === 'failed' && !chat.attempt_id) return 'Could not start the orchestrator.';
+  if (chat.status === 'failed' && !chat.attempt_id) return 'Could not start the chat.';
   if (chat.delivery === 'uncertain')
     return 'Delivery uncertain. Check history before sending again.';
-  if (chat.delivery === 'refused') return 'The instruction was not delivered.';
+  if (chat.delivery === 'refused') return 'The message was not delivered.';
   if (chat.delivery === 'acknowledged' && chat.outcome === 'failed')
-    return 'Accepted, but the turn failed.';
-  return 'The orchestrator could not continue.';
+    return 'Accepted, but the reply failed.';
+  return 'The chat could not continue.';
 }
 
 export function ChatNotice({ chat, empty }: { chat?: Chat; empty: boolean }) {
@@ -169,7 +181,7 @@ export function ChatNotice({ chat, empty }: { chat?: Chat; empty: boolean }) {
           )}
         </div>
       ) : chat?.status === 'starting' ? (
-        <div className="sf-preparing">Preparing the orchestrator…</div>
+        <div className="sf-preparing">Preparing chat…</div>
       ) : chat?.status === 'released' && chat.outcome === 'stopped' ? (
         attributed(chat.outcome, chat.stopped_by)
       ) : chat ? (

@@ -47,6 +47,7 @@ html, body {
 }
 
 .sf-app {
+  --sf-entity-workflow: #2dd4bf;
   --sf-bg: #0d1117;
   --sf-surface: #161b22;
   --sf-elevated: #1c2128;
@@ -79,10 +80,11 @@ html, body {
   color: var(--sf-text);
   display: flex;
   flex-direction: column;
-  height: 600px;
+  height: calc(100dvh - 76px); min-height: 480px;
   position: relative;
 }
 .sf-app.light {
+  --sf-entity-workflow: #0d9488;
   --sf-bg: #f6f8fa;
   --sf-surface: #ffffff;
   --sf-elevated: #f6f8fa;
@@ -146,7 +148,17 @@ html, body {
 .sf-btn:hover:not(:disabled) { background: var(--sf-hover); border-color: var(--sf-text-dim); }
 .sf-btn:disabled { opacity: 0.45; cursor: default; }
 .sf-btn-icon { width: 24px; padding: 0; }
-.sf-btn-toggle.on { background: var(--sf-selected); border-color: var(--sf-blue-border); color: var(--sf-blue); }
+.sf-btn-toggle { background: transparent; border-color: transparent; color: var(--sf-text-muted); }
+.sf-btn-toggle.on { color: var(--sf-text); }
+.sf-btn-toggle.on .sf-side { fill: currentColor; }
+.sf-divider { height: 16px; width: 1px; background: var(--sf-border); margin-inline: 3px; }
+.sf-flow { color: var(--sf-text-muted); display: inline-flex; gap: 4px; align-items: center; }
+.sf-flow svg { color: var(--sf-entity-workflow); }
+.sf-git-st { font: bold 12px var(--sf-mono); color: var(--sf-amber-text); padding: 1px 3px; }
+.sf-git-st.staged { background: var(--sf-green-bg); border: 1px solid var(--sf-green); border-radius: 4px; }
+.sf-git-st.new { color: var(--sf-green-text); }
+@media (prefers-reduced-motion:no-preference) { .sf-dot-pulse { animation: pulse 1.8s ease-in-out infinite alternate; } }
+@keyframes pulse { to { opacity: .55; } }
 .sf-btn-primary { background: #1f6feb; border-color: #1f6feb; color: #ffffff; }
 .sf-btn-primary:hover:not(:disabled) { background: #388bfd; border-color: #388bfd; }
 .sf-btn-danger { background: var(--sf-red-bg); border-color: var(--sf-red-border); color: var(--sf-red-text); }
@@ -185,7 +197,7 @@ html, body {
 .sf-body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
 
 .sf-left {
-  width: 216px; flex: none; background: var(--sf-surface); border-right: 1px solid var(--sf-border);
+  width: 260px; flex: none; background: var(--sf-surface); border-right: 1px solid var(--sf-border);
   display: flex; flex-direction: column; min-height: 0;
 }
 .sf-left.hidden { display: none; }
@@ -230,8 +242,7 @@ html, body {
 }
 .sf-msg-card.answer { border-left: 3px solid var(--sf-green); }
 .sf-msg-card.user { background: var(--sf-selected); border-color: var(--sf-blue-border); border-left: 3px solid var(--sf-blue); }
-.sf-msg-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.sf-msg-head-left { display: flex; align-items: center; gap: 6px; }
+.sf-msg-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .sf-msg-body { font-size: 12.5px; line-height: 1.48; color: var(--sf-text); width: 100%; }
 .sf-msg-body p { margin: 0 0 4px; }
 .sf-msg-body p:last-child { margin-bottom: 0; }
@@ -279,12 +290,12 @@ html, body {
 .sf-composer-wrap { padding: 6px 10px 8px; border-top: 1px solid var(--sf-border-soft); background: var(--sf-bg); }
 .sf-composer { background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
 .sf-composer.disabled { opacity: 0.6; }
-.sf-textarea { width: 100%; background: transparent; border: 0; color: var(--sf-text); font: 12.5px/1.4 inherit; resize: none; min-height: 28px; outline: none; }
+.sf-textarea { width: 100%; background: transparent; border: 0; color: var(--sf-text); font: inherit; resize: none; min-height: 28px; outline: none; }
 .sf-composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .sf-composer-left, .sf-composer-right { display: flex; align-items: center; gap: 4px; }
 
 .sf-right {
-  width: 232px; flex: none; background: var(--sf-surface); border-left: 1px solid var(--sf-border);
+  width: 320px; flex: none; background: var(--sf-surface); border-left: 1px solid var(--sf-border);
   display: flex; flex-direction: column; min-height: 0;
 }
 .sf-right.hidden { display: none; }
@@ -297,8 +308,9 @@ html, body {
 .sf-tab:hover { color: var(--sf-text); }
 .sf-tab.active { color: var(--sf-text); border-bottom-color: var(--sf-blue); }
 .sf-tab-count { font-family: var(--sf-mono); font-size: 10px; background: var(--sf-elevated); border: 1px solid var(--sf-border); border-radius: 999px; padding: 0 4px; color: var(--sf-text-muted); }
+.sf-right-body > .sf-input { flex: none; height: 26px; }
+.sf-right-body .sf-select, .sf-left-tools .sf-select { flex: 1; min-width: 0; }
 .sf-right-body { flex: 1; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-.sf-sec-head { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--sf-text-muted); }
 .sf-agent-card {
   background: var(--sf-bg); border: 1px solid var(--sf-border); border-radius: 5px; padding: 7px 8px;
   display: flex; flex-direction: column; gap: 4px; cursor: pointer; text-align: left; color: inherit; width: 100%;
@@ -308,8 +320,7 @@ html, body {
 .sf-agent-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .sf-agent-desc { font-size: 11.5px; line-height: 1.32; color: var(--sf-text); }
 .sf-agent-foot { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; color: var(--sf-text-muted); }
-.sf-workflow-box { background: var(--sf-bg); border: 1px solid var(--sf-border-soft); border-radius: 5px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
-.sf-wf-steps { display: flex; gap: 4px; flex-wrap: wrap; }
+
 .sf-branch-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .sf-file-row {
   display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 7px;
@@ -355,9 +366,10 @@ html, body {
   <div class="sf-topbar">
     <div class="sf-topbar-left">
       <button class="sf-btn sf-btn-icon sf-btn-toggle on" id="btnLeft" title="Toggle chats sidebar" aria-label="Toggle chats sidebar" onclick="toggleLeft()">
-        <svg class="sf-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        <svg class="sf-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><rect class="sf-side" x="4" y="5" width="4" height="14" stroke="none"/></svg>
       </button>
-      <span class="sf-brand"><img src="../../../../web/public/favicon.svg" alt="">subfleet</span>
+      <span class="sf-divider"></span>
+      <span class="sf-brand"><img src="../../../../web/public/favicon.svg" alt="">Subfleet</span>
       <span class="sf-pill sf-pill-green">Live</span>
     </div>
     <div class="sf-topbar-right">
@@ -370,9 +382,9 @@ html, body {
       <button class="sf-btn sf-btn-ghost sf-btn-icon" title="Switch theme" aria-label="Switch theme" onclick="document.getElementById('app').classList.toggle('light')">
         <svg class="sf-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
       </button>
-      <button class="sf-btn sf-btn-toggle on" id="btnRight" title="Toggle inspector sidebar (Activity / Changes)" aria-label="Toggle inspector sidebar" onclick="toggleRight()">
-        <svg class="sf-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
-        <span class="sf-tab-count">2</span>
+      <span class="sf-divider"></span>
+      <button class="sf-btn sf-btn-icon sf-btn-toggle on" id="btnRight" title="Toggle inspector sidebar (Activity / Changes)" aria-label="Toggle inspector sidebar" onclick="toggleRight()">
+        <svg class="sf-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><rect class="sf-side" x="16" y="5" width="4" height="14" stroke="none"/></svg>
       </button>
     </div>
 
@@ -384,7 +396,7 @@ html, body {
       </label>
       <label class="sf-radio-row">
         <input type="radio" name="busyMode" value="steer" onchange="setBusyMode('steer')">
-        <span><strong>Steer</strong><small>Guide the active turn when supported; otherwise Queue.</small></span>
+        <span><strong>Steer</strong><small>Guide the current reply when supported. Otherwise, messages queue.</small></span>
       </label>
     </div>
   </div>
@@ -393,17 +405,19 @@ html, body {
     <aside class="sf-left" id="leftPane">
       <div class="sf-left-tools">
         <button class="sf-btn sf-btn-primary" onclick="setScenario('newchat')">+ New</button>
-        <input class="sf-input" type="search" placeholder="Search…">
+        <input class="sf-input" type="search" placeholder="Search chats">
+      </div>
+      <div class="sf-left-tools"><select class="sf-select" aria-label="Grouping"><option>Project</option><option>Activity</option><option>Recent first</option></select><button class="sf-btn">Filters</button>
       </div>
       <div class="sf-list">
         <div>
           <div class="sf-group-head">subfleet-go</div>
           <button class="sf-chat-card" id="card-external" onclick="setScenario('external')">
-            <div class="sf-chat-title">External session · master</div>
+            <div class="sf-chat-title">External session</div>
             <div class="sf-chat-meta">
               <div class="sf-chat-tags">
                 <span class="sf-pill sf-pill-muted">external</span>
-                <span class="sf-pill sf-pill-blue">2 agents</span>
+                <span class="sf-pill sf-pill-blue"><span class="sf-dot-pulse"></span> 2 active</span>
               </div>
               <span class="sf-time">12:42</span>
             </div>
@@ -417,13 +431,13 @@ html, body {
             <div class="sf-chat-meta">
               <div class="sf-chat-tags">
                 <span class="sf-pill sf-pill-muted">pi</span>
-                <span class="sf-pill sf-pill-green">Ready</span>
+                <span class="sf-flow"><svg aria-hidden="true" class="sf-icon" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="4.5" rx="1"/><rect x="9" y="9.5" width="5" height="4.5" rx="1"/><path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9"/></svg>coding · implement</span>
               </div>
               <span class="sf-time">12:35</span>
             </div>
           </button>
           <button class="sf-chat-card" id="card-failed" onclick="setScenario('failed')">
-            <div class="sf-chat-title">New pi chat</div>
+            <div class="sf-chat-title">New chat</div>
             <div class="sf-chat-meta">
               <div class="sf-chat-tags">
                 <span class="sf-pill sf-pill-muted">pi</span>
@@ -441,7 +455,7 @@ html, body {
     <aside class="sf-right" id="rightPane">
       <div class="sf-tabs">
         <button class="sf-tab active" id="tabActivity" onclick="setRightTab('activity')">Activity <span class="sf-tab-count">2</span></button>
-        <button class="sf-tab" id="tabChanges" onclick="setRightTab('changes')">Changes <span class="sf-tab-count">1</span></button>
+        <button class="sf-tab" id="tabChanges" onclick="setRightTab('changes')">Changes</button>
       </div>
       <div class="sf-right-body" id="rightBody"></div>
     </aside>
@@ -456,18 +470,22 @@ html, body {
           <div class="sf-field">
             <div class="sf-field-head">
               <span>Workspace</span>
-              <label style="font-weight:400;display:inline-flex;align-items:center;gap:4px;cursor:pointer">
+              <label id="hiddenChoice" hidden style="font-weight:400;display:inline-flex;align-items:center;gap:4px;cursor:pointer">
                 <input type="checkbox" id="showHidden" onchange="renderDirs()"> Show hidden
               </label>
             </div>
-            <div class="sf-recent-row">
-              <button class="sf-btn" onclick="pickFolder('/home/user/dev/subfleet-go')">Recent: subfleet-go</button>
-              <button class="sf-btn" onclick="pickFolder('/home/user/dev/ideas')">Recent: ideas</button>
+            <div class="sf-tabs">
+              <button id="recentTab" class="sf-tab active" onclick="workspaceTab(false)">Recent</button>
+              <button id="browseTab" class="sf-tab" onclick="workspaceTab(true)">Browse</button>
             </div>
-            <div class="sf-browser">
+            <div class="sf-recent-row" id="recentFolders">
+              <button class="sf-btn" onclick="pickFolder('~/dev/subfleet-go')">~/dev/subfleet-go</button>
+              <button class="sf-btn" onclick="pickFolder('~/dev/ideas')">~/dev/ideas</button>
+            </div>
+            <div class="sf-browser" id="browser" hidden>
               <div class="sf-path-bar">
-                <button class="sf-btn sf-btn-ghost sf-btn-icon" title="Up one folder" onclick="pickFolder('/home/user/dev')">↑</button>
-                <input class="sf-path-input" id="manualPath" value="/home/user/dev/ideas" placeholder="/path/on/subfleet/host">
+                <button class="sf-btn sf-btn-icon" title="Up one folder" onclick="pickFolder('~/dev')"><svg aria-hidden="true" class="sf-icon" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+                <input class="sf-path-input" id="manualPath" value="~/dev/ideas" placeholder="~/path/to/project">
               </div>
               <div class="sf-dir-list" id="dirList"></div>
             </div>
@@ -493,22 +511,29 @@ html, body {
 </div>
 
 <div class="preview-note">
-  Concept only: this file defines overall visual structure and core behavior rather than literal visual forms or production code. Sample paths, orchestrator names and events are illustrative.
+  This conceptual mockup defines user flows, hierarchy and key states. Use idiomatic components and styling in the production stack. Sample paths, orchestrator names and events are illustrative.
 </div>
 
 <script>
 let currentScenario = 'managed';
 let currentRightTab = 'activity';
 let busyMode = 'queue';
-let selectedFolder = '/home/user/dev/ideas';
+let selectedFolder = '~/dev/ideas';
 
 const folders = [
-  { name: '.config', path: '/home/user/dev/.config', git: false, hidden: true },
-  { name: 'ideas', path: '/home/user/dev/ideas', git: false, hidden: false },
-  { name: 'subfleet-go', path: '/home/user/dev/subfleet-go', git: true, hidden: false },
-  { name: 'itestkit', path: '/home/user/dev/itestkit', git: true, hidden: false },
+  { name: '.config', path: '~/dev/.config', git: false, hidden: true },
+  { name: 'ideas', path: '~/dev/ideas', git: false, hidden: false },
+  { name: 'subfleet-go', path: '~/dev/subfleet-go', git: true, hidden: false },
+  { name: 'itestkit', path: '~/dev/itestkit', git: true, hidden: false },
 ];
 
+function workspaceTab(browse) {
+  document.getElementById('recentTab').classList.toggle('active', !browse);
+  document.getElementById('browseTab').classList.toggle('active', browse);
+  document.getElementById('recentFolders').hidden = browse;
+  document.getElementById('browser').hidden = !browse;
+  document.getElementById('hiddenChoice').hidden = !browse;
+}
 function renderDirs() {
   const includeHidden = document.getElementById('showHidden').checked;
   const visible = folders.filter(f => includeHidden || !f.hidden);
@@ -519,8 +544,14 @@ function renderDirs() {
     </button>
   `).join('');
   document.getElementById('manualPath').value = selectedFolder;
+  document.querySelectorAll('#recentFolders button').forEach(button => button.classList.toggle('sf-btn-primary', button.textContent === selectedFolder));
 }
 function pickFolder(p) { selectedFolder = p; renderDirs(); }
+const narrow = matchMedia('(width < 1120px)');
+if (narrow.matches) toggleRight();
+narrow.addEventListener('change', () => {
+  if (narrow.matches !== document.getElementById('rightPane').classList.contains('hidden')) toggleRight();
+});
 function toggleSettings() { document.getElementById('settingsMenu').hidden = !document.getElementById('settingsMenu').hidden; }
 function setBusyMode(mode) { busyMode = mode; if (currentScenario === 'working') setScenario('working'); }
 
@@ -552,35 +583,35 @@ function renderRight() {
       <div style="font-size:11px;color:var(--sf-text-muted)">docs/specs/features/web-workbench/</div>
       <div class="sf-file-row">
         <span class="sf-mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">prd.md</span>
-        <span style="display:flex;gap:4px;flex:none"><span class="sf-diff-add">+18</span><span class="sf-pill sf-pill-amber">M</span></span>
+        <span><span class="sf-git-st staged" title="Staged · Modified">M</span> <span class="sf-diff-add">+18</span> <span class="sf-git-st" title="Unstaged · Modified">M</span> <span class="sf-diff-add">+3</span></span>
+      </div>
+      <div class="sf-file-row">
+        <span class="sf-mono">notes.md</span>
+        <span><span class="sf-git-st new" title="Untracked">U</span> <span class="sf-diff-add">+224</span></span>
       </div>
     `;
   } else {
     body.innerHTML = `
-      <div class="sf-workflow-box">
-        <div class="sf-sec-head"><span>Workflow · coding</span></div>
-        <div class="sf-wf-steps">
-          <span class="sf-pill sf-pill-green">✓ scope</span>
-          <span class="sf-pill sf-pill-blue">● implement</span>
-          <span class="sf-pill sf-pill-muted">verify</span>
-        </div>
+      <input class="sf-input" type="search" placeholder="Search subagents">
+      <div class="sf-branch-row">
+        <select class="sf-select" aria-label="Status"><option>All</option><option>Running</option><option>Completed</option></select>
+        <select class="sf-select" aria-label="Sort"><option>Running first</option><option>Newest</option><option>Oldest</option></select>
       </div>
-      <div class="sf-sec-head"><span>Subagents</span><span>2 active</span></div>
       <button class="sf-agent-card ${currentScenario === 'subagent' ? 'selected' : ''}" onclick="setScenario('subagent')">
         <div class="sf-agent-top">
-          <span class="sf-pill sf-pill-purple">investigator · sf-1</span>
-          <span class="sf-pill sf-pill-blue">Running</span>
+          <span class="sf-pill sf-pill-purple">investigator</span>
+          <span class="sf-pill sf-pill-blue"><span class="sf-dot-pulse"></span> Running</span>
         </div>
         <div class="sf-agent-desc">Investigate Pi managed chat startup timeout</div>
-        <div class="sf-agent-foot"><span>1m 42s</span><span style="color:var(--sf-blue)">Open →</span></div>
+        <div class="sf-agent-foot"><span class="sf-flow"><svg aria-hidden="true" class="sf-icon" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="4.5" rx="1"/><rect x="9" y="9.5" width="5" height="4.5" rx="1"/><path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9"/></svg>subagent-coding · implement</span><span>1m</span></div>
       </button>
       <button class="sf-agent-card" onclick="setScenario('subagent')">
         <div class="sf-agent-top">
-          <span class="sf-pill sf-pill-purple">investigator · sf-2</span>
-          <span class="sf-pill sf-pill-blue">Running</span>
+          <span class="sf-pill sf-pill-purple">investigator</span>
+          <span class="sf-pill sf-pill-blue"><span class="sf-dot-pulse"></span> Running</span>
         </div>
         <div class="sf-agent-desc">Inspect Web Workbench components and contracts</div>
-        <div class="sf-agent-foot"><span>1m 41s</span><span style="color:var(--sf-blue)">Open →</span></div>
+        <div class="sf-agent-foot"><span>1m</span></div>
       </button>
     `;
   }
@@ -604,15 +635,15 @@ function setScenario(sc) {
         <div class="sf-main-title-wrap">
           <div class="sf-main-title-row">
             <h1 class="sf-main-title">Draft RFC for local caching</h1>
-            <span class="sf-pill sf-pill-green">Ready</span>
+            <span class="sf-flow"><svg aria-hidden="true" class="sf-icon" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="4.5" rx="1"/><rect x="9" y="9.5" width="5" height="4.5" rx="1"/><path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9"/></svg>coding · implement</span>
           </div>
           <div class="sf-main-sub"><span class="sf-mono">~/dev/ideas</span><span>·</span><span><b>pi</b></span></div>
         </div>
       </div>
       <div class="sf-scroll">
         <div class="sf-msg-card user">
-          <div class="sf-msg-head"><div class="sf-msg-head-left"><strong>You</strong></div><span class="sf-time">12:34:10</span></div>
           <div class="sf-msg-body">Outline the caching trade-offs for offline draft sync in 3 bullets.</div>
+          <div class="sf-msg-foot"><button class="sf-btn sf-btn-icon sf-btn-ghost" title="Copy message" onclick="navigator.clipboard.writeText(this.parentElement.previousElementSibling.innerText)"><svg class="sf-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H3v13h2"/></svg></button><span class="sf-time">12:34:10</span></div>
         </div>
         <details class="sf-step">
           <summary>
@@ -624,10 +655,7 @@ function setScenario(sc) {
           <div class="sf-step-body"><pre>Read 84 lines from notes/sync-architecture.md</pre></div>
         </details>
         <div class="sf-msg-card answer">
-          <div class="sf-msg-head">
-            <div class="sf-msg-head-left"><span class="sf-tag sf-tag-ans">Answer</span><span style="font-size:11px;color:var(--sf-text-muted)">pi</span></div>
-            <span class="sf-time">12:34:28</span>
-          </div>
+
           <div class="sf-msg-body">
             <ol>
               <li>Keep drafts local in <code>IndexedDB</code> keyed by task ID so browser refreshes never lose text.</li>
@@ -635,6 +663,7 @@ function setScenario(sc) {
               <li>Show offline status inline in the top bar without shifting the layout.</li>
             </ol>
           </div>
+          <div class="sf-msg-foot"><button class="sf-btn sf-btn-icon sf-btn-ghost" title="Copy message" onclick="navigator.clipboard.writeText(this.parentElement.previousElementSibling.innerText)"><svg class="sf-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H3v13h2"/></svg></button><span class="sf-time">12:34:28</span></div>
         </div>
       </div>
       <div class="sf-composer-wrap">
@@ -643,7 +672,7 @@ function setScenario(sc) {
           <div class="sf-composer-bar">
             <div class="sf-composer-left">
               <button class="sf-btn sf-btn-ghost sf-btn-icon" title="Attach image, @ file, or / command">+</button>
-              <button class="sf-btn sf-btn-ghost">gpt-6.3-astra · High ▾</button>
+              <button class="sf-btn sf-btn-ghost">gpt-6.3-astra ▾</button><button class="sf-btn sf-btn-ghost">High ▾</button>
             </div>
             <div class="sf-composer-right"><button class="sf-btn sf-btn-primary">Send ↵</button></div>
           </div>
@@ -657,7 +686,7 @@ function setScenario(sc) {
         <div class="sf-main-title-wrap">
           <div class="sf-main-title-row">
             <h1 class="sf-main-title">Draft RFC for local caching</h1>
-            <span class="sf-pill sf-pill-blue">Working</span>
+            <span class="sf-pill sf-pill-blue"><span class="sf-dot-pulse"></span> Working</span><span class="sf-flow"><svg aria-hidden="true" class="sf-icon" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="4.5" rx="1"/><rect x="9" y="9.5" width="5" height="4.5" rx="1"/><path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9"/></svg>coding · implement</span>
           </div>
           <div class="sf-main-sub"><span class="sf-mono">~/dev/ideas</span><span>·</span><span><b>pi</b></span></div>
         </div>
@@ -665,8 +694,8 @@ function setScenario(sc) {
       </div>
       <div class="sf-scroll">
         <div class="sf-msg-card user">
-          <div class="sf-msg-head"><div class="sf-msg-head-left"><strong>You</strong></div><span class="sf-time">12:36:02</span></div>
           <div class="sf-msg-body">Compare SQLite WAL and IndexedDB failure modes and draft the RFC section.</div>
+          <div class="sf-msg-foot"><button class="sf-btn sf-btn-icon sf-btn-ghost" title="Copy message" onclick="navigator.clipboard.writeText(this.parentElement.previousElementSibling.innerText)"><svg class="sf-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H3v13h2"/></svg></button><span class="sf-time">12:36:02</span></div>
         </div>
         <details class="sf-step" open>
           <summary>
@@ -680,14 +709,17 @@ function setScenario(sc) {
       </div>
       <div class="sf-composer-wrap">
         <div class="sf-composer">
+          <div class="sf-branch-row"><span>Paused · 1</span><button class="sf-btn" id="resume" onclick="this.parentElement.nextElementSibling.remove();this.parentElement.remove()">Resume queue</button></div>
+          <div class="sf-branch-row"><input class="sf-input" value="Check the tests" readonly><button class="sf-btn" onclick="const field=this.previousElementSibling; field.readOnly=!field.readOnly; this.textContent=field.readOnly?'Edit':'Save'; document.getElementById('resume').disabled=!field.readOnly;field.focus()">Edit</button></div>
           <textarea class="sf-textarea" placeholder="${busyMode === 'steer' ? 'Guide the active reply… (change default in Settings)' : 'Queue next message… (change default in Settings)'}"></textarea>
           <div class="sf-composer-bar">
             <div class="sf-composer-left">
               <button class="sf-btn sf-btn-ghost sf-btn-icon" title="Attach image, @ file, or / command">+</button>
-              <button class="sf-btn sf-btn-ghost">gpt-6.3-astra · High ▾</button>
+              <button class="sf-btn sf-btn-ghost">gpt-6.3-astra ▾</button><button class="sf-btn sf-btn-ghost">High ▾</button>
             </div>
             <div class="sf-composer-right"><button class="sf-btn sf-btn-primary">${submitLabel}</button></div>
           </div>
+
         </div>
       </div>
     `;
@@ -697,7 +729,7 @@ function setScenario(sc) {
         <div class="sf-main-title-wrap">
           <div class="sf-main-title-row">
             <h1 class="sf-main-title">External session · subfleet-go</h1>
-            <span class="sf-pill sf-pill-blue">2 agents</span>
+            <span class="sf-pill sf-pill-blue"><span class="sf-dot-pulse"></span> 2 active</span>
           </div>
           <div class="sf-main-sub"><span class="sf-mono">~/dev/subfleet-go</span><span>·</span><span><b>master</b></span></div>
         </div>
@@ -706,17 +738,17 @@ function setScenario(sc) {
       <div class="sf-scroll">
         <button class="sf-deleg-row" onclick="setScenario('subagent')">
           <span class="sf-tag sf-tag-flow">Started</span>
-          <span class="sf-step-summary-text"><code>sf-1</code> (investigator): Investigate Pi managed chat startup timeout</span>
+          <span class="sf-step-summary-text">investigator: Investigate Pi managed chat startup timeout</span>
           <span class="sf-time">12:40:27</span>
         </button>
         <button class="sf-deleg-row" onclick="setScenario('subagent')">
           <span class="sf-tag sf-tag-flow">Started</span>
-          <span class="sf-step-summary-text"><code>sf-2</code> (investigator): Inspect Web Workbench components and contracts</span>
+          <span class="sf-step-summary-text">investigator: Inspect Web Workbench components and contracts</span>
           <span class="sf-time">12:40:28</span>
         </button>
         <div class="sf-deleg-row" style="cursor:default">
           <span class="sf-tag sf-tag-wait">Waiting</span>
-          <span class="sf-step-summary-text">Waiting for <code>sf-1</code> and <code>sf-2</code> (0 of 2 done)</span>
+          <span class="sf-step-summary-text">Waiting for 2 investigators · 30m timeout</span>
           <span class="sf-time">12:40:32</span>
         </div>
       </div>
@@ -727,11 +759,11 @@ function setScenario(sc) {
         <div class="sf-main-title-wrap">
           <div class="sf-main-title-row">
             <button class="sf-btn sf-btn-ghost" style="padding:0 5px" onclick="setScenario('external')">← Back</button>
-            <h1 class="sf-main-title">sf-1</h1>
+            <h1 class="sf-main-title">Investigate Pi managed chat startup timeout</h1>
             <span class="sf-pill sf-pill-purple">investigator</span>
             <span class="sf-pill sf-pill-green">Completed</span>
           </div>
-          <div class="sf-main-sub"><span>Investigate Pi managed chat startup timeout</span><span>·</span><span class="sf-mono">pi</span></div>
+          <div class="sf-main-sub"><span>Backend pi</span><span>Created: 12:40:27</span><span>Duration: 1m</span></div>
         </div>
       </div>
       <div class="sf-scroll">
@@ -740,18 +772,16 @@ function setScenario(sc) {
             <span class="sf-chev">▸</span>
             <span class="sf-tag sf-tag-tool">Tool</span>
             <span class="sf-step-summary-text">read_file <code>internal/infra/driver/pi/launch/managed_extension.js</code></span>
-            <span class="sf-time">12:41:02</span>
+            <button class="sf-btn sf-btn-icon sf-btn-ghost" title="Copy" onclick="event.preventDefault();navigator.clipboard.writeText(this.closest('details').querySelector('pre').textContent)"><svg class="sf-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H3v13h2"/></svg></button><span class="sf-time">12:41:02</span>
           </summary>
           <div class="sf-step-body"><pre>Line 18 clears inherited SUBFLEET_MANAGED_PROOF; line 19 registers MCP server "subfleet".</pre></div>
         </details>
         <div class="sf-msg-card answer">
-          <div class="sf-msg-head">
-            <div class="sf-msg-head-left"><span class="sf-tag sf-tag-ans">Answer</span><span style="font-size:11px;color:var(--sf-text-muted)">sf-1</span></div>
-            <span class="sf-time">12:42:10</span>
-          </div>
+
           <div class="sf-msg-body">
             <p><strong>Root cause confirmed:</strong> Global <code>~/.pi/agent/mcp.json</code> overrides Subfleet's managed extension registration under the same name <code>subfleet</code>.</p>
           </div>
+          <div class="sf-msg-foot"><button class="sf-btn sf-btn-icon sf-btn-ghost" title="Copy message" onclick="navigator.clipboard.writeText(this.parentElement.previousElementSibling.innerText)"><svg class="sf-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H3v13h2"/></svg></button><span class="sf-time">12:42:10</span></div>
         </div>
       </div>
     `;
@@ -760,7 +790,7 @@ function setScenario(sc) {
       <div class="sf-main-header">
         <div class="sf-main-title-wrap">
           <div class="sf-main-title-row">
-            <h1 class="sf-main-title">New pi chat</h1>
+            <h1 class="sf-main-title">New chat</h1>
             <span class="sf-pill sf-pill-blue"><span class="sf-dot-pulse" style="width:6px;height:6px;box-shadow:none"></span> Starting…</span>
           </div>
           <div class="sf-main-sub"><span class="sf-mono">~/dev/ideas</span><span>·</span><span><b>pi</b></span></div>
@@ -776,7 +806,7 @@ function setScenario(sc) {
       <div class="sf-composer-wrap">
         <div class="sf-composer disabled">
           <textarea class="sf-textarea" disabled placeholder="Waiting for pi to finish starting…"></textarea>
-          <div class="sf-composer-bar"><div></div><button class="sf-btn sf-btn-primary" disabled>Send ↵</button></div>
+          <div class="sf-composer-bar"><button class="sf-btn sf-btn-icon" disabled>+</button><button class="sf-btn sf-btn-primary" disabled>Send ↵</button></div>
         </div>
       </div>
     `;
@@ -785,7 +815,7 @@ function setScenario(sc) {
       <div class="sf-main-header">
         <div class="sf-main-title-wrap">
           <div class="sf-main-title-row">
-            <h1 class="sf-main-title">New pi chat</h1>
+            <h1 class="sf-main-title">New chat</h1>
             <span class="sf-pill sf-pill-red">Launch failed</span>
           </div>
           <div class="sf-main-sub"><span class="sf-mono">~/dev/ideas</span><span>·</span><span><b>pi</b></span></div>
@@ -805,7 +835,7 @@ function setScenario(sc) {
       <div class="sf-composer-wrap">
         <div class="sf-composer disabled">
           <textarea class="sf-textarea" disabled placeholder="Chat unavailable until launch succeeds"></textarea>
-          <div class="sf-composer-bar"><div></div><button class="sf-btn sf-btn-primary" disabled>Send ↵</button></div>
+          <div class="sf-composer-bar"><button class="sf-btn sf-btn-icon" disabled>+</button><button class="sf-btn sf-btn-primary" disabled>Send ↵</button></div>
         </div>
       </div>
     `;

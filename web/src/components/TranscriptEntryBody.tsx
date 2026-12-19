@@ -2,7 +2,7 @@ import { Tag } from 'antd';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { TranscriptEntry } from '../api/types';
 import { renderSafeMarkdown } from '../markdown/render';
-import { CopyButton } from './CopyButton';
+
 import {
   handleFileLinkClick,
   type OpenFile,
@@ -151,10 +151,7 @@ export function TranscriptEntryBody({
 
         {entry.result ? (
           <div className="sf-section">
-            <div className="sf-section-label-row">
-              <span className="sf-section-label">Result</span>
-              <CopyButton text={entry.result} />
-            </div>
+            <div className="sf-section-label">Result</div>
             <pre
               className={`sf-code-block${entry.tool_state === 'failed' ? ' sf-code-error' : ''}`}
             >
@@ -166,11 +163,9 @@ export function TranscriptEntryBody({
     );
   }
 
-  const copySource = entry.text ?? entry.detail ?? entry.result ?? '';
-  const showCopy = entry.kind !== 'prompt' && Boolean(copySource);
   const showUnknownEventKind = entry.kind === 'unknown_event' && Boolean(entry.event_kind);
   const showOutcome = Boolean(entry.outcome);
-  const hasActions = showCopy || showUnknownEventKind || showOutcome;
+  const hasActions = showUnknownEventKind || showOutcome;
 
   return (
     <div className="sf-entry-body">
@@ -178,7 +173,6 @@ export function TranscriptEntryBody({
         <div className="sf-entry-body-actions">
           {showUnknownEventKind ? <Tag>{entry.event_kind}</Tag> : null}
           {showOutcome ? <Tag>{entry.outcome}</Tag> : null}
-          {showCopy ? <CopyButton text={copySource} /> : null}
         </div>
       ) : null}
       {entry.text ? (

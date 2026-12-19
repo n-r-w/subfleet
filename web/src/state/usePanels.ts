@@ -20,11 +20,13 @@ function useWidth(side: Side) {
 export function usePanels() {
   const container = useRef<HTMLDivElement>(null);
   const [left, setLeft] = usePreference('subfleet:chats', 'open', 'closed');
-  const [right, setRight] = usePreference('subfleet:activity', 'open', 'closed');
+  const [wide, setWide] = usePreference('subfleet:activity', 'open', 'closed');
+  const [narrow, setNarrow] = usePreference('subfleet:activity-narrow', 'closed', 'open');
   const [chatsWidth, setChatsWidth] = useWidth('Chats');
   const [activityWidth, setActivityWidth] = useWidth('Activity');
   const [width, setWidth] = useState(window.innerWidth);
   const desktop = width >= 920;
+  const [right, setRight] = desktop && width < 1120 ? [narrow, setNarrow] : [wide, setWide];
   const budget = width - 360;
   const leftWidth =
     left === 'open'

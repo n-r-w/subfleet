@@ -2,6 +2,8 @@ import { Map as ImmutableMap, List } from 'immutable';
 import type { Action, Activity, TaskSnapshot } from '../api/types';
 
 export function itemKey(row: Activity) {
+  if (row.chat?.tool_id && (row.kind === 'tool_call' || row.kind === 'tool_result'))
+    return `tool:${row.chat.attempt_id}:${row.chat.tool_id}`;
   if (row.action) return `action:${row.action.id}`;
   return row.chat?.item_id ? `${row.chat.attempt_id}:${row.chat.item_id}` : String(row.cursor);
 }
@@ -36,11 +38,14 @@ function combine(previous: Activity | undefined, row: Activity) {
   if (row.action) return previous && previous.cursor > row.cursor ? previous : row;
   const chat = row.chat;
   if (!previous?.chat || !chat) return row;
+  // A result owns its own deltas, not the invocation's text.
   const text =
     row.kind === 'turn_accepted'
       ? previous.chat.text
       : chat.delta
-        ? (previous.chat.text ?? '') + (chat.text ?? '')
+        ? (row.kind === 'tool_result' && previous.kind === 'tool_call'
+            ? ''
+            : (previous.chat.text ?? '')) + (chat.text ?? '')
         : chat.text;
   return {
     ...row,

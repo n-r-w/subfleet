@@ -8,13 +8,14 @@ import {
   startCompletion,
 } from '@codemirror/autocomplete';
 import { history, historyKeymap, insertNewline } from '@codemirror/commands';
-import { Prec, Transaction } from '@codemirror/state';
+import { EditorState, Prec, Transaction } from '@codemirror/state';
 import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view';
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { fetchMentions } from '../api/client';
 import type { Controls } from '../api/types';
 
 interface Props {
+  disabled?: boolean;
   task?: string;
   text: string;
   change: (text: string, pickedCommand?: boolean) => void;
@@ -36,6 +37,7 @@ export function DraftEditor(props: Props) {
   const node = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const latest = useRef(props);
+  const disabled = !!props.disabled;
   useLayoutEffect(() => {
     const parent = node.current;
     if (!parent) return;
@@ -83,12 +85,21 @@ export function DraftEditor(props: Props) {
       parent,
       doc: text,
       extensions: [
+        EditorView.editable.of(!disabled),
+        EditorState.readOnly.of(disabled),
         EditorView.contentAttributes.of({
+          'aria-disabled': String(disabled),
           'aria-label': cancel ? 'Queued message' : 'Instruction',
           'aria-multiline': 'true',
         }),
         EditorView.lineWrapping,
-        placeholder(cancel ? 'Add text or remove this message' : 'Write an instruction…'),
+        placeholder(
+          cancel
+            ? 'Add text or remove this message'
+            : disabled
+              ? 'Retry launch to write a message'
+              : 'Write a message…',
+        ),
         history(),
         keymap.of(historyKeymap),
         cancel
@@ -105,12 +116,14 @@ export function DraftEditor(props: Props) {
         Prec.highest(
           EditorView.domEventHandlers({
             keydown(event, view) {
+              if (disabled) return true;
               if (event.key !== 'Enter') return false;
               if (event.isComposing || event.keyCode === 229 || view.composing || event.repeat)
                 return true;
               return false;
             },
             paste(event) {
+              if (disabled) return true;
               const files = Array.from(event.clipboardData?.files ?? []);
               if (!files.length) return false;
               latest.current.attach(files);
@@ -170,7 +183,7 @@ export function DraftEditor(props: Props) {
       view.current = null;
       cm.destroy();
     };
-  }, []);
+  }, [disabled]);
   useLayoutEffect(() => {
     const cm = view.current;
     const old = latest.current;

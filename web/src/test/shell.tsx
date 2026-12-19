@@ -67,6 +67,8 @@ export class StubEventSource {
 
 export const PRIOR_DAY_ISO = '2026-12-10T14:22:05Z';
 
+// Exercise the docked desktop shell unless a test explicitly resizes it.
+Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
 export const ALPHA_PROJECT = {
   key: 'p_alpha',
   name: 'alpha-repo',

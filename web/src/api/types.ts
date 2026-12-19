@@ -18,8 +18,16 @@ export type ImagePart = components['schemas']['WebImage'];
 export type ImageLimits = components['schemas']['WebImageLimits'];
 type Body<T extends keyof components['schemas']> = Omit<components['schemas'][T], 'operation_id'>;
 export type StopScope = components['schemas']['WebStopScope'];
+export type PauseQueueBody = components['schemas']['WebPauseQueue'];
 export type Intent =
-  | { kind: 'stop'; task: string; body: Omit<Body<'WebStop'>, 'task_id'>; command?: boolean }
+  | { kind: 'pause'; task: string; item: PendingMessage }
+  | {
+      kind: 'stop';
+      task: string;
+      body: Omit<Body<'WebStop'>, 'task_id'>;
+      command?: boolean;
+      generation: string;
+    }
   | { kind: 'create'; body: Omit<components['schemas']['WebCreateTask'], 'operation_id'> }
   | { kind: 'rename'; task: string; body: Omit<components['schemas']['WebTitle'], 'operation_id'> }
   | { kind: 'send' | 'steer' | 'command'; task: string; body: Body<'WebMessage'>; images: File[] }
@@ -73,6 +81,7 @@ export type WorkflowEventKind = components['schemas']['WorkflowEventKind'];
 export type WorkflowStage = components['schemas']['WorkflowStage'];
 
 export interface SessionDetailCache {
+  home_path?: string;
   cursor: number;
   history: (Omit<SessionDetailResponse['history'][number], 'entry_index'> & {
     entryKey?: number;

@@ -7,6 +7,7 @@ import type { Changes, Diff } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { ThemeMode } from '../state/theme';
 import type { Review } from '../state/useReview';
+import { abbreviateHomePath } from '../utils/format';
 
 const PatchDiff = lazy(() =>
   import('@pierre/diffs/react').then(({ PatchDiff }) => ({ default: PatchDiff })),
@@ -74,23 +75,45 @@ export function useCheckout(
 
 type FileChange = Diff['file'];
 
+const statuses: Record<string, string> = {
+  M: 'Modified',
+  A: 'Added',
+  D: 'Deleted',
+  R: 'Renamed',
+  C: 'Copied',
+  U: 'Unmerged',
+  T: 'Type changed',
+};
+const previews = {
+  text: 'Text',
+  binary: 'Binary',
+  oversized: 'Too large',
+  conflict: 'Conflict',
+  submodule: 'Submodule',
+  inaccessible: 'Cannot read',
+};
 function Layers({ file }: { file: FileChange }) {
   return (
     <>
       {(['index', 'worktree'] as const).map((key) => {
         const { status, lines } = file[key];
         if (!status) return null;
-        const name = key === 'index' ? 'Staged' : status === '?' ? 'Untracked' : 'Unstaged';
+        const staged = key === 'index';
+        const title =
+          status === '?'
+            ? 'Untracked'
+            : `${staged ? 'Staged' : 'Unstaged'} · ${statuses[status] ?? status}`;
         return (
-          <span key={key} title={name}>
-            {name} {status}
-            {lines && (
-              <>
-                {' '}
-                <b data-state="completed">+{lines.added}</b>{' '}
-                <b data-state="failed">−{lines.removed}</b>
-              </>
-            )}
+          <span className="sf-layer" key={key}>
+            <span
+              className={staged ? 'sf-git-st staged' : 'sf-git-st'}
+              title={title}
+              data-status={status}
+            >
+              {status === '?' ? 'U' : status}
+            </span>
+            {!!lines?.added && <b data-state="completed">+{lines.added}</b>}
+            {!!lines?.removed && <b data-state="failed">−{lines.removed}</b>}
           </span>
         );
       })}
@@ -98,12 +121,32 @@ function Layers({ file }: { file: FileChange }) {
   );
 }
 
+function reviewMessage(code: string) {
+  const labels: Record<string, string> = {
+    missing_directory: 'Directory not found',
+    unknown_directory: 'Unknown directory',
+    not_repository: 'Not a Git repository',
+    git_unavailable: 'Git unavailable',
+    protected: 'Checkout unavailable',
+    stale: 'Checkout changed. Refresh changes.',
+  };
+  return labels[code] ?? 'Could not read changes';
+}
 function Problem({ error }: { error: Error }) {
   const problem = error instanceof ApiError ? error.review : undefined;
   return (
     <div role="alert">
-      {problem && <b>{problem.code.replaceAll('_', ' ')}: </b>}
-      {error.message}
+      {problem ? (
+        <>
+          {reviewMessage(problem.code)}
+          <details>
+            <summary>Technical details</summary>
+            {error.message}
+          </details>
+        </>
+      ) : (
+        error.message
+      )}
     </div>
   );
 }
@@ -115,6 +158,7 @@ interface Props {
 }
 
 export function ChangeList({
+  homePath,
   checkout,
   review,
   session,
@@ -122,6 +166,7 @@ export function ChangeList({
   open,
   select,
 }: {
+  homePath?: string;
   visiblePath?: string;
   open: (root: string, path: string) => void;
   select: (session?: string) => void;
@@ -137,11 +182,13 @@ export function ChangeList({
   for (const space of spaces) {
     const id = space.session_id;
     if (!id || id === session || (space.physical_cwd === cwd && !space.problem)) continue;
-    const label = space.physical_cwd || 'Unknown directory';
+    const label = space.physical_cwd
+      ? abbreviateHomePath(space.physical_cwd, homePath)
+      : 'Unknown directory';
     if (space.problem?.code === 'missing_directory') {
       removed.push(
-        <div key={id} title={space.problem.error || id}>
-          {label} · removed
+        <div key={id} title={space.physical_cwd}>
+          {label}
         </div>,
       );
     } else {
@@ -149,7 +196,7 @@ export function ChangeList({
         <button
           type="button"
           key={id}
-          title={space.problem?.error || id}
+          title={space.physical_cwd}
           className="sf-card"
           onClick={() => select(id)}
         >
@@ -172,7 +219,7 @@ export function ChangeList({
       <div className="sf-row">
         <strong>
           {data ? data.branch || 'Detached HEAD' : 'Changes'}
-          {data?.unborn ? ' · unborn' : ''}
+          {data?.unborn ? ' · No commits yet' : ''}
         </strong>
         {session && (
           <Button size="small" onClick={() => select(undefined)}>
@@ -190,12 +237,18 @@ export function ChangeList({
       </div>
       {selected?.physical_cwd &&
         selected.physical_cwd !== visiblePath &&
-        selected.physical_cwd !== data?.root && <code>{selected.physical_cwd}</code>}
+        selected.physical_cwd !== data?.root && (
+          <code title={selected.physical_cwd}>
+            {abbreviateHomePath(selected.physical_cwd, homePath)}
+          </code>
+        )}
       {error && <Problem error={error} />}
       {initial && <div role="alert">{initial}</div>}
       {data && (
         <>
-          {data.root !== visiblePath && <code>{data.root}</code>}
+          {data.root !== visiblePath && (
+            <code title={data.root}>{abbreviateHomePath(data.root, homePath)}</code>
+          )}
           {selected?.shared && <div>Shared worktree · Includes changes by others.</div>}
           {data.restricted && <div>Restricted paths omitted by host policy.</div>}
           {!data.files.length && !data.restricted && <div>No local changes.</div>}
@@ -211,12 +264,12 @@ export function ChangeList({
                   type="button"
                   className="sf-file-row"
                   aria-current={review.path === file.path && review.root === data.root}
-                  title={[file.original, file.path, file.diagnostic].filter(Boolean).join(' → ')}
+                  title={[file.original, file.path].filter(Boolean).join(' → ')}
                   onClick={() => open(data.root, file.path)}
                 >
                   <span>{file.path.slice(file.path.lastIndexOf('/') + 1)}</span>
                   <Layers file={file} />
-                  {file.preview !== 'text' && <small>{file.preview}</small>}
+                  {file.preview !== 'text' && <small>{previews[file.preview]}</small>}
                 </button>
               ))}
             </details>
@@ -253,7 +306,7 @@ function Patch({ diff, theme }: { diff: Diff; theme: ThemeMode }) {
       </div>
       {file.diagnostic && <div role="alert">{file.diagnostic}</div>}
       {file.preview !== 'text' ? (
-        <p>Preview unavailable: {file.preview}</p>
+        <p>Preview unavailable: {previews[file.preview].toLowerCase()}</p>
       ) : (
         (['index', 'worktree'] as const).map((key) => {
           const patch = diff[key];

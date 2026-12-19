@@ -1,4 +1,5 @@
 import type {
+  Chat,
   TranscriptEntry,
   TranscriptEntryKind,
   TranscriptEntryStatus,
@@ -7,6 +8,13 @@ import type {
   WebSessionStatus,
   WorkflowEvent,
 } from '../api/types';
+
+export function abbreviateHomePath(path: string, homePath?: string) {
+  if (!homePath) return path;
+  if (path === homePath) return '~';
+  const prefix = homePath.endsWith('/') ? homePath : `${homePath}/`;
+  return path.startsWith(prefix) ? `~/${path.slice(prefix.length)}` : path;
+}
 
 const PREVIEW_MAX_LENGTH = 500;
 
@@ -93,6 +101,12 @@ export function sessionStatusColor(status: WebSessionStatus): string {
   }
 }
 
+export function stoppedChat(chat?: Chat) {
+  return (
+    chat?.status === 'released' && !chat.error && (chat.outcome === 'stopped' || !!chat.stopped_by)
+  );
+}
+
 export function activityStatus({ waiting, status }: { waiting: boolean; status: string }) {
   return waiting ? 'Waiting' : status;
 }
@@ -133,13 +147,13 @@ export function entryKindLabel(kind: TranscriptEntryKind): string {
     case 'session_suspended':
       return 'Suspended';
     case 'turn_failed':
-      return 'Turn Failed';
+      return 'Failed';
     case 'turn_finished_other':
-      return 'Turn Finished';
+      return 'Finished';
     case 'interrupt_diagnostic':
       return 'Interrupted';
     case 'lifecycle_failure':
-      return 'Lifecycle Failure';
+      return 'Session error';
     case 'unknown_event':
       return 'Event';
   }
@@ -168,6 +182,32 @@ export function entryStatusColor(status: TranscriptEntryStatus, kind: Transcript
   }
 }
 
+export function workflowGround(ground: string) {
+  return ground === 'user_requests_fix' ? 'Fix requested' : activityLabel(ground);
+}
+
+export function activityLabel(kind: string) {
+  const labels: Record<string, string> = {
+    session_created: 'Session created',
+    session_started: 'Started',
+    turn_started: 'Working',
+    turn_failed: 'Failed',
+    turn_finished: 'Finished',
+    input_sent: 'Message sent',
+    turn_accepted: 'Accepted',
+    turn_steered: 'Steered',
+    lifecycle_failure: 'Session error',
+    interrupt_diagnostic: 'Interrupted',
+    command_started: 'Running command',
+    command_finished: 'Command finished',
+    command_failed: 'Command failed',
+    diagnostic: 'Diagnostic',
+    initial_workflow: 'Workflow selected',
+    transition: 'Stage changed',
+    exit: 'Exited',
+  };
+  return labels[kind] ?? kind.charAt(0).toUpperCase() + kind.slice(1).replaceAll('_', ' ');
+}
 export function workflowStages(event: WorkflowEvent) {
   return [event.from?.id, event.to?.id].filter(Boolean).join(' → ');
 }
@@ -175,6 +215,21 @@ export function workflowStages(event: WorkflowEvent) {
 export function subagentRole(call: TranscriptSubagentCall, roles: Record<string, string>) {
   const id = call.target_session_id || call.started_id;
   return call.target_role || (id && roles[id]);
+}
+
+export function subagentLabel(call: TranscriptSubagentCall) {
+  const labels = {
+    init: 'Setup',
+    subagent_list: 'Subagents',
+    subagent_status: 'Status',
+    subagent_start: 'Started',
+    subagent_send: 'Sent',
+    subagent_wait: 'Waited',
+    subagent_stop: 'Stopped',
+  };
+  if (call.state === 'failed' || call.error_text) return 'Error';
+  if (call.state === 'pending') return call.op === 'subagent_wait' ? 'Waiting' : 'Pending';
+  return labels[call.op];
 }
 
 export function buildEntryPreview(
@@ -190,9 +245,9 @@ export function buildEntryPreview(
   if (entry.kind === 'subagent' && entry.subagent) {
     const call = entry.subagent;
     const target = subagentRole(call, subagentRoles);
-    const summary = call.description ?? call.message ?? call.prompt ?? call.error_text ?? '';
+    const summary = call.description ?? call.message ?? call.prompt ?? '';
     return truncateOneLine(
-      [call.op, target ? `[${target}]` : '', summary ? `— ${summary}` : '']
+      [subagentLabel(call), target ? `[${target}]` : '', summary ? `— ${summary}` : '']
         .filter(Boolean)
         .join(' '),
     );
@@ -201,7 +256,7 @@ export function buildEntryPreview(
     const wf = entry.workflow;
 
     return truncateOneLine(
-      [wf.workflow_id, wf.kind, workflowStages(wf), wf.basis ?? wf.reason ?? '']
+      [wf.workflow_id, activityLabel(wf.kind), workflowStages(wf), wf.basis ?? wf.reason ?? '']
         .filter(Boolean)
         .join(' · '),
     );
@@ -220,6 +275,10 @@ export function buildEntryPreview(
   return truncateOneLine(primary || '(empty)');
 }
 
+export function fitsThinkingPreview(text: string) {
+  return !/[\r\n]/.test(text.trim()) && text.trim().length <= PREVIEW_MAX_LENGTH;
+}
+
 /**
  * Returns true only when an entry has body content worth expanding inside a collapse panel.
  */
@@ -227,8 +286,23 @@ export function hasExpandableTranscriptBody(entry: TranscriptEntry): boolean {
   switch (entry.kind) {
     case 'answer':
       return Boolean(entry.text);
-    case 'subagent':
-      return Boolean(entry.subagent);
+    case 'thinking': {
+      const body = entry.text || entry.detail || entry.result;
+      return (
+        !!body &&
+        (!fitsThinkingPreview(body) ||
+          [entry.detail, entry.result].some((part) => part && part !== body))
+      );
+    }
+    case 'subagent': {
+      const call = entry.subagent;
+      return (
+        !!call &&
+        ((call.op !== 'subagent_start' && call.op !== 'subagent_send') ||
+          call.state === 'failed' ||
+          !!call.error_text)
+      );
+    }
     case 'workflow':
       return Boolean(entry.workflow);
     case 'tool':

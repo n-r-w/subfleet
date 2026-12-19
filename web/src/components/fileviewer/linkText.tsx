@@ -17,7 +17,9 @@ export interface FileRequest extends FileTarget {
 export type OpenFile = (request: FileRequest) => void;
 
 export function parseFileViewerRoute(href: string): FileTarget | undefined {
-  const match = /^\/files\/([^/#?]+)(?:#L([1-9]\d*)(?:-L([1-9]\d*))?)?$/.exec(href);
+  const match = /^\/files\/([^/#?]+)(?:#L([1-9]\d*)(?:(?:[-–—]|%E2%80%9[34])L([1-9]\d*))?)?$/.exec(
+    href,
+  );
   if (!match?.[1]) return;
   try {
     return {

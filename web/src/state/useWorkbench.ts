@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { get, set } from 'idb-keyval';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, fetchReceipt, submit } from '../api/client';
-import type { ImagePart, Intent, Receipt } from '../api/types';
+import type { ImagePart, Intent, PendingMessage, Receipt } from '../api/types';
 import type { TaskState } from './taskHistory';
 import { usePreference } from './usePreference';
 
@@ -19,6 +19,9 @@ export type Draft = {
   command?: { command: string; epoch: number; capability_revision: number };
 };
 export type Edit = Draft & { item: number; revision: number };
+export function queueEdit({ id, text, images, revision }: PendingMessage): Edit {
+  return { item: id, text, images, revision };
+}
 type Typing = {
   id: string;
   text: string;
@@ -39,7 +42,7 @@ type Local = {
   edits: Record<string, Edit>;
   pending: Record<string, Operation>;
   created?: string;
-  stops?: Record<string, string>;
+  stops?: Record<string, { id: string; generation: string }>;
   failed?: Record<string, Operation[]>;
 };
 // Interruptions must remain available even while a submission is unanswered.
@@ -285,7 +288,12 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
           drafts[intent.task] = { text: '', images: op.source.images };
         client.setQueryData(['stopReceipt', op.id], receipt);
         report(key);
-        void save({ ...state, pending, drafts, stops: { ...state.stops, [key]: op.id } });
+        void save({
+          ...state,
+          pending,
+          drafts,
+          stops: { ...state.stops, [key]: { id: op.id, generation: intent.generation } },
+        });
         void client.invalidateQueries({ queryKey: ['stopScope', intent.task] });
         void client.invalidateQueries({ queryKey: ['task', intent.task] });
         void client.invalidateQueries({ queryKey: ['tasks'] });
@@ -312,7 +320,9 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
       // References survive a structured clone of the journal. Never erase
       // later typing, even a cancel/reopen of the same item with identical text.
       if (accepted || receipt.disposition === 'completed') {
-        if (intent.kind === 'edit' && edits[key] === op.source) delete edits[key];
+        if (intent.kind === 'pause' && receipt.disposition === 'completed') {
+          edits[key] = queueEdit(intent.item);
+        } else if (intent.kind === 'edit' && edits[key] === op.source) delete edits[key];
         else if (op.source && drafts[key] === op.source) {
           if (intent.kind === 'workflow' && op.source.images.length)
             drafts[key] = { text: '', images: op.source.images };
@@ -447,7 +457,14 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
         if (intent.kind === 'stop') {
           report(key, error);
           void client.invalidateQueries({ queryKey: ['stopScope', intent.task] });
-        } else if (op.source) failed = failures(state, key, { ...op, error: error.message }, true);
+        } else if (intent.kind === 'pause' && error.status === 409)
+          report(
+            key,
+            new Error('This message changed or was already sent. Check the queue.', {
+              cause: error,
+            }),
+          );
+        else if (op.source) failed = failures(state, key, { ...op, error: error.message }, true);
         else report(key, error);
         void client.invalidateQueries({
           queryKey: ['task', intent.kind === 'stop' ? intent.task : key],

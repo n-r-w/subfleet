@@ -128,7 +128,7 @@ export function SearchSelect({
       value={value}
       open={open}
       options={options}
-      suffixIcon={<Chevron open={open} />}
+      suffix={<Chevron open={open} />}
       onOpenChange={setOpen}
       onChange={(next, option) => {
         setQuery('');

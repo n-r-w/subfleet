@@ -95,7 +95,9 @@ describe('Managed workbench', () => {
     await screen.findByText('Lead', { selector: 'strong' });
     await connect();
     const restored = within(screen.getByLabelText('Session detail'));
-    expect(await restored.findByText(/interrupt refused/)).toHaveTextContent(/Lead.*retained/i);
+    expect(await restored.findByText(/interrupt refused/)).toHaveTextContent(
+      /Lead.*still be running/i,
+    );
     expect(posts).toHaveLength(1);
     fireEvent.click(restored.getByRole('button', { name: 'Retry stop' }));
     await restored.findByText(/stopped by you/i);
@@ -107,26 +109,29 @@ describe('Managed workbench', () => {
   it('follows an existing stop to settlement without replay and separates chat state from attribution', async () => {
     let finished = false;
     let cleaned = false;
+    let restarted = false;
     const posts: string[] = [];
     peer((path, body) => {
       if (body.operation_id) posts.push(path);
       if (path === 'tasks/orch-alpha')
         return Response.json({
           ...managed,
-          chat: finished
-            ? {
-                ...ready,
-                status: 'released',
-                outcome: 'stopped',
-                stopped_by: 'user',
-                stopping: !cleaned,
-              }
-            : { ...ready, stopping: true },
+          chat: restarted
+            ? { ...ready, status: 'working', epoch: 2, attempt_id: 2 }
+            : finished
+              ? {
+                  ...ready,
+                  status: 'released',
+                  outcome: 'stopped',
+                  stopped_by: 'user',
+                  stopping: !cleaned,
+                }
+              : { ...ready, stopping: true },
         });
       if (path.endsWith('/stop-scope'))
         return Response.json({
           name: task.title,
-          available: !cleaned,
+          available: restarted || !cleaned,
           descendants: cleaned ? 0 : finished ? 1 : 2,
           scope_token: 'scope',
           stopping: !finished,
@@ -169,17 +174,21 @@ describe('Managed workbench', () => {
     expect(retry).toBeEnabled();
     fireEvent.click(retry);
     expect(await screen.findByRole('button', { name: 'Stop chat' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Review branch Lead' })).toBeEnabled();
-    expect(screen.getByText(/cannot cancel/)).toHaveTextContent('resource retained');
+    expect(screen.getByRole('button', { name: 'Review subagent Lead' })).toBeEnabled();
+    expect(screen.getByText(/cannot cancel/)).toHaveTextContent('still be running');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     // Another tab cleaned up the resource. The original failure is still historical fact.
     cleaned = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     await waitFor(() =>
-      expect(screen.getByText(/cannot cancel/)).not.toHaveTextContent('resource retained'),
+      expect(screen.getByText(/cannot cancel/)).not.toHaveTextContent('still be running'),
     );
     expect(posts).toHaveLength(0);
+    restarted = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
+    expect(screen.queryByText(/cannot cancel/)).toBeNull();
   });
 
   it('filters recent paths, selects in place and browses from the selected project', async () => {
@@ -192,8 +201,13 @@ describe('Managed workbench', () => {
           workflows: [],
           revision: 'r',
         });
+      if (path.startsWith('tasks?')) return Response.json({ ...page, home_path: '/work' });
       if (path.startsWith('directories'))
-        return Response.json({ path: '/work/78/project', entries: [] });
+        return Response.json({
+          path: new URLSearchParams(path.split('?')[1]).get('path'),
+          home_path: '/work',
+          entries: [],
+        });
     });
     localStorage.setItem('subfleet:last-orchestrator', 'Five');
     browse();
@@ -210,11 +224,16 @@ describe('Managed workbench', () => {
     expect(recent.querySelector('[data-entity="project"]')).toBeVisible();
     fireEvent.click(recent);
     expect(filter).toBeVisible();
-    expect(screen.getByText('Selected: /work/78/project')).toBeVisible();
+    expect(screen.getByText('Selected: ~/78/project')).toBeVisible();
     expect(screen.getByText('Start chat').closest('button')).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Browse' }));
-    expect(screen.getByLabelText('Workspace path')).toHaveValue('/work/78/project');
+    const input = screen.getByLabelText('Workspace path');
+    expect(input).toHaveValue('~/78/project');
+    expect(screen.queryByText(/^Selected:/)).toBeNull();
     expect(await screen.findByText('No subfolders')).toBeVisible();
+    fireEvent.change(input, { target: { value: '~/78/other' } });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
+    await waitFor(() => expect(input).toHaveAttribute('title', '/work/78/other'));
   });
 
   it('browses host folders and resolves once per click, retaining choices on rejection', async () => {
@@ -375,6 +394,8 @@ describe('Managed workbench', () => {
     timeline.push(activity(2, 'observation_lost', diagnostic));
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     await screen.findByText('Launch failed');
+    expect(screen.getByLabelText('Instruction')).toHaveAttribute('contenteditable', 'false');
+    expect(screen.getByLabelText('Add')).toBeDisabled();
     expect(screen.queryByText('observation lost')).toBeNull();
     expect(screen.queryByText('Stop')).toBeNull();
     fireEvent.click(screen.getByText('Technical details'));
@@ -419,13 +440,37 @@ describe('Managed workbench', () => {
     expect(screen.queryByRole('button', { name: 'Resume chat' })).toBeNull();
   });
 
-  it('sends directly from a released chat but keeps stale live controls disabled', async () => {
+  it('marks a stopped chat and keeps the untitled backend visible', async () => {
+    const card = { ...managed.task, title: 'Plan', status: 'finished' };
+    peer((path) =>
+      path.startsWith('tasks?')
+        ? Response.json({ ...page, tasks: [{ group_key: 'feed', task: card }] })
+        : path === 'tasks/orch-alpha'
+          ? Response.json({
+              ...managed,
+              task: card,
+              chat: { ...ready, status: 'released', outcome: 'stopped' },
+            })
+          : undefined,
+    );
+    browse('/tasks/orch-alpha');
+    await connect();
+    const link = await screen.findByRole('link', { name: /New chat/ });
+    expect(await within(link).findByRole('img', { name: 'Stopped' })).toBeVisible();
+    expect(screen.getByRole('main').querySelector('header')).toHaveTextContent('Plan');
+  });
+  it('offers the retained catalog and sends directly from a released chat without running live-only commands', async () => {
     const sent: Record<string, string>[] = [];
     const controls = {
-      models: [{ model: 'Vision', thinking: [] }],
+      models: [{ model: 'Vision', thinking: ['high', 'low'] }],
+      effective: { model: 'Vision', thinking: 'high' },
+      can_select_workflow: true,
+      paused: true,
+      can_resume: true,
+      images: { media_types: ['image/png'] },
       commands: [{ name: '/explain', source: 'peer' }],
       capability_revision: 2,
-      queue: [],
+      queue: [{ id: 2, revision: 6, text: 'Queued', images: [] }],
       can_queue: false,
     };
     peer((path, body) => {
@@ -450,7 +495,13 @@ describe('Managed workbench', () => {
     await connect();
     typeText(field, '/explain details');
     expect(screen.getByRole('button', { name: /Run command/ })).toBeDisabled();
-    expect(screen.getByLabelText('Model')).toBeDisabled();
+    expect(screen.getByLabelText('Model')).toBeEnabled();
+    expect(screen.getByLabelText('Thinking')).toBeEnabled();
+    expect(screen.getByLabelText('Attach images')).toBeEnabled();
+    expect(screen.getByText('Resume queue')).toBeVisible();
+    typeText(field, '/workflow');
+    expect(screen.getByRole('button', { name: /Choose workflow/ })).toBeEnabled();
+    expect(screen.queryByText('Resume chat')).toBeNull();
     typeText(field, 'continue');
     const send = screen.getByRole('button', { name: /Send/ });
     expect(send).toBeEnabled();
@@ -458,6 +509,57 @@ describe('Managed workbench', () => {
     await waitFor(() => expect(sent).toEqual([expect.objectContaining({ text: 'continue' })]));
   });
 
+  it('merges a tool result into its own call without losing arguments or grouping a different attempt', async () => {
+    const timeline = ['tool_call', 'tool_result', 'tool_call'].map((kind, i) => {
+      const row = activity(
+        i + 1,
+        kind,
+        i === 1 ? 'file contents' : '',
+        false,
+        i === 2 ? 2 : 1,
+        kind,
+      );
+      return {
+        ...row,
+        chat: {
+          ...row.chat,
+          tool: 'Read',
+          tool_id: 't',
+          tool_args: i === 0 ? { file: 'a.ts' } : undefined,
+        },
+      };
+    });
+    peer((path) =>
+      path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
+    );
+    browse('/tasks/orch-alpha');
+    await connect();
+    const rows = await screen.findAllByText('Read');
+    expect(rows).toHaveLength(2);
+    const step = screen.getByText('file contents').closest('details');
+    expect(step).toContainElement(rows[0] as HTMLElement);
+    fireEvent.click(rows[0]?.closest('summary') as HTMLElement);
+    expect(step).toHaveAttribute('open');
+    await waitFor(() => expect(screen.getByText(/a\.ts/)).toBeVisible());
+    expect(screen.getByText('file contents')).toBeVisible();
+  });
+  it('keeps short thoughts flat and only folds a thought with more content', async () => {
+    const timeline = [
+      activity(1, 'thinking', 'Check the UI', false, 1, 'first'),
+      activity(2, 'thinking', 'Read files\nCheck usage', false, 1, 'second'),
+    ];
+    peer((path) =>
+      path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
+    );
+    browse('/tasks/orch-alpha');
+    await connect();
+    const thought = await screen.findByText('Check the UI');
+    await waitFor(() => expect(thought).toBeVisible());
+    expect(thought.closest('details')).toBeNull();
+    const summary = screen.getByText(/Read files/, { selector: 'summary span' });
+    fireEvent.click(summary.closest('summary') as HTMLElement);
+    expect(screen.getByText(/Check usage/, { selector: 'pre' })).toBeVisible();
+  });
   it('shows exceptional delivery and answer states without routine success badges', async () => {
     const timeline = [
       ...[undefined, 'refused', 'uncertain', 'acknowledged'].map((delivery, index) => {
@@ -486,8 +588,8 @@ describe('Managed workbench', () => {
     await waitFor(() => expect(screen.getByText('Reply 2')).toBeVisible());
     for (const state of [
       'Pending',
-      'refused',
-      'uncertain',
+      'Not delivered',
+      'Delivery uncertain',
       'Steered',
       'Partial',
       'failed',
@@ -622,7 +724,7 @@ describe('Managed workbench', () => {
     expect(input.querySelectorAll('.cm-line')).toHaveLength(2);
     typeText(input, 'first');
     fireEvent.keyDown(input, { key: 'Enter' });
-    await screen.findByText(/unconfirmed/i);
+    await screen.findByText(/Sending message/i);
     // Pending state renders before IndexedDB has committed and permitted the POST.
     await waitFor(() =>
       expect(sent).toEqual([{ operation_id: expect.any(String), text: 'first' }]),
@@ -639,7 +741,7 @@ describe('Managed workbench', () => {
     await waitFor(() => expect(screen.getByLabelText('Instruction').textContent).toBe('second'));
     await waitFor(() => expect(checks.at(-1)).toBe(`operations/${sent[0]?.operation_id}`));
     await waitFor(() => expect(screen.getByText('first')).toBeVisible());
-    await waitFor(() => expect(screen.queryByText(/unconfirmed/i)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Sending message/i)).toBeNull());
     expect(sent).toHaveLength(1);
   });
 
@@ -682,7 +784,7 @@ describe('Managed workbench', () => {
       fireEvent.click(screen.getByRole('button', { name: /Send/ }));
       expect(await screen.findByText(/disk full/)).toBeVisible();
       expect(field.textContent).toBe('important');
-      expect(screen.queryByText(/unconfirmed/i)).toBeNull();
+      expect(screen.queryByText(/Sending message/i)).toBeNull();
       expect(sent).toHaveLength(0);
     } finally {
       storage.mockRestore();
@@ -808,11 +910,12 @@ describe('Managed workbench', () => {
     await connect();
     typeText(field, 'first draft');
     fireEvent.click(screen.getByRole('button', { name: /Send/ }));
-    await screen.findByText(/awaiting outcome/);
+    await screen.findByText(/Sending message/);
     typeText(field, 'revised draft');
     act(() => StubEventSource.instances.at(-1)?.emitError());
     refused = true;
     await connect();
+    fireEvent.click(await screen.findByText('Technical details'));
     expect(await screen.findByText(/not accepted/)).toBeVisible();
     expect(field.textContent).toBe('revised draft');
     expect(screen.getByText('first draft')).toBeInTheDocument();

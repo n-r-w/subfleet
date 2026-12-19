@@ -10,6 +10,7 @@ import { Link } from 'react-router';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { taskPath } from '../../state/useReview';
+import { abbreviateHomePath } from '../../utils/format';
 import { useCopyText } from '../useCopyText';
 import { isPlainClick } from './linkText';
 
@@ -27,7 +28,7 @@ interface HeaderProps {
   onClose?: () => void;
 }
 
-function formatSize(bytes: number) {
+export function formatSize(bytes: number) {
   const unit = Math.min(Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1024)), 4);
   return `${Number((bytes / 1024 ** unit).toFixed(1))} ${['B', 'KiB', 'MiB', 'GiB', 'TiB'][unit]}`;
 }
@@ -101,7 +102,11 @@ export function FileViewerHeader({
     : origin.kind === 'task'
       ? taskPath(origin.id)
       : `/sessions/${encodeURIComponent(origin.id)}`;
-  const returnLabel = origin?.id ?? 'Web Monitor';
+  const returnLabel = !origin
+    ? 'Return to workbench'
+    : origin.kind === 'task'
+      ? 'Return to chat'
+      : 'Return to session';
   const markdown = file?.preview_kind === 'markdown';
   const copyable = file?.preview_kind === 'text' || markdown;
   const label = lineStart ? `L${lineStart}${lineEnd ? `-${lineEnd}` : ''}` : '';
@@ -174,7 +179,7 @@ export function FileViewerHeader({
               />
             </>
           ) : null}
-          {onClose ? (
+          {onBack ? null : onClose ? (
             <Button
               size="small"
               type="text"
@@ -185,7 +190,7 @@ export function FileViewerHeader({
             />
           ) : (
             <Link className="sf-viewer-return" to={returnPath} title={returnLabel}>
-              <ArrowLeftOutlined /> <span>{returnLabel}</span>
+              <ArrowLeftOutlined aria-hidden="true" /> <span>{returnLabel}</span>
             </Link>
           )}
         </div>
@@ -198,7 +203,7 @@ export function FileViewerHeader({
           aria-label={`Copy path: ${path}`}
           onClick={() => handleCopy(path)}
         >
-          {path}
+          {abbreviateHomePath(path, file?.home_path)}
         </button>
       ) : null}
     </header>

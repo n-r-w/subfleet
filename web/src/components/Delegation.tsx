@@ -1,5 +1,5 @@
 import type { Action, WebSessionSummary } from '../api/types';
-import { attributed, formatShortTime, formatTimestamp } from '../utils/format';
+import { attributed, formatElapsed, formatShortTime, formatTimestamp } from '../utils/format';
 import { EntityIcon } from './EntityIcon';
 
 export function sessionLabel(session: WebSessionSummary | undefined, fallback: string) {
@@ -32,7 +32,6 @@ export function Delegation({
         : action.returned === undefined && !action.effect
           ? 'Pending'
           : undefined;
-  const rawTargets = action.targets.map((t) => t.session_id ?? t.local_id).join(', ');
   const session = sessions?.find((s) => s.id === target);
   const targets = action.targets.map((t) => {
     const found = sessions?.find((s) =>
@@ -50,76 +49,77 @@ export function Delegation({
       : start
         ? 'Subagent'
         : 'Message';
+  const header = (
+    <>
+      {!wait && !result && (
+        <strong className="sf-pill" data-state="active">
+          {start ? 'Started' : 'Sent'}
+        </strong>
+      )}
+      <EntityIcon kind={wait ? 'wait' : 'subagent'} title={wait ? 'Wait' : 'Agent'} />
+      {target && !wait ? (
+        <button
+          className="sf-action-link"
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            onSelect(target);
+          }}
+        >
+          {summary}
+        </button>
+      ) : (
+        <span>{summary}</span>
+      )}
+      {result && (
+        <b data-state={action.diagnostic ? 'failed' : action.timed_out ? 'Waiting' : undefined}>
+          {result}
+        </b>
+      )}
+      <time title={formatTimestamp(action.invoked_at)}>{formatShortTime(action.invoked_at)}</time>
+    </>
+  );
+  if (!wait && !action.diagnostic && !action.targets.some((t) => t.diagnostic))
+    return <div className="sf-step sf-row">{header}</div>;
   return (
     <details className="sf-step">
-      <summary className="sf-row">
-        {!wait && (
-          <strong className="sf-pill" data-state="active">
-            {start ? 'Started' : 'Sent'}
-          </strong>
-        )}
-        <EntityIcon kind={wait ? 'wait' : 'subagent'} title={wait ? 'Wait' : 'Agent'} />
-        {target && !wait ? (
-          <button
-            className="sf-action-link"
-            type="button"
-            title={target}
-            onClick={(event) => {
-              event.stopPropagation();
-              event.preventDefault();
-              onSelect(target);
-            }}
-          >
-            {summary}
-          </button>
-        ) : (
-          <span title={wait ? rawTargets : undefined}>{summary}</span>
-        )}
-        {result && (
-          <b data-state={action.diagnostic ? 'failed' : action.timed_out ? 'Waiting' : undefined}>
-            {result}
-          </b>
-        )}
-        <time title={formatTimestamp(action.invoked_at)}>{formatShortTime(action.invoked_at)}</time>
-      </summary>
+      <summary className="sf-row">{header}</summary>
       <div>
         {wait && (
           <span>
-            {action.any ? 'Any' : 'All'} · {action.timeout_seconds}s
+            {action.any ? 'Any' : 'All'} · {formatElapsed((action.timeout_seconds ?? 0) * 1000)}
             {(action.timed_out || action.diagnostic) && ` · ${results}`}
           </span>
         )}
-        {!wait && (
-          <span>
-            {action.returned !== undefined
-              ? 'Returned'
-              : action.effect
-                ? 'Confirmed'
-                : 'Awaiting result'}
-          </span>
-        )}
+
         {targets.map(({ t, id, label }) => {
           if (id === target && target && !t.outcome && !t.diagnostic) return null;
           return (
             <div key={t.local_id}>
               {id ? (
-                <button
-                  className="sf-action-link"
-                  type="button"
-                  title={id || t.local_id}
-                  onClick={() => onSelect(id)}
-                >
+                <button className="sf-action-link" type="button" onClick={() => onSelect(id)}>
                   {label}
                 </button>
               ) : (
-                <span title={t.local_id}>{label}</span>
+                <span>{label}</span>
               )}{' '}
               <b data-state={t.outcome}>{attributed(t.outcome, t.stopped_by)}</b>
-              {t.diagnostic && <span role="alert">{t.diagnostic}</span>}
+              {t.diagnostic && (
+                <details>
+                  <summary>Technical details</summary>
+                  {t.diagnostic}
+                </details>
+              )}
             </div>
           );
         })}
-        {action.diagnostic && <span role="alert">{action.diagnostic}</span>}
+        {action.diagnostic && (
+          <details>
+            <summary>Technical details</summary>
+            {action.diagnostic}
+          </details>
+        )}
       </div>
     </details>
   );

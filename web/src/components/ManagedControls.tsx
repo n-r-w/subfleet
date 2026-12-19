@@ -5,6 +5,23 @@ import type { Chat } from '../api/types';
 import type { Operation, Workbench } from '../state/useWorkbench';
 import { Attachments } from './Attachments';
 
+const progress: Record<Operation['intent']['kind'], string> = {
+  create: 'Starting chat',
+  open: 'Opening chat',
+  rename: 'Saving title',
+  send: 'Sending message',
+  queue: 'Queuing message',
+  pause: 'Pausing queue',
+  edit: 'Saving message',
+  withdraw: 'Removing message',
+  resume: 'Resuming queue',
+  settings: 'Saving settings',
+  workflow: 'Selecting workflow',
+  steer: 'Sending guidance',
+  command: 'Running command',
+  stop: 'Stopping chat',
+};
+
 function Recovery({
   work,
   id,
@@ -27,18 +44,26 @@ function Recovery({
       {!pending && operation.error && <div role="alert">{operation.error}</div>}
       {failed && !reported && (
         <div role="alert">
-          {failed.kind} ·{' '}
-          {failed.disposition === 'uncertain' || failed.delivery === 'uncertain'
-            ? 'Delivery uncertain. Check history before sending again.'
+          {failed.delivery === 'uncertain' || failed.disposition === 'uncertain'
+            ? failed.delivery || intent.kind === 'send' || intent.kind === 'steer'
+              ? 'Delivery uncertain. Check history before sending again.'
+              : 'Could not confirm the change. Check the chat before trying again.'
             : failed.delivery === 'acknowledged'
-              ? 'Accepted, but the turn failed.'
-              : 'Not delivered.'}{' '}
-          {failed.error}
+              ? 'Accepted, but the reply failed.'
+              : failed.delivery === 'refused'
+                ? 'Message not delivered.'
+                : `${progress[intent.kind]} failed.`}
+          {failed.error && (
+            <details>
+              <summary>Technical details</summary>
+              <pre className="sf-plain-text">{failed.error}</pre>
+            </details>
+          )}
         </div>
       )}
       {recoverable && (
         <details>
-          <summary>Original instruction</summary>
+          <summary>Original message</summary>
           <pre className="sf-plain-text">{source.text}</pre>
           <Attachments task={id} images={source.images} />
           {!pending && !original && intent.kind !== 'edit' && (
@@ -78,7 +103,17 @@ export function OperationStatus({
   return (
     <>
       {work.storageError && <div role="alert">{work.storageError}</div>}
-      {error && <div role="alert">{error.message}</div>}
+      {error && (
+        <div role="alert">
+          {error.message}
+          {error.cause instanceof Error && (
+            <details>
+              <summary>Technical details</summary>
+              {error.cause.message}
+            </details>
+          )}
+        </div>
+      )}
       {work.local.failed?.[id]?.map((item) => (
         <Recovery
           key={item.id}
@@ -94,16 +129,23 @@ export function OperationStatus({
       ))}
       {op && <Recovery work={work} id={id} operation={op} pending />}
       {work.awaiting(id).map((delivery) => (
-        <small key={delivery.id}>{delivery.intent.kind} submitted · awaiting outcome</small>
+        <small key={delivery.id}>{progress[delivery.intent.kind]}…</small>
       ))}
       {op && (
         <div role="status">
-          Unconfirmed {op.intent.kind} · checking receipt. {op.error}
+          {progress[op.intent.kind]}…{' '}
+          {op.error && (
+            <details>
+              <summary>Technical details</summary>
+              {op.error}
+            </details>
+          )}
           {(op.error || !work.live) && <span> Do not submit a second request.</span>}
           {op.intent.kind === 'create' && (
             <p>
-              {op.intent.body.configuration} · {op.intent.body.physical_cwd} ·{' '}
-              {op.intent.body.workflow}
+              {[op.intent.body.configuration, op.intent.body.physical_cwd, op.intent.body.workflow]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           )}
           {op.intent.kind === 'rename' && <p>{op.intent.body.title}</p>}

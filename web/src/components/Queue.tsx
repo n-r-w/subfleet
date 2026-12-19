@@ -1,7 +1,7 @@
 import { CloseOutlined, EditOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import type { Controls, PendingMessage } from '../api/types';
-import type { Edit, Workbench } from '../state/useWorkbench';
+import { type Edit, queueEdit, type Workbench } from '../state/useWorkbench';
 import { Attachments, uploads, useImages } from './Attachments';
 import { localCommand } from './commands';
 import { DraftEditor } from './DraftEditor';
@@ -102,7 +102,7 @@ export function Queue(props: Props) {
           {paused && (
             <IntentButton
               intent={`resume:${queue_revision}`}
-              disabled={disabled || !can_resume}
+              disabled={disabled || !!edit || !can_resume}
               onClick={() =>
                 void work.run({ kind: 'resume', task: id, body: { revision: queue_revision } })
               }
@@ -128,15 +128,11 @@ export function Queue(props: Props) {
                 title="Edit"
                 icon={<EditOutlined />}
                 intent={`edit:${item.revision}`}
-                disabled={!work.enabled || !!edit}
-                onClick={() =>
-                  work.edit(id, {
-                    text: item.text,
-                    images: item.images,
-                    item: item.id,
-                    revision: item.revision,
-                  })
-                }
+                disabled={disabled || !!edit}
+                onClick={() => {
+                  if (paused) work.edit(id, queueEdit(item));
+                  else void work.run({ kind: 'pause', task: id, item });
+                }}
               />
               <IntentButton
                 type="text"

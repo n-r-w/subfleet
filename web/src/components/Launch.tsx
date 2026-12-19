@@ -1,4 +1,4 @@
-import { PlusOutlined } from '@ant-design/icons';
+import { ArrowUpOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input, Modal, Select } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -7,11 +7,20 @@ import { ApiError, launchOptions, listDirectories, resolveWorkspace } from '../a
 import { useStoredValue } from '../state/usePreference';
 import { taskPath } from '../state/useReview';
 import type { Workbench } from '../state/useWorkbench';
+import { abbreviateHomePath } from '../utils/format';
 import { EntityIcon } from './EntityIcon';
 import { OperationStatus } from './ManagedControls';
 import { SearchSelect } from './SearchSelect';
 
-export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void }) {
+export function Launch({
+  homePath,
+  work,
+  dismiss,
+}: {
+  homePath?: string;
+  work: Workbench;
+  dismiss: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [folder, setFolder] = useState<string>();
   const [typed, setTyped] = useState<string>();
@@ -35,7 +44,13 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
   const recent = data?.directories ?? [];
   const browsing = tab ? tab === 'browse' : !!data && !recent.length;
   const search = filter.trim().toLowerCase();
-  const matches = search ? recent.filter((path) => path.toLowerCase().includes(search)) : recent;
+  const matches = search
+    ? recent.filter(
+        (path) =>
+          path.toLowerCase().includes(search) ||
+          abbreviateHomePath(path, homePath).toLowerCase().includes(search),
+      )
+    : recent;
   const listing = useQuery({
     queryKey: ['directories', folder, hidden],
     queryFn: ({ signal }) => listDirectories(folder, hidden, signal),
@@ -44,7 +59,12 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
     refetchOnWindowFocus: false,
   });
   const directory = listing.isSuccess && listing.fetchStatus === 'idle' ? listing.data : undefined;
-  const cwd = typed ?? (browsing ? directory?.path : undefined) ?? folder ?? '';
+  const home = directory?.home_path || homePath;
+  const path = typed ?? (browsing ? directory?.path : undefined) ?? folder ?? '';
+  const cwd =
+    home && (path === '~' || path.startsWith('~/'))
+      ? home.replace(/\/$/, '') + path.slice(1) || '/'
+      : path;
   const error = work.errors.create;
   const field = error instanceof ApiError ? error.field : undefined;
   const blocked =
@@ -222,10 +242,11 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
           )}
           {data && (
             <div className="sf-row">
-              <div className="sf-directory-modes">
+              <div className="sf-directory-modes sf-tabs">
                 <Button
                   type="text"
                   size="small"
+                  className="sf-tab"
                   aria-pressed={!browsing}
                   onClick={() => selectPath('recent', cwd || undefined)}
                 >
@@ -235,6 +256,7 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
                 <Button
                   type="text"
                   size="small"
+                  className="sf-tab"
                   aria-pressed={browsing}
                   onClick={() => selectPath('browse', cwd || undefined)}
                 >
@@ -282,7 +304,9 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
                   >
                     <EntityIcon kind="project" />
                     <strong>{path.split('/').filter(Boolean).at(-1) || path}</strong>
-                    <small>{path.slice(0, path.lastIndexOf('/')) || '/'}</small>
+                    <small>
+                      {abbreviateHomePath(path.slice(0, path.lastIndexOf('/')) || '/', homePath)}
+                    </small>
                   </button>
                 ))}
               </section>
@@ -293,19 +317,18 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
               <div className="sf-path-bar">
                 <Button
                   size="small"
-                  type="text"
+                  icon={<ArrowUpOutlined />}
                   aria-label="Up one folder"
                   title="Up one folder"
                   disabled={!directory?.parent_path || typed !== undefined}
                   onClick={() => selectPath('browse', directory?.parent_path)}
-                >
-                  ↑
-                </Button>
+                />
                 <Input
                   size="small"
                   aria-label="Workspace path"
-                  placeholder="/path/on/subfleet/host"
-                  value={cwd}
+                  placeholder="~/path/to/project"
+                  title={cwd}
+                  value={typed ?? abbreviateHomePath(cwd, home)}
                   aria-invalid={field === 'cwd'}
                   onChange={(e) => {
                     clear();
@@ -341,9 +364,9 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
               </div>
             </>
           )}
-          {cwd && (
+          {!browsing && cwd && (
             <code className="sf-selected" title={cwd}>
-              Selected: {cwd}
+              Selected: {abbreviateHomePath(cwd, homePath)}
             </code>
           )}
           {missingWorkflow && (

@@ -50,6 +50,7 @@ export function Composer({
   const images = useImages(id, draft.images, (next) => work.draft(id, { ...draft, images: next }));
   const working = !!controls?.can_queue;
   const disabled = !current || !work.enabled || !!work.pending(id);
+  const failed = chat.status === 'failed' && !can_send && !working;
   const submitted = work.awaiting(id).some((op) => op.source === draft);
   const blank = !text.trim() && !draft.images.length;
   const limits =
@@ -151,6 +152,7 @@ export function Composer({
             <DraftEditor
               task={work.live ? id : undefined}
               editor={editor}
+              disabled={failed}
               text={text}
               commands={commands}
               change={(text, picked) =>
@@ -183,6 +185,7 @@ export function Composer({
             />
           )}
           <Dropdown
+            disabled={failed || !work.ready}
             trigger={['click']}
             menu={{
               items: [
@@ -199,7 +202,7 @@ export function Composer({
             <Button
               size="small"
               type="text"
-              disabled={!work.ready}
+              disabled={!work.ready || failed}
               aria-label="Add"
               icon={<PlusOutlined />}
             />
@@ -212,7 +215,7 @@ export function Composer({
               work={work}
               epoch={epoch}
               controls={controls}
-              disabled={disabled || (!(chat.status === 'ready' && can_send) && !working)}
+              disabled={disabled || (!can_send && !working)}
             />
           )}
           <div className="sf-submit">

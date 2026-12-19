@@ -14,8 +14,9 @@ import { useReview } from '../state/useReview';
 import { useTask } from '../state/useTask';
 import { sessionDetailQueryKey, useWebStream } from '../state/useWebStream';
 import { useWorkbench } from '../state/useWorkbench';
+import { stoppedChat } from '../utils/format';
 import { ChangeList, DiffView, useBranches, useCheckout } from './Changes';
-import { Chats } from './Chats';
+import { Chats, useChatList } from './Chats';
 import { sessionLabel } from './Delegation';
 import { FileViewerDrawer } from './fileviewer/FileViewerDrawer';
 
@@ -38,6 +39,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { taskId, sessionId } = useParams();
 
   const panels = usePanels();
+  const chatList = useChatList();
+  const { homePath } = chatList;
   const [positions] = useState(() => new Map<string, TranscriptPosition>());
   const review = useRef<HTMLElement>(null);
   const inspectorButton = useRef<HTMLButtonElement>(null);
@@ -255,6 +258,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           </div>
         )}
         <SessionHeader
+          homePath={sessionDetail.home_path ?? homePath}
           session={sessionDetail.session}
           parentLabel={sessionLabel(
             snapshot?.sessions.find((s) => s.id === sessionDetail.session.parent_session_id),
@@ -341,8 +345,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         )}
         <Panel panel={chats} inert={overlay === 'Activity'}>
           <Chats
+            chatList={chatList}
+            selectedStopped={stoppedChat(snapshot?.chat)}
             branch={branch}
-            launch={<Launch work={work} dismiss={dismiss} />}
+            launch={<Launch homePath={homePath} work={work} dismiss={dismiss} />}
             selected={id}
             onSelect={dismiss}
             onNewInProject={work.live ? work.setLaunchIn : undefined}
@@ -370,6 +376,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             ) : (
               snapshot && (
                 <Timeline
+                  homePath={homePath}
                   snapshot={snapshot}
                   work={work}
                   positions={historyPositions}
@@ -450,6 +457,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         >
           {snapshot && route.panel ? (
             <ChangeList
+              homePath={homePath}
               checkout={checkout}
               visiblePath={
                 reviewing
@@ -470,6 +478,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             />
           ) : snapshot ? (
             <Inspector
+              homePath={homePath}
               key={id}
               snapshot={snapshot}
               selected={sessionId}
@@ -483,7 +492,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               }}
             />
           ) : (
-            <div className="sf-empty-pad">{id ? 'No activity available' : 'Select a chat'}</div>
+            <div className="sf-center-pad">{id ? 'No activity available' : 'Select a chat'}</div>
           )}
         </Panel>
       </div>

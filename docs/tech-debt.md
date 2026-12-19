@@ -2,26 +2,12 @@
 
 Format each entry as `## TD.NN: <short title>` with bullets `**Location:**` (relative link), `**Observation:**`, `**Impact:**`, and optional `**Note:**`. Remove resolved entries instead of marking them closed.
 
-## TD.01: File references with line ranges (including Unicode dashes) are not consistently linkified and positioned in preview
+## TD.03: Systematize TUI icons
 
-- **Location:** [internal/pkg/fileref/reference.go](../internal/pkg/fileref/reference.go#L29-L30), [web/src/utils/fileTokens.ts](../web/src/utils/fileTokens.ts#L4-L21), [web/src/components/fileviewer/CodeViewer.tsx](../web/src/components/fileviewer/CodeViewer.tsx#L25-L41)
-- **Observation:** Line-locator parsing in `suffixLine` and `fragmentLine` only accepts an ASCII hyphen (`-`) for line ranges, so references using Unicode dashes such as `internal/infra/driver/codex/session/controls.go:154–175` (en-dash) are not recognized as file links. References with line locators (for example, `/tmp/eval-rm12-20261219/cq/repo/internal/infra/driver/codex/session/controls.go:154`) also need consistent linkification across UI surfaces and reliable positioning to the start of the target line/range when opened in preview.
-- **Impact:** Operators cannot click line-ranged file citations produced by agents to jump straight to the referenced lines in the file viewer and must navigate to the file and line manually.
-- **Note:** `CodeViewer` already supports `lineStart`/`lineEnd` highlighting and scrolling once parsed locators reach it; verify end-to-end locator extraction, linkification, and scroll positioning for both single-line (`:154`) and ranged (`:154–175` / `:154-175`) references.
-
-## TD.02: Display home-relative paths with `~/` in the web UI
-
-- **Location:** [web/src/components/SessionsPane.tsx](../web/src/components/SessionsPane.tsx#L363-L364), [web/src/components/SessionHeader.tsx](../web/src/components/SessionHeader.tsx#L112-L114), [web/src/components/Chats.tsx](../web/src/components/Chats.tsx#L21), [web/src/components/Changes.tsx](../web/src/components/Changes.tsx#L153-L154)
-- **Observation:** UI components render full absolute workspace and session paths (such as `/home/<user>/dev/nrw/agent-rules-improvement`) verbatim instead of abbreviating the user's home directory prefix to `~/` (for example, `~/dev/nrw/agent-rules-improvement`).
-- **Impact:** Full absolute home paths consume limited horizontal space across lists, headers, and metadata chips, causing earlier truncation and harder visual scanning.
-- **Note:** The browser does not know the daemon host's home directory on its own, so shortening paths consistently across UI surfaces (while keeping full paths available in tooltips/copy actions as needed) will require exposing the home directory prefix or a display helper from the daemon API.
-
-## TD.03: Audit and systematize icons across UI surfaces
-
-- **Location:** [web/src/components/SessionHeader.tsx](../web/src/components/SessionHeader.tsx#L39-L48), [web/src/components/](../web/src/components/), [internal/controller/watch/](../internal/controller/watch/)
-- **Observation:** Icons are picked ad hoc per component without a shared semantic mapping. For example, `SessionHeader` uses `BranchesOutlined` (commonly associated with Git branches and VCS operations) on the active workflow tag rather than a workflow/process icon.
-- **Impact:** Semantically mismatched or inconsistent pictograms across views make status badges and controls harder to scan and can mislead operators about what an indicator represents.
-- **Note:** Inventory all `@ant-design/icons` usages in the web UI (as well as glyphs/symbols in the TUI), define a consistent icon-to-concept mapping, and replace mismatched icons.
+- **Location:** [Terminal monitor](../internal/controller/watch/)
+- **Observation:** The web workbench now uses [shared entity icons](../web/src/components/EntityIcon.tsx), including a distinct workflow symbol. The TUI glyph audit remains open.
+- **Impact:** Inconsistent symbols make activity and state harder to scan.
+- **Note:** Check the terminal glyphs for consistent meaning across views.
 
 ## TD.04: Share the common execution lifecycle after RM12
 
@@ -85,12 +71,12 @@ Format each entry as `## TD.NN: <short title>` with bullets `**Location:**` (rel
 - **Observation:** Opening and refreshing a handle combine frozen instructions and current guidance in different places.
 - **Impact:** A change to composition may reach only some launches or later turns. Keep native delivery adapter-specific (FND.43).
 
-## TD.14: Keep UI status and badge labels concise instead of grammatically verbose
+## TD.14: Keep TUI status and badge labels concise
 
-- **Location:** [web/src/utils/format.ts](../web/src/utils/format.ts#L86-L136), [web/src/components/](../web/src/components/)
-- **Observation:** Compact UI controls, badges, and status indicators tend to use longer grammatically inflected or multi-word English labels (for example `Errored` instead of `Error`, `Faulted` instead of `Fault`, or verbose status strings like `Waiting on subagents` / `Lifecycle Failure`) instead of short, scannable tokens.
-- **Impact:** Extra characters waste limited horizontal space in narrow sidebars, headers, and pills, causing unnecessary wrapping or truncation.
-- **Note:** The `Errored` / `Faulted` summary pills in the sessions pane header were removed in `7f15037`, but the guideline applies across all compact UI labels: audit remaining web UI (and TUI) badges, counters, and status labels and shorten them where concise nouns/tokens are clearer.
+- **Location:** [Terminal monitor](../internal/controller/watch/)
+- **Observation:** The [web workbench labels](../web/src/utils/format.ts) have been shortened. The equivalent review of terminal status labels and counters remains open.
+- **Impact:** Verbose labels crowd narrow terminal panes and can truncate adjacent information.
+- **Note:** Prefer short labels such as `Error` or `Fault` where the surrounding context already identifies the subject.
 
 ## TD.15: Expose context window usage across managed drivers, Operator API, and Web Workbench composer
 

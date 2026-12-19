@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { TranscriptEntry } from '../api/types';
-import { buildEntryPreview, formatElapsed, formatShortTime } from './format';
+import { abbreviateHomePath, buildEntryPreview, formatElapsed, formatShortTime } from './format';
 
+it.each([
+  ['/home/ann', '~'],
+  ['/home/ann/code', '~/code'],
+  ['/home/anna/code', '/home/anna/code'],
+  ['/tmp', '/tmp'],
+])('abbreviates only paths under home: %s', (path, expected) => {
+  expect(abbreviateHomePath(path, '/home/ann')).toBe(expected);
+  expect(abbreviateHomePath(path, undefined)).toBe(path);
+});
 describe('formatElapsed', () => {
   it.each([
     [-100, '0s'],

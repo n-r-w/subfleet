@@ -6,6 +6,7 @@ import type {
   Intent,
   LaunchOptions,
   Mentions,
+  PauseQueueBody,
   Receipt,
   ReloadResult,
   Resolution,
@@ -170,7 +171,20 @@ export function fetchStopScope(id: string, session: string | undefined, signal: 
   });
 }
 
+export function pauseQueue(taskId: string, body: PauseQueueBody) {
+  return requestJson<Receipt>(`${tasksUrl}/${encodeURIComponent(taskId)}/queue/pause`, {
+    ...jsonBody(body),
+    signal: AbortSignal.timeout(15000),
+  });
+}
+
 export function submit(intent: Intent, operation_id: string) {
+  if (intent.kind === 'pause')
+    return pauseQueue(intent.task, {
+      item_id: intent.item.id,
+      revision: intent.item.revision,
+      operation_id,
+    });
   const task = intent.kind === 'create' ? '' : `/${encodeURIComponent(intent.task)}`;
   const url = tasksUrl + task;
   const metadata = { ...intent.body, operation_id };

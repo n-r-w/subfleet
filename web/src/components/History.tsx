@@ -4,7 +4,15 @@ import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuos
 import type { Activity } from '../api/types';
 import { itemKey, type TaskState } from '../state/taskHistory';
 import { useTaskFiles } from '../state/useTask';
-import { attributed, formatShortTime, formatTimestamp, workflowStages } from '../utils/format';
+import {
+  activityLabel,
+  attributed,
+  fitsThinkingPreview,
+  formatShortTime,
+  formatTimestamp,
+  workflowGround,
+  workflowStages,
+} from '../utils/format';
 import { Attachments } from './Attachments';
 import { CopyButton } from './CopyButton';
 import { Delegation, sessionLabel } from './Delegation';
@@ -58,7 +66,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
   );
   const label = sessionLabel(session, 'Open subagent');
   const sessionButton = id && (
-    <Button size="small" title={id} onClick={() => onSelect(id)}>
+    <Button size="small" onClick={() => onSelect(id)}>
       {label}
     </Button>
   );
@@ -74,12 +82,10 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
           <summary className="sf-row">
             <EntityIcon kind="workflow" title="Workflow" />
             <span title={action}>{action}</span>
-            {id && (
-              <span className="sf-pill" title={id}>
-                {session?.agent || 'Subagent'}
-              </span>
+            {id && <span className="sf-pill">{session?.agent || 'Subagent'}</span>}
+            {event.ground && (
+              <span className="sf-pill sf-step-preview">{workflowGround(event.ground)}</span>
             )}
-            {event.ground && <span className="sf-pill sf-step-preview">{event.ground}</span>}
             {(event.basis || event.reason) && (
               <span className="sf-step-preview">{event.basis || event.reason}</span>
             )}
@@ -91,6 +97,14 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
       </article>
     );
   }
+  if (kind === 'thinking' && !tool && text && fitsThinkingPreview(text) && !chat?.error && !id)
+    return (
+      <article data-anchor={itemKey(row)} className="sf-step sf-row">
+        <EntityIcon kind="thinking" title="Thinking" />
+        <span>{renderTextWithFileLinks(text, links, row.cursor, open)}</span>
+        {timestamp}
+      </article>
+    );
   if (tool || kind === 'thinking')
     return (
       <article data-anchor={itemKey(row)}>
@@ -122,7 +136,13 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
     prompt && (steer || chat.delivery !== 'acknowledged')
       ? steer
         ? 'Steered'
-        : (chat.delivery ?? 'Pending')
+        : chat.delivery === 'refused'
+          ? 'Not delivered'
+          : chat.delivery === 'uncertain'
+            ? 'Delivery uncertain'
+            : chat.delivery === 'dispatching'
+              ? 'Sending'
+              : 'Pending'
       : undefined;
   const showOutcome = !finished && row.outcome && !(answer && row.outcome === 'completed');
   if (prompt) {
@@ -195,18 +215,13 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
           data-state={finished ? row.outcome : undefined}
           title={finished && row.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
         >
-          {finished ? finishLabel(row.outcome) : kind.replaceAll('_', ' ')}
+          {finished ? finishLabel(row.outcome) : activityLabel(kind)}
         </strong>
         {id &&
           (finished ? (
             <>
               <EntityIcon kind="subagent" title="Agent" />
-              <button
-                type="button"
-                className="sf-action-link"
-                title={id}
-                onClick={() => onSelect(id)}
-              >
+              <button type="button" className="sf-action-link" onClick={() => onSelect(id)}>
                 {label}
               </button>
             </>

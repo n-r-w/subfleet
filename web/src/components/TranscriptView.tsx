@@ -144,7 +144,18 @@ export function TranscriptView({
   }, []);
 
   // Persist explicit folds, not a snapshot of the keys that existed before a live patch.
-  const expandable = useMemo(() => entries.filter(hasExpandableTranscriptBody), [entries]);
+  const visible = useMemo(
+    () =>
+      entries.filter(
+        (entry) =>
+          entry.kind !== 'session_suspended' ||
+          [entry.text, entry.detail, entry.result].some(
+            (value) => value && value !== 'Session suspended',
+          ),
+      ),
+    [entries],
+  );
+  const expandable = useMemo(() => visible.filter(hasExpandableTranscriptBody), [visible]);
   const active = useMemo(
     () =>
       new Set(
@@ -174,6 +185,8 @@ export function TranscriptView({
     type Panel = NonNullable<CollapseProps['items']>[number];
     function panel(entry: TranscriptEntry, row?: SessionDetailCache['history'][number]): Panel {
       const key = String(entry.index);
+      const copy =
+        entry.kind === 'tool' ? entry.result : entry.text || entry.detail || entry.result;
       const message = entry.kind === 'prompt' || entry.kind === 'answer';
       const preview =
         message && active.has(key) ? undefined : buildEntryPreview(entry, subagentRoles);
@@ -216,7 +229,7 @@ export function TranscriptView({
             </div>
             <span className="sf-entry-time">
               <time>{formatShortTime(entry.created_at)}</time>
-              {message && entry.text && <CopyButton message text={entry.text} />}
+              {copy && <CopyButton message={message} text={copy} />}
             </span>
           </div>
         ),
@@ -229,8 +242,9 @@ export function TranscriptView({
         ) : null,
       };
     }
-    if (!history?.length || !onSelect) return entries.map((entry) => panel(entry));
-    const remaining = new Map(entries.map((entry) => [entry.index, entry]));
+
+    if (!history?.length || !onSelect) return visible.map((entry) => panel(entry));
+    const remaining = new Map(visible.map((entry) => [entry.index, entry]));
     const ordered: NonNullable<CollapseProps['items']> = [];
     for (const row of history) {
       if (row.entryKey !== undefined) {
@@ -271,7 +285,7 @@ export function TranscriptView({
     // Include visible entries not referenced by the history snapshot.
     for (const entry of remaining.values()) ordered.push(panel(entry));
     return ordered;
-  }, [entries, history, sessions, onSelect, subagentRoles, onOpenFile, active]);
+  }, [visible, history, sessions, onSelect, subagentRoles, onOpenFile, active]);
 
   return (
     <div className="sf-transcript-wrapper">

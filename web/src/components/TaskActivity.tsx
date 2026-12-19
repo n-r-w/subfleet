@@ -10,11 +10,17 @@ import { useStop } from './Stop';
 import { ChatNotice, TaskHeader } from './TaskHeader';
 
 interface ActivityProps {
+  homePath?: string;
   snapshot: TaskState;
   onSelect: (id: string) => void;
 }
 
-export function Inspector({ snapshot, onSelect, selected }: { selected?: string } & ActivityProps) {
+export function Inspector({
+  homePath,
+  snapshot,
+  onSelect,
+  selected,
+}: { selected?: string } & ActivityProps) {
   const workspace = snapshot.task.physical_cwd || snapshot.task.cwd;
   // Task workflows arrive active first, then newest first for each owner.
   const workflows = new Map<string, TaskState['workflows'][number]>();
@@ -24,6 +30,7 @@ export function Inspector({ snapshot, onSelect, selected }: { selected?: string 
   }
   return snapshot.sessions.length ? (
     <SessionsPane
+      homePath={homePath}
       workspace={workspace}
       sessions={snapshot.sessions}
       workflows={workflows}
@@ -31,11 +38,12 @@ export function Inspector({ snapshot, onSelect, selected }: { selected?: string 
       onSelectSession={onSelect}
     />
   ) : (
-    <div className="sf-empty-pad">No delegated sessions</div>
+    <div className="sf-center-pad">No subagents yet</div>
   );
 }
 
 export function Timeline({
+  homePath,
   snapshot,
   onFile,
   onSelect,
@@ -63,6 +71,7 @@ export function Timeline({
   return (
     <>
       <TaskHeader
+        homePath={homePath}
         snapshot={snapshot}
         work={work}
         current={writable}

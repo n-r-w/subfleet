@@ -15,7 +15,8 @@ export function* fileTokens(text: string, targets: Map<string, TranscriptFileLin
       }
     }
     if (uri && field[offset - 1] === '[') token = token.replace(/\]$/, '');
-    const link = targets.get(token);
+    const link =
+      targets.get(token) ?? targets.get(token.replace(/((?::\d+|#L\d+))[–—](?=L?\d+$)/, '$1-'));
     if (link) yield { link, start: match.index + offset, length: token.length };
   }
 }

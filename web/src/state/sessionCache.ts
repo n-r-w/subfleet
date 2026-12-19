@@ -12,6 +12,7 @@ export function createSessionDetailCache(response: SessionDetailResponse): Sessi
   entryIndices.sort((a, b) => a - b);
 
   return {
+    home_path: response.home_path,
     cursor: response.cursor,
     // Resolve response-local positions before sorting or hiding transcript entries.
     history: (response.history ?? []).map(({ entry_index, ...row }) => ({

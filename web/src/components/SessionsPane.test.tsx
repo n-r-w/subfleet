@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
 import { formatShortTime } from '../utils/format';
@@ -70,7 +70,7 @@ describe('SessionsPane', () => {
     expect(select).toHaveBeenCalledWith('sf-2');
   });
 
-  it('combines search and outcome filters without losing selection or sort', () => {
+  it('combines search and outcome filters without losing selection or sort', async () => {
     const select = vi.fn();
     render(
       <SessionsPane
@@ -96,9 +96,17 @@ describe('SessionsPane', () => {
     change('Search subagents', 'SF-2');
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     change('Search subagents', '');
-    change('Sort subagents', 'oldest');
+    const status = screen.getByRole('combobox', { name: 'Filter by status' });
+    const sort = screen.getByRole('combobox', { name: 'Sort subagents' });
+    fireEvent.mouseDown(status);
+    expect(status).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.mouseDown(sort);
+    expect(sort).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(status).toHaveAttribute('aria-expanded', 'false'));
+    fireEvent.click(screen.getByRole('option', { name: 'Oldest' }));
     expect(first()).toHaveTextContent('Description for sf-1');
-    change('Filter by status', 'completed');
+    fireEvent.mouseDown(status);
+    fireEvent.click(screen.getByRole('option', { name: 'Completed' }));
     expect(screen.queryByText('Scout')).toBeNull();
     change('Search subagents', 'SCOUT');
     expect(screen.getByText('No matching subagents')).toBeVisible();
@@ -108,9 +116,12 @@ describe('SessionsPane', () => {
     expect(matches).toHaveLength(2);
     for (const match of matches) expect(match).not.toHaveClass('sf-nested');
     change('Search subagents', '');
-    expect(screen.getByTitle('sf-3').closest('li')).toHaveClass('sf-nested');
-    change('Filter by status', 'failed');
-    fireEvent.click(screen.getByTitle('sf-3'));
+    expect(screen.getByRole('button', { name: /Analyze.*failed/i }).closest('li')).toHaveClass(
+      'sf-nested',
+    );
+    fireEvent.mouseDown(status);
+    fireEvent.click(screen.getByRole('option', { name: 'Failed' }));
+    fireEvent.click(screen.getByRole('button', { name: /Analyze.*failed/i }));
     expect(select).toHaveBeenCalledWith('sf-3');
     expect(screen.queryByText('Scout')).toBeNull();
   });

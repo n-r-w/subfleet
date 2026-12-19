@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { Drawer, Spin } from 'antd';
+import { Button, Drawer, Spin } from 'antd';
 import { useState } from 'react';
 import { fetchTask, fetchWebFile, WebFileApiError } from '../../api/client';
 import type { SessionDetailCache, TaskSnapshot, TranscriptFileLink } from '../../api/types';
-import type { TaskState } from '../../state/taskHistory';
+import { itemKey, type TaskState } from '../../state/taskHistory';
 import type { Review } from '../../state/useReview';
 import { FileViewer } from './FileViewer';
 
@@ -36,10 +36,7 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
     } else if (taskId) {
       const find = (snapshot?: TaskSnapshot | TaskState) =>
         snapshot?.timeline.find(
-          (row) =>
-            row.cursor === source &&
-            !!row.chat &&
-            `${row.chat.attempt_id}:${row.chat.item_id}` === item,
+          (row) => row.cursor === source && !!row.chat && itemKey(row) === item,
         )?.chat?.file_links;
       links = renew ? undefined : find(task);
       if (!links) links = find(await fetchTask(taskId, source + 1, signal));
@@ -92,12 +89,9 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
         />
       ) : (
         <div className="sf-empty-pad">
-          <button type="button" onClick={review.back}>
-            Back
-          </button>
-          <button type="button" aria-label="Close" onClick={review.closeFiles}>
-            ×
-          </button>
+          <Button size="small" onClick={back ?? review.closeFiles}>
+            {back ? 'Back' : 'Close'}
+          </Button>
           {error ? <div role="alert">{error.message}</div> : <Spin />}
         </div>
       )}

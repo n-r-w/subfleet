@@ -40,8 +40,10 @@ describe('standalone viewer', () => {
   it('renders safe Markdown by default and offers raw source, copy, download and session navigation', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    const { rerender } = open(Response.json(file));
+    const { rerender } = open(Response.json({ ...file, home_path: '/tmp' }));
     const title = await screen.findByRole('heading', { name: 'Title' });
+    const path = screen.getByText('~/test.md');
+    expect(path).toHaveAttribute('title', file.path);
     // Unrelated parent renders must not replace selected preview content.
     window.getSelection()?.selectAllChildren(title);
     rerender(<App />);
@@ -49,11 +51,14 @@ describe('standalone viewer', () => {
     expect(screen.getByText('secret')).not.toHaveAttribute('href');
     expect(screen.getByAltText('image')).not.toHaveAttribute('src');
     expect(document.querySelector('script')).toBeNull();
-    expect(screen.getByRole('link', { name: /s1/ })).toHaveAttribute('href', '/sessions/s1');
+    expect(screen.getByRole('link', { name: 'Return to session' })).toHaveAttribute(
+      'href',
+      '/sessions/s1',
+    );
     const download = screen.getByRole('link', { name: 'Download' });
     expect(download).toHaveAttribute('href', '/api/v1/web/files/grant/content?download=true');
     expect(download).toHaveAttribute('download');
-    fireEvent.click(screen.getByText(file.path));
+    fireEvent.click(path);
     expect(writeText).toHaveBeenCalledWith(file.path);
     // Copy stays rendered in Preview mode too so toggling Preview/Raw never shifts header buttons.
     const copyButton = screen.getByRole('button', { name: 'Copy' });
@@ -111,7 +116,7 @@ describe('standalone viewer', () => {
       '/api/v1/web/files/img/content',
     );
     expect(link).toHaveAttribute('href', '/files/next#L1-L2');
-    expect(screen.getByRole('link', { name: /task one/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Return to chat' })).toHaveAttribute(
       'href',
       '/tasks/task%20one',
     );
@@ -124,7 +129,7 @@ describe('standalone viewer', () => {
     fireEvent.click(screen.getByText('next'));
     expect(await screen.findByText('next.md')).toBeInTheDocument();
     // Assert the nested viewer still links to the task, not a session with its ID.
-    expect(screen.getByRole('link', { name: /task one/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Return to chat' })).toHaveAttribute(
       'href',
       '/tasks/task%20one',
     );
@@ -172,7 +177,7 @@ describe('standalone viewer', () => {
     const numbers = () => rows().map((row) => Number(row.querySelector('th')?.textContent));
 
     // Act by opening the standalone route at the line range.
-    open(Response.json({ ...file, preview_kind: 'text', text }), '#L5001-L5002');
+    open(Response.json({ ...file, preview_kind: 'text', text }), '#L5001–L5002');
     await waitFor(() => expect(rows().length).toBeGreaterThan(0));
 
     // Assert a bounded window with the correct absolute source and highlight.
@@ -265,8 +270,8 @@ describe('standalone viewer', () => {
       } else if (preview_kind === 'binary')
         expect(screen.getByText('application/octet-stream')).toBeInTheDocument();
       else {
-        expect(document.body).toHaveTextContent('12345678');
-        expect(document.body).toHaveTextContent('1048576');
+        expect(document.body).toHaveTextContent('11.8 MiB');
+        expect(document.body).toHaveTextContent('1 MiB');
       }
     },
   );

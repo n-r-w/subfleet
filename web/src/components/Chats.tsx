@@ -6,7 +6,12 @@ import { fetchTasks } from '../api/client';
 import type { TaskCard, TaskFilters } from '../api/types';
 import { useStoredValue } from '../state/usePreference';
 import { taskPath } from '../state/useReview';
-import { activityStatus, formatShortTime, formatTimestamp } from '../utils/format';
+import {
+  abbreviateHomePath,
+  activityStatus,
+  formatShortTime,
+  formatTimestamp,
+} from '../utils/format';
 import { EntityIcon } from './EntityIcon';
 import { SearchSelect } from './SearchSelect';
 
@@ -20,10 +25,12 @@ function Card({
   task,
   branch,
   grouped,
+  stopped,
   outcome,
 }: {
   task: TaskCard;
   branch?: string;
+  stopped: boolean;
   grouped: boolean;
   outcome?: string;
 }) {
@@ -31,20 +38,23 @@ function Card({
   const title = cardTitle(task);
   const managed = task.kind === 'managed';
   const config = task.configuration || (task.initiator !== 'orchestrator' && task.initiator);
-  const status = activityStatus(task);
-  const showStatus = status !== 'external' && status !== 'finished' && status !== 'created';
-  const context = [config, grouped ? undefined : task.project.name, branch]
+  const status = managed && stopped ? 'Stopped' : activityStatus(task);
+  const showStatus =
+    !stopped && status !== 'external' && status !== 'finished' && status !== 'created';
+  const context = [config, grouped ? undefined : task.project.name]
     .filter((value, i, values) => value && values.indexOf(value) === i)
     .join(' · ');
   return (
     <>
       <div className="sf-row">
         {managed ? (
-          <EntityIcon kind="chat" data-state={task.status} title={status} />
+          <EntityIcon kind="chat" data-state={status} title={status} />
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}
-        <strong title={title || 'New chat'}>{title || <em>New chat</em>}</strong>
+        <strong title={[title || 'New chat', branch].filter(Boolean).join(' · ')}>
+          {title || <em>New chat</em>}
+        </strong>
         {outcome && (
           <span
             className="sf-chat-dot"
@@ -65,19 +75,19 @@ function Card({
         >
           {context && <span className="sf-chat-context">{context}</span>}
           {showStatus && (
-            <span className="sf-pill" data-state={task.status}>
+            <span className="sf-pill" data-state={status}>
               {status}
             </span>
           )}
           {task.active_count > 0 && (
-            <span className="sf-pill" data-state="active">
+            <span className="sf-pill sf-running" data-state="active">
               {task.active_count} active
             </span>
           )}
           {workflow && (
             <span
               title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
-              data-state={workflow.status}
+              className="sf-session-stage"
             >
               <EntityIcon kind="workflow" size={12} /> {workflow.workflow_id} · {workflow.stage_id}
             </span>
@@ -92,7 +102,22 @@ function toggle(keys: string[], key: string) {
   return keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key];
 }
 
+export function useChatList() {
+  const [filters, setFilters] = useState<TaskFilters>({ grouping: 'project' });
+  const list = useInfiniteQuery({
+    queryKey: ['tasks', filters],
+    initialPageParam: 0,
+    queryFn: ({ signal, pageParam }) =>
+      fetchTasks({ ...filters, limit: 30, offset: pageParam }, signal),
+    getNextPageParam: (last, _pages, offset) =>
+      last.has_more ? offset + last.tasks.length : undefined,
+  });
+  return { list, filters, setFilters, homePath: list.data?.pages[0]?.home_path };
+}
+
 export function Chats({
+  chatList: { list, filters, setFilters, homePath },
+  selectedStopped,
   branch,
   selected,
   launch,
@@ -101,6 +126,8 @@ export function Chats({
   onNewInProject,
   error,
 }: {
+  chatList: ReturnType<typeof useChatList>;
+  selectedStopped: boolean;
   branch: (cwd?: string) => string | undefined;
   selected?: string;
   launch: React.ReactNode;
@@ -111,7 +138,7 @@ export function Chats({
 }) {
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState(false);
-  const [filters, setFilters] = useState<TaskFilters>({ grouping: 'project' });
+
   const [collapsed, setCollapsed] = useStoredValue<string[]>(
     'subfleet:collapsed-projects',
     [],
@@ -129,15 +156,8 @@ export function Chats({
       200,
     );
     return () => clearTimeout(timer);
-  }, [search]);
-  const list = useInfiniteQuery({
-    queryKey: ['tasks', filters],
-    initialPageParam: 0,
-    queryFn: ({ signal, pageParam }) =>
-      fetchTasks({ ...filters, limit: 30, offset: pageParam }, signal),
-    getNextPageParam: (last, _pages, offset) =>
-      last.has_more ? offset + last.tasks.length : undefined,
-  });
+  }, [search, setFilters]);
+
   const pages = list.data?.pages;
   const first = pages?.[0];
   const cards = new Map(
@@ -195,17 +215,21 @@ export function Chats({
           />
         </div>
         <div className="sf-row">
-          <select
+          <SearchSelect
+            size="small"
+            searchable={false}
+            popupMatchSelectWidth={false}
             aria-label="Grouping"
             value={filters.grouping}
-            onChange={(event) =>
-              setFilters({ ...filters, grouping: event.target.value as TaskFilters['grouping'] })
+            onChange={(grouping) =>
+              setFilters({ ...filters, grouping: grouping as TaskFilters['grouping'] })
             }
-          >
-            <option value="feed">Recent first</option>
-            <option value="activity">Activity</option>
-            <option value="project">Project</option>
-          </select>
+            options={[
+              { value: 'feed', label: 'Recent first' },
+              { value: 'activity', label: 'Activity' },
+              { value: 'project', label: 'Project' },
+            ]}
+          />
           <Button
             size="small"
             aria-expanded={expanded}
@@ -228,14 +252,20 @@ export function Chats({
               onChange={(value) => setFilters({ ...filters, project: value ?? '' })}
               options={(first?.projects ?? []).map((project) => ({
                 value: project.key,
-                label: project.path ? `${project.name} · ${project.path}` : project.name,
+                label: project.path
+                  ? `${project.name} · ${abbreviateHomePath(project.path, homePath)}`
+                  : project.name,
               }))}
               renderOption={(option) => {
                 const project = first?.projects.find((item) => item.key === option.value);
                 return project ? (
                   <div className="sf-project-option" title={project.path || project.name}>
                     <span className="sf-project-name">{project.name}</span>
-                    {project.path && <span className="sf-project-path">{project.path}</span>}
+                    {project.path && (
+                      <span className="sf-project-path">
+                        {abbreviateHomePath(project.path, homePath)}
+                      </span>
+                    )}
                   </div>
                 ) : (
                   option.label
@@ -262,8 +292,8 @@ export function Chats({
               />{' '}
               Active workflow only
             </label>
-            <Button size="small" onClick={reset}>
-              Clear search and filters
+            <Button size="small" disabled={!active && !search.trim()} onClick={reset}>
+              Clear filters
             </Button>
           </>
         )}
@@ -280,7 +310,7 @@ export function Chats({
       {hidden.length > 0 && (
         <section className="sf-missed" aria-label="Updates outside this list">
           {hidden.map(([id, label]) => (
-            <Link className="sf-card" key={id} title={id} to={taskPath(id)} onClick={onSelect}>
+            <Link className="sf-card" key={id} to={taskPath(id)} onClick={onSelect}>
               <b data-state={label}>{label}</b> ·{' '}
               {titles.get(id) ?? cards.get(id)?.task.title ?? 'Open chat'}
             </Link>
@@ -293,8 +323,8 @@ export function Chats({
         {first && first.total > 0 && !first.matching && (
           <div className="sf-empty-pad">
             <p>No matching chats</p>
-            <Button size="small" onClick={reset}>
-              Reset filters
+            <Button size="small" disabled={!active && !search.trim()} onClick={reset}>
+              Clear filters
             </Button>
           </div>
         )}
@@ -349,6 +379,7 @@ export function Chats({
                 onClick={onSelect}
               >
                 <Card
+                  stopped={task.id === selected && selectedStopped}
                   outcome={unseen.get(task.id)}
                   task={task}
                   branch={branch(task.physical_cwd)}

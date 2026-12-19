@@ -18,8 +18,9 @@ export function useStop(
   const key = stopKey(task, session);
   const pending = work.pending(key);
   const error = work.errors[key];
+  const generation = `${chat?.epoch}:${chat?.attempt_id}`;
   const scope = useQuery({
-    queryKey: ['stopScope', task, session],
+    queryKey: ['stopScope', task, session, generation],
     enabled: !!chat && work.live,
     queryFn: ({ signal }) => fetchStopScope(task, session, signal),
     retry: false,
@@ -30,14 +31,23 @@ export function useStop(
   const updated = error instanceof ApiError ? error.scope : undefined;
   const dialog = updated?.available && !updated.stopping ? updated : review;
   // Keep following operations discovered on another tab even after the fence disappears.
-  const last = work.local.stops?.[key];
-  const [observed, setObserved] = useState<{ last?: string; ids: string[] }>({ ids: [] });
+  const saved = work.local.stops?.[key];
+  const last = saved?.generation === generation ? saved.id : undefined;
+  const [observed, setObserved] = useState<{ generation: string; last?: string; ids: string[] }>({
+    generation,
+    ids: [],
+  });
   const operations = preview?.operations;
-  if (operations?.length && operations !== observed.ids) setObserved({ last, ids: operations });
+  if (operations?.length && operations !== observed.ids)
+    setObserved({ generation, last, ids: operations });
   const ids = useMemo(() => {
-    const following = operations?.length ? operations : observed.last === last ? observed.ids : [];
+    const following = operations?.length
+      ? operations
+      : observed.generation === generation && observed.last === last
+        ? observed.ids
+        : [];
     return Array.from(new Set(last ? [last, ...following] : following));
-  }, [operations, observed, last]);
+  }, [operations, observed, last, generation]);
   // Cleanup in another tab can clear retention on an otherwise terminal receipt.
   useEffect(() => {
     if (!operations) return;
@@ -83,6 +93,7 @@ export function useStop(
     void work.run({
       kind: 'stop',
       task,
+      generation,
       command: fromCommand,
       body: { session_id: session, scope_token: scope.scope_token },
     });
@@ -110,7 +121,12 @@ export function useStop(
   const status = (
     <>
       {dialog && (
-        <Modal open title={session ? 'Stop branch?' : 'Stop chat?'} onCancel={close} footer={null}>
+        <Modal
+          open
+          title={session ? 'Stop subagent?' : 'Stop chat?'}
+          onCancel={close}
+          footer={null}
+        >
           {updated && <div role="alert">{error?.message}</div>}
           <p>
             {dialog.name} · {dialog.descendants} active subagent
@@ -128,7 +144,7 @@ export function useStop(
               disabled={blocked}
               onClick={() => submit(dialog, !!command && command === work.local.drafts[task])}
             >
-              {session ? 'Stop branch' : 'Stop chat'}
+              {session ? 'Stop subagent' : 'Stop chat'}
             </Button>
           </div>
         </Modal>
@@ -138,14 +154,20 @@ export function useStop(
           <div role="alert">
             {scope.error.message}{' '}
             <Button size="small" disabled={!work.live} onClick={() => void scope.refetch()}>
-              Retry preview
+              Try again
             </Button>
           </div>
         )}
         {error && !dialog && <div role="alert">{error.message}</div>}
         {pending && (
           <div>
-            Unconfirmed stop · checking receipt. {pending.error}{' '}
+            Confirming stop…{' '}
+            {pending.error && (
+              <details>
+                <summary>Technical details</summary>
+                {pending.error}
+              </details>
+            )}{' '}
             {pending.error && (
               <Button
                 size="small"
@@ -162,14 +184,14 @@ export function useStop(
             {r.error && <div role="alert">{r.error.message}</div>}
             {r.data?.error && <div role="alert">{r.data.error}</div>}
             {r.data?.members?.map((m) => (
-              <div key={m.id} title={m.id} data-state={m.disposition}>
+              <div key={m.id} data-state={m.disposition}>
                 {m.name} · {attributed(m.disposition, m.stopped_by)}
-                {m.retained && ' · resource retained'} {m.error}
+                {m.retained && ' · may still be running'} {m.error}
                 {m.id !== task &&
                   m.id !== session &&
                   (m.disposition === 'failed' || m.retained) && (
                     <Button size="small" onClick={() => onSelect(m.id)}>
-                      Review branch {m.name}
+                      Review subagent {m.name}
                     </Button>
                   )}
               </div>

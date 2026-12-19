@@ -171,6 +171,66 @@ describe('Managed composer', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
   });
 
+  it.each([202, 409])(
+    'confirms a pause before editing and refreshes on conflict (%i)',
+    async (status) => {
+      let paused = false;
+      let requests = 0;
+      let finish!: (response: Response) => void;
+      const reply = new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+      const posts: unknown[] = [];
+      peer((path, body) => {
+        if (path === 'tasks/orch-alpha') {
+          requests++;
+          return Response.json({
+            ...managed,
+            chat: { ...working, controls: { ...controls, paused, can_resume: paused } },
+          });
+        }
+        if (body.operation_id) {
+          posts.push([path, body]);
+          return reply;
+        }
+      });
+      browse('/tasks/orch-alpha');
+      await connect();
+      const edit = () => screen.getAllByRole('button', { name: 'Edit' })[0] as HTMLElement;
+      await waitFor(() => expect(edit()).toBeEnabled());
+      fireEvent.click(edit());
+      expect(screen.queryByLabelText('Queued message')).toBeNull();
+      await waitFor(() =>
+        expect(posts).toEqual([
+          [
+            'tasks/orch-alpha/queue/pause',
+            { operation_id: expect.any(String), item_id: 5, revision: 7 },
+          ],
+        ]),
+      );
+      const before = requests;
+      paused = status === 202;
+      finish(
+        Response.json(
+          paused
+            ? { task_id: task.id, disposition: 'completed', kind: 'pause' }
+            : { error: 'queue conflict' },
+          { status },
+        ),
+      );
+      await waitFor(() => expect(requests).toBeGreaterThan(before));
+      if (!paused) {
+        expect(screen.getByText(/already sent/)).toBeVisible();
+        expect(screen.queryByLabelText('Queued message')).toBeNull();
+        return;
+      }
+      expect(await screen.findByLabelText('Queued message')).toBeVisible();
+      const resume = screen.getByRole('button', { name: 'Resume queue' });
+      expect(resume).toBeDisabled();
+      fireEvent.click(screen.getByText('Cancel'));
+      expect(resume).toBeEnabled();
+    },
+  );
   it('keeps queue edits inline and versioned, rejecting a stale edit from another tab', async () => {
     let version = 7;
     let stopped = false;
@@ -184,7 +244,7 @@ describe('Managed composer', () => {
             status: stopped ? 'stopped' : 'working',
             controls: {
               ...controls,
-              paused: stopped,
+              paused: true,
               can_queue: !stopped,
               images: stopped ? undefined : limits,
               queue: [{ ...item, revision: version }, controls.queue[1]],
@@ -225,7 +285,7 @@ describe('Managed composer', () => {
     // Stop removes the live upload capability, not the queued image.
     stopped = true;
     changed();
-    await screen.findByRole('button', { name: 'Resume queue' });
+    await waitFor(() => expect(screen.queryByText('Working')).toBeNull());
     edit();
     const third = screen.getByLabelText('Queued message');
     typeText(third, 'Edit');
@@ -252,7 +312,7 @@ describe('Managed composer', () => {
     );
   });
 
-  it('isolates an edit reopened during a slow image upload and releases the cancelled preview', async () => {
+  it('blocks reopening an edit during a slow image upload and releases the cancelled preview', async () => {
     let finish!: (value: Response) => void;
     const reply = new Promise<Response>((resolve) => {
       finish = resolve;
@@ -267,7 +327,11 @@ describe('Managed composer', () => {
     }
     vi.stubGlobal('URL', BlobURLs);
     peer((path, body) => {
-      if (path === 'tasks/orch-alpha') return Response.json({ ...managed, chat: working });
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: { ...working, controls: { ...controls, paused: true } },
+        });
       if (body.operation_id) {
         sent.push(body);
         return reply;
@@ -298,11 +362,11 @@ describe('Managed composer', () => {
     );
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(revoke).toHaveBeenCalledWith('blob:upload');
-    expect(edit()).toBeEnabled();
+    expect(edit()).toBeDisabled();
+    finish(Response.json({ task_id: task.id, disposition: 'completed', kind: 'edit' }));
+    await waitFor(() => expect(edit()).toBeEnabled());
     fireEvent.click(edit());
     typeText(screen.getByLabelText('Queued message'), 'Other');
-    finish(Response.json({ task_id: task.id, disposition: 'completed', kind: 'edit' }));
-    await waitFor(() => expect(screen.queryByText(/Unconfirmed/)).toBeNull());
     expect(screen.getByLabelText('Queued message').textContent).toBe('Other');
     expect(screen.queryByRole('img', { name: 'Attachment 2' })).toBeNull();
   });
@@ -351,6 +415,7 @@ describe('Managed composer', () => {
       typeText(field, 'Start');
       await waitFor(() => expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled());
       fireEvent.keyDown(field, { key: 'Enter' });
+      fireEvent.click(await screen.findByText('Technical details'));
       expect(await screen.findByText(/interrupted/)).toBeVisible();
       expect(screen.queryByText(/Not delivered/)).toBeNull();
       if (delivery === 'uncertain') expect(screen.getByText(/Delivery uncertain/)).toBeVisible();
@@ -410,6 +475,7 @@ describe('Managed composer', () => {
     act(() => StubEventSource.instances.at(-1)?.emitError());
     refused = true;
     await connect();
+    fireEvent.click(await screen.findByText('Technical details'));
     expect(await screen.findByText(/Native refusal/)).toBeVisible();
     expect(screen.getByText('First')).toBeInTheDocument();
   });
@@ -594,6 +660,7 @@ describe('Managed composer', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Steer ↵' }), { detail: 1 });
     fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.click(await screen.findByText('Technical details'));
     expect(await screen.findByText(/Turn ended/)).toBeVisible();
     expect(sent).toEqual([
       [
@@ -615,7 +682,7 @@ describe('Managed composer', () => {
     fireEvent.click(screen.getByRole('button', { name: /Queue ↵/ }));
     await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
     expect(screen.getByText('Focus')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Original instruction'));
+    fireEvent.click(screen.getByText('Original message'));
     fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
     expect(field.textContent).toBe('Focus');
     expect(screen.queryByText(/Not delivered/)).toBeNull();
@@ -725,6 +792,47 @@ describe('Managed composer', () => {
     });
   });
 
+  it('keeps the last confirmed settings visible when no choices are currently available', async () => {
+    peer((path) =>
+      path === 'tasks/orch-alpha'
+        ? Response.json({
+            ...managed,
+            chat: {
+              ...ready,
+              status: 'failed',
+              can_send: false,
+              controls: { ...controls, can_queue: false, models: [] },
+            },
+          })
+        : undefined,
+    );
+    browse('/tasks/orch-alpha');
+    await connect();
+    expect(await screen.findByLabelText('Model')).toBeDisabled();
+    expect(screen.getByLabelText('Thinking')).toBeDisabled();
+    expect(screen.getByText('low', { selector: '.ant-select-content' })).toBeVisible();
+  });
+  it('shows effective settings and warns if the saved model disappeared', async () => {
+    peer((path) =>
+      path === 'tasks/orch-alpha'
+        ? Response.json({
+            ...managed,
+            chat: {
+              ...working,
+              controls: {
+                ...controls,
+                pending: true,
+                desired: { model: 'Missing', thinking: 'high' },
+              },
+            },
+          })
+        : undefined,
+    );
+    browse('/tasks/orch-alpha');
+    await connect();
+    expect(await screen.findByText(/Missing.*unavailable/)).toBeVisible();
+    expect(screen.getByText('Vision', { selector: '.ant-select-content' })).toBeVisible();
+  });
   it('filters models by case-insensitive substring without changing the selection', async () => {
     peer((path) => {
       if (path === 'tasks/orch-alpha')
@@ -748,7 +856,10 @@ describe('Managed composer', () => {
     fireEvent.change(search, { target: { value: 'Ee' } });
     expect(await screen.findByRole('option', { name: 'Deep' })).toBeVisible();
     expect(screen.queryByRole('option', { name: 'Vision' })).toBeNull();
-    fireEvent.keyDown(search, { key: 'Escape', keyCode: 27 });
+    const thinking = screen.getByRole('combobox', { name: 'Thinking' });
+    fireEvent.mouseDown(thinking);
+    expect(thinking).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(model).toHaveAttribute('aria-expanded', 'false'));
     expect(screen.getByText('Vision', { selector: '.ant-select-content' })).toBeVisible();
   });
 

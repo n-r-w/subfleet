@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../api/types';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
@@ -13,7 +13,7 @@ const base: TranscriptEntry = {
   status: 'info',
 };
 
-it('uses roles instead of session identifiers in subagent previews and results', () => {
+it('uses roles instead of session identifiers in subagent previews and results', async () => {
   const { container } = render(
     <TranscriptView
       sessionId="sf-1"
@@ -39,6 +39,7 @@ it('uses roles instead of session identifiers in subagent previews and results',
           kind: 'subagent',
           subagent: {
             op: 'subagent_wait',
+            timeout_seconds: 1800,
             state: 'succeeded',
             session_ids: ['sf-2'],
             raw_result: '{"results":[{"id":"sf-2"}]}',
@@ -54,9 +55,11 @@ it('uses roles instead of session identifiers in subagent previews and results',
     />,
   );
   expect(container).toHaveTextContent('Analyst');
+  expect(screen.getByText(/Started.*Analyst/).closest('.sf-entry-static')).not.toBeNull();
   expect(container).not.toHaveTextContent(/sf-\d/);
   fireEvent.click(screen.getByText('Expand all'));
   expect(screen.getByText('Review done')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByText('30m')).toBeVisible());
   expect(container).toHaveTextContent('Reviewer');
   expect(container).not.toHaveTextContent(/Session IDs|Started session|sf-\d/);
 });
@@ -129,6 +132,25 @@ describe('transcript file links', () => {
     expect(writeText).toHaveBeenCalledWith(text);
   });
 
+  it.each([':154–175', ':154—175', '#L154–L175', '#L154—L175'])(
+    'links granted line ranges with original punctuation %s',
+    (suffix) => {
+      const path = `file.go${suffix}`;
+      const links = [
+        { token: 'grant', raw_target: path.replace(/[–—]/, '-'), line_start: 154, line_end: 175 },
+      ];
+      render(
+        <TranscriptEntryBody
+          entry={{ ...base, index: 1, kind: 'prompt', text: path, file_links: links }}
+          subagentRoles={{}}
+        />,
+      );
+      expect(screen.getByRole('link', { name: path })).toHaveAttribute(
+        'href',
+        '/files/grant#L154-L175',
+      );
+    },
+  );
   it('keeps prompt punctuation and ungranted longer URIs as selectable plain text', () => {
     // Arrange real grants whose targets also occur inside longer schemes or URIs.
     const short = 'file:///tmp/x.txt';

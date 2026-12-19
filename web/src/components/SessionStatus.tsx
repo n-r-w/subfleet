@@ -14,8 +14,13 @@ export function SessionStatus({ session }: { session: WebSessionSummary }) {
   const status = activityStatus(session);
   return (
     <>
-      {(!outcome || status !== 'idle') && (
-        <Tag color={sessionStatusColor(session.status)}>{status}</Tag>
+      {(!outcome || (status !== 'idle' && status !== 'suspended')) && (
+        <Tag
+          className={status === 'running' ? 'sf-running' : undefined}
+          color={sessionStatusColor(session.status)}
+        >
+          {status}
+        </Tag>
       )}
       {outcome && (
         <Tag color={sessionOutcomeColor(outcome)}>{attributed(outcome, session.stopped_by)}</Tag>

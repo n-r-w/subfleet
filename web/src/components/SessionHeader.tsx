@@ -1,13 +1,13 @@
-import { WarningOutlined } from '@ant-design/icons';
 import { Alert, Tag } from 'antd';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import type { TaskSnapshot, WebSessionDetail } from '../api/types';
 import { isActiveStatus } from '../state/sessionTree';
-import { formatTimestamp } from '../utils/format';
+import { abbreviateHomePath, formatElapsed, formatTimestamp } from '../utils/format';
 import { EntityIcon } from './EntityIcon';
 import { SessionStatus } from './SessionStatus';
 
 export interface SessionHeaderProps {
+  homePath?: string;
   session: WebSessionDetail;
   parentLabel?: string;
   activeWorkflow?: TaskSnapshot['workflows'][number];
@@ -15,13 +15,28 @@ export interface SessionHeaderProps {
   actions?: ReactNode;
 }
 
+function Duration({ session }: { session: WebSessionDetail }) {
+  const active = isActiveStatus(session.status);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
+  return formatElapsed(
+    (active ? now : Date.parse(session.latest_activity_at)) - Date.parse(session.created_at),
+  );
+}
 export function SessionHeader({
+  homePath,
   session,
   activeWorkflow,
   onSelectSession,
   parentLabel,
   actions,
 }: SessionHeaderProps) {
+  const path = session.physical_cwd || session.cwd;
   const modelDisplay = [session.model, session.thinking].filter(Boolean).join(' · ');
   const workflowTitle = activeWorkflow
     ? activeWorkflow.stage_summary
@@ -39,17 +54,12 @@ export function SessionHeader({
           <Tag color="purple">{session.agent}</Tag>
           {activeWorkflow && isActiveStatus(session.status) ? (
             <Tag
-              color="geekblue"
+              variant="filled"
               icon={<EntityIcon kind="workflow" />}
               className="sf-detail-workflow-tag"
               title={workflowTitle}
             >
               {activeWorkflow.workflow_id} · {activeWorkflow.stage_id}
-            </Tag>
-          ) : null}
-          {session.has_write_fault ? (
-            <Tag color="warning" icon={<WarningOutlined />}>
-              storage fault
             </Tag>
           ) : null}
         </div>
@@ -70,7 +80,6 @@ export function SessionHeader({
               <button
                 type="button"
                 className="sf-inline-link"
-                title={session.parent_session_id}
                 onClick={() => {
                   if (session.parent_session_id) {
                     onSelectSession(session.parent_session_id);
@@ -80,15 +89,13 @@ export function SessionHeader({
                 {parentLabel || 'Parent session'}
               </button>
             ) : (
-              <span title={session.parent_session_id}>{parentLabel || 'Parent session'}</span>
+              <span>{parentLabel || 'Parent session'}</span>
             )}
           </span>
         ) : null}
         <span className="sf-meta-chip">
           <span className="sf-meta-key">Backend</span>
-          <code>
-            {session.backend} ({session.driver})
-          </code>
+          <code>{session.backend}</code>
         </span>
         {modelDisplay ? (
           <span className="sf-meta-chip">
@@ -98,7 +105,9 @@ export function SessionHeader({
         ) : null}
         <span className="sf-meta-chip sf-meta-chip-cwd">
           <span className="sf-meta-key">Dir</span>
-          <code className="sf-wrap-code">{session.physical_cwd || 'Unknown directory'}</code>
+          <code title={path} className="sf-wrap-code">
+            {path ? abbreviateHomePath(path, homePath) : 'Unknown directory'}
+          </code>
         </span>
         <span className="sf-detail-dates">
           <span>
@@ -108,8 +117,7 @@ export function SessionHeader({
             ·
           </span>
           <span>
-            <span className="sf-meta-key">Last change:</span>{' '}
-            {formatTimestamp(session.latest_activity_at)}
+            <span className="sf-meta-key">Duration:</span> <Duration session={session} />
           </span>
         </span>
       </div>
@@ -118,15 +126,18 @@ export function SessionHeader({
         <Alert
           type="warning"
           showIcon
-          title={
-            session.write_fault
-              ? `Storage fault (${session.write_fault.code})`
-              : 'Live storage fault detected'
-          }
+          title="Could not save session changes"
           description={
-            session.write_fault
-              ? `${session.write_fault.message}${session.write_fault.uncertain ? ' (delivery uncertain)' : ''}`
-              : 'One or more session state writes failed while the daemon was running.'
+            <>
+              {session.write_fault?.uncertain &&
+                'Delivery is uncertain. Check history before retrying.'}
+              {session.write_fault && (
+                <details>
+                  <summary>Technical details</summary>
+                  {session.write_fault.code}: <span>{session.write_fault.message}</span>
+                </details>
+              )}
+            </>
           }
         />
       ) : null}
@@ -135,8 +146,17 @@ export function SessionHeader({
         <Alert
           type="error"
           showIcon
-          title={`Failure (${session.failure.code})`}
-          description={`${session.failure.message}${session.failure.uncertain ? ' (uncertain)' : ''}${session.failure.may_have_effects ? ' (may have side effects)' : ''}`}
+          title="Session failed"
+          description={
+            <>
+              {session.failure.uncertain && 'The result is uncertain. '}
+              {session.failure.may_have_effects && 'Check for changes before retrying.'}
+              <details>
+                <summary>Technical details</summary>
+                {session.failure.code}: {session.failure.message}
+              </details>
+            </>
+          }
         />
       ) : null}
     </div>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { WebSessionDetail } from '../api/types';
 import { SessionHeader } from './SessionHeader';
@@ -50,12 +50,13 @@ describe('SessionHeader compact layout', () => {
       expect(screen.getByText('idle')).toBeVisible();
     },
   );
-  // Verifies compact header shows only Created and Last change dates, omits removed fields, and links Parent.
-  it('shows only Created and Last change dates and lets the user navigate to Parent', () => {
+  // Verifies compact header shows only creation time and duration, omits removed fields, and links Parent.
+  it('shows only creation time and duration and lets the user navigate to Parent', () => {
     // Arrange session detail with parent session and selection callback.
     const onSelectSession = vi.fn();
     render(
       <SessionHeader
+        homePath="/home/user"
         session={makeDetail({ initiator: 'orchestrator' })}
         parentLabel="coder: Review"
         onSelectSession={onSelectSession}
@@ -66,11 +67,13 @@ describe('SessionHeader compact layout', () => {
 
     // Assert compact dates and metadata chips are shown without removed noisy fields.
     expect(screen.getByText('Created:')).toBeInTheDocument();
-    expect(screen.getByText('Last change:')).toBeInTheDocument();
+    expect(screen.getByText('Duration:').parentElement).toHaveTextContent('10m');
+    expect(screen.queryByText('suspended')).toBeNull();
+    expect(screen.getByText('~/subfleet-go')).toHaveAttribute('title', '/home/user/subfleet-go');
     expect(screen.queryByText(/Local ID/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Updated:/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Last turn:/i)).not.toBeInTheDocument();
-    expect(screen.getByText('antigravity (acp)')).toBeInTheDocument();
+    expect(screen.getByText('antigravity')).toBeInTheDocument();
     expect(screen.getByText('gemini-4-neon-xhigh · high')).toBeInTheDocument();
 
     // Act click the Parent session link.
@@ -80,6 +83,22 @@ describe('SessionHeader compact layout', () => {
     expect(onSelectSession).toHaveBeenCalledWith('sf-179');
   });
 
+  it('ticks only while active and freezes at the final activity', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-17T13:09:10Z'));
+      const { rerender } = render(<SessionHeader session={makeDetail({ status: 'running' })} />);
+      const duration = () => screen.getByText('Duration:').parentElement;
+      expect(duration()).toHaveTextContent('4s');
+      act(() => vi.advanceTimersByTime(1000));
+      expect(duration()).toHaveTextContent('5s');
+      rerender(<SessionHeader session={makeDetail()} />);
+      act(() => vi.advanceTimersByTime(60000));
+      expect(duration()).toHaveTextContent('10m');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('shows workflow progress only while the session is active', () => {
     const activeWorkflow = {
       run_id: 'wf-1',

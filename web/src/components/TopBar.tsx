@@ -109,7 +109,7 @@ function SendingSettings({ sending: [mode, update] }: Pick<TopBarProps, 'sending
               {value === 'queue' ? 'Queue' : 'Steer'}
             </label>
           ))}
-          <small>Steer guides the current turn when supported. Otherwise, messages queue.</small>
+          <small>Steer guides the current reply when supported. Otherwise, messages queue.</small>
         </fieldset>
       }
     >
@@ -201,24 +201,20 @@ export function TopBar({
     <div className="sf-topbar-wrap">
       <header className="sf-topbar">
         <div className="sf-topbar-left">
-          <span className="sf-brand">
-            <img src="/favicon.svg" alt="Subfleet" width="21" height="21" />
-            <span aria-hidden="true">Subfleet</span>
-          </span>
           {navigation && (
-            <div className="sf-panel-toggles">
+            <>
               <SidebarToggle
                 panel={navigation.chats}
                 count={navigation.unseen}
                 failures={navigation.failures}
               />
-              <SidebarToggle
-                toggleRef={navigation.inspectorButton}
-                panel={navigation.activity}
-                count={navigation.active}
-              />
-            </div>
+              <span className="sf-divider" />
+            </>
           )}
+          <span className="sf-brand">
+            <img src="/favicon.svg" alt="Subfleet" width="21" height="21" />
+            <span aria-hidden="true">Subfleet</span>
+          </span>
           <div className="sf-connection">
             {connectionState === 'disconnected' ? (
               <Button
@@ -234,7 +230,7 @@ export function TopBar({
                 color={connectionState === 'live' ? 'success' : 'processing'}
                 className="sf-status-pill"
               >
-                {connectionState === 'live' ? 'Live' : 'Connecting'}
+                {connectionState === 'live' ? 'Live' : 'Connecting…'}
               </Tag>
             )}
           </div>
@@ -252,7 +248,10 @@ export function TopBar({
             onClick={handleReloadClick}
           />
           <SendingSettings sending={sending} />
-          <Tooltip title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
+          <Tooltip
+            placement="bottomRight"
+            title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
             <Button
               size="small"
               type="text"
@@ -261,6 +260,16 @@ export function TopBar({
               aria-label="Toggle theme"
             />
           </Tooltip>
+          {navigation && (
+            <>
+              <span className="sf-divider" />
+              <SidebarToggle
+                toggleRef={navigation.inspectorButton}
+                panel={navigation.activity}
+                count={navigation.active}
+              />
+            </>
+          )}
         </div>
       </header>
 

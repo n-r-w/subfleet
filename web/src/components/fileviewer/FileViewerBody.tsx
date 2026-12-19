@@ -6,7 +6,7 @@ import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { renderSafeMarkdown } from '../../markdown/render';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
 import { CodeViewer } from './CodeViewer';
-import { Download, type MarkdownMode } from './FileViewerHeader';
+import { Download, formatSize, type MarkdownMode } from './FileViewerHeader';
 
 import { type FileTarget, isPlainClick, parseFileViewerRoute } from './linkText';
 
@@ -146,9 +146,12 @@ export function FileViewerBody({
     <section className="sf-file-card">
       <h3>{file.name}</h3>
       <p>{file.path}</p>
-      <p>{file.size} bytes</p>
+      <p>{formatSize(file.size)}</p>
       {kind === 'oversized' ? (
-        <p>Preview limit: {file.preview_limit_bytes} bytes. Download to read the full file.</p>
+        <p>
+          {file.preview_limit_bytes && `Preview limit: ${formatSize(file.preview_limit_bytes)}.`}{' '}
+          Download to read the full file.
+        </p>
       ) : null}
       {kind === 'binary' ? (
         <>

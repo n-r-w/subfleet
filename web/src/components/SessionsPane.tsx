@@ -3,11 +3,18 @@ import { Button, Input, Tag } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import type { TaskSnapshot, WebSessionSummary } from '../api/types';
 import { isActiveStatus, type SessionSort, sessionRows } from '../state/sessionTree';
-import { formatElapsed, formatShortTime, formatTimestamp } from '../utils/format';
+import {
+  abbreviateHomePath,
+  formatElapsed,
+  formatShortTime,
+  formatTimestamp,
+} from '../utils/format';
 import { EntityIcon } from './EntityIcon';
+import { SearchSelect } from './SearchSelect';
 import { SessionStatus } from './SessionStatus';
 
 interface SessionsPaneProps {
+  homePath?: string;
   workspace?: string;
   sessions: WebSessionSummary[];
   workflows?: ReadonlyMap<string, TaskSnapshot['workflows'][number]>;
@@ -16,6 +23,7 @@ interface SessionsPaneProps {
 }
 
 export function SessionsPane({
+  homePath,
   workspace,
   sessions,
   workflows,
@@ -63,26 +71,34 @@ export function SessionsPane({
           onChange={(event) => setSearch(event.target.value)}
         />
         <div className="sf-row">
-          <select
+          <SearchSelect
+            size="small"
+            searchable={false}
+            popupMatchSelectWidth={false}
             aria-label="Filter by status"
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
-          >
-            <option value="all">All</option>
-            <option value="active">Running</option>
-            <option value="completed">Completed</option>
-            <option value="failed">Failed</option>
-            <option value="stopped">Stopped</option>
-          </select>
-          <select
+            onChange={setStatus}
+            options={[
+              { value: 'all', label: 'All' },
+              { value: 'active', label: 'Running' },
+              { value: 'completed', label: 'Completed' },
+              { value: 'failed', label: 'Failed' },
+              { value: 'stopped', label: 'Stopped' },
+            ]}
+          />
+          <SearchSelect
+            size="small"
+            searchable={false}
+            popupMatchSelectWidth={false}
             aria-label="Sort subagents"
             value={sort}
-            onChange={(event) => setSort(event.target.value as SessionSort)}
-          >
-            <option value="active">Running first</option>
-            <option value="newest">Newest</option>
-            <option value="oldest">Oldest</option>
-          </select>
+            onChange={(next) => setSort(next as SessionSort)}
+            options={[
+              { value: 'active', label: 'Running first' },
+              { value: 'newest', label: 'Newest' },
+              { value: 'oldest', label: 'Oldest' },
+            ]}
+          />
         </div>
       </div>
       {!rows.length && (
@@ -128,9 +144,6 @@ export function SessionsPane({
                   </strong>
                 </span>
                 <span className="sf-row">
-                  {running && (
-                    <span className="sf-chat-dot" data-state="working" aria-hidden="true" />
-                  )}
                   <SessionStatus session={session} />
                   <Tag color="purple">{session.agent}</Tag>
                   {session.has_write_fault && (
@@ -157,10 +170,10 @@ export function SessionsPane({
                 )}
                 {path !== workspace && (
                   <span className="sf-item-path" title={path}>
-                    {path || 'Unknown directory'}
+                    {path ? abbreviateHomePath(path, homePath) : 'Unknown directory'}
                   </span>
                 )}
-                <span className="sf-session-time" title={session.id}>
+                <span className="sf-session-time">
                   <time dateTime={last} title={formatTimestamp(last)}>
                     {formatShortTime(last)}
                   </time>
