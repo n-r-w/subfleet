@@ -7,11 +7,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -154,17 +157,36 @@ orchestrator:
   managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
 `, flows, dir, bin, dir, scenario), 0o600))
 	load := func() (config.Config, error) { return app.LoadConfig(path) }
-	var client *operator.ClientWithResponses
+	var client, local *operator.ClientWithResponses
 	start := func() func() {
 		cfg, e := load()
 		require.NoError(t, e)
+		if scenario == "interrupt" {
+			cfg.Web = config.WebConfig{
+				Host: "0.0.0.0",
+				Port: mo.Some(0),
+			}
+		}
 		d, e := app.New(ctx, cfg, load, new(slog.LevelVar), "test")
 		require.NoError(t, e)
 		serving, stop := context.WithCancel(ctx)
 		done := make(chan error, 1)
 		go func() { done <- d.Serve(serving) }()
-		client, e = operator.NewClientWithResponses("http://" + d.Addr())
+		local, e = operator.NewClientWithResponses("http://" + d.Addr())
 		require.NoError(t, e)
+		client = local
+		if scenario == "interrupt" {
+			// Arrange a browser on the dedicated LAN listener; the injected MCP bridge stays local.
+			_, port, err := net.SplitHostPort(d.WebAddr())
+			require.NoError(t, err)
+			client, err = operator.NewClientWithResponses("http://"+net.JoinHostPort(config.Loopback, port),
+				operator.WithRequestEditorFn(func(ctx context.Context, req *http.Request) error {
+					req.Host = net.JoinHostPort("192.168.1.42", port)
+					req.Header.Set("Origin", "http://"+req.Host)
+					return ctx.Err()
+				}))
+			require.NoError(t, err)
+		}
 		return func() { stop(); require.NoError(t, <-done) }
 	}
 	stop := start()
@@ -176,6 +198,7 @@ orchestrator:
 	// Act by opening without input. Both the SDK and the extension must confirm the same inventory.
 	options, err := client.GetLaunchOptionsWithResponse(ctx)
 	require.NoError(t, err)
+	require.NotNil(t, options.JSON200, string(options.Body))
 	created, err := client.CreateTaskWithResponse(ctx, operator.WebCreateTask{
 		OperationId:   "launch",
 		Configuration: "coding",
@@ -299,16 +322,37 @@ orchestrator:
 			require.NotNil(check, current.JSON200.Chat.Delivery)
 			require.Equal(check, "acknowledged", *current.JSON200.Chat.Delivery)
 		}, 5*time.Second, 10*time.Millisecond)
-		// Act through the public scope and stop endpoints.
+		// Act on the LAN while the first turn is active, then review the stop scope.
+		image := screenshot(t, "png")
+		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			OperationId: "follow-up",
+			Text:        "Review this",
+		}, image)
+		require.NoError(t, e)
+		require.NotNil(t, queued.JSON202, string(queued.Body))
 		review, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
 		require.NoError(t, e)
 		require.NotNil(t, review.JSON200)
-		stopped, e := client.StopWorkWithResponse(ctx, operator.WebStop{
+		request := operator.WebStop{
 			OperationId: "interrupt",
 			TaskId:      id,
 			SessionId:   nil,
 			ScopeToken:  review.JSON200.ScopeToken,
+		}
+		// Act from another origin with the same valid payload.
+		blocked, e := client.StopWorkWithResponse(ctx, request, func(ctx context.Context, req *http.Request) error {
+			req.Header.Set("Origin", "http://other.example")
+			return ctx.Err()
 		})
+		require.NoError(t, e)
+		// Assert rejection precedes durable admission, even with a current scope.
+		require.Equal(t, http.StatusForbidden, blocked.StatusCode())
+		missing, e := local.GetOperationWithResponse(ctx, request.OperationId)
+		require.NoError(t, e)
+		require.NotNil(t, missing.JSON404)
+
+		// Act from the Workbench origin, without credentials.
+		stopped, e := client.StopWorkWithResponse(ctx, request)
 		require.NoError(t, e)
 		require.NotNil(t, stopped.JSON202, string(stopped.Body))
 		// Assert the native abort drain preserves operator attribution.
@@ -316,6 +360,22 @@ orchestrator:
 		require.NotNil(t, view.Chat.StoppedBy)
 		require.Equal(t, "user", *view.Chat.StoppedBy)
 		require.Equal(t, operator.WebSessionOutcomeStopped, *view.Chat.Outcome)
+		// Act by returning to the same task from the primary listener.
+		host, e := local.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
+		require.NoError(t, e)
+		require.NotNil(t, host.JSON200)
+		// Assert the workflow, stop outcome and paused attachment survive the switch.
+		require.Len(t, view.Workflows, 1)
+		require.Equal(t, view.Workflows, host.JSON200.Workflows)
+		require.Equal(t, view.Chat.Outcome, host.JSON200.Chat.Outcome)
+		require.Equal(t, view.Chat.StoppedBy, host.JSON200.Chat.StoppedBy)
+		controls := host.JSON200.Chat.Controls
+		require.True(t, controls.Paused)
+		require.Len(t, controls.Queue, 1)
+		item := controls.Queue[0]
+		require.Equal(t, *queued.JSON202.ItemId, item.Id)
+		require.Len(t, item.Images, 1)
+		verifyPart(t, ctx, local, id, item.Images[0].Id, image)
 		return
 	}
 	view = snapshot()

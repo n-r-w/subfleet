@@ -302,6 +302,17 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 	closeBody(t, blocked)
 	// Assert the command reaches the web handler but cannot control an observed owner.
 	require.Equal(t, http.StatusConflict, blocked.StatusCode)
+	// Act on the actual Stop preview route for both the external owner and its live delegate.
+	for _, suffix := range []string{"", "?session_id=" + sessionID} {
+		denied := doHTTPRequest(t, ctx, client, http.MethodGet, taskURL+"/stop-scope"+suffix, lanHost, nil)
+		// Assert a typed refusal from Workbench, not just a missing route on the LAN mux.
+		var detail webapi.WebCommandError
+		require.Equal(t, http.StatusNotFound, denied.StatusCode)
+		require.NoError(t, json.UnmarshalRead(denied.Body, &detail))
+		closeBody(t, denied)
+		require.NotEmpty(t, detail.Error)
+	}
+	// Assert there are no task-local Stop aliases.
 	for _, path := range []string{taskURL + "/stops", tasksURL + "/" + sessionID + "/stops"} {
 		denied := doHTTPRequest(t, ctx, client, http.MethodPost, path, lanHost, nil)
 		closeBody(t, denied)
