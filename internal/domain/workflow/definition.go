@@ -23,17 +23,18 @@ type Definition struct {
 // Start opens a new task at the initial stage.
 func (d Definition) Start() Run {
 	return Run{
-		ID:         rand.Text(),
-		Definition: d,
-		Revision:   1,
-		Status:     Active,
-		Route:      []string{d.Initial},
-		Visited:    map[string]bool{d.Initial: true},
-		LastGround: mo.None[string](),
-		LastBasis:  mo.None[string](),
-		Reason:     mo.None[string](),
-		Successor:  mo.None[string](),
-		UpdatedAt:  time.Now().UTC(),
+		ID:              rand.Text(),
+		TaskDescription: "",
+		Definition:      d,
+		Revision:        1,
+		Status:          Active,
+		Route:           []string{d.Initial},
+		Visited:         map[string]bool{d.Initial: true},
+		LastGround:      mo.None[string](),
+		LastBasis:       mo.None[string](),
+		Reason:          mo.None[string](),
+		Successor:       mo.None[string](),
+		UpdatedAt:       time.Now().UTC(),
 	}
 }
 

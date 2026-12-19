@@ -84,7 +84,7 @@ func TestManagedPiInterrupt(t *testing.T) {
 			}
 		}
 	}()
-	h, err := driver.OpenManaged(ctx, prepared, uc.ManagedOpen{
+	open := uc.ManagedOpen{
 		Request: uc.LaunchRequest{
 			ID:          owner,
 			PhysicalCWD: dir,
@@ -99,7 +99,23 @@ func TestManagedPiInterrupt(t *testing.T) {
 		Proof:       proof.Proof,
 		ListedTools: proof.ListedTools,
 		Guidance:    "initial",
-	}, events)
+	}
+	// Act with each missing bridge prerequisite before opening the real handle.
+	for _, omit := range []func(*uc.ManagedOpen){
+		func(o *uc.ManagedOpen) { o.Proof = "" },
+		func(o *uc.ManagedOpen) { o.DaemonURL = "" },
+		func(o *uc.ManagedOpen) { o.ListedTools = nil },
+		func(o *uc.ManagedOpen) { o.Guidance = "" },
+	} {
+		incomplete := open
+		omit(&incomplete)
+		invalid, openErr := driver.OpenManaged(ctx, prepared, incomplete, events)
+		// Assert the driver never crossed the process startup barrier.
+		require.Error(t, openErr)
+		require.Nil(t, invalid)
+		require.Empty(t, barriers)
+	}
+	h, err := driver.OpenManaged(ctx, prepared, open, events)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, h.Close()) }()
 	// Act by interrupting after the started response but before a final assistant message.
@@ -157,7 +173,7 @@ backends:
     type: pi
     bin: %q
     session_dir: %q
-    extra_args: [--provider, local]
+    extra_args: [--provider, local, --append-system-prompt, --fork, -n, "--"]
     env: {SCENARIO: %q, SUBFLEET_SESSION_ID: sf-99}
 orchestrator:
   workflows: [review]

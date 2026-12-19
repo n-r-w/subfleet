@@ -35,6 +35,9 @@ func (s *Service) OpenManaged(ctx context.Context, prepared uc.PreparedLaunch, o
 	if err != nil {
 		return nil, err
 	}
+	if argErr := ops.validateExtraArgs(snapshot.ExtraArgs); argErr != nil {
+		return nil, argErr
+	}
 	p, extension, err := launch.StartManaged(ctx, snapshot, open, events, ops.buildArgs)
 	if p == nil {
 		return nil, err

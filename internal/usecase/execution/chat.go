@@ -289,13 +289,17 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 	return nil
 }
 
+func (r ManagedRecord) missingContinuation() bool {
+	return r.NativeID == "" && r.State.Delivery != ""
+}
+
 func releaseChat(r ManagedRecord) ManagedChange {
 	c := change(r)
 	c.Record.State.Status = chat.Released
 	c.Record.State.Controls.Capabilities = chat.Capabilities{}
 	abandonAction(&c)
 	c.Revoke = true
-	if r.NativeID == "" && r.State.Delivery != "" {
+	if r.missingContinuation() {
 		c.Record.State.Blocked = true
 		c.Record.State.Diagnostic = noContinuation
 	}

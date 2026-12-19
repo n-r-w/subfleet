@@ -405,7 +405,7 @@ done
 	badBin := filepath.Join(dir, "pi-bad-marker")
 	badScript := fmt.Sprintf("#!/bin/sh\ntouch %q\n", spawnMarker)
 	require.NoError(t, testfs.WriteExecutable(badBin, []byte(badScript)))
-	badSnap, err := json.Marshal(launch.Snapshot{
+	badSnapshot := launch.Snapshot{
 		Executable:          badBin,
 		ExtraArgs:           []string{"--v1-only"},
 		Env:                 nil,
@@ -418,12 +418,42 @@ done
 		Instructions:        "",
 		InstructionsFile:    "",
 		ReplaceSystemPrompt: false,
-	})
+	}
+	resumed.Snapshot, err = json.Marshal(badSnapshot)
 	require.NoError(t, err)
-	resumed.Snapshot = badSnap
 	require.ErrorContains(t, svc.ValidateSaved(resumed), "--v1-only")
 	_, launchErr := svc.Launch(t.Context(), resumed, req, events)
 	require.ErrorContains(t, launchErr, "--v1-only")
+	// Act with both a fresh and a restored managed request on the selected route.
+	for _, native := range []string{"", req.BackendID} {
+		open := executionuc.ManagedOpen{
+			Request:     req,
+			DaemonURL:   "http://127.0.0.1:1234",
+			Proof:       "fixture",
+			Guidance:    "initial",
+			ListedTools: func(context.Context) ([]string, error) { return nil, nil },
+		}
+		open.Request.BackendID = native
+		for _, tc := range []struct {
+			args     []string
+			conflict string
+		}{
+			{[]string{"--v1-only"}, "--v1-only"},
+			{[]string{"--fork", "source"}, "--fork"},
+			{[]string{"--"}, "--"},
+			{[]string{"--mode=print"}, "--mode"},
+			{[]string{"--session-id", "other"}, "--session-id"},
+			{[]string{"--append-system-prompt=attached", "--fork"}, "--fork"},
+		} {
+			badSnapshot.ExtraArgs = tc.args
+			resumed.Snapshot, err = json.Marshal(badSnapshot)
+			require.NoError(t, err)
+			managed, openErr := svc.OpenManaged(t.Context(), resumed, open, events)
+			// Assert route-owned and managed-only conflicts both fail before spawn.
+			require.Nil(t, managed)
+			require.ErrorContains(t, openErr, tc.conflict)
+		}
+	}
 	_, statErr := os.Stat(spawnMarker)
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"time"
 
@@ -14,13 +13,12 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/handshake"
+	"github.com/n-r-w/subfleet/internal/infra/driver/proc"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
 const (
 	serverName    = "subfleet"
-	bridgeCommand = "mcp"
-	urlFlag       = "--url"
 	discoveryTool = "init"
 )
 
@@ -33,8 +31,8 @@ func (s *Service) OpenManaged(
 	open executionuc.ManagedOpen,
 	events chan<- executionuc.DriverEvent,
 ) (executionuc.AgentHandle, error) {
-	if open.Proof == "" || open.DaemonURL == "" || open.ListedTools == nil || open.Guidance == "" {
-		return nil, errors.New("missing managed ACP bridge or guidance")
+	if err := open.Validate(); err != nil {
+		return nil, err
 	}
 	h, err := s.start(ctx, prepared, open.Request, events, mo.Some(open.Proof))
 	if h == nil {
@@ -72,14 +70,14 @@ func awaitBridge(ctx context.Context, limit time.Duration, open executionuc.Mana
 // One discovery signal belongs to exactly one managed open. A failed launch
 // must retry under a fresh binding, not reuse an earlier session/new listing.
 func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen) error {
-	exe, err := os.Executable()
+	exe, args, err := proc.ManagedBridge(open.DaemonURL)
 	if err != nil {
-		return fmt.Errorf("resolve Subfleet bridge: %w", err)
+		return err
 	}
 	server := handshake.MCPServer{
 		Name:    serverName,
 		Command: exe,
-		Args:    []string{bridgeCommand, urlFlag, open.DaemonURL},
+		Args:    args,
 		Env:     []handshake.Variable{{Name: env.ManagedProofEnv, Value: open.Proof}},
 	}
 	if initErr := p.initialize(ctx); initErr != nil {

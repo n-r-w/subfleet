@@ -9,6 +9,10 @@ const value = key => { assert(args.includes(key)); return args[args.indexOf(key)
 const scenario = process.env.SCENARIO;
 assert.equal(value('--mode'), 'rpc');
 assert.equal(value('--provider'), 'local');
+if (scenario === 'resume') {
+    assert.equal(value('--append-system-prompt'), '--fork');
+    assert.equal(value('-n'), '--');
+}
 assert.equal(value('--session-dir'), process.cwd());
 assert(args.includes('--approve') && args.includes('--no-extensions'));
 assert.equal(value('--extension'), 'builtin:mcp');

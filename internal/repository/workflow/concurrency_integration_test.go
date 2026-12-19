@@ -170,13 +170,12 @@ transitions: [{from: first, to: last, type: advance}]
 		{SessionID: mo.None[string](), OrchestratorID: mo.Some("orch-2")},
 	} {
 		changed, saveErr := New(db).Save(ctx, wrongOwner, usecase.Record{
-			Origin:      actor.Origin,
-			Description: "Primary task",
-			Run:         current,
+			Origin: actor.Origin,
+			Run:    current,
 		}, usecase.Change{
 			Event:    workflow.NewExitEvent(current),
 			Resident: false,
-		}, mo.None[usecase.Successor]())
+		}, mo.None[workflow.Run]())
 		require.NoError(t, saveErr)
 		require.False(t, changed)
 	}
@@ -205,10 +204,16 @@ transitions: [{from: first, to: last, type: advance}]
 		Ground: mo.Some("extra"),
 	})
 	_, exitErr := s.Exit(ctx, caller, selected, " ")
+	// Act on the same definition even after its grant is withdrawn.
+	same := start
+	same.Replace = mo.Some(selected)
+	same.Catalog.Orchestrator = config.Permissions{}
+	_, sameErr := s.Activate(ctx, caller, same)
 	// Assert the original domain reasons and the unchanged authorized revision survive.
 	require.ErrorIs(t, moveErr, workflow.ErrUnexpectedGround)
 	require.ErrorIs(t, exitErr, workflow.ErrBlankReason)
-	for _, refusal := range []error{moveErr, exitErr} {
+	require.ErrorIs(t, sameErr, workflow.ErrSameWorkflow)
+	for _, refusal := range []error{moveErr, exitErr, sameErr} {
 		require.ErrorAs(t, refusal, &rejected)
 		require.Equal(t, selected.Revision, rejected.Current.MustGet().Revision)
 		require.Equal(t, selected.ID, rejected.Current.MustGet().ID)

@@ -152,7 +152,7 @@ func (s *Service) start(
 	if argErr := ops.validateExtraArgs(snapshot.ExtraArgs); argErr != nil {
 		return nil, argErr
 	}
-	plan, err := launch.NewPlan(snapshot, req, managed)
+	plan, err := launch.NewPlan(snapshot, managed)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +175,5 @@ func launchProcess(
 	if process == nil {
 		return nil, spawnErr
 	}
-	snapshot.Binding = nil
 	return startHandle(ctx, process, snapshot, req, events, ops), spawnErr
 }

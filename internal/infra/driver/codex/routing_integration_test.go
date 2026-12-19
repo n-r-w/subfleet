@@ -55,6 +55,19 @@ while IFS= read -r line; do
     *'"text":"refuse"'*)
       printf '{"jsonrpc":"2.0","id":%%s,"error":{"code":-32600,"message":"busy"}}\n' "$id"
       ;;
+    *'"text":"internal"'*)
+      printf '{"id":%%s,"error":{"code":-32603,"message":"internal"}}\n' "$id"
+      ;;
+    *'"text":"malformed"'*)
+      printf '{"id":%%s,"error":{"message":"no code"}}\n' "$id"
+      ;;
+    *'"text":"contradiction"'*)
+      client=$(printf '%%s' "$line" | sed -n 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/p')
+      printf '{"method":"item/started","params":{"threadId":"thread-v2","turnId":"turn-2",'
+      printf '"item":{"type":"userMessage","id":"u","clientId":"%%s",' "$client"
+      printf '"content":[{"type":"text","text":"contradiction"}]}}}\n'
+      printf '{"id":%%s,"error":{"code":-32600,"message":"busy"}}\n' "$id"
+      ;;
     *'"method":"turn/steer"'*)
       client=$(printf '%%s' "$line" | sed -n 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/p')
       printf '{"jsonrpc":"2.0","id":%%s,"result":{"turnId":"turn-2"}}\n' "$id"
@@ -383,6 +396,29 @@ done
 	require.Equal(t, 4, strings.Count(string(wire), `"method":"turn/`))
 	for _, prompt := range []string{"hello", "hold", "refuse", "redirect"} {
 		require.Equal(t, 1, strings.Count(string(wire), prompt))
+	}
+
+	for _, text := range []string{"internal", "malformed", "contradiction"} {
+		// Arrange a fresh active turn since uncertain steering fences the handle.
+		peer, launchErr := svc.Launch(t.Context(), resumedV2, req, events)
+		require.NoError(t, launchErr)
+		input := executionuc.Input{
+			AttemptID: 17,
+			Text:      "hold",
+			Images:    nil,
+			Context:   "",
+		}
+		require.NoError(t, peer.Submit(t.Context(), input, false))
+		expect(17, executionuc.PrepareEffect, executionuc.PrepareEffect, executionuc.BackendSessionBound,
+			executionuc.InputSent, executionuc.TurnAccepted)
+		// Act on a native steering error, with contradictory delivery evidence in the last case.
+		input.AttemptID, input.Text = 48, text
+		steerErr := peer.Submit(t.Context(), input, true)
+		require.NoError(t, peer.Close())
+		// Assert none is evidence of a definite refusal or a successful transfer.
+		require.Error(t, steerErr)
+		require.NotErrorAs(t, steerErr, &refusal)
+		expect(48, executionuc.InputSent, executionuc.SubmissionRejected)
 	}
 
 	// Act and Assert a stale launch never returns a spawned process.

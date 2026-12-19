@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"iter"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -70,8 +71,7 @@ func DecodeSnapshot(data []byte) (Snapshot, error) {
 
 // ValidateExtraArgs protects the protocol and conversation identity from authored overrides.
 func ValidateExtraArgs(args []string) error {
-	for _, argument := range args {
-		flag, _, _ := strings.Cut(argument, "=")
+	for _, flag := range optionFlags(args) {
 		switch flag {
 		case argMode, ArgSessionID:
 			return fmt.Errorf("configured Pi extra_args cannot override driver-owned option %q", flag)
@@ -138,6 +138,21 @@ func StartProcess(
 	)
 }
 
+// optionFlags skips separate literal operands but exposes the delimiter to managed validation.
+func optionFlags(args []string) iter.Seq2[int, string] {
+	return func(yield func(int, string) bool) {
+		for i := 0; i < len(args); i++ {
+			flag, _, attached := strings.Cut(args[i], "=")
+			if !yield(i, flag) || args[i] == ArgEndOptions {
+				return
+			}
+			if !attached && ConsumesLiteral(flag) {
+				i++
+			}
+		}
+	}
+}
+
 // ConsumesLiteral identifies Pi 1.7.0 options that can take --fork or -- as their value.
 func ConsumesLiteral(arg string) bool {
 	// Other native options and extension flags cannot consume either token.
@@ -155,7 +170,7 @@ func ConsumesLiteral(arg string) bool {
 	)
 	switch arg {
 	case ArgProvider, ArgModel, apiKey, argSystemPrompt, argAppendPrompt, name, shortName,
-		sessionPath, ArgSessionID, argSessionDir, models, argTools, shortTools,
+		sessionPath, ArgSessionID, ArgFork, argSessionDir, models, argTools, shortTools,
 		argExcludeTools, shortExcludeTools, ArgThinking, exportPath, argExtension, shortExtension,
 		skill, promptTemplate, theme:
 		return true
@@ -167,22 +182,16 @@ func ConsumesLiteral(arg string) bool {
 // applySessionSelector selects an existing Pi conversation on cold launch without changing the saved snapshot.
 func applySessionSelector(args []string, id string, cold bool) []string {
 	var reopened []string
-scan:
-	for i := 0; cold && i+1 < len(args); i++ {
-		switch args[i] {
-		case ArgEndOptions:
-			break scan
-		case ArgFork:
+	if cold {
+		for i := range optionFlags(args) {
+			if args[i] != ArgFork || i+1 == len(args) {
+				continue
+			}
 			if reopened == nil {
 				reopened = slices.Clone(args)
 			}
 			// An in-place selector replacement keeps adjacent extension flags from consuming a new value.
 			reopened[i], reopened[i+1] = ArgSessionID, id
-			i++
-		default:
-			if ConsumesLiteral(args[i]) {
-				i++
-			}
 		}
 	}
 	if reopened != nil {

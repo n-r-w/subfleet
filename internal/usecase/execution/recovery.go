@@ -7,10 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/samber/mo"
-
 	"github.com/n-r-w/subfleet/internal/domain/branch"
-
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
@@ -81,17 +78,17 @@ func (s *Service) restoreSession(ctx context.Context, record RecoveryRecord) (fu
 	}
 	// Preparation has not crossed the input barrier. Retire only that candidate so
 	// the retained turn can still be observed or drained after an interrupt.
-	if record.View.Attempt == execution.Preparing && record.View.Status != execution.Starting {
+	if a.view.Attempt == execution.Preparing && a.view.Status != execution.Starting {
 		failure := execution.Preparing.Failure(
 			execution.CodeLaunch, errors.Join(errors.New(recoveryCause), record.LaunchError),
 		)
 		candidate := a.update(execution.SubmissionFailed).rejected(failure)
-		candidate.View.Attempt = execution.Canceled
+		candidate.cancelCandidate("", false)
 		if err := a.commit(ctx, candidate); err != nil {
 			return nil, err
 		}
-		record.View = a.view
 	}
+	record.View = a.view
 	recovered, observedErr := a.recoverHandle(ctx, record)
 	cause := errors.Join(record.LaunchError, observedErr)
 	if ctx.Err() != nil {
@@ -115,8 +112,8 @@ func (s *Service) restoreSession(ctx context.Context, record RecoveryRecord) (fu
 	return nil, a.releaseRecovered(ctx, recovered, cause)
 }
 
-// restoreInterruption reconciles a lost stdio handle without replaying the
-// input. A retained resource still needs driver inspection and a drain.
+// restoreInterruption retires a fenced follow-up over a settled turn before
+// considering the handle. Retained resources still need inspection or a drain.
 func (a *actor) restoreInterruption(ctx context.Context) (bool, error) {
 	store := a.manager.managed.services.Stops
 	if store == nil || (!a.view.Attempt.Pending() && a.view.Outcome.IsSome()) {
@@ -127,16 +124,15 @@ func (a *actor) restoreInterruption(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	a.stoppedBy = branch.User
-	if a.runtime != "" {
-		return false, nil
-	}
 	if a.view.Attempt.Pending() && a.view.Outcome.IsSome() {
 		candidate := a.update(execution.SubmissionFailed).rejected(a.submissionFailure(context.Canceled))
-		candidate.View.Attempt = execution.Canceled
-		candidate.View.CandidateStop = mo.Some(branch.User)
+		candidate.cancelCandidate(a.stoppedBy, false)
 		if writeErr := a.commit(ctx, candidate); writeErr != nil {
 			return false, writeErr
 		}
+	}
+	if a.runtime != "" {
+		return false, nil
 	}
 	return true, a.commitRelease(ctx, releaseStop, nil, workerResult{})
 }
@@ -213,7 +209,7 @@ func (a *actor) recoverHandle(ctx context.Context, record RecoveryRecord) (Recov
 // recoveryOperation selects what the driver may observe after durable session policy is applied.
 func (r RecoveryRecord) recoveryOperation() RecoveryOperation {
 	switch {
-	case r.LaunchError != nil || r.View.Attempt.Pending():
+	case r.LaunchError != nil || r.View.Attempt.Pending() || r.View.CandidateStop.IsSome():
 		return InspectRetained
 	case r.View.Status == execution.Idle:
 		return ReattachSettled

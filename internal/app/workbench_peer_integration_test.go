@@ -76,6 +76,10 @@ orchestrator:
 	return dir, flows, cfgPath
 }
 
+func provisionalTarget(scenario string) bool {
+	return scenario == "stop-tool" || scenario == "stop-tool-observed" || scenario == "stop-unproven"
+}
+
 func managedPeer(
 	t *testing.T,
 	dir, scenario string,
@@ -142,7 +146,7 @@ func managedPeer(
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-			if r.Request.BackendID == "" {
+			if r.Request.BackendID == "" && !provisionalTarget(scenario) {
 				if err := uc.NewBackendBoundEvent(r.Request.Epoch, "native").Publish(ctx, events); err != nil {
 					return nil, err
 				}
@@ -195,7 +199,8 @@ func managedPeer(
 		}).
 		Times(submissions)
 
-	if scenario == "restart" || scenario == "unsent" || scenario == "drain" || scenario == "stop-images" {
+	if scenario == "restart" || scenario == "unsent" || scenario == "drain" || scenario == "stop-images" ||
+		scenario == "stop-tool" || scenario == "stop-tool-observed" {
 		resumes := 1
 		if scenario == "restart" {
 			resumes++
@@ -280,12 +285,12 @@ func exerciseManagedCalls(
 	barrier func(uc.DriverEventKind) error,
 ) {
 	t.Helper()
-	if scenario == "tool" || scenario == "restart" || scenario == "discovery" {
+	if scenario == "tool" || scenario == "restart" || scenario == "discovery" || provisionalTarget(scenario) {
 		// Act before any driver output. Only an attributable effect can prove execution.
 		session := connectManagedTestMCP(t, ctx, open.request.DaemonURL+mcpwire.Path, open.request.Proof)
 		defer func() { _ = session.Close() }()
 		callMCPTool(t, ctx, session, "init", map[string]any{})
-		if scenario != "discovery" {
+		if scenario != "discovery" && scenario != "stop-unproven" {
 			callMCPTool(
 				t,
 				ctx,
@@ -310,7 +315,9 @@ func exerciseManagedCalls(
 				map[string]any{"orchestrator_token": "managed", "session_ids": []string{"sf-1"}},
 			)
 		}
-		require.Error(t, barrier(uc.RetryInput))
+		if scenario != "stop-tool" {
+			require.Error(t, barrier(uc.RetryInput))
+		}
 		if scenario == "tool" {
 			checkOutputBeforeWait(t, ctx, open, session, snapshot)
 		}

@@ -13,9 +13,12 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/domain/branch"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
@@ -65,8 +68,9 @@ func TestManagedFirstTurn(t *testing.T) {
 	for _, scenario := range []string{
 		"tool", "discovery", "output", "shutdown", "storage", "refusal", "restart", "unsent",
 		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
+		"replacement",
 		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting", "stop-images",
-		"stop-followup", "stop-fault", "stop-retained",
+		"stop-followup", "stop-fault", "stop-retained", "stop-tool", "stop-tool-observed", "stop-unproven",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario, empty) })
 	}
@@ -267,7 +271,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		checkCommands(t, ctx, client, id, open, snapshot)
 	}
 	if scenario == "selection" {
-		checkSelection(t, ctx, client, id, snapshot, options.JSON200.Revision)
+		checkSelection(t, ctx, client, id, snapshot, options.JSON200.Revision, inject)
 	}
 	sent, err := upload.SendMessage(ctx, t, client, id, message)
 	require.NoError(t, err)
@@ -288,9 +292,11 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	require.Equal(t, "  Hello\n\n**world**\n", input.Text)
 	require.NotEmpty(t, input.Context)
 	barrier := func(kind uc.DriverEventKind) error {
-		return uc.NewBarrierEvent(kind, open.request.Request.Epoch).
-			ForAttempt(input.AttemptID).
-			Publish(ctx, open.events)
+		event := uc.NewBarrierEvent(kind, open.request.Request.Epoch).ForAttempt(input.AttemptID)
+		if kind == uc.GuidedInputSent && provisionalTarget(scenario) {
+			event.BackendID = mo.Some("native")
+		}
+		return event.Publish(ctx, open.events)
 	}
 	if scenario == "storage" {
 		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
@@ -446,6 +452,62 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.False(t, member.Retained)
 		require.False(t, *snapshot().Chat.Stopping)
 		return
+	case "stop-tool", "stop-tool-observed", "stop-unproven":
+		// Arrange the first input with only a provisional target. Prevent the evidence
+		// wake from committing acceptance in the crash image, not the child effect.
+		if scenario == "stop-tool" {
+			inject(`CREATE TEMP TRIGGER defer_ack BEFORE UPDATE OF delivery ON managed_attempts
+ WHEN NEW.delivery='acknowledged' BEGIN SELECT RAISE(ABORT,'acceptance interrupted'); END`)
+		}
+		exerciseManagedCalls(t, ctx, scenario, dir, open, snapshot, barrier)
+		before := snapshot()
+		proven := scenario != "stop-unproven"
+		require.Equal(t, proven, len(before.Sessions) == 1)
+		if scenario == "stop-tool-observed" {
+			require.Equal(t, "acknowledged", *before.Chat.Delivery)
+		} else {
+			require.Equal(t, "dispatching", *before.Chat.Delivery)
+		}
+		scope, e := daemon.executor.InspectBranch(ctx, branch.Target{
+			Task:    id,
+			Session: "",
+		})
+		require.NoError(t, e)
+		_, admitted, e := daemon.executor.Fence(ctx, chat.Intent{
+			ID:     "stop",
+			Kind:   branch.Stop,
+			Target: id,
+			Digest: "reviewed",
+		}, scope)
+		require.NoError(t, e)
+		crashDir := t.TempDir()
+		saveCrashImage(t, ctx, cfg.StateDir, crashDir)
+		stop()
+		stop = nil
+		cfg.StateDir = crashDir
+		// Act by restoring the durable fence before a driver acknowledgment.
+		daemon, client, stop = start()
+		awaitStop(t, ctx, client, "stop", len(admitted.Members), false)
+		// Assert the send receipt and continuation agree without a second submission.
+		receipt, e := client.GetOperationWithResponse(ctx, "send")
+		require.NoError(t, e)
+		require.NotNil(t, receipt.JSON200)
+		require.Equal(t, "stopped", receipt.JSON200.Disposition)
+		current := snapshot().Chat
+		require.Equal(t, new(operator.WebSessionOutcomeStopped), current.Outcome)
+		require.Equal(t, receipt.JSON200.Delivery, current.Delivery)
+		require.Equal(t, proven, current.CanOpen)
+		if !proven {
+			require.Equal(t, "canceled", *current.Delivery)
+			return
+		}
+		require.Equal(t, "acknowledged", *current.Delivery)
+		resumed, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
+		require.NoError(t, e)
+		require.NotNil(t, resumed.JSON202)
+		require.Equal(t, "native", connect().request.Request.BackendID)
+		watch(0, "ready")
+		return
 	case "stop-restart":
 		// Arrange a crash after durable exclusion, before Fleet starts any cancellation.
 		require.NoError(t, barrier(uc.TurnAccepted))
@@ -471,6 +533,21 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	}
 	if scenario == "fifo" || scenario == "pause" {
 		checkQueue(t, ctx, client, id, open, submitted, submittedDone, snapshot, scenario)
+		return
+	}
+	if scenario == "replacement" {
+		checkReplacement(t, ctx, open, snapshot, func() string {
+			// Act from Workbench only once the assistant has finished.
+			submittedDone <- nil
+			require.NoError(t, uc.NewSettlementEvent(open.request.Request.Epoch, execution.Settlement{
+				Response:     "done",
+				Failure:      nil,
+				Stopped:      false,
+				NonResumable: false,
+			}).ForAttempt(input.AttemptID).Publish(ctx, open.events))
+			watch(0, "ready")
+			return checkSelection(t, ctx, client, id, snapshot, options.JSON200.Revision, inject)
+		})
 		return
 	}
 	if scenario == "rollback" {

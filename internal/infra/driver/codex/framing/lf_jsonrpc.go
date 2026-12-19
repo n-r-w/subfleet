@@ -37,6 +37,8 @@ const (
 )
 
 const (
+	// MethodNotFound is the JSON-RPC code for an unsupported method.
+	MethodNotFound = -32601
 	// RPCVersion identifies JSON-RPC envelopes.
 	RPCVersion = "2.0"
 	// RPCTimeout bounds native operations independently of MCP wait.

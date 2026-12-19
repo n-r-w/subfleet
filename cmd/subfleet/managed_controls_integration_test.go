@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -113,6 +114,16 @@ func checkCodexControls(
 		return v.Chat.Controls.CanSteer && read("decline").Disposition == "failed"
 	})
 	require.Equal(t, "decline", *read("decline").Text)
+	if scenario == "controls" {
+		for _, text := range []string{"internal", "malformed"} {
+			// Act on an ambiguous native failure before any matching user item.
+			require.NotNil(t, steer(text).JSON202)
+			// Assert neither a refusal nor delivery is inferred from this reply.
+			wait(func(v *operator.WebTaskResponse) bool {
+				return v.Chat.Controls.CanSteer && read(text).Disposition == "uncertain"
+			})
+		}
+	}
 	// Act with a steer acknowledged before the turn ends but never delivered.
 	require.NotNil(t, steer("late").JSON202)
 	if scenario == "controls" {
@@ -192,6 +203,20 @@ func checkCodexControls(
 	require.False(t, after.Chat.Controls.Pending)
 }
 
+// replyInputFailure returns the same native error variants for correlated starts and steers.
+func replyInputFailure(id int, variant string, write func(any)) {
+	failure := map[string]any{"message": "denied"}
+	switch variant {
+	case "internal":
+		failure["code"] = -32603
+	case "malformed":
+		// No code: the envelope is not a valid JSON-RPC refusal.
+	default:
+		failure["code"] = -32602
+	}
+	write(map[string]any{"id": id, "error": failure})
+}
+
 // replyControl drives delivery both before and after the acknowledgement.
 func replyControl(
 	t *testing.T,
@@ -205,6 +230,24 @@ func replyControl(
 	t.Helper()
 	switch method {
 	case "model/list":
+		switch scenario {
+		case "catalog-malformed":
+			replyInputFailure(id, "malformed", write)
+			return
+		case "catalog-unsupported":
+			write(map[string]any{"id": id, "error": map[string]any{"code": -32601, "message": "no catalog"}})
+			return
+		case "catalog-failed":
+			write(map[string]any{"id": id, "error": map[string]any{
+				"code":    -32603,
+				"message": "gateway unavailable echo:" + os.Getenv("SUBFLEET_MANAGED_PROOF"),
+				"data": map[string]string{
+					"reason": "refresh_failed", "access_token": "fixture-secret",
+					"password": "space fixture-secret", "authorization": "Basic fixture-secret",
+				},
+			}})
+			return
+		}
 		next := []string{"text"}
 		if scenario != "text-only" {
 			next = append(next, "image")
@@ -237,12 +280,12 @@ func replyControl(
 			`"threadSettings":{"model":"` + actual + `","effort":"low"}}}`)
 		reply(struct{}{})
 	case "turn/steer":
-		text := p["input"].([]any)[0].(map[string]any)["text"]
+		text := p["input"].([]any)[0].(map[string]any)["text"].(string)
 		if text == "guide" {
 			assertNativeImage(t, p["input"].([]any)[1], "png")
 		}
-		if text == "decline" {
-			write(map[string]any{"id": id, "error": map[string]any{"code": -32602, "message": "denied"}})
+		if text == "decline" || text == "internal" || text == "malformed" {
+			replyInputFailure(id, text, write)
 			return
 		}
 		if text == "finish" {
@@ -272,7 +315,7 @@ func replyControl(
 			)
 			return
 		}
-		if scenario != "steer-disconnect" {
+		if scenario != "steer-disconnect" && scenario != "clamp" {
 			reply(map[string]string{"turnId": "turn"})
 		}
 		write(
@@ -290,6 +333,9 @@ func replyControl(
 				},
 			},
 		)
-
+		if scenario == "clamp" {
+			// An explicit error cannot undo delivery already proven by the user item.
+			replyInputFailure(id, "refusal", write)
+		}
 	}
 }

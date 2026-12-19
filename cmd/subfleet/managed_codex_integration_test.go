@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json/jsontext"
@@ -34,9 +35,38 @@ func TestWorkbenchCodex(t *testing.T) {
 	for _, scenario := range []string{
 		"tool-disconnect", "confirmation", "controls", "clamp", "resume", "wrong-thread", "inventory", "policy", "approval",
 		"steer-disconnect", "text-only", "refusal", "wrong-client", "interrupted", "active", "lost-reply",
-		"failed", "aborted", "switch", "initial-clamp",
+		"failed", "aborted", "switch", "initial-clamp", "internal", "malformed", "contradiction", "catalog-malformed",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchCodex(t, scenario) })
+	}
+}
+
+// TestCodexModelDiscovery checks that only unsupported catalogs fall back silently.
+//
+//nolint:paralleltest // These cases capture the process-wide default logger.
+func TestCodexModelDiscovery(t *testing.T) {
+	for _, scenario := range []string{"catalog-unsupported", "catalog-failed"} {
+		t.Run(scenario, func(t *testing.T) {
+			// Arrange a captured daemon log and a peer with a failing model/list.
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+
+			// Act by opening and qualifying a thread without a model catalog.
+			checkWorkbenchCodex(t, scenario)
+
+			// Assert only actual provider failures retain a diagnostic, without credential values.
+			if scenario == "catalog-unsupported" {
+				require.NotContains(t, logs.String(), "model/list")
+				return
+			}
+			for _, detail := range []string{"model/list", "-32603", "gateway unavailable", "refresh_failed"} {
+				require.Contains(t, logs.String(), detail)
+			}
+			require.NotContains(t, logs.String(), "fixture-secret")
+			require.Contains(t, logs.String(), "echo:[redacted]")
+		})
 	}
 }
 
@@ -144,7 +174,7 @@ orchestrator:
 	// Assert an unqualified thread fails before Send.
 	rejected := map[string]string{
 		"inventory": "subagent_start", "policy": "prompt", "approval": "on-request", "active": "active",
-		"initial-clamp": "low",
+		"initial-clamp": "low", "catalog-malformed": "model/list",
 	}
 	if detail, ok := rejected[scenario]; ok {
 		require.Equal(t, "failed", view.Chat.Status)
@@ -157,6 +187,13 @@ orchestrator:
 		t.Fatal(*view.Chat.Error)
 	}
 	require.True(t, view.Chat.CanSend)
+	if scenario == "catalog-unsupported" || scenario == "catalog-failed" {
+		// Assert only effective settings survive a failed optional query.
+		require.Empty(t, view.Chat.Controls.Models)
+		require.Nil(t, view.Chat.Controls.Images)
+		require.Equal(t, "fixture", view.Chat.Controls.Effective.Model)
+		return
+	}
 	require.Len(t, view.Chat.Controls.Models, 2)
 	require.Equal(t, "fixture", view.Chat.Controls.Effective.Model)
 	require.Equal(t, "high", view.Chat.Controls.Effective.Thinking)
@@ -250,6 +287,12 @@ orchestrator:
 		require.NotNil(t, receipt.JSON200.Images)
 		verifyPart(t, ctx, client, id, (*receipt.JSON200.Images)[0].Id, images[0])
 	}
+	if scenario == "internal" || scenario == "malformed" {
+		// Assert an ambiguous reply without a matching user item cannot release the task for retry.
+		require.Equal(t, "uncertain", *view.Chat.Delivery)
+		require.False(t, view.Chat.CanSend)
+		return
+	}
 	if scenario == "refusal" || scenario == "wrong-client" {
 		require.Equal(t, "failed", string(*view.Chat.Outcome))
 		require.Equal(t, scenario == "refusal", view.Chat.CanSend)
@@ -289,7 +332,8 @@ orchestrator:
 		}
 	}
 	require.Equal(t, 1, instructions)
-	if scenario == "interrupted" || scenario == "lost-reply" || scenario == "failed" || scenario == "aborted" {
+	if scenario == "interrupted" || scenario == "lost-reply" || scenario == "contradiction" ||
+		scenario == "failed" || scenario == "aborted" {
 		require.Equal(t, "failed", string(*view.Chat.Outcome))
 		if scenario == "failed" || scenario == "aborted" {
 			require.Contains(t, *view.Chat.Error, "native failure")
@@ -531,8 +575,8 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 			} else {
 				require.Equal(t, "  Hello\n\n**world**\n", p["input"].([]any)[0].(map[string]any)["text"])
 			}
-			if scenario == "refusal" {
-				write(map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": "denied"}})
+			if scenario == "refusal" || scenario == "internal" || scenario == "malformed" {
+				replyInputFailure(req.ID, scenario, write)
 				continue
 			}
 			if scenario == "resume" || scenario == "wrong-thread" || scenario == "tool-disconnect" {
@@ -579,6 +623,10 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 				status := map[string]string{"failed": "failed", "aborted": "interrupted"}[scenario]
 				line(`{"method":"turn/completed","params":{"threadId":"native",` +
 					`"turn":{"id":"turn","status":"` + status + `","error":{"message":"native failure"}}}}`)
+				continue
+			}
+			if scenario == "contradiction" {
+				replyInputFailure(req.ID, "refusal", write)
 				continue
 			}
 			if scenario == "lost-reply" {

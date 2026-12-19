@@ -92,7 +92,8 @@ func TestServiceWorkflowOperations(t *testing.T) {
 		previous.ID = "run-1"
 		previous.Revision = 3
 		previous.Definition.ID = "original"
-		wantRun := previous.Replace(cat.Definitions["review"])
+		wantRun, replaceErr := previous.Replace(cat.Definitions["review"], mo.Some("desc"))
+		require.NoError(t, replaceErr)
 
 		m.catalog.EXPECT().WorkflowCatalog().Return(cat).Times(1)
 		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), standaloneCreds).Return(standalone, nil)
@@ -165,7 +166,8 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			ID:       previous.ID,
 			Revision: previous.Revision,
 		}
-		next := previous.Replace(cat.Definitions["review"])
+		next, replaceErr := previous.Replace(cat.Definitions["review"], mo.None[string]())
+		require.NoError(t, replaceErr)
 
 		req := Activation{
 			Catalog:     cat,

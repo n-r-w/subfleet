@@ -281,6 +281,7 @@ func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 			case resumeCommand:
 				if s.thread == "" {
 					err = s.ops.acquire(&s, cmd.ctx, cmd.backendID)
+					s.plan.Proof = "" // Discovery no longer needs to redact the launch proof.
 				} else if s.thread != cmd.backendID {
 					err = errors.New("managed Codex resume does not match the acquired thread")
 				}

@@ -45,7 +45,7 @@ func classifySelectionOperand(flag string) common.OperandMode {
 	if flag == launch.ArgSubagent {
 		return common.NonFlagOperand
 	}
-	if flag == launch.ArgFork || launch.ConsumesLiteral(flag) {
+	if launch.ConsumesLiteral(flag) {
 		return common.LiteralOperand
 	}
 	return common.NoOperand

@@ -11,6 +11,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
+//go:generate go tool mockgen -destination=recovery_mock_test.go -package=execution_test -build_constraint=integration github.com/n-r-w/subfleet/internal/usecase/execution Driver,RetainedDriver,AgentHandle
+
 // AssignmentWriter binds the initial run and its failed-start disposition to session transactions.
 type AssignmentWriter interface {
 	ActiveStandalone(context.Context, *sql.Tx, string) (mo.Option[workflow.Run], error)

@@ -26,7 +26,7 @@ func (s *Service) Create(
 	var inserted bool
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		var writeErr error
-		inserted, writeErr = insert(ctx, tx, owner, record.Origin, record.Description, record.Run)
+		inserted, writeErr = insert(ctx, tx, owner, record.Origin, record.Run)
 		if writeErr != nil || !inserted {
 			return writeErr
 		}
@@ -50,7 +50,7 @@ func (s *Service) CreateStandalone(
 		SessionID:      mo.None[string](),
 		OrchestratorID: mo.Some(id),
 	}
-	ok, err := insert(ctx, tx, owner, origin, "", run)
+	ok, err := insert(ctx, tx, owner, origin, run)
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func (s *Service) CreateAssignment(
 		SessionID:      mo.Some(sessionID),
 		OrchestratorID: mo.None[string](),
 	}
-	inserted, err := insert(ctx, tx, owner, origin, "", run)
+	inserted, err := insert(ctx, tx, owner, origin, run)
 	if err != nil {
 		return 0, err
 	}
@@ -127,7 +127,6 @@ func insert(
 	tx *sql.Tx,
 	owner usecase.Owner,
 	origin delegation.Origin,
-	description string,
 	run workflow.Run,
 ) (bool, error) {
 	const query = `INSERT INTO workflow_runs(
@@ -156,7 +155,7 @@ func insert(
 		origin.CWD,
 		origin.PhysicalCWD,
 		origin.GitCommonDir.ToPointer(),
-		description,
+		run.TaskDescription,
 		string(def),
 		route,
 		visited,
@@ -179,7 +178,7 @@ func (s *Service) Save(
 	owner usecase.Owner,
 	record usecase.Record,
 	change usecase.Change,
-	next mo.Option[usecase.Successor],
+	next mo.Option[workflow.Run],
 ) (bool, error) {
 	var changed bool
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
@@ -203,18 +202,14 @@ func (*Service) ReplaceStandalone(
 		OrchestratorID: mo.Some(id),
 	},
 		usecase.Record{
-			Origin:      origin,
-			Description: "",
-			Run:         prior,
+			Origin: origin,
+			Run:    prior,
 		},
 		usecase.Change{
 			Event:    workflow.NewReplaceEvent(prior, next),
 			Resident: false,
 		},
-		mo.Some(usecase.Successor{
-			Run:         next,
-			Description: "",
-		}))
+		mo.Some(next))
 	if err == nil && !changed {
 		return workflow.ErrRunUnavailable
 	}
@@ -227,7 +222,7 @@ func saveRun(
 	owner usecase.Owner,
 	record usecase.Record,
 	change usecase.Change,
-	next mo.Option[usecase.Successor],
+	next mo.Option[workflow.Run],
 ) (bool, error) {
 	const update = `UPDATE workflow_runs SET route_json=?,visited_json=?,stage_id=?,revision=?,status=?,
  last_ground=?,last_basis=?,reason=?,successor_id=?,updated_at_ms=?
@@ -270,14 +265,14 @@ func saveRun(
 		return false, eventErr
 	}
 	if successor, ok := next.Get(); ok {
-		created, writeErr := insert(ctx, tx, owner, record.Origin, successor.Description, successor.Run)
+		created, writeErr := insert(ctx, tx, owner, record.Origin, successor)
 		if writeErr != nil {
 			return false, writeErr
 		}
 		if !created {
 			return false, errors.New("replacement workflow was not inserted")
 		}
-		event := workflow.NewStartEvent(successor.Run, workflow.EventActivate)
+		event := workflow.NewStartEvent(successor, workflow.EventActivate)
 		// A delegated replacement already identifies its successor in session history.
 		if owner.SessionID.IsSome() {
 			return true, insertEvent(ctx, tx, event)

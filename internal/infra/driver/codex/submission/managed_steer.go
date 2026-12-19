@@ -2,7 +2,6 @@ package submission
 
 import (
 	"context"
-	"errors"
 
 	"github.com/google/uuid"
 
@@ -63,8 +62,7 @@ func (s *State) Steer(
 	}
 	if err != nil {
 		s.Guidance = Guidance{}
-		const internalError = -32603
-		if rpc, ok := errors.AsType[framing.RPCError](err); ok && *rpc.Code != internalError {
+		if correlatedRefusal(err) {
 			err = uc.RefusalError{Cause: err}
 		}
 	}

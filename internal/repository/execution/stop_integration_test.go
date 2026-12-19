@@ -4,15 +4,23 @@ package execution_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
+	"github.com/n-r-w/subfleet/internal/usecase/fleet"
+	"github.com/n-r-w/subfleet/internal/usecase/live"
+	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+	"github.com/n-r-w/subfleet/internal/usecase/status"
 )
 
 // TestRetainedStop separates failed progress from admission, explicit retry and startup cleanup.
@@ -121,4 +129,123 @@ func TestRetainedStop(t *testing.T) {
 		require.Equal(t, failure.Diagnostic, progress.Members[0].Diagnostic)
 		require.False(t, progress.Members[0].Retained)
 	}
+	// Restore scans the entire store, so each crash must finish before the next admission.
+	for _, phase := range []execution.Attempt{execution.Preparing, execution.Dispatching} {
+		checkRetainedFollowup(t, repo, reads, phase)
+	}
+}
+
+// checkRetainedFollowup recovers a Stop committed after admission but before actor cancellation.
+func checkRetainedFollowup(t *testing.T, repo *store.Service, reads *inspection.Service, phase execution.Attempt) {
+	t.Helper()
+	ctx := t.Context()
+	// Arrange a completed A, a pending B and a surviving driver resource.
+	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), mo.Some(`{"resource":"retained"}`))
+	view := done.View
+	view.State = view.Admit()
+	require.NoError(t, repo.AdmitAttempt(ctx, view.State, 2))
+	if phase == execution.Dispatching {
+		input := inputUpdate(view)
+		input.EventPromptNumber = 2
+		_, err := repo.CommitTurn(ctx, input)
+		require.NoError(t, err)
+	}
+	target := branch.Target{
+		Task:    "orch-1",
+		Session: view.ID,
+	}
+	scope, err := repo.InspectBranch(ctx, target)
+	require.NoError(t, err)
+	intent := chat.Intent{
+		ID:     string(phase),
+		Kind:   branch.Stop,
+		Target: view.ID,
+		Digest: "reviewed",
+	}
+	_, admitted, err := repo.Fence(ctx, intent, scope)
+	require.NoError(t, err)
+	require.Len(t, admitted.Members, 1)
+
+	ctrl := gomock.NewController(t)
+	adapter := NewMockDriver(ctrl)
+	retained := NewMockRetainedDriver(ctrl)
+	handle := NewMockAgentHandle(ctrl)
+	adapter.EXPECT().ValidateSaved(gomock.Any())
+	recovered := uc.RecoveredHandle{
+		Handle:           handle,
+		Activate:         nil,
+		Observations:     nil,
+		LossProgress:     nil,
+		InspectionFailed: false,
+		Gone:             false,
+		PaneScreen:       "",
+		Exited:           false,
+	}
+	inspect := gomock.Cond(func(r uc.RecoveryRequest) bool {
+		return r.Operation == uc.InspectRetained && r.Resource.Runtime != "" && r.BackendID == "native"
+	})
+	retained.EXPECT().Recover(gomock.Any(), inspect, gomock.Any()).Return(recovered, nil)
+	handle.EXPECT().Close()
+	signals := live.New()
+	svc := uc.New(repo, reads, nil, nil, nil, signals, map[driver.Kind]uc.Driver{
+		driver.ACP: struct {
+			*MockDriver
+			*MockRetainedDriver
+		}{
+			MockDriver:         adapter,
+			MockRetainedDriver: retained,
+		},
+	})
+	svc.ConfigureManaged(uc.ManagedServices{
+		Stops:     repo,
+		Store:     repo,
+		Signals:   signals,
+		DaemonURL: "",
+		Bindings:  nil,
+		Catalog:   nil,
+		Workflows: nil,
+	})
+	// Act in daemon startup order, with no live command or backend resubmission.
+	require.NoError(t, svc.Restore(ctx))
+	wake := signals.SubscribeChanges()
+	require.NoError(t, fleet.New(svc).Restore(ctx))
+	select {
+	case <-wake:
+	case <-time.After(3 * time.Second):
+		t.Fatal("stop did not finish")
+	}
+	// Assert B owns the cancellation in storage, Fleet and both parent reads, while A stays intact.
+	views, err := reads.ReadSessions(ctx, target.Task, view.LocalID)
+	require.NoError(t, err)
+	require.Len(t, views, 1)
+	current := views[0]
+	require.False(t, current.HasRuntime)
+	require.Equal(t, execution.Completed, current.Outcome.MustGet())
+	require.Equal(t, "prior", current.Response.MustGet())
+	require.Equal(t, execution.Canceled, current.Attempt, phase)
+	require.Equal(t, mo.Some(branch.User), current.CandidateStop, phase)
+	_, progress, err := reads.ReadReceipt(ctx, intent.ID)
+	require.NoError(t, err)
+	require.Equal(t, branch.Completed, progress.Disposition)
+	member := progress.Members[0]
+	require.EqualValues(t, 2, member.Attempt)
+	require.Equal(t, branch.Stopped, member.Disposition)
+	require.Equal(t, mo.Some(branch.User), member.StoppedBy)
+	require.False(t, member.Retained)
+	parent := status.New(reads, signals, svc.Shutdown(), time.Now)
+	state, err := parent.Status(ctx, target.Task, view.LocalID)
+	require.NoError(t, err)
+	wait, err := parent.Wait(ctx, target.Task, mcp.WaitRequest{
+		LocalIDs: []string{view.LocalID},
+		Any:      false,
+		Timeout:  time.Second,
+	}, nil)
+	require.NoError(t, err)
+	require.False(t, wait.TimedOut)
+	require.Len(t, state, 1)
+	require.Equal(t, state, wait.Results)
+	require.Equal(t, execution.Stopped, state[0].Outcome.MustGet())
+	require.Equal(t, branch.User, state[0].StoppedBy.MustGet())
+	require.True(t, state[0].WaitResponse().IsNone())
+	require.NoError(t, svc.Close(ctx))
 }

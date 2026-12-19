@@ -52,7 +52,7 @@ func readRecord(row *sql.Row) (mo.Option[usecase.Record], error) {
 		&origin.CWD,
 		&origin.PhysicalCWD,
 		&origin.GitCommonDir,
-		&record.Description,
+		&run.TaskDescription,
 		&run.Revision,
 		&run.Status,
 		&ms,

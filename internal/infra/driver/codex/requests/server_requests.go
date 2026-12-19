@@ -1,6 +1,8 @@
 // Package requests owns non-interactive replies to Codex server requests.
 package requests
 
+import "github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
+
 // ServerReply declines native requests that need an interactive caller.
 func ServerReply(method string) map[string]any {
 	const (
@@ -17,7 +19,6 @@ func ServerReply(method string) map[string]any {
 		nativeTypeKey                = "type"
 		abortDecision                = "abort"
 		interactiveUnsupported       = -32000
-		methodNotFound               = -32601
 		inputUnsupported             = "Interactive user input is unsupported in non-interactive Subfleet sessions"
 		dynamicToolUnsupported       = "Dynamic tool calls are unsupported in non-interactive Subfleet sessions"
 		unknownMethod                = "Unsupported Codex server request: "
@@ -47,6 +48,6 @@ func ServerReply(method string) map[string]any {
 			},
 		}})
 	default:
-		return refuse(methodNotFound, unknownMethod+method)
+		return refuse(framing.MethodNotFound, unknownMethod+method)
 	}
 }

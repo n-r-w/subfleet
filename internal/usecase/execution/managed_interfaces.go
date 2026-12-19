@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"errors"
 
 	"github.com/samber/mo"
 
@@ -32,6 +33,14 @@ type ManagedOpen struct {
 	Proof       string
 	ListedTools func(context.Context) ([]string, error) // First SDK inventory for this binding.
 	Guidance    string
+}
+
+// Validate checks the binding and guidance required before any managed launch.
+func (o ManagedOpen) Validate() error {
+	if o.Proof == "" || o.DaemonURL == "" || o.ListedTools == nil || o.Guidance == "" {
+		return errors.New("missing managed bridge or guidance")
+	}
+	return nil
 }
 
 // ManagedSettings freezes the role-independent launch intent before any process work.

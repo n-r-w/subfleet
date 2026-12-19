@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -30,6 +31,7 @@ var (
 // Run binds progress to an immutable expanded definition.
 type Run struct {
 	ID                    string
+	TaskDescription       string
 	Definition            Definition
 	Revision              int64
 	Status                string
@@ -136,13 +138,25 @@ func (r *Run) Exit(reason string) error {
 	return nil
 }
 
-// Replace links this run to a distinct task on the same workspace.
-func (r *Run) Replace(next Definition) Run {
+// CheckReplacement compares workflow identities even across catalog revisions.
+func (r Run) CheckReplacement(id string) error {
+	if id == r.Definition.ID {
+		return ErrSameWorkflow
+	}
+	return nil
+}
+
+// Replace continues the task under a distinct definition, retaining its description unless overridden.
+func (r *Run) Replace(next Definition, description mo.Option[string]) (Run, error) {
+	if err := r.CheckReplacement(next.ID); err != nil {
+		return Run{}, err
+	}
 	successor := next.Start()
+	successor.TaskDescription = cmp.Or(strings.TrimSpace(description.OrEmpty()), r.TaskDescription)
 	r.Status, r.Successor = replaced, mo.Some(successor.ID)
 	r.changed()
 	successor.UpdatedAt = r.UpdatedAt
-	return successor
+	return successor, nil
 }
 
 // changed advances the optimistic concurrency guard even on a revisit.

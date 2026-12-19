@@ -139,6 +139,12 @@ func Decode(prepared executionuc.PreparedLaunch) (Snapshot, error) {
 func StartAppServer(ctx context.Context, snapshot Plan, req executionuc.LaunchRequest) (*proc.Process, error) {
 	const name, appServer, stdio = "Codex", "app-server", "--stdio"
 	args := append(append([]string(nil), snapshot.ExtraArgs...), appServer, stdio)
+	var binding []string
+	if snapshot.Bridge.IsSome() {
+		binding = proc.ManagedEnv(snapshot.Proof)
+	} else {
+		binding = proc.AgentEnv(req.Agent, req.ID, req.Depth)
+	}
 	return proc.StartProcess(
 		ctx,
 		name,
@@ -147,7 +153,7 @@ func StartAppServer(ctx context.Context, snapshot Plan, req executionuc.LaunchRe
 		req.PhysicalCWD,
 		args,
 		snapshot.Env,
-		snapshot.Binding,
+		binding,
 	)
 }
 

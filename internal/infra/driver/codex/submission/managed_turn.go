@@ -73,8 +73,7 @@ func (s *State) startManaged(
 		if turn != "" {
 			return errors.Join(err, s.acceptManaged(handleCtx, delivery, turn, pending))
 		}
-		const internalError = -32603
-		if rpc, ok := errors.AsType[framing.RPCError](err); ok && *rpc.Code != internalError {
+		if correlatedRefusal(err) {
 			return executionuc.RefusalError{Cause: err}
 		}
 		return err

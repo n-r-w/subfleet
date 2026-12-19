@@ -6,7 +6,10 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/samber/mo"
 
@@ -44,7 +47,7 @@ func (t *Transport) qualify(
 	if err := t.checkTools(ctx, id, plan.Bridge.OrEmpty()); err != nil {
 		return err
 	}
-	return t.discover(ctx, id, raw, req.Epoch, events)
+	return t.discover(ctx, id, raw, req.Epoch, events, plan)
 }
 
 func (t *Transport) discover(
@@ -53,6 +56,7 @@ func (t *Transport) discover(
 	thread jsontext.Value,
 	epoch uint64,
 	events chan<- uc.DriverEvent,
+	plan launch.Plan,
 ) error {
 	var initial struct {
 		Model    string `json:"model"`
@@ -64,10 +68,14 @@ func (t *Transport) discover(
 	}
 	models, err := t.models(ctx, initial.Provider)
 	if err != nil {
-		if _, unsupported := errors.AsType[framing.RPCError](err); !unsupported {
+		rpc, native := errors.AsType[framing.RPCError](err)
+		if !native {
 			return err
 		}
-		models = nil
+		if *rpc.Code != framing.MethodNotFound {
+			const warning, diagnostic = "Codex model discovery failed", "error"
+			slog.WarnContext(ctx, warning, diagnostic, modelDiagnostic(err, plan))
+		}
 	}
 	// Reserve room for the JSON envelope, visible text and context as well as base64 padding.
 	const reservedBytes = 2 << 20
@@ -94,6 +102,26 @@ func (t *Transport) discover(
 		caps:   caps,
 	}
 	return t.controls.publish(ctx)
+}
+
+// Catalog failures can echo credentials in the gateway message or JSON error data.
+const credentialName = `(?:authorization|token|secret|password|api[_-]?key)`
+
+var (
+	credentialKey   = regexp.MustCompile(`(?i)` + credentialName + `$`)
+	credentialValue = regexp.MustCompile(`(?i)(bearer\s+|` + credentialName + `"?\s*[:=]\s*)` +
+		`(?:"(?:\\.|[^"\\])*"|(?:bearer\s+|basic\s+)?[^"\s,;}]+)`)
+)
+
+func modelDiagnostic(err error, plan launch.Plan) string {
+	const redacted = "[redacted]"
+	message := strings.ReplaceAll(err.Error(), plan.Proof, redacted)
+	for key, value := range plan.Env {
+		if value != "" && credentialKey.MatchString(key) {
+			message = strings.ReplaceAll(message, value, redacted)
+		}
+	}
+	return credentialValue.ReplaceAllString(message, "$1"+redacted)
 }
 
 func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, error) {

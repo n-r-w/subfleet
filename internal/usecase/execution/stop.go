@@ -205,19 +205,15 @@ func stopChat(r ManagedRecord, cause error) ManagedChange {
 	if cause != nil {
 		return failChat(r, cause, false)
 	}
+	input := r.resolveTerminalInput()
 	c := releaseChat(r)
 	v := &c.Record.State
 	if r.State.Status == chat.Starting {
 		c.FinishOpen = branch.Stopped
 	}
-	if r.State.InFlight() || r.State.Delivery == execution.Preparing {
-		if r.Queued && r.State.Delivery == execution.Preparing {
-			c.Pending = mo.Some(r.Message)
-		}
-		c.Pending = v.Hold(c.Pending)
-		if r.Evidence || r.State.Delivery == execution.Acknowledged {
-			c.Record.acknowledge()
-		} else {
+	if input {
+		c.holdQueue()
+		if v.Delivery != execution.Acknowledged {
 			v.Delivery = execution.Canceled
 		}
 		v.Outcome = mo.Some(execution.Stopped)

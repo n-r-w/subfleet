@@ -118,6 +118,16 @@ func (e ProcessExitError) Error() string { return e.cause.Error() }
 // Unwrap exposes the original exit cause.
 func (e ProcessExitError) Unwrap() error { return e.cause }
 
+// ManagedBridge returns the non-secret stdio command for the current daemon listener.
+func ManagedBridge(daemonURL string) (executable string, args []string, err error) {
+	const mcp, urlFlag = "mcp", "--url"
+	executable, err = os.Executable()
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve Subfleet bridge: %w", err)
+	}
+	return executable, []string{mcp, urlFlag, daemonURL}, nil
+}
+
 // ManagedEnv passes the proof directly to a managed process, outside its saved snapshot.
 func ManagedEnv(proof string) []string { return []string{configenv.ManagedProofEnv + "=" + proof} }
 

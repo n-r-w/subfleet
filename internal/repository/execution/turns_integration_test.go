@@ -275,14 +275,13 @@ func TestRecoveryFaultLifetime(t *testing.T) {
 	require.False(t, found)
 }
 
-// TestFollowupAdmission verifies that a crash before dispatch cannot replace or replay an accepted answer.
-func TestFollowupAdmission(t *testing.T) {
-	t.Parallel()
-	// Arrange a cold conversation with an accepted answer.
-	db, writer := openStores(t)
-	repo := store.New(db, nil)
-	queries := inspection.New(db.Reader)
-	view := reserveSession(t, repo)
+func answerFirstPrompt(
+	t *testing.T,
+	repo *store.Service,
+	view delegation.View,
+	runtime mo.Option[string],
+) (executionuc.TurnUpdate, int64) {
+	t.Helper()
 	input := inputUpdate(view)
 	accepted := input
 	accepted.Event = execution.TurnAccepted
@@ -290,6 +289,7 @@ func TestFollowupAdmission(t *testing.T) {
 	accepted.View.State = accepted.View.BeginTurn()
 	accepted.BackendID = "native"
 	accepted.StartedAt = accepted.At
+	accepted.DriverState.Runtime = runtime
 	done := accepted
 	done.View.Version.Revision++
 	done.Event = execution.TurnFinished
@@ -299,13 +299,27 @@ func TestFollowupAdmission(t *testing.T) {
 		Stopped:      false,
 		NonResumable: false,
 	})
-	done.View.Status = execution.Suspended
+	if runtime.IsNone() {
+		done.View.Status = execution.Suspended
+	}
 	cursor, err := repo.CommitTurn(t.Context(), input, accepted, done)
 	require.NoError(t, err)
+	return done, cursor
+}
+
+// TestFollowupAdmission verifies that a crash before dispatch cannot replace or replay an accepted answer.
+func TestFollowupAdmission(t *testing.T) {
+	t.Parallel()
+	// Arrange a cold conversation with an accepted answer.
+	db, writer := openStores(t)
+	repo := store.New(db, nil)
+	queries := inspection.New(db.Reader)
+	view := reserveSession(t, repo)
+	done, cursor := answerFirstPrompt(t, repo, view, mo.None[string]())
 	candidate := done.View.Admit()
 
 	// Act with a failed insert after advancing the execution version.
-	_, err = writer.ExecContext(t.Context(), `CREATE TRIGGER reject_admission BEFORE INSERT ON execution_attempts
+	_, err := writer.ExecContext(t.Context(), `CREATE TRIGGER reject_admission BEFORE INSERT ON execution_attempts
  BEGIN SELECT RAISE(ABORT,'attempt rejected'); END`)
 	require.NoError(t, err)
 	require.ErrorContains(t, repo.AdmitAttempt(t.Context(), candidate, 2), "attempt rejected")

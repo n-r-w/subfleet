@@ -374,17 +374,22 @@ func (s *State) transferPrompt(ctx context.Context, attemptID int64, following [
 	return s.flush(ctx, following)
 }
 
+// correlatedRefusal excludes internal errors: Codex may already have queued the client message.
+func correlatedRefusal(err error) bool {
+	const internalError = -32603
+	rpc, ok := errors.AsType[framing.RPCError](err)
+	return ok && *rpc.Code != internalError
+}
+
 // rejectRPC keeps the prior observations and treats contradictory delivery evidence as uncertain.
 func (s *State) rejectRPC(
 	handleCtx, ctx context.Context, cause error, early earlyNotifications, delivery userDelivery,
 ) error {
-	native, refused := errors.AsType[framing.RPCError](cause)
 	if delivery.ClientID == "" {
+		_, refused := errors.AsType[framing.RPCError](cause)
 		return s.reject(ctx, delivery.AttemptID, cause, refused, early)
 	}
-	// The core routing call may already have queued input when the internal reply is lost.
-	const internalError = -32603
-	refused = refused && *native.Code != internalError
+	refused := correlatedRefusal(cause)
 	prefix, crossed := s.priorFrames(early.frames, delivery)
 	if refused && !crossed {
 		return s.reject(ctx, delivery.AttemptID, cause, true, early)

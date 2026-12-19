@@ -90,10 +90,7 @@ func (a *actor) recordSubmissionFailure(ctx context.Context, failure execution.F
 		requester = branch.User
 	}
 	if requester != "" {
-		update.View.Attempt = execution.Canceled
-		if a.turnKind != turnKindSteer {
-			update.View.CandidateStop = mo.Some(requester)
-		}
+		update.cancelCandidate(requester, a.turnKind == turnKindSteer)
 	}
 	update.PaneScreen = paneScreen
 	if err := a.commit(ctx, update); err != nil {
@@ -109,6 +106,13 @@ func (u TurnUpdate) rejected(failure execution.FailureError) TurnUpdate {
 	u.SubmissionFailure = mo.Some(failure)
 	u.View.Attempt = failure.Disposition()
 	return u
+}
+
+// cancelCandidate leaves steering attributed to the active turn. Only a stopped
+// ordinary follow-up shadows its predecessor after the candidate retires.
+func (u *TurnUpdate) cancelCandidate(requester string, steering bool) {
+	u.View.Attempt = execution.Canceled
+	u.View.CandidateStop = mo.TupleToOption(requester, !steering && requester != "")
 }
 
 // replyStart delivers exactly one acceptance or failure to the submitting tool call.

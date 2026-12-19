@@ -3,8 +3,6 @@ package launch
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -19,8 +17,8 @@ import (
 // Plan adds launch-only process state to a copy of the saved settings.
 type Plan struct {
 	Snapshot
-	Binding []string
-	Bridge  mo.Option[Bridge]
+	Proof  string
+	Bridge mo.Option[Bridge]
 }
 
 // Bridge identifies the required local server and its bound SDK inventory.
@@ -59,28 +57,27 @@ func (r Registration) Matches(want Registration) bool {
 // NewPlan scopes Codex and inherited hooks to the same owner without changing user config.
 func NewPlan(
 	snapshot Snapshot,
-	req executionuc.LaunchRequest,
 	managed mo.Option[executionuc.ManagedOpen],
 ) (Plan, error) {
 	open, ok := managed.Get()
 	if !ok {
 		return Plan{
 			Snapshot: snapshot,
-			Binding:  proc.AgentEnv(req.Agent, req.ID, req.Depth),
+			Proof:    "",
 			Bridge:   mo.None[Bridge](),
 		}, nil
 	}
-	if open.Proof == "" || open.DaemonURL == "" || open.ListedTools == nil || open.Guidance == "" {
-		return Plan{}, errors.New("missing managed Codex bridge or guidance")
+	if err := open.Validate(); err != nil {
+		return Plan{}, err
 	}
-	command, err := os.Executable()
+	command, args, err := proc.ManagedBridge(open.DaemonURL)
 	if err != nil {
-		return Plan{}, fmt.Errorf("resolve Subfleet bridge: %w", err)
+		return Plan{}, err
 	}
-	const mcp, urlFlag, timeout = "mcp", "--url", 3600
+	const timeout = 3600
 	entry := Registration{
 		Command:     command,
-		Args:        []string{mcp, urlFlag, open.DaemonURL},
+		Args:        args,
 		EnvVars:     []string{env.ManagedProofEnv},
 		Environment: local,
 		Enabled:     true,
@@ -103,7 +100,7 @@ func NewPlan(
 	snapshot.ExtraArgs = append(slices.Clone(snapshot.ExtraArgs), shortConfig, ServerKey+"="+strings.TrimSpace(value))
 	return Plan{
 		Snapshot: snapshot,
-		Binding:  proc.ManagedEnv(open.Proof),
+		Proof:    open.Proof,
 		Bridge: mo.Some(Bridge{
 			Entry:       entry,
 			ListedTools: open.ListedTools,

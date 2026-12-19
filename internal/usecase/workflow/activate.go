@@ -45,13 +45,12 @@ func (s *Service) Activate(ctx context.Context, caller mcp.WorkflowCaller, in mc
 		}
 		actor.Origin.GitCommonDir = git
 	}
-	description := strings.TrimSpace(in.Description.OrEmpty())
 	run := def.Start()
+	run.TaskDescription = strings.TrimSpace(in.Description.OrEmpty())
 	event := workflow.NewStartEvent(run, workflow.EventActivate)
 	record := Record{
-		Origin:      actor.Origin,
-		Description: description,
-		Run:         run,
+		Origin: actor.Origin,
+		Run:    run,
 	}
 	created, err := s.repo.Create(ctx, ownerOf(actor), record, Change{
 		Event:    event,
@@ -79,23 +78,20 @@ func (s *Service) replace(
 	if err != nil {
 		return workflow.Run{}, err
 	}
-	if record.Run.Definition.ID == in.WorkflowID {
-		return workflow.Run{}, refused(workflow.ErrSameWorkflow, mo.Some(record.Run))
-	}
 	def, ok := in.Catalog.Lookup(actor.Agent, in.WorkflowID)
 	if !ok {
+		// An owned run still gets its same-workflow refusal after grant removal.
+		if checkErr := record.Run.CheckReplacement(in.WorkflowID); checkErr != nil {
+			return workflow.Run{}, refused(checkErr, mo.Some(record.Run))
+		}
 		return workflow.Run{}, deny(workflow.ErrWorkflowForbidden)
 	}
-	next := record.Run.Replace(def)
-	nextDesc := strings.TrimSpace(in.Description.OrEmpty())
-	if nextDesc == "" {
-		nextDesc = record.Description
+	next, err := record.Run.Replace(def, in.Description)
+	if err != nil {
+		return workflow.Run{}, refused(err, mo.Some(record.Run))
 	}
 	event := workflow.NewReplaceEvent(record.Run, next)
-	if saveErr := s.save(ctx, caller, record, event, mo.Some(Successor{
-		Run:         next,
-		Description: nextDesc,
-	})); saveErr != nil {
+	if saveErr := s.save(ctx, caller, record, event, mo.Some(next)); saveErr != nil {
 		return workflow.Run{}, saveErr
 	}
 	return next, nil

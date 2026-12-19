@@ -244,32 +244,45 @@ func holdChat(r ManagedRecord, cause error) ManagedChange {
 	return c
 }
 
+// resolveTerminalInput applies proof before either Stop or failure decides
+// whether the conversation can be reopened. A launch alone is not an input.
+func (r *ManagedRecord) resolveTerminalInput() bool {
+	if !r.State.InFlight() && r.State.Delivery != execution.Preparing {
+		return false
+	}
+	if r.State.Delivery == execution.Acknowledged || r.Evidence {
+		r.acknowledge()
+	}
+	return true
+}
+
+func (c *ManagedChange) holdQueue() {
+	r := &c.Record
+	if r.Queued && r.State.Delivery == execution.Preparing {
+		c.Pending = mo.Some(r.Message)
+	}
+	c.Pending = r.State.Hold(c.Pending)
+}
+
 func failChat(r ManagedRecord, cause error, blocked bool) ManagedChange {
+	input := r.resolveTerminalInput()
 	c := change(r)
 	v := &c.Record.State
 	c.Revoke = true
 	abandonAction(&c)
-	if r.Queued && r.State.Delivery == execution.Preparing {
-		c.Pending = mo.Some(r.Message)
-	}
-	c.Pending = v.Hold(c.Pending)
-	v.Blocked = blocked
+	c.holdQueue()
+	v.Blocked = blocked || r.missingContinuation()
 	v.Diagnostic = cause.Error()
 	v.Status = chat.Failed
 	if r.State.Status == chat.Starting {
 		c.FinishOpen = chat.Failed
 	}
 	c.Event = execution.ObservationLost
-	if r.State.InFlight() || r.State.Delivery == execution.Preparing {
-		switch {
-		case r.State.Delivery == execution.Acknowledged || r.Evidence:
-			c.Record.acknowledge()
-		case r.State.Delivery == execution.Preparing:
-			v.Delivery = execution.Refused
-		default:
+	if input {
+		if v.Delivery != execution.Acknowledged {
 			_, refused := errors.AsType[RefusalError](cause)
 			_, unsent := errors.AsType[InputNotSentError](cause)
-			if refused || unsent {
+			if v.Delivery == execution.Preparing || refused || unsent {
 				v.Delivery = execution.Refused
 			} else {
 				v.Delivery = execution.Uncertain
@@ -280,8 +293,7 @@ func failChat(r ManagedRecord, cause error, blocked bool) ManagedChange {
 		c.Event = execution.TurnFinished
 		c.Item.AttemptID = v.Version.AttemptID
 	}
-	if v.Blocked || c.Record.NativeID == "" && r.State.Delivery != "" {
-		v.Blocked = true
+	if v.Blocked {
 		v.Diagnostic = fmt.Sprintf("%s: %s", cause, noContinuation)
 	}
 	c.Item.Diagnostic = v.Diagnostic

@@ -34,12 +34,6 @@ type Owner struct {
 	OrchestratorID mo.Option[string]
 }
 
-// Successor pairs a replacement run with the task description to record on it.
-type Successor struct {
-	Run         workflow.Run
-	Description string
-}
-
 // LivePublisher signals committed workflow activity without retiring execution faults.
 type LivePublisher interface {
 	WorkflowCommitted(sessionID mo.Option[string])
@@ -57,14 +51,13 @@ type Repository interface {
 	Find(context.Context, Owner, mo.Option[string]) ([]Candidate, error)
 	Current(context.Context, string) (runID mo.Option[string], deferred bool, err error)
 	Create(context.Context, Owner, Record, Change) (bool, error)
-	Save(context.Context, Owner, Record, Change, mo.Option[Successor]) (bool, error)
+	Save(context.Context, Owner, Record, Change, mo.Option[workflow.Run]) (bool, error)
 }
 
-// Record binds a saved run to its original initiating agent, workspace, and task description.
+// Record binds a saved run to its original initiating agent and workspace.
 type Record struct {
-	Origin      delegation.Origin
-	Description string
-	Run         workflow.Run
+	Origin delegation.Origin
+	Run    workflow.Run
 }
 
 // Candidate identifies a task awaiting explicit selection.

@@ -80,6 +80,8 @@ func TestLaunchArgsProtectNativeBinding(t *testing.T) {
 	}{
 		{[]string{"--session-id", "another-session"}, "--session-id"},
 		{[]string{"--mode=print"}, "--mode"},
+		{[]string{"--append-system-prompt", "--mode", "-n", "--session-id"}, ""},
+		{[]string{"--append-system-prompt=attached", "--mode", "print"}, "--mode"},
 		{[]string{"--agent-dir", "/fixture/native"}, ""},
 	} {
 		snapshot := Snapshot{

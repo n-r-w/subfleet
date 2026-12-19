@@ -134,10 +134,10 @@ func TestRunEventsHistory(t *testing.T) {
 		OrchestratorID: mo.Some("orch-1"),
 	}
 	standalone := mainDef.Start()
+	standalone.TaskDescription = "Analyze auth module"
 	record := usecase.Record{
-		Origin:      origin,
-		Description: "Analyze auth module",
-		Run:         standalone,
+		Origin: origin,
+		Run:    standalone,
 	}
 	activation := workflow.NewStartEvent(standalone, workflow.EventActivate)
 
@@ -187,36 +187,32 @@ func TestRunEventsHistory(t *testing.T) {
 		t.Context(),
 		owner,
 		usecase.Record{
-			Origin:      origin,
-			Description: "Analyze auth module",
-			Run:         standalone,
+			Origin: origin,
+			Run:    standalone,
 		},
 		usecase.Change{
 			Event:    workflow.NewTransitionEvent(standalone, fromStage),
 			Resident: false,
 		},
-		mo.None[usecase.Successor](),
+		mo.None[workflow.Run](),
 	)
 	require.NoError(t, err)
 	require.True(t, saved)
 
-	successor := standalone.Replace(nextDef)
+	successor, err := standalone.Replace(nextDef, mo.Some("Follow up auth module"))
+	require.NoError(t, err)
 	saved, err = repo.Save(
 		t.Context(),
 		owner,
 		usecase.Record{
-			Origin:      origin,
-			Description: "Analyze auth module",
-			Run:         standalone,
+			Origin: origin,
+			Run:    standalone,
 		},
 		usecase.Change{
 			Event:    workflow.NewReplaceEvent(standalone, successor),
 			Resident: false,
 		},
-		mo.Some(usecase.Successor{
-			Run:         successor,
-			Description: "Follow up auth module",
-		}),
+		mo.Some(successor),
 	)
 	require.NoError(t, err)
 	require.True(t, saved)
@@ -226,15 +222,14 @@ func TestRunEventsHistory(t *testing.T) {
 		t.Context(),
 		owner,
 		usecase.Record{
-			Origin:      origin,
-			Description: "Follow up auth module",
-			Run:         successor,
+			Origin: origin,
+			Run:    successor,
 		},
 		usecase.Change{
 			Event:    workflow.NewExitEvent(successor),
 			Resident: false,
 		},
-		mo.None[usecase.Successor](),
+		mo.None[workflow.Run](),
 	)
 	require.NoError(t, err)
 	require.True(t, saved)

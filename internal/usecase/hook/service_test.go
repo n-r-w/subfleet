@@ -409,17 +409,18 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 	t.Parallel()
 
 	activeRun := workflow.Run{
-		ID:         "run-active",
-		Definition: workflow.Definition{},
-		Revision:   2,
-		Status:     workflow.Active,
-		Route:      []string{"plan"},
-		Visited:    map[string]bool{"plan": true},
-		LastGround: mo.None[string](),
-		LastBasis:  mo.None[string](),
-		Reason:     mo.None[string](),
-		Successor:  mo.None[string](),
-		UpdatedAt:  time.Time{},
+		ID:              "run-active",
+		TaskDescription: "",
+		Definition:      workflow.Definition{},
+		Revision:        2,
+		Status:          workflow.Active,
+		Route:           []string{"plan"},
+		Visited:         map[string]bool{"plan": true},
+		LastGround:      mo.None[string](),
+		LastBasis:       mo.None[string](),
+		Reason:          mo.None[string](),
+		Successor:       mo.None[string](),
+		UpdatedAt:       time.Time{},
 	}
 
 	t.Run("main chat empty and invalid tokens return empty without error", func(t *testing.T) {

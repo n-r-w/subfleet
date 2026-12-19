@@ -38,7 +38,7 @@ func (s *Service) Transition(
 		return mcp.WorkflowTransition{}, refused(err, mo.Some(record.Run))
 	}
 	event := workflow.NewTransitionEvent(record.Run, from)
-	if saveErr := s.save(ctx, caller, record, event, mo.None[Successor]()); saveErr != nil {
+	if saveErr := s.save(ctx, caller, record, event, mo.None[workflow.Run]()); saveErr != nil {
 		return mcp.WorkflowTransition{}, saveErr
 	}
 	return mcp.WorkflowTransition{
@@ -62,7 +62,7 @@ func (s *Service) Exit(
 		return workflow.Run{}, refused(err, mo.Some(record.Run))
 	}
 	event := workflow.NewExitEvent(record.Run)
-	if saveErr := s.save(ctx, caller, record, event, mo.None[Successor]()); saveErr != nil {
+	if saveErr := s.save(ctx, caller, record, event, mo.None[workflow.Run]()); saveErr != nil {
 		return workflow.Run{}, saveErr
 	}
 	return record.Run, nil
@@ -74,7 +74,7 @@ func (s *Service) save(
 	caller mcp.WorkflowCaller,
 	record Record,
 	event workflow.Event,
-	next mo.Option[Successor],
+	next mo.Option[workflow.Run],
 ) error {
 	actor := caller.Identity
 	actor.Origin = record.Origin

@@ -12,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -198,7 +199,62 @@ func checkQueue(
 	require.NotContains(t, byID, remove)
 }
 
-// checkSelection verifies confirmation, grants, historical visibility and receipt replay.
+// checkReplacement compares managed MCP and web replacement of the same task.
+func checkReplacement(
+	t *testing.T,
+	ctx context.Context,
+	open fixtureOpen,
+	snapshot func() *operator.WebTaskResponse,
+	replaceFromWorkbench func() string,
+) {
+	t.Helper()
+	// Arrange a described run on the managed connection during an active turn.
+	session := connectManagedTestMCP(t, ctx, open.request.DaemonURL+mcpwire.Path, open.request.Proof)
+	defer func() { _ = session.Close() }()
+	first := snapshot().Workflows[0]
+	build := callMCPTool(t, ctx, session, "workflow_activate", map[string]any{
+		"orchestrator_token": "managed", "workflow_id": "build", "description": "  Verify delivery  ",
+		"run_id": first.RunId, "revision": first.Revision,
+	})
+	assertActive := func(runID string) {
+		t.Helper()
+		found := callMCPTool(t, ctx, session, "workflow_find", map[string]any{
+			"orchestrator_token": "managed", "cwd": first.PhysicalCwd,
+		})
+		runs, ok := found["runs"].([]any)
+		require.True(t, ok)
+		require.Len(t, runs, 1)
+		run, ok := runs[0].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, runID, run["run_id"])
+		require.Equal(t, "Verify delivery", run["description"])
+	}
+
+	// Act without an override through MCP.
+	audit := callMCPTool(t, ctx, session, "workflow_activate", map[string]any{
+		"orchestrator_token": "managed",
+		"workflow_id":        "audit",
+		"run_id":             build["run_id"],
+		"revision":           build["revision"],
+	})
+	// Assert the replacement retains the trimmed task description.
+	old := snapshot().Workflows[0]
+	require.Equal(t, audit["run_id"], old.RunId)
+	assertActive(old.RunId)
+
+	// Act on the same task through Workbench.
+	next := replaceFromWorkbench()
+
+	// Assert MCP sees the linked successor with the inherited description.
+	closed := callMCPTool(t, ctx, session, "workflow_inspect", map[string]any{
+		"orchestrator_token": "managed", "run_id": old.RunId,
+	})
+	require.Equal(t, "replaced", closed["status"])
+	require.Equal(t, next, closed["successor_id"])
+	assertActive(next)
+}
+
+// checkSelection verifies confirmation, rollback, historical visibility and receipt replay.
 func checkSelection(
 	t *testing.T,
 	ctx context.Context,
@@ -206,10 +262,14 @@ func checkSelection(
 	id string,
 	snapshot func() *operator.WebTaskResponse,
 	revision string,
-) {
+	inject func(string),
+) string {
 	t.Helper()
-	// Arrange an occupied owner, then attempt replacement without confirmation.
-	old := snapshot().Workflows[0]
+	// Arrange an occupied owner.
+	before := snapshot().Workflows
+	old := before[0]
+
+	// Act without confirming the active run.
 	b := operator.WebWorkflowChoice{
 		OperationId:     "switch",
 		Workflow:        "build",
@@ -218,22 +278,49 @@ func checkSelection(
 		Revision:        nil,
 	}
 	r, e := c.SelectWorkflowWithResponse(ctx, id, b)
+	// Assert the operator must confirm the observed revision.
 	require.NoError(t, e)
 	require.NotNil(t, r.JSON409)
-	// Act with a stale revision and then the reviewed revision.
+
+	// Act with a stale revision.
 	b.RunId = &old.RunId
 	b.Revision = new(old.Revision + 1)
 	r, e = c.SelectWorkflowWithResponse(ctx, id, b)
+	// Assert a stale observation cannot confirm a replacement.
 	require.NoError(t, e)
 	require.NotNil(t, r.JSON409)
+
+	// Act on the correct revision but request the current definition.
 	b.Revision = &old.Revision
+	b.Workflow = old.WorkflowId
+	r, e = c.SelectWorkflowWithResponse(ctx, id, b)
+	// Assert both refusals preserve the active run and history.
+	require.NoError(t, e)
+	require.NotNil(t, r.JSON409)
+	require.Equal(t, before, snapshot().Workflows)
+
+	// Arrange a failure after the predecessor update and workflow activity writes.
+	inject(
+		`CREATE TRIGGER reject_switch BEFORE INSERT ON managed_operations BEGIN SELECT RAISE(ABORT,'no receipt'); END`,
+	)
+	// Act with a confirmed change.
+	b.Workflow = "build"
+	r, e = c.SelectWorkflowWithResponse(ctx, id, b)
+	// Assert the failed receipt rolls back the replacement.
+	require.NoError(t, e)
+	require.NotNil(t, r.JSON500)
+	require.Equal(t, before, snapshot().Workflows)
+	inject(`DROP TRIGGER reject_switch`)
+
+	// Act by retrying the same operation and then replaying it.
 	r, e = c.SelectWorkflowWithResponse(ctx, id, b)
 	require.NoError(t, e)
 	require.NotNil(t, r.JSON202, string(r.Body))
-	// Assert a duplicate request returns the same successor.
 	replay, e := c.SelectWorkflowWithResponse(ctx, id, b)
 	require.NoError(t, e)
+	// Assert exactly one new successor.
 	require.Equal(t, r.JSON202, replay.JSON202)
 	require.NotEqual(t, old.RunId, *r.JSON202.RunId)
-	require.Len(t, snapshot().Workflows, 2)
+	require.Len(t, snapshot().Workflows, len(before)+1)
+	return *r.JSON202.RunId
 }

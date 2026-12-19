@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -32,8 +31,6 @@ const (
 	argContinue     = "--continue"
 	shortContinue   = "-c"
 	builtinMCP      = "builtin:mcp"
-	bridgeCommand   = "mcp"
-	bridgeURL       = "--url"
 	extensionFile   = "subfleet.js"
 	guidanceFile    = "guidance"
 	privateFileMode = 0o600
@@ -57,14 +54,13 @@ func (e Extension) Refresh(guidance string) error {
 }
 
 func validateManaged(open uc.ManagedOpen, args []string) error {
-	if open.Proof == "" || open.DaemonURL == "" || open.ListedTools == nil || open.Guidance == "" {
-		return errors.New("missing managed Pi bridge or guidance")
+	if err := open.Validate(); err != nil {
+		return err
 	}
-	for _, arg := range args {
-		flag, _, _ := strings.Cut(arg, "=")
+	for _, flag := range optionFlags(args) {
 		switch flag {
 		case argExtension, shortExtension, argNoMCP, argNoApprove, shortNoApprove, argNoSession, sessionPath,
-			argResume, shortResume, argContinue, shortContinue, ArgFork, ArgEndOptions, argMode, ArgSessionID:
+			argResume, shortResume, argContinue, shortContinue, ArgFork, ArgEndOptions:
 			return fmt.Errorf("configured Pi option %q conflicts with managed startup", flag)
 		}
 	}
@@ -124,7 +120,7 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 }
 
 func (e Extension) install(open uc.ManagedOpen) error {
-	exe, err := os.Executable()
+	exe, args, err := proc.ManagedBridge(open.DaemonURL)
 	if err != nil {
 		return err
 	}
@@ -133,7 +129,7 @@ func (e Extension) install(open uc.ManagedOpen) error {
 		return writeErr
 	}
 	config, err := json.Marshal(map[string]any{
-		"command": exe, "args": []string{bridgeCommand, bridgeURL, open.DaemonURL},
+		"command": exe, "args": args,
 		"proofEnv": env.ManagedProofEnv, "nonce": e.Nonce, "guidance": path,
 	})
 	if err != nil {

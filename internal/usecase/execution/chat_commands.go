@@ -80,10 +80,11 @@ func (m *managedRuntime) selectWorkflow(r ManagedRecord, req chat.Request) (Mana
 				),
 			)
 		}
-		if prior.Definition.ID == req.Workflow {
-			return rejected(r.State, "workflow", workflow.ErrSameWorkflow)
+		next, replaceErr := prior.Replace(def, mo.None[string]())
+		if replaceErr != nil {
+			return rejected(r.State, "workflow", replaceErr)
 		}
-		c.Workflow = mo.Some(prior.Replace(def))
+		c.Workflow = mo.Some(next)
 		c.Record.Run = mo.Some(prior)
 	} else {
 		if req.RunID != "" || req.Revision != 0 {

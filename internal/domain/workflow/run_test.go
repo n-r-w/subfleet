@@ -129,18 +129,44 @@ func TestRunActiveStageProjection(t *testing.T) {
 	})
 }
 
+// TestReplaceSameWorkflow verifies a revised definition with the same ID cannot supersede a run.
+func TestReplaceSameWorkflow(t *testing.T) {
+	t.Parallel()
+	// Arrange two publications of the same workflow.
+	def := Definition{
+		ID:          "audit",
+		Description: "Audit",
+		Prompt:      mo.None[string](),
+		Initial:     "plan",
+		Stages:      nil,
+		Order:       nil,
+		Transitions: nil,
+	}
+	run := def.Start()
+	before := run
+	def.Description = "Updated audit"
+
+	// Act on the new publication.
+	_, err := run.Replace(def, mo.Some("different task"))
+
+	// Assert the original run remains active at its previous revision.
+	require.ErrorIs(t, err, ErrSameWorkflow)
+	require.Equal(t, before, run)
+}
+
 func newTestRun(def Definition, status string, route []string) Run {
 	return Run{
-		ID:         "run-1",
-		Definition: def,
-		Revision:   1,
-		Status:     status,
-		Route:      route,
-		Visited:    map[string]bool{"plan": true},
-		LastGround: mo.None[string](),
-		LastBasis:  mo.None[string](),
-		Reason:     mo.None[string](),
-		Successor:  mo.None[string](),
-		UpdatedAt:  time.Time{},
+		ID:              "run-1",
+		TaskDescription: "",
+		Definition:      def,
+		Revision:        1,
+		Status:          status,
+		Route:           route,
+		Visited:         map[string]bool{"plan": true},
+		LastGround:      mo.None[string](),
+		LastBasis:       mo.None[string](),
+		Reason:          mo.None[string](),
+		Successor:       mo.None[string](),
+		UpdatedAt:       time.Time{},
 	}
 }
