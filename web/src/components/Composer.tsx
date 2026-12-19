@@ -102,7 +102,7 @@ export function Composer({
         label: 'Run command',
         intent: `command:${version}`,
         issue,
-        disabled: disabled || submitted || !can_send || !!issue,
+        disabled: disabled || submitted || !can_send || chat.status !== 'ready' || !!issue,
         run: () => submit('command', { text, ...command }),
       };
     }
@@ -201,7 +201,7 @@ export function Composer({
             work={work}
             epoch={epoch}
             controls={controls}
-            disabled={disabled || (!can_send && !working)}
+            disabled={disabled || (chat.status !== 'ready' && !working)}
           />
         )}
         <div className="sf-submit">

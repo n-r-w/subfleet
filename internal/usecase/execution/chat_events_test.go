@@ -13,6 +13,22 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// TestMissingContinuation requires a native identity only once delivery may have occurred.
+func TestMissingContinuation(t *testing.T) {
+	t.Parallel()
+	for _, delivery := range []execution.Attempt{
+		execution.Preparing, execution.Refused, execution.Dispatching, execution.Acknowledged, execution.Uncertain,
+	} {
+		// Arrange an attempt with no durable native ID.
+		r := begin(ManagedRecord{}, chat.Message{}, false)
+		r.State.Delivery = delivery
+		// Act before binding a native conversation.
+		missing := r.missingContinuation()
+		// Assert only potentially delivered input needs continuity.
+		require.Equal(t, delivery != execution.Preparing && delivery != execution.Refused, missing, delivery)
+	}
+}
+
 // TestSettlementBeforeEvidenceWake keeps a resumable handle when tool evidence precedes its notification.
 func TestSettlementBeforeEvidenceWake(t *testing.T) {
 	t.Parallel()

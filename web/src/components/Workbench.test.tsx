@@ -354,12 +354,92 @@ describe('Managed workbench', () => {
     [{ error: 'Continuity lost' }, 'Failed'],
     [{}, 'Idle'],
   ] as const)('shows a released chat with %o as %s', async (result, label) => {
-    const chat = { ...ready, status: 'released', can_send: false, can_open: true, ...result };
+    const chat = { ...ready, status: 'released', can_send: true, can_open: true, ...result };
     peer((path) => (path === 'tasks/orch-alpha' ? Response.json({ ...managed, chat }) : undefined));
     browse('/tasks/orch-alpha');
     await connect();
     expect(await screen.findByText(label)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Resume chat' })).toBeEnabled();
+  });
+
+  it('sends directly from a released chat but keeps stale live controls disabled', async () => {
+    const sent: Record<string, string>[] = [];
+    const controls = {
+      models: [{ model: 'Vision', thinking: [] }],
+      commands: [{ name: '/explain', source: 'peer' }],
+      capability_revision: 2,
+      queue: [],
+      can_queue: false,
+    };
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: { ...ready, status: 'released', can_open: true, controls },
+        });
+      if (path === 'tasks/orch-alpha/messages') {
+        sent.push(body);
+        return Response.json({
+          operation_id: body.operation_id,
+          kind: 'send',
+          task_id: task.id,
+          disposition: 'completed',
+          delivery: 'acknowledged',
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    const field = await screen.findByLabelText('Instruction');
+    await connect();
+    typeText(field, '/explain details');
+    expect(screen.getByRole('button', { name: /Run command/ })).toBeDisabled();
+    expect(screen.getByLabelText('Model')).toBeDisabled();
+    typeText(field, 'continue');
+    const send = screen.getByRole('button', { name: /Send/ });
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
+    await waitFor(() => expect(sent).toEqual([expect.objectContaining({ text: 'continue' })]));
+  });
+
+  it('shows exceptional delivery and answer states without routine success badges', async () => {
+    const timeline = [
+      ...[undefined, 'refused', 'uncertain', 'acknowledged'].map((delivery, index) => {
+        const row = activity(
+          index + 1,
+          'input_sent',
+          `Request ${index}`,
+          false,
+          index + 1,
+          'instruction',
+        );
+        return { ...row, chat: { ...row.chat, delivery } };
+      }),
+      activity(5, 'turn_steered', 'Correction', false, 5),
+      activity(6, 'text', 'In progress', false, 6),
+      ...['failed', 'stopped', 'completed'].map((outcome, index) => ({
+        ...activity(index + 7, 'turn_finished', `Reply ${index}`, false, index + 7),
+        outcome,
+      })),
+    ];
+    peer((path) =>
+      path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
+    );
+    browse('/tasks/orch-alpha');
+    await connect();
+    await waitFor(() => expect(screen.getByText('Reply 2')).toBeVisible());
+    for (const state of [
+      'Pending',
+      'refused',
+      'uncertain',
+      'Steered',
+      'Partial',
+      'failed',
+      'stopped',
+    ])
+      expect(screen.getByText(state)).toBeVisible();
+    expect(screen.getByText('Request 3')).toBeVisible();
+    expect(screen.queryByText('Accepted')).toBeNull();
+    expect(screen.queryByText('completed')).toBeNull();
   });
 
   it('cancels a content-free resume but stops active turns and descendants', async () => {
@@ -588,16 +668,16 @@ describe('Managed workbench', () => {
   it('recovers the exact original submission explicitly after a missing receipt, not a later draft', async () => {
     const sent: Record<string, string>[] = [];
     const opens: Record<string, string>[] = [];
-    let released = false;
+    let failed = false;
     peer((path, body) => {
-      if (path === 'tasks/orch-alpha' && released)
+      if (path === 'tasks/orch-alpha' && failed)
         return Response.json({
           ...managed,
-          chat: { ...ready, status: 'released', can_send: false, can_open: true },
+          chat: { ...ready, status: 'failed', can_send: false, can_open: true },
         });
       if (path.endsWith('/open')) {
         opens.push(body);
-        released = false;
+        failed = false;
         return Response.json({
           operation_id: body.operation_id,
           kind: 'open',
@@ -627,10 +707,10 @@ describe('Managed workbench', () => {
     const retry = await screen.findByRole('button', { name: 'Retry original request' });
     typeText(field, 'new draft');
     expect(screen.getByText('original draft')).toBeInTheDocument();
-    // An idle release requires a content-free reopen, never a new Send.
-    released = true;
+    // A launch failure requires a content-free reopen, never a new Send.
+    failed = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    const reopen = await screen.findByRole('button', { name: 'Resume chat' });
+    const reopen = await screen.findByRole('button', { name: 'Retry launch' });
     expect(retry).toBeDisabled();
     expect(reopen).toBeEnabled();
     fireEvent.click(reopen);
@@ -1044,8 +1124,10 @@ describe('Managed workbench', () => {
 
       // Assert complete, ordered messages with original attachment and copy payloads.
       const first = await screen.findByText('Original request');
+      await waitFor(() => expect(first).toBeVisible());
       const instruction = within(first.closest('article') ?? first);
-      await waitFor(() => expect(instruction.getByText('Accepted')).toBeVisible());
+      expect(instruction.queryByText('Pending')).toBeNull();
+      expect(instruction.queryByText('Accepted')).toBeNull();
       expect(instruction.getByRole('img', { name: 'Attachment 1' })).toHaveAttribute(
         'src',
         '/api/v1/web/tasks/orch-alpha/images/preview',

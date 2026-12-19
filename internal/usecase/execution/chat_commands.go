@@ -21,44 +21,68 @@ func rejected(v chat.State, field string, cause error) (ManagedChange, error) {
 	}
 }
 
-func (m *managedRuntime) admit(r ManagedRecord, a *chatActor, i chat.Intent, req chat.Request) (ManagedChange, error) {
+func (m *managedRuntime) admit(
+	r ManagedRecord,
+	a *chatActor,
+	i chat.Intent,
+	req chat.Request,
+	proof *ManagedProof,
+) (ManagedChange, error) {
 	if fault, ok := m.services.Signals.ChatFaults()[r.State.ID]; ok && fault.Version == r.State.Version {
 		return rejected(fault, "task", errors.New(fault.Diagnostic))
 	}
-	c := change(r)
-	v := &c.Record.State
-	if i.Kind != chat.Edit && i.Kind != chat.Withdraw && (a == nil || a.epoch != v.Epoch) {
-		return ManagedChange{}, unavailable(*v)
+	v := r.State
+	if i.Kind == chat.Send && !v.CanSend() {
+		return ManagedChange{}, unavailable(v)
+	}
+	reopen := i.Kind == chat.Send && v.Status == chat.Released
+	if !reopen && i.Kind != chat.Edit && i.Kind != chat.Withdraw && (a == nil || a.epoch != v.Epoch) {
+		return ManagedChange{}, unavailable(v)
 	}
 	images, err := v.ResolveImages(i.Kind, req)
 	if err != nil {
-		return rejected(*v, "images", err)
+		return rejected(v, "images", err)
 	}
+	if i.Kind != chat.Send {
+		return m.admitControl(r, i, req, images)
+	}
+	c := change(r)
+	if reopen {
+		c, *proof = m.openChat(r)
+	}
+	msg := c.Record.State.NewMessage(req.Text, images)
+	c.Record = begin(c.Record, msg, false)
+	if reopen {
+		c.Record.State.Status = chat.Starting
+	}
+	return c, nil
+}
+
+func (m *managedRuntime) admitControl(
+	r ManagedRecord,
+	i chat.Intent,
+	req chat.Request,
+	images []chat.Image,
+) (ManagedChange, error) {
 	switch i.Kind {
-	case chat.Send:
-		if !v.CanSend() {
-			return ManagedChange{}, unavailable(*v)
-		}
-		msg := v.NewMessage(req.Text, images)
-		c.Record = begin(c.Record, msg, false)
 	case chat.Queue, chat.Withdraw, chat.Edit, chat.Resume:
 		return queueCommand(r, i, req, images)
 	case chat.Settings:
-		if !v.Select(req) {
-			return rejected(*v, "settings", errors.New("stale or unsupported model and thinking selection"))
+		if !r.State.Select(req) {
+			return rejected(r.State, "settings", errors.New("stale or unsupported model and thinking selection"))
 		}
+		return change(r), nil
 	case chat.Native, chat.Steer:
 		return admitAction(r, i, req, images)
 	case chat.Workflow:
 		return m.selectWorkflow(r, req)
 	default:
-		return ManagedChange{}, unavailable(*v)
+		return ManagedChange{}, unavailable(r.State)
 	}
-	return c, nil
 }
 
 func (m *managedRuntime) selectWorkflow(r ManagedRecord, req chat.Request) (ManagedChange, error) {
-	if !r.State.CanSend() {
+	if !r.State.ReadyIdle() {
 		return ManagedChange{}, unavailable(r.State)
 	}
 	def, err := m.services.Catalog.ManagedDefinition(req.Workflow, req.CatalogRevision)
@@ -198,7 +222,7 @@ func admitAction(r ManagedRecord, i chat.Intent, req chat.Request, images []chat
 		if !v.CanSteer() || req.AttemptID != v.Version.AttemptID {
 			return rejected(*v, "steer_attempt", chat.ErrUnavailable)
 		}
-	} else if !v.CanSend() || !v.Controls.Capabilities.Advertises(req.Text, req.Command) {
+	} else if !v.ReadyIdle() || !v.Controls.Capabilities.Advertises(req.Text, req.Command) {
 		return rejected(*v, "command", chat.ErrUnavailable)
 	}
 	v.Active = mo.Some(chat.Action{

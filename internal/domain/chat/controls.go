@@ -147,7 +147,7 @@ func (s State) CanSteer() bool {
 }
 
 // CanResume requires an idle handle and held work.
-func (s State) CanResume() bool { return s.CanSend() && s.Controls.Paused && len(s.Queue) > 0 }
+func (s State) CanResume() bool { return s.ReadyIdle() && s.Controls.Paused && len(s.Queue) > 0 }
 
 // Current binds a selection to its originating snapshot.
 func (s State) Current(r Request) bool {
@@ -157,7 +157,7 @@ func (s State) Current(r Request) bool {
 // Select changes only the desired pair for the next ordinary turn.
 func (s *State) Select(r Request) bool {
 	c := &s.Controls
-	if !s.CanSend() && !s.InFlight() || !s.Current(r) || r.Revision != c.SettingsRevision ||
+	if !s.ReadyIdle() && !s.InFlight() || !s.Current(r) || r.Revision != c.SettingsRevision ||
 		!c.Capabilities.Supports(r.Choice) {
 		return false
 	}
@@ -212,7 +212,7 @@ func (s *State) MutateQueue(kind string, r Request, images []Image) (Message, bo
 
 // Claim consumes only the oldest pending item and never implicitly releases a pause.
 func (s *State) Claim(resume bool) (Message, bool) {
-	if !s.CanSend() || len(s.Queue) == 0 || resume != s.Controls.Paused {
+	if !s.ReadyIdle() || len(s.Queue) == 0 || resume != s.Controls.Paused {
 		return Message{}, false
 	}
 	m := s.Queue[0]

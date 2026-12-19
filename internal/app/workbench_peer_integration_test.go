@@ -158,6 +158,9 @@ func managedPeer(
 		DoAndReturn(func(ctx context.Context, _ uc.PreparedLaunch, r uc.ManagedOpen,
 			events chan<- uc.DriverEvent,
 		) (uc.AgentHandle, error) {
+			if scenario == "auto-resume" && r.Request.AttemptID == 3 {
+				return nil, errors.New("resume failed")
+			}
 			select {
 			case opened <- fixtureOpen{
 				request:        r,
@@ -200,7 +203,7 @@ func managedPeer(
 	if scenario == "pause" {
 		submissions = 5
 	}
-	if scenario == "unsent" || scenario == "effect-first" || scenario == "wake-first" {
+	if scenario == "auto-resume" || scenario == "unsent" || scenario == "effect-first" || scenario == "wake-first" {
 		submissions++
 	}
 	handle.EXPECT().
@@ -220,6 +223,11 @@ func managedPeer(
 		}).
 		Times(submissions)
 
+	if scenario == "auto-resume" {
+		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(2)
+		peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(2)
+		handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any()).Return(nil)
+	}
 	if scenario == "restart" || scenario == "unsent" || scenario == "drain" || scenario == "stop-images" ||
 		scenario == "resume-before-stop" ||
 		scenario == "stop-tool" || scenario == "stop-tool-observed" {

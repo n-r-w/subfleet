@@ -189,7 +189,7 @@ func TestManagedFirstTurn(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 	for _, scenario := range []string{
-		"tool", "discovery", "output", "shutdown", "storage", "refusal", "restart", "unsent",
+		"tool", "discovery", "output", "shutdown", "storage", "refusal", "restart", "unsent", "auto-resume",
 		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
 		"replacement", "effect-first", "wake-first", "stop-before-resume", "drain-before-resume", "resume-before-stop",
 		"stop-command", "stop-command-failed", "stop-command-restart", "stop-command-failed-restart",
@@ -708,6 +708,11 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.Equal(t, proven, current.CanOpen)
 		if !proven {
 			require.Equal(t, "canceled", *current.Delivery)
+			require.False(t, current.CanSend)
+			message.OperationId = "blocked"
+			denied, sendErr := upload.SendMessage(ctx, t, client, id, message)
+			require.NoError(t, sendErr)
+			require.NotNil(t, denied.JSON409)
 			return
 		}
 		require.Equal(t, "acknowledged", *current.Delivery)
@@ -738,6 +743,79 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		if scenario == "drain" {
 			cancelResume()
 		}
+		return
+	}
+	if scenario == "auto-resume" {
+		// Arrange a completed turn and restart with its durable native identity.
+		finish := func() {
+			require.NoError(t, barrier(uc.TurnAccepted))
+			submittedDone <- nil
+			require.NoError(
+				t,
+				uc.NewSettlementEvent(open.request.Request.Epoch, execution.Settlement{}).
+					ForAttempt(input.AttemptID).
+					Publish(ctx, open.events),
+			)
+			watch(0, "ready")
+			require.Equal(t, new("acknowledged"), snapshot().Chat.Delivery)
+		}
+		restart := func() {
+			stop()
+			stop = nil
+			daemon, client, stop = start()
+		}
+		finish()
+		restart()
+		released := snapshot().Chat
+		require.Equal(t, "released", released.Status)
+		require.True(t, released.CanOpen)
+		require.True(t, released.CanSend)
+		require.False(t, released.Controls.CanSelectWorkflow)
+		checkReleasedControls(t, ctx, client, id, released.Epoch, options.JSON200.Revision)
+
+		// Act without a separate Open and replay before native readiness.
+		message.OperationId, message.Text = "continue", "follow up"
+		next, e := upload.SendMessage(ctx, t, client, id, message)
+		require.NoError(t, e)
+		require.NotNil(t, next.JSON202, string(next.Body))
+		require.Greater(t, next.JSON202.Epoch, released.Epoch)
+		require.Equal(t, new(int64(2)), next.JSON202.AttemptId)
+		replay, e := upload.SendMessage(ctx, t, client, id, message)
+		require.NoError(t, e)
+		require.Equal(t, next.JSON202, replay.JSON202)
+
+		// Assert a single resumed handle dispatches and settles the new attempt.
+		open = connect()
+		require.Equal(t, "native", open.request.Request.BackendID)
+		require.EqualValues(t, next.JSON202.Epoch, open.request.Request.Epoch)
+		select {
+		case input = <-submitted:
+			require.Equal(t, message.Text, input.Text)
+			require.EqualValues(t, 2, input.AttemptID)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		require.NoError(t, barrier(uc.GuidedInputSent))
+		finish()
+		require.Equal(t, new(operator.WebSessionOutcomeCompleted), snapshot().Chat.Outcome)
+
+		// Act after a second release with a peer that fails the next open.
+		restart()
+		message.OperationId = "failed-resume"
+		failed, e := upload.SendMessage(ctx, t, client, id, message)
+		require.NoError(t, e)
+		require.NotNil(t, failed.JSON202)
+		watch(0, "failed")
+		// Assert retry requires an explicit open, not another Send.
+		current := snapshot().Chat
+		require.True(t, current.CanOpen)
+		require.False(t, current.CanSend)
+		require.Equal(t, new("refused"), current.Delivery)
+		require.Equal(t, new(operator.WebSessionOutcomeFailed), current.Outcome)
+		message.OperationId = "failed-send"
+		denied, e := upload.SendMessage(ctx, t, client, id, message)
+		require.NoError(t, e)
+		require.NotNil(t, denied.JSON409)
 		return
 	}
 	if scenario == "effect-first" || scenario == "wake-first" {

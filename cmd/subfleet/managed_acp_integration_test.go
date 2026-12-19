@@ -264,9 +264,13 @@ orchestrator:
 		require.Nil(t, v.Chat.Delivery)
 		if scenario != "startup-retry" && scenario != "startup-late" {
 			require.Equal(t, "session/new\n", string(calls))
-			require.False(t, v.Chat.CanSend)
 			if scenario == "startup-listed" {
 				require.Equal(t, "failed", v.Chat.Status)
+				require.False(t, v.Chat.CanSend)
+			} else {
+				require.Equal(t, "released", v.Chat.Status)
+				require.True(t, v.Chat.CanSend)
+				require.False(t, v.Chat.Controls.CanSelectWorkflow)
 			}
 			return
 		}

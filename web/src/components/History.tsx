@@ -95,14 +95,8 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
           {speaker ?? (kind === 'turn_finished' ? 'Turn' : kind.replaceAll('_', ' '))}
         </strong>
         {answer && snapshot.task.configuration}
-        {prompt && (
-          <span>
-            {steer
-              ? 'Steered'
-              : chat.delivery === 'acknowledged'
-                ? 'Accepted'
-                : (chat.delivery ?? 'Pending')}
-          </span>
+        {prompt && (steer || chat.delivery !== 'acknowledged') && (
+          <span>{steer ? 'Steered' : (chat.delivery ?? 'Pending')}</span>
         )}
         {answer && kind !== 'turn_finished' && <span>Partial</span>}
         {id && (
@@ -111,7 +105,9 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
           </Button>
         )}
         {row.prompt_number && <span>#{row.prompt_number}</span>}
-        <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
+        {row.outcome && !(answer && row.outcome === 'completed') && (
+          <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
+        )}
         <span className="sf-message-time">
           {timestamp}
           {(prompt || answer) && text && <CopyButton message text={text} />}

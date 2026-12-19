@@ -51,6 +51,11 @@ type State struct {
 
 // CanSend permits direct corrections without releasing a held queue.
 func (s State) CanSend() bool {
+	return !s.Stopping && s.Active.IsNone() && (s.Status == Ready || s.Status == Released && !s.Blocked)
+}
+
+// ReadyIdle requires a live idle handle, not just a recoverable chat.
+func (s State) ReadyIdle() bool {
 	return !s.Stopping && s.Status == Ready && s.Active.IsNone()
 }
 

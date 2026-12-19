@@ -77,6 +77,49 @@ func checkCommands(
 	require.Nil(t, snapshot().Chat.AttemptId)
 }
 
+// checkReleasedControls verifies that Send eligibility does not authorize live commands.
+func checkReleasedControls(
+	t *testing.T,
+	ctx context.Context,
+	c *operator.ClientWithResponses,
+	id string,
+	epoch int64,
+	revision string,
+) {
+	t.Helper()
+	// Act with live-only requests against the released epoch.
+	workflow, err := c.SelectWorkflowWithResponse(ctx, id, operator.WebWorkflowChoice{
+		OperationId:     "switch",
+		Workflow:        "build",
+		CatalogRevision: revision,
+		RunId:           nil,
+		Revision:        nil,
+	})
+	require.NoError(t, err)
+	settings, err := c.ChangeSettingsWithResponse(ctx, id, operator.WebSettings{
+		OperationId:        "settings",
+		Epoch:              epoch,
+		CapabilityRevision: 1,
+		Revision:           0,
+		Model:              "model",
+		Thinking:           "",
+	})
+	require.NoError(t, err)
+	native, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
+		OperationId:        "native",
+		Text:               "/ping",
+		Epoch:              &epoch,
+		CapabilityRevision: new(int64(1)),
+		Command:            new("/ping"),
+		SteerAttempt:       nil,
+	})
+	require.NoError(t, err)
+	// Assert every live-only operation conflicts.
+	require.NotNil(t, workflow.JSON409)
+	require.NotNil(t, settings.JSON409, string(settings.Body))
+	require.NotNil(t, native.JSON409)
+}
+
 func advertiseCommands(t *testing.T, ctx context.Context, open fixtureOpen) uc.DriverEvent {
 	t.Helper()
 	event := uc.NewBarrierEvent(uc.CapabilitiesChanged, open.request.Request.Epoch)

@@ -146,7 +146,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 				}
 				c, proof = m.openChat(r)
 			default:
-				admitted, err := m.admit(r, a, i, req)
+				admitted, err := m.admit(r, a, i, req, &proof)
 				admitted.Uploads = req.Images
 				return admitted, err
 			}
@@ -314,7 +314,8 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 }
 
 func (r ManagedRecord) missingContinuation() bool {
-	return r.NativeID == "" && r.State.Delivery != ""
+	return r.NativeID == "" && r.State.Delivery != "" &&
+		r.State.Delivery != execution.Preparing && r.State.Delivery != execution.Refused
 }
 
 func releaseChat(r ManagedRecord) ManagedChange {

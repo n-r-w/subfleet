@@ -301,7 +301,7 @@ func (a *chatActor) deadline(timer *time.Timer) <-chan time.Time {
 		return timer.C
 	}
 	timer.Stop()
-	if !a.record.State.CanSend() || a.record.Settings.IdleTTLSeconds <= 0 {
+	if !a.record.State.ReadyIdle() || a.record.Settings.IdleTTLSeconds <= 0 {
 		return nil
 	}
 	timer.Reset(time.Duration(a.record.Settings.IdleTTLSeconds) * time.Second)
@@ -314,7 +314,7 @@ func (a *chatActor) expire(ctx context.Context) bool {
 		return true
 	}
 	return a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
-		if !r.State.CanSend() {
+		if !r.State.ReadyIdle() {
 			return ManagedChange{}, ErrStaleHandle
 		}
 		return releaseChat(r), nil
@@ -420,7 +420,8 @@ func prepareManaged(ctx context.Context, d ManagedDriver, r ManagedRecord) (Prep
 	switch {
 	case r.NativeID != "":
 		return d.PrepareResume(ctx, r.Prepared, r.CWD)
-	case r.State.Delivery != "" && r.State.Delivery != execution.Preparing:
+	case r.State.Blocked || r.State.Delivery == execution.Dispatching ||
+		r.State.Delivery == execution.Acknowledged || r.State.Delivery == execution.Uncertain:
 		return PreparedLaunch{}, errors.New(noContinuation)
 	case r.Prepared.HandlerID == "":
 		return d.PrepareManaged(ctx, r.Settings, r.CWD)

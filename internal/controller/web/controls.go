@@ -32,7 +32,7 @@ func mapControls(s chat.State) *webapi.WebControls {
 		ActiveOperation:    mo.EmptyableToOption(s.Active.OrEmpty().ID).ToPointer(),
 		CanQueue:           s.CanQueue(),
 		CanResume:          s.CanResume(),
-		CanSelectWorkflow:  s.CanSend(),
+		CanSelectWorkflow:  s.ReadyIdle(),
 		CanSteer:           s.CanSteer(),
 		CapabilityRevision: caps.Revision,
 		Steer:              caps.Steer,

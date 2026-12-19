@@ -66,6 +66,22 @@ func checkReleasedEdit(
 		ScopeToken:  scope.JSON200.ScopeToken,
 	}, false)
 
+	// Act with a new upload before a resumed handle has advertised image support.
+	released := snapshot().Chat
+	require.True(t, released.CanSend)
+	sent, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
+		OperationId:        "image-send",
+		Text:               "look",
+		SteerAttempt:       nil,
+		Command:            nil,
+		Epoch:              nil,
+		CapabilityRevision: nil,
+	}, data.Bytes())
+	// Assert rejection leaves the released epoch available for an explicit open.
+	require.NoError(t, err)
+	require.NotNil(t, sent.JSON409)
+	require.Equal(t, released, snapshot().Chat)
+
 	// Act with a replacement, then change only text while keeping all original images.
 	edit := operator.WebEditMessage{
 		OperationId: "replace",
