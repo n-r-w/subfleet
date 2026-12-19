@@ -15,19 +15,38 @@ type bridgeListing struct {
 	publish  func([]string)
 }
 
+type attemptDiscovery struct {
+	ready chan struct{}
+	tools []string
+}
+
 // IssueBinding does not authorize requests until Execution commits the verifier.
-// Each handle has an independent one-shot discovery signal, including failed opens.
+// Each handle has an independent readiness signal, while each open attempt gets its own inventory.
 func (s *Service) IssueBinding() executionuc.ManagedProof {
 	proof := rand.Text()
 	verifier := tokenVerifier(proof)
 	attempt := verifier
 	ready := make(chan struct{})
-	s.mu.Lock()
-	var tools []string
-	s.listings[attempt] = bridgeListing{
-		verifier: verifier,
-		publish:  func(names []string) { tools = names; close(ready) },
+	readyClosed := false
+	current := &attemptDiscovery{
+		ready: make(chan struct{}),
+		tools: nil,
 	}
+	makeListing := func(state *attemptDiscovery) bridgeListing {
+		return bridgeListing{
+			verifier: verifier,
+			publish: func(names []string) {
+				state.tools = names
+				close(state.ready)
+				if !readyClosed {
+					readyClosed = true
+					close(ready)
+				}
+			},
+		}
+	}
+	s.mu.Lock()
+	s.listings[attempt] = makeListing(current)
 	s.mu.Unlock()
 	return executionuc.ManagedProof{
 		Proof:    proof,
@@ -38,20 +57,26 @@ func (s *Service) IssueBinding() executionuc.ManagedProof {
 			defer s.mu.Unlock()
 			// Serialize replacement with discovery and retirement. Keep the handle
 			// secret intact for driver redaction; the nonce only correlates attempts.
-			listing := s.listings[attempt]
-			if listing.publish == nil {
+			if _, live := s.listings[attempt]; !live {
 				return "", false
 			}
 			next := proof + "." + rand.Text()
 			delete(s.listings, attempt)
 			attempt = tokenVerifier(next)
-			s.listings[attempt] = listing
+			current = &attemptDiscovery{
+				ready: make(chan struct{}),
+				tools: nil,
+			}
+			s.listings[attempt] = makeListing(current)
 			return next, true
 		},
 		ListedTools: func(ctx context.Context) ([]string, error) {
+			s.mu.Lock()
+			state := current
+			s.mu.Unlock()
 			select {
-			case <-ready:
-				return tools, nil
+			case <-state.ready:
+				return state.tools, nil
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}

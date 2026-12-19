@@ -142,7 +142,7 @@ func replaceBridgeProof(open executionuc.ManagedOpen, server *handshake.MCPServe
 	}
 	proof, ok := open.RetryProof()
 	if !ok {
-		return errors.New("ACP startup retry after bridge discovery requires a fresh binding")
+		return errors.New("ACP startup retry requires an active bridge binding")
 	}
 	server.Env[0].Value = proof
 	return nil

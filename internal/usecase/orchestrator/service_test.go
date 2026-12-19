@@ -249,6 +249,65 @@ func TestRetiredDiscovery(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestRetryProofAfterDiscoveryRotatesAttempt verifies startup retries can rotate the proof
+// after an earlier attempt already discovered tools, without reusing stale inventory or panicking.
+func TestRetryProofAfterDiscoveryRotatesAttempt(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an issued binding whose first attempt verifies and completes discovery.
+	repo := NewMockRepository(gomock.NewController(t))
+	service := New(repo, nil, nil, time.Now)
+	issued := service.IssueBinding()
+	repo.EXPECT().LookupBinding(gomock.Any(), issued.Verifier).Return(BoundOwner{
+		Binding: delegation.ManagedBinding{
+			Owner: "orch-1",
+			Epoch: 1,
+		},
+		HasSessions: false,
+		HasRuns:     false,
+	}, nil).Times(2)
+
+	firstCaller, err := service.VerifyBinding(t.Context(), issued.Proof)
+	require.NoError(t, err)
+	firstCaller.ToolsListed([]string{"init"})
+	select {
+	case <-issued.Ready:
+	default:
+		t.Fatal("first discovery did not close handle readiness")
+	}
+	firstTools, err := issued.ListedTools(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []string{"init"}, firstTools)
+
+	// Act by rotating the proof for a startup retry after attempt #1 already listed tools.
+	replacement, ok := issued.RetryProof()
+	require.True(t, ok)
+
+	// Assert the old proof is revoked and ListedTools waits for the new attempt's inventory.
+	_, err = service.VerifyBinding(t.Context(), issued.Proof)
+	require.Error(t, err)
+	waitCtx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	_, err = issued.ListedTools(waitCtx)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	// Act by completing discovery on attempt #2 with the rotated proof.
+	secondCaller, err := service.VerifyBinding(t.Context(), replacement)
+	require.NoError(t, err)
+	secondCaller.ToolsListed([]string{"init", "workflow_find"})
+
+	// Assert attempt #2 inventory is returned without panicking on the already-closed Ready channel.
+	secondTools, err := issued.ListedTools(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []string{"init", "workflow_find"}, secondTools)
+
+	// Act & Assert: retiring the binding blocks further proof rotation.
+	issued.Retire()
+	retiredProof, ok := issued.RetryProof()
+	require.False(t, ok)
+	require.Empty(t, retiredProof)
+}
+
 // TestInitializeRecordsRootOrchestratorOrigin verifies root cwd resolution, non-fatal failures, and delegated omission.
 func TestInitializeRecordsRootOrchestratorOrigin(t *testing.T) {
 	t.Parallel()

@@ -31,7 +31,7 @@ type ManagedOpen struct {
 	DaemonURL   string // Current loopback origin for subfleet mcp --url, including on cold resume.
 	Request     LaunchRequest
 	Proof       string
-	RetryProof  func() (string, bool)                   // Replace an unused bridge proof before another native open.
+	RetryProof  func() (string, bool)                   // Rotate the attempt bridge proof before another native open.
 	ListedTools func(context.Context) ([]string, error) // First SDK inventory for this binding.
 	Guidance    string
 }

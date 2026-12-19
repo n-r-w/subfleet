@@ -161,6 +161,11 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				require.Error(t, listErr)
 				replacement = servers[0].(map[string]any)
 			case scenario != "ignored" && (!transient || scenario == "startup-listed"):
+				if client != nil && scenario == "startup-listed" {
+					// Assert the earlier discovered bridge is revoked once startup retries with a rotated proof.
+					_, listErr := client.ListTools(t.Context(), nil)
+					require.Error(t, listErr)
+				}
 				client = connectACPBridge(t, servers[0].(map[string]any))
 				require.Contains(t, inventory(t, t.Context(), client), "subagent_start")
 			}

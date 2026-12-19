@@ -309,20 +309,15 @@ orchestrator:
 	}
 	v := wait(settled)
 	if strings.HasPrefix(scenario, "startup-") {
-		// Assert only an unused binding can retry, without an implicit prompt or an abandoned session ID.
+		// Assert startup retries rotate the bridge proof cleanly without an implicit prompt or abandoned session ID.
 		calls, e := os.ReadFile(filepath.Join(dir, "startup-calls"))
 		require.NoError(t, e)
 		require.Nil(t, v.Chat.Delivery)
-		if scenario != "startup-retry" && scenario != "startup-late" {
+		if scenario == "startup-cancel" {
 			require.Equal(t, "session/new\n", string(calls))
-			if scenario == "startup-listed" {
-				require.Equal(t, "failed", v.Chat.Status)
-				require.False(t, v.Chat.CanSend)
-			} else {
-				require.Equal(t, "released", v.Chat.Status)
-				require.True(t, v.Chat.CanSend)
-				require.True(t, v.Chat.Controls.CanSelectWorkflow)
-			}
+			require.Equal(t, "released", v.Chat.Status)
+			require.True(t, v.Chat.CanSend)
+			require.True(t, v.Chat.Controls.CanSelectWorkflow)
 			return
 		}
 		require.Equal(t, "session/new\nsession/new\n", string(calls))
