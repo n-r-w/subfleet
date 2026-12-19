@@ -45,7 +45,7 @@ func (s *Service) OpenManaged(ctx context.Context, prepared uc.PreparedLaunch, o
 	readerCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	transport := submission.NewTransport(p, done, open.Request.Epoch, events)
-	transport.Attach(extension)
+	transport.Attach(extension, open.Proof)
 	h := &managedHandle{
 		handle: &handle{
 			process:    p,

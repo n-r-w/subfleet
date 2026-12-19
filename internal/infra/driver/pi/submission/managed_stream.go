@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -18,6 +19,9 @@ const (
 	uiInput       = "input"
 	uiEditor      = "editor"
 	uiNotify      = "notify"
+	notifyWarning = "warning"
+	notifyError   = "error"
+	redactedProof = "[redacted]"
 	textDelta     = "text_delta"
 	thinkingDelta = "thinking_delta"
 )
@@ -27,9 +31,23 @@ func managedUI(record framing.Envelope) bool {
 		record.Type == framing.EventExtensionError && record.Event != framing.ExtensionCommandEvent
 }
 
+func (d *startupDiagnostics) record(ctx context.Context, severity, message string) {
+	d.mu.Lock()
+	if d.proof == "" {
+		d.mu.Unlock()
+		return
+	}
+	message = strings.ReplaceAll(message, d.proof, redactedProof)
+	const notice = "Pi startup %s: %s"
+	d.notices = append(d.notices, fmt.Sprintf(notice, severity, message))
+	d.mu.Unlock()
+
+	slog.WarnContext(ctx, "Pi startup notification", "severity", severity, "message", message)
+}
+
 // observeUI accepts only a launch-scoped readiness report. Unrelated notices
 // are not instructions, readiness evidence or proof of execution.
-func (m *managedSession) observeUI(record framing.Envelope) error {
+func (m *managedSession) observeUI(ctx context.Context, record framing.Envelope) error {
 	if record.Type == framing.EventExtensionError {
 		return fmt.Errorf(
 			"managed Pi extension %s failed during %s: %s",
@@ -43,15 +61,22 @@ func (m *managedSession) observeUI(record framing.Envelope) error {
 		return fmt.Errorf("unsupported interactive Pi request: %s", record.Method)
 	case uiNotify:
 		var text string
-		var report readiness
-		isReadiness := json.Unmarshal(record.Message, &text) == nil &&
-			json.Unmarshal([]byte(text), &report) == nil && report.Nonce != ""
-		if !isReadiness {
-			return nil
+		if json.Unmarshal(record.Message, &text) == nil {
+			return m.observeNotice(ctx, record.NotifyType, text)
 		}
-		if report.Nonce != m.extension.Nonce {
-			return errors.New("wrong Pi extension readiness nonce")
-		}
+	}
+	return nil
+}
+
+func (m *managedSession) observeNotice(ctx context.Context, severity, text string) error {
+	var report readiness
+	isReadiness := json.Unmarshal([]byte(text), &report) == nil && report.Nonce != ""
+	if isReadiness && report.Nonce != m.extension.Nonce {
+		return errors.New("wrong Pi extension readiness nonce")
+	}
+	if severity == notifyWarning || severity == notifyError {
+		m.startup.record(ctx, severity, text)
+	} else if isReadiness {
 		select {
 		case m.ready <- report:
 		default:

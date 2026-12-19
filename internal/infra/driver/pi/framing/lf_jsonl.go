@@ -93,6 +93,7 @@ type Envelope struct {
 	Steering      []string        `json:"steering"`
 	FollowUp      []string        `json:"followUp"`
 	Method        string          `json:"method"`
+	NotifyType    string          `json:"notifyType"`
 	Update        AssistantUpdate `json:"assistantMessageEvent"`
 	ToolCallID    string          `json:"toolCallId"`
 	ToolName      string          `json:"toolName"`

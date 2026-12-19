@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/samber/mo"
 
@@ -37,25 +38,68 @@ type readiness struct {
 	Selection mo.Option[nativeState] `json:"selection"`
 }
 
-// managedSession belongs to the serialized command worker. Only the readiness channel
-// and immutable extension identity are shared with the ordered reader.
+// The ordered reader can report a terminal failure to the actor before Qualify
+// sees readerDone. Both paths need the same startup evidence.
+type startupDiagnostics struct {
+	mu      sync.Mutex
+	proof   string
+	notices []string
+	failure error
+}
+
+func (d *startupDiagnostics) readerFailure(err error) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.proof == "" {
+		return err
+	}
+	if strings.Contains(err.Error(), d.proof) {
+		err = errors.New(strings.ReplaceAll(err.Error(), d.proof, redactedProof))
+	}
+	d.failure = err
+	return joinDiagnostic(err, strings.Join(d.notices, "\n"))
+}
+
+func (d *startupDiagnostics) finish(err error) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	err = errors.Join(err, d.failure)
+	if err != nil {
+		err = joinDiagnostic(err, strings.Join(d.notices, "\n"))
+	}
+	d.proof, d.notices, d.failure = "", nil, nil
+	return err
+}
+
+// Only the serialized command worker updates capabilities.
 type managedSession struct {
 	extension launch.Extension
 	ready     chan readiness
+	startup   startupDiagnostics
 	caps      chat.Capabilities
 }
 
 // Attach installs the extension rendezvous before starting the stdout reader.
-func (t *Transport) Attach(ext launch.Extension) {
+func (t *Transport) Attach(ext launch.Extension, proof string) {
 	t.managed = &managedSession{
 		extension: ext,
 		ready:     make(chan readiness, 1),
-		caps:      chat.Capabilities{},
+		startup: startupDiagnostics{
+			mu:      sync.Mutex{},
+			proof:   proof,
+			notices: nil,
+			failure: nil,
+		},
+		caps: chat.Capabilities{},
 	}
 }
 
 // Qualify requires the launch nonce, tool exposure and a verified idle session, not a test prompt.
 func (t *Transport) Qualify(ctx context.Context, snapshot launch.Snapshot, open uc.ManagedOpen) error {
+	return t.managed.startup.finish(t.qualify(ctx, snapshot, open))
+}
+
+func (t *Transport) qualify(ctx context.Context, snapshot launch.Snapshot, open uc.ManagedOpen) error {
 	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
 	var report readiness
@@ -64,7 +108,7 @@ func (t *Transport) Qualify(ctx context.Context, snapshot launch.Snapshot, open 
 	case <-t.readerDone:
 		return errors.New("backend Pi closed before managed startup")
 	case <-ctx.Done():
-		return fmt.Errorf("wait for Pi extension and active Subfleet tools (check mcp.json overrides): %w", ctx.Err())
+		return fmt.Errorf("wait for Pi extension and active Subfleet tools: %w", ctx.Err())
 	}
 	if err := report.checkTools(ctx, open); err != nil {
 		return err
@@ -94,7 +138,7 @@ func (r readiness) checkTools(ctx context.Context, open uc.ManagedOpen) error {
 	tools := r.Tools
 	listed, err := open.ListedTools(ctx)
 	if err != nil {
-		return fmt.Errorf("verify bound Pi bridge (check mcp.json overrides): %w", err)
+		return fmt.Errorf("verify bound Pi bridge: %w", err)
 	}
 	for _, name := range listed {
 		if !slices.Contains(tools, subfleetPrefix+name) {

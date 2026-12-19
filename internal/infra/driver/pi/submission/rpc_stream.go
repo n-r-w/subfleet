@@ -64,7 +64,8 @@ func (s *Stream) Consume(
 	observeRecord func(context.Context, *Stream, framing.Envelope) error,
 ) error {
 	if t.managed != nil && managedUI(record) {
-		if err := t.managed.observeUI(record); err != nil {
+		if err := t.managed.observeUI(ctx, record); err != nil {
+			err = t.managed.startup.readerFailure(err)
 			_ = executionuc.NewObservationLostEvent(t.epoch, err).Publish(ctx, t.events)
 			return err
 		}

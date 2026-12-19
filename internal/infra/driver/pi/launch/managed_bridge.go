@@ -30,7 +30,6 @@ const (
 	shortResume     = "-r"
 	argContinue     = "--continue"
 	shortContinue   = "-c"
-	builtinMCP      = "builtin:mcp"
 	extensionFile   = "subfleet.js"
 	guidanceFile    = "guidance"
 	privateFileMode = 0o600
@@ -67,8 +66,7 @@ func validateManaged(open uc.ManagedOpen, args []string) error {
 	return nil
 }
 
-// StartManaged loads only the RPC bootstrap and builtin MCP. The owner might have installed
-// startup hooks or file-based MCP entries, neither of which proves this epoch's readiness.
+// StartManaged loads only the bootstrap, which installs Pi's MCP connector with the managed namespace reserved.
 func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, events chan<- uc.DriverEvent,
 	buildArgs func(Snapshot, string, bool) []string,
 ) (*proc.Process, Extension, error) {
@@ -106,7 +104,7 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 	if err = ext.install(open, restoreBranch); err != nil {
 		return nil, Extension{}, errors.Join(err, ext.Close())
 	}
-	args = append(args, argNoExtensions, argExtension, builtinMCP, argExtension, filepath.Join(dir, extensionFile))
+	args = append(args, argNoExtensions, argExtension, filepath.Join(dir, extensionFile))
 	if err = uc.NewBarrierEvent(uc.PrepareEffect, req.Epoch).Publish(ctx, events); err != nil {
 		return nil, Extension{}, errors.Join(err, ext.Close())
 	}

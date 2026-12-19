@@ -149,7 +149,7 @@ func TestWorkbenchPi(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
 		"resume", "alias", "inline", "inline-switch", "missing", "inventory", "nonce", "refused", "handled",
-		"queued", "unknown", "failed",
+		"queued", "unknown", "failed", "startup-close",
 		"interrupt", "clamp", "aborted", "question", "changed-command", "extension-error", "image-limit", "unavailable",
 	} {
 		t.Run(scenario, func(t *testing.T) {
@@ -276,11 +276,17 @@ orchestrator:
 	// Assert a wrong inventory, foreign readiness or interactive request fails before Send.
 	if reason, ok := map[string]string{
 		"inventory": "workflow_find", "nonce": "nonce", "question": "confirm",
-		"extension-error": "bootstrap failed", "unavailable": "local/fixture",
+		"extension-error": "bootstrap failed", "unavailable": "local/fixture", "startup-close": "fixture runtime failed",
 	}[scenario]; ok {
 		require.Equal(t, "failed", view.Chat.Status)
 		require.NotNil(t, view.Chat.Error)
 		require.Contains(t, *view.Chat.Error, reason)
+		// Assert qualification, fatal extension and process-loss paths retain both notices.
+		switch scenario {
+		case "inventory", "startup-close", "extension-error":
+			require.Contains(t, *view.Chat.Error, "fixture connection refused")
+			require.Contains(t, *view.Chat.Error, "fixture runtime failed: [redacted]")
+		}
 		return
 	}
 	if view.Chat.Error != nil {

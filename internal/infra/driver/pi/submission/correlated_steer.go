@@ -82,6 +82,9 @@ func NewTransport(
 // PublishLoss routes a process exit or stream fault to an active abort drain or the session event channel.
 func (t *Transport) PublishLoss(ctx context.Context, scanErr error) {
 	loss := t.classifyLoss(t.process.ExitCause(ctx, scanErr))
+	if t.managed != nil {
+		loss.Cause = t.managed.startup.readerFailure(loss.Cause)
+	}
 	if call := t.pending.Load(); call != nil && call.command.Type == framing.CommandAbort {
 		// This reader may already own the ordered interrupt drain.
 		select {

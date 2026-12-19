@@ -83,6 +83,7 @@ func finalMessage(body string) framing.Envelope {
 		FollowUp:      nil,
 		Message:       jsontext.Value(body),
 		Method:        "",
+		NotifyType:    "",
 		Update:        framing.AssistantUpdate{},
 		ToolCallID:    "",
 		ToolName:      "",

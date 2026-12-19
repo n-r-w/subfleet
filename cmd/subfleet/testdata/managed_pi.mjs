@@ -1,7 +1,8 @@
 // External Pi RPC peer. Run the actual launch-scoped extension and its registered stdio server.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const args = process.argv.slice(2);
@@ -24,8 +25,9 @@ if (scenario === 'resume') {
 }
 assert.equal(value('--session-dir'), process.cwd());
 assert(args.includes('--approve') && args.includes('--no-extensions'));
-assert.equal(value('--extension'), 'builtin:mcp');
-const extension = args[args.lastIndexOf('--extension')+1];
+assert.equal(args.filter(arg => arg === '--extension').length, 1);
+const extension = value('--extension');
+assert(extension.endsWith('/subfleet.js'));
 const proof = process.env.SUBFLEET_MANAGED_PROOF;
 assert(proof && !process.env.SUBFLEET_SESSION_ID && !args.join(' ').includes(proof));
 assert(!readFileSync(extension, 'utf8').includes(proof));
@@ -49,10 +51,51 @@ if (scenario === 'inline' || scenario === 'inline-switch') {
         : {'--provider':'local', '--model':'fixture', '--thinking':'high'});
 }
 const line = obj => console.log(JSON.stringify(obj));
+// Model the SDK modules that Pi resolves for a temporary extension.
+const root = dirname(extension);
+function sdk(name, source) {
+    const dir = join(root, 'node_modules', '@earendil-works', name);
+    mkdirSync(dir, {recursive:true});
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({name:'@earendil-works/'+name, type:'module',
+        exports:{'.':{import:'./index.js'}}}));
+    writeFileSync(join(dir, 'index.js'), source);
+}
+sdk('pi-coding-agent', `
+    export const CONFIG_DIR_NAME = '.pi';
+    export const getAgentDir = () => process.cwd() + '/agent';
+    export const getPackageDir = () => import.meta.dirname;
+    export const createMcpExtension = ({loadConfig}) => pi => {
+        pi.on('session_start', (_, ctx) => pi.connect(loadConfig(ctx)));
+    };
+`);
+sdk('pi-mcp', `
+    export const mcpNamespace = name => 'mcp__' + name.replace(/-/g, '_');
+    export const isMcpServerOverride = o => !('command' in o || 'url' in o || 'type' in o);
+    export const validateMcpServerConfig = (name, config) => ({kind:config.url ? 'http' : 'stdio', config});
+`);
+const globalPath = join(process.cwd(), 'agent', 'mcp.json');
+const projectPath = join(process.cwd(), '.pi', 'mcp.json');
+const canary = {command:'local-canary', args:['serve'], enabled:false};
+const override = {enabled:true, exposure:'direct', toolExposure:{reset:'hidden'}};
+const trusted = scenario === 'alias';
+if (trusted || scenario === 'inventory') {
+    mkdirSync(dirname(globalPath), {recursive:true});
+    mkdirSync(dirname(projectPath), {recursive:true});
+    writeFileSync(globalPath, JSON.stringify({autoEnableCodemode:true, mcpServers:{
+        subfleet:{command:'subfleet', args:['mcp','--managed-by-hooks']}, canary,
+    }}));
+    writeFileSync(projectPath, JSON.stringify({autoEnableCodemode:false, mcpServers:{
+        subfleet:resume ? {command:'wrong'} : {enabled:false}, canary:override,
+        local:{url:'https://example.invalid'}, forbidden:{url:'https://example.invalid', auth:{provider:'local'}},
+    }}));
+}
 const events = {};
+async function emit(name, event, ctx) {
+    for (const fn of events[name]) await fn(event, ctx);
+}
 let server;
 let tools = [];
-const context = { mode: 'rpc', cwd: process.cwd(), sessionManager: {
+const context = { mode: 'rpc', cwd: process.cwd(), isProjectTrusted: () => trusted, sessionManager: {
     getBranch: () => [
         {type:'model_change', provider:'local', modelId:'fixture'},
         {type:'thinking_level_change', thinkingLevel:'high'},
@@ -64,15 +107,50 @@ const context = { mode: 'rpc', cwd: process.cwd(), sessionManager: {
     line({type:'extension_ui_request', method:'notify', id:'ready', message, notifyType});
 } } };
 await (await import(extension)).default({
-    on(name, fn) { events[name] = fn; },
-    registerMcpServer(name, config) { assert.equal(name, 'subfleet'); server = config; },
+    on(name, fn) { (events[name] ??= []).push(fn); },
+    registerMcpServer(name, config) {
+        assert.equal(process.env.SUBFLEET_MANAGED_PROOF, '');
+        assert.equal(name, 'subfleet');
+        server = config;
+    },
+    connect(loaded) {
+        assert(server);
+        assert(!loaded.servers.some(entry => entry.name === 'subfleet'));
+        if (trusted) {
+            assert.equal(loaded.projectConfig, projectPath);
+            assert.equal(loaded.autoEnableCodemode, false);
+            assert.equal(loaded.errors.length, 1);
+            assert(loaded.errors[0].includes('forbidden'));
+            assert.deepEqual(loaded.servers, [
+                {name:'canary', config:{...canary,...override}, scope:'global', source:globalPath, override:projectPath},
+                {name:'local', config:{url:'https://example.invalid'}, scope:'project', source:projectPath},
+            ]);
+            context.ui.notify('unrelated server offline', 'warning');
+        } else if (scenario === 'inventory') {
+            assert.equal(loaded.projectConfig, undefined);
+            assert.equal(loaded.autoEnableCodemode, true);
+            assert.deepEqual(loaded.errors, []);
+            assert.deepEqual(loaded.servers, [{name:'canary', config:canary, scope:'global', source:globalPath}]);
+        } else assert.deepEqual(loaded, {servers:[], errors:[]});
+        if (['inventory', 'startup-close', 'extension-error'].includes(scenario)) {
+            context.ui.notify('fixture connection refused', 'warning');
+            context.ui.notify('fixture runtime failed: '+proof, 'error');
+        }
+    },
     getActiveTools() { return tools; },
 });
 assert.equal(server.exposure, 'direct');
 assert.deepEqual(server.args.slice(0, 2), ['mcp', '--url']);
 assert.equal(server.env.SUBFLEET_MANAGED_PROOF, proof);
 assert(!process.env.SUBFLEET_MANAGED_PROOF);
-await events.session_start({}, context);
+assert.equal(events.session_start.length, 2);
+await emit('session_start', {}, context);
+if (scenario === 'startup-close') {
+    await emit('session_shutdown', {}, context);
+    // Flush both notices and end the RPC stream before any tool listing.
+    await new Promise(resolve => process.stdout.end(resolve));
+    process.exit(1);
+}
 const bridgeArgs = ['-test.run=^TestCLIErrorOutput$', '--', ...server.args];
 const initialize = {protocolVersion:'2025-11-25', capabilities:{}, clientInfo:{name:'pi',version:'1.10.0'}};
 if (scenario === 'alias' && !resume) {
@@ -163,7 +241,7 @@ for await (const input of createInterface({input:process.stdin})) {
             assert(!existsSync(sessionFile));
             if (req.message === '/fixture') { reply({disposition:'handled'}); break; }
             const event = {messageType:'user', prompt:req.message, systemPromptOptions:{appendSystemPrompt:''}};
-            await events.before_agent_start(event, context);
+            await emit('before_agent_start', event, context);
             assert(event.systemPromptOptions.appendSystemPrompt && !event.systemPromptOptions.appendSystemPrompt.includes(proof));
             if (scenario === 'resume' || scenario === 'inline-switch') {
                 assert.equal(req.message,'');
