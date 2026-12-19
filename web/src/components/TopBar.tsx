@@ -193,6 +193,20 @@ export function TopBar({
             <img src="/favicon.svg" alt="Subfleet" width="21" height="21" />
             <span aria-hidden="true">Subfleet</span>
           </span>
+          {navigation && (
+            <div className="sf-panel-toggles">
+              <SidebarToggle
+                panel={navigation.chats}
+                count={navigation.unseen}
+                failures={navigation.failures}
+              />
+              <SidebarToggle
+                toggleRef={navigation.inspectorButton}
+                panel={navigation.activity}
+                count={navigation.active}
+              />
+            </div>
+          )}
           <div className="sf-connection">
             {connectionState === 'disconnected' ? (
               <Button
@@ -212,20 +226,6 @@ export function TopBar({
               </Tag>
             )}
           </div>
-          {navigation && (
-            <div className="sf-panel-toggles">
-              <SidebarToggle
-                panel={navigation.chats}
-                count={navigation.unseen}
-                failures={navigation.failures}
-              />
-              <SidebarToggle
-                toggleRef={navigation.inspectorButton}
-                panel={navigation.activity}
-                count={navigation.active}
-              />
-            </div>
-          )}
         </div>
 
         <div className="sf-topbar-right">

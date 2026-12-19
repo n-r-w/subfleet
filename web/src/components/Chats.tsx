@@ -52,6 +52,15 @@ function Card({
           </span>
         )}
         <strong title={title || 'New chat'}>{title || <em>New chat</em>}</strong>
+        {outcome && (
+          <span
+            className="sf-chat-dot"
+            role="img"
+            data-state={outcome === 'New failure' ? 'failed' : 'active'}
+            title={outcome}
+            aria-label={outcome}
+          />
+        )}
         <time title={formatTimestamp(task.latest_activity_at)}>
           {formatShortTime(task.latest_activity_at)}
         </time>
@@ -60,11 +69,6 @@ function Card({
         className="sf-card-meta"
         title={[context, task.physical_cwd ?? task.project.path].filter(Boolean).join(' · ')}
       >
-        {outcome && (
-          <span role="img" data-state={outcome} title={outcome} aria-label={outcome}>
-            ●
-          </span>
-        )}
         {context && <span className="sf-chat-context">{context}</span>}
         {showStatus && (
           <span className="sf-pill" data-state={task.status}>
