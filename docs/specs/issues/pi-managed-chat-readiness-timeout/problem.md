@@ -1,6 +1,6 @@
 # Problem Statement
 
-**ISS.15 — Open.**
+**ISS.15 — Fixed.**
 
 ## Key definitions and abbreviations
 
@@ -49,7 +49,6 @@ The diagnostic suggests checking `mcp.json` overrides; it does not establish tha
 
 ## Open Questions
 
-- QST.01: Why did `Pi 1.10.0` fail to report the Subfleet extension and active Subfleet tools within the 30-second startup wait?
-  - Purpose: Correlate the recorded failed launch attempt with daemon and Pi startup diagnostics to identify the root cause (for example, extension loading, MCP configuration/override, or readiness signaling) before designing a fix.
-  - Goal: Ensure the fix addresses the actual startup failure mode rather than extending a timeout blindly.
-  - If unanswered: Fresh managed Pi chats may remain unable to become ready or fail intermittently under the same conditions.
+No open questions.
+
+- Resolution: On `dev-0a82dc3`, managed Pi launches passed `--extension builtin:mcp`, allowing the standalone `subfleet` entry in `~/.pi/agent/mcp.json` (installed by `subfleet setup pi`) to override the proof-bound `pi.registerMcpServer('subfleet', ...)` server so active managed tools never appeared. Fixed in commits `6817445`, `f19cffe`, `26fdfc5`, and `0496b1d` by isolating the `subfleet` namespace via `createMcpExtension({ loadConfig })` in `managed_extension.js`, enabling `builtin:codemode` and `builtin:tool-search`, filtering active tools using `pi.getAllTools()` namespace metadata, and capturing redacted startup diagnostics.

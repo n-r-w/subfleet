@@ -16,4 +16,4 @@
 | ISS.12 | Open | [Copy button placement and visibility are inconsistent between main chat history and subagent transcripts](web-copy-button-inconsistency/problem.md) |
 | ISS.13 | Fixed | [Antigravity ACP resume and default-model launch skip model-catalog readiness checks, causing resumed turns to fail with `MODEL_PLACEHOLDER_*` and be misclassified as poisoned](acp-antigravity-resume-empty-model-catalog/problem.md) |
 | ISS.14 | Fixed | [Managed chats become permanently blocked and unresumable after recoverable failures, handle-cleanup errors, or unacknowledged stops, with misleading diagnostics and UI](managed-chat-permanent-block-resumability/problem.md) |
-| ISS.15 | Open | [Newly opened Pi managed chat times out waiting for Pi extension and Subfleet tools](pi-managed-chat-readiness-timeout/problem.md) |
+| ISS.15 | Fixed | [Newly opened Pi managed chat times out waiting for Pi extension and Subfleet tools](pi-managed-chat-readiness-timeout/problem.md) |
