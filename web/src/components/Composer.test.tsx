@@ -491,6 +491,28 @@ describe('Managed composer', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('inserts a host file at the mention without submitting or invoking slash commands', async () => {
+    const sent: string[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha/mentions?q=src%2Fi')
+        return Response.json({ paths: ['src/invoice.ts'], truncated: true });
+      if (body.operation_id) sent.push(path);
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    typeText(field, 'Read ');
+    fireEvent.click(screen.getByLabelText('Add'));
+    fireEvent.click(await screen.findByText('Mention file'));
+    await waitFor(() => expect(field.textContent).toBe('Read @'));
+    typeText(field, 'Read @src/i');
+    await screen.findByText('src/invoice.ts');
+    expect(screen.getByText(/more matches/i)).toBeVisible();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(field.textContent).toBe('Read src/invoice.ts'));
+    expect(sent).toEqual([]);
+  });
+
   it('filters commands at the caret and selects before executing, even for a colliding name', async () => {
     const sent: string[] = [];
     peer((path, body) => {

@@ -419,6 +419,93 @@ pre {
   flex: 1;
   min-width: 0;
 }
+.sf-external {
+  max-height: 28%;
+  overflow: auto;
+}
+.sf-split {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  container-type: inline-size;
+}
+.sf-changes,
+.sf-diff {
+  padding: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.sf-changes code,
+.sf-diff code {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 5px 0;
+}
+.sf-changes details {
+  margin-top: 8px;
+}
+.sf-changes summary {
+  font-weight: 600;
+}
+.sf-changes .sf-card,
+.sf-file-row {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+}
+.sf-file-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px;
+  font: inherit;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-file-row span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-file-row span:not(:first-child) {
+  font-size: 11px;
+}
+.sf-changes :where(button:hover),
+.sf-file-row[aria-current="true"] {
+  background: var(--sf-surface-hover);
+}
+.sf-file-row[aria-current="true"] {
+  box-shadow: inset 3px 0 #1677ff;
+  padding-left: 7px;
+}
+.sf-split.reviewing .sf-changes {
+  flex: 0 0 295px;
+  border-right: 1px solid var(--sf-border);
+}
+@container (max-width: 620px) {
+  .sf-split.reviewing .sf-changes {
+    display: none;
+  }
+}
+.sf-diff > :where(.sf-row:first-child) {
+  position: sticky;
+  top: -10px;
+  background: var(--sf-bg);
+  z-index: 1;
+  padding-block: 6px;
+}
+.sf-tabs {
+  display: flex;
+  gap: 4px;
+}
+.sf-action {
+  color: var(--sf-text);
+  cursor: default;
+}
 .sf-history {
   position: relative;
   flex: 1;

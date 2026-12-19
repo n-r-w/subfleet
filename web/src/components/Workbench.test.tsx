@@ -526,6 +526,141 @@ describe('Managed workbench', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('folds verified wait results at invocation without replacing current activity', async () => {
+    const targets = [
+      { local_id: 'first', session_id: 'one' },
+      { local_id: 'second', session_id: 'two' },
+    ];
+    const action = {
+      id: 'w',
+      tool: 'subagent_wait',
+      targets,
+      any: true,
+      timeout_seconds: 3,
+      invoked: 4,
+      invoked_at: PRIOR_DAY_ISO,
+    };
+    const row = { cursor: 4, kind: 'tool_call', created_at: PRIOR_DAY_ISO, action };
+    let paged = false;
+    peer((path) => {
+      if (paged && path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          cursor: 13,
+          has_more: true,
+          timeline: [
+            activity(7, 'text', 'Latest page'),
+            {
+              ...row,
+              cursor: 11,
+              action: { ...action, id: 'other', invoked: 11, returned: 12, timed_out: true },
+            },
+          ],
+        });
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          task: { ...managed.task, waiting: true, active_count: 10 },
+          timeline: [
+            row,
+            {
+              ...activity(6, 'tool_result', 'raw result'),
+              chat: {
+                tool: 'subagent_wait',
+                tool_id: 'unverified-call',
+                item_id: 'tool',
+                attempt_id: 1,
+                tool_subject: 'unit tests',
+                tool_args: { suite: 'web' },
+                tool_failed: true,
+                text: 'raw result',
+              },
+            },
+          ],
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    expect(await screen.findByText('Waiting on subagents')).toBeVisible();
+    expect(screen.getByText(/10 active/)).toBeVisible();
+    const stream = StubEventSource.instances.at(-1);
+    act(() => {
+      stream?.emitEvent('task_activity', {
+        ...row,
+        cursor: 10,
+        action: {
+          ...action,
+          returned: 10,
+          targets: [{ ...targets[0], outcome: 'stopped', stopped_by: 'user' }, targets[1]],
+        },
+      });
+      stream?.emitEvent('task_activity', {
+        ...row,
+        cursor: 12,
+        action: { ...action, id: 'other', invoked: 11, returned: 12, timed_out: true },
+      });
+    });
+    await screen.findByText(/Timed out/);
+    const entries = await screen.findAllByRole('article');
+    expect(entries).toHaveLength(3);
+    expect(entries[0]).toHaveTextContent(/1 of 2/);
+    expect(entries[0]).toHaveTextContent('stopped by you');
+    expect(entries[1]).toHaveTextContent('unit tests');
+    expect(entries[1]).toHaveTextContent('unverified-call');
+    expect(entries[1]).not.toHaveTextContent('stopped by you');
+    expect(entries[1]).toHaveTextContent('web');
+    expect(entries[1]).toHaveTextContent('raw result');
+    expect(entries[2]).not.toHaveTextContent('stopped by you');
+    // A snapshot folds results at invocation, which can now be on a previous page.
+    paged = true;
+    act(() => stream?.emitEvent('task_changed', {}));
+    await screen.findByText('Latest page');
+    expect(screen.getAllByText('stopped by you')).toHaveLength(1);
+    expect(screen.getAllByText('Timed out')).toHaveLength(1);
+  });
+
+  it('opens only available task grants, refreshing the original item on expiry', async () => {
+    let expired = false;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha' || path === 'tasks/orch-alpha?before=8')
+        return Response.json({
+          ...managed,
+          timeline: [
+            {
+              ...activity(7, 'turn_finished', ''),
+              chat: {
+                attempt_id: 1,
+                item_id: 'reply',
+                text: '[docs](doc.md) [missing](other.md)',
+                file_links: [
+                  { raw_target: 'doc.md', token: expired ? 'new' : 'old' },
+                  { raw_target: 'other.md', token: 'missing' },
+                ],
+              },
+            },
+          ],
+        });
+      if (path.startsWith('file-availability?')) return Response.json(['old', 'new']);
+      if (path === 'files/old') {
+        expired = true;
+        return Response.json({ code: 'grant_invalid', error: 'expired' }, { status: 404 });
+      }
+      if (path === 'files/new')
+        return Response.json({
+          token: 'new',
+          name: 'doc.md',
+          path: '/actual/doc.md',
+          preview_kind: 'markdown',
+          text: 'Fresh evidence',
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    fireEvent.click(await screen.findByRole('link', { name: 'docs' }));
+    expect(screen.getByText('missing')).not.toHaveAttribute('href');
+    expect(await screen.findByText('Fresh evidence')).toBeVisible();
+  });
+
   it('recovers the start of a message split across durable pages before copying it', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });

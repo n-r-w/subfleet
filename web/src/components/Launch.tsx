@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError, launchOptions, resolveWorkspace } from '../api/client';
 import type { Resolution } from '../api/types';
+import { taskPath } from '../state/useReview';
 import type { Workbench } from '../state/useWorkbench';
-import { taskPath } from './Chats';
 import { OperationStatus } from './ManagedControls';
 
 export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void }) {

@@ -7,8 +7,9 @@ import {
 import type { CollapseProps } from 'antd';
 import { Button, Collapse, Empty, Space, Tag } from 'antd';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { TranscriptEntry } from '../api/types';
+import type { SessionDetailCache, TranscriptEntry } from '../api/types';
 import {
+  attributed,
   buildEntryPreview,
   entryKindLabel,
   entryStatusColor,
@@ -16,6 +17,7 @@ import {
   hasExpandableTranscriptBody,
 } from '../utils/format';
 import { CopyButton } from './CopyButton';
+import { Delegation } from './Delegation';
 import type { OpenFile } from './fileviewer/linkText';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 
@@ -35,6 +37,8 @@ export interface TranscriptViewProps {
   lastEventSeq?: number;
   onOpenFile?: OpenFile;
   entries: TranscriptEntry[];
+  history?: SessionDetailCache['history'];
+  onSelect?: (id: string) => void;
   subagentRoles: Record<string, string>;
 }
 
@@ -44,6 +48,8 @@ export function TranscriptView({
   lastEventSeq,
   onOpenFile,
   entries,
+  history,
+  onSelect,
   subagentRoles,
 }: TranscriptViewProps) {
   const [saved] = useState(() => positions?.get(sessionId));
@@ -57,7 +63,11 @@ export function TranscriptView({
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !saved || saved.autoFollow) return;
-    const target = saved.anchor && el.querySelector<HTMLElement>(`[data-entry="${saved.anchor}"]`);
+    const target =
+      saved.anchor &&
+      Array.from(el.querySelectorAll<HTMLElement>('[data-entry]')).find(
+        (row) => row.dataset.entry === saved.anchor,
+      );
     el.scrollTop = target
       ? target.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.offset
       : saved.top;
@@ -85,7 +95,12 @@ export function TranscriptView({
     if (!autoFollow) {
       return;
     }
-    if (sessionId.length === 0 && lastEventSeq === undefined && entries.length === 0) {
+    if (
+      sessionId.length === 0 &&
+      lastEventSeq === undefined &&
+      entries.length === 0 &&
+      !history?.length
+    ) {
       return;
     }
     const container = scrollRef.current;
@@ -94,7 +109,7 @@ export function TranscriptView({
       const canScroll = container.scrollHeight - container.clientHeight > SCROLL_THRESHOLD_PX;
       setIsScrolledFromTop(canScroll && container.scrollTop > SCROLL_THRESHOLD_PX);
     }
-  }, [autoFollow, sessionId, lastEventSeq, entries]);
+  }, [autoFollow, sessionId, lastEventSeq, entries, history]);
 
   const handleScroll = useCallback(() => {
     const container = scrollRef.current;
@@ -156,57 +171,98 @@ export function TranscriptView({
     }
   };
 
-  const collapseItems = useMemo<NonNullable<CollapseProps['items']>>(
-    () =>
-      entries.map((entry) => {
-        const key = String(entry.index);
-        const preview = buildEntryPreview(entry, subagentRoles);
-        const expandable = hasExpandableTranscriptBody(entry);
-        return {
-          key,
-          collapsible: expandable ? undefined : 'disabled',
-          showArrow: expandable,
-          className: `sf-entry-panel sf-entry-${entry.kind} sf-status-${entry.status}${expandable ? '' : ' sf-entry-static'}`,
-          label: (
-            <div className="sf-entry-header" data-entry={key}>
-              <div className="sf-entry-header-left">
-                <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
-                  {entryKindLabel(entry.kind)}
+  const collapseItems = useMemo<NonNullable<CollapseProps['items']>>(() => {
+    type Panel = NonNullable<CollapseProps['items']>[number];
+    function panel(entry: TranscriptEntry, row?: SessionDetailCache['history'][number]): Panel {
+      const key = String(entry.index);
+      const preview = buildEntryPreview(entry, subagentRoles);
+      const expandable = hasExpandableTranscriptBody(entry);
+      return {
+        key,
+        collapsible: expandable ? undefined : 'disabled',
+        showArrow: expandable,
+        className: `sf-entry-panel sf-entry-${entry.kind} sf-status-${entry.status}${expandable ? '' : ' sf-entry-static'}`,
+        label: (
+          <div className="sf-entry-header" data-entry={key}>
+            <div className="sf-entry-header-left">
+              <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
+                {entryKindLabel(entry.kind)}
+              </Tag>
+              {row?.outcome && (
+                <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
+              )}
+              {entry.settlement ? (
+                <Tag color="warning" className="sf-entry-tag">
+                  {entry.settlement}
                 </Tag>
-                {entry.settlement ? (
-                  <Tag color="warning" className="sf-entry-tag">
-                    {entry.settlement}
-                  </Tag>
-                ) : null}
-                <span className="sf-entry-preview" title={preview}>
-                  {preview}
-                </span>
-              </div>
-              <span className="sf-entry-time">
-                <time>{formatShortTime(entry.created_at)}</time>
-                {(entry.kind === 'answer' || entry.kind === 'prompt') && entry.text && (
-                  <CopyButton message text={entry.text} />
-                )}
+              ) : null}
+              <span className="sf-entry-preview" title={preview}>
+                {preview}
               </span>
             </div>
-          ),
-          children: expandable ? (
-            <TranscriptEntryBody
-              onOpenFile={onOpenFile}
-              entry={entry}
-              subagentRoles={subagentRoles}
-            />
-          ) : null,
-        };
-      }),
-    [entries, subagentRoles, onOpenFile],
-  );
+            <span className="sf-entry-time">
+              <time>{formatShortTime(entry.created_at)}</time>
+              {(entry.kind === 'answer' || entry.kind === 'prompt') && entry.text && (
+                <CopyButton message text={entry.text} />
+              )}
+            </span>
+          </div>
+        ),
+        children: expandable ? (
+          <TranscriptEntryBody
+            onOpenFile={onOpenFile}
+            entry={entry}
+            subagentRoles={subagentRoles}
+          />
+        ) : null,
+      };
+    }
+    if (!history?.length || !onSelect) return entries.map((entry) => panel(entry));
+    const remaining = new Map(entries.map((entry) => [entry.index, entry]));
+    const ordered: NonNullable<CollapseProps['items']> = [];
+    for (const row of history) {
+      if (row.entryKey !== undefined) {
+        const entry = remaining.get(row.entryKey);
+        if (entry) {
+          ordered.push(panel(entry, row));
+          remaining.delete(row.entryKey);
+          continue;
+        }
+      }
+      if (!row.action && !row.outcome) continue;
+      const key = row.action ? `action:${row.action.id}` : `result:${row.cursor}`;
+      ordered.push({
+        key,
+        collapsible: 'icon',
+        showArrow: false,
+        className: 'sf-entry-panel sf-entry-static',
+        label: (
+          <div data-entry={key}>
+            {row.action ? (
+              <Delegation action={row.action} onSelect={onSelect} />
+            ) : (
+              <div className="sf-row">
+                <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
+                <span>
+                  #{row.prompt_number} · {row.kind?.replaceAll('_', ' ')}
+                </span>
+                <time>{formatShortTime(row.created_at)}</time>
+              </div>
+            )}
+          </div>
+        ),
+      });
+    }
+    // A standalone session stream can append entries before its next history snapshot.
+    for (const entry of remaining.values()) ordered.push(panel(entry));
+    return ordered;
+  }, [entries, history, onSelect, subagentRoles, onOpenFile]);
 
   return (
     <div className="sf-transcript-wrapper">
       <div className="sf-transcript-toolbar">
         <span className="sf-pane-title">
-          Transcript ({entries.length} {entries.length === 1 ? 'entry' : 'entries'})
+          Transcript ({collapseItems.length} {collapseItems.length === 1 ? 'entry' : 'entries'})
         </span>
         <Space size={8}>
           {isScrolledFromTop ? (
@@ -242,7 +298,7 @@ export function TranscriptView({
         data-testid="transcript-scroll-container"
         onScroll={handleScroll}
       >
-        {entries.length === 0 ? (
+        {collapseItems.length === 0 ? (
           <div className="sf-empty-pad">
             <Empty description="No transcript entries recorded yet." />
           </div>

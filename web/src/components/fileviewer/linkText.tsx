@@ -4,6 +4,7 @@ import type { TranscriptFileLink } from '../../api/types';
 import { promptFileTokens } from '../../utils/fileTokens';
 
 export interface FileTarget {
+  rawTarget?: string;
   token: string;
   lineStart?: number;
   lineEnd?: number;

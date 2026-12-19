@@ -1,10 +1,14 @@
 import type {
+  Changes,
+  Diff,
   ErrorDetail,
   Intent,
   LaunchOptions,
+  Mentions,
   Receipt,
   ReloadResult,
   Resolution,
+  ReviewError,
   SessionDetailResponse,
   StopScope,
   TaskFilters,
@@ -26,6 +30,7 @@ export class ApiError extends Error {
     detail: string,
     readonly field?: string,
     readonly scope?: StopScope,
+    readonly review?: ReviewError,
   ) {
     super(detail);
     this.name = 'ApiError';
@@ -35,14 +40,19 @@ export class ApiError extends Error {
 }
 
 type ParsedError = ErrorDetail &
-  Partial<WebFileErrorDetail> & { field?: string; recovery?: string; scope?: StopScope };
+  Partial<Omit<WebFileErrorDetail, 'code'>> & {
+    code?: WebFileErrorCode | ReviewError['code'];
+    field?: string;
+    recovery?: string;
+    scope?: StopScope;
+  };
 
 function parseErrorDetail(response: Response, body: string): ParsedError {
   const fallback = `HTTP ${response.status} ${response.statusText || 'Error'}`.trim();
   const contentType = response.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json')) return { error: body.trim() || fallback };
   try {
-    const payload = JSON.parse(body) as Partial<WebFileErrorDetail>;
+    const payload = JSON.parse(body) as Partial<ParsedError>;
     if (typeof payload.error === 'string' && payload.error.trim().length > 0) {
       return { ...payload, error: payload.error };
     }
@@ -67,6 +77,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       [detail.error, detail.recovery].filter(Boolean).join(' '),
       detail.field,
       detail.scope,
+      detail.code ? (detail as ReviewError) : undefined,
     );
   }
   return (await response.json()) as T;
@@ -98,6 +109,42 @@ export function messageBody(metadata: unknown, images: readonly Blob[] = []) {
 
 export function imageUrl(task: string, part: string) {
   return `${tasksUrl}/${encodeURIComponent(task)}/images/${encodeURIComponent(part)}`;
+}
+
+function reviewRead<T>(
+  task: string,
+  resource: string,
+  params: Record<string, string>,
+  signal: AbortSignal,
+) {
+  const search = new URLSearchParams(params).toString();
+  return requestJson<T>(
+    `${tasksUrl}/${encodeURIComponent(task)}/${resource}${search ? `?${search}` : ''}`,
+    { signal, cache: 'no-store' },
+  );
+}
+
+export function fetchMentions(task: string, q: string, signal: AbortSignal) {
+  return reviewRead<Mentions>(task, 'mentions', { q }, signal);
+}
+
+export function fetchChanges(task: string, session: string | undefined, signal: AbortSignal) {
+  return reviewRead<Changes>(task, 'changes', session ? { session_id: session } : {}, signal);
+}
+
+export function fetchDiff(
+  task: string,
+  session: string | undefined,
+  root: string,
+  path: string,
+  signal: AbortSignal,
+) {
+  return reviewRead<Diff>(
+    task,
+    'diff',
+    { root, path, ...(session ? { session_id: session } : {}) },
+    signal,
+  );
 }
 
 export function fetchStopScope(id: string, session: string | undefined, signal: AbortSignal) {
@@ -214,7 +261,7 @@ export class WebFileApiError extends ApiError {
   constructor(status: number, detail: ParsedError) {
     super(status, detail.error);
     this.name = 'WebFileApiError';
-    this.code = detail.code;
+    this.code = detail.code as WebFileErrorCode | undefined;
     this.path = detail.path;
     this.sessionId = detail.session_id;
   }

@@ -16,7 +16,16 @@ function prepend(snapshot: TaskSnapshot, earlier: TaskSnapshot) {
 function merge(previous: TaskSnapshot | undefined, latest: TaskSnapshot) {
   if (!previous) return latest;
   const first = latest.timeline[0]?.cursor ?? Infinity;
-  const prefix = latest.has_more ? previous.timeline.filter((row) => row.cursor < first) : [];
+  // Snapshots only contain the invocation. Preserve streamed effects and
+  // returns for older invocations when replacing the recent page.
+  const updates = new Map(
+    previous.timeline.flatMap(({ action }) => (action ? [[action.id, action] as const] : [])),
+  );
+  const prefix = latest.has_more
+    ? previous.timeline
+        .filter((row) => row.cursor < first)
+        .map((row) => (row.action ? { ...row, action: updates.get(row.action.id) } : row))
+    : [];
   const tail = previous.timeline.filter((row) => row.cursor > latest.cursor);
   return {
     ...latest,

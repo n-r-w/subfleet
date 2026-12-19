@@ -6,14 +6,16 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { Button, Empty, Input, Select, Tag } from 'antd';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { WebSessionStatus, WebSessionSummary } from '../api/types';
 import {
   buildSessionTrees,
   findSessionAncestorPath,
+  isActiveStatus,
   type SessionTreeNode,
 } from '../state/sessionTree';
 import {
+  activityStatus,
   attributed,
   formatShortTime,
   formatTimestamp,
@@ -153,6 +155,13 @@ export function SessionsPane({
   const hasAppliedFilters = Boolean(effectiveAppliedQuery || statusFilter || roleFilter);
   const roleOptions = availableRoles.map((role) => ({ value: role, label: role }));
 
+  const [now, setNow] = useState(Date.now);
+  const active = sessions.some((s) => isActiveStatus(s.status));
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
   const groups = useMemo(() => buildSessionTrees(sessions), [sessions]);
   const selectedPath = useMemo(
     () => findSessionAncestorPath(groups, selectedSessionId),
@@ -312,8 +321,21 @@ export function SessionsPane({
 
             <div className="sf-item-badges">
               <Tag color={sessionStatusColor(session.status)} className="sf-mini-tag">
-                {session.status}
+                {activityStatus(session)}
               </Tag>
+              <span>
+                {Math.max(
+                  0,
+                  Math.floor(
+                    ((isActiveStatus(session.status)
+                      ? now
+                      : Date.parse(session.latest_activity_at)) -
+                      Date.parse(session.created_at)) /
+                      1000,
+                  ),
+                )}
+                s elapsed
+              </span>
               {session.outcome ? (
                 <Tag color={sessionOutcomeColor(session.outcome)} className="sf-mini-tag">
                   {attributed(session.outcome, session.stopped_by)}
@@ -338,8 +360,8 @@ export function SessionsPane({
 
             <div className="sf-sess-meta">
               <span title={`Initiator: ${session.initiator}`}>by {session.initiator}</span>
-              <span className="sf-item-path" title={session.cwd}>
-                {session.cwd}
+              <span className="sf-item-path" title={session.physical_cwd}>
+                {session.physical_cwd || 'Unknown directory'}
               </span>
             </div>
           </button>

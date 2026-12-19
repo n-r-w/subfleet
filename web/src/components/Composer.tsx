@@ -6,7 +6,7 @@ import type { Chat, Intent, TaskSnapshot } from '../api/types';
 import type { Draft, Workbench } from '../state/useWorkbench';
 import { uploads, useImages } from './Attachments';
 import { commandIntent, localCommand, palette } from './commands';
-import { DraftEditor, insertSlash } from './DraftEditor';
+import { DraftEditor, insertTrigger } from './DraftEditor';
 import { IntentButton } from './IntentButton';
 import { OperationStatus } from './ManagedControls';
 import { Queue } from './Queue';
@@ -169,6 +169,7 @@ export function Composer({
         {steer?.issue && <div role="alert">Steer: {steer.issue}</div>}
         {work.ready && (
           <DraftEditor
+            task={work.live ? id : undefined}
             editor={editor}
             text={text}
             commands={commands}
@@ -202,11 +203,12 @@ export function Composer({
           menu={{
             items: [
               ...(limits ? [{ key: 'image', label: 'Attach images' }] : []),
+              { key: 'file', label: 'Mention file', disabled: !work.live },
               { key: 'commands', label: 'Commands' },
             ],
             onClick: ({ key }) => {
               if (key === 'image') input.current?.click();
-              else insertSlash(editor.current);
+              else insertTrigger(editor.current, key === 'file' ? '@' : '/');
             },
           }}
         >

@@ -10,9 +10,11 @@ import { history, historyKeymap, insertNewline } from '@codemirror/commands';
 import { Prec, Transaction } from '@codemirror/state';
 import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view';
 import { type RefObject, useLayoutEffect, useRef } from 'react';
+import { fetchMentions } from '../api/client';
 import type { Controls } from '../api/types';
 
 interface Props {
+  task?: string;
   text: string;
   change: (text: string) => void;
   submit: () => void;
@@ -22,10 +24,10 @@ interface Props {
   editor?: RefObject<EditorView | null>;
 }
 
-export function insertSlash(view: EditorView | null) {
+export function insertTrigger(view: EditorView | null, trigger: '/' | '@') {
   if (!view) return;
   view.focus();
-  view.dispatch(view.state.replaceSelection('/'), { userEvent: 'input.type' });
+  view.dispatch(view.state.replaceSelection(trigger), { userEvent: 'input.type' });
   startCompletion(view);
 }
 
@@ -37,10 +39,40 @@ export function DraftEditor(props: Props) {
     const parent = node.current;
     if (!parent) return;
     const { editor, cancel, text } = latest.current;
-    const trigger = /\/[^\s/]*$/;
-    function commands(context: CompletionContext) {
+    const trigger = /(?:@[^\s@]*|\/[^\s/]*)$/;
+    async function suggestions(context: CompletionContext) {
       const word = context.matchBefore(trigger);
       if (!word) return null;
+      if (word.text.startsWith('@')) {
+        const task = latest.current.task;
+        if (!task) return null;
+        const request = new AbortController();
+        context.addEventListener('abort', () => request.abort(), { onDocChange: true });
+        try {
+          const result = await fetchMentions(task, word.text.slice(1), request.signal);
+          if (context.aborted) return null;
+          return {
+            from: word.from,
+            filter: false,
+            options: result.paths.map((label, i) => ({
+              label,
+              detail: !i && result.truncated ? 'More matches · keep typing' : undefined,
+            })),
+          };
+        } catch (error) {
+          if (context.aborted) return null;
+          return {
+            from: word.from,
+            filter: false,
+            options: [
+              {
+                label: `File lookup failed: ${(error as Error).message}. Retry typing.`,
+                apply: () => {},
+              },
+            ],
+          };
+        }
+      }
       return {
         from: word.from,
         options: latest.current.commands?.map((c) => ({ label: c.name, detail: c.source })) ?? [],
@@ -63,7 +95,7 @@ export function DraftEditor(props: Props) {
           : [
               tooltips({ parent: document.body }),
               autocompletion({
-                override: [commands],
+                override: [suggestions],
                 aboveCursor: true,
                 activateOnTypingDelay: 0,
                 interactionDelay: 0,
@@ -142,7 +174,8 @@ export function DraftEditor(props: Props) {
         annotations: Transaction.addToHistory.of(false),
       });
     }
-    if (old.commands !== props.commands && completionStatus(cm.state)) closeCompletion(cm);
+    if ((old.task !== props.task || old.commands !== props.commands) && completionStatus(cm.state))
+      closeCompletion(cm);
   });
   return <div ref={node} className="sf-draft" />;
 }

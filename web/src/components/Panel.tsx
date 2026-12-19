@@ -5,11 +5,13 @@ import type { usePanels } from '../state/usePanels';
 
 export function Panel({
   panel,
+  title,
   children,
   inert,
 }: {
   panel: ReturnType<typeof usePanels>['chats'];
   children: ReactNode;
+  title?: ReactNode;
   inert: boolean;
 }) {
   const { side, visible, pinned, fixed, close, pin } = panel;
@@ -34,7 +36,7 @@ export function Panel({
       className={`sf-side ${overlay ? 'sf-float' : ''}`}
     >
       <header className="sf-row">
-        <strong>{side}</strong>
+        <strong>{title ?? side}</strong>
         <Button
           size="small"
           type="text"

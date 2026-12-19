@@ -4,6 +4,11 @@ export type LaunchOptions = components['schemas']['WebLaunchOptions'];
 export type Workspace = components['schemas']['WebWorkspace'];
 export type Resolution = components['schemas']['WebResolution'];
 export type Receipt = components['schemas']['WebReceipt'];
+export type Action = components['schemas']['WebAction'];
+export type Changes = components['schemas']['WebChanges'];
+export type Diff = components['schemas']['WebDiff'];
+export type ReviewError = components['schemas']['WebReviewError'];
+export type Mentions = components['schemas']['WebMentions'];
 export type Activity = components['schemas']['WebTaskActivity'];
 export type Chat = components['schemas']['WebChat'];
 export type Controls = NonNullable<Chat['controls']>;
@@ -67,6 +72,10 @@ export type WorkflowEventKind = components['schemas']['WorkflowEventKind'];
 export type WorkflowStage = components['schemas']['WorkflowStage'];
 
 export interface SessionDetailCache {
+  cursor: number;
+  history: (Omit<SessionDetailResponse['history'][number], 'entry_index'> & {
+    entryKey?: number;
+  })[];
   project_key: string;
   session: WebSessionDetail;
   last_event_seq: number;

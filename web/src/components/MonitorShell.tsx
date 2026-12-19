@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { ApiError, fetchSessionDetail, postReload } from '../api/client';
 import type { SessionDetailCache } from '../api/types';
 import {
@@ -13,12 +13,14 @@ import type { ThemeMode } from '../state/theme';
 import { useLinkedEntries } from '../state/useAvailableFiles';
 import { useOutcomes } from '../state/useOutcomes';
 import { usePanels } from '../state/usePanels';
+import { useReview } from '../state/useReview';
 import { useTask } from '../state/useTask';
 import { sessionDetailQueryKey, useWebStream } from '../state/useWebStream';
 import { useWorkbench } from '../state/useWorkbench';
-import { Chats, taskPath } from './Chats';
+import { ChangeList, DiffView, useCheckout } from './Changes';
+import { Chats } from './Chats';
 import { FileViewerDrawer } from './fileviewer/FileViewerDrawer';
-import type { FileRequest, FileTarget } from './fileviewer/linkText';
+
 import type { HistoryPositions } from './History';
 import { Launch } from './Launch';
 import { Panel } from './Panel';
@@ -29,29 +31,6 @@ import { Inspector, Timeline } from './TaskActivity';
 import { TopBar } from './TopBar';
 import { type TranscriptPosition, TranscriptView } from './TranscriptView';
 
-const NARROW_MEDIA_QUERY = '(max-width: 991px)';
-function useIsNarrowViewport(): boolean {
-  const [isNarrow, setIsNarrow] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return false;
-    }
-    return window.matchMedia(NARROW_MEDIA_QUERY).matches;
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return;
-    }
-    const mq = window.matchMedia(NARROW_MEDIA_QUERY);
-    const update = () => setIsNarrow(mq.matches);
-    update();
-    mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
-  }, []);
-
-  return isNarrow;
-}
-
 export interface MonitorShellProps {
   themeMode: ThemeMode;
   onToggleTheme: () => void;
@@ -59,21 +38,13 @@ export interface MonitorShellProps {
 
 export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { taskId, sessionId } = useParams();
-  const location = useLocation();
+
   const panels = usePanels();
   const [positions] = useState(() => new Map<string, TranscriptPosition>());
   const review = useRef<HTMLElement>(null);
-  const navigate = useNavigate();
+  const inspectorButton = useRef<HTMLButtonElement>(null);
+
   const queryClient = useQueryClient();
-  const isNarrow = useIsNarrowViewport();
-
-  const [fileStack, setFileStack] = useState<(FileRequest | FileTarget)[]>([]);
-  const [fileSession, setFileSession] = useState(sessionId);
-  if (fileSession !== sessionId) {
-    setFileSession(sessionId);
-    setFileStack([]);
-  }
-
   const sessionDetailQuery = useQuery({
     queryKey: sessionId ? sessionDetailQueryKey(sessionId) : (['sessionDetail', null] as const),
     enabled: Boolean(sessionId),
@@ -124,10 +95,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const [historyPositions] = useState<HistoryPositions>(() => new Map());
   const { connectionState, isSessionMissing, reconnectNow } = useWebStream({
     sessionId,
-    taskId: !sessionId ? snapshot?.task.id : undefined,
+    taskId: taskId ? snapshot?.task.id : undefined,
     reset,
     sessionDetailReady: Boolean(
-      sessionId && sessionDetail?.session.id === sessionId && !detailNotFound,
+      !taskId && sessionId && sessionDetail?.session.id === sessionId && !detailNotFound,
     ),
   });
 
@@ -140,36 +111,59 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { chats, activity, overlay, dismiss } = panels;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
   const failures = [...unseen.values()].filter((label) => label === 'New failure').length;
-  const handleSelectSession = (target: string) => {
+  const route = useReview(id, sessionId);
+  const reviewing = !!sessionId || !!route.path;
+  const root = useCheckout(
+    snapshot,
+    undefined,
+    (activity.visible && route.panel) || (!sessionId && !!route.path),
+  );
+  const member = useCheckout(snapshot, sessionId, route.changes && owner === id && !!owner);
+  const handleSelectSession = (target: string, showChanges = false) => {
     dismiss();
-    if (target === sessionId) return;
-    void navigate(`${id ? taskPath(id) : ''}/sessions/${encodeURIComponent(target)}`, {
-      state: { fromTask: !!id },
-    });
+    route.select(target, showChanges);
   };
-  const closeReview = () => {
-    if (location.state?.fromTask) void navigate(-1);
-    else void navigate(id ? taskPath(id) : '/', { replace: true });
-  };
+  // A verified action can settle without advancing the native session sequence.
+  // Don't abort an in-flight read for every new frame; catch up after it returns.
+  const cursor = snapshot?.cursor;
+  const { refetch, isFetching, isError } = sessionDetailQuery;
+  useEffect(() => {
+    if (
+      !isFetching &&
+      !isError &&
+      cursor &&
+      sessionDetail &&
+      owner === id &&
+      sessionDetail.cursor < cursor
+    )
+      void refetch();
+  }, [cursor, sessionDetail, owner, id, isFetching, isError, refetch]);
+
+  const returnFocus = useRef<Element | null>(null);
   useLayoutEffect(() => {
-    if (!sessionId) return;
-    const previous = document.activeElement;
-    review.current?.focus();
-    return () => {
+    if (reviewing) {
+      returnFocus.current ??= document.activeElement;
+      if (sessionId || !review.current?.contains(document.activeElement))
+        review.current?.focus({ preventScroll: true });
+    } else if (returnFocus.current) {
+      const previous = returnFocus.current;
+      returnFocus.current = null;
       if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
-    };
-  }, [sessionId]);
+      if (document.activeElement === document.body)
+        inspectorButton.current?.focus({ preventScroll: true });
+    }
+  }, [reviewing, sessionId]);
   useEffect(() => {
     function handleEscape(event: KeyboardEvent) {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
-        fileStack.length ||
+        route.files.length ||
         document.querySelector('[role="dialog"]')
       )
         return;
       if (overlay) closeOverlay();
-      else if (sessionId) closeReview();
+      else if (reviewing) route.close();
     }
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
@@ -224,8 +218,38 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       return null;
     }
 
+    if (route.changes && id)
+      return (
+        <div className={route.path ? 'sf-split reviewing' : 'sf-split'}>
+          <ChangeList
+            checkout={member}
+            review={route}
+            session={sessionId}
+            open={(root, path) => route.diff(root, path, sessionId)}
+            select={(target) => handleSelectSession(target, true)}
+          />
+          {route.path && (
+            <DiffView
+              key={route.path}
+              checkout={member}
+              task={id}
+              session={sessionId}
+              review={route}
+              theme={themeMode}
+            />
+          )}
+        </div>
+      );
     return (
       <>
+        {sessionErrorMessage && (
+          <div role="alert">
+            {sessionErrorMessage}{' '}
+            <Button size="small" onClick={() => refetch()}>
+              Retry
+            </Button>
+          </div>
+        )}
         <SessionHeader
           session={sessionDetail.session}
           activeWorkflow={activeWorkflow}
@@ -234,7 +258,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         <TranscriptView
           key={sessionId}
           positions={positions}
-          onOpenFile={(request) => setFileStack([request])}
+          onOpenFile={route.openFile}
+          onSelect={handleSelectSession}
+          history={sessionDetail.history}
           sessionId={sessionDetail.session.id}
           lastEventSeq={sessionDetail.last_event_seq}
           entries={linkedEntries}
@@ -263,7 +289,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 </b>
               )}
             </Button>
-            <Button size="small" aria-expanded={activity.visible} onClick={activity.toggle}>
+            <Button
+              ref={inspectorButton}
+              size="small"
+              aria-expanded={activity.visible}
+              onClick={activity.toggle}
+            >
               Activity
               {!activity.visible && snapshot?.task.active_count
                 ? ` · ${snapshot.task.active_count}`
@@ -273,14 +304,11 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         }
       />
       <FileViewerDrawer
-        request={fileStack.at(-1)}
-        onNavigateFile={(target) => setFileStack((stack) => [...stack, target])}
-        onBack={
-          fileStack.length > 1 ? () => setFileStack((stack) => stack.slice(0, -1)) : undefined
-        }
-        isNarrow={isNarrow}
-        onClose={() => setFileStack([])}
-        refetch={sessionDetailQuery.refetch}
+        review={route}
+        task={snapshot}
+        session={owner === id ? sessionDetail : undefined}
+        sessionId={sessionId}
+        refetch={refetch}
       />
 
       <div className="sf-work" ref={panels.container}>
@@ -302,7 +330,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           />
         </Panel>
         <main inert={!!overlay}>
-          <section className="sf-task" inert={!!sessionId} key={id}>
+          <section className="sf-task" inert={reviewing} key={id}>
             {olderError && <div role="alert">{olderError.message}</div>}
             {task.error && (
               <div role="alert">
@@ -328,6 +356,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   snapshot={snapshot}
                   work={work}
                   positions={historyPositions}
+                  onFile={route.openFile}
                   current={!task.error && !task.isFetching}
                   onSelect={handleSelectSession}
                   busy={loading}
@@ -336,14 +365,39 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               )
             )}
           </section>
-          {sessionId && (
-            <section aria-label="Session detail" ref={review} tabIndex={-1} className="sf-review">
+          {reviewing && (
+            <section
+              aria-label={sessionId ? 'Session detail' : 'File review'}
+              ref={review}
+              tabIndex={-1}
+              className="sf-review"
+            >
               <header className="sf-row">
-                <Button size="small" onClick={closeReview}>
+                <Button size="small" onClick={route.back}>
                   Back
                 </Button>
-                <strong>{branchChat ? 'Session' : 'Session · View only'}</strong>
-                {branchChat && id && (
+                {sessionId ? (
+                  <strong>
+                    <Button
+                      size="small"
+                      type={route.changes ? 'text' : 'primary'}
+                      onClick={() => handleSelectSession(sessionId)}
+                    >
+                      Session
+                    </Button>
+                    <Button
+                      size="small"
+                      type={route.changes ? 'primary' : 'text'}
+                      onClick={() => handleSelectSession(sessionId, true)}
+                    >
+                      Changes
+                    </Button>
+                    {!branchChat && ' · View only'}
+                  </strong>
+                ) : (
+                  <strong>Diff</strong>
+                )}
+                {branchChat && id && sessionId && (
                   <BranchStop
                     key={sessionId}
                     work={work}
@@ -355,18 +409,62 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                 )}
                 <Button
                   size="small"
-                  aria-label="Close session"
-                  onClick={() => navigate(id ? taskPath(id) : '/', { replace: true })}
+                  aria-label={sessionId ? 'Close session' : 'Close review'}
+                  onClick={route.close}
                 >
                   ×
                 </Button>
               </header>
-              {renderDetailPane()}
+              {sessionId
+                ? renderDetailPane()
+                : id && (
+                    <DiffView
+                      key={route.path}
+                      checkout={root}
+                      task={id}
+                      review={route}
+                      theme={themeMode}
+                    />
+                  )}
             </section>
           )}
         </main>
-        <Panel panel={activity} inert={overlay === 'Chats'}>
-          {snapshot ? (
+        <Panel
+          panel={activity}
+          inert={overlay === 'Chats'}
+          title={
+            snapshot && (
+              <span className="sf-tabs">
+                <Button
+                  size="small"
+                  aria-label="Show activity"
+                  type={route.panel ? 'text' : 'primary'}
+                  onClick={() => route.tab(false)}
+                >
+                  Activity
+                </Button>
+                <Button
+                  size="small"
+                  type={route.panel ? 'primary' : 'text'}
+                  onClick={() => route.tab(true)}
+                >
+                  Changes
+                </Button>
+              </span>
+            )
+          }
+        >
+          {snapshot && route.panel ? (
+            <ChangeList
+              checkout={root}
+              review={route}
+              open={(checkout, path) => {
+                dismiss();
+                route.diff(checkout, path);
+              }}
+              select={(target) => handleSelectSession(target, true)}
+            />
+          ) : snapshot ? (
             <Inspector
               key={id}
               snapshot={snapshot}

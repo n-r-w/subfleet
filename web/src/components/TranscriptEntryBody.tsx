@@ -12,25 +12,22 @@ import {
 import { SubagentCallBody } from './SubagentCallBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
-export interface TranscriptEntryBodyProps {
-  entry: TranscriptEntry;
-  onOpenFile?: OpenFile;
-  subagentRoles: Record<string, string>;
-}
-
-export function TranscriptEntryBody({
-  entry,
-  subagentRoles,
+export function Answer({
+  text,
+  links,
+  index,
   onOpenFile,
-}: TranscriptEntryBodyProps) {
+}: {
+  text: string;
+  links: TranscriptEntry['file_links'];
+  index: number;
+  onOpenFile?: OpenFile;
+}) {
   const markdownRef = useRef<HTMLDivElement>(null);
-  const sanitizedMarkdown = useMemo(() => {
-    if (entry.kind !== 'answer') {
-      return '';
-    }
-    return renderSafeMarkdown(entry.text ?? '', { fileLinks: entry.file_links });
-  }, [entry.kind, entry.text, entry.file_links]);
-
+  const sanitizedMarkdown = useMemo(
+    () => renderSafeMarkdown(text, { fileLinks: links, allowAppRoutes: false }),
+    [text, links],
+  );
   useLayoutEffect(() => {
     if (markdownRef.current) markdownRef.current.innerHTML = sanitizedMarkdown;
   }, [sanitizedMarkdown]);
@@ -43,7 +40,7 @@ export function TranscriptEntryBody({
       const anchor = event.target.closest('a[href^="/files/"]');
       const target = parseFileViewerRoute(anchor?.getAttribute('href') ?? '');
       if (!target) return;
-      const link = entry.file_links?.find(
+      const link = links?.find(
         (item) =>
           item.token === target.token &&
           item.line_start === target.lineStart &&
@@ -52,18 +49,39 @@ export function TranscriptEntryBody({
       if (link)
         handleFileLinkClick(
           event,
-          { ...target, sourceRef: { entryIndex: entry.index, rawTarget: link.raw_target } },
+          { ...target, sourceRef: { entryIndex: index, rawTarget: link.raw_target } },
           onOpenFile,
         );
     };
     root.addEventListener('click', handleClick);
     return () => root.removeEventListener('click', handleClick);
-  }, [entry, onOpenFile]);
+  }, [index, links, onOpenFile]);
 
+  return <div ref={markdownRef} className="sf-markdown" />;
+}
+
+export interface TranscriptEntryBodyProps {
+  entry: TranscriptEntry;
+  onOpenFile?: OpenFile;
+  subagentRoles: Record<string, string>;
+}
+
+export function TranscriptEntryBody({
+  entry,
+  subagentRoles,
+  onOpenFile,
+}: TranscriptEntryBodyProps) {
   if (entry.kind === 'answer') {
     return (
       <div className="sf-entry-body">
-        {entry.text ? <div ref={markdownRef} className="sf-markdown" /> : null}
+        {entry.text && (
+          <Answer
+            text={entry.text}
+            links={entry.file_links}
+            index={entry.index}
+            onOpenFile={onOpenFile}
+          />
+        )}
       </div>
     );
   }

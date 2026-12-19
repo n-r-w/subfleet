@@ -18,6 +18,12 @@ export function createSessionDetailCache(response: SessionDetailResponse): Sessi
   entryIndices.sort((a, b) => a - b);
 
   return {
+    cursor: response.cursor,
+    // Resolve response-local positions before sorting or hiding transcript entries.
+    history: (response.history ?? []).map(({ entry_index, ...row }) => ({
+      ...row,
+      entryKey: entry_index === undefined ? undefined : response.entries[entry_index]?.index,
+    })),
     project_key: response.project_key,
     session: response.session,
     last_event_seq: response.last_event_seq,
@@ -34,7 +40,7 @@ export function mergeSessionDetailSnapshot(
   if (
     existing &&
     existing.session.id === incoming.session.id &&
-    incoming.last_event_seq < existing.last_event_seq
+    (incoming.last_event_seq < existing.last_event_seq || incoming.cursor < existing.cursor)
   ) {
     // A live patch overtook the snapshot. Refresh grants, never the older entry contents.
     let entries: SessionDetailCache['entriesByIndex'] | undefined;

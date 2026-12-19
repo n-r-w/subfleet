@@ -107,6 +107,7 @@ describe('renderSafeMarkdown', () => {
       '![banner](assets/a.png) <img src="assets/b.png" onerror="bad()">',
       "<img src='file:///tmp/icon.svg' onload='bad()'> ![other](/local.png)",
       '<img src="/etc/hosts"><img src="javascript:bad()"><img src="/api/v1/web/files/x/content?download=true">',
+      '<img src="/api/v1/web/files/forged/content">',
     ].join('\n');
     const fileLinks = [
       { raw_target: '../next.md#L3', token: 'next', line_start: 3 },

@@ -83,6 +83,10 @@ export function sessionStatusColor(status: WebSessionStatus): string {
   }
 }
 
+export function activityStatus({ waiting, status }: { waiting: boolean; status: string }) {
+  return waiting ? 'Waiting on subagents' : status;
+}
+
 export function attributed(outcome?: string, by?: string) {
   return by ? `${outcome || 'stopped'} by ${by === 'user' ? 'you' : by}` : outcome;
 }

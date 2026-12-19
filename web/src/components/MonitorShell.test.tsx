@@ -502,7 +502,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json(url.includes('/tasks/') ? detail : page);
     });
     browse('/tasks/orch-alpha');
-    expect(await screen.findByText('Check dependencies')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('Check dependencies')).toBeVisible());
     expect(screen.getAllByTitle(formatTimestamp(PRIOR_DAY_ISO)).length).toBeGreaterThan(0);
     expect(screen.getByText(/view only/i)).toBeVisible();
     expect(screen.queryByRole('button', { name: /send|stop|steer/i })).toBeNull();
@@ -548,7 +548,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
     fireEvent.click(await screen.findByRole('button', { name: /Chats.*1.*failure/i }));
     fireEvent.click(screen.getByRole('link', { name: /failure/i }));
-    expect(await screen.findByText('Check dependencies')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('Check dependencies')).toBeVisible());
     expect(screen.queryByRole('link', { name: /failure/i })).toBeNull();
     expect(screen.getByLabelText('Hide external')).toBeChecked();
   });
@@ -582,7 +582,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const earlier = await screen.findByText('Earlier activity');
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
     fireEvent.click(earlier);
-    expect(await screen.findByText('session created')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('session created')).toBeVisible());
     const inspector = screen.getByRole('complementary', { name: 'Activity' });
     fireEvent.change(within(inspector).getByPlaceholderText(/Search ID/), {
       target: { value: 'compact-ref' },
@@ -591,8 +591,141 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(await screen.findByRole('button', { name: /Expand all/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: /stop|send|steer/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(await screen.findByText('session created')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('session created')).toBeVisible());
     expect(screen.getByText('Check dependencies')).toBeVisible();
+  });
+
+  it('reads session history by entry index and refreshes a nested wait at unchanged event seq', async () => {
+    localStorage.clear();
+    let cursor = 9;
+    const action = {
+      id: 'w',
+      caller_session_id: 'sf-cached-1',
+      tool: 'subagent_wait',
+      invoked: 8,
+      invoked_at: PRIOR_DAY_ISO,
+      targets: [{ local_id: 'a', session_id: 'child' }],
+    };
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/sf-cached-1'))
+        return Response.json({
+          ...snapshot,
+          cursor,
+          session: { ...snapshot.session, waiting: cursor === 9 },
+          entries: [
+            { ...original, index: 10, text: 'First answer' },
+            { ...original, index: 11, turn_number: 2, kind: 'prompt', text: 'Second request' },
+            { ...original, index: 12, turn_number: 2, text: 'Second answer' },
+          ],
+          history: [
+            { cursor: 2, entry_index: 0, prompt_number: 1 },
+            { cursor: 3, prompt_number: 1, outcome: 'completed', created_at: PRIOR_DAY_ISO },
+            { cursor: 6, entry_index: 1, prompt_number: 2 },
+            {
+              cursor: 8,
+              action: cursor === 9 ? action : { ...action, returned: cursor, timed_out: true },
+            },
+            {
+              cursor: 9,
+              entry_index: 2,
+              prompt_number: 2,
+              outcome: 'stopped',
+              stopped_by: 'parent',
+              created_at: PRIOR_DAY_ISO,
+            },
+          ],
+        });
+      if (url.endsWith('/orch-alpha'))
+        return Response.json({ ...detail, cursor, sessions: SAMPLE_SESSIONS });
+      return Response.json(page);
+    });
+    browse('/tasks/orch-alpha/sessions/sf-cached-1');
+    const history = await screen.findByTestId('transcript-scroll-container');
+    expect(history).toHaveTextContent(
+      /First answer.*completed.*Second request.*child.*Second answer/,
+    );
+    expect(within(history).getByText('Second answer').parentElement).toHaveTextContent(
+      'stopped by parent',
+    );
+    await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('task=orch-alpha'));
+    cursor++;
+    act(() =>
+      StubEventSource.instances.at(-1)?.emitEvent('task_activity', {
+        cursor,
+        action: { ...action, returned: cursor, timed_out: true },
+      }),
+    );
+    expect(await within(history).findByText(/Timed out/)).toBeVisible();
+    expect(history).toHaveTextContent(/First answer.*completed.*Second request/);
+  });
+
+  it('scopes changes and diff paging to the selected physical checkout and keeps review open independently', async () => {
+    localStorage.clear();
+    const root = '/other tree';
+    const workspaces = [
+      { physical_cwd: '/main', root: '/main', shared: true },
+      { physical_cwd: root, root, session_id: 'sf-cached-1', shared: false },
+    ];
+    const files = ['src/a.ts', 'src/b.ts'].map((path) => ({
+      path,
+      index: { status: 'M', lines: { added: 1, removed: 2 } },
+      worktree: { status: 'M', lines: { added: 2, removed: 1 } },
+      preview: 'binary',
+    }));
+    const paths: string[] = [];
+    let revoked = false;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.pathname.endsWith('/sf-cached-1')) return Response.json(snapshot);
+      if (url.pathname.endsWith('/orch-alpha'))
+        return Response.json({ ...detail, sessions: SAMPLE_SESSIONS });
+      if (url.pathname.endsWith('/changes') && revoked)
+        return Response.json(
+          { code: 'protected', error: 'Checkout unavailable', workspaces },
+          { status: 403 },
+        );
+      if (url.pathname.endsWith('/changes'))
+        return Response.json(
+          url.searchParams.get('session_id') === 'sf-cached-1'
+            ? { workspaces, root, branch: 'fix/tax', files }
+            : { workspaces, root: '/main', restricted: true, files: [] },
+        );
+      if (url.pathname.endsWith('/diff')) {
+        expect(url.searchParams.get('root')).toBe(root);
+        expect(url.searchParams.get('session_id')).toBe('sf-cached-1');
+        const path = url.searchParams.get('path') ?? '';
+        paths.push(path);
+        return Response.json({ file: files.find((f) => f.path === path), index: '', worktree: '' });
+      }
+      return Response.json(page);
+    });
+    browse('/tasks/orch-alpha');
+    fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
+    expect(await screen.findByText(/restricted/i)).toBeVisible();
+    expect(screen.queryByText(/clean|no local changes/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /other tree/ }));
+    const pane = within(await screen.findByLabelText('Session detail'));
+    await pane.findByText(/fix\/tax/);
+    fireEvent.click(pane.getByRole('button', { name: /a\.ts/ }));
+    await waitFor(() => expect(paths).toEqual(['src/a.ts']));
+    fireEvent.click(screen.getByLabelText('Close Activity'));
+    fireEvent.click(pane.getByLabelText('Next file'));
+    await waitFor(() => expect(paths).toEqual(['src/a.ts', 'src/b.ts']));
+    expect(pane.getByRole('button', { name: /b\.ts/ })).toHaveAttribute('aria-current', 'true');
+    fireEvent.click(pane.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(pane.queryByLabelText('Next file')).toBeNull());
+    expect(pane.getByText(/fix\/tax/)).toBeVisible();
+    fireEvent.click(pane.getByRole('button', { name: /a\.ts/ }));
+    await pane.findByText('Preview unavailable: binary');
+    revoked = true;
+    fireEvent.click(pane.getByLabelText('Refresh diff'));
+    await waitFor(() => expect(pane.queryByText('Preview unavailable: binary')).toBeNull());
+    expect(pane.getAllByText('Checkout unavailable').length).toBeGreaterThan(0);
+    expect(pane.queryByRole('button', { name: /a\.ts/ })).toBeNull();
+    expect(pane.getByLabelText('Next file')).toBeDisabled();
   });
 
   it('only acknowledges a visible snapshot, keeping subsequent outcomes distinct from viewed failures', async () => {

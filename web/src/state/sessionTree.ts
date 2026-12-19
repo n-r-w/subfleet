@@ -29,7 +29,7 @@ export interface SessionAncestorPath {
   ancestorSessionIds: Set<string>;
 }
 
-function isActiveStatus(status: WebSessionSummary['status']): boolean {
+export function isActiveStatus(status: WebSessionSummary['status']): boolean {
   return status === 'starting' || status === 'running';
 }
 

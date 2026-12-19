@@ -2,9 +2,10 @@ import { Button } from 'antd';
 import { useState } from 'react';
 import type { TaskSnapshot, WebSessionStatus } from '../api/types';
 import type { Workbench } from '../state/useWorkbench';
-import { attributed } from '../utils/format';
+import { activityStatus, attributed } from '../utils/format';
 import { Composer } from './Composer';
-import { ActivityItem, History, type HistoryPositions } from './History';
+import type { FileRequest } from './fileviewer/linkText';
+import { History, type HistoryPositions } from './History';
 import { ManageChat } from './ManagedControls';
 import { SessionsPane } from './SessionsPane';
 import { useStop } from './Stop';
@@ -88,6 +89,7 @@ export function Inspector({ snapshot, onSelect, selected }: { selected?: string 
 
 export function Timeline({
   snapshot,
+  onFile,
   onSelect,
   work,
   positions,
@@ -97,6 +99,7 @@ export function Timeline({
 }: ActivityProps & {
   work: Workbench;
   positions: HistoryPositions;
+  onFile: (request: FileRequest, item: string) => void;
   current: boolean;
   loadOlder: () => void;
   busy: boolean;
@@ -111,7 +114,7 @@ export function Timeline({
       <header className="sf-task-head">
         <div className="sf-row">
           <strong>{task.title}</strong>
-          <span data-state={task.status}>{task.status}</span>
+          <span data-state={task.status}>{activityStatus(task)}</span>
           {chat && (
             <ManageChat
               id={task.id}
@@ -149,21 +152,17 @@ export function Timeline({
           Earlier activity
         </Button>
       )}
-      {chat ? (
-        <>
-          {hasEvents ? (
-            <History snapshot={snapshot} onSelect={onSelect} positions={positions} />
-          ) : (
-            <div className="sf-empty-pad sf-history">No messages yet</div>
-          )}
-          <Composer snapshot={snapshot} work={work} chat={chat} current={writable} stop={stop} />
-        </>
+      {hasEvents ? (
+        <History snapshot={snapshot} onSelect={onSelect} positions={positions} onFile={onFile} />
       ) : (
-        <div className="sf-scroll sf-timeline">
-          {snapshot.timeline.map((item) => (
-            <ActivityItem row={item} snapshot={snapshot} onSelect={onSelect} key={item.cursor} />
-          ))}
-          {!hasEvents && <div className="sf-empty-pad">No recorded events</div>}
+        <div className="sf-empty-pad sf-history">
+          {chat ? 'No messages yet' : 'No recorded events'}
+        </div>
+      )}
+      {chat ? (
+        <Composer snapshot={snapshot} work={work} chat={chat} current={writable} stop={stop} />
+      ) : (
+        <div className="sf-external">
           {workflows
             .filter((run) => !task.workflow || run.run_id !== task.workflow.run_id || run.reason)
             .map((run) => (
@@ -179,7 +178,7 @@ export function Timeline({
                   <Button type="link" onClick={() => onSelect(s.id)}>
                     {s.agent} · {s.id}
                   </Button>
-                  {s.description} · {s.status} {attributed(s.outcome, s.stopped_by)}
+                  {s.description} · {activityStatus(s)} {attributed(s.outcome, s.stopped_by)}
                 </div>
               ))}
             </details>

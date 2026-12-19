@@ -29,7 +29,6 @@ const FORBIDDEN_TAGS = [
 
 const APP_ROUTE = /^\/(?:tasks|sessions)\//;
 const FILE_ROUTE = /^\/files\/[^/#?]+(?:$|[#?])/;
-const IMAGE_ROUTE = /^\/api\/v1\/web\/files\/[^/#?]+\/content$/;
 
 function sanitize(html: string, allowAppRoutes: boolean, files?: ReturnType<typeof fileRenderer>) {
   const purifier = DOMPurify(window);
@@ -65,7 +64,7 @@ function sanitize(html: string, allowAppRoutes: boolean, files?: ReturnType<type
         !SAFE_URI_PATTERN.test(src) ||
         (!allowAppRoutes &&
           src.startsWith('/') &&
-          (node.nodeName !== 'IMG' || !IMAGE_ROUTE.test(src)))
+          (node.nodeName !== 'IMG' || !files?.images.has(src)))
       ) {
         node.removeAttribute('src');
       }
@@ -82,6 +81,7 @@ function sanitize(html: string, allowAppRoutes: boolean, files?: ReturnType<type
 
 function fileRenderer(links: TranscriptFileLink[], includeImages: boolean) {
   const routes = new Set<string>();
+  const images = new Set(links.map((link) => buildFileContentUrl(link.token, false)));
   const targets = new Map(links.map((link) => [link.raw_target, link]));
   const destinations = new Map(targets);
   for (const link of links) {
@@ -161,7 +161,7 @@ function fileRenderer(links: TranscriptFileLink[], includeImages: boolean) {
     }
     return html + render(token.text.slice(cursor));
   };
-  return { renderer, destinations, routes };
+  return { renderer, destinations, routes, images };
 }
 
 export function renderSafeMarkdown(

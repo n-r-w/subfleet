@@ -1,0 +1,304 @@
+import { ArrowLeftOutlined, ArrowRightOutlined, ReloadOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { Button, Spin } from 'antd';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import { ApiError, fetchChanges, fetchDiff } from '../api/client';
+import type { Changes, Diff, TaskSnapshot } from '../api/types';
+import type { ThemeMode } from '../state/theme';
+import type { Review } from '../state/useReview';
+
+const PatchDiff = lazy(() =>
+  import('@pierre/diffs/react').then(({ PatchDiff }) => ({ default: PatchDiff })),
+);
+
+export function useCheckout(
+  snapshot: TaskSnapshot | undefined,
+  session: string | undefined,
+  enabled: boolean,
+) {
+  const task = snapshot?.task.id;
+  const settlement = snapshot?.timeline.findLast((row) => row.outcome)?.cursor;
+  const query = useQuery({
+    queryKey: ['changes', task, session],
+    enabled: enabled && !!task,
+    queryFn: ({ signal }) => fetchChanges(task as string, session, signal),
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+  const { refetch } = query;
+  useEffect(() => {
+    if (!enabled || !task) return;
+    const refresh = () => void refetch();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [enabled, task, refetch]);
+  const last = useRef(settlement);
+  useEffect(() => {
+    if (enabled && task && last.current !== settlement) void refetch();
+    last.current = settlement;
+  }, [settlement, refetch, enabled, task]);
+  return query;
+}
+
+type FileChange = Diff['file'];
+
+function Layers({ file }: { file: FileChange }) {
+  return (
+    <>
+      {(['index', 'worktree'] as const).map((key) => {
+        const { status, lines } = file[key];
+        if (!status) return null;
+        const name = key === 'index' ? 'Staged' : status === '?' ? 'Untracked' : 'Unstaged';
+        return (
+          <span key={key} title={name}>
+            {name} {status}
+            {lines && (
+              <>
+                {' '}
+                <b data-state="completed">+{lines.added}</b>{' '}
+                <b data-state="failed">−{lines.removed}</b>
+              </>
+            )}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+function Problem({ error }: { error: Error }) {
+  const problem = error instanceof ApiError ? error.review : undefined;
+  return (
+    <div role="alert">
+      {problem && <b>{problem.code.replaceAll('_', ' ')}: </b>}
+      {error.message}
+    </div>
+  );
+}
+
+interface Props {
+  checkout: ReturnType<typeof useCheckout>;
+  review: Review;
+  session?: string;
+}
+
+export function ChangeList({
+  checkout,
+  review,
+  session,
+  open,
+  select,
+}: { open: (root: string, path: string) => void; select: (session: string) => void } & Props) {
+  const { error, isFetching } = checkout;
+  const data = error ? undefined : checkout.data;
+  const detail = error instanceof ApiError ? error.review : undefined;
+  const spaces = data?.workspaces ?? detail?.workspaces ?? [];
+  const selected = spaces.find((s) => s.session_id === session);
+  const initial = data?.initial_git_error ?? detail?.initial_git_error;
+  const dirs = new Map<string, Changes['files']>();
+  for (const file of data?.files ?? []) {
+    const dir = file.path.slice(0, file.path.lastIndexOf('/') + 1) || './';
+    const files = dirs.get(dir) ?? [];
+    files.push(file);
+    dirs.set(dir, files);
+  }
+  return (
+    <div className="sf-scroll sf-changes">
+      <div className="sf-row">
+        <strong>
+          {data ? data.branch || 'Detached HEAD' : 'Changes'}
+          {data?.unborn ? ' · unborn' : ''}
+        </strong>
+        <Button
+          size="small"
+          title="Refresh changes"
+          aria-label="Refresh changes"
+          icon={<ReloadOutlined />}
+          loading={isFetching}
+          onClick={() => checkout.refetch()}
+        />
+      </div>
+      {selected?.physical_cwd && selected.physical_cwd !== data?.root && (
+        <code>{selected.physical_cwd}</code>
+      )}
+      {error && <Problem error={error} />}
+      {initial && <div role="alert">{initial}</div>}
+      {data && (
+        <>
+          <code>{data.root}</code>
+          {selected?.shared && <div>Shared worktree · Includes changes by others.</div>}
+          {data.restricted && <div>Restricted paths omitted by host policy.</div>}
+          {!data.files.length && !data.restricted && <div>No local changes.</div>}
+          {[...dirs].map(([dir, files]) => (
+            <details open key={dir}>
+              <summary>
+                {dir} · {files.length}
+              </summary>
+              {files.map((file) => (
+                <button
+                  key={file.path}
+                  type="button"
+                  className="sf-file-row"
+                  aria-current={
+                    review.path === file.path &&
+                    review.root === data.root &&
+                    review.changes === !!session
+                  }
+                  title={[file.original, file.path, file.diagnostic].filter(Boolean).join(' → ')}
+                  onClick={() => open(data.root, file.path)}
+                >
+                  <span>{file.path.slice(file.path.lastIndexOf('/') + 1)}</span>
+                  <Layers file={file} />
+                  {file.preview !== 'text' && <small>{file.preview}</small>}
+                </button>
+              ))}
+            </details>
+          ))}
+        </>
+      )}
+      {spaces.some((s) => s.session_id && s.session_id !== session) && (
+        <h4>Delegated workspaces</h4>
+      )}
+      {spaces.map((space) => {
+        const id = space.session_id;
+        if (!id || id === session) return null;
+        return (
+          <button type="button" key={id} className="sf-card" onClick={() => select(id)}>
+            {id} · {space.physical_cwd || 'Unknown directory'}
+            {space.shared ? ' · shared' : ''}
+            {space.problem && <div role="alert">{space.problem.error}</div>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Patch({ diff, theme }: { diff: Diff; theme: ThemeMode }) {
+  const { file } = diff;
+  return (
+    <>
+      <div className="sf-row">
+        {file.original && <span>From {file.original}</span>}
+        <Layers file={file} />
+      </div>
+      {file.diagnostic && <div role="alert">{file.diagnostic}</div>}
+      {file.preview !== 'text' ? (
+        <p>Preview unavailable: {file.preview}</p>
+      ) : (
+        (['index', 'worktree'] as const).map((key) => {
+          const patch = diff[key];
+          if (!patch) return null;
+          return (
+            <section key={key}>
+              <h4>
+                {key === 'index'
+                  ? 'Staged'
+                  : file.worktree.status === '?'
+                    ? 'Untracked'
+                    : 'Unstaged'}
+              </h4>
+              {patch.includes('\n@@ ') ? (
+                <Suspense fallback={<Spin />}>
+                  <PatchDiff
+                    patch={patch}
+                    options={{
+                      themeType: theme,
+                      diffStyle: 'unified',
+                      preferredHighlighter: 'shiki-js',
+                      disableFileHeader: true,
+                    }}
+                  />
+                </Suspense>
+              ) : (
+                <pre className="sf-plain-text">{patch}</pre>
+              )}
+            </section>
+          );
+        })
+      )}
+    </>
+  );
+}
+
+export function DiffView({
+  task,
+  session,
+  review,
+  checkout,
+  theme,
+}: Props & { task: string; theme: ThemeMode }) {
+  const { path, root } = review;
+  const { data, error, refetch } = checkout;
+  const files = data?.files ?? [];
+  const index = files.findIndex((file) => file.path === path);
+  const valid = !error && !!data && root === data.root && index >= 0;
+  const query = useQuery({
+    queryKey: ['diff', task, session, root, path, checkout.dataUpdatedAt],
+    queryFn: ({ signal }) => fetchDiff(task, session, root as string, path as string, signal),
+    enabled: valid,
+    gcTime: 0,
+    retry: false,
+  });
+  const stale = query.error instanceof ApiError && query.error.review?.code === 'stale';
+  const retried = useRef(false);
+  useEffect(() => {
+    if (stale && !retried.current) {
+      retried.current = true;
+      void refetch();
+    }
+  }, [stale, refetch]);
+  const focus = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    focus.current?.focus({ preventScroll: true });
+  }, []);
+  const page = (i: number) => {
+    const file = files[i];
+    if (file && data) review.diff(data.root, file.path, session);
+  };
+  return (
+    <section aria-label="Diff" tabIndex={-1} ref={focus} className="sf-diff sf-scroll">
+      <div className="sf-row">
+        <strong>{path}</strong>
+        <Button
+          size="small"
+          disabled={!valid || index === 0}
+          title="Previous file"
+          aria-label="Previous file"
+          icon={<ArrowLeftOutlined />}
+          onClick={() => page(index - 1)}
+        />
+        <Button
+          size="small"
+          disabled={!valid || index === files.length - 1}
+          title="Next file"
+          aria-label="Next file"
+          icon={<ArrowRightOutlined />}
+          onClick={() => page(index + 1)}
+        />
+        <Button
+          size="small"
+          icon={<ReloadOutlined />}
+          title="Refresh diff"
+          aria-label="Refresh diff"
+          onClick={() => refetch()}
+        />
+      </div>
+      <code>
+        {root} · {valid && (data.branch || 'Detached HEAD')}
+      </code>
+      {error ? (
+        <Problem error={error} />
+      ) : data && !valid ? (
+        <div role="alert">Checkout or file changed. Return to Changes and select again.</div>
+      ) : query.error ? (
+        <Problem error={query.error} />
+      ) : query.data ? (
+        <Patch diff={query.data} theme={theme} />
+      ) : (
+        <Spin />
+      )}
+    </section>
+  );
+}

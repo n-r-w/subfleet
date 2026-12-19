@@ -10,7 +10,7 @@ interface ViewerProps extends FileTarget {
   onClose?: () => void;
   onBack?: () => void;
   onNavigateFile: (target: FileTarget) => void;
-  recoverGrant?: () => Promise<string | undefined>;
+  recoverGrant?: (signal: AbortSignal) => Promise<string | undefined>;
 }
 
 export function FileViewer({
@@ -49,7 +49,7 @@ export function FileViewer({
           throw error;
         // Keep the query pending across the refresh: never publish the first invalid grant.
         triedRecovery.current = true;
-        const refreshed = await recoverGrant();
+        const refreshed = await recoverGrant(signal);
         if (!refreshed || signal.aborted) throw error;
         return fetchWebFile(refreshed, signal);
       }

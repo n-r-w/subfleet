@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useLocation, useNavigationType } from 'react-router';
 
 type Side = 'Chats' | 'Activity';
 type Layout = { pins: Side[]; closed: Side[] };
@@ -19,6 +20,12 @@ export function usePanels() {
   const [layout, setLayout] = useState(readLayout);
   const [capacity, setCapacity] = useState(2);
   const [floating, setFloating] = useState<Side>();
+  const { key } = useLocation();
+  const navigation = useNavigationType();
+  const sources = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    if (navigation === 'POP') setFloating(sources.current.has(key) ? 'Activity' : undefined);
+  }, [key, navigation]);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
@@ -47,6 +54,7 @@ export function usePanels() {
     const fixed = docked.includes(side);
     const visible = fixed || side === overlay;
     function close() {
+      if (side === 'Activity') sources.current.delete(key);
       if (pinned) update({ ...layout, closed: [...layout.closed, side] });
       if (side === overlay) setFloating(undefined);
     }
@@ -69,7 +77,10 @@ export function usePanels() {
   return {
     container,
     overlay,
-    dismiss: () => setFloating(undefined),
+    dismiss: () => {
+      if (overlay === 'Activity') sources.current.add(key);
+      setFloating(undefined);
+    },
     chats: panel('Chats'),
     activity: panel('Activity'),
   };

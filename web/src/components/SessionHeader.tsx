@@ -3,6 +3,7 @@ import { Alert, Tag } from 'antd';
 import type { WebSessionDetail } from '../api/types';
 import type { ActiveWorkflowState } from '../state/sessionCache';
 import {
+  activityStatus,
   attributed,
   formatTimestamp,
   sessionOutcomeColor,
@@ -28,7 +29,7 @@ export function SessionHeader({ session, activeWorkflow, onSelectSession }: Sess
       <div className="sf-detail-title-row">
         <div className="sf-detail-title-left">
           <code className="sf-detail-id">{session.id}</code>
-          <Tag color={sessionStatusColor(session.status)}>{session.status}</Tag>
+          <Tag color={sessionStatusColor(session.status)}>{activityStatus(session)}</Tag>
           {session.outcome ? (
             <Tag color={sessionOutcomeColor(session.outcome)}>
               {attributed(session.outcome, session.stopped_by)}
@@ -110,7 +111,7 @@ export function SessionHeader({ session, activeWorkflow, onSelectSession }: Sess
         ) : null}
         <span className="sf-meta-chip sf-meta-chip-cwd">
           <span className="sf-meta-key">Dir</span>
-          <code className="sf-wrap-code">{session.cwd}</code>
+          <code className="sf-wrap-code">{session.physical_cwd || 'Unknown directory'}</code>
         </span>
       </div>
 

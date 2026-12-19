@@ -56,11 +56,17 @@ function MarkdownPreview({
       const target = parseFileViewerRoute(anchor?.getAttribute('href') ?? '');
       if (!target) return;
       event.preventDefault();
-      onNavigateFile(target);
+      const link = file.file_links?.find(
+        (l) =>
+          l.token === target.token &&
+          l.line_start === target.lineStart &&
+          l.line_end === target.lineEnd,
+      );
+      if (link) onNavigateFile({ ...target, rawTarget: link.raw_target });
     }
     root.addEventListener('click', handleClick);
     return () => root.removeEventListener('click', handleClick);
-  }, [onNavigateFile]);
+  }, [onNavigateFile, file.file_links]);
   return <div className="sf-markdown sf-file-markdown" ref={ref} />;
 }
 

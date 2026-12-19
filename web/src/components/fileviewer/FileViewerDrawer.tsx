@@ -1,57 +1,102 @@
-import { Drawer } from 'antd';
-import { buildFileViewerRoute } from '../../api/client';
-import type { SessionDetailCache } from '../../api/types';
+import { useQuery } from '@tanstack/react-query';
+import { Drawer, Spin } from 'antd';
+import { fetchTask, fetchWebFile, WebFileApiError } from '../../api/client';
+import type { SessionDetailCache, TaskSnapshot, TranscriptFileLink } from '../../api/types';
+import type { Review } from '../../state/useReview';
 import { FileViewer } from './FileViewer';
-import type { FileRequest, FileTarget } from './linkText';
 
 interface DrawerProps {
-  request?: FileRequest | FileTarget;
-  onNavigateFile: (target: FileTarget) => void;
-  onBack?: () => void;
-  isNarrow: boolean;
-  onClose: () => void;
+  review: Review;
+  task?: TaskSnapshot;
+  session?: SessionDetailCache;
+  sessionId?: string;
   refetch: () => Promise<{ data?: SessionDetailCache; isError: boolean }>;
 }
 
-export function FileViewerDrawer({
-  request,
-  isNarrow,
-  onClose,
-  refetch,
-  onNavigateFile,
-  onBack,
-}: DrawerProps) {
-  async function recoverGrant() {
-    if (!request || !('sourceRef' in request)) return;
-    const { entryIndex, toolArgIndex, rawTarget } = request.sourceRef;
-    const { data, isError } = await refetch();
-    if (isError) return;
-    const entry = data?.entriesByIndex[entryIndex];
-    const links =
-      toolArgIndex === undefined ? entry?.file_links : entry?.tool_args?.[toolArgIndex]?.file_links;
-    return links?.find((link) => link.raw_target === rawTarget)?.token;
-  }
+export function FileViewerDrawer({ review, session, task, sessionId, refetch }: DrawerProps) {
+  const { query, files } = review;
+  const source = Number(query.get('source'));
+  const arg = query.get('arg');
+  const item = query.get('item');
+  const taskId = task?.task.id;
+  const key = JSON.stringify([taskId, sessionId, source, item, arg, files]);
 
+  // A location identifies an original entry and raw destinations, never a
+  // bearer grant. Resolve nested paths only through the parent's new links.
+  async function resolve(signal: AbortSignal, renew = false) {
+    let links: TranscriptFileLink[] | undefined;
+    if (sessionId) {
+      const result = renew ? await refetch() : undefined;
+      const entry = (result ? result.data : session)?.entriesByIndex[source];
+      if (!result?.isError)
+        links = arg === null ? entry?.file_links : entry?.tool_args?.[Number(arg)]?.file_links;
+    } else if (taskId) {
+      const find = (snapshot?: TaskSnapshot) =>
+        snapshot?.timeline.find(
+          (row) =>
+            row.cursor === source &&
+            row.chat &&
+            `${row.chat.attempt_id}:${row.chat.item_id}` === item,
+        )?.chat?.file_links;
+      links = renew ? undefined : find(task);
+      if (!links) links = find(await fetchTask(taskId, source + 1, signal));
+    }
+    let link = links?.find((l) => l.raw_target === files[0]);
+    for (const target of files.slice(1)) {
+      if (!link) break;
+      try {
+        const parent = await fetchWebFile(link.token, signal);
+        link = parent.file_links?.find((l) => l.raw_target === target);
+      } catch (error) {
+        if (!renew && error instanceof WebFileApiError && error.code === 'grant_invalid')
+          return resolve(signal, true);
+        throw error;
+      }
+    }
+    if (!link) throw Error('File reference unavailable. Return to the source and reopen the link.');
+    return link;
+  }
+  const { data, error } = useQuery({
+    queryKey: ['fileLocation', key],
+    enabled: !!files.length && (sessionId ? !!session : !!task),
+    queryFn: ({ signal }) => resolve(signal),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+  const back = files.length > 1 || review.inTask ? review.back : undefined;
   return (
     <Drawer
-      open={!!request}
+      open={!!files.length}
       placement="right"
-      size={isNarrow ? '100%' : 'min(760px, 65vw)'}
+      size="min(760px, 100vw)"
       closable={false}
-      onClose={onClose}
+      onClose={review.closeFiles}
       destroyOnHidden
       styles={{ body: { padding: 0, overflow: 'hidden' } }}
     >
-      {request ? (
+      {data ? (
         <FileViewer
-          key={buildFileViewerRoute(request.token, request.lineStart, request.lineEnd)}
-          {...request}
-          onClose={onClose}
-          onNavigateFile={onNavigateFile}
-          onBack={onBack}
-          recoverGrant={'sourceRef' in request ? recoverGrant : undefined}
+          key={key}
+          token={data.token}
+          lineStart={data.line_start}
+          lineEnd={data.line_end}
+          onClose={review.closeFiles}
+          onBack={back}
+          onNavigateFile={review.nestedFile}
+          recoverGrant={async (signal) => (await resolve(signal, files.length === 1)).token}
         />
-      ) : null}
+      ) : (
+        <div className="sf-empty-pad">
+          <button type="button" onClick={review.back}>
+            Back
+          </button>
+          <button type="button" aria-label="Close" onClick={review.closeFiles}>
+            ×
+          </button>
+          {error ? <div role="alert">{error.message}</div> : <Spin />}
+        </div>
+      )}
     </Drawer>
   );
 }

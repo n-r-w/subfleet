@@ -4,11 +4,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { fetchTasks } from '../api/client';
 import type { TaskCard, TaskFilters } from '../api/types';
-import { formatShortTime, formatTimestamp } from '../utils/format';
-
-export function taskPath(id: string) {
-  return `/tasks/${encodeURIComponent(id)}`;
-}
+import { taskPath } from '../state/useReview';
+import { activityStatus, formatShortTime, formatTimestamp } from '../utils/format';
 
 function Card({ task }: { task: TaskCard }) {
   const workflow = task.workflow;
@@ -16,7 +13,7 @@ function Card({ task }: { task: TaskCard }) {
     <>
       <strong>{task.title}</strong>
       <div className="sf-row">
-        <span data-state={task.status}>{task.status}</span> · {task.active_count} active
+        <span data-state={task.status}>{activityStatus(task)}</span> · {task.active_count} active
         <time title={formatTimestamp(task.latest_activity_at)}>
           {formatShortTime(task.latest_activity_at)}
         </time>
