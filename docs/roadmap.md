@@ -73,3 +73,7 @@ Add end-to-end `itestkit` coverage in `tests/` for Web Workbench and managed cha
 2. Split `Composer.test.tsx`, `Workbench.test.tsx`, and `MonitorShell.test.tsx` into focused domain/scenario test files and separate full-shell integration suites from component unit tests.
 3. Move shared file-link target types out of `components/fileviewer/linkText.tsx` so `state/useReview.ts` does not import from `components/`.
 4. Incrementally migrate feature styles from monolithic `styles.css`/`workbench.css` to scoped CSS Modules (`*.module.css`) or per-feature stylesheets, and decompose `useWorkbench.ts` (persistence/tab isolation vs. submission/reconciliation) and `MonitorShell.tsx` as these areas are touched.
+
+## RM18[planned]: Skill discovery and invocation in the Web Workbench slash menu
+
+Show skills advertised by the active assistant alongside slash commands. Let users search by name, see what a skill does, and invoke it with their message. Preserve the assistant's native invocation semantics: for example, Pi expands `/skill:<name>` into a model turn rather than running a standalone command.

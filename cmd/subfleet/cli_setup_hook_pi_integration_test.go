@@ -209,8 +209,11 @@ func TestSetupPiCLIConfigDirEnvPrecedence(t *testing.T) {
 }
 
 // TestHookPiCLICommands verifies subfleet hook pi session-start, reload no-op, post-tool, compact, and fail-open.
+//
+//nolint:paralleltest // isolateHookCaller changes process-wide environment bindings.
 func TestHookPiCLICommands(t *testing.T) {
-	t.Parallel()
+	// Arrange an external caller before applying scenario-specific bindings.
+	isolateHookCaller(t)
 
 	// Arrange loopback daemon HTTP server recording hook requests and a real StateStore directory.
 	var (
@@ -343,6 +346,9 @@ func TestHookPiCLICommands(t *testing.T) {
 
 // TestHookPiCLIBoundSession verifies SUBFLEET_SESSION_ID binding is forwarded by subfleet hook pi.
 func TestHookPiCLIBoundSession(t *testing.T) {
+	// Arrange an external caller before applying scenario-specific bindings.
+	isolateHookCaller(t)
+
 	// Arrange loopback daemon HTTP server capturing session_id on SessionStart and Restore.
 	const boundID = "sf-77"
 	t.Setenv(env.SessionIDEnv, boundID)

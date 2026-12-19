@@ -46,7 +46,7 @@ type stopOutput struct {
 
 // registerControls exposes commands for existing conversations.
 func (s *Service) registerControls() {
-	//nolint:exhaustruct_v5 // The SDK derives schemas and defaults optional tool metadata.
+	//nolint:exhaustruct_v5 // Registration supplies the input schema; the SDK defaults output and metadata.
 	addTool(
 		s,
 		&mcp.Tool{
@@ -56,7 +56,7 @@ func (s *Service) registerControls() {
 		},
 		s.sendTurn,
 	)
-	//nolint:exhaustruct_v5 // The SDK derives schemas and defaults optional tool metadata.
+	//nolint:exhaustruct_v5 // Registration supplies the input schema; the SDK defaults output and metadata.
 	addTool(
 		s,
 		&mcp.Tool{

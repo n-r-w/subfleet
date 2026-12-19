@@ -75,6 +75,21 @@ const INTERNAL_LIFECYCLE_KINDS = new Set([
   'session_suspended',
 ]);
 
+// Keep empty thinking blocks in the raw timeline, not in the virtual list or its scroll anchors.
+function emptyThought(row: Activity) {
+  const { chat } = row;
+  return (
+    row.kind === 'thinking' &&
+    !chat?.text?.trim() &&
+    !chat?.error &&
+    !chat?.tool &&
+    !chat?.tool_subject &&
+    !chat?.tool_args &&
+    !chat?.tool_failed
+  );
+}
+
+// Fold updates before deciding visibility so whitespace deltas can extend a visible thought.
 function project(history: ReturnType<typeof emptyHistory>, row: Activity) {
   const sessionCursors = trackSessions(history.sessionCursors, row);
   // Keep internal lifecycle facts in the raw timeline for cursor and page reconciliation.
@@ -83,8 +98,19 @@ function project(history: ReturnType<typeof emptyHistory>, row: Activity) {
   const { rows, indices } = history;
   const key = itemKey(row);
   const index = indices.get(key, rows.size);
+  const item = combine(rows.get(index), row);
+  if (emptyThought(item)) {
+    if (index === rows.size) return { ...history, sessionCursors };
+    // A blank authoritative snapshot can replace a previously visible stream.
+    return {
+      ...history,
+      rows: rows.delete(index),
+      indices: indices.delete(key).map((position) => (position > index ? position - 1 : position)),
+      sessionCursors,
+    };
+  }
   return {
-    rows: rows.set(index, combine(rows.get(index), row)),
+    rows: rows.set(index, item),
     indices: indices.set(key, index),
     sessionCursors,
     settlement: row.outcome ? row.cursor : history.settlement,

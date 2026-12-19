@@ -27,6 +27,14 @@
     {"id":"check-unknown","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unknown.response}}","expected":{"code":-32602,"message":{"$not_empty":true}}}},
     {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"check-missing","kind":"verify","handler":"Verify","request":{"actual":"{{steps.missing.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    // Act with a miscapitalized required key and private values that must not be echoed.
+    {"id":"wrong-case","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","prompt":"private-task","cwd":"{{steps.workspace.response.cwd}}","Description":"private-summary"},"private":["Description","private-task","private-summary"]}},
+    // Assert strict rejection; the final session list also rules out automatic correction.
+    {"id":"check-wrong-case","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong-case.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
+    // Act with a missing token, an unknown key, an invalid enum, a bad array item and a nonpositive timeout.
+    {"id":"combined","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"subagent_wait","arguments":{"private-extra":"private-value","Mode":"private-mode","timeout_seconds":-923,"session_ids":[{"private-id":true}]},"private":["Mode","private-extra","private-value","private-mode","-923","private-id"]}},
+    // Assert that even combined guidance discloses no request data.
+    {"id":"check-combined","kind":"verify","handler":"Verify","request":{"actual":"{{steps.combined.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     // Act by trying to start with a missing description, blank text, or a relative directory.
     {"id": "start-description-missing", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "subagent": "worker", "prompt": "task", "cwd": "{{steps.workspace.response.cwd}}"}}},
     // Assert that missing fields and invalid values prevent launch.

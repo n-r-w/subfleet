@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	configenv "github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
@@ -69,9 +70,10 @@ func (h *Clients) ConnectStdio(
 	cmd := exec.Command(binary, command, urlFlag, endpoint)
 	cmd.Dir = dir
 	// A bridge must connect using its URL without trying to load a daemon configuration.
-	const sessionEnv = "SUBFLEET_SESSION_ID="
+	// Only the scenario may bind the bridge to a delegated or managed session.
+	const sessionEnv = configenv.SessionIDEnv + "="
 	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
-		return strings.HasPrefix(entry, sessionEnv)
+		return strings.HasPrefix(entry, sessionEnv) || strings.HasPrefix(entry, configenv.ManagedProofEnv+"=")
 	})
 	cmd.Env = append(cmd.Env, config+filepath.Join(dir, "unused.yaml"))
 	if in.SessionID != "" {

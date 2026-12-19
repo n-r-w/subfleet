@@ -191,7 +191,7 @@ func addWorkflow[In, Out any](
 	annotations *mcp.ToolAnnotations,
 	run func(context.Context, In) (Out, error),
 ) {
-	//nolint:exhaustruct_v5 // The SDK infers the tool schemas and defaults the optional metadata.
+	//nolint:exhaustruct_v5 // Registration supplies the input schema; the SDK defaults output and metadata.
 	tool := &mcp.Tool{Name: name, Description: description, Annotations: annotations}
 	switch name {
 	case toolActivate:

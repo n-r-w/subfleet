@@ -107,6 +107,17 @@ tasks:
     cmds:
       - '{{default "./bin" .BUILD_ROOT}}/subfleet'
 
+  restart:
+    desc: "Rebuild Subfleet, restart the user systemd service and check that it is active"
+    cmds:
+      - task: build
+      - |
+        # Non-login shells may lack the runtime directory used by the user systemd manager.
+        if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+        fi
+        systemctl --user restart subfleet.service && systemctl --user is-active subfleet.service
+
   build:
     desc: "Build subfleet and install the sfw launcher alongside it"
     cmds:

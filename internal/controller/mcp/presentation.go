@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"log/slog"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -54,6 +53,10 @@ func addTool[In, Out any](
 	tool *mcp.Tool,
 	run func(context.Context, *mcp.CallToolRequest, In) (Out, error),
 ) {
+	input := toolSchema[In](tool)
+	s.mu.Lock()
+	s.inputs[tool.Name] = input
+	s.mu.Unlock()
 	mcp.AddTool(
 		s.server,
 		tool,
@@ -75,7 +78,7 @@ func protocolAdvice(code int64, message string) error {
 }
 
 // presentSDKToolErrors converts SDK argument errors without parsing their diagnostic text.
-func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
+func (s *Service) presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		result, err := next(ctx, method, req)
 		call, ok := req.(*mcp.CallToolRequest)
@@ -93,12 +96,10 @@ func presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		reply, isToolResult := result.(*mcp.CallToolResult)
 		if isToolResult && reply.IsError && reply.StructuredContent == nil {
-			const invalid = "For %s, supply all required arguments, match the listed types and omit extra arguments."
-			const noArguments = "%s takes no arguments."
-			message := fmt.Sprintf(invalid, tool)
-			if tool == toolWorkflowList {
-				message = fmt.Sprintf(noArguments, tool)
-			}
+			s.mu.Lock()
+			input := s.inputs[tool]
+			s.mu.Unlock()
+			message := input.advice(tool, call.Params.Arguments)
 			// SDK validation errors can quote argument values. Only the operator gets the diagnostic.
 			logToolFailure(ctx, tool, reply.GetError())
 			return errorOutput{Error: message}.result(reply.GetError()), nil

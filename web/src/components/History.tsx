@@ -200,7 +200,10 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
             </details>
           )}
         <div className="sf-message-foot">
-          {kind !== 'turn_finished' && <span className="sf-pill">Partial</span>}
+          {/* A separate stop or failure cannot identify which earlier text was an answer. */}
+          {kind === 'turn_finished' && (row.outcome === 'stopped' || row.outcome === 'failed') && (
+            <span className="sf-pill">Partial</span>
+          )}
           {showOutcome && <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>}
           {text && <CopyButton message text={text} />}
           {timestamp}

@@ -544,6 +544,34 @@ describe('Managed workbench', () => {
     await waitFor(() => expect(screen.getByText(/a\.ts/)).toBeVisible());
     expect(screen.getByText('file contents')).toBeVisible();
   });
+  it('omits empty thoughts but keeps later content and diagnostics in the history', async () => {
+    // Arrange blank snapshots, a streamed thought, and a diagnostic without text.
+    const failure = activity(6, 'thinking', '', false, 1, 'failure');
+    const timeline = [
+      activity(1, 'thinking', '', false, 1, 'empty'),
+      activity(2, 'thinking', '  \n', false, 1, 'blank'),
+      activity(3, 'thinking', '', true, 1, 'stream'),
+      activity(4, 'thinking', 'Reading files', true, 1, 'stream'),
+      activity(5, 'thinking', ' ', true, 1, 'stream'),
+      { ...failure, chat: { ...failure.chat, error: 'Unavailable' } },
+      activity(7, 'thinking', 'Draft', true, 1, 'cleared'),
+      activity(8, 'thinking', '', false, 1, 'cleared'),
+    ];
+    peer((path) =>
+      path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
+    );
+
+    // Act by opening the managed task.
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert that only meaningful entries occupy virtual rows.
+    const thought = await screen.findByText('Reading files');
+    expect(thought.closest('.sf-history')?.querySelectorAll('article[data-anchor]')).toHaveLength(
+      2,
+    );
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+  });
   it('keeps short thoughts flat and only folds a thought with more content', async () => {
     const timeline = [
       activity(1, 'thinking', 'Check the UI', false, 1, 'first'),
@@ -561,7 +589,34 @@ describe('Managed workbench', () => {
     fireEvent.click(summary.closest('summary') as HTMLElement);
     expect(screen.getByText(/Check usage/, { selector: 'pre' })).toBeVisible();
   });
+  it('does not guess which message was interrupted from a separate terminal event', async () => {
+    // Arrange progress followed by a tool, a failed stream, and a successful turn.
+    const timeline = [
+      activity(1, 'text', 'Checking files', true, 1, 'update'),
+      activity(2, 'tool_call', 'Read', false, 1, 'read'),
+      { ...activity(3, 'turn_finished', '', false, 1, ''), outcome: 'stopped' },
+      activity(4, 'text', 'Running tests', true, 2, 'progress'),
+      activity(5, 'text', 'Test results so far', true, 2, 'result'),
+      { ...activity(6, 'turn_finished', '', false, 2, ''), outcome: 'failed' },
+      activity(7, 'text', 'Trying again', true, 3, 'progress'),
+      { ...activity(8, 'turn_finished', 'Done', false, 3), outcome: 'completed' },
+    ];
+    peer((path) =>
+      path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
+    );
+
+    // Act by opening history after settlement.
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert that no progress message inherited a terminal failure.
+    await waitFor(() => expect(screen.getByText('Done')).toBeVisible());
+    expect(screen.getByText('Test results so far')).toBeVisible();
+    expect(screen.queryByText('Partial')).toBeNull();
+  });
+
   it('shows exceptional delivery and answer states without routine success badges', async () => {
+    // Arrange ongoing text and terminal replies carrying their own outcomes.
     const timeline = [
       ...[undefined, 'canceled', 'refused', 'uncertain', 'acknowledged'].map((delivery, index) => {
         const row = activity(
@@ -584,16 +639,21 @@ describe('Managed workbench', () => {
     peer((path) =>
       path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
     );
+    // Act by opening the task.
     browse('/tasks/orch-alpha');
     await connect();
+
+    // Assert that only the stopped and failed replies are partial.
     await waitFor(() => expect(screen.getByText('Reply 2')).toBeVisible());
+    expect(
+      screen.getAllByText('Partial').map((badge) => badge.closest('article')?.textContent),
+    ).toEqual([expect.stringContaining('Reply 0'), expect.stringContaining('Reply 1')]);
     for (const state of [
       'Pending',
       'Canceled',
       'Not delivered',
       'Delivery uncertain',
       'Steered',
-      'Partial',
       'failed',
       'stopped',
     ])
@@ -1425,7 +1485,8 @@ describe('Managed workbench', () => {
       stream?.emitEvent('task_activity', delta);
     });
     await waitFor(() => expect(screen.getByText('partial')).toBeVisible());
-    expect(screen.getAllByText(/partial/i).length).toBeGreaterThan(1);
+    // Assert that an active stream is not labeled as interrupted.
+    expect(screen.queryByText('Partial')).toBeNull();
     expect(readFragment).not.toHaveBeenCalled();
     const markdown = '**final**\n\n    indented';
     act(() =>

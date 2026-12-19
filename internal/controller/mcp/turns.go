@@ -148,7 +148,7 @@ type turnOutput struct {
 
 // registerTurns exposes only operations supported by the current runtime.
 func (s *Service) registerTurns() {
-	//nolint:exhaustruct_v5 // The SDK derives schemas and defaults optional tool metadata.
+	//nolint:exhaustruct_v5 // Registration supplies the input schema; the SDK defaults output and metadata.
 	addTool(
 		s,
 		&mcp.Tool{

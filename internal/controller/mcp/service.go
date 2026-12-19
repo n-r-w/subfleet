@@ -57,7 +57,10 @@ type Service struct {
 	server    *mcp.Server
 	transport http.Handler
 
-	// mu guards closing and calls during admission and shutdown.
+	// inputs shares the registered schemas with error presentation, including catalog refreshes.
+	inputs map[string]*argumentSchema
+
+	// mu guards inputs, closing and calls.
 	mu sync.Mutex
 	// closing reports whether shutdown has started rejecting new requests.
 	closing bool
@@ -138,14 +141,15 @@ func New(usecase Usecase, serverVersion string) *Service {
 		transport: auth.RequireBearerToken(bridgeIdentity, &auth.RequireBearerTokenOptions{
 			ResourceMetadataURL: "", Scopes: nil, AllowMissingExpiration: true, ClockSkew: 0,
 		})(transport),
+		inputs:  make(map[string]*argumentSchema),
 		mu:      sync.Mutex{},
 		closing: false,
 		calls:   make(map[*context.CancelFunc]struct{}),
 		drain:   sync.WaitGroup{},
 	}
-	server.AddReceivingMiddleware(s.workflowRequests, presentSDKToolErrors)
+	server.AddReceivingMiddleware(s.workflowRequests, s.presentSDKToolErrors)
 	s.registerWorkflows()
-	//nolint:exhaustruct_v5 // The SDK derives input and output schemas and defaults optional tool metadata.
+	//nolint:exhaustruct_v5 // Registration supplies the input schema; the SDK defaults output and metadata.
 	addTool(
 		s,
 		&mcp.Tool{

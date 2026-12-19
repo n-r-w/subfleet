@@ -42,7 +42,7 @@ type subagentOutput struct {
 // On our 2025 protocols the SDK sends list_changed on registration, whereas
 // ServerSession.NotifyToolListChanged requires a 2026 subscriptions stream.
 func (s *Service) RefreshTools() {
-	//nolint:exhaustruct_v5 // The SDK derives schemas and defaults optional tool metadata.
+	//nolint:exhaustruct_v5 // Registration supplies the input schema; the SDK defaults output and metadata.
 	addTool(
 		s,
 		&mcp.Tool{

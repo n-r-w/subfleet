@@ -441,6 +441,9 @@ func assertHookCLIBoundSession(t *testing.T, client, sessionID, boundID string) 
 
 // TestHookCodexCLICommands verifies subfleet hook codex session-start, post-tool, restore, and daemon-down fail-open.
 func TestHookCodexCLICommands(t *testing.T) {
+	// Arrange an external caller before applying scenario-specific bindings.
+	isolateHookCaller(t)
+
 	// Arrange loopback daemon HTTP server recording hook requests and a real StateStore directory.
 	const (
 		tokStart = "sfo_cli_start"
@@ -451,7 +454,7 @@ func TestHookCodexCLICommands(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
 
 	t.Run("managed hook does not initialize or restore", func(t *testing.T) {
-		t.Setenv("SUBFLEET_MANAGED_PROOF", "launch-proof")
+		t.Setenv(env.ManagedProofEnv, "launch-proof")
 		for _, source := range []string{"startup", "compact"} {
 			// Act through the installed hook even when discovery would normally be hidden.
 			var out bytes.Buffer
@@ -558,11 +561,20 @@ func TestHookCodexCLICommands(t *testing.T) {
 	require.Equal(t, hook.EmptyHookReply, stdout.String())
 }
 
+// isolateHookCaller prevents the test runner's managed or delegated identity from reaching CLI hooks.
+func isolateHookCaller(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{env.ManagedProofEnv, env.SessionIDEnv} {
+		// Setenv registers restoration; even an empty proof still selects managed mode.
+		t.Setenv(key, "")
+		require.NoError(t, os.Unsetenv(key))
+	}
+}
+
 // TestHookCodexCLIBoundSession verifies SUBFLEET_SESSION_ID binding and PreToolUse policy in subfleet hook codex.
 func TestHookCodexCLIBoundSession(t *testing.T) {
-	// Arrange an explicitly absent SUBFLEET_SESSION_ID so top-level PreToolUse checks stay isolated from parent env.
-	t.Setenv(env.SessionIDEnv, "")
-	require.NoError(t, os.Unsetenv(env.SessionIDEnv))
+	// Arrange an external caller before applying scenario-specific bindings.
+	isolateHookCaller(t)
 
 	// Act & Assert pre-tool allows async user-messaging tools when SUBFLEET_SESSION_ID is unset.
 	for _, toolName := range []string{"send_message_to_user_async", "request_user_input_async"} {
@@ -619,8 +631,11 @@ func TestHookCodexCLIBoundSession(t *testing.T) {
 
 // TestHookClaudeCLICommands verifies subfleet hook claude session-start, post-tool, agent_id filtering,
 // restore, daemon-down fail-open, and parse-time fail-open.
+//
+//nolint:paralleltest // isolateHookCaller changes process-wide environment bindings.
 func TestHookClaudeCLICommands(t *testing.T) {
-	t.Parallel()
+	// Arrange an external caller before applying scenario-specific bindings.
+	isolateHookCaller(t)
 
 	// Arrange loopback daemon HTTP server recording hook requests and a real StateStore directory.
 	const (
@@ -741,6 +756,9 @@ func TestHookClaudeCLICommands(t *testing.T) {
 
 // TestHookClaudeCLIBoundSession verifies SUBFLEET_SESSION_ID binding is forwarded by subfleet hook claude.
 func TestHookClaudeCLIBoundSession(t *testing.T) {
+	// Arrange an external caller before applying scenario-specific bindings.
+	isolateHookCaller(t)
+
 	// Arrange, Act & Assert delegated session binding for Claude hooks.
 	const boundID = "sf-77"
 	t.Setenv(env.SessionIDEnv, boundID)
