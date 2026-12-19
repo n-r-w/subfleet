@@ -160,6 +160,7 @@ func (p *protocol) applyManagedSession(ctx context.Context, result handshake.Ses
 	if settingsErr := p.applySettings(launch, p.call, choice); settingsErr != nil {
 		return settingsErr
 	}
+	p.refreshModelThinking(launch)
 	p.sub.SupportsSteering = p.profile.SupportsSteering(p.caps)
 	if publishErr := p.publishCapabilities(launch); publishErr != nil {
 		return publishErr

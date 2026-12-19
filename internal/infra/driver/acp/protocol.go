@@ -32,6 +32,7 @@ type protocol struct {
 	commandActive  bool
 	items          managedItems
 	options        []handshake.ConfigOption
+	modelThinking  map[string][]string
 	revision       int64
 	suppressReplay bool
 	coalescer      *updates.Coalescer
@@ -123,6 +124,7 @@ func newProtocol(
 		caps:           handshake.AgentCapabilities{},
 		sessionID:      "",
 		options:        nil,
+		modelThinking:  nil,
 		revision:       0,
 		commandActive:  false,
 		items:          managedItems{},

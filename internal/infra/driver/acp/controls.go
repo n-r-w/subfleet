@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/samber/mo"
@@ -45,10 +46,12 @@ func (p *protocol) capabilities() chat.Capabilities {
 		if p.caps.Images {
 			caps.ImageCounts[name] = chat.MaxImages
 		}
-		// ACP replaces dependent options on model selection. Only the current list is evidenced.
+		// Prefer live ACP options for the active model; enrich inactive models from profile discovery if available.
 		var levels []string
 		if name == actual.Model {
 			levels = thinking.Values()
+		} else if enriched := p.modelThinking[name]; len(enriched) > 0 {
+			levels = slices.Clone(enriched)
 		}
 		caps.Models = append(caps.Models, chat.Model{
 			Name:      name,
@@ -66,6 +69,18 @@ func (p *protocol) capabilities() chat.Capabilities {
 		})
 	}
 	return caps
+}
+
+func (p *protocol) refreshModelThinking(ctx context.Context) {
+	mtp, ok := p.profile.(ModelThinkingProfile)
+	if !ok {
+		return
+	}
+	models := p.option(handshake.CategoryModel).Values()
+	if len(models) == 0 {
+		return
+	}
+	p.modelThinking = mtp.ModelThinkingLevels(ctx, p.snapshot.Executable, p.snapshot.Env, models)
 }
 
 func (p *protocol) publishCapabilities(ctx context.Context) error {

@@ -193,6 +193,7 @@ func checkWorkbenchACP(t *testing.T, scenario string) {
 	bin := filepath.Join(dir, "agy")
 	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, `#!/bin/sh
 if [ "$1" = --version ]; then echo 'agy 1.5.25'; exit; fi
+if [ "$1" = models ]; then exit 1; fi
 exec %q -test.run=^TestWorkbenchACPPeer$ -- "$@"
 `, exe), 0o700))
 	gate := filepath.Join(dir, "release")

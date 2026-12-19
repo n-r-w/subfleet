@@ -15,4 +15,5 @@
 ## Fix
 
 - Wake the resident idle `chatActor` on `chat.Settings` (`needsDispatch` in `internal/usecase/execution/chat.go`) and apply pending settings eagerly via `dispatchIdleSettings` in `internal/usecase/execution/chat_actor.go` (without auto-applying saved overrides on cold open/resume before the next turn).
+- Add an optional `ModelThinkingProfile` interface in `internal/infra/driver/acp/` and implement it in `internal/infra/driver/acp/antigravity/models_catalog.go` via a cached `agy models` probe so inactive Antigravity models retain their supported thinking levels across `ready`, `working`, and `released` states while live ACP `configOptions` remain authoritative for the active model.
 - In `web/src/components/Settings.tsx`, fall back to `effective.thinking` when `target` is model-only for the effective model, remember per-model and last-used thinking levels per chat `id`, and restore the best matching supported level automatically when switching back to a thinking-capable model.

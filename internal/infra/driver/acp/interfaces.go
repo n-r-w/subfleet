@@ -167,6 +167,17 @@ type OptionFallbackProfile interface {
 	OptionFallbackIDs() map[string][]string
 }
 
+// ModelThinkingProfile optionally discovers per-model thinking choices for models
+// other than the currently active ACP model.
+type ModelThinkingProfile interface {
+	ModelThinkingLevels(
+		ctx context.Context,
+		executable string,
+		env map[string]string,
+		models []string,
+	) map[string][]string
+}
+
 // StartupCleaner removes stale profile-owned runtime artifacts on daemon startup.
 type StartupCleaner interface {
 	CleanupStale(ctx context.Context) error
