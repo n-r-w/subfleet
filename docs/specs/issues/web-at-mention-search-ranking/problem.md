@@ -39,7 +39,18 @@ MEDIUM. Operators typing known file or folder names via `@` cannot reliably sele
 
 ## Desired State
 
-`@` mention search scores and ranks matching workspace candidates before truncating so exact and prefix filename/directory matches appear first, and renders suggestions with clear visual hierarchy (filename vs parent path, entry type indicator, match highlighting, and a clean truncation hint).
+`@` mention search follows standard IDE/workbench file-picker practices:
+
+- Includes both regular files and workspace directories (inserting a directory with a trailing slash, for example `@docs/specs/issues/`).
+- Scans non-ignored workspace candidates and ranks them with tiered relevance scoring before applying the result limit:
+  1. exact basename match (with or without extension),
+  2. basename prefix match,
+  3. basename word/segment boundary match,
+  4. basename substring match,
+  5. full-path substring/segment match,
+  6. lower-priority fuzzy/subsequence fallback,
+  breaking ties by shallower depth, shorter path, and alphabetical order.
+- Renders suggestions with clear visual hierarchy: file/directory type icon or indicator, prominent basename with matched characters highlighted, muted parent directory path, and a clean truncation hint instead of attaching it to the first row.
 
 ## Problem Boundary
 
@@ -47,11 +58,4 @@ This issue covers `@` file-mention candidate matching, ranking, entry metadata, 
 
 ## Open Questions
 
-- QST.01: Should `@` mention suggestions also include directories (for example `docs/specs/issues/`) alongside regular files, and what should inserting a directory write into the prompt (for example, `@docs/specs/issues/` with a trailing slash)?
-  - Purpose: Align suggestion scope and insertion format with operator expectations before updating `WebMentions` and `Review.Search`.
-  - Goal: Agree on whether directories appear in the dropdown and how selecting one behaves.
-  - If unanswered: Directory entries may remain omitted or insert ambiguous paths without a trailing slash.
-- QST.02: Should matching support fuzzy/subsequence queries (for example `@issues` matching `Disclosure.tsx`, or `@d/s/i` matching `docs/specs/issues/issues.md`) as a lower-priority tier below exact/prefix/substring basename and path matches, or restrict matches to contiguous/segment matches?
-  - Purpose: Define the scoring/matching contract so noisy matches do not crowd out exact names while keeping shorthand queries useful if desired.
-  - Goal: Choose the matching tiers to implement and test.
-  - If unanswered: Ranking could either miss expected shorthand queries or introduce low-signal fuzzy noise.
+No open questions.
