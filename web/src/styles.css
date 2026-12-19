@@ -564,6 +564,17 @@ details[open] > summary > .sf-chevron,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.sf-preview {
+  position: relative;
+}
+.sf-composer-box > .sf-images {
+  padding: 12px 12px 4px;
+  gap: 10px;
+}
+.sf-queue .sf-images {
+  padding-top: 6px;
+  gap: 10px;
+}
 .sf-images img {
   display: block;
   object-fit: contain;
@@ -571,6 +582,24 @@ details[open] > summary > .sf-chevron,
   height: 54px;
   border: 1px solid var(--sf-border);
   border-radius: 4px;
+}
+.sf-preview-remove.ant-btn {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sf-surface);
+  border-color: var(--sf-border);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 .sf-preview-trigger {
   padding: 0;
@@ -586,7 +615,6 @@ details[open] > summary > .sf-chevron,
 }
 .sf-lightbox-modal .ant-modal-header {
   margin-bottom: 12px;
-  padding-right: 32px;
 }
 .sf-lightbox-toolbar {
   display: flex;

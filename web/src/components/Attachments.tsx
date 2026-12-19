@@ -1,4 +1,10 @@
-import { DownloadOutlined, ExportOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
+import {
+  CloseOutlined,
+  DownloadOutlined,
+  ExportOutlined,
+  LeftOutlined,
+  RightOutlined,
+} from '@ant-design/icons';
 import { Button, Modal } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { imageUrl } from '../api/client';
@@ -92,9 +98,13 @@ function Preview({
         </span>
       )}
       {remove && (
-        <Button size="small" aria-label={`Remove image ${index + 1}`} onClick={() => remove(index)}>
-          ×
-        </Button>
+        <Button
+          size="small"
+          className="sf-preview-remove"
+          icon={<CloseOutlined />}
+          aria-label={`Remove image ${index + 1}`}
+          onClick={() => remove(index)}
+        />
       )}
     </div>
   );
@@ -174,6 +184,7 @@ export function Attachments({ images, ...props }: Props) {
       <Modal
         open={!!current}
         footer={null}
+        closable={false}
         onCancel={() => setActiveId(null)}
         centered
         width="auto"
@@ -221,6 +232,13 @@ export function Attachments({ images, ...props }: Props) {
                   rel="noopener noreferrer"
                   aria-label="Open in new tab"
                   title="Open in new tab"
+                />
+                <Button
+                  size="small"
+                  icon={<CloseOutlined />}
+                  aria-label="Close"
+                  title="Close"
+                  onClick={() => setActiveId(null)}
                 />
               </div>
             </div>
