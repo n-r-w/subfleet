@@ -4,7 +4,7 @@
   "steps": [
     // Arrange a private Pi session whose fixture answer echoes the prompt's Markdown.
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
-    {"id":"theme","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"server:","to":"watch: {theme: light}\nserver:"}},
+    {"id":"theme","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"server:","to":"terminal_monitor: {theme: light}\nserver:"}},
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},

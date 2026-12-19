@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/repository/visibility"
 	"github.com/n-r-w/subfleet/internal/repository/workflow/eventrow"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
 // Operator queries read committed summaries, saved launch facts, and event payloads.
@@ -22,19 +23,19 @@ const (
 	operatorColumns = viewrow.Columns + `, s.orchestrator_id,s.initiator,s.backend,s.driver,s.cwd,s.physical_cwd,
  coalesce(s.backend_session_id,''),s.handler_id,s.installed_version,s.prompt_number,
  s.created_at_ms,s.updated_at_ms,s.last_turn_at_ms,s.driver_launch_json,coalesce(s.managed_agent_json,'')<>''`
-	activeStatuses   = `('` + string(execution.Starting) + `','` + string(execution.Running) + `')`
 	listOrder        = ` ORDER BY COALESCE(s.last_turn_at_ms,s.updated_at_ms) DESC,s.updated_at_ms DESC,s.rowid DESC`
-	projectSelection = `WITH visible AS (
-    SELECT s.rowid,s.status,COALESCE(s.last_turn_at_ms,s.updated_at_ms) AS activity_at_ms,s.updated_at_ms
-    FROM sessions s WHERE %s
+	projectSelection = `WITH %s, visible AS (
+    SELECT s.rowid,` + sessionActive + ` AS active,
+        COALESCE(s.last_turn_at_ms,s.updated_at_ms) AS activity_at_ms,s.updated_at_ms
+    ` + statusSource + ` WHERE %s
  ), selected AS (
-    SELECT rowid FROM visible WHERE status IN ` + activeStatuses + `
-    UNION ALL SELECT rowid FROM (
-        SELECT rowid FROM visible WHERE status NOT IN ` + activeStatuses + ` AND activity_at_ms >= ?
+    SELECT rowid,active FROM visible WHERE active
+    UNION ALL SELECT rowid,active FROM (
+        SELECT rowid,active FROM visible WHERE NOT active AND activity_at_ms >= ?
         ORDER BY activity_at_ms DESC,updated_at_ms DESC,rowid DESC LIMIT ?
     )
  ) SELECT ` + operatorColumns + viewrow.CurrentResult + `JOIN selected ON selected.rowid=s.rowid
- ORDER BY (s.status IN ` + activeStatuses + `) DESC,` +
+ ORDER BY selected.active DESC,` +
 		`COALESCE(s.last_turn_at_ms,s.updated_at_ms) DESC,s.updated_at_ms DESC,s.rowid DESC`
 	selectBoundary = `SELECT s.last_event_seq FROM sessions s WHERE s.id=? AND `
 	selectEvents   = `SELECT a.seq,coalesce(x.prompt_number,a.prompt_number),
@@ -55,7 +56,17 @@ func (s *Service) ListOperatorSessions(
 	//nolint:gosec // G202: SessionVisibilityFilter builds SQL only from fixed predicates; inputs are parameters.
 	statement := `SELECT ` + operatorColumns + viewrow.CurrentResult + `WHERE ` + filter + listOrder
 	if query.InactiveLimit > 0 {
-		statement = fmt.Sprintf(projectSelection, filter)
+		overrides := make([]webmonitor.FaultOverride, 0, len(query.Faults))
+		for id := range query.Faults {
+			overrides = append(overrides, webmonitor.FaultOverride{
+				SessionID: id,
+				Expected:  query.Faults[id].Version,
+				Status:    query.Faults[id].Status,
+			})
+		}
+		cte, faultArgs := buildFaultOverridesCTE(overrides)
+		statement = fmt.Sprintf(projectSelection, cte, filter)
+		args = append(faultArgs, args...)
 		args = append(args, query.InactiveSince.UnixMilli(), query.InactiveLimit)
 	}
 	rows, err := s.reader.QueryContext(ctx, statement, args...)

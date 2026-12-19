@@ -22,7 +22,7 @@
     {"id":"newer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"reading task","prompt":"Check formatting\n\n# Review Notes\n\n```go\nfunc demo() { println(42) }\n```\n\nFirst passage\n\nSecond passage\n\nThird passage\n\nFourth passage\n\nFifth passage\n\nSixth passage\n\nSeventh passage\n\nEighth passage\n\nNinth passage\n\n```sh\nprintf 'TERMINAL_CODE' # THEME_COMMENT\n```\n\nEnd of review"}}},
     {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.older.response.structured.session_id}}","{{steps.newer.response.structured.session_id}}"],"timeout_seconds":2}}},
     // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
-    {"id":"tokyo-night-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"tokyo-night.yaml","content":"watch: {theme: tokyo-night}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
+    {"id":"tokyo-night-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"tokyo-night.yaml","content":"terminal_monitor: {theme: tokyo-night}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
     // Act by opening sfw as the observer and unfolding the selected prompt.
     {"id":"tokyo-night-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator","config":"tokyo-night.yaml","sfw":true}},
     {"id":"tokyo-night-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
@@ -33,7 +33,7 @@
     {"id":"tokyo-night-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"tokyo-night-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
-    {"id":"dracula-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"dracula.yaml","content":"watch: {theme: dracula}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
+    {"id":"dracula-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"dracula.yaml","content":"terminal_monitor: {theme: dracula}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
     // Act by opening sfw as the observer and unfolding the selected prompt.
     {"id":"dracula-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator","config":"dracula.yaml","sfw":true}},
     {"id":"dracula-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
@@ -44,7 +44,7 @@
     {"id":"dracula-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"dracula-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
-    {"id":"nord-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"nord.yaml","content":"watch: {theme: nord}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
+    {"id":"nord-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"nord.yaml","content":"terminal_monitor: {theme: nord}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
     // Act by opening sfw as the observer and unfolding the selected prompt.
     {"id":"nord-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator","config":"nord.yaml","sfw":true}},
     {"id":"nord-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
@@ -55,7 +55,7 @@
     {"id":"nord-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"nord-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
-    {"id":"catppuccin-latte-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"catppuccin-latte.yaml","content":"watch: {theme: catppuccin-latte}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
+    {"id":"catppuccin-latte-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"catppuccin-latte.yaml","content":"terminal_monitor: {theme: catppuccin-latte}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
     // Act by opening sfw as the observer and unfolding the selected prompt.
     {"id":"catppuccin-latte-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator","config":"catppuccin-latte.yaml","sfw":true}},
     {"id":"catppuccin-latte-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},
@@ -66,7 +66,7 @@
     {"id":"catppuccin-latte-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"catppuccin-latte-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
     // Arrange a palette in YAML whose invalid daemon sections watch must ignore.
-    {"id":"bw-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"bw.yaml","content":"watch: {theme: bw}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
+    {"id":"bw-config","kind":"prepare","handler":"WriteReloadFile","request":{"path":"bw.yaml","content":"terminal_monitor: {theme: bw}\nserver: invalid-for-serve\nbackends: unavailable\nagents: [missing-role]\n"}},
     // Act by opening sfw as the observer and unfolding the selected prompt.
     {"id":"bw-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator","config":"bw.yaml","sfw":true}},
     {"id":"bw-room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":66}},

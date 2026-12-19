@@ -6,12 +6,30 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
-// WithFault lets status show a matching write fault while wait preserves an already settled result.
-func (v View) WithFault(fault View, includeSettled bool) View {
-	if v.Version == fault.Version && (includeSettled || v.Outcome.IsNone()) {
-		v.Status, v.Outcome, v.Failure = fault.Status, fault.Outcome, fault.Failure
+// CurrentWithFault applies a matching fault to the visible attempt, not the
+// accepted turn retained in the fault snapshot. Wait keeps settled results.
+// Callers choose whether to expose the diagnostic separately.
+func (v View) CurrentWithFault(snapshot mo.Option[View], includeSettled bool) (View, bool) {
+	current := v.Current()
+	fault, ok := snapshot.Get()
+	if !ok || fault.Version != v.Version {
+		return current, false
 	}
-	return v
+	if !includeSettled {
+		// A committed stop on the candidate wins. Otherwise a matching write
+		// fault ends the send without replacing the last accepted result.
+		if current.Outcome.IsSome() {
+			return current, false
+		}
+		if v.Outcome.IsSome() {
+			return v, false
+		}
+	}
+	current.Status = fault.Status
+	if current.Outcome.IsNone() {
+		current.Outcome = mo.Some(execution.Failed)
+	}
+	return current, true
 }
 
 // Current shadows an earlier answer during a follow-up, without changing its stored turn.

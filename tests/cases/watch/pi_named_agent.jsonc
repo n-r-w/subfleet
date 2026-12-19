@@ -3,7 +3,7 @@
   "name": "Watch keeps the named Pi agent after reload and restart",
   "steps": [
     // Arrange a Subfleet role whose Pi agent has a different name and no explicit model.
-    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml": "watch: {theme: tokyo-night}\nserver: {port: 0, state_dir: state, idle_ttl_seconds: 60}\nbackends:\n  pi: {type: pi, bin: ./pi-fixture, session_dir: native}\nagents:\n  behavior-assessment: {backend: pi, description: Test role, use_agent: SubAgentAnalyst}\norchestrator: {agents: [behavior-assessment]}\n"}},
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml": "terminal_monitor: {theme: tokyo-night}\nserver: {port: 0, state_dir: state, idle_ttl_seconds: 60}\nbackends:\n  pi: {type: pi, bin: ./pi-fixture, session_dir: native}\nagents:\n  behavior-assessment: {backend: pi, description: Test role, use_agent: SubAgentAnalyst}\norchestrator: {agents: [behavior-assessment]}\n"}},
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},

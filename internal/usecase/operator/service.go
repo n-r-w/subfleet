@@ -58,8 +58,10 @@ func (s *Service) ListSessions(
 	if err != nil {
 		return controller.SessionListing{}, err
 	}
+	faults, hints := s.source.InspectLiveSessions()
 	query := ListQuery{
 		Scope:         scope,
+		Faults:        faults,
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
 	}
@@ -70,7 +72,6 @@ func (s *Service) ListSessions(
 	if err != nil {
 		return controller.SessionListing{}, err
 	}
-	faults, hints := s.source.InspectLiveSessions()
 	sessions := make([]controller.SessionSummary, 0, len(rows))
 	for i := range rows {
 		row := &rows[i]

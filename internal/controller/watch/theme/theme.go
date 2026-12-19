@@ -43,8 +43,9 @@ const (
 const Default = "terminal"
 
 const (
-	trueColorFormatter = "terminal16m" // trueColorFormatter preserves the selected syntax colors.
-	ansiFormatter      = "terminal16"  // ansiFormatter quantizes syntax to the terminal's own 16 slots.
+	unsupportedThemeFormat = "unsupported terminal_monitor.theme %q"
+	trueColorFormatter     = "terminal16m" // trueColorFormatter preserves the selected syntax colors.
+	ansiFormatter          = "terminal16"  // ansiFormatter quantizes syntax to the terminal's own 16 slots.
 )
 
 // Theme holds the colors and Markdown style selected for one monitor launch.
@@ -79,7 +80,7 @@ func Select(name string) (*Theme, error) {
 		if scheme := glamourScheme(name); scheme != nil {
 			return glamourTheme(name, *scheme), nil
 		}
-		return nil, fmt.Errorf("unsupported watch.theme %q", name)
+		return nil, fmt.Errorf(unsupportedThemeFormat, name)
 	}
 }
 

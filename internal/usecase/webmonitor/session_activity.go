@@ -31,11 +31,11 @@ func sessionItem(cursor, seq, prompt int64, kind execution.EventKind, at time.Ti
 // position when the answer was already streamed and there is no new entry.
 func appendActivity(
 	items []web.SessionActivity,
-	cursor int64,
+	position SessionPosition,
 	event *execution.HistoryEvent,
 	patches []transcript.Patch,
 ) []web.SessionActivity {
-	item := sessionItem(cursor, event.Seq, event.PromptNumber, event.Kind, event.CreatedAt)
+	item := sessionItem(position.Cursor, event.Seq, event.PromptNumber, event.Kind, event.CreatedAt)
 	start := len(items)
 	for i := range patches {
 		if patches[i].Op == transcript.PatchAppend {
@@ -43,16 +43,12 @@ func appendActivity(
 			items = append(items, item)
 		}
 	}
-	if event.Kind == execution.TurnFinished || event.Kind == execution.SubmissionFailed ||
-		event.Kind == execution.SteeringFailed {
+	if position.Settlement.IsSome() {
 		if len(items) == start {
 			items = append(items, item)
 		}
 		last := &items[len(items)-1]
-		last.Outcome = event.Facts.Outcome
-		if last.Outcome.IsNone() && event.Kind != execution.TurnFinished {
-			last.Outcome = mo.Some(execution.Failed)
-		}
+		last.Outcome = position.Settlement
 		last.StoppedBy = event.Facts.StoppedBy
 	}
 	return items

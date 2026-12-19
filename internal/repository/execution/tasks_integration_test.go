@@ -107,6 +107,7 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Len(t, page.Tasks, 2)
 	require.True(t, page.HasMore)
 	managed, old := page.Tasks[0], page.Tasks[1]
+	require.Equal(t, "feed", managed.GroupKey)
 	require.Equal(t, "managed", managed.ID)
 	require.Equal(t, "Review", managed.Configuration.MustGet())
 	require.Equal(t, "Ledger", managed.Title)
@@ -138,8 +139,21 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Equal(t, 2, grouped.Groups[0].Count)
 	require.Len(t, grouped.Tasks, 1)
 	require.Len(t, grouped.Projects, 3)
+	require.Equal(t, managed.Project.Key, grouped.Tasks[0].GroupKey)
+
+	// Act on an offset crossing the end of the first project into the next one.
+	query.Project, query.Offset, query.Limit = mo.None[string](), 1, 2
+	across, err := monitor.ListTasks(ctx, query)
+	// Assert each card carries its own membership, independent of global group totals.
+	require.NoError(t, err)
+	require.Len(t, across.Tasks, 2)
+	require.Equal(t, 2, across.Groups[0].Count)
+	require.Equal(t, grouped.Tasks[0].GroupKey, across.Tasks[0].GroupKey)
+	require.Equal(t, across.Groups[1].Key, across.Tasks[1].GroupKey)
+	require.NotEqual(t, across.Tasks[0].GroupKey, across.Tasks[1].GroupKey)
 
 	// Act with literal search, visibility and active workflow filters.
+	query.Project, query.Offset, query.Limit = mo.Some(managed.Project.Key), 0, 1
 	query.Grouping, query.Search = web.GroupActivity, mo.Some("PARENT 100%")
 	filtered, err := monitor.ListTasks(ctx, query)
 	// Assert only matching tasks contribute to activity groups.
@@ -147,6 +161,7 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Equal(t, 1, filtered.Matching)
 	require.Equal(t, "orch-1", filtered.Tasks[0].ID)
 	require.Equal(t, "external", filtered.Groups[0].Key)
+	require.Equal(t, filtered.Groups[0].Key, filtered.Tasks[0].GroupKey)
 
 	// Act by hiding the only match.
 	query.HideExternal = true
@@ -243,6 +258,49 @@ func TestTaskBrowsing(t *testing.T) {
 	require.True(t, detail.Entries[len(detail.Entries)-2].Subagent.IsSome())
 	require.True(t, detail.Entries[len(detail.Entries)-1].Subagent.IsNone())
 	require.Equal(t, detail.Cursor, detail.History[len(detail.History)-1].Cursor)
+
+	// Arrange rejected, stopped-before-acceptance and unconfirmed steering candidates after completion.
+	_, err = db.ExecContext(ctx, `INSERT INTO session_events VALUES
+ ('parent',7,3,'submission_failed','{}',91),
+ ('parent',8,3,'submission_failed','{"outcome":"stopped","stopped_by":"user"}',92),
+ ('parent',9,3,'steering_failed','{"outcome":"failed"}',93);
+ INSERT INTO session_activity(task_id,caller_id,session_id,seq)
+ SELECT 'orch-1','orch-1',session_id,seq FROM session_events WHERE session_id='parent' AND seq>=7 ORDER BY seq;
+ UPDATE sessions SET last_event_seq=9 WHERE id='parent'`)
+	require.NoError(t, err)
+
+	// Act through the task, selected session and outcome summary for the same committed facts.
+	selected.Before, selected.Limit = mo.None[int64](), 4
+	settled, err := monitor.GetTask(ctx, selected)
+	require.NoError(t, err)
+	detail, err = monitor.GetSessionDetail(ctx, "parent")
+	require.NoError(t, err)
+	marks, err = monitor.ListTaskOutcomes(ctx)
+	require.NoError(t, err)
+	positions, found, err := queries.ReadSessionHistory(ctx, "parent")
+	require.NoError(t, err)
+	require.True(t, found)
+	// Assert each settlement badge has the task cursor and disposition, including the unaccepted stop.
+	require.Len(t, settled.Timeline, 4)
+	outcomes := []execution.Outcome{execution.Completed, execution.Failed, execution.Stopped, execution.Failed}
+	for i, outcome := range outcomes {
+		item := settled.Timeline[i]
+		require.Equal(t, mo.Some(outcome), item.Outcome)
+		require.Equal(t, item.Outcome, positions.Positions[item.Seq.MustGet()].Settlement)
+		var matches int
+		for _, entry := range detail.History {
+			if entry.Cursor == item.Cursor && entry.Outcome.IsSome() {
+				require.Equal(t, item.Outcome, entry.Outcome)
+				require.Equal(t, item.StoppedBy, entry.StoppedBy)
+				matches++
+			}
+		}
+		require.Equal(t, 1, matches)
+	}
+	require.Equal(t, mo.Some("user"), settled.Timeline[2].StoppedBy)
+	require.Len(t, marks, 1)
+	require.Equal(t, settled.Timeline[3].Cursor, marks[0].Cursor)
+	require.Equal(t, mo.Some(marks[0].Cursor), marks[0].FailureCursor)
 
 	// Act by opening the historical run directly.
 	selected.ID, selected.Before = "old", mo.None[int64]()
@@ -416,6 +474,11 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.Nil(t, partial.Targets[0].Outcome)
 	require.Equal(t, operator.WebSessionOutcomeCompleted, *partial.Targets[1].Outcome)
 	require.True(t, *snapshot.History[4].Action.TimedOut)
+	require.Nil(t, snapshot.History[4].Outcome)
+	require.True(t, after.Timeline[3].Outcome.IsNone())
+	marks, err := reloaded.ListTaskOutcomes(ctx)
+	require.NoError(t, err)
+	require.Empty(t, marks)
 
 	// Act with a verified but invalid target after draining the stream.
 	req.LocalIDs, req.Timeout = []string{"sf-999"}, time.Second

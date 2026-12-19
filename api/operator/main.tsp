@@ -731,8 +731,14 @@ model WebTaskGroup {
   count: integer;
 }
 
+model WebTaskCard {
+  /** Membership in the requested grouping, assigned before pagination. */
+  group_key: string;
+  task: WebTask;
+}
+
 model WebTasksResponse {
-  tasks: WebTask[];
+  tasks: WebTaskCard[];
   /** Counts after filtering but before pagination, in page traversal order. */
   groups: WebTaskGroup[];
   /** Unfiltered project choices. */

@@ -262,10 +262,11 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 
 	// Assert the same direct link works independently of navigation and external work grants no web controls.
 	require.Len(t, page.Tasks, 1)
-	require.Equal(t, webapi.WebTaskKindExternal, page.Tasks[0].Kind)
-	require.Equal(t, 1, page.Tasks[0].ActiveCount)
-	require.Equal(t, projectDir, *page.Tasks[0].PhysicalCwd)
-	taskURL := tasksURL + "/" + page.Tasks[0].Id
+	require.Equal(t, projectKey, page.Tasks[0].GroupKey)
+	require.Equal(t, webapi.WebTaskKindExternal, page.Tasks[0].Task.Kind)
+	require.Equal(t, 1, page.Tasks[0].Task.ActiveCount)
+	require.Equal(t, projectDir, *page.Tasks[0].Task.PhysicalCwd)
+	taskURL := tasksURL + "/" + page.Tasks[0].Task.Id
 	taskResp := doHTTPRequest(t, ctx, client, http.MethodGet, taskURL+"?limit=1", lanHost, nil)
 	var snapshot webapi.WebTaskResponse
 	require.NoError(t, json.UnmarshalRead(taskResp.Body, &snapshot))

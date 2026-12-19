@@ -39,10 +39,11 @@ func TestWatchThemeFiles(t *testing.T) {
 	}{
 		{yaml: "# empty\n", theme: ""},
 		{yaml: daemon, theme: ""},
-		{yaml: daemon + "watch: {theme: tokyo-night}\n", theme: "tokyo-night"},
-		{yaml: daemon + "watch: {theme: dracula}\n", theme: "dracula"},
-		{yaml: daemon + "watch: {theme: terminal}\n", theme: "terminal"},
-		{yaml: daemon + "watch: {theme: catppuccin-latte}\n", theme: "catppuccin-latte"},
+		{yaml: "watch: {theme: dracula}\n", theme: ""},
+		{yaml: daemon + "terminal_monitor: {theme: tokyo-night}\n", theme: "tokyo-night"},
+		{yaml: daemon + "terminal_monitor: {theme: dracula}\n", theme: "dracula"},
+		{yaml: daemon + "terminal_monitor: {theme: terminal}\n", theme: "terminal"},
+		{yaml: daemon + "terminal_monitor: {theme: catppuccin-latte}\n", theme: "catppuccin-latte"},
 	} {
 		require.NoError(t, os.WriteFile(path, []byte(tc.yaml), 0o600))
 
@@ -56,7 +57,7 @@ func TestWatchThemeFiles(t *testing.T) {
 	}
 
 	// Arrange, act and assert a broken theme value keeps the YAML decode cause.
-	require.NoError(t, os.WriteFile(path, []byte("watch: {theme: [dracula]}\n"), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte("terminal_monitor: {theme: [dracula]}\n"), 0o600))
 	_, err = LoadThemePreference(path)
 	require.ErrorContains(t, err, path)
 	require.ErrorContains(t, err, "cannot unmarshal !!seq")

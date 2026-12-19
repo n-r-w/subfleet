@@ -153,11 +153,17 @@ type OutcomeRow struct {
 	FailureCursor mo.Option[int64]
 }
 
+// SessionPosition associates a transcript event with its task cursor and any committed settlement.
+type SessionPosition struct {
+	Cursor     int64
+	Settlement mo.Option[execution.Outcome]
+}
+
 // SessionHistory pins the immutable event range and action updates to one task cursor.
 type SessionHistory struct {
 	Record    SessionRecord
 	Cursor    int64
-	Positions map[int64]int64
+	Positions map[int64]SessionPosition
 	Actions   []delegation.Action
 }
 

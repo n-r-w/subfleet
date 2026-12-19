@@ -27,8 +27,8 @@ func TestWatchCLIConfig(t *testing.T) {
 	invalid := filepath.Join(dir, "invalid.yaml")
 	empty := filepath.Join(dir, "empty.yaml")
 	missing := filepath.Join(dir, "missing.yaml")
-	require.NoError(t, os.WriteFile(invalid, []byte("watch: {theme: neon}\n"), 0o600))
-	require.NoError(t, os.WriteFile(empty, []byte("watch: {theme: ''}\n"), 0o600))
+	require.NoError(t, os.WriteFile(invalid, []byte("terminal_monitor: {theme: neon}\n"), 0o600))
+	require.NoError(t, os.WriteFile(empty, []byte("terminal_monitor: {theme: ''}\n"), 0o600))
 	launcher, err := harness.InstallWatchLauncher(dir, client.Path)
 	require.NoError(t, err)
 	invoke := func(t *testing.T, executable, path string, args ...string) (string, error) {
@@ -82,7 +82,7 @@ func TestWatchCLIConfig(t *testing.T) {
 		t.Parallel()
 		out, err := invoke(t, client.Path, filepath.Base(invalid), "watch")
 		require.Error(t, err)
-		for _, part := range []string{invalid, "watch.theme", "neon", "--list-themes"} {
+		for _, part := range []string{invalid, "terminal_monitor.theme", "neon", "--list-themes"} {
 			require.Contains(t, out, part)
 		}
 	})
@@ -90,7 +90,7 @@ func TestWatchCLIConfig(t *testing.T) {
 		t.Parallel()
 		out, err := invoke(t, client.Path, empty, "watch")
 		require.Error(t, err)
-		require.Contains(t, out, "unsupported watch.theme")
+		require.Contains(t, out, "unsupported terminal_monitor.theme")
 	})
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()

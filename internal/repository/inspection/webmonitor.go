@@ -50,12 +50,13 @@ roots AS (
 	// rootSessionSeededCTE resolves one target session by primary key to its canonical root project identity.
 	rootSessionSeededCTE = rootSessionsCTEHead + "\n    WHERE s.id = ?" + rootSessionsCTETail
 
-	faultOverrideJoin = `LEFT JOIN fault_overrides fo
- ON fo.session_id = s.id AND fo.expected_revision = s.execution_revision AND fo.attempt_id = s.attempt_id`
-
-	emptyFaultOverridesCTE = `fault_overrides(session_id, expected_revision, attempt_id, status) AS (
-    SELECT '', -1, -1, '' WHERE 0
-)`
+	projectCounts = `COUNT(*),
+    COUNT(*) FILTER (WHERE ` + sessionActive + `),
+    COUNT(*) FILTER (WHERE ` + sessionStatus + ` = '` + string(execution.Error) + `'),
+    COUNT(fo.session_id),
+    COALESCE(MAX(COALESCE(s.last_turn_at_ms, s.updated_at_ms)), 0)
+` + statusSource + `
+JOIN roots rt ON rt.session_id = s.id`
 
 	webSessionBaseColumns = viewrow.Columns + `, s.orchestrator_id, rt.root_orchestrator_id, so.parent_session_id,
  s.initiator, s.backend, s.driver,
@@ -87,14 +88,7 @@ func (s *Service) ListProjects(
 SELECT
     rt.project_git_dir,
     rt.project_dir,
-    COUNT(*) AS total_count,
-    COALESCE(SUM(CASE WHEN COALESCE(fo.status, s.status) IN ` + activeStatuses + ` THEN 1 ELSE 0 END), 0),
-    COALESCE(SUM(CASE WHEN COALESCE(fo.status, s.status) = '` + string(execution.Error) + `' THEN 1 ELSE 0 END), 0),
-    COALESCE(SUM(CASE WHEN fo.session_id IS NOT NULL THEN 1 ELSE 0 END), 0),
-    MAX(COALESCE(s.last_turn_at_ms, s.updated_at_ms))
-FROM sessions s
-JOIN roots rt ON rt.session_id = s.id
-` + faultOverrideJoin + `
+    ` + projectCounts + `
 GROUP BY rt.project_git_dir, rt.project_dir`
 
 	rows, err := s.reader.QueryContext(ctx, query, args...)

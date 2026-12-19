@@ -1909,6 +1909,15 @@ type WebTaskActivity struct {
 	Workflow *WorkflowEvent `json:"workflow,omitempty"`
 }
 
+// WebTaskCard defines model for WebTaskCard.
+type WebTaskCard struct {
+	// GroupKey Membership in the requested grouping, assigned before pagination.
+	GroupKey string `json:"group_key"`
+
+	// Task External means observation only, never a claim about the external client's availability or completion.
+	Task WebTask `json:"task"`
+}
+
 // WebTaskGroup defines model for WebTaskGroup.
 type WebTaskGroup struct {
 	Count int `json:"count"`
@@ -1983,7 +1992,7 @@ type WebTasksResponse struct {
 
 	// Projects Unfiltered project choices.
 	Projects []WebTaskProject `json:"projects"`
-	Tasks    []WebTask        `json:"tasks"`
+	Tasks    []WebTaskCard    `json:"tasks"`
 	Total    int              `json:"total"`
 }
 

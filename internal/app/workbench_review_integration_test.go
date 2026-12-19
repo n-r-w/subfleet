@@ -11,10 +11,77 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
+
+// TestReviewRejectedFirstStart checks task visibility and checkout authority before any reservation.
+func TestReviewRejectedFirstStart(t *testing.T) {
+	t.Parallel()
+	// Arrange an external caller and a real Git checkout. Only a different role is configured.
+	ctx := t.Context()
+	dir := t.TempDir()
+	require.NoError(t, exec.CommandContext(ctx, "git", "init", dir).Run())
+	yaml := fmt.Sprintf(`server: {port: 0, state_dir: state}
+backends: {fixture: {type: pi, bin: %q}}
+agents: {worker: {backend: fixture, description: Test worker}}
+`, writeFakePiCLI(t, t.TempDir()))
+	daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
+	defer stop()
+	base := "http://" + daemon.Addr()
+	client, err := operator.NewClientWithResponses(base)
+	require.NoError(t, err)
+	session := connectTestMCP(t, ctx, base+mcpwire.Path)
+	defer func() { _ = session.Close() }()
+	for i, cwd := range []string{dir, ""} {
+		// Act on a bare registration, with and without a recorded checkout.
+		owner := callMCPTool(t, ctx, session, "init", map[string]any{"cwd": cwd})
+		id := fmt.Sprintf("orch-%d", i+1)
+		bare, e := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{})
+		// Assert registration alone does not permit review.
+		require.NoError(t, e)
+		require.NotNil(t, bare.JSON404, string(bare.Body))
+		require.Equal(t, operator.WebReviewErrorCodeUnknownTask, bare.JSON404.Code)
+
+		// Act through MCP with a first Start rejected during launch selection.
+		//nolint:exhaustruct_v5 // Leave optional SDK request metadata at its defaults.
+		result, e := session.CallTool(ctx, &mcp.CallToolParams{Name: "subagent_start", Arguments: map[string]any{
+			"orchestrator_token": owner["orchestrator_token"], "subagent": "missing", "cwd": dir,
+			"prompt": "review", "description": "Check checkout",
+		}})
+		// Assert list and detail expose exactly the action, without a session.
+		require.NoError(t, e)
+		require.True(t, result.IsError)
+		page, e := client.GetTasksWithResponse(ctx, &operator.GetTasksParams{})
+		require.NoError(t, e)
+		require.NotNil(t, page.JSON200, string(page.Body))
+		require.Len(t, page.JSON200.Tasks, i+1)
+		require.Equal(t, id, page.JSON200.Tasks[0].Task.Id)
+		require.Equal(t, "feed", page.JSON200.Tasks[0].GroupKey)
+		detail, e := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
+		require.NoError(t, e)
+		require.NotNil(t, detail.JSON200, string(detail.Body))
+		require.Empty(t, detail.JSON200.Sessions)
+		require.Len(t, detail.JSON200.Timeline, 1)
+		require.NotNil(t, detail.JSON200.Timeline[0].Action)
+		require.NotNil(t, detail.JSON200.Timeline[0].Action.Diagnostic)
+
+		// Act on the same task's Changes tab.
+		changes, e := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{})
+		// Assert the Start argument cannot stand in for the registered directory.
+		require.NoError(t, e)
+		if cwd == "" {
+			require.NotNil(t, changes.JSON422, string(changes.Body))
+			require.Equal(t, operator.WebReviewErrorCodeUnknownDirectory, changes.JSON422.Code)
+		} else {
+			require.NotNil(t, changes.JSON200, string(changes.Body))
+			require.Equal(t, dir, changes.JSON200.Root)
+		}
+	}
+}
 
 func checkReview(
 	t *testing.T,

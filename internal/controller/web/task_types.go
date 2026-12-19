@@ -71,6 +71,12 @@ type Task struct {
 	Workflow                                   mo.Option[TaskWorkflow]
 }
 
+// TaskCard associates a navigation item with its group before pagination.
+type TaskCard struct {
+	Task
+	GroupKey string
+}
+
 // TaskGroup counts matches across all pages.
 type TaskGroup struct {
 	Key   string
@@ -79,7 +85,7 @@ type TaskGroup struct {
 
 // TasksPage includes unfiltered choices even for an empty search result.
 type TasksPage struct {
-	Tasks           []Task
+	Tasks           []TaskCard
 	Groups          []TaskGroup
 	Projects        []TaskProject
 	Total, Matching int

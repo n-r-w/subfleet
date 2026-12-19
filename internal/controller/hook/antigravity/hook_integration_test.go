@@ -766,6 +766,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 		},
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	require.Len(t, inA, 1)
@@ -779,6 +780,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 		},
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	require.Len(t, inB, 1)
@@ -792,6 +794,7 @@ func TestAntigravityHookSessionStartRecordsOriginForCrossRepoVisibility(t *testi
 		},
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	require.Empty(t, inC)

@@ -6,7 +6,7 @@
     {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
     {"id":"label-backend","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  fixture:\n    type: tmux","to":"  antigravity:\n    type: tmux"}},
     {"id":"bind-role","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backend: fixture","to":"backend: antigravity"}},
-    {"id":"theme","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"server:","to":"watch: {theme: terminal}\nserver:"}},
+    {"id":"theme","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"server:","to":"terminal_monitor: {theme: terminal}\nserver:"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},

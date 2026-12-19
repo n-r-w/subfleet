@@ -14,7 +14,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -28,14 +27,7 @@ func queryProjectSummaryTx(
 	args = append(args, projectGitDir, projectDir)
 	statement := `WITH RECURSIVE ` + rootSessionsAllCTE + `, ` + faultCTE + `
 SELECT
-    COUNT(*),
-    COALESCE(SUM(CASE WHEN COALESCE(fo.status, s.status) IN ` + activeStatuses + ` THEN 1 ELSE 0 END), 0),
-    COALESCE(SUM(CASE WHEN COALESCE(fo.status, s.status) = '` + string(execution.Error) + `' THEN 1 ELSE 0 END), 0),
-    COALESCE(SUM(CASE WHEN fo.session_id IS NOT NULL THEN 1 ELSE 0 END), 0),
-    COALESCE(MAX(COALESCE(s.last_turn_at_ms, s.updated_at_ms)), 0)
-FROM sessions s
-JOIN roots rt ON rt.session_id = s.id
-` + faultOverrideJoin + `
+    ` + projectCounts + `
 WHERE rt.project_git_dir = ? AND rt.project_dir = ?`
 
 	row := webmonitor.ProjectRow{
@@ -104,9 +96,8 @@ func queryProjectMatchingStatsTx(
 
 	statement := `WITH RECURSIVE ` + rootSessionsAllCTE + `, ` + faultCTE + `
 SELECT COUNT(*), COUNT(DISTINCT rt.root_orchestrator_id)
-FROM sessions s
+` + statusSource + `
 JOIN roots rt ON rt.session_id = s.id
-` + faultOverrideJoin + `
 WHERE ` + whereSQL
 
 	if scanErr := tx.QueryRowContext(ctx, statement, args...).Scan(&totalMatching, &totalGroups); scanErr != nil {
@@ -128,13 +119,12 @@ func queryProjectGroupIDsPageTx(
 	//nolint:gosec // G202: SQL is assembled solely from fixed predicates and parameterized placeholders.
 	statement := `WITH RECURSIVE ` + rootSessionsAllCTE + `, ` + faultCTE + `
 SELECT rt.root_orchestrator_id
-FROM sessions s
+` + statusSource + `
 JOIN roots rt ON rt.session_id = s.id
-` + faultOverrideJoin + `
 WHERE ` + whereSQL + `
 GROUP BY rt.root_orchestrator_id
 ORDER BY
-    MAX(CASE WHEN COALESCE(fo.status, s.status) IN ` + activeStatuses + ` THEN 1 ELSE 0 END) DESC,
+    MAX(` + sessionActive + `) DESC,
     MAX(COALESCE(s.last_turn_at_ms, s.updated_at_ms)) DESC,
     MAX(s.updated_at_ms) DESC,
     MAX(s.rowid) DESC,
@@ -205,7 +195,7 @@ JOIN orchestrators so ON so.id = s.orchestrator_id
 ` + faultOverrideJoin + `
 WHERE rt.project_git_dir = ? AND rt.project_dir = ?
   AND rt.root_orchestrator_id IN (` + strings.Join(placeholders, ",") + `)
-ORDER BY (COALESCE(fo.status, s.status) IN ` + activeStatuses + `) DESC,
+ORDER BY (` + sessionActive + `) DESC,
     COALESCE(s.last_turn_at_ms, s.updated_at_ms) DESC,
     s.updated_at_ms DESC,
     s.rowid DESC`
@@ -278,28 +268,9 @@ func pruneUnmatchedAncestors(
 	return kept
 }
 
-func buildFaultOverridesCTE(faults []webmonitor.FaultOverride) (cte string, args []any) {
-	if len(faults) == 0 {
-		return emptyFaultOverridesCTE, nil
-	}
-	const faultArgCount = 4
-	var b strings.Builder
-	b.WriteString("fault_overrides(session_id, expected_revision, attempt_id, status) AS (VALUES ")
-	args = make([]any, 0, len(faults)*faultArgCount)
-	for i, fault := range faults {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString("(?, ?, ?, ?)")
-		args = append(args, fault.SessionID, fault.Expected.Revision, fault.Expected.AttemptID, string(fault.Status))
-	}
-	b.WriteByte(')')
-	return b.String(), args
-}
-
 func buildOptionalFilterPredicates(query *webmonitor.ProjectSessionsQuery) (predicates []string, args []any) {
 	if status, ok := query.Status.Get(); ok {
-		predicates = append(predicates, "COALESCE(fo.status, s.status) = ?")
+		predicates = append(predicates, sessionStatus+" = ?")
 		args = append(args, string(status))
 	}
 	if role, ok := query.Role.Get(); ok {

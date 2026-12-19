@@ -52,7 +52,10 @@ export function Chats({
   const [filters, setFilters] = useState<TaskFilters>({ grouping: 'feed' });
   const [titles] = useState(() => new Map<string, string>());
   useEffect(() => {
-    const timer = setTimeout(() => setFilters((prev) => ({ ...prev, q: search.trim() })), 200);
+    const timer = setTimeout(
+      () => setFilters((prev) => ({ ...prev, q: search.trim() || undefined })),
+      200,
+    );
     return () => clearTimeout(timer);
   }, [search]);
   const list = useInfiniteQuery({
@@ -66,19 +69,17 @@ export function Chats({
   const pages = list.data?.pages;
   const first = pages?.[0];
   const cards = new Map(
-    pages?.flatMap((page) => page.tasks.map((task) => [task.id, task] as const)),
+    pages?.flatMap((page) => page.tasks.map((card) => [card.task.id, card] as const)),
+  );
+  const totals = new Map(
+    pages?.flatMap((page) => page.groups.map((group) => [group.key, group.count] as const)),
   );
   useEffect(() => {
-    for (const page of pages ?? []) for (const task of page.tasks) titles.set(task.id, task.title);
+    for (const page of pages ?? [])
+      for (const { task } of page.tasks) titles.set(task.id, task.title);
   }, [pages, titles]);
   const groups = new Map<string, TaskCard[]>();
-  for (const task of cards.values()) {
-    const key =
-      filters.grouping === 'project'
-        ? task.project.key
-        : filters.grouping === 'activity'
-          ? task.status
-          : 'feed';
+  for (const { group_key: key, task } of cards.values()) {
     const group = groups.get(key) ?? [];
     group.push(task);
     groups.set(key, group);
@@ -205,8 +206,7 @@ export function Chats({
           <section key={key}>
             {filters.grouping !== 'feed' && (
               <div className="sf-group">
-                {filters.grouping === 'project' ? items[0]?.project.name : key} ·{' '}
-                {first?.groups.find((g) => g.key === key)?.count ?? items.length}
+                {filters.grouping === 'project' ? items[0]?.project.name : key} · {totals.get(key)}
               </div>
             )}
             {items.map((task) => (

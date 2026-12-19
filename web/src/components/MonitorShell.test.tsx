@@ -529,6 +529,57 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.getByRole('link', { name: /Plan migration/ })).toBeVisible();
   });
 
+  it('keeps server group membership and totals across page overlap and refresh', async () => {
+    localStorage.clear();
+    let refreshed = false;
+    const project = { ...task.project, name: 'Beta' };
+    const first = Array.from({ length: 30 }, (_, i) => ({
+      group_key: 'a',
+      task: { ...task, id: String(i), title: `Card ${i}` },
+    }));
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.searchParams.get('grouping') !== 'project') return Response.json(page);
+      const more = !url.searchParams.get('offset');
+      return Response.json({
+        ...page,
+        groups: [
+          { key: 'a', count: 31 },
+          { key: 'b', count: refreshed ? 2 : 1 },
+        ],
+        tasks: more
+          ? first
+          : [
+              first[29],
+              { group_key: 'a', task: { ...task, id: '30', title: 'End of Alpha' } },
+              { group_key: 'b', task: { ...task, project, id: '31', title: 'Start of Beta' } },
+              ...(refreshed
+                ? [{ group_key: 'b', task: { ...task, project, id: '32', title: 'Added' } }]
+                : []),
+            ],
+        has_more: more,
+        total: refreshed ? 33 : 32,
+        matching: refreshed ? 33 : 32,
+      });
+    });
+    browse();
+    fireEvent.change(screen.getByLabelText('Grouping'), { target: { value: 'project' } });
+    expect(await screen.findByText('alpha-repo · 31')).toBeVisible();
+    fireEvent.click(screen.getByText('Load more'));
+    expect(await screen.findByText('Beta · 1')).toBeVisible();
+    expect(screen.getAllByText('Card 29')).toHaveLength(1);
+    expect(screen.getByText('alpha-repo · 31').parentElement).toContainElement(
+      screen.getByText('End of Alpha'),
+    );
+    refreshed = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
+    expect((await screen.findByText('Beta · 2')).parentElement).toContainElement(
+      screen.getByText('Added'),
+    );
+    expect(screen.getAllByText('Card 29')).toHaveLength(1);
+  });
+
   it('paginates by server offset, filters before paging and reveals hidden failures without changing filters', async () => {
     localStorage.clear();
     const other = { ...task, id: 'b', title: 'Review patch' };
@@ -545,7 +596,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const more = !url.searchParams.get('offset');
       return Response.json({
         ...page,
-        tasks: more ? [task] : [other],
+        tasks: more ? [{ group_key: 'feed', task }] : [{ group_key: 'feed', task: other }],
         has_more: more,
         total: 2,
         matching: 2,
@@ -806,8 +857,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json({
         ...page,
         tasks: [
-          { ...task, physical_cwd: '/main/sub' },
-          { ...task, id: 'other', title: 'Other checkout', physical_cwd: root },
+          { group_key: 'feed', task: { ...task, physical_cwd: '/main/sub' } },
+          {
+            group_key: 'feed',
+            task: { ...task, id: 'other', title: 'Other checkout', physical_cwd: root },
+          },
         ],
       });
     });

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/samber/lo"
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
@@ -155,15 +156,12 @@ func (s *Service) read(
 		return nil, err
 	}
 	for i := range views {
-		view := &views[i]
-		fault, ok := s.live.WriteFault(view.ID)
-		if !ok || fault.Version != view.Version {
-			*view = view.Current()
+		fault, ok := s.live.WriteFault(views[i].ID)
+		current, applied := views[i].CurrentWithFault(mo.TupleToOption(fault, ok), includeSettledFaults)
+		if applied {
+			current.Failure = fault.Failure
 		}
-		// A later fault cannot settle an older snapshot; the subscribed wake lets wait reread it.
-		if ok {
-			*view = view.WithFault(fault, includeSettledFaults)
-		}
+		views[i] = current
 	}
 	return views, nil
 }

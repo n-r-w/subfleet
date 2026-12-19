@@ -49,7 +49,7 @@ func listError(err error) operator.GetSessionsResponseObject {
 
 // sessionResponse maps the inspected session and its independent live write fault.
 func sessionResponse(summary *SessionSummary) operator.Session {
-	view := summary.View.Current()
+	view := summary.View
 	var outcome *operator.SessionOutcome
 	if value, ok := view.Outcome.Get(); ok {
 		outcome = new(operator.SessionOutcome(value))

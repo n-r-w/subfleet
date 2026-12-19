@@ -34,9 +34,9 @@ func loadThemePreference(path string, explicit bool) (ThemePreferences, error) {
 		return ThemePreferences{}, fmt.Errorf("resolve watch configuration path: %w", err)
 	}
 	var doc struct {
-		Watch struct {
+		TerminalMonitor struct {
 			Theme *string `yaml:"theme"`
-		} `yaml:"watch"`
+		} `yaml:"terminal_monitor"`
 	}
 	if readErr := fields.ReadFile(path, &doc); readErr != nil {
 		if (!explicit && errors.Is(readErr, fs.ErrNotExist)) || errors.Is(readErr, io.EOF) {
@@ -48,7 +48,7 @@ func loadThemePreference(path string, explicit bool) (ThemePreferences, error) {
 		return ThemePreferences{}, readErr
 	}
 	return ThemePreferences{
-		Theme: mo.PointerToOption(doc.Watch.Theme),
+		Theme: mo.PointerToOption(doc.TerminalMonitor.Theme),
 		Path:  path,
 	}, nil
 }

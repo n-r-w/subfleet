@@ -406,14 +406,14 @@ Scrolling up pauses auto-follow and shows `[SCROLL +N]` in the header. Scroll ba
 
 ### Watch theme
 
-Set `watch.theme` in your Subfleet YAML to change the color scheme of `sfw`:
+Set `terminal_monitor.theme` in your Subfleet YAML to change the color scheme of `sfw`:
 
 ```yaml
-watch:
+terminal_monitor:
   theme: tokyo-night
 ```
 
-Run `sfw --list-themes` to list all built-in theme names. If `watch.theme` is omitted, `sfw` uses `terminal` (your terminal's ANSI palette).
+Run `sfw --list-themes` to list all built-in theme names. If `terminal_monitor.theme` is omitted, `sfw` uses `terminal` (your terminal's ANSI palette).
 
 `sfw` reads `SUBFLEET_CONFIG` if set, or `~/.config/subfleet/config.yaml` otherwise. Reopen `sfw` to apply a theme change; no daemon reload is needed.
 

@@ -66,6 +66,7 @@ type ProjectDirResolver interface {
 // ListQuery selects all matching sessions or limits the inactive subset for project inspection.
 type ListQuery struct {
 	Scope         Scope
+	Faults        map[string]delegation.View
 	InactiveSince time.Time
 	InactiveLimit int
 }

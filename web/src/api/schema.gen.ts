@@ -1550,6 +1550,11 @@ export interface components {
             outcome?: components["schemas"]["WebSessionOutcome"];
             workflow?: components["schemas"]["WorkflowEvent"];
         };
+        WebTaskCard: {
+            /** @description Membership in the requested grouping, assigned before pagination. */
+            group_key: string;
+            task: components["schemas"]["WebTask"];
+        };
         WebTaskGroup: {
             /** @description Project key, activity status or feed, according to grouping. */
             key: string;
@@ -1603,7 +1608,7 @@ export interface components {
             reason?: string;
         };
         WebTasksResponse: {
-            tasks: components["schemas"]["WebTask"][];
+            tasks: components["schemas"]["WebTaskCard"][];
             /** @description Counts after filtering but before pagination, in page traversal order. */
             groups: components["schemas"]["WebTaskGroup"][];
             /** @description Unfiltered project choices. */

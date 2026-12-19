@@ -41,19 +41,23 @@ func (s *Service) ReadSessionHistory(
 	if err != nil {
 		return history, false, err
 	}
-	const positions = `SELECT seq,cursor FROM session_activity WHERE session_id=?`
+	const positions = `SELECT a.seq,a.cursor,` + settlementOutcome + `
+ FROM session_activity a
+ LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
+ WHERE a.session_id=?`
 	rows, err = tx.QueryContext(ctx, positions, id)
 	if err != nil {
 		return history, false, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	history.Positions = make(map[int64]int64)
+	history.Positions = make(map[int64]webmonitor.SessionPosition)
 	for rows.Next() {
-		var seq, cursor int64
-		if scanErr := rows.Scan(&seq, &cursor); scanErr != nil {
+		var seq int64
+		var position webmonitor.SessionPosition
+		if scanErr := rows.Scan(&seq, &position.Cursor, &position.Settlement); scanErr != nil {
 			return history, false, scanErr
 		}
-		history.Positions[seq] = cursor
+		history.Positions[seq] = position
 	}
 	return history, true, rows.Err()
 }

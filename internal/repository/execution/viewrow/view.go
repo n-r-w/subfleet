@@ -18,9 +18,11 @@ const (
 	Columns = `s.id,s.local_session_id,s.agent,s.description,s.status,s.execution_revision,
  s.attempt_id,coalesce(a.phase,''),s.last_event_seq,s.runtime_json IS NOT NULL,
  s.outcome,r.response,coalesce(r.failure_json,s.last_failure_json),r.stopped_by,a.stopped_by`
+	// CurrentAttempt joins the most recent admission without loading result data.
+	CurrentAttempt = ` FROM sessions s
+ LEFT JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id `
 	// CurrentResult joins the result for the current prompt, if any.
-	CurrentResult = ` FROM sessions s
- LEFT JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id
+	CurrentResult = CurrentAttempt + `
  LEFT JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number `
 )
 

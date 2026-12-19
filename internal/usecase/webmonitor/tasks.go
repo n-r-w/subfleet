@@ -71,10 +71,10 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	}, nil
 }
 
-func groupTasks(matches []web.Task, grouping web.Grouping) ([]web.Task, []web.TaskGroup) {
+func groupTasks(matches []web.Task, grouping web.Grouping) ([]web.TaskCard, []web.TaskGroup) {
 	// The repository returns most recent first. Keep that order within each group
 	// and order project groups by their first matching task.
-	byGroup := make(map[string][]web.Task)
+	byGroup := make(map[string][]web.TaskCard)
 	keys := make([]string, 0)
 	for i := range matches {
 		key := string(web.GroupFeed)
@@ -88,10 +88,13 @@ func groupTasks(matches []web.Task, grouping web.Grouping) ([]web.Task, []web.Ta
 		if _, ok := byGroup[key]; !ok {
 			keys = append(keys, key)
 		}
-		byGroup[key] = append(byGroup[key], matches[i])
+		byGroup[key] = append(byGroup[key], web.TaskCard{
+			Task:     matches[i],
+			GroupKey: key,
+		})
 	}
 	groups := make([]web.TaskGroup, 0, len(keys))
-	ordered := matches[:0]
+	ordered := make([]web.TaskCard, 0, len(matches))
 	for _, key := range keys {
 		groups = append(groups, web.TaskGroup{
 			Key:   key,

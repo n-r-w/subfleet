@@ -26,10 +26,11 @@ import (
 const (
 	settlementKinds = `('` + string(execution.TurnFinished) + `','` +
 		string(execution.SteeringFailed) + `','` + string(execution.SubmissionFailed) + `')`
-	settlementOutcome = `CASE WHEN json_extract(x.payload_json,'$.outcome')='stopped' THEN 'stopped'
- WHEN x.kind IN ('` + string(execution.SubmissionFailed) + `','` +
-		string(execution.SteeringFailed) + `') THEN '` + string(execution.Failed) + `'
- WHEN x.kind='` + string(execution.TurnFinished) + `' THEN json_extract(x.payload_json,'$.outcome') END`
+	settlementOutcome = `CASE WHEN x.kind IN ` + settlementKinds + ` THEN
+ CASE WHEN x.kind='` + string(execution.TurnFinished) + `' THEN json_extract(x.payload_json,'$.outcome')
+ WHEN json_extract(x.payload_json,'$.outcome')='` + string(execution.Stopped) + `'
+ THEN '` + string(execution.Stopped) + `'
+ ELSE '` + string(execution.Failed) + `' END END`
 )
 
 // ListOutcomeRows compares only committed settlements and workflow exits. A new

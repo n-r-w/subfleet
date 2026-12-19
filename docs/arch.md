@@ -356,7 +356,7 @@ flowchart TD
   - config/ - daemon YAML loader, shared `orchestrator:` validation, and `DriverConfigDecoder`/`ServerConfigDecoder`/`OrchestratorClientConfigDecoder` contracts
     - env/ - YAML-free process env vars, default paths/ports/URLs, and `ResolvePath`
     - fields/ - reusable YAML `Fields` mapping decoder and strict `ReadFile`
-    - watch/ - `watch.theme` YAML preference loader (`ThemePreferences`, `LoadThemePreference`)
+    - watch/ - `terminal_monitor.theme` YAML preference loader (`ThemePreferences`, `LoadThemePreference`)
   - domain/ - pure domain models, value objects, and domain errors (zero serialization tags)
     - client/ - shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`)
     - config/ - immutable runtime configuration model (`Config.ServerDriverSettings`, backend/agent settings as opaque `[]byte`)

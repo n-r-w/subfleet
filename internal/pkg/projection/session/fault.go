@@ -13,13 +13,9 @@ func OverlayWriteFault(
 	view delegation.View, faults map[string]delegation.View,
 ) (delegation.View, mo.Option[execution.FailureError], bool) {
 	fault, found := faults[view.ID]
-	if !found || fault.Version != view.Version {
-		return view, mo.None[execution.FailureError](), false
+	current, matched := view.CurrentWithFault(mo.TupleToOption(fault, found), true)
+	if !matched {
+		return current, mo.None[execution.FailureError](), false
 	}
-
-	view.Status = fault.Status
-	if view.Outcome.IsNone() {
-		view.Outcome = fault.Outcome
-	}
-	return view, fault.Failure, true
+	return current, fault.Failure, true
 }

@@ -365,9 +365,13 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 
 	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-missing").Return(SessionHistory{}, false, nil)
 	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-1").Return(SessionHistory{
-		Cursor:    3,
-		Positions: map[int64]int64{1: 1, 2: 2, 3: 3},
-		Actions:   nil,
+		Cursor: 3,
+		Positions: map[int64]SessionPosition{
+			1: {Cursor: 1, Settlement: mo.None[execution.Outcome]()},
+			2: {Cursor: 2, Settlement: mo.None[execution.Outcome]()},
+			3: {Cursor: 3, Settlement: mo.None[execution.Outcome]()},
+		},
+		Actions: nil,
 		Record: SessionRecord{
 			Waiting:       false,
 			LegacyToolSeq: 3,

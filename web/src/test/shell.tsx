@@ -85,7 +85,7 @@ export const task = {
   latest_activity_at: PRIOR_DAY_ISO,
 };
 export const page = {
-  tasks: [task],
+  tasks: [{ group_key: 'feed', task }],
   projects: [ALPHA_PROJECT],
   groups: [{ key: 'feed', count: 1 }],
   has_more: false,

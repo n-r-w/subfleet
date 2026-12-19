@@ -59,6 +59,7 @@ func TestOperatorChainVisibilityDirectAndNested(t *testing.T) {
 		},
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"sf-2", "sf-1"}, sessionIDs(repoAByRoot))
@@ -71,6 +72,7 @@ func TestOperatorChainVisibilityDirectAndNested(t *testing.T) {
 		},
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"sf-2", "sf-1"}, sessionIDs(repoAByGit))
@@ -92,6 +94,7 @@ func TestOperatorChainVisibilityDirectAndNested(t *testing.T) {
 		},
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"sf-2", "sf-1"}, sessionIDs(repoB))
@@ -104,6 +107,7 @@ func TestOperatorChainVisibilityDirectAndNested(t *testing.T) {
 		},
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"sf-2"}, sessionIDs(repoC))
@@ -116,6 +120,7 @@ func TestOperatorChainVisibilityDirectAndNested(t *testing.T) {
 		},
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	require.Empty(t, repoD)
@@ -202,6 +207,7 @@ func TestOperatorChainVisibilityNullOriginFallback(t *testing.T) {
 		},
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
+		Faults:        nil,
 	})
 
 	// Assert sf-wf (via workflow_runs fallback) and sf-sib-a (direct match) appear, while sf-sib-b and sf-exp do not.
@@ -253,6 +259,7 @@ func TestOperatorChainVisibilityInitiatorAndInactiveCap(t *testing.T) {
 		},
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
+		Faults:        nil,
 	})
 
 	// Assert only sf-2 is returned; sf-1 (initiator=orchestrator) is excluded.
@@ -268,6 +275,7 @@ func TestOperatorChainVisibilityInitiatorAndInactiveCap(t *testing.T) {
 		},
 		InactiveSince: now,
 		InactiveLimit: 20,
+		Faults:        nil,
 	})
 
 	// Assert both running cross-repo descendants appear first and total count is 2 active + 20 inactive.
@@ -309,6 +317,7 @@ func TestOperatorChainVisibilityCycleSafety(t *testing.T) {
 		},
 		InactiveSince: time.Time{},
 		InactiveLimit: 0,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"sf-2", "sf-1"}, sessionIDs(got))

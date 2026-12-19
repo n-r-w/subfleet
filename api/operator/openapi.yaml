@@ -3933,6 +3933,17 @@ components:
           $ref: '#/components/schemas/WebSessionOutcome'
         workflow:
           $ref: '#/components/schemas/WorkflowEvent'
+    WebTaskCard:
+      type: object
+      required:
+        - group_key
+        - task
+      properties:
+        group_key:
+          type: string
+          description: Membership in the requested grouping, assigned before pagination.
+        task:
+          $ref: '#/components/schemas/WebTask'
     WebTaskGroup:
       type: object
       required:
@@ -4073,7 +4084,7 @@ components:
         tasks:
           type: array
           items:
-            $ref: '#/components/schemas/WebTask'
+            $ref: '#/components/schemas/WebTaskCard'
         groups:
           type: array
           items:

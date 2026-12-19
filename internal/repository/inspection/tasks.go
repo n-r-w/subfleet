@@ -10,7 +10,6 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
-	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
@@ -33,21 +32,14 @@ const taskRuns = `runs AS (
 const runOrder = `(status='` + workflow.Active + `') DESC, (session_id IS NULL) DESC,
  updated_at_ms DESC, cursor DESC, id`
 
-// Match delegation.View.Current before applying a version-matched live fault.
-const pendingFollowup = `s.attempt_id>1 AND s.outcome IS NOT NULL AND a.stopped_by IS NULL
- AND a.phase IN ('` + string(execution.Preparing) + `','` + string(execution.Dispatching) + `','` +
-	string(execution.Queued) + `')`
-
 // The first observable direct origin is only a grouping hint. Do not mix the
 // registration's directory with a child's Git metadata or use nested worktrees.
 const taskNavigation = `, ` + taskRuns + `,
  members AS (
- SELECT o.task_id, count(*) FILTER (WHERE coalesce(fo.status IN ` + activeStatuses + `,
-        s.status IN ` + activeStatuses + ` OR (` + pendingFollowup + `))) AS active,
+ SELECT o.task_id, count(*) FILTER (WHERE ` + sessionActive + `) AS active,
         max(s.updated_at_ms) AS updated
- FROM task_owners o JOIN sessions s ON s.orchestrator_id=o.owner_id
- LEFT JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id
- ` + faultOverrideJoin + `
+ ` + statusSource + `
+ JOIN task_owners o ON s.orchestrator_id=o.owner_id
  GROUP BY o.task_id
  ), origins AS (
  SELECT s.orchestrator_id AS task_id,s.cwd,s.physical_cwd,s.git_common_dir,s.description,s.initiator,a.cursor,s.id
@@ -63,13 +55,7 @@ const taskNavigation = `, ` + taskRuns + `,
  SELECT *,row_number() OVER (PARTITION BY task_id ORDER BY ` + runOrder + `) AS pos,
         max(updated_at_ms) OVER (PARTITION BY task_id) AS updated
  FROM runs
- ), roots AS (
- SELECT o.id,o.initialized_at_ms,o.cwd,o.physical_cwd,o.git_common_dir,m.configuration,m.title
- FROM orchestrators o LEFT JOIN managed_chats m ON m.orchestrator_id=o.id WHERE o.parent_session_id IS NULL
- UNION ALL
- SELECT id,created_at_ms,NULL,NULL,NULL,NULL,NULL FROM workflow_runs
- WHERE session_id IS NULL AND orchestrator_id IS NULL
- )
+ ), ` + visibleRoots + `
  SELECT t.id,t.configuration,t.title,coalesce(t.physical_cwd,'')<>'',
         CASE WHEN coalesce(t.physical_cwd,'')<>'' THEN coalesce(t.cwd,'') ELSE coalesce(f.cwd,'') END,
         coalesce(nullif(t.physical_cwd,''),f.physical_cwd,''),
@@ -92,8 +78,21 @@ const taskNavigation = `, ` + taskRuns + `,
  LEFT JOIN session_activity a ON a.cursor=(SELECT max(cursor) FROM session_activity WHERE task_id=t.id)
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
  LEFT JOIN first_origin f ON f.task_id=t.id AND f.pos=1
- LEFT JOIN progress p ON p.task_id=t.id AND p.pos=1
- WHERE (t.configuration IS NOT NULL OR m.task_id IS NOT NULL OR p.task_id IS NOT NULL OR a.call_id IS NOT NULL)`
+ LEFT JOIN progress p ON p.task_id=t.id AND p.pos=1`
+
+// Every nested registration already has a direct session under its root.
+// A verified call alone is work even if launch selection rejected the first Start.
+const visibleRoots = `roots AS (
+ SELECT o.id,o.initialized_at_ms,o.cwd,o.physical_cwd,o.git_common_dir,m.configuration,m.title
+ FROM orchestrators o LEFT JOIN managed_chats m ON m.orchestrator_id=o.id WHERE o.parent_session_id IS NULL
+ AND (m.orchestrator_id IS NOT NULL
+   OR EXISTS (SELECT 1 FROM sessions WHERE orchestrator_id=o.id)
+   OR EXISTS (SELECT 1 FROM workflow_runs WHERE orchestrator_id=o.id)
+   OR EXISTS (SELECT 1 FROM session_activity WHERE task_id=o.id AND call_id IS NOT NULL))
+ UNION ALL
+ SELECT id,created_at_ms,NULL,NULL,NULL,NULL,NULL FROM workflow_runs
+ WHERE session_id IS NULL AND orchestrator_id IS NULL
+ )`
 
 // ListTaskRows reads only the metadata needed to search, group and slice the navigation list.
 func (s *Service) ListTaskRows(ctx context.Context, faults []webmonitor.FaultOverride) ([]webmonitor.TaskRow, error) {
@@ -181,7 +180,7 @@ func (s *Service) ReadTask(
 		}
 	}()
 	cte, args := buildFaultOverridesCTE(query.Faults)
-	rows, err := tx.QueryContext(ctx, `WITH `+cte+taskNavigation+` AND t.id=?`, append(args, query.ID)...)
+	rows, err := tx.QueryContext(ctx, `WITH `+cte+taskNavigation+` WHERE t.id=?`, append(args, query.ID)...)
 	if err != nil {
 		return webmonitor.TaskRecord{}, false, fmt.Errorf("query task: %w", err)
 	}

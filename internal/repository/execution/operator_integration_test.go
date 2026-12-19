@@ -61,6 +61,7 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 		Scope:         scope,
 		InactiveSince: now.Add(-24 * time.Hour),
 		InactiveLimit: 20,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	all, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{})
@@ -73,6 +74,7 @@ func TestOperatorListWindowsOnlyVisibleInactiveSessions(t *testing.T) {
 		},
 		InactiveSince: now.Add(-24 * time.Hour),
 		InactiveLimit: 100,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	old, err := repo.FindHistoryBoundary(t.Context(), "too-old", scope)
@@ -132,6 +134,7 @@ func TestOperatorListOrdersAndWindowsNullLastTurnByUpdatedAt(t *testing.T) {
 		},
 		InactiveSince: now.Add(-24 * time.Hour),
 		InactiveLimit: 20,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 
@@ -193,6 +196,7 @@ func TestOperatorListAndHistoryFilterByGitCommonDir(t *testing.T) {
 		Scope:         scope,
 		InactiveSince: now.Add(-24 * time.Hour),
 		InactiveLimit: 20,
+		Faults:        nil,
 	})
 	require.NoError(t, err)
 	oldBoundary, err := repo.FindHistoryBoundary(t.Context(), "old-repo", scope)
