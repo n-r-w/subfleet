@@ -224,7 +224,7 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				}
 			default:
 				if model == "next" {
-					require.True(t, resumed && sharedLow, "only the saved level is selectable after reopen")
+					require.True(t, sharedLow, "only a peer supporting the level can accept it")
 				}
 				require.Equal(t, thinkingID, p["configId"])
 				thinking = p["value"].(string)

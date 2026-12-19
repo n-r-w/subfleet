@@ -14,30 +14,32 @@ import (
 )
 
 type chatActor struct {
-	stop        chan chan error
-	cancelWork  context.CancelFunc
-	stopErr     error
-	manager     *Service
-	id          string
-	epoch       int64
-	proof       ManagedProof
-	events      chan DriverEvent
-	deltas      chatDeltas
-	barriers    chan (<-chan error)
-	input, done chan struct{}
-	record      ManagedRecord
-	handle      AgentHandle
-	fault       error
-	jobs        chan chatJob
-	busy        bool
-	discovered  bool // The stored capabilities came from this handle, not a prior epoch.
+	stop            chan chan error
+	cancelWork      context.CancelFunc
+	stopErr         error
+	manager         *Service
+	id              string
+	epoch           int64
+	proof           ManagedProof
+	events          chan DriverEvent
+	deltas          chatDeltas
+	barriers        chan (<-chan error)
+	input, done     chan struct{}
+	record          ManagedRecord
+	handle          AgentHandle
+	fault           error
+	jobs            chan chatJob
+	busy            bool
+	discovered      bool  // The stored capabilities came from this handle, not a prior epoch.
+	appliedSettings int64 // Settings revision already applied or skipped for this handle generation.
 }
 
 type chatJob struct {
-	action  string
-	attempt int64
-	handle  AgentHandle
-	err     error
+	action   string
+	attempt  int64
+	settings int64
+	handle   AgentHandle
+	err      error
 }
 
 // apply reads current tool evidence in the same writer decision as the
@@ -88,10 +90,11 @@ func (a *chatActor) run(ctx context.Context) {
 	go func(r ManagedRecord) {
 		h, err := a.open(lifetime, r)
 		a.jobs <- chatJob{
-			handle:  h,
-			action:  "",
-			attempt: 0,
-			err:     err,
+			handle:   h,
+			action:   "",
+			attempt:  0,
+			settings: 0,
+			err:      err,
 		}
 	}(a.record)
 	defer func() { cancel(); a.release(ctx) }()
@@ -171,6 +174,7 @@ func (a *chatActor) checkReady(ctx context.Context, listing <-chan struct{}) err
 	if err := a.apply(ctx, a.readyChat); err != nil {
 		return err
 	}
+	a.appliedSettings = a.record.State.Controls.SettingsRevision
 	if a.record.State.Status == chat.Working {
 		a.wake()
 	}
@@ -212,26 +216,57 @@ func (a *chatActor) dispatch(ctx context.Context) {
 		a.busy = true
 		go func(r ManagedRecord, h AgentHandle) {
 			a.jobs <- chatJob{
-				handle:  nil,
-				attempt: 0,
-				action:  action.ID,
-				err:     a.runAction(ctx, r, h, action),
+				handle:   nil,
+				attempt:  0,
+				settings: 0,
+				action:   action.ID,
+				err:      a.runAction(ctx, r, h, action),
 			}
 		}(a.record, a.handle)
 		return
 	}
 	if a.record.State.Status != chat.Working || a.record.State.Delivery != execution.Preparing {
+		a.dispatchIdleSettings(ctx)
 		return
 	}
 	a.busy = true
 	go func(r ManagedRecord, h AgentHandle) {
 		a.jobs <- chatJob{
-			handle:  nil,
-			action:  "",
-			attempt: r.State.Version.AttemptID,
-			err:     a.submit(ctx, r, h),
+			handle:   nil,
+			action:   "",
+			attempt:  r.State.Version.AttemptID,
+			settings: 0,
+			err:      a.submit(ctx, r, h),
 		}
 	}(a.record, a.handle)
+}
+
+func (a *chatActor) dispatchIdleSettings(ctx context.Context) {
+	if !a.record.State.ReadyIdle() || a.handle == nil {
+		return
+	}
+	controls := a.record.State.Controls
+	choice, ok := controls.Desired.Get()
+	rev := controls.SettingsRevision
+	if !ok || rev == a.appliedSettings || controls.Capabilities.Confirms(choice) ||
+		!controls.Capabilities.CanApplySaved(choice) {
+		return
+	}
+	setter, supported := a.handle.(ManagedSelector)
+	if !supported {
+		return
+	}
+	a.appliedSettings = rev
+	a.busy = true
+	go func(h ManagedSelector, sel chat.Selection, revision int64) {
+		a.jobs <- chatJob{
+			handle:   nil,
+			attempt:  0,
+			settings: revision,
+			action:   "",
+			err:      h.SelectSettings(ctx, sel),
+		}
+	}(setter, choice, rev)
 }
 
 func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
@@ -242,6 +277,13 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 	}
 	if job.handle != nil {
 		a.handle = job.handle
+	}
+	if job.settings != 0 {
+		if job.err != nil {
+			slog.WarnContext(ctx, "apply idle managed settings", "task", a.id, "error", job.err)
+		}
+		a.wake()
+		return
 	}
 	if job.err == nil && job.action == "" {
 		return

@@ -49,10 +49,11 @@ func StopWithBufferedCommand(t *testing.T, s *Service, opened chat.Receipt, comm
 	require.NoError(t, err)
 	require.Len(t, admitted.Members, 1)
 	a.jobs <- chatJob{
-		action:  command.ID,
-		attempt: 0,
-		handle:  nil,
-		err:     result,
+		action:   command.ID,
+		attempt:  0,
+		settings: 0,
+		handle:   nil,
+		err:      result,
 	}
 	s.InterruptMember(ctx, admitted.Members[0])
 	reply := <-a.stop

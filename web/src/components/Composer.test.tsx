@@ -2,6 +2,7 @@ import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { set } from 'idb-keyval';
 import { describe, expect, it, vi } from 'vitest';
+import type { Controls } from '../api/types';
 import { browse, PRIOR_DAY_ISO, StubEventSource, task } from '../test/shell';
 import {
   chooseOption,
@@ -807,6 +808,91 @@ describe('Managed composer', () => {
       ],
     ]);
     expect(field.textContent).toBe('Proceed');
+  });
+
+  it('restores remembered thinking level when switching back from a model without levels', async () => {
+    // Arrange a chat whose effective model has thinking levels and another model does not.
+    const sent: Array<[string, Record<string, unknown>]> = [];
+    let current: Controls = {
+      ...controls,
+      can_select_workflow: false,
+      models: [
+        { model: 'gemini-4-neon', thinking: ['low', 'medium', 'high'], images: true },
+        { model: 'gemini-helium', thinking: [], images: true },
+      ],
+      effective: { model: 'gemini-4-neon', thinking: 'high' },
+      desired: undefined,
+      pending: false,
+      settings_revision: 1,
+    };
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') {
+        return Response.json({ ...managed, chat: { ...ready, controls: current } });
+      }
+      if (path === 'tasks/orch-alpha/settings' && body.operation_id) {
+        sent.push([path, body]);
+        const nextModel = String(body.model);
+        const nextThinking = String(body.thinking);
+        current = {
+          ...current,
+          effective: { model: nextModel, thinking: nextThinking },
+          desired: { model: nextModel, thinking: nextThinking },
+          pending: false,
+          settings_revision: current.settings_revision + 1,
+        };
+        return Response.json({
+          task_id: task.id,
+          disposition: 'completed',
+          operation_id: body.operation_id,
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    await waitFor(() => expect(screen.getByLabelText('Model')).toBeEnabled());
+
+    // Act: switch to gemini-helium (no thinking levels), then switch back to gemini-4-neon.
+    await chooseOption('Model', 'gemini-helium');
+    await waitFor(() => expect(sent).toHaveLength(1));
+    changed();
+    await waitFor(() => expect(screen.queryByLabelText('Thinking')).toBeNull());
+    await chooseOption('Model', 'gemini-4-neon');
+
+    // Assert the previous thinking level is restored immediately without an error prompt.
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.[1]).toMatchObject({ model: 'gemini-4-neon', thinking: 'high' });
+    expect(screen.queryByText('Choose thinking')).toBeNull();
+    expect(screen.queryByText(/Choose a thinking level/i)).toBeNull();
+  });
+
+  it('displays effective thinking when a model-only desired override is pending on the same model', async () => {
+    // Arrange a pending model-only override matching the effective model that reports medium.
+    peer((path) => {
+      if (path === 'tasks/orch-alpha') {
+        return Response.json({
+          ...managed,
+          chat: {
+            ...ready,
+            controls: {
+              ...controls,
+              models: [
+                { model: 'gemini-helium', thinking: ['low', 'medium', 'high'], images: true },
+              ],
+              effective: { model: 'gemini-helium', thinking: 'medium' },
+              desired: { model: 'gemini-helium', thinking: '' },
+              pending: true,
+            },
+          },
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Assert the Thinking selector displays the effective thinking level instead of a placeholder.
+    await waitFor(() => expect(screen.getByLabelText('Thinking')).toBeEnabled());
+    expect(screen.getByText('medium', { selector: '.ant-select-content' })).toBeVisible();
+    expect(screen.queryByText('Choose thinking')).toBeNull();
   });
 
   it('locks ready settings until a native command settles', async () => {

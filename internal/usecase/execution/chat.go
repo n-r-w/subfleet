@@ -163,9 +163,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 		s.startChat(ctx, i.Target, receipt.Epoch, proof)
 	} else {
 		s.live.ExecutionCommitted(i.Target)
-		if needsDispatch(receipt) {
-			a.wake()
-		}
+		wakeChat(a, receipt)
 	}
 	return receipt, nil
 }
@@ -181,7 +179,16 @@ func (m *managedRuntime) openChat(r ManagedRecord) (ManagedChange, ManagedProof)
 	return c, proof
 }
 
+func wakeChat(a *chatActor, r chat.Receipt) {
+	if a != nil && needsDispatch(r) {
+		a.wake()
+	}
+}
+
 func needsDispatch(r chat.Receipt) bool {
+	if r.Kind == chat.Settings {
+		return true
+	}
 	return r.Disposition == chat.Admitted &&
 		(r.Kind == chat.Send || r.Kind == chat.Resume || r.Kind == chat.Steer || r.Kind == chat.Native)
 }
@@ -192,24 +199,25 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 	m := &s.managed
 	prior := m.handles[id]
 	a := &chatActor{
-		manager:    s,
-		id:         id,
-		epoch:      epoch,
-		proof:      proof,
-		events:     make(chan DriverEvent),
-		deltas:     chatDeltas{},
-		barriers:   nil,
-		input:      make(chan struct{}, 1),
-		done:       make(chan struct{}),
-		record:     ManagedRecord{},
-		handle:     nil,
-		fault:      nil,
-		jobs:       make(chan chatJob, 1),
-		busy:       false,
-		discovered: false,
-		stop:       make(chan chan error, 1),
-		stopErr:    nil,
-		cancelWork: nil,
+		manager:         s,
+		id:              id,
+		epoch:           epoch,
+		proof:           proof,
+		events:          make(chan DriverEvent),
+		deltas:          chatDeltas{},
+		barriers:        nil,
+		input:           make(chan struct{}, 1),
+		done:            make(chan struct{}),
+		record:          ManagedRecord{},
+		handle:          nil,
+		fault:           nil,
+		jobs:            make(chan chatJob, 1),
+		busy:            false,
+		discovered:      false,
+		appliedSettings: 0,
+		stop:            make(chan chan error, 1),
+		stopErr:         nil,
+		cancelWork:      nil,
 	}
 	m.handles[id] = a
 	s.live.ExecutionCommitted(id)

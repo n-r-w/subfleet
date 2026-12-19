@@ -431,6 +431,14 @@ orchestrator:
 	} else {
 		require.Nil(t, c.Images)
 	}
+	if scenario == "controls" {
+		wait(func(v *operator.WebTaskResponse) bool {
+			return v.Chat.Controls.Effective.Model == "next" &&
+				v.Chat.Controls.Effective.Thinking == "off" &&
+				len(v.Chat.Controls.Models) == 2 &&
+				len(v.Chat.Controls.Models[1].Thinking) > 0
+		})
+	}
 	// Act with a first ordinary turn. The peer holds settlement until the queue is durable.
 	sent, err := upload.SendMessage(ctx, t, client, id, msg, images...)
 	require.NoError(t, err)
