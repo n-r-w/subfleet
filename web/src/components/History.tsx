@@ -45,12 +45,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
   if (row.action)
     return (
       <article data-anchor={itemKey(row)}>
-        <Delegation
-          action={row.action}
-          onSelect={onSelect}
-          session={session}
-          sessions={snapshot.sessions}
-        />
+        <Delegation action={row.action} onSelect={onSelect} sessions={snapshot.sessions} />
       </article>
     );
   const steer = kind === 'turn_steered';
@@ -61,21 +56,27 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
   const timestamp = (
     <time title={formatTimestamp(row.created_at)}>{formatShortTime(row.created_at)}</time>
   );
+  const label = sessionLabel(session, 'Open subagent');
+  const sessionButton = id && (
+    <Button size="small" title={id} onClick={() => onSelect(id)}>
+      {label}
+    </Button>
+  );
   if (row.workflow) {
     const event = row.workflow;
     const action = event.successor_workflow_id
       ? `${event.workflow_id} → ${event.successor_workflow_id}`
       : `${event.workflow_id} · ${event.kind === 'exit' ? 'exited' : workflowStages(event) || event.kind}`;
-    const owner = id && [session?.agent, id].filter(Boolean).join(' · ');
+
     return (
       <article data-anchor={itemKey(row)} className={id ? 'sf-subagent-step' : undefined}>
         <details className="sf-step">
           <summary className="sf-row">
             <EntityIcon kind="workflow" title="Workflow" />
             <span title={action}>{action}</span>
-            {owner && (
-              <span className="sf-pill" title={owner}>
-                {session?.agent || id}
+            {id && (
+              <span className="sf-pill" title={id}>
+                {session?.agent || 'Subagent'}
               </span>
             )}
             {event.ground && <span className="sf-pill sf-step-preview">{event.ground}</span>}
@@ -84,11 +85,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
             )}
             {timestamp}
           </summary>
-          {id && (
-            <Button size="small" onClick={() => onSelect(id)}>
-              {owner}
-            </Button>
-          )}
+          {sessionButton}
           <WorkflowEventBody event={event} />
         </details>
       </article>
@@ -106,21 +103,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
             {chat?.tool_failed && <b data-state="failed">Failed</b>}
             {timestamp}
           </summary>
-          {id && (
-            <Button size="small" onClick={() => onSelect(id)}>
-              {session?.agent} · {id}
-            </Button>
-          )}
-          {chat?.tool_id && (
-            <div>
-              Tool ID: <code>{chat.tool_id}</code>
-            </div>
-          )}
-          {chat?.call_id && (
-            <div>
-              Call ID: <code>{chat.call_id}</code>
-            </div>
-          )}
+          {sessionButton}
           {chat?.tool_args && (
             <pre className="sf-code-block">{JSON.stringify(chat.tool_args, null, 2)}</pre>
           )}
@@ -162,12 +145,10 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
               title={id}
               onClick={() => onSelect(id)}
             >
-              <EntityIcon kind="subagent" /> {sessionLabel(session, id)}
+              <EntityIcon kind="subagent" /> {label}
             </button>
           ) : (
-            <Button size="small" onClick={() => onSelect(id)}>
-              {session?.agent} · {id}
-            </Button>
+            sessionButton
           ))}
         {!finished && row.outcome && !(answer && row.outcome === 'completed') && (
           <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
@@ -177,7 +158,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
           {(prompt || answer) && text && <CopyButton message text={text} />}
         </span>
       </div>
-      {session && !finished && <div>{session.description}</div>}
+
       {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
       {text &&
         (answer ? (

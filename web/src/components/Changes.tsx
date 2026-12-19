@@ -137,16 +137,22 @@ export function ChangeList({
   for (const space of spaces) {
     const id = space.session_id;
     if (!id || id === session || (space.physical_cwd === cwd && !space.problem)) continue;
-    const label = `${id} · ${space.physical_cwd || 'Unknown directory'}`;
+    const label = space.physical_cwd || 'Unknown directory';
     if (space.problem?.code === 'missing_directory') {
       removed.push(
-        <div key={id} title={space.problem.error}>
+        <div key={id} title={space.problem.error || id}>
           {label} · removed
         </div>,
       );
     } else {
       other.push(
-        <button type="button" key={id} className="sf-card" onClick={() => select(id)}>
+        <button
+          type="button"
+          key={id}
+          title={space.problem?.error || id}
+          className="sf-card"
+          onClick={() => select(id)}
+        >
           {label}
           {space.problem && <small data-state="failed">{space.problem.error}</small>}
         </button>,

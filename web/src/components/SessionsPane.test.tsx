@@ -55,9 +55,9 @@ describe('SessionsPane', () => {
     const cards = within(screen.getByRole('list')).getAllByRole('button');
     expect(cards).toHaveLength(3);
     for (const card of cards) expect(card.querySelector('[data-entity="subagent"]')).toBeVisible();
-    expect(cards[0]).toHaveAccessibleName(/^coder · sf-1/);
+    expect(cards[0]).toHaveAccessibleName(/^coder/);
     expect(cards[0]).toHaveTextContent('completed');
-    expect(cards[0]).not.toHaveTextContent(/idle|by orchestrator|\/repo/);
+    expect(cards[0]).not.toHaveTextContent(/idle|sf-1|by orchestrator|\/repo/);
     expect(screen.queryByText(/orch-1/)).toBeNull();
 
     const child = screen.getByRole('button', { name: /sf-2/ });

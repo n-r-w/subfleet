@@ -74,7 +74,7 @@ describe('Managed workbench', () => {
     });
     const path = '/tasks/orch-alpha/sessions/sf-1';
     const first = browse(path);
-    await screen.findByText('sf-1');
+    await screen.findByText('Lead', { selector: 'strong' });
     await connect();
     const pane = within(screen.getByLabelText('Session detail'));
     const button = await pane.findByRole('button', { name: 'Stop' });
@@ -92,10 +92,10 @@ describe('Managed workbench', () => {
     first.unmount();
     failed = true;
     browse(path);
-    await screen.findByText('sf-1');
+    await screen.findByText('Lead', { selector: 'strong' });
     await connect();
     const restored = within(screen.getByLabelText('Session detail'));
-    expect(await restored.findByText(/interrupt refused/)).toHaveTextContent(/sf-1.*retained/i);
+    expect(await restored.findByText(/interrupt refused/)).toHaveTextContent(/Lead.*retained/i);
     expect(posts).toHaveLength(1);
     fireEvent.click(restored.getByRole('button', { name: 'Retry stop' }));
     await restored.findByText(/stopped by you/i);
@@ -159,9 +159,9 @@ describe('Managed workbench', () => {
     await screen.findByLabelText('Instruction');
     await connect();
     expect(await screen.findByRole('button', { name: 'Stopping…' })).toBeDisabled();
-    await screen.findByText(/sf-two.*stopping/);
+    await screen.findByText(/Review.*stopping/);
     finished = true;
-    await screen.findByText(/sf-two.*completed/, {}, { timeout: 3000 });
+    await screen.findByText(/Review.*completed/, {}, { timeout: 3000 });
     expect(await screen.findByText('stopped by you')).toBeVisible();
     expect(screen.getByText('Stopped')).toBeVisible();
     expect(screen.queryByText('released')).toBeNull();
@@ -169,7 +169,7 @@ describe('Managed workbench', () => {
     expect(retry).toBeEnabled();
     fireEvent.click(retry);
     expect(await screen.findByRole('button', { name: 'Stop chat' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Review branch sf-failed' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Review branch Lead' })).toBeEnabled();
     expect(screen.getByText(/cannot cancel/)).toHaveTextContent('resource retained');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
@@ -885,6 +885,7 @@ describe('Managed workbench', () => {
               chat: {
                 tool: 'subagent_wait',
                 tool_id: 'unverified-call',
+                call_id: 'private-call',
                 item_id: 'tool',
                 attempt_id: 1,
                 tool_subject: 'unit tests',
@@ -899,7 +900,7 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     await connect();
     expect(await screen.findByText('Waiting')).toBeVisible();
-    await waitFor(() => expect(screen.getByText(/Waiting for one, two/)).toBeVisible());
+    await waitFor(() => expect(screen.getByText(/Waiting for Subagent, Subagent/)).toBeVisible());
     expect(screen.getByText(/10 active/)).toBeVisible();
     const stream = StubEventSource.instances.at(-1);
     async function refresh() {
@@ -928,11 +929,11 @@ describe('Managed workbench', () => {
     await screen.findByText('stopped by you');
     const entries = await screen.findAllByRole('article');
     expect(entries).toHaveLength(paged ? 4 : 3);
-    expect(entries[0]).toHaveTextContent('Waited for one, two');
+    expect(entries[0]).toHaveTextContent('Waited for Subagent, Subagent');
     expect(entries[0]).toHaveTextContent(/1 of 2/);
     expect(entries[0]).toHaveTextContent('stopped by you');
     expect(entries[1]).toHaveTextContent('unit tests');
-    expect(entries[1]).toHaveTextContent('unverified-call');
+    expect(entries[1]).not.toHaveTextContent(/unverified-call|private-call/);
     expect(entries[1]).not.toHaveTextContent('stopped by you');
     expect(entries[1]).toHaveTextContent('web');
     expect(entries[1]).toHaveTextContent('raw result');

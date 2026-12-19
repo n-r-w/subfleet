@@ -256,7 +256,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = String(input);
       if (url.includes('/file-availability?')) return availableResponse(url);
       if (url.endsWith('/other'))
-        return Response.json({ ...snapshot, session: { ...snapshot.session, id: 'other' } });
+        return Response.json({
+          ...snapshot,
+          session: { ...snapshot.session, id: 'other', description: 'Alternate session' },
+        });
       if (++requests === 1) return Response.json({ ...snapshot, entries: [entry('old')] });
       return pending;
     });
@@ -270,7 +273,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
     // Act by switching away and back with a pending grant refresh.
     fireEvent.click(screen.getByText('switch session'));
-    await screen.findByText('other');
+    await screen.findByText('Alternate session');
     fireEvent.click(screen.getByText('return to session'));
     expect(await screen.findByText('Collapse all')).toBeVisible();
 
@@ -512,6 +515,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await screen.findByText('Expand all');
     fireEvent.click(screen.getByText('return to session'));
     expect(await screen.findByText('Jump to live tail')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Jump to live tail/ })).toHaveClass(
+      'ant-btn-default',
+    );
     expect(screen.getByTestId('transcript-scroll-container').scrollTop).toBe(118);
     expect(screen.getByText('Collapse all')).toBeVisible();
   });
@@ -795,6 +801,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       action: {
         tool,
         id: tool,
+        caller_prompt: 1,
+        target_prompt: 2,
         invoked: cursor,
         invoked_at: PRIOR_DAY_ISO,
         returned: cursor + 1,
@@ -831,7 +839,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const pill = main.getByText('Done', { selector: 'strong' });
     expect(pill).toHaveAttribute('data-state', 'completed');
     const finished = pill.closest('article');
-    const result = await main.findByRole('button', { name: 'coder: Cached task description' });
+    if (!finished) throw Error('Missing result article');
+    const result = await within(finished).findByRole('button', {
+      name: 'coder: Cached task description',
+    });
     expect(result.closest('article')).toBe(finished);
     expect(result.querySelector('[data-entity="subagent"]')).toBeVisible();
     expect(main.getByRole('img', { name: 'Workflow' })).toBeVisible();
@@ -846,7 +857,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     for (const label of ['Agent', 'Wait']) {
       const icon = main.getByRole('img', { name: label });
       fireEvent.click(icon);
-      expect(icon.closest('details')).toHaveAttribute('open');
+      const expanded = icon.closest('details');
+      if (!expanded) throw Error('Missing action details');
+      expect(expanded).toHaveAttribute('open');
+      expect(expanded).not.toHaveTextContent(/sf-cached|instruction #/i);
+      expect(
+        within(expanded).getByRole('button', { name: 'coder: Cached task description' }),
+      ).toHaveAttribute('title', session.id);
     }
   });
 
@@ -1119,7 +1136,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const history = await screen.findByTestId('transcript-scroll-container');
     // Assert the same interleaving and subscription on both routes.
     expect(history).toHaveTextContent(
-      /First answer.*completed.*Second request.*child.*Second answer/,
+      /First answer.*completed.*Second request.*Waiting for Subagent.*Second answer/,
     );
     const outcome = within(history).getByText('completed');
     expect(outcome.parentElement).toHaveTextContent(formatShortTime(PRIOR_DAY_ISO));
@@ -1325,7 +1342,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.queryByRole('button', { name: /other tree/ })).toBeNull();
     joined = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    expect(await screen.findByRole('button', { name: /sf-shared.*\/main\/sub/ })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^\/main\/sub$/ })).toBeVisible();
     expect(screen.queryByText(/sf-same/)).toBeNull();
     expect(screen.getByText('Other worktrees')).toBeVisible();
     expect(screen.getByText('Permission denied')).toBeVisible();
@@ -1333,7 +1350,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(removed).not.toBeVisible();
     fireEvent.click(screen.getByText('Removed worktrees'));
     expect(removed).toBeVisible();
-    expect(removed).toHaveTextContent('sf-old · /gone · removed');
+    expect(removed).toHaveTextContent(/^\/gone · removed$/);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(mainCard).toHaveTextContent('trunk');
     expect(otherCard).not.toHaveTextContent('trunk');

@@ -101,10 +101,10 @@ export function SessionsPane({
       )}
       <ul className="sf-scroll sf-session-list" aria-label="Subagents">
         {rows.map(({ session, depth }) => {
-          const run = workflows?.get(session.id);
           const last = session.latest_activity_at;
           const running = isActiveStatus(session.status);
-          const headline = session.description || `${session.agent} · ${session.id}`;
+          const run = running ? workflows?.get(session.id) : undefined;
+          const headline = session.description || session.agent;
           const end = running ? now : Date.parse(last);
           const elapsed = formatElapsed(end - Date.parse(session.created_at));
           const path = session.physical_cwd || session.cwd;

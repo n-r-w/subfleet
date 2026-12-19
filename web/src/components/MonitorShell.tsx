@@ -16,6 +16,7 @@ import { sessionDetailQueryKey, useWebStream } from '../state/useWebStream';
 import { useWorkbench } from '../state/useWorkbench';
 import { ChangeList, DiffView, useBranches, useCheckout } from './Changes';
 import { Chats } from './Chats';
+import { sessionLabel } from './Delegation';
 import { FileViewerDrawer } from './fileviewer/FileViewerDrawer';
 
 import type { HistoryPositions } from './History';
@@ -217,8 +218,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             showIcon
             title="Session not found or unavailable"
             description={
-              sessionErrorMessage ??
-              `Session "${sessionId}" does not exist or is no longer available. Choose another session or project from the navigation panel.`
+              sessionErrorMessage ?? 'Choose another session or project from the navigation panel.'
             }
           />
         </div>
@@ -285,6 +285,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         )}
         <SessionHeader
           session={sessionDetail.session}
+          parentLabel={sessionLabel(
+            snapshot?.sessions.find((s) => s.id === sessionDetail.session.parent_session_id),
+            'Parent session',
+          )}
           activeWorkflow={snapshot?.workflows.find(
             (run) => run.session_id === sessionDetail.session.id && run.status === 'active',
           )}
@@ -299,6 +303,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           sessionId={sessionDetail.session.id}
           lastEventSeq={sessionDetail.last_event_seq}
           entries={linkedEntries}
+          sessions={snapshot?.sessions}
           subagentRoles={sessionDetail.subagent_roles}
         />
       </>

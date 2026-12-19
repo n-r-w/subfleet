@@ -90,7 +90,7 @@ export function WorkflowPicker({
           ))}
         </div>
       )}
-      <Button type="text" onClick={close}>
+      <Button size="small" onClick={close}>
         Cancel
       </Button>
     </Modal>

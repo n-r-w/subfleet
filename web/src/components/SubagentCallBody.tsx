@@ -1,5 +1,6 @@
 import { Descriptions, Tag } from 'antd';
 import type { TranscriptSubagentCall } from '../api/types';
+import { subagentRole } from '../utils/format';
 
 export interface SubagentCallBodyProps {
   call: TranscriptSubagentCall;
@@ -18,9 +19,7 @@ function stateTagColor(state: TranscriptSubagentCall['state']): string {
 }
 
 export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps) {
-  const resolvedRole =
-    call.target_role ??
-    (call.target_session_id ? subagentRoles[call.target_session_id] : undefined);
+  const resolvedRole = subagentRole(call, subagentRoles);
 
   const metaItems: { key: string; label: string; children: React.ReactNode }[] = [
     { key: 'op', label: 'Operation', children: <code>{call.op}</code> },
@@ -34,27 +33,7 @@ export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps)
   if (resolvedRole) {
     metaItems.push({ key: 'role', label: 'Target role', children: <code>{resolvedRole}</code> });
   }
-  if (call.target_session_id) {
-    metaItems.push({
-      key: 'target_session',
-      label: 'Target session',
-      children: <code>{call.target_session_id}</code>,
-    });
-  }
-  if (call.started_id) {
-    metaItems.push({
-      key: 'started_id',
-      label: 'Started session',
-      children: <code>{call.started_id}</code>,
-    });
-  }
-  if (call.session_ids && call.session_ids.length > 0) {
-    metaItems.push({
-      key: 'session_ids',
-      label: 'Session IDs',
-      children: <code>{call.session_ids.join(', ')}</code>,
-    });
-  }
+
   if (call.cwd) {
     metaItems.push({ key: 'cwd', label: 'Working dir', children: <code>{call.cwd}</code> });
   }
@@ -152,9 +131,9 @@ export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps)
           <div className="sf-section-label">Sessions</div>
           <ul className="sf-structured-list">
             {call.sessions.map((sess) => (
-              <li key={sess.id}>
-                <code>{sess.id}</code> (<Tag>{sess.subagent}</Tag> {sess.status}
-                {sess.outcome ? `/${sess.outcome}` : ''}) — {sess.description}
+              <li key={sess.id} title={sess.id}>
+                <Tag>{sess.subagent || subagentRoles[sess.id] || 'Subagent'}</Tag> {sess.status}
+                {sess.outcome ? `/${sess.outcome}` : ''} — {sess.description}
               </li>
             ))}
           </ul>
@@ -169,8 +148,9 @@ export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps)
             return (
               <div key={res.id} className="sf-sub-card">
                 <div className="sf-sub-card-head">
-                  <code>{res.id}</code>
-                  {role ? <Tag color="purple">{role}</Tag> : null}
+                  <Tag color="purple" title={res.id}>
+                    {role || 'Subagent'}
+                  </Tag>
                   <Tag>{res.outcome}</Tag>
                 </div>
                 {res.response !== undefined ? (
@@ -189,7 +169,11 @@ export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps)
         </div>
       ) : null}
 
-      {call.op !== 'init' && call.raw_result ? (
+      {call.op !== 'init' &&
+      !call.started_id &&
+      !call.wait_parsed &&
+      !call.status_parsed &&
+      call.raw_result ? (
         <div className="sf-section">
           <div className="sf-section-label">Raw result</div>
           <pre className="sf-code-block">{call.raw_result}</pre>

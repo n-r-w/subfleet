@@ -54,7 +54,15 @@ describe('SessionHeader compact layout', () => {
   it('shows only Created and Last change dates and lets the user navigate to Parent', () => {
     // Arrange session detail with parent session and selection callback.
     const onSelectSession = vi.fn();
-    render(<SessionHeader session={makeDetail()} onSelectSession={onSelectSession} />);
+    render(
+      <SessionHeader
+        session={makeDetail({ initiator: 'orchestrator' })}
+        parentLabel="coder: Review"
+        onSelectSession={onSelectSession}
+      />,
+    );
+    expect(screen.getByText('Compact header verification', { selector: 'strong' })).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/sf-|orch-|Initiator|Orchestrator/);
 
     // Assert compact dates and metadata chips are shown without removed noisy fields.
     expect(screen.getByText('Created:')).toBeInTheDocument();
@@ -66,29 +74,25 @@ describe('SessionHeader compact layout', () => {
     expect(screen.getByText('gemini-4-neon-xhigh · high')).toBeInTheDocument();
 
     // Act click the Parent session link.
-    fireEvent.click(screen.getByRole('button', { name: 'sf-179' }));
+    fireEvent.click(screen.getByRole('button', { name: 'coder: Review' }));
 
     // Assert parent session selection callback fired.
     expect(onSelectSession).toHaveBeenCalledWith('sf-179');
   });
 
-  // Verifies active workflow and current stage badge renders when active and disappears when absent.
-  it('displays the active workflow and stage with tooltip only when a workflow is active', () => {
-    // Arrange session header with an active workflow state.
+  it('shows workflow progress only while the session is active', () => {
+    const activeWorkflow = {
+      run_id: 'wf-1',
+      workflow_id: 'subagent-arch-assessment',
+      revision: 1,
+      stage_id: 'business_model',
+      stage_summary: 'Build independent domain model',
+      status: 'active',
+      cwd: '/work',
+      physical_cwd: '/work',
+    } as const;
     const { rerender } = render(
-      <SessionHeader
-        session={makeDetail()}
-        activeWorkflow={{
-          run_id: 'wf-1',
-          workflow_id: 'subagent-arch-assessment',
-          revision: 1,
-          stage_id: 'business_model',
-          stage_summary: 'Build independent domain model',
-          status: 'active',
-          cwd: '/work',
-          physical_cwd: '/work',
-        }}
-      />,
+      <SessionHeader session={makeDetail({ status: 'running' })} activeWorkflow={activeWorkflow} />,
     );
 
     // Assert active workflow tag shows workflow ID, stage ID, and stage summary tooltip.
@@ -101,10 +105,13 @@ describe('SessionHeader compact layout', () => {
       'Workflow subagent-arch-assessment · stage business_model: Build independent domain model',
     );
 
-    // Act clear active workflow (e.g. after workflow exit).
-    rerender(<SessionHeader session={makeDetail()} activeWorkflow={undefined} />);
+    // A suspended session can still have an active workflow.
+    rerender(<SessionHeader session={makeDetail()} activeWorkflow={activeWorkflow} />);
 
-    // Assert workflow badge is no longer shown.
+    expect(screen.queryByText('subagent-arch-assessment · business_model')).not.toBeInTheDocument();
+
+    // A resumed session without a workflow also has no stage badge.
+    rerender(<SessionHeader session={makeDetail({ status: 'running' })} />);
     expect(screen.queryByText('subagent-arch-assessment · business_model')).not.toBeInTheDocument();
   });
 });

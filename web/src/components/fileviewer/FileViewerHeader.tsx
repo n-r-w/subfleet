@@ -58,7 +58,7 @@ export function Download({ token, compact = false, onFailure }: DownloadProps) {
   }
   return (
     <Button
-      type="primary"
+      className="sf-download"
       icon={<DownloadOutlined />}
       size={compact ? 'small' : 'middle'}
       href={url}

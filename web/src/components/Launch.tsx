@@ -349,7 +349,7 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
             <div role="alert">
               Workflow {workflow} unavailable.{' '}
               <Button
-                type="link"
+                type="text"
                 size="small"
                 onClick={() => {
                   clear();
@@ -392,9 +392,12 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
                 Refresh choices
               </Button>
             )}
-            <Button onClick={close}>Cancel</Button>
+            <Button size="small" onClick={close}>
+              Cancel
+            </Button>
             <Button
               type="primary"
+              size="small"
               disabled={
                 blocked ||
                 !cwd.trim() ||

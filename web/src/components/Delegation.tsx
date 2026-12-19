@@ -2,19 +2,17 @@ import type { Action, WebSessionSummary } from '../api/types';
 import { attributed, formatShortTime, formatTimestamp } from '../utils/format';
 import { EntityIcon } from './EntityIcon';
 
-export function sessionLabel(session: WebSessionSummary | undefined, id: string) {
-  return session ? [session.agent, session.description].filter(Boolean).join(': ') : id;
+export function sessionLabel(session: WebSessionSummary | undefined, fallback: string) {
+  return [session?.agent, session?.description].filter(Boolean).join(': ') || fallback;
 }
 
 export function Delegation({
   action,
   onSelect,
-  session,
   sessions,
 }: {
   action: Action;
   onSelect: (id: string) => void;
-  session?: WebSessionSummary;
   sessions?: WebSessionSummary[];
 }) {
   const wait = action.tool === 'subagent_wait';
@@ -35,17 +33,20 @@ export function Delegation({
           ? 'Pending'
           : undefined;
   const rawTargets = action.targets.map((t) => t.session_id ?? t.local_id).join(', ');
-  const waitLabel = (t: Action['targets'][number]) => {
-    const id = t.session_id ?? t.local_id;
-    const found = sessions?.find((s) => s.id === t.session_id || s.local_id === t.local_id);
-    if (!found) return id;
-    return action.targets.length === 1 ? sessionLabel(found, id) : found.agent || id;
-  };
-  const targets = action.targets.map(waitLabel).join(', ');
+  const session = sessions?.find((s) => s.id === target);
+  const targets = action.targets.map((t) => {
+    const found = sessions?.find((s) =>
+      t.session_id
+        ? s.id === t.session_id
+        : s.orchestrator_id === action.owner && s.local_id === t.local_id,
+    );
+    const label = sessionLabel(found, 'Subagent');
+    return { t, id: t.session_id || found?.id, label, short: found?.agent || label };
+  });
   const summary = wait
-    ? `${action.returned === undefined ? 'Waiting' : 'Waited'} for ${targets}`
+    ? `${action.returned === undefined ? 'Waiting' : 'Waited'} for ${targets.map((item) => (targets.length === 1 ? item.label : item.short)).join(', ')}`
     : target
-      ? `${start ? 'Started' : 'Sent message to'} ${sessionLabel(session, target)}`
+      ? `${start ? 'Started' : 'Sent message to'} ${sessionLabel(session, 'Subagent')}`
       : start
         ? 'Start subagent'
         : 'Sent message';
@@ -77,9 +78,6 @@ export function Delegation({
         <time title={formatTimestamp(action.invoked_at)}>{formatShortTime(action.invoked_at)}</time>
       </summary>
       <div>
-        {!wait && target && <span>{target} · </span>}
-        {action.caller_prompt && <span>Instruction #{action.caller_prompt} · </span>}
-        {action.target_prompt && <span>Target instruction #{action.target_prompt} · </span>}
         {wait && (
           <span>
             {action.any ? 'Any' : 'All'} · {action.timeout_seconds}s
@@ -95,17 +93,21 @@ export function Delegation({
                 : 'Awaiting result'}
           </span>
         )}
-        {action.targets.map((t) => {
-          const id = t.session_id;
+        {targets.map(({ t, id, label }) => {
           if (id === target && target && !t.outcome && !t.diagnostic) return null;
           return (
             <div key={t.local_id}>
               {id ? (
-                <button className="sf-action-link" type="button" onClick={() => onSelect(id)}>
-                  {id}
+                <button
+                  className="sf-action-link"
+                  type="button"
+                  title={id || t.local_id}
+                  onClick={() => onSelect(id)}
+                >
+                  {label}
                 </button>
               ) : (
-                t.local_id
+                <span title={t.local_id}>{label}</span>
               )}{' '}
               <b data-state={t.outcome}>{attributed(t.outcome, t.stopped_by)}</b>
               {t.diagnostic && <span role="alert">{t.diagnostic}</span>}

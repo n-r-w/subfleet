@@ -272,9 +272,9 @@ export function Chats({
       {hidden.length > 0 && (
         <section className="sf-missed" aria-label="Updates outside this list">
           {hidden.map(([id, label]) => (
-            <Link className="sf-card" key={id} to={taskPath(id)} onClick={onSelect}>
+            <Link className="sf-card" key={id} title={id} to={taskPath(id)} onClick={onSelect}>
               <b data-state={label}>{label}</b> ·{' '}
-              {titles.get(id) ?? cards.get(id)?.task.title ?? id}
+              {titles.get(id) ?? cards.get(id)?.task.title ?? 'Open chat'}
             </Link>
           ))}
         </section>
@@ -349,14 +349,19 @@ export function Chats({
               </Link>
             ))}
             {!closed && extra > 0 && (
-              <Button size="small" type="link" onClick={() => setFull(toggle(full, key))}>
+              <Button size="small" type="text" onClick={() => setFull(toggle(full, key))}>
                 {more ? 'Show less' : `Show more (${extra})`}
               </Button>
             )}
           </section>
         ))}
         {list.hasNextPage && (
-          <Button block disabled={list.isFetching} onClick={() => list.fetchNextPage()}>
+          <Button
+            size="small"
+            block
+            disabled={list.isFetching}
+            onClick={() => list.fetchNextPage()}
+          >
             Load more
           </Button>
         )}

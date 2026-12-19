@@ -119,8 +119,11 @@ export function useStop(
             Changes will not be undone.
           </p>
           <div className="sf-row">
-            <Button onClick={close}>Cancel</Button>
+            <Button size="small" onClick={close}>
+              Cancel
+            </Button>
             <Button
+              size="small"
               danger
               disabled={blocked}
               onClick={() => submit(dialog, !!command && command === work.local.drafts[task])}
@@ -159,14 +162,14 @@ export function useStop(
             {r.error && <div role="alert">{r.error.message}</div>}
             {r.data?.error && <div role="alert">{r.data.error}</div>}
             {r.data?.members?.map((m) => (
-              <div key={m.id} data-state={m.disposition}>
-                {m.name} · {m.id} · {attributed(m.disposition, m.stopped_by)}
+              <div key={m.id} title={m.id} data-state={m.disposition}>
+                {m.name} · {attributed(m.disposition, m.stopped_by)}
                 {m.retained && ' · resource retained'} {m.error}
                 {m.id !== task &&
                   m.id !== session &&
                   (m.disposition === 'failed' || m.retained) && (
                     <Button size="small" onClick={() => onSelect(m.id)}>
-                      Review branch {m.id}
+                      Review branch {m.name}
                     </Button>
                   )}
               </div>

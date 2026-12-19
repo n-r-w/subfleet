@@ -7,7 +7,7 @@ import {
 import type { CollapseProps } from 'antd';
 import { Button, Collapse, Empty, Space, Tag } from 'antd';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { SessionDetailCache, TranscriptEntry } from '../api/types';
+import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../api/types';
 import {
   attributed,
   buildEntryPreview,
@@ -35,6 +35,7 @@ export interface TranscriptPosition {
 export interface TranscriptViewProps {
   positions?: Map<string, TranscriptPosition>;
   sessionId: string;
+  sessions?: WebSessionSummary[];
   lastEventSeq?: number;
   onOpenFile?: OpenFile;
   entries: TranscriptEntry[];
@@ -45,6 +46,7 @@ export interface TranscriptViewProps {
 
 export function TranscriptView({
   positions,
+  sessions,
   sessionId,
   lastEventSeq,
   onOpenFile,
@@ -210,13 +212,7 @@ export function TranscriptView({
                 <span className="sf-entry-preview" title={preview}>
                   {preview}
                 </span>
-              ) : (
-                entry.kind === 'answer' && (
-                  <span className="sf-muted">
-                    <EntityIcon kind="subagent" /> {sessionId}
-                  </span>
-                )
-              )}
+              ) : null}
             </div>
             <span className="sf-entry-time">
               <time>{formatShortTime(entry.created_at)}</time>
@@ -255,7 +251,7 @@ export function TranscriptView({
         label: (
           <div data-entry={key}>
             {row.action ? (
-              <Delegation action={row.action} onSelect={onSelect} />
+              <Delegation sessions={sessions} action={row.action} onSelect={onSelect} />
             ) : (
               <div className="sf-row">
                 <b
@@ -275,7 +271,7 @@ export function TranscriptView({
     // Include visible entries not referenced by the history snapshot.
     for (const entry of remaining.values()) ordered.push(panel(entry));
     return ordered;
-  }, [entries, history, onSelect, subagentRoles, onOpenFile, active, sessionId]);
+  }, [entries, history, sessions, onSelect, subagentRoles, onOpenFile, active]);
 
   return (
     <div className="sf-transcript-wrapper">
@@ -290,12 +286,7 @@ export function TranscriptView({
             </Button>
           ) : null}
           {!autoFollow ? (
-            <Button
-              size="small"
-              type="primary"
-              icon={<ArrowDownOutlined />}
-              onClick={handleJumpToLiveTail}
-            >
+            <Button size="small" icon={<ArrowDownOutlined />} onClick={handleJumpToLiveTail}>
               Jump to live tail
             </Button>
           ) : null}

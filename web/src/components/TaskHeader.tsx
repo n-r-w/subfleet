@@ -59,27 +59,6 @@ export function TaskHeader({
         )}
         <strong title={name}>{name}</strong>
         {chat && <RenameChat id={task.id} title={task.title} work={work} current={current} />}
-        {root && (
-          <Popover
-            trigger="click"
-            content={
-              <div className="sf-workflow-info">
-                <strong>
-                  {root.workflow_id} · {root.stage_id}
-                </strong>{' '}
-                <span data-state={root.status}>{root.status}</span>
-                {root.description && <div>{root.description}</div>}
-                {root.stage_summary && <div>{root.stage_summary}</div>}
-                {root.reason && <div>{root.reason}</div>}
-                {directory && directory !== workspace && <code>{directory}</code>}
-              </div>
-            }
-          >
-            <button type="button" className="sf-pill sf-root-workflow" data-state={root.status}>
-              <EntityIcon kind="workflow" /> {root.workflow_id} · {root.stage_id}
-            </button>
-          </Popover>
-        )}
         {label && (
           <span className="sf-pill" data-state={label}>
             {label}
@@ -108,6 +87,27 @@ export function TaskHeader({
         )}
       </div>
       <div className="sf-task-meta">
+        {root && (
+          <Popover
+            trigger="click"
+            content={
+              <div className="sf-workflow-info">
+                <strong>
+                  {root.workflow_id} · {root.stage_id}
+                </strong>{' '}
+                <span data-state={root.status}>{root.status}</span>
+                {root.description && <div>{root.description}</div>}
+                {root.stage_summary && <div>{root.stage_summary}</div>}
+                {root.reason && <div>{root.reason}</div>}
+                {directory && directory !== workspace && <code>{directory}</code>}
+              </div>
+            }
+          >
+            <button type="button" className="sf-root-workflow" data-state={root.status}>
+              <EntityIcon kind="workflow" size={12} /> {root.workflow_id} · {root.stage_id}
+            </button>
+          </Popover>
+        )}
         {[
           task.configuration,
           task.initiator !== 'orchestrator' && task.initiator,

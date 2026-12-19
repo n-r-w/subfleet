@@ -2,6 +2,7 @@ import type {
   TranscriptEntry,
   TranscriptEntryKind,
   TranscriptEntryStatus,
+  TranscriptSubagentCall,
   WebSessionOutcome,
   WebSessionStatus,
   WorkflowEvent,
@@ -171,6 +172,11 @@ export function workflowStages(event: WorkflowEvent) {
   return [event.from?.id, event.to?.id].filter(Boolean).join(' → ');
 }
 
+export function subagentRole(call: TranscriptSubagentCall, roles: Record<string, string>) {
+  const id = call.target_session_id || call.started_id;
+  return call.target_role || (id && roles[id]);
+}
+
 export function buildEntryPreview(
   entry: TranscriptEntry,
   subagentRoles: Record<string, string>,
@@ -183,10 +189,7 @@ export function buildEntryPreview(
   }
   if (entry.kind === 'subagent' && entry.subagent) {
     const call = entry.subagent;
-    const role =
-      call.target_role ||
-      (call.target_session_id ? subagentRoles[call.target_session_id] : undefined);
-    const target = [role, call.target_session_id ?? call.started_id].filter(Boolean).join(' ');
+    const target = subagentRole(call, subagentRoles);
     const summary = call.description ?? call.message ?? call.prompt ?? call.error_text ?? '';
     return truncateOneLine(
       [call.op, target ? `[${target}]` : '', summary ? `— ${summary}` : '']

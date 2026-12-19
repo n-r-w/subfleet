@@ -1,17 +1,24 @@
 import { WarningOutlined } from '@ant-design/icons';
 import { Alert, Tag } from 'antd';
 import type { TaskSnapshot, WebSessionDetail } from '../api/types';
+import { isActiveStatus } from '../state/sessionTree';
 import { formatTimestamp } from '../utils/format';
 import { EntityIcon } from './EntityIcon';
 import { SessionStatus } from './SessionStatus';
 
 export interface SessionHeaderProps {
   session: WebSessionDetail;
+  parentLabel?: string;
   activeWorkflow?: TaskSnapshot['workflows'][number];
   onSelectSession?: (sessionId: string) => void;
 }
 
-export function SessionHeader({ session, activeWorkflow, onSelectSession }: SessionHeaderProps) {
+export function SessionHeader({
+  session,
+  activeWorkflow,
+  onSelectSession,
+  parentLabel,
+}: SessionHeaderProps) {
   const modelDisplay = [session.model, session.thinking].filter(Boolean).join(' · ');
   const workflowTitle = activeWorkflow
     ? activeWorkflow.stage_summary
@@ -24,10 +31,10 @@ export function SessionHeader({ session, activeWorkflow, onSelectSession }: Sess
       <div className="sf-detail-title-row">
         <div className="sf-detail-title-left">
           <EntityIcon kind="subagent" />
-          <code className="sf-detail-id">{session.id}</code>
+          <strong>{session.description || session.agent}</strong>
           <SessionStatus session={session} />
           <Tag color="purple">{session.agent}</Tag>
-          {activeWorkflow ? (
+          {activeWorkflow && isActiveStatus(session.status) ? (
             <Tag
               color="geekblue"
               icon={<EntityIcon kind="workflow" />}
@@ -57,17 +64,13 @@ export function SessionHeader({ session, activeWorkflow, onSelectSession }: Sess
         </div>
       </div>
 
-      {session.description ? <div className="sf-detail-desc">{session.description}</div> : null}
-
       <div className="sf-detail-meta-strip">
-        <span className="sf-meta-chip">
-          <span className="sf-meta-key">Initiator</span>
-          <code>{session.initiator}</code>
-        </span>
-        <span className="sf-meta-chip">
-          <span className="sf-meta-key">Orchestrator</span>
-          <code>{session.orchestrator_id}</code>
-        </span>
+        {session.initiator && session.initiator !== 'orchestrator' && (
+          <span className="sf-meta-chip">
+            <span className="sf-meta-key">Initiator</span>
+            <code>{session.initiator}</code>
+          </span>
+        )}
         {session.parent_session_id ? (
           <span className="sf-meta-chip">
             <span className="sf-meta-key">Parent</span>
@@ -75,16 +78,17 @@ export function SessionHeader({ session, activeWorkflow, onSelectSession }: Sess
               <button
                 type="button"
                 className="sf-inline-link"
+                title={session.parent_session_id}
                 onClick={() => {
                   if (session.parent_session_id) {
                     onSelectSession(session.parent_session_id);
                   }
                 }}
               >
-                <code className="sf-inline-link-code">{session.parent_session_id}</code>
+                {parentLabel || 'Parent session'}
               </button>
             ) : (
-              <code>{session.parent_session_id}</code>
+              <span title={session.parent_session_id}>{parentLabel || 'Parent session'}</span>
             )}
           </span>
         ) : null}

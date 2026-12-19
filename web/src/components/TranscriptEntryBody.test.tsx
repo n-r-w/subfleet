@@ -13,6 +13,54 @@ const base: TranscriptEntry = {
   status: 'info',
 };
 
+it('uses roles instead of session identifiers in subagent previews and results', () => {
+  const { container } = render(
+    <TranscriptView
+      sessionId="sf-1"
+      entries={[
+        { ...base, index: 5, text: 'Ready' },
+        {
+          ...base,
+          index: 6,
+          kind: 'subagent',
+          subagent: {
+            op: 'subagent_start',
+            state: 'succeeded',
+            started_id: 'sf-3',
+            raw_result: '{"session_id":"sf-3"}',
+            list_parsed: false,
+            status_parsed: false,
+            wait_parsed: false,
+            wait_timeout: false,
+          },
+        },
+        {
+          ...base,
+          kind: 'subagent',
+          subagent: {
+            op: 'subagent_wait',
+            state: 'succeeded',
+            session_ids: ['sf-2'],
+            raw_result: '{"results":[{"id":"sf-2"}]}',
+            wait_results: [{ id: 'sf-2', outcome: 'completed', response: 'Review done' }],
+            list_parsed: false,
+            status_parsed: false,
+            wait_parsed: true,
+            wait_timeout: false,
+          },
+        },
+      ]}
+      subagentRoles={{ 'sf-2': 'Reviewer', 'sf-3': 'Analyst' }}
+    />,
+  );
+  expect(container).toHaveTextContent('Analyst');
+  expect(container).not.toHaveTextContent(/sf-\d/);
+  fireEvent.click(screen.getByText('Expand all'));
+  expect(screen.getByText('Review done')).toBeInTheDocument();
+  expect(container).toHaveTextContent('Reviewer');
+  expect(container).not.toHaveTextContent(/Session IDs|Started session|sf-\d/);
+});
+
 describe('transcript file links', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
