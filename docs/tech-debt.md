@@ -15,3 +15,65 @@ Format each entry as `## TD.NN: <short title>` with bullets `**Location:**` (rel
 - **Observation:** UI components render full absolute workspace and session paths (such as `/home/<user>/dev/nrw/agent-rules-improvement`) verbatim instead of abbreviating the user's home directory prefix to `~/` (for example, `~/dev/nrw/agent-rules-improvement`).
 - **Impact:** Full absolute home paths consume limited horizontal space across lists, headers, and metadata chips, causing earlier truncation and harder visual scanning.
 - **Note:** The browser does not know the daemon host's home directory on its own, so shortening paths consistently across UI surfaces (while keeping full paths available in tooltips/copy actions as needed) will require exposing the home directory prefix or a display helper from the daemon API.
+
+## TD.04: Share the common execution lifecycle after RM12
+
+- **Location:** [Managed execution](../internal/usecase/execution/chat_actor.go), [delegated execution](../internal/usecase/execution/runtime.go), [turn rules](../internal/domain/execution/turn.go)
+- **Observation:** Managed and delegated conversations separately coordinate shared attempt progression, effect permission, worker completion, interruption and release.
+- **Impact:** Fixes to a common transition can reach just one kind of conversation.
+- **Note:** Separate post-RM12 refactoring (FND.18). Keep managed readiness, binding, queue and delegated identity distinct.
+
+## TD.05: Separate Stop policy from its transaction
+
+- **Location:** [Stop persistence](../internal/repository/execution/stop.go), [branch scope](../internal/domain/branch/scope.go), [Fleet](../internal/usecase/fleet/service.go)
+- **Observation:** SQL and repository code still classify active or retained work, cleanup and completion in addition to persisting the reviewed scope and exclusion.
+- **Impact:** Admission, interruption and restart cleanup can disagree when attempt semantics change.
+- **Note:** Separate post-RM12 refactoring (FND.20). Preserve transactional scope revalidation and exclusion installation.
+
+## TD.06: Use the committed managed version for live faults
+
+- **Location:** [Managed actor](../internal/usecase/execution/chat_actor.go), [chat writer](../internal/repository/execution/chat.go), [task reader](../internal/usecase/webmonitor/tasks.go)
+- **Observation:** The actor predicts the writer's final version and the reader overlays an entire matching chat state.
+- **Impact:** A fault can mask independently updated controls or Stop state. Use the committed result and overlay only fault-owned facts (FND.28).
+
+## TD.07: Consolidate task ancestry lookups
+
+- **Location:** [Task query](../internal/repository/inspection/tasks.go), [task members](../internal/repository/inspection/task_activity.go), [activity attribution](../internal/repository/activity/write.go)
+- **Observation:** Reads and writes resolve the same top-level owner through several relational paths.
+- **Impact:** Lineage changes require coordinated updates. Check query cost on the activity write path before consolidating (FND.30).
+
+## TD.08: Keep queue availability and claim decisions aligned
+
+- **Location:** [Queue controls](../internal/domain/chat/controls.go), [automatic advance](../internal/usecase/execution/chat_events.go)
+- **Observation:** Explicit resume availability and claim repeat conditions, and automatic advance rechecks the Stop state.
+- **Impact:** A future condition may enable an action that the writer will not perform (FND.31).
+
+## TD.09: Propagate managed Stop attribution
+
+- **Location:** [Settlement](../internal/usecase/execution/stop.go), [chat response](../internal/controller/web/commands.go), [timeline](../internal/repository/inspection/task_activity.go)
+- **Observation:** Current chat and historical activity separately infer user attribution from a stopped outcome.
+- **Impact:** Adding a cancellation source would require coordinated reader changes to preserve the winning cause (FND.34).
+
+## TD.10: Clarify the managed ACP retry barrier
+
+- **Location:** [ACP retry](../internal/infra/driver/acp/submission/retry.go), [execution events](../internal/usecase/execution/chat_events.go)
+- **Observation:** After input dispatch the managed adapter emits a retry barrier but ignores its answer and declines replay.
+- **Impact:** The contract obscures the difference between refreshing evidence and granting permission. Preserve the prohibition on replay without positive evidence of non-execution (FND.37).
+
+## TD.11: Share verified delegation membership
+
+- **Location:** [MCP recording](../internal/usecase/mcp/call.go), [activity projection](../internal/repository/inspection/actions.go)
+- **Observation:** Recording and projection separately list the delegation operations that produce verified actions.
+- **Impact:** A new operation could be recorded but missing from history or counted twice (FND.38).
+
+## TD.12: Consolidate repeated Pi identity and idle checks
+
+- **Location:** [Pi launch](../internal/infra/driver/pi/launch/managed_bridge.go), [managed session](../internal/infra/driver/pi/submission/managed_session.go), [native state](../internal/infra/driver/pi/submission/get_state.go)
+- **Observation:** Launch paths repeat ID resolution, and cold qualification repeats common checks on a single native state response.
+- **Impact:** Native identity or readiness changes can produce inconsistent acceptance. Keep the extra saved-history and directory checks (FND.41).
+
+## TD.13: Clarify ownership of instruction composition
+
+- **Location:** [Execution guidance](../internal/usecase/execution/chat_actor.go), [Pi refresh](../internal/infra/driver/pi/launch/managed_bridge.go), [ACP delivery](../internal/infra/driver/acp/submission/managed.go)
+- **Observation:** Opening and refreshing a handle combine frozen instructions and current guidance in different places.
+- **Impact:** A change to composition may reach only some launches or later turns. Keep native delivery adapter-specific (FND.43).
