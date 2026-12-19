@@ -1,5 +1,5 @@
 import { ArrowLeftOutlined, ArrowRightOutlined, ReloadOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Spin } from 'antd';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, fetchChanges, fetchDiff } from '../api/client';
@@ -309,6 +309,7 @@ export function DiffView({
     queryKey: ['diff', task, session, root, path, checkout.dataUpdatedAt],
     queryFn: ({ signal }) => fetchDiff(task, session, root as string, path as string, signal),
     enabled: valid,
+    placeholderData: keepPreviousData,
     gcTime: 0,
     retry: false,
   });
@@ -329,8 +330,8 @@ export function DiffView({
     if (file && data) review.diff(data.root, file.path);
   };
   return (
-    <section aria-label="Diff" tabIndex={-1} ref={focus} className="sf-diff sf-scroll">
-      <div className="sf-row sf-diff-head">
+    <section aria-label="Diff" tabIndex={-1} ref={focus} className="sf-diff">
+      <header className="sf-row sf-diff-head">
         <strong title={`${root}/${path}`}>{path}</strong>
         {valid && <span className="sf-pill">{data.branch || 'Detached HEAD'}</span>}
         <span className="sf-diff-nav">
@@ -353,6 +354,7 @@ export function DiffView({
           <Button
             size="small"
             icon={<ReloadOutlined />}
+            loading={checkout.isFetching || query.isFetching}
             title="Refresh diff"
             aria-label="Refresh diff"
             onClick={() => refetch()}
@@ -363,18 +365,20 @@ export function DiffView({
             </Button>
           )}
         </span>
+      </header>
+      <div className="sf-scroll sf-diff-body">
+        {error ? (
+          <Problem error={error} />
+        ) : data && !valid ? (
+          <div role="alert">Checkout or file changed. Return to Changes and select again.</div>
+        ) : query.error ? (
+          <Problem error={query.error} />
+        ) : query.data ? (
+          <Patch diff={query.data} theme={theme} />
+        ) : (
+          <Spin />
+        )}
       </div>
-      {error ? (
-        <Problem error={error} />
-      ) : data && !valid ? (
-        <div role="alert">Checkout or file changed. Return to Changes and select again.</div>
-      ) : query.error ? (
-        <Problem error={query.error} />
-      ) : query.data ? (
-        <Patch diff={query.data} theme={theme} />
-      ) : (
-        <Spin />
-      )}
     </section>
   );
 }

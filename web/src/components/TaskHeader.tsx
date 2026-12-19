@@ -57,34 +57,39 @@ export function TaskHeader({
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}
-        <strong title={name}>{name}</strong>
-        {chat && <RenameChat id={task.id} title={task.title} work={work} current={current} />}
-        {label && (
-          <span className="sf-pill" data-state={label}>
-            {label}
-          </span>
+        {chat ? (
+          <RenameChat id={task.id} title={task.title} work={work} current={current} />
+        ) : (
+          <strong title={name}>{name}</strong>
         )}
-        {chat?.can_open && !chat.can_send && (
-          <Button
-            size="small"
-            type="primary"
-            disabled={!current || !work.enabled || work.blocksOpen(task.id)}
-            onClick={() => void work.run({ kind: 'open', task: task.id })}
-          >
-            {chat.status === 'released' || chat.attempt_id ? 'Resume chat' : 'Retry launch'}
-          </Button>
-        )}
-        {chat && stop}
-        {jumpToLatest && (
-          <Button
-            className="sf-latest"
-            size="small"
-            aria-label="Jump to latest"
-            onClick={jumpToLatest}
-          >
-            ↓ Latest
-          </Button>
-        )}
+        <span className="sf-task-head-actions">
+          {label && (
+            <span className="sf-pill" data-state={label}>
+              {label}
+            </span>
+          )}
+          {chat?.can_open && !chat.can_send && (
+            <Button
+              size="small"
+              type="primary"
+              disabled={!current || !work.enabled || work.blocksOpen(task.id)}
+              onClick={() => void work.run({ kind: 'open', task: task.id })}
+            >
+              {chat.status === 'released' || chat.attempt_id ? 'Resume chat' : 'Retry launch'}
+            </Button>
+          )}
+          {chat && stop}
+          {jumpToLatest && (
+            <Button
+              className="sf-latest"
+              size="small"
+              aria-label="Jump to latest"
+              onClick={jumpToLatest}
+            >
+              ↓ Latest
+            </Button>
+          )}
+        </span>
       </div>
       <div className="sf-task-meta">
         {root && (

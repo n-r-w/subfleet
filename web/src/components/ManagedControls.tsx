@@ -138,7 +138,7 @@ export function RenameChat({
   if (rename !== undefined)
     return (
       <form
-        className="sf-row"
+        className="sf-rename-form"
         onSubmit={async (e) => {
           e.preventDefault();
           if (await work.run({ kind: 'rename', task: id, body: { title: rename } }))
@@ -146,10 +146,17 @@ export function RenameChat({
         }}
       >
         <Input
+          autoFocus
           size="small"
           aria-label="Chat title"
           value={rename}
           onChange={(event) => setRename(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              setRename(undefined);
+            }
+          }}
         />
         <Button
           size="small"
@@ -164,12 +171,17 @@ export function RenameChat({
       </form>
     );
   return (
-    <Button
-      type="text"
-      size="small"
-      aria-label="Rename chat"
-      icon={<EditOutlined />}
-      onClick={() => setRename(title)}
-    />
+    <span className="sf-task-title">
+      <strong className="sf-task-title-text" title={title}>
+        {title}
+      </strong>
+      <Button
+        type="text"
+        size="small"
+        aria-label="Rename chat"
+        icon={<EditOutlined />}
+        onClick={() => setRename(title)}
+      />
+    </span>
   );
 }

@@ -190,7 +190,19 @@
 }
 
 .sf-diff-head {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
   gap: 8px;
+  padding: 5px 10px;
+  min-height: 36px;
+  background: var(--sf-surface);
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-diff-body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  scrollbar-gutter: stable;
 }
 .sf-diff-head strong {
   overflow: hidden;
@@ -512,4 +524,72 @@
 .sf-project-path {
   font-size: 11px;
   color: var(--sf-text-muted);
+}
+.sf-task-title,
+.sf-rename-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.sf-task-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-rename-form {
+  flex-wrap: nowrap;
+}
+.sf-rename-form .ant-input {
+  height: 26px;
+  max-width: min(320px, 45vw);
+  min-width: 120px;
+}
+.sf-task-head > .sf-row {
+  flex-wrap: nowrap;
+  min-height: 26px;
+}
+.sf-task-head-actions {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.ant-select-dropdown {
+  border: 1px solid var(--sf-border);
+  border-radius: 8px;
+  background: var(--sf-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  padding: 4px;
+}
+.sf-select-popup {
+  display: flex;
+  flex-direction: column;
+}
+.sf-select-search {
+  padding: 2px 2px 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-select-search .ant-input-affix-wrapper {
+  height: 26px;
+  background: var(--sf-bg);
+  border-color: var(--sf-border);
+}
+.ant-select-dropdown .rc-virtual-list-holder {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--sf-text-muted) 45%, transparent) transparent;
+}
+.ant-select-dropdown .rc-virtual-list-holder::-webkit-scrollbar {
+  width: 6px;
+}
+.ant-select-dropdown .rc-virtual-list-holder::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ant-select-dropdown .rc-virtual-list-holder::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--sf-text-muted) 45%, transparent);
+  border-radius: 999px;
 }

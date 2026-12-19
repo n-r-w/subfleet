@@ -59,14 +59,21 @@ function emptyHistory(sessionCursors = ImmutableMap<string, number>()) {
   };
 }
 
+const INTERNAL_LIFECYCLE_KINDS = new Set([
+  'backend_session_bound',
+  'checkpoint_saved',
+  'interrupt_intent',
+  'launch_bound',
+  'observation_lost',
+  'runtime_bound',
+  'runtime_released',
+  'session_suspended',
+]);
+
 function project(history: ReturnType<typeof emptyHistory>, row: Activity) {
   const sessionCursors = trackSessions(history.sessionCursors, row);
   // Keep internal lifecycle facts in the raw timeline for cursor and page reconciliation.
-  if (
-    row.action?.caller_session_id ||
-    row.kind === 'launch_bound' ||
-    row.kind === 'observation_lost'
-  )
+  if (row.action?.caller_session_id || INTERNAL_LIFECYCLE_KINDS.has(row.kind))
     return { ...history, sessionCursors };
   const { rows, indices } = history;
   const key = itemKey(row);

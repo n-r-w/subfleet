@@ -1,6 +1,7 @@
 import { Select } from 'antd';
 import type { Controls } from '../api/types';
 import type { Workbench } from '../state/useWorkbench';
+import { SearchSelect } from './SearchSelect';
 
 export function Settings({
   id,
@@ -36,13 +37,14 @@ export function Settings({
   const current = effective ? `${effective.model} ${effective.thinking}`.trim() : '';
   return (
     <div className="sf-settings">
-      <Select
+      <SearchSelect
+        className="sf-model-select"
         size="small"
         aria-label="Model"
-        showSearch={{ optionFilterProp: 'label' }}
+        searchPlaceholder="Filter models"
         placement="topLeft"
         popupMatchSelectWidth={false}
-        listHeight={260}
+        listHeight={240}
         placeholder="Model"
         disabled={disabled}
         value={model || undefined}
@@ -57,6 +59,7 @@ export function Settings({
       />
       {!!levels.length && model && (
         <Select
+          className="sf-thinking-select"
           size="small"
           aria-label="Thinking"
           placement="topLeft"

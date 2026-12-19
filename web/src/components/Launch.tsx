@@ -9,6 +9,7 @@ import { taskPath } from '../state/useReview';
 import type { Workbench } from '../state/useWorkbench';
 import { EntityIcon } from './EntityIcon';
 import { OperationStatus } from './ManagedControls';
+import { SearchSelect } from './SearchSelect';
 
 export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void }) {
   const [open, setOpen] = useState(false);
@@ -206,9 +207,9 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
                   ))}
                 </fieldset>
               ) : (
-                <Select
+                <SearchSelect
                   aria-label="Orchestrator"
-                  showSearch
+                  searchPlaceholder="Filter orchestrators"
                   size="small"
                   listHeight={220}
                   aria-invalid={field === 'configuration' || field === 'revision'}

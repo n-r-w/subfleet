@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Button, Input, Select, Spin } from 'antd';
+import { Button, Input, Spin } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { fetchTasks } from '../api/client';
@@ -8,6 +8,7 @@ import { useStoredValue } from '../state/usePreference';
 import { taskPath } from '../state/useReview';
 import { activityStatus, formatShortTime, formatTimestamp } from '../utils/format';
 import { EntityIcon } from './EntityIcon';
+import { SearchSelect } from './SearchSelect';
 
 const projectLimit = 6;
 
@@ -221,12 +222,12 @@ export function Chats({
         </div>
         {expanded && (
           <>
-            <Select
+            <SearchSelect
               size="small"
               aria-label="Project"
               placeholder="All projects"
+              searchPlaceholder="Filter projects"
               allowClear
-              showSearch={{ optionFilterProp: 'label' }}
               listHeight={240}
               value={filters.project || undefined}
               onChange={(value) => setFilters({ ...filters, project: value ?? '' })}

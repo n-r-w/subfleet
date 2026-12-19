@@ -483,12 +483,15 @@ pre {
 .sf-settings .ant-select-placeholder {
   color: var(--sf-text-muted);
 }
-.sf-settings .ant-select {
-  width: min(170px, 40vw);
+.sf-settings .sf-model-select {
+  width: min(190px, 42vw);
   min-width: 0;
+  flex-shrink: 0;
 }
-.sf-settings .ant-select + .ant-select {
-  width: min(110px, 38vw);
+.sf-settings .sf-thinking-select {
+  width: min(110px, 34vw);
+  min-width: 0;
+  flex-shrink: 0;
 }
 .sf-images img {
   display: block;
@@ -537,10 +540,16 @@ pre {
   flex: 1;
   container-type: inline-size;
 }
-.sf-changes,
-.sf-diff {
+.sf-changes {
   padding: 10px;
   min-width: 0;
+  flex: 1;
+}
+.sf-diff {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   flex: 1;
 }
 .sf-changes code,
@@ -618,13 +627,6 @@ pre {
   .sf-split.reviewing .sf-changes {
     display: none;
   }
-}
-.sf-diff > :where(.sf-row:first-child) {
-  position: sticky;
-  top: -10px;
-  background: var(--sf-bg);
-  z-index: 1;
-  padding-block: 6px;
 }
 .sf-tabs {
   display: flex;
