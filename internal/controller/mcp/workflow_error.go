@@ -17,7 +17,7 @@ func workflowAgentAdvice(err workflow.OperationError) string {
 		startFailure  = "Could not confirm activation. Check workflow_find before starting again."
 		badDirectory  = "Use an accessible absolute directory as cwd."
 		unavailable   = "Run unavailable. Choose a run from workflow_find."
-		forbidden     = "Choose a permitted workflow from workflow_list."
+		forbidden     = "Choose a permitted workflow from your available workflows."
 		changed       = "the revision is no longer active"
 		busy          = "An active workflow run already exists. " +
 			"Use workflow_find and workflow_inspect before replacing or exiting it."

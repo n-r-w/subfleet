@@ -8,9 +8,9 @@ A delegated client may connect and list tools during startup. Acting or previewi
 
 ## `init`
 
-> Call once per conversation to initialize your Subfleet session for subagents and standalone workflows. Returns orchestrator_token together with the subagents and workflows currently available to you (empty arrays when none are available or permitted), so you do not need to call subagent_list or workflow_list right after init. Pass orchestrator_token to subagent_* tools and standalone workflow_* tools; use subagent_start to assign a task, subagent_wait to get its answer, and workflow_activate to run a workflow.
+> Initialize your Subfleet session and return orchestrator_token with your currently available subagents and workflows, so you do not need to call subagent_list or workflow_list afterward. Reuse orchestrator_token for subagent_* and non-delegated workflow_* calls that accept it; calling init again creates a separate session that cannot access earlier subagents or workflow runs.
 
-**Input:** `{}` or `{"cwd":"/abs/path"}` for standalone sessions (optional absolute working directory of the caller workspace); `{}` in a delegated session (`cwd` is ignored).
+**Input:** `{}` or `{"cwd":"/abs/path"}` for external standalone sessions (optional absolute workspace directory); `{}` in delegated or managed sessions (`cwd` is omitted).
 
 **Output:** `{"orchestrator_token":"<token>","subagents":[{"name":"reviewer","description":"Reviews code changes."}],"workflows":[{"id":"review","description":"Review a change"}]}`. For external and delegated clients, each call creates an independent owner (`orch-N`). Keep its token private and out of prompts to children. `subagents` and `workflows` match what `subagent_list` and `workflow_list` return for the caller at that moment, and are always present as arrays (`[]` when the caller lacks access to that family, has reached `max_depth`, or when the workflow catalog is disabled). All six `subagent_*` tools require this token in the same context (external for a top-level owner, or the same delegated session for a nested owner). Standalone top-level `workflow_*` operations (except `workflow_list`) also require this token; delegated sessions omit it because they are already identified by their bound session. Reuse the token after reconnecting to manage existing children and standalone workflow runs, even after the role loses its grants or is removed. New discovery and launches require current permission and available depth.
 
@@ -22,7 +22,7 @@ In a managed chat, call `init` with `{}` to rediscover the current catalogs. Rep
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by init.
+- `orchestrator_token` (string): Orchestrator token from init or session context.
 
 **Input:** `{"orchestrator_token":"<token>"}`
 
@@ -30,15 +30,15 @@ In a managed chat, call `init` with `{}` to rediscover the current catalogs. Rep
 
 ## `subagent_start`
 
-> Start a subagent on a task in the background and return its session_id. If the result is lost, check subagent_status before starting the same work again.
+> Start a subagent on a task in the background and return its session_id. If this call's response is lost, call subagent_status without session_id before retrying to avoid duplicate sessions.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by init.
-- `subagent` (string): Name from subagent_list.
+- `orchestrator_token` (string): Orchestrator token from init or session context.
+- `subagent` (string): Name of an available subagent.
 - `prompt` (nonblank string): Task for the subagent.
-- `cwd` (string): Absolute path to the directory where the subagent should work.
-- `description` (nonblank string): Describe the task in one short sentence.
+- `cwd` (string): Absolute path to an existing directory where the subagent should work.
+- `description` (nonblank string): Short task summary shown in subagent_status (not sent to the subagent).
 
 **Input:**
 
@@ -60,12 +60,12 @@ After confirmed delivery, use the supplied run ID with `workflow_inspect` before
 
 ## `subagent_send`
 
-> Send a follow-up message to the subagent in an existing session. If the result is lost, repeat only if you can confirm the message was not processed.
+> Send a follow-up message to an idle, suspended, or running session in the background; use subagent_wait for the new result. If this call's response is lost, repeat only if you can confirm the message was not processed.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by init.
-- `session_id` (string): Session ID returned by subagent_start.
+- `orchestrator_token` (string): Orchestrator token from init or session context.
+- `session_id` (string): ID of a subagent session under this orchestrator_token.
 - `message` (nonblank string): Follow-up prompt.
 
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1","message":"Also check the default timeout."}`
@@ -80,12 +80,12 @@ If delivery cannot be confirmed, return a tool error with this payload:
 
 ## `subagent_status`
 
-> Show the status of one subagent session or list all your sessions.
+> Show summary status and outcome for one session or all your sessions. Does not return subagent responses; use subagent_wait to wait for and read results.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by init.
-- `session_id` (optional string): Session ID returned by subagent_start; omit to list sessions.
+- `orchestrator_token` (string): Orchestrator token from init or session context.
+- `session_id` (optional string): ID of a subagent session under this orchestrator_token; omit to list all your sessions.
 
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1"}` for one session, or `{"orchestrator_token":"<token>"}` for all owned sessions.
 
@@ -99,14 +99,14 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
 
 ## `subagent_wait`
 
-> Wait for results from one or more subagents. Do not retry work with stopped_by=user unless the operator asks. If timed_out is true, call subagent_wait again for the remaining sessions. Do not poll subagent_status or other tools.
+> Wait for results from one or more subagents. Do not retry work with stopped_by=user unless the operator asks. Already-finished sessions return immediately, so after a timeout or a mode=any return, pass only the remaining session_ids. Do not poll subagent_status or other tools.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by init.
-- `session_ids` (nonempty array of strings): One or more session IDs returned by subagent_start.
-- `mode` (optional string): Wait for all results (`all`, default) or until one is ready (`any`).
-- `timeout_seconds` (optional positive number): Wait limit in seconds (default `1800`). Omit unless you need a different limit. A timeout does not stop work.
+- `orchestrator_token` (string): Orchestrator token from init or session context.
+- `session_ids` (nonempty array of strings, `minItems: 1`): One or more subagent session IDs under this orchestrator_token.
+- `mode` (optional string, `enum: ["all", "any"]`, `default: "all"`): `all` (default): wait until every requested session finishes; `any`: return as soon as at least one is finished (may return multiple finished results).
+- `timeout_seconds` (optional positive number, `exclusiveMinimum: 0`, `default: 1800`): Positive wait limit in seconds (default `1800`). Omit unless you need a different limit. A timeout does not stop work.
 
 **Input:** `{"orchestrator_token":"<token>","session_ids":["sf-1","sf-2","sf-3"],"mode":"all"}`
 
@@ -122,16 +122,16 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
 }
 ```
 
-Only completed tasks include `response`, even when the answer is an empty string. A failed task is a result, not a tool error. On timeout, add `"timed_out":true` and return any results already available. If none are available, return `{"timed_out":true,"results":[]}`. Call `subagent_wait` again for the outstanding sessions.
+Only completed tasks include `response`, even when the answer is an empty string. A failed task is a result, not a tool error. Already-finished sessions return immediately, and `mode: "any"` may return multiple finished results without setting `timed_out`. On timeout, add `"timed_out":true` and return any results already available. If none are available, return `{"timed_out":true,"results":[]}`. After either a timeout or a `mode: "any"` return, call `subagent_wait` again with only the remaining `session_ids`.
 
 ## `subagent_stop`
 
-> Stop work in a subagent session. If the result is lost, check subagent_status. Use subagent_send to continue a resumable session.
+> Stop work in a subagent session and return its outcome without response text. If this call's response is lost, check subagent_status. Stopped sessions remain available for follow-ups with subagent_send unless an error prevented clean release.
 
 **Input fields:**
 
-- `orchestrator_token` (string): Token returned by init.
-- `session_id` (string): Session ID returned by subagent_start.
+- `orchestrator_token` (string): Orchestrator token from init or session context.
+- `session_id` (string): ID of a subagent session under this orchestrator_token.
 
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1"}`
 
@@ -199,6 +199,6 @@ MCP requests are limited to 1 MiB. The stdio bridge accepts up to 16 MiB per JSO
 
 A tool-level failure returns `isError: true` and a payload with one string field, `error`. JSON-RPC protocol errors (for example, an unknown tool) and transport failures are reported separately, outside this tool result. The text and structured MCP representations communicate the same information. If a tool is unknown, choose one from `tools/list`. For a preview, use a name from `prompts/list` and omit arguments.
 
-Base guidance on the task, tool inputs and results the calling agent can see. Name the correction it can make, without referring to connection settings, operators, logs or diagnostic APIs. For example, an empty wait list returns `{"error":"session_ids must not be empty"}`. If there is no corrective action, report the failure without speculating about its cause or recommending a retry. For example, a failed workflow lookup returns `{"error":"Could not read the workflow."}`.
+Base guidance on the task, tool inputs and results the calling agent can see. Name the correction it can make, without referring to connection settings, operators, logs or diagnostic APIs. For example, a blank prompt returns `{"error":"prompt must not be blank"}`, and requests that violate JSON Schema constraints (such as empty `session_ids`, invalid `mode`, or non-positive `timeout_seconds` on `subagent_wait`) are rejected by schema validation before reaching the handler. If there is no corrective action, report the failure without speculating about its cause or recommending a retry. For example, a failed workflow lookup returns `{"error":"Could not read the workflow."}`.
 
 Do not add `code`, `uncertain`, `retry_guidance`, backend or process names, exit status, stderr, or storage diagnostics to the tool reply. See [logs and saved state](operation.md#logs-and-saved-state) for the operator's original evidence. This separation applies to daemon-generated messages; it does not rewrite workflow content or a subagent's answer.

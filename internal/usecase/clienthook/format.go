@@ -49,8 +49,8 @@ const (
 	ruleStartSubagents = "To delegate to a role in <subagents>, " +
 		"start it with subagent_start and wait with subagent_wait, " +
 		"or continue an existing session with subagent_send."
-	rulePassTokenBoth      = "Pass the value of <orchestrator_token> to workflow_* and subagent_* calls."
-	rulePassTokenWf        = "Pass the value of <orchestrator_token> to workflow_* calls."
+	rulePassTokenBoth      = "Pass the value of <orchestrator_token> to subagent_* and workflow_* calls that accept it."
+	rulePassTokenWf        = "Pass the value of <orchestrator_token> to workflow_* calls that accept it."
 	rulePassTokenSub       = "Pass the value of <orchestrator_token> to subagent_* calls."
 	rulePassTokenSubOmitWf = "Pass the value of <orchestrator_token> to subagent_* calls, " +
 		"and omit orchestrator_token in workflow_* calls."

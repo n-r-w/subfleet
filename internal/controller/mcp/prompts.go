@@ -91,10 +91,13 @@ func filterTools(tools []*mcp.Tool, access ToolAccess, hideDiscovery bool, princ
 				continue
 			}
 			if principal.Binding.Owner != "" {
-				const description = "Get your current Subfleet catalogs and orchestrator_token. Repeat to rediscover this task. " +
-					"Where available, recover existing work with subagent_status and workflow_find using this token."
+				const description = "Return your orchestrator_token and currently available subagents and workflows. " +
+					"Safe to call again to refresh catalogs without losing access to existing work. " +
+					"Pass orchestrator_token to subagent_* and workflow_* calls that accept it; " +
+					"where available, use subagent_status or workflow_find to recover existing work."
 				initTool := *tool
 				initTool.Description = description
+				initTool.Annotations = readOnlyAnnotations()
 				tool = &initTool
 			}
 		}
@@ -171,8 +174,9 @@ func (s *Service) getPrompt(
 		unavailable = "Prompt unavailable. If prompts are listed, choose one and omit arguments."
 		userRole    = "user"
 		preview     = "%s\nTo start a new run, call workflow_activate with workflow_id=%q. %s"
-		standalone  = "Supply orchestrator_token (from init) and the absolute task directory as cwd."
-		delegated   = "Omit orchestrator_token and cwd to use your delegated workspace."
+		standalone  = "Supply orchestrator_token (from init or session context) " +
+			"and the existing absolute task directory as cwd."
+		delegated = "Omit orchestrator_token and cwd to use your delegated workspace."
 	)
 	admitted, release, err := s.admitTool(ctx, req)
 	if err != nil {

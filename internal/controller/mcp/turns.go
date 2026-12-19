@@ -20,11 +20,14 @@ const (
 	toolStatus       = "subagent_status" // toolStatus reads owner-scoped session state.
 	toolWait         = "subagent_wait"   // toolWait observes owner-scoped results.
 	startDescription = "Start a subagent on a task in the background and return its session_id. " +
-		"If the result is lost, check subagent_status before starting the same work again."
-	statusDescription = "Show the status of one subagent session or list all your sessions."
-	waitDescription   = "Wait for results from one or more subagents. " +
-		"Do not retry work with stopped_by=user unless the operator asks. If timed_out is true, " +
-		"call subagent_wait again for the remaining sessions. Do not poll subagent_status or other tools."
+		"If this call's response is lost, call subagent_status without session_id before retrying " +
+		"to avoid duplicate sessions."
+	statusDescription = "Show summary status and outcome for one session or all your sessions. " +
+		"Does not return subagent responses; use subagent_wait to wait for and read results."
+	waitDescription = "Wait for results from one or more subagents. " +
+		"Do not retry work with stopped_by=user unless the operator asks. " +
+		"Already-finished sessions return immediately, so after a timeout or a mode=any return, " +
+		"pass only the remaining session_ids. Do not poll subagent_status or other tools."
 	defaultWaitSeconds = 1800
 	waitAll            = "all"
 	waitAny            = "any"
@@ -33,10 +36,11 @@ const (
 // startInput is the public first-turn request.
 type startInput struct {
 	discoveryInput
-	Agent       string `json:"subagent"    jsonschema:"Name from subagent_list."`
-	Prompt      string `json:"prompt"      jsonschema:"Task for the subagent."`
-	CWD         string `json:"cwd"         jsonschema:"Absolute path to the directory where the subagent should work."`
-	Description string `json:"description" jsonschema:"Describe the task in one short sentence."`
+	Agent  string `json:"subagent" jsonschema:"Name of an available subagent."`
+	Prompt string `json:"prompt"   jsonschema:"Task for the subagent."`
+	CWD    string `json:"cwd"      jsonschema:"Absolute path to an existing directory where the subagent should work."`
+	//nolint:lll // Struct tags carry the exact MCP parameter descriptions.
+	Description string `json:"description" jsonschema:"Short task summary shown in subagent_status (not sent to the subagent)."`
 }
 
 // startOutput identifies the accepted session within its orchestrator.
@@ -45,11 +49,13 @@ type startOutput struct {
 }
 
 // statusInputSchema distinguishes an omitted session ID from null.
+//
+//nolint:lll // The schema includes the exact MCP parameter descriptions.
 const statusInputSchema = `{
   "type": "object", "additionalProperties": false, "required": ["orchestrator_token"],
   "properties": {
-    "orchestrator_token": {"type": "string", "description": "Token returned by init."},
-    "session_id": {"type": "string", "description": "Session ID returned by subagent_start; omit to list sessions."}
+    "orchestrator_token": {"type": "string", "description": "Orchestrator token from init or session context."},
+    "session_id": {"type": "string", "description": "ID of a subagent session under this orchestrator_token; omit to list all your sessions."}
   }
 }`
 
@@ -80,10 +86,10 @@ type sessionOutput struct {
 const waitInputSchema = `{
   "type": "object", "additionalProperties": false, "required": ["orchestrator_token", "session_ids"],
   "properties": {
-    "orchestrator_token": {"type": "string", "description": "Token returned by init."},
-    "session_ids": {"type": "array", "items": {"type": "string"}, "description": "One or more session IDs returned by subagent_start."},
-    "mode": {"type": "string", "description": "Wait for all results (all, default) or until one is ready (any)."},
-    "timeout_seconds": {"type": "number", "description": "Positive wait limit in seconds (default 1800). Omit unless you need a different limit. A timeout does not stop work."}
+    "orchestrator_token": {"type": "string", "description": "Orchestrator token from init or session context."},
+    "session_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "One or more subagent session IDs under this orchestrator_token."},
+    "mode": {"type": "string", "enum": ["all", "any"], "default": "all", "description": "all (default): wait until every requested session finishes; any: return as soon as at least one is finished (may return multiple finished results)."},
+    "timeout_seconds": {"type": "number", "default": 1800, "exclusiveMinimum": 0, "description": "Positive wait limit in seconds (default 1800). Omit unless you need a different limit. A timeout does not stop work."}
   }
 }`
 
@@ -112,17 +118,35 @@ type turnOutput struct {
 // registerTurns exposes only operations supported by the current runtime.
 func (s *Service) registerTurns() {
 	//nolint:exhaustruct_v5 // The SDK derives schemas and defaults optional tool metadata.
-	addTool(s, &mcp.Tool{Name: toolStart, Description: startDescription}, s.startTurn)
+	addTool(
+		s,
+		&mcp.Tool{
+			Name:        toolStart,
+			Description: startDescription,
+			Annotations: writeAnnotations(true, false, true),
+		},
+		s.startTurn,
+	)
 	//nolint:exhaustruct_v5 // The SDK derives the output schema and defaults optional tool metadata.
 	addTool(
 		s,
-		&mcp.Tool{Name: toolStatus, Description: statusDescription, InputSchema: jsontext.Value(statusInputSchema)},
+		&mcp.Tool{
+			Name:        toolStatus,
+			Description: statusDescription,
+			InputSchema: jsontext.Value(statusInputSchema),
+			Annotations: readOnlyAnnotations(),
+		},
 		s.readStatus,
 	)
 	//nolint:exhaustruct_v5 // The SDK derives the output schema and defaults optional tool metadata.
 	addTool(
 		s,
-		&mcp.Tool{Name: toolWait, Description: waitDescription, InputSchema: jsontext.Value(waitInputSchema)},
+		&mcp.Tool{
+			Name:        toolWait,
+			Description: waitDescription,
+			InputSchema: jsontext.Value(waitInputSchema),
+			Annotations: readOnlyAnnotations(),
+		},
 		s.waitTurns,
 	)
 	s.registerControls()

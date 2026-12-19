@@ -1,6 +1,6 @@
 # Problem Statement
 
-**ISS.07 · Open.** Subfleet's MCP tool descriptions, input schemas, missing tool annotations, and companion agent-facing texts (`prompts/get`, tool error advice, and `SessionStart` hook rules) contain behavioral omissions, references to hidden discovery tools, and inconsistencies that cause agent loops, stranded sessions, unnecessary tool calls, and avoidable validation failures.
+**ISS.07 · Fixed.** Subfleet's MCP tool descriptions, input schemas, missing tool annotations, and companion agent-facing texts (`prompts/get`, tool error advice, and `SessionStart` hook rules) contain behavioral omissions, references to hidden discovery tools, and inconsistencies that cause agent loops, stranded sessions, unnecessary tool calls, and avoidable validation failures.
 
 See [prd.md](prd.md) for the agreed requirements, critical scenarios, and detailed specification supplement.
 

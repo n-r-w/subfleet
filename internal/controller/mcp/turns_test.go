@@ -130,6 +130,10 @@ func TestWaitTurnsValidatesArgumentsBeforeAuth(t *testing.T) {
 		arguments string
 	}{
 		{
+			name:      "empty session ids",
+			arguments: `{"orchestrator_token":"token","session_ids":[]}`,
+		},
+		{
 			name:      "blank session id",
 			arguments: `{"orchestrator_token":"token","session_ids":[" "]}`,
 		},

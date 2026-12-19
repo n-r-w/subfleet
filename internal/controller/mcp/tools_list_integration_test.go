@@ -541,6 +541,135 @@ func TestListToolsIdentityFailures(t *testing.T) {
 	require.NotContains(t, rpcErr.Error.Message, "sqlite locked")
 }
 
+// TestListToolsAnnotationsAndWaitSchema checks MCP ToolAnnotations across caller modes
+// and machine-readable JSON Schema constraints for subagent_wait.
+func TestListToolsAnnotationsAndWaitSchema(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an MCP server serving both an external orchestrator and a managed chat principal.
+	const proof = "managed-proof"
+	mocks := gomock.NewController(t)
+	usecase := NewMockUsecase(mocks)
+	access := ToolAccess{
+		Subagents: true,
+		Workflows: true,
+		Init:      true,
+	}
+	usecase.EXPECT().ToolAccess(gomock.Any(), mo.None[string]()).Return(access, nil).AnyTimes()
+	usecase.EXPECT().VerifyBinding(gomock.Any(), proof).Return(ManagedPrincipal{
+		Binding: delegation.ManagedBinding{
+			Owner: "orch-1",
+			Epoch: 1,
+		},
+		HasRuns:     false,
+		HasSessions: false,
+		ToolsListed: func([]string) {},
+	}, nil).AnyTimes()
+
+	service := New(usecase, "v0.2.0")
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
+
+	type listedResponse struct {
+		Result struct {
+			Tools []mcp.Tool `json:"tools"`
+		} `json:"result"`
+	}
+
+	// Act: list tools for the managed chat first to verify its override does not mutate ordinary init.
+	managedHeaders := make(http.Header)
+	managedHeaders.Set(mcpwire.AuthorizationHeader, mcpwire.BridgeMarker)
+	managedHeaders.Set(mcpwire.ManagedProofHeader, proof)
+	const handshake = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
+		`{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+	status, reply, body := sendMCPRequest(t, ctx, server, http.MethodPost, managedHeaders, handshake)
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	managedHeaders.Set(sessionHeader, reply.Get(sessionHeader))
+	const initialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
+	status, _, body = sendMCPRequest(t, ctx, server, http.MethodPost, managedHeaders, initialized)
+	require.Equal(t, http.StatusAccepted, status, "%s", body)
+
+	status, _, body = sendMCPRequest(t, ctx, server, http.MethodPost, managedHeaders, listTools)
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var managedListed listedResponse
+	require.NoError(t, json.Unmarshal(body, &managedListed), "%s", body)
+
+	// Assert managed init exposes read-only annotations.
+	managedTools := make(map[string]mcp.Tool, len(managedListed.Result.Tools))
+	for i := range managedListed.Result.Tools {
+		tool := managedListed.Result.Tools[i]
+		managedTools[tool.Name] = tool
+	}
+	require.Contains(t, managedTools, toolInit)
+	require.Equal(t, readOnlyAnnotations(), managedTools[toolInit].Annotations)
+
+	// Act: list tools for an external orchestrator.
+	externalHeaders := initTestMCPSession(t, ctx, server, mo.None[string](), false)
+	status, _, body = sendMCPRequest(t, ctx, server, http.MethodPost, externalHeaders, listTools)
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var externalListed listedResponse
+	require.NoError(t, json.Unmarshal(body, &externalListed), "%s", body)
+
+	// Assert all 13 external tools expose their expected ToolAnnotations.
+	wantAnnotations := map[string]*mcp.ToolAnnotations{
+		toolInit:          writeAnnotations(false, false, false),
+		toolListSubagents: readOnlyAnnotations(),
+		toolStart:         writeAnnotations(true, false, true),
+		toolSend:          writeAnnotations(true, false, true),
+		toolStatus:        readOnlyAnnotations(),
+		toolWait:          readOnlyAnnotations(),
+		toolStop:          writeAnnotations(true, true, false),
+		toolWorkflowList:  readOnlyAnnotations(),
+		toolActivate:      writeAnnotations(true, false, false),
+		toolFind:          readOnlyAnnotations(),
+		toolInspect:       readOnlyAnnotations(),
+		toolTransition:    writeAnnotations(false, false, false),
+		toolExit:          writeAnnotations(true, false, false),
+	}
+	require.Len(t, externalListed.Result.Tools, len(wantAnnotations))
+	var waitTool mcp.Tool
+	for i := range externalListed.Result.Tools {
+		tool := externalListed.Result.Tools[i]
+		want, ok := wantAnnotations[tool.Name]
+		require.True(t, ok, "unexpected tool %s", tool.Name)
+		require.Equal(t, want, tool.Annotations, "annotations for %s", tool.Name)
+		if tool.Name == toolWait {
+			waitTool = tool
+		}
+	}
+
+	// Assert subagent_wait exposes machine-readable JSON Schema constraints.
+	rawSchema, err := json.Marshal(waitTool.InputSchema)
+	require.NoError(t, err)
+	var schema struct {
+		Properties struct {
+			SessionIDs struct {
+				MinItems int `json:"minItems"`
+			} `json:"session_ids"`
+			Mode struct {
+				Enum    []string `json:"enum"`
+				Default string   `json:"default"`
+			} `json:"mode"`
+			TimeoutSeconds struct {
+				Default          int  `json:"default"`
+				ExclusiveMinimum *int `json:"exclusiveMinimum"`
+			} `json:"timeout_seconds"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(rawSchema, &schema), "%s", rawSchema)
+	require.Equal(t, 1, schema.Properties.SessionIDs.MinItems)
+	require.Equal(t, []string{waitAll, waitAny}, schema.Properties.Mode.Enum)
+	require.Equal(t, waitAll, schema.Properties.Mode.Default)
+	require.Equal(t, defaultWaitSeconds, schema.Properties.TimeoutSeconds.Default)
+	require.NotNil(t, schema.Properties.TimeoutSeconds.ExclusiveMinimum)
+	require.Zero(t, *schema.Properties.TimeoutSeconds.ExclusiveMinimum)
+}
+
 // initTestMCPSession performs the MCP initialize handshake and returns headers for subsequent requests.
 func initTestMCPSession(
 	t *testing.T,

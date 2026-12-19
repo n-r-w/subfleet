@@ -24,29 +24,31 @@ const (
 )
 
 // Explicit schemas exclude null for optional pointers without confusing omission with a zero value.
+//
+//nolint:lll // The schemas include the exact MCP parameter descriptions.
 const (
 	activateSchema = `{
   "type":"object","additionalProperties":false,"required":["workflow_id"],
   "properties":{
     "orchestrator_token":{"type":"string","description":
-      "Token returned by init. Required for standalone runs; omit for delegated work."},
+      "Orchestrator token from init or session context. Required for non-delegated sessions; omit when running as a delegated subagent."},
     "workflow_id":{"type":"string","description":
-      "ID from workflow_list. For replacement, choose a different workflow."},
+      "ID of an available workflow. For replacement, choose a different workflow."},
     "cwd":{"type":"string","description":
-      "For a new standalone run use the absolute task directory. Omit otherwise."},
+      "Existing absolute task directory for a new non-delegated run; omit when replacing or in delegated subagent sessions."},
     "description":{"type":"string","description":
-      "Optional short description of the task."},
+      "Optional short description of the task. When replacing, omit to keep the existing description."},
     "run_id":{"type":"string","description":
-      "Only for replacement: ID of the run to end, from your task, workflow_activate or workflow_find."},
-    "revision":{"type":"integer","description":"Only for replacement: use the latest revision returned for that run."}
+      "Only when replacing an active run: ID of the active run to end."},
+    "revision":{"type":"integer","description":"Only when replacing an active run: latest revision returned for that run."}
   }
  }`
 	transitionSchema = `{
   "type":"object","additionalProperties":false,"required":["run_id","revision","to","basis"],
   "properties":{
     "orchestrator_token":{"type":"string","description":
-      "Token returned by init. Required for standalone runs; omit for delegated work."},
-    "run_id":{"type":"string","description":"Use the run_id from your task, workflow_activate or workflow_find."},
+      "Orchestrator token from init or session context. Required for non-delegated sessions; omit when running as a delegated subagent."},
+    "run_id":{"type":"string","description":"ID of the target workflow run (for example, from workflow_activate, workflow_find, or session context)."},
     "revision":{"type":"integer","description":"Use the latest revision returned for this run."},
     "to":{"type":"string","description":"Destination stage ID (to) from stage.transitions."},
     "ground":{"type":"string","description":
@@ -56,10 +58,10 @@ const (
  }`
 )
 
-// workflowAuth carries the orchestrator credential required for standalone workflow operations.
+// workflowAuth carries the orchestrator credential required for non-delegated workflow operations.
 type workflowAuth struct {
 	//nolint:lll // Struct tag carries the exact MCP parameter description.
-	Token string `json:"orchestrator_token,omitempty" jsonschema:"Token returned by init. Required for standalone runs; omit for delegated work."`
+	Token string `json:"orchestrator_token,omitempty" jsonschema:"Orchestrator token from init or session context. Required for non-delegated sessions; omit when running as a delegated subagent."`
 }
 
 // credentials pairs the optional standalone orchestrator token with the admitted bridge context.
@@ -77,17 +79,18 @@ type activateInput struct {
 	Revision    *int64  `json:"revision,omitempty"`
 }
 
-// findInput selects the standalone orchestrator (optionally filtered by directory) or the delegated session.
+// findInput selects the non-delegated orchestrator (optionally filtered by directory) or the delegated session.
 type findInput struct {
 	workflowAuth
 	//nolint:lll // Struct tag carries the exact MCP parameter description.
-	CWD string `json:"cwd,omitempty" jsonschema:"Optional absolute working directory filter for standalone runs. Omit for delegated work."`
+	CWD string `json:"cwd,omitempty" jsonschema:"Optional exact absolute directory filter for non-delegated runs. Omit to search all directories or when running as a delegated subagent."`
 }
 
 // inspectInput identifies one run under the verified owner.
 type inspectInput struct {
 	workflowAuth
-	RunID string `json:"run_id" jsonschema:"Use the run_id from your task, workflow_activate or workflow_find."`
+	//nolint:lll // Struct tag carries the exact MCP parameter description.
+	RunID string `json:"run_id" jsonschema:"ID of the target workflow run (for example, from workflow_activate, workflow_find, or session context)."`
 }
 
 // transitionInput selects a destination and records the agent's basis.
@@ -136,34 +139,36 @@ type findOutput struct {
 func (s *Service) registerWorkflows() {
 	const (
 		list     = "List workflows you can start."
-		activate = "Start a workflow to get a run_id and revision " +
+		activate = "Start a workflow and return its run_id, revision, and initial stage " +
 			"(at most one active run per orchestrator or delegated session). " +
-			"If the result is lost, check workflow_find before starting again. " +
-			"To replace an active run, supply its run_id and revision instead. " +
-			"If replacement is uncertain, call workflow_inspect before retrying."
-		find       = "Find unfinished runs. Choose a run_id explicitly and call workflow_inspect."
-		inspect    = "Get the current revision, full instructions and allowed moves, or check how a run ended."
+			"If a start response is lost, check workflow_find before starting again. " +
+			"To replace an active run, supply its run_id and revision instead; " +
+			"if replacement is uncertain, call workflow_inspect on the original run_id before retrying."
+		find = "List your active workflow runs without revision or instructions; " +
+			"pass a returned run_id to workflow_inspect before acting."
+		inspect    = "Get the current revision, full instructions, and available transitions, or check how a run ended."
 		transition = "Move to a stage listed in stage.transitions. " +
 			"If the result is uncertain, call workflow_inspect before retrying."
 		exit = "End a run at any stage, including a final stage. " +
 			"If the result is uncertain, call workflow_inspect before retrying."
 	)
-	addWorkflow(s, toolWorkflowList, list, s.listWorkflows)
-	addWorkflow(s, toolActivate, activate, s.activate)
-	addWorkflow(s, toolFind, find, s.find)
-	addWorkflow(s, toolInspect, inspect, s.inspect)
-	addWorkflow(s, toolTransition, transition, s.transition)
-	addWorkflow(s, toolExit, exit, s.exit)
+	addWorkflow(s, toolWorkflowList, list, readOnlyAnnotations(), s.listWorkflows)
+	addWorkflow(s, toolActivate, activate, writeAnnotations(true, false, false), s.activate)
+	addWorkflow(s, toolFind, find, readOnlyAnnotations(), s.find)
+	addWorkflow(s, toolInspect, inspect, readOnlyAnnotations(), s.inspect)
+	addWorkflow(s, toolTransition, transition, writeAnnotations(false, false, false), s.transition)
+	addWorkflow(s, toolExit, exit, writeAnnotations(true, false, false), s.exit)
 }
 
 // addWorkflow admits each workflow tool request before delegating to the handler.
 func addWorkflow[In, Out any](
 	s *Service,
 	name, description string,
+	annotations *mcp.ToolAnnotations,
 	run func(context.Context, In) (Out, error),
 ) {
 	//nolint:exhaustruct_v5 // The SDK infers the tool schemas and defaults the optional metadata.
-	tool := &mcp.Tool{Name: name, Description: description}
+	tool := &mcp.Tool{Name: name, Description: description, Annotations: annotations}
 	switch name {
 	case toolActivate:
 		tool.InputSchema = jsontext.Value(activateSchema)
@@ -205,7 +210,7 @@ func toWorkflowOutputs(defs []workflow.Definition) []definitionOutput {
 // activate rejects mixed request modes before invoking workflow activation.
 func (s *Service) activate(ctx context.Context, in activateInput) (runOutput, error) {
 	const (
-		missing = "Supply a workflow_id from workflow_list."
+		missing = "Supply an available workflow_id."
 		mode    = "Supply both run_id and revision to replace an active run, or omit both to start a new run."
 	)
 	if strings.TrimSpace(in.WorkflowID) == "" {

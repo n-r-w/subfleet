@@ -15,7 +15,7 @@ const (
 
 // discoveryInput carries the orchestrator's credential.
 type discoveryInput struct {
-	Token string `json:"orchestrator_token" jsonschema:"Token returned by init."`
+	Token string `json:"orchestrator_token" jsonschema:"Orchestrator token from init or session context."`
 }
 
 // credentials pairs the owner token with the admitted bridge context.
@@ -39,7 +39,15 @@ type subagentOutput struct {
 // ServerSession.NotifyToolListChanged requires a 2026 subscriptions stream.
 func (s *Service) RefreshTools() {
 	//nolint:exhaustruct_v5 // The SDK derives schemas and defaults optional tool metadata.
-	addTool(s, &mcp.Tool{Name: toolListSubagents, Description: discoveryDescription}, s.discover)
+	addTool(
+		s,
+		&mcp.Tool{
+			Name:        toolListSubagents,
+			Description: discoveryDescription,
+			Annotations: readOnlyAnnotations(),
+		},
+		s.discover,
+	)
 }
 
 // discover verifies the persisted credential before applying the acting agent's grants.

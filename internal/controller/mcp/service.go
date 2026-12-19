@@ -38,13 +38,11 @@ const (
 	serverName = "subfleet"
 
 	// initDescription explains how to use the returned credential and embedded catalogs.
-	initDescription = "Call once per conversation to initialize your Subfleet session " +
-		"for subagents and standalone workflows. " +
-		"Returns orchestrator_token together with the subagents and workflows currently available to you " +
-		"(empty arrays when none are available or permitted), so you do not need to call " +
-		"subagent_list or workflow_list right after init. " +
-		"Pass orchestrator_token to subagent_* tools and standalone workflow_* tools; " +
-		"use subagent_start to assign a task, subagent_wait to get its answer, and workflow_activate to run a workflow."
+	initDescription = "Initialize your Subfleet session and return orchestrator_token " +
+		"with your currently available subagents and workflows, " +
+		"so you do not need to call subagent_list or workflow_list afterward. " +
+		"Reuse orchestrator_token for subagent_* and non-delegated workflow_* calls that accept it; " +
+		"calling init again creates a separate session that cannot access earlier subagents or workflow runs."
 
 	// shuttingDown is the admission rejection reason once closing starts.
 	shuttingDown = "daemon is shutting down"
@@ -93,7 +91,7 @@ type managedByHooksKey struct{}
 // initInput carries optional workspace context for standalone orchestrator initialization.
 type initInput struct {
 	//nolint:lll // Struct tag carries the exact MCP parameter description.
-	CWD string `json:"cwd,omitempty" jsonschema:"Optional absolute working directory of the caller workspace for standalone sessions."`
+	CWD string `json:"cwd,omitempty" jsonschema:"Optional absolute workspace directory for external standalone sessions; omit in delegated or managed sessions."`
 }
 
 // initOutput is the public structured result of init.
@@ -138,10 +136,40 @@ func New(usecase Usecase, serverVersion string) *Service {
 	server.AddReceivingMiddleware(s.workflowRequests, presentSDKToolErrors)
 	s.registerWorkflows()
 	//nolint:exhaustruct_v5 // The SDK derives input and output schemas and defaults optional tool metadata.
-	addTool(s, &mcp.Tool{Name: toolInit, Description: initDescription}, s.initialize)
+	addTool(
+		s,
+		&mcp.Tool{
+			Name:        toolInit,
+			Description: initDescription,
+			Annotations: writeAnnotations(false, false, false),
+		},
+		s.initialize,
+	)
 	s.RefreshTools()
 	s.registerTurns()
 	return s
+}
+
+// readOnlyAnnotations returns MCP ToolAnnotations for tools that only read state.
+func readOnlyAnnotations() *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{
+		DestructiveHint: nil,
+		IdempotentHint:  false,
+		OpenWorldHint:   new(false),
+		ReadOnlyHint:    true,
+		Title:           "",
+	}
+}
+
+// writeAnnotations returns MCP ToolAnnotations for tools that modify state.
+func writeAnnotations(destructive, idempotent, openWorld bool) *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{
+		DestructiveHint: new(destructive),
+		IdempotentHint:  idempotent,
+		OpenWorldHint:   new(openWorld),
+		ReadOnlyHint:    false,
+		Title:           "",
+	}
 }
 
 // listStatefulVersions returns the protocol versions the daemon accepts for stateful Streamable HTTP.

@@ -225,9 +225,9 @@ func toolErrorMessage(tool string, cause error) string {
 // rejectionAgentAdvice translates delegation reasons into instructions for the MCP caller.
 func rejectionAgentAdvice(reason delegation.RejectionReason) string {
 	const (
-		invalidToken   = "Invalid orchestrator_token. Use the token returned by init."
+		invalidToken   = "Invalid orchestrator_token. Use the token from init or session context."
 		unknownSession = "Unknown session. Use a session_id returned by subagent_start with this orchestrator_token."
-		chooseRole     = "Choose a subagent from subagent_list."
+		chooseRole     = "Choose an available subagent from your catalog."
 		depthReached   = "Maximum delegation depth reached."
 		invalidCWD     = "cwd must be an accessible absolute directory"
 		emptySummary   = "description must not be blank"
