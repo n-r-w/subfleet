@@ -6,7 +6,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
-	"sync"
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
@@ -66,18 +65,13 @@ func Registration(logsDir string) acp.ProfileRegistration {
 		},
 		Profile: &profile{
 			logsDir: logsDir,
-			modelsCache: modelCatalogCache{
-				mu:      sync.Mutex{},
-				entries: nil,
-			},
 		},
 	}
 }
 
 // profile implements Antigravity-specific ACP configuration, probing, launch, and protocol policies.
 type profile struct {
-	logsDir     string
-	modelsCache modelCatalogCache
+	logsDir string
 }
 
 var (

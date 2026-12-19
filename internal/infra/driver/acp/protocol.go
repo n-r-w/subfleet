@@ -32,6 +32,7 @@ type protocol struct {
 	commandActive  bool
 	items          managedItems
 	options        []handshake.ConfigOption
+	thinking       *thinkingCache
 	modelThinking  map[string][]string
 	revision       int64
 	suppressReplay bool
@@ -50,11 +51,12 @@ func (h *handle) run(
 	snapshot LaunchSnapshot,
 	profile Profile,
 	sess Session,
+	thinking *thinkingCache,
 	limits timeouts,
 	clientVersion string,
 ) {
 	defer close(h.done)
-	p := newProtocol(h, snapshot, profile, sess, limits, clientVersion)
+	p := newProtocol(h, snapshot, profile, sess, thinking, limits, clientVersion)
 	defer p.cancelRetryTimer()
 	for p.loss == nil && ctx.Err() == nil {
 		select {
@@ -105,6 +107,7 @@ func newProtocol(
 	snapshot LaunchSnapshot,
 	profile Profile,
 	sess Session,
+	thinking *thinkingCache,
 	limits timeouts,
 	clientVersion string,
 ) *protocol {
@@ -124,6 +127,7 @@ func newProtocol(
 		caps:           handshake.AgentCapabilities{},
 		sessionID:      "",
 		options:        nil,
+		thinking:       thinking,
 		modelThinking:  nil,
 		revision:       0,
 		commandActive:  false,

@@ -560,7 +560,7 @@ orchestrator:
 	if scenario == "controls" {
 		require.Equal(t, "next", v.Chat.Controls.Effective.Model)
 		require.Equal(t, "off", v.Chat.Controls.Effective.Thinking)
-		require.Empty(t, v.Chat.Controls.Models[0].Thinking)
+		require.Equal(t, []string{"low", "high"}, v.Chat.Controls.Models[0].Thinking)
 		levels := []string{"off"}
 		if generic {
 			levels = append(levels, "low")

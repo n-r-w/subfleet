@@ -42,16 +42,21 @@ func (p *protocol) capabilities() chat.Capabilities {
 	if p.caps.Images {
 		caps.ImageCounts = map[string]int{actual.Model: chat.MaxImages}
 	}
+	observed := p.thinking.observedFor(p.snapshot)
 	for _, name := range model.Values() {
 		if p.caps.Images {
 			caps.ImageCounts[name] = chat.MaxImages
 		}
-		// Prefer live ACP options for the active model; enrich inactive models from profile discovery if available.
+		// Prefer live ACP options for the active model, then live-observed levels across sessions,
+		// and finally profile-probed thinking levels for models not yet observed.
 		var levels []string
-		if name == actual.Model {
+		switch {
+		case name == actual.Model:
 			levels = thinking.Values()
-		} else if enriched := p.modelThinking[name]; len(enriched) > 0 {
-			levels = slices.Clone(enriched)
+		case len(observed[name]) > 0:
+			levels = observed[name]
+		case len(p.modelThinking[name]) > 0:
+			levels = slices.Clone(p.modelThinking[name])
 		}
 		caps.Models = append(caps.Models, chat.Model{
 			Name:      name,
@@ -71,6 +76,12 @@ func (p *protocol) capabilities() chat.Capabilities {
 	return caps
 }
 
+func (p *protocol) recordObservedThinking() {
+	model := p.option(handshake.CategoryModel)
+	thinking := p.option(handshake.CategoryThoughtLevel)
+	p.thinking.recordObserved(p.snapshot, model.CurrentValue, thinking.Values())
+}
+
 func (p *protocol) refreshModelThinking(ctx context.Context) {
 	mtp, ok := p.profile.(ModelThinkingProfile)
 	if !ok {
@@ -80,7 +91,7 @@ func (p *protocol) refreshModelThinking(ctx context.Context) {
 	if len(models) == 0 {
 		return
 	}
-	p.modelThinking = mtp.ModelThinkingLevels(ctx, p.snapshot.Executable, p.snapshot.Env, models)
+	p.modelThinking = p.thinking.probe(ctx, p.snapshot, models, mtp)
 }
 
 func (p *protocol) publishCapabilities(ctx context.Context) error {
@@ -110,6 +121,7 @@ func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
 		p.coalescer.Handle(raw, false)
 	case configUpdate:
 		p.options = params.Update.Options
+		p.recordObservedThinking()
 	default:
 		return false
 	}
@@ -138,6 +150,7 @@ func (p *protocol) selectSettings(ctx context.Context, choice chat.Selection) er
 // Apply the model first: the returned configOptions supersede the entire
 // catalog, including the choices and effective value for reasoning.
 func (p *protocol) applySettings(ctx context.Context, call handshake.CallFunc, choice chat.Selection) error {
+	p.recordObservedThinking()
 	settings := []struct{ category, value string }{
 		{handshake.CategoryModel, choice.Model}, {handshake.CategoryThoughtLevel, choice.Thinking},
 	}
@@ -151,6 +164,7 @@ func (p *protocol) applySettings(ctx context.Context, call handshake.CallFunc, c
 			return err
 		}
 		p.options = next
+		p.recordObservedThinking()
 		// A later setter can reset an earlier selection as well.
 		for _, expected := range settings[:i+1] {
 			actual := p.option(expected.category).CurrentValue

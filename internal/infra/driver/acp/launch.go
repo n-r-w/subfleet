@@ -234,7 +234,7 @@ func (s *Service) start(
 		return nil, errors.Join(spawnErr, sess.Close())
 	}
 	return startHandle(
-		ctx, process, snapshot, req, events, reg.Profile, sess, s.timeouts, s.clientVersion, proof,
+		ctx, process, snapshot, req, events, reg.Profile, sess, s.thinking, s.timeouts, s.clientVersion, proof,
 	), spawnErr
 }
 

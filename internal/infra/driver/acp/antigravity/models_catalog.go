@@ -7,52 +7,17 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 )
 
 const (
 	modelsSubcommand   = "models"
 	modelsProbeTimeout = 5 * time.Second
-	modelsCacheTTL     = 5 * time.Minute
-	modelsMissTTL      = 30 * time.Second
 )
-
-type modelCatalogEntry struct {
-	ids       []string
-	expiresAt time.Time
-}
-
-type modelCatalogCache struct {
-	mu      sync.Mutex
-	entries map[string]modelCatalogEntry
-}
-
-func (c *modelCatalogCache) get(executable string) ([]string, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	entry, ok := c.entries[executable]
-	if !ok || !time.Now().Before(entry.expiresAt) {
-		return nil, false
-	}
-	return entry.ids, true
-}
-
-func (c *modelCatalogCache) set(executable string, ids []string, ttl time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.entries == nil {
-		c.entries = make(map[string]modelCatalogEntry)
-	}
-	c.entries[executable] = modelCatalogEntry{
-		ids:       ids,
-		expiresAt: time.Now().Add(ttl),
-	}
-}
 
 // ModelThinkingLevels discovers per-model thinking tiers from `agy models` so inactive
 // Antigravity ACP models retain their supported thinking choices while idle or released.
-func (p *profile) ModelThinkingLevels(
+func (*profile) ModelThinkingLevels(
 	ctx context.Context,
 	executable string,
 	env map[string]string,
@@ -61,9 +26,6 @@ func (p *profile) ModelThinkingLevels(
 	if executable == "" || len(models) == 0 {
 		return nil
 	}
-	if ids, ok := p.modelsCache.get(executable); ok {
-		return parseModelThinkingCatalog(ids, models)
-	}
 	probeCtx, cancel := context.WithTimeout(ctx, modelsProbeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(probeCtx, executable, modelsSubcommand)
@@ -71,16 +33,13 @@ func (p *profile) ModelThinkingLevels(
 	cmd.Env = mergedModelEnv(env)
 	out, err := cmd.Output()
 	if err != nil {
-		p.modelsCache.set(executable, nil, modelsMissTTL)
 		slog.DebugContext(ctx, "probe Antigravity model catalog failed", "executable", executable, "error", err)
 		return nil
 	}
 	ids := parseTSVModelIDs(string(out))
 	if len(ids) == 0 {
-		p.modelsCache.set(executable, nil, modelsMissTTL)
 		return nil
 	}
-	p.modelsCache.set(executable, ids, modelsCacheTTL)
 	return parseModelThinkingCatalog(ids, models)
 }
 

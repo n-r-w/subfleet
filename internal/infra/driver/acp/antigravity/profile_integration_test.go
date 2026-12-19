@@ -518,17 +518,15 @@ func TestCleanupStaleLogs(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestModelThinkingLevelsProbeAndCache verifies `agy models` probing, caching, and non-fatal failure handling.
-func TestModelThinkingLevelsProbeAndCache(t *testing.T) {
+// TestModelThinkingLevelsProbe verifies `agy models` probing, parsing, and non-fatal failure handling.
+func TestModelThinkingLevelsProbe(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a fake executable that counts invocations and returns TSV model rows.
+	// Arrange a fake executable that returns TSV model rows.
 	dir := t.TempDir()
-	countFile := filepath.Join(dir, "count.txt")
 	script := filepath.Join(dir, "agy")
 	const body = `#!/bin/sh
 set -eu
-printf 'x' >> "$COUNT_FILE"
 if [ "${1:-}" = "models" ]; then
   echo "Fetching available models..."
   printf 'gemini-4-neon-high\tGemini Neon (High)\n'
@@ -542,26 +540,20 @@ exit 1
 
 	p, ok := Registration(filepath.Join(dir, "acp-logs")).Profile.(acp.ModelThinkingProfile)
 	require.True(t, ok)
-	env := map[string]string{"COUNT_FILE": countFile}
 	models := []string{"gemini-4-neon", "gemini-helium"}
 
-	// Act twice with the same executable.
-	first := p.ModelThinkingLevels(t.Context(), script, env, models)
-	second := p.ModelThinkingLevels(t.Context(), script, env, models)
+	// Act by probing the fake executable.
+	got := p.ModelThinkingLevels(t.Context(), script, nil, models)
 
-	// Assert both calls return canonically ordered levels while running the binary only once.
+	// Assert canonically ordered levels are returned.
 	expected := map[string][]string{
 		"gemini-4-neon": {"low", "high"},
 		"gemini-helium": {"medium"},
 	}
-	require.Equal(t, expected, first)
-	require.Equal(t, expected, second)
-	rawCount, err := os.ReadFile(countFile)
-	require.NoError(t, err)
-	require.Len(t, rawCount, 1)
+	require.Equal(t, expected, got)
 
 	// Arrange a failing executable and assert failure degrades cleanly to nil.
 	failScript := filepath.Join(dir, "agy-fail")
 	require.NoError(t, testfs.WriteExecutable(failScript, []byte("#!/bin/sh\nexit 1\n")))
-	require.Nil(t, p.ModelThinkingLevels(t.Context(), failScript, env, models))
+	require.Nil(t, p.ModelThinkingLevels(t.Context(), failScript, nil, models))
 }

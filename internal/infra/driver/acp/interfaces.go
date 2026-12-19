@@ -17,7 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 )
 
-//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session,StartupCleaner,ProtectedPathsProfile
+//go:generate go tool mockgen -destination=profile_mock_test.go -package=acp github.com/n-r-w/subfleet/internal/infra/driver/acp Profile,ManagedDefinitionProfile,Session,StartupCleaner,ProtectedPathsProfile,ModelThinkingProfile
 
 // ProtectedPathsProfile is a registered profile that reports protected installation roots.
 type ProtectedPathsProfile interface {

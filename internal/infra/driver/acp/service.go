@@ -24,6 +24,7 @@ const managedDefinitionPrefix = "subfleet-acp-"
 type Service struct {
 	profiles      map[driver.ProfileKind]ProfileRegistration
 	installed     *manageddef.ManagedDefinitionStore
+	thinking      *thinkingCache
 	timeouts      timeouts
 	clientVersion string
 }
@@ -57,6 +58,7 @@ func New(profiles map[driver.ProfileKind]ProfileRegistration, clientVersion stri
 	return &Service{
 		profiles:      maps.Clone(profiles),
 		installed:     manageddef.NewManagedDefinitionStore(),
+		thinking:      newThinkingCache(nil),
 		timeouts:      defaultTimeouts(),
 		clientVersion: clientVersion,
 	}

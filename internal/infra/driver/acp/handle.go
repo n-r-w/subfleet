@@ -88,6 +88,7 @@ func startHandle(
 	events chan<- executionuc.DriverEvent,
 	profile Profile,
 	sess Session,
+	thinking *thinkingCache,
 	limits timeouts,
 	clientVersion string,
 	proof mo.Option[string],
@@ -115,7 +116,7 @@ func startHandle(
 		endErr:        nil,
 	}
 	go h.scan(handleCtx)
-	go h.run(handleCtx, snapshot, profile, sess, limits, clientVersion)
+	go h.run(handleCtx, snapshot, profile, sess, thinking, limits, clientVersion)
 	return h
 }
 
