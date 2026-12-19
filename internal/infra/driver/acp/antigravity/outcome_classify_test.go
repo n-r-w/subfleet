@@ -142,15 +142,6 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 			rawText: "⚠ agent executor error: corrupted THOUGHT signature detected",
 		},
 		{
-			name: "MODEL_PLACEHOLDER_",
-			input: submission.TurnInput{
-				StopReason:      submission.StopReasonEndTurn,
-				RPCError:        nil,
-				AccumulatedText: "",
-			},
-			rawText: "⚠ agent executor error: unsupported MODEL_PLACEHOLDER_M26",
-		},
-		{
 			name: "Failed to rebuild agent",
 			input: submission.TurnInput{
 				StopReason:      submission.StopReasonEndTurn,
@@ -216,6 +207,28 @@ func TestClassifyPoisonedSessions(t *testing.T) {
 	require.NoError(t, normalRes.Failure)
 	require.False(t, normalRes.NonResumable)
 	require.Equal(t, prose, normalRes.Response)
+}
+
+// TestPlaceholderModelErrorIsResumable verifies unresolved MODEL_PLACEHOLDER_* executor errors
+// fail the turn without marking the session permanently poisoned.
+func TestPlaceholderModelErrorIsResumable(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an executor failure caused by an unresolved placeholder model key.
+	const rawText = "⚠ failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not found"
+
+	// Act by classifying the turn outcome.
+	classified := classifyTurn(submission.TurnInput{
+		StopReason:      submission.StopReasonEndTurn,
+		RPCError:        nil,
+		AccumulatedText: "",
+	}, rawText, "", "", 0)
+
+	// Assert the turn fails cleanly without poisoning the session.
+	require.Error(t, classified.outcome.Failure)
+	require.False(t, classified.outcome.NonResumable)
+	require.False(t, classified.transientVerification)
+	require.NotContains(t, classified.outcome.Failure.Error(), "poisoned")
 }
 
 // TestExtractValidationURL verifies JSON-escaped, double-escaped, and fallback VALIDATION_REQUIRED URL extraction.

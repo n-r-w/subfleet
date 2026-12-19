@@ -91,14 +91,29 @@ while IFS= read -r line; do
   id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
     *'"method":"initialize"'*)
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      printf '%s%s\n' \
+        '{"jsonrpc":"2.0","id":'"$id"',"result":{"protocolVersion":1,' \
+        '"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}'
+      ;;
+    *'"method":"session/resume"'*)
+      new_count=$((new_count + 1))
+      if [ -n "${NEW_COUNT_FILE:-}" ]; then
+        printf '%s' "$new_count" > "$NEW_COUNT_FILE"
+      fi
+      if [ "$PEER_MODE" = "resume-recover" ] && [ "$new_count" -ge 2 ]; then
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"sess-saved","configOptions":%s}}\n' \
+          "$id" "$model_opts"
+      else
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"sess-saved","configOptions":%s}}\n' \
+          "$id" "$mode_opts"
+      fi
       ;;
     *'"method":"session/new"'*)
       new_count=$((new_count + 1))
       if [ -n "${NEW_COUNT_FILE:-}" ]; then
         printf '%s' "$new_count" > "$NEW_COUNT_FILE"
       fi
-      if [ "$PEER_MODE" = "recover" ] && [ "$new_count" -ge 2 ]; then
+      if { [ "$PEER_MODE" = "recover" ] || [ "$PEER_MODE" = "default-recover" ]; } && [ "$new_count" -ge 2 ]; then
         printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"sess-%s","configOptions":%s}}\n' \
           "$id" "$new_count" "$model_opts"
       else
@@ -132,7 +147,7 @@ done
 		return raw
 	}
 
-	preparePeer := func(t *testing.T, mode string, retry startupRetrySettings, countFile string) (
+	preparePeerModel := func(t *testing.T, mode, model string, retry startupRetrySettings, countFile string) (
 		*acp.Service, executionuc.PreparedLaunch,
 	) {
 		t.Helper()
@@ -141,7 +156,7 @@ done
 			Executable:      peerBin,
 			ExtraArgs:       nil,
 			Env:             map[string]string{"PEER_MODE": mode, "NEW_COUNT_FILE": countFile},
-			Model:           "m1",
+			Model:           model,
 			Thinking:        "",
 			Mode:            "",
 			Instructions:    "",
@@ -160,6 +175,12 @@ done
 			Snapshot:         snapBytes,
 			ManagedAgent:     "",
 		}
+	}
+	preparePeer := func(t *testing.T, mode string, retry startupRetrySettings, countFile string) (
+		*acp.Service, executionuc.PreparedLaunch,
+	) {
+		t.Helper()
+		return preparePeerModel(t, mode, "m1", retry, countFile)
 	}
 
 	launchWithPeer := func(
@@ -260,19 +281,20 @@ done
 		require.Equal(t, []string{"sess-2"}, boundIDs)
 	})
 
-	t.Run("missing model option without catalog error fails in ApplyOptions without retrying", func(t *testing.T) {
+	t.Run("missing model option without catalog error retries and fails with empty catalog error", func(t *testing.T) {
 		t.Parallel()
 
 		// Arrange a peer that omits model without logging a catalog TLS timeout.
+		countFile := filepath.Join(t.TempDir(), "new-count")
 		h, events := launchWithPeer(t, "missing-model", startupRetrySettings{
 			MaxAttempts:         3,
 			InitialDelaySeconds: 0.01,
 			Multiplier:          1,
 			TimeoutSeconds:      5,
-		}, "", nil)
+		}, countFile, nil)
 		defer func() { _ = h.Close() }()
 
-		// Act: submit fails in ApplyOptions without retrying or binding a backend session.
+		// Act: submit retries up to MaxAttempts and fails without binding a backend session.
 		err := h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
 			Images:    nil,
@@ -280,13 +302,15 @@ done
 			Context:   "",
 		}, false)
 
-		// Assert ApplyOptions rejects the missing model and no BackendBound event was emitted.
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "m1")
+		// Assert errEmptyModelCatalog is returned after all attempts and no BackendBound event was emitted.
+		require.ErrorIs(t, err, errEmptyModelCatalog)
+		gotCount, readErr := os.ReadFile(countFile)
+		require.NoError(t, readErr)
+		require.Equal(t, "3", string(gotCount))
 		require.Empty(t, events)
 	})
 
-	t.Run("max attempts 1 skips retry loop and fails immediately without sleeping", func(t *testing.T) {
+	t.Run("max attempts 1 runs once without sleeping and rejects empty catalog", func(t *testing.T) {
 		t.Parallel()
 
 		// Arrange MaxAttempts == 1 with a large initial delay that must never be slept.
@@ -307,9 +331,9 @@ done
 			Context:   "",
 		}, false)
 
-		// Assert immediate failure without BackendBound.
+		// Assert immediate failure with the logged catalog TLS diagnostic and no BackendBound.
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "m1")
+		require.Contains(t, err.Error(), modelCatalogTimeoutErr)
 		require.Less(t, time.Since(start), 2*time.Second)
 		require.Empty(t, events)
 	})
@@ -320,14 +344,14 @@ done
 		// Arrange a peer that logs a catalog timeout only on attempt 1, then omits model without logging on attempt 2.
 		countFile := filepath.Join(t.TempDir(), "new-count")
 		h, _ := launchWithPeer(t, "timeout-once", startupRetrySettings{
-			MaxAttempts:         4,
+			MaxAttempts:         2,
 			InitialDelaySeconds: 0.01,
 			Multiplier:          1,
 			TimeoutSeconds:      5,
 		}, countFile, nil)
 		defer func() { _ = h.Close() }()
 
-		// Act: submit retries once after attempt 1's timeout, then stops on attempt 2 and fails in ApplyOptions.
+		// Act: submit retries once after attempt 1's timeout, then fails on attempt 2 without the stale TLS error.
 		err := h.Submit(t.Context(), executionuc.Input{
 			AttemptID: 71,
 			Images:    nil,
@@ -335,9 +359,8 @@ done
 			Context:   "",
 		}, false)
 
-		// Assert exactly 2 session/new calls ran (attempt 3 was never issued) and ApplyOptions rejected missing model.
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "m1")
+		// Assert attempt 2 returned errEmptyModelCatalog rather than attempt 1's stale TLS timeout.
+		require.ErrorIs(t, err, errEmptyModelCatalog)
 		gotCount, readErr := os.ReadFile(countFile)
 		require.NoError(t, readErr)
 		require.Equal(t, "2", string(gotCount))
@@ -437,6 +460,87 @@ done
 		require.NoError(t, readErr)
 		require.Equal(t, "1", string(count))
 	})
+
+	for _, tc := range []struct {
+		name      string
+		mode      string
+		id        string
+		backendID string
+	}{
+		{
+			name:      "managed default-model launch retries empty catalog until models appear",
+			mode:      "default-recover",
+			id:        "managed-default",
+			backendID: "",
+		},
+		{
+			name:      "managed resume retries empty catalog and rotates bridge proof",
+			mode:      "resume-recover",
+			id:        "managed-resume",
+			backendID: "sess-saved",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Arrange a managed peer with empty Model whose first open/resume omits models.
+			countFile := filepath.Join(t.TempDir(), "count")
+			svc, prepared := preparePeerModel(t, tc.mode, "", startupRetrySettings{
+				MaxAttempts:         3,
+				InitialDelaySeconds: 0.01,
+				Multiplier:          1,
+				TimeoutSeconds:      5,
+			}, countFile)
+			events := make(chan executionuc.DriverEvent)
+			ctx := t.Context()
+			go func() {
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case ev := <-events:
+						if ev.Ack != nil {
+							ev.Ack <- nil
+						}
+					}
+				}
+			}()
+			retried := 0
+
+			// Act: open or resume a managed session with no explicit configured model.
+			h, err := svc.OpenManaged(t.Context(), prepared, executionuc.ManagedOpen{
+				Request: executionuc.LaunchRequest{
+					AttemptID:   71,
+					ID:          tc.id,
+					PhysicalCWD: dir,
+					Agent:       "",
+					Depth:       0,
+					Epoch:       1,
+					BackendID:   tc.backendID,
+					Observation: "",
+				},
+				DaemonURL: "http://127.0.0.1:1234",
+				Proof:     "fixture",
+				RetryProof: func() (string, bool) {
+					retried++
+					return "replacement", true
+				},
+				ListedTools: func(context.Context) ([]string, error) {
+					return []string{"init"}, nil
+				},
+				Guidance: "initial",
+			}, events)
+
+			// Assert the open/resume retried, rotated bridge proof, and succeeded.
+			require.NoError(t, err)
+			require.NotNil(t, h)
+			defer func() { _ = h.Close() }()
+			require.Equal(t, 1, retried)
+			count, readErr := os.ReadFile(countFile)
+			require.NoError(t, readErr)
+			require.Equal(t, "2", string(count))
+		})
+	}
 
 	t.Run("context timeout cancels backoff wait promptly", func(t *testing.T) {
 		t.Parallel()
@@ -581,7 +685,7 @@ func TestOptionFallbackThinkingIDOnOpenAndResume(t *testing.T) {
 	setOptsCapture := filepath.Join(dir, "set-options.log")
 	bin := filepath.Join(dir, "fake-agy-fallback-think")
 	const script = `#!/bin/sh
-think_opt='[{"id":"thinking_level","category":""}]'
+think_opt='[{"id":"model","category":"model","currentValue":"m1"},{"id":"thinking_level","category":""}]'
 init_caps='{"sessionCapabilities":{"resume":{}}}'
 while IFS= read -r line; do
   id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')

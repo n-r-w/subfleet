@@ -56,21 +56,15 @@ func (s *launchSession) ManagedLaunchArgs() ([]string, error) {
 	return buildLaunchArgs(s.ctx, "", s.logPath)
 }
 
-// OpenSession retries transient Antigravity model catalog timeouts when explicit model selection and retries apply.
+// OpenSession retries when Antigravity returns an empty model catalog before sending any prompt.
 func (s *launchSession) OpenSession(
 	ctx context.Context,
 	open func(context.Context) (handshake.SessionResult, error),
 	apply func(context.Context, handshake.SessionResult) error,
 ) (res handshake.SessionResult, handled bool, err error) {
-	if s.ctx.Snapshot.Model == "" {
-		return handshake.SessionResult{}, false, nil
-	}
 	retry, err := loadStartupRetry(s.ctx.Snapshot.BackendSettings)
 	if err != nil {
 		return handshake.SessionResult{}, false, err
-	}
-	if retry.MaxAttempts <= 1 {
-		return handshake.SessionResult{}, false, nil
 	}
 	startupCtx, cancelStartup := context.WithTimeout(ctx, seconds(retry.TimeoutSeconds))
 	defer cancelStartup()
@@ -84,7 +78,7 @@ func (s *launchSession) OpenSession(
 	return res, true, nil
 }
 
-// openSessionBeforePrompt retries session/new only when Antigravity logs a transient model catalog timeout.
+// openSessionBeforePrompt retries session open/resume when Antigravity advertises no selectable models.
 func (s *launchSession) openSessionBeforePrompt(
 	ctx context.Context,
 	retry startupRetrySettings,
@@ -96,7 +90,7 @@ func (s *launchSession) openSessionBeforePrompt(
 		Multiplier:          retry.Multiplier,
 		MaxInterval:         seconds(retry.TimeoutSeconds),
 	}
-	maxAttempts := uint(retry.MaxAttempts)
+	maxAttempts := uint(max(retry.MaxAttempts, 1))
 	result, err := backoff.Retry(ctx, func() (handshake.SessionResult, error) {
 		var logOffset int64
 		if s.logPath != "" {
@@ -107,7 +101,10 @@ func (s *launchSession) openSessionBeforePrompt(
 			return result, backoff.Permanent(openErr)
 		}
 		if !offersModelSelection(result.ConfigOptions) {
-			return result, modelCatalogStartupError(s.logPath, logOffset)
+			if catalogErr := modelCatalogStartupError(s.logPath, logOffset); catalogErr != nil {
+				return result, catalogErr
+			}
+			return result, errEmptyModelCatalog
 		}
 		return result, nil
 	}, backoff.WithBackOff(delays), backoff.WithMaxTries(maxAttempts), backoff.WithMaxElapsedTime(0))

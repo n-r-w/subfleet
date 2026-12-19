@@ -86,8 +86,8 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 	// configuration belongs here; each ordinary prompt carries fresh guidance.
 	system, meta, native := p.resolveInstructionDelivery(saved != "")
 	p.sub.NativePrompt = native && (system != nil || meta != nil)
+	retrying := false
 	if saved == "" {
-		retrying := false
 		fresh := func(ctx context.Context) (handshake.SessionResult, error) {
 			attempt, cancel := context.WithTimeout(ctx, p.timeouts.Session)
 			defer cancel()
@@ -105,24 +105,33 @@ func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen
 		_, err = p.openAndApply(ctx, fresh, p.applyManagedSession)
 		return err
 	}
-	launch, cancel := context.WithTimeout(ctx, p.timeouts.Session)
-	defer cancel()
-	result, err := handshake.ResumeSession(
-		launch,
-		p.call,
-		saved,
-		open.Request.PhysicalCWD,
-		system,
-		meta,
-		p.caps,
-		false,
-		func(suppress bool) { p.suppressReplay = suppress },
-		server,
-	)
-	if err != nil {
-		return err
+	resume := func(ctx context.Context) (handshake.SessionResult, error) {
+		attempt, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+		defer cancel()
+		if authErr := authorizePreparation(attempt, open.Request, p.handle.events); authErr != nil {
+			return handshake.SessionResult{}, authErr
+		}
+		if retrying {
+			if retryErr := replaceBridgeProof(open, &server); retryErr != nil {
+				return handshake.SessionResult{}, retryErr
+			}
+		}
+		retrying = true
+		return handshake.ResumeSession(
+			attempt,
+			p.call,
+			saved,
+			open.Request.PhysicalCWD,
+			system,
+			meta,
+			p.caps,
+			false,
+			func(suppress bool) { p.suppressReplay = suppress },
+			server,
+		)
 	}
-	return p.applyManagedSession(launch, result)
+	_, err = p.openAndApply(ctx, resume, p.applyManagedSession)
+	return err
 }
 
 // A prior session's inventory cannot prove readiness for a replacement.

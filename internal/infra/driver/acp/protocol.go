@@ -195,31 +195,32 @@ func (p *protocol) confirmResume(cmdCtx context.Context, savedID string) error {
 	if err := p.initialize(cmdCtx); err != nil {
 		return err
 	}
-	sessionCtx, cancel := context.WithTimeout(cmdCtx, p.timeouts.Session)
-	defer cancel()
 	sysPrompt, meta, _ := p.resolveInstructionDelivery(true)
-	res, err := handshake.ResumeSession(
-		sessionCtx,
-		p.call,
-		savedID,
-		p.handle.request.PhysicalCWD,
-		sysPrompt,
-		meta,
-		p.caps,
-		p.profile.PreferResume(),
-		func(suppress bool) { p.suppressReplay = suppress },
-	)
-	if err != nil {
-		return err
-	}
-	p.sessionID = res.SessionID
-	p.sub.FirstPromptSent = true
-	p.sub.SupportsSteering = p.profile.SupportsSteering(p.caps)
-	if p.profile.ReapplyOptionsOnResume() {
-		return handshake.ApplyOptions(
-			sessionCtx,
+	open := func(ctx context.Context) (handshake.SessionResult, error) {
+		attemptCtx, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+		defer cancel()
+		return handshake.ResumeSession(
+			attemptCtx,
 			p.call,
-			p.sessionID,
+			savedID,
+			p.handle.request.PhysicalCWD,
+			sysPrompt,
+			meta,
+			p.caps,
+			p.profile.PreferResume(),
+			func(suppress bool) { p.suppressReplay = suppress },
+		)
+	}
+	apply := func(ctx context.Context, res handshake.SessionResult) error {
+		if !p.profile.ReapplyOptionsOnResume() {
+			return nil
+		}
+		optionCtx, cancel := context.WithTimeout(ctx, p.timeouts.Session)
+		defer cancel()
+		return handshake.ApplyOptions(
+			optionCtx,
+			p.call,
+			res.SessionID,
 			res.ConfigOptions,
 			res.HasConfigOptions,
 			p.snapshot.Model,
@@ -228,6 +229,13 @@ func (p *protocol) confirmResume(cmdCtx context.Context, savedID string) error {
 			p.optionFallbacks(),
 		)
 	}
+	res, err := p.openAndApply(cmdCtx, open, apply)
+	if err != nil {
+		return err
+	}
+	p.sessionID = res.SessionID
+	p.sub.FirstPromptSent = true
+	p.sub.SupportsSteering = p.profile.SupportsSteering(p.caps)
 	return nil
 }
 

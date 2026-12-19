@@ -21,7 +21,6 @@ const (
 	poisonedSessionNotice      = "This session is poisoned and cannot be resumed; start a new session."
 
 	poisonedThinkingSignature = "INVALID_THINKING_SIGNATURE"
-	poisonedPlaceholderModel  = "MODEL_PLACEHOLDER_"
 	poisonedCorruptedThought  = "corrupted thought signature"
 	poisonedFailedRebuild     = "failed to rebuild agent"
 	poisonedSessionNotFound   = "session not found"
@@ -350,7 +349,6 @@ func hasExplicitPoisonMarker(text string) bool {
 	}
 	lower := strings.ToLower(text)
 	return strings.Contains(text, poisonedThinkingSignature) ||
-		strings.Contains(text, poisonedPlaceholderModel) ||
 		strings.Contains(lower, poisonedCorruptedThought) ||
 		strings.Contains(lower, poisonedFailedRebuild)
 }

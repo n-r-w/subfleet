@@ -318,7 +318,7 @@ func TestOpenSessionBeforePromptBehavior(t *testing.T) {
 		require.NotErrorIs(t, err, backoff.ErrPermanent)
 	})
 
-	t.Run("missing model option without catalog log error is not retried", func(t *testing.T) {
+	t.Run("missing model option without catalog log error retries and fails", func(t *testing.T) {
 		t.Parallel()
 
 		// Arrange a launchSession without a catalog timeout log line.
@@ -336,7 +336,7 @@ func TestOpenSessionBeforePromptBehavior(t *testing.T) {
 		calls := 0
 
 		// Act: run openSessionBeforePrompt when model selection is absent.
-		res, err := sess.openSessionBeforePrompt(t.Context(), startupRetrySettings{
+		_, err := sess.openSessionBeforePrompt(t.Context(), startupRetrySettings{
 			MaxAttempts:         3,
 			InitialDelaySeconds: 0.01,
 			Multiplier:          1,
@@ -350,11 +350,78 @@ func TestOpenSessionBeforePromptBehavior(t *testing.T) {
 			}, nil
 		})
 
-		// Assert open() ran once and returned the result without error so ApplyOptions can reject the missing model.
+		// Assert all attempts ran and failed with errEmptyModelCatalog.
+		require.ErrorIs(t, err, errEmptyModelCatalog)
+		require.Equal(t, 3, calls)
+	})
+
+	t.Run("OpenSession checks catalog even when default model is empty", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange a launchSession with empty Model and MaxAttempts == 1.
+		settings, err := json.Marshal(backendSettings{
+			AgentsDir: "",
+			StartupRetry: startupRetrySettings{
+				MaxAttempts:         1,
+				InitialDelaySeconds: 10,
+				Multiplier:          1,
+				TimeoutSeconds:      30,
+			},
+			VerificationRetry: defaultVerificationRetry(),
+		})
 		require.NoError(t, err)
+		sess := &launchSession{
+			ctx: acp.LaunchContext{
+				Snapshot: acp.LaunchSnapshot{
+					Profile:         "",
+					Executable:      "",
+					ExtraArgs:       nil,
+					Env:             nil,
+					Model:           "",
+					Thinking:        "",
+					Mode:            "",
+					Instructions:    "",
+					ManagedAgent:    "",
+					BackendSettings: settings,
+					RoleSettings:    nil,
+				},
+				SessionID: "",
+				CWD:       "",
+			},
+			logPath:                   "",
+			logCleanup:                nil,
+			logOffset:                 0,
+			rawTexts:                  nil,
+			keptTexts:                 nil,
+			hasBlockFilter:            false,
+			verificationRetry:         defaultVerificationRetry(),
+			lastTransientVerification: false,
+		}
+		calls := 0
+		start := time.Now()
+
+		// Act: call OpenSession returning empty configOptions.
+		_, handled, err := sess.OpenSession(
+			t.Context(),
+			func(context.Context) (handshake.SessionResult, error) {
+				calls++
+				return handshake.SessionResult{
+					SessionID:        "s1",
+					ConfigOptions:    nil,
+					HasConfigOptions: true,
+				}, nil
+			},
+			func(context.Context, handshake.SessionResult) error {
+				t.Fatal("apply must not run when model catalog is empty")
+				return nil
+			},
+		)
+
+		// Assert OpenSession handled the check once without sleeping and rejected the empty catalog.
+		require.True(t, handled)
 		require.Equal(t, 1, calls)
-		require.Equal(t, "s1", res.SessionID)
-		require.False(t, offersModelSelection(res.ConfigOptions))
+		require.ErrorIs(t, err, errEmptyModelCatalog)
+		require.Less(t, time.Since(start), time.Second)
 	})
 }
 

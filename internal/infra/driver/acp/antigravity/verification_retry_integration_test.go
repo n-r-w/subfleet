@@ -68,7 +68,9 @@ while IFS= read -r line; do
       printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
       ;;
     *'"method":"session/new"'*)
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"sess-1","configOptions":[]}}\n' "$id"
+      printf '%s%s\n' \
+        '{"jsonrpc":"2.0","id":'"$id"',"result":{"sessionId":"sess-1",' \
+        '"configOptions":[{"id":"model","category":"model","currentValue":"m1"}]}}'
       ;;
     *'"method":"session/prompt"'*)
       prompt_count=$((prompt_count + 1))

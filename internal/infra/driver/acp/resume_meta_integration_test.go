@@ -43,7 +43,9 @@ while IFS= read -r line; do
       ;;
     *'"method":"session/resume"'*)
       printf '%s\n' "$line" > "$RESUME_CAPTURE"
-      printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"saved-1"}}\n'
+      printf '%s%s\n' \
+        '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"saved-1",' \
+        '"configOptions":[{"id":"model","category":"model","currentValue":"m1"}]}}'
       ;;
   esac
 done
@@ -57,17 +59,19 @@ done
 
 	// Act 1: Cold resume on generic profile with advertised _meta.systemPrompt.append.
 	genericSnap, err := json.Marshal(acp.LaunchSnapshot{
-		Profile:         driver.Generic,
-		Executable:      bin,
-		ExtraArgs:       nil,
-		Env:             map[string]string{"RESUME_CAPTURE": genericCapture},
-		Model:           "",
-		Thinking:        "",
-		Mode:            "",
-		Instructions:    "Generic standing rules.",
-		ManagedAgent:    "",
-		BackendSettings: nil,
-		RoleSettings:    nil,
+		Profile:      driver.Generic,
+		Executable:   bin,
+		ExtraArgs:    nil,
+		Env:          map[string]string{"RESUME_CAPTURE": genericCapture},
+		Model:        "",
+		Thinking:     "",
+		Mode:         "",
+		Instructions: "Generic standing rules.",
+		ManagedAgent: "",
+		BackendSettings: []byte(
+			`{"startup_retry":{"max_attempts":1,"initial_delay_seconds":0.01,"multiplier":1,"timeout_seconds":5}}`,
+		),
+		RoleSettings: nil,
 	})
 	require.NoError(t, err)
 	genReq := executionuc.LaunchRequest{
@@ -98,17 +102,19 @@ done
 
 	// Act 2: Cold resume on Antigravity profile with advertised _meta.antigravity.systemPrompt.append.
 	agySnap, err := json.Marshal(acp.LaunchSnapshot{
-		Profile:         driver.Antigravity,
-		Executable:      bin,
-		ExtraArgs:       nil,
-		Env:             map[string]string{"RESUME_CAPTURE": agyCapture},
-		Model:           "",
-		Thinking:        "",
-		Mode:            "",
-		Instructions:    "Antigravity standing rules.",
-		ManagedAgent:    "",
-		BackendSettings: nil,
-		RoleSettings:    nil,
+		Profile:      driver.Antigravity,
+		Executable:   bin,
+		ExtraArgs:    nil,
+		Env:          map[string]string{"RESUME_CAPTURE": agyCapture},
+		Model:        "",
+		Thinking:     "",
+		Mode:         "",
+		Instructions: "Antigravity standing rules.",
+		ManagedAgent: "",
+		BackendSettings: []byte(
+			`{"startup_retry":{"max_attempts":1,"initial_delay_seconds":0.01,"multiplier":1,"timeout_seconds":5}}`,
+		),
+		RoleSettings: nil,
 	})
 	require.NoError(t, err)
 	agyReq := executionuc.LaunchRequest{
