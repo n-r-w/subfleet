@@ -9,10 +9,9 @@ server:
   # TCP port (0-65535); 7337 by default. With 0, read the assigned address in the info startup message.
   # Keep log_level at info or lower to see that message. Restart to change the port.
   port: 7337
-  # Optional dedicated listener for the browser monitoring page and in-page config reload.
-  # When omitted, the web monitoring page is served locally on 127.0.0.1:<server.port>.
-  # Set a non-loopback IP (such as 0.0.0.0 or ::) to enable unauthenticated LAN monitoring while
-  # keeping /mcp, /api/v1/hooks/*, and other Operator endpoints strictly on 127.0.0.1:<server.port>.
+  # Workbench defaults to 127.0.0.1:<server.port>. Only expose it on a trusted network.
+  # A non-loopback listener gives anyone who can reach it unauthenticated access to
+  # launch and stop work, read files and reload config. MCP and hooks stay on loopback.
   # Restart to change web listener settings.
   # web:
   #   # Optional IP literal (IPv4 or IPv6, no hostnames or zone IDs). Default: local-only on primary listener.
@@ -147,7 +146,8 @@ orchestrator:
   # Optional shared instructions (inline text and/or YAML-relative or ~/ file path).
   # instructions: Coordinate work through delegated subagents.
   # instructions_file: prompts/code-review.md
-  # Optional Workbench launch choices. Names are independent of agents and setup clients.
+  # Optional Workbench choices: Codex, Pi or ACP with the Antigravity profile.
+  # Generic ACP is for delegated roles, not managed chats. Names are independent of setup clients.
   # Each choice uses the grants above and appends its instructions to shared instructions.
   managed:
     coding:
@@ -163,7 +163,8 @@ orchestrator:
     design:
       backend: antigravity
     alternate:
-      backend: acp_generic
+      backend: pi
+      instructions: Compare alternatives before recommending an approach.
   # Optional client-specific orchestrator settings. Unknown client names or keys are rejected.
   clients:
     antigravity:

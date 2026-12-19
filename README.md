@@ -27,7 +27,7 @@ A typical session looks like this:
 1. **Start in your preferred client** (Claude Code, Codex, Antigravity, or VS Code) and activate a workflow or ask your agent to tackle a task.
 2. **Delegate in parallel:** your agent starts specialized roles (for example, a read-only `analyst` on Pi and a `coder` on Codex) in isolated background sessions without filling up its own context window.
 3. **Move through structured stages:** each workflow feeds the agent one stage at a time, validates transitions, and routes failed checks back for rework instead of letting steps be skipped.
-4. **Follow live in the Web UI or `sfw`:** open `http://127.0.0.1:7337/` in a browser to monitor every project and complete session history (locally or on a trusted LAN) and reload configuration in-page, or run `sfw` in a terminal to watch active sessions, tool calls, reasoning, and workflow stage transitions, and resume any session or run later by ID.
+4. **Follow live in [Web Workbench](docs/operation.md#web-workbench) or `sfw`:** inspect delegated work and workflows in your browser or terminal. You can also start a managed chat in Workbench and direct it without opening a separate MCP client.
 
 ## Workflows: stage-by-stage execution
 
@@ -47,11 +47,7 @@ Instead of handing an agent an entire playbook upfront, a workflow guides it **o
 - **Async parallel execution:** launch multiple subagents concurrently, wait for one or all results, send follow-ups, or stop sessions on demand.
 - **Durable and resumable:** sessions and workflow runs persist locally across daemon restarts and client context compaction.
 - **Controlled delegation:** decide which roles external clients or subagents can start, and enforce read-only or sandboxed modes per role.
-- **Full live observability (Web UI and `sfw`):** monitor all projects, full searchable/filterable session history, collapsible Markdown transcripts, and live auto-follow updates in the built-in browser page (with in-page config reload and optional LAN access while keeping MCP and hooks local-only), or use `sfw` in your terminal to inspect sessions, workflow runs, stage transitions, and recent errors across Git worktrees.
-
-<p align="center">
-  <img src="docs/assets/web-monitor.png" alt="Subfleet Web Monitor showing projects, grouped sessions, and a collapsible session transcript" width="900" />
-</p>
+- **Web Workbench:** launch a named orchestrator, queue follow-ups, stop a delegated branch and review diffs by checkout. Follow external clients alongside managed chats without taking control of them.
 
 ## Install
 
@@ -116,7 +112,7 @@ Start Subfleet in the foreground:
 subfleet serve
 ```
 
-To use a different config file, pass `--config /absolute/path/to/config.yaml` or set `SUBFLEET_CONFIG` (the flag takes precedence). Subfleet binds MCP, hooks, and the default web monitoring page (`http://127.0.0.1:7337/`) to `127.0.0.1` (port `7337` by default) for trusted local clients; to expose only the web monitoring page and config reload on a trusted LAN, configure `server.web` in [Monitor sessions and workflows](docs/operation.md#web-monitoring-page).
+To use a different config file, pass `--config /absolute/path/to/config.yaml` or set `SUBFLEET_CONFIG` (the flag takes precedence). MCP, hooks and Workbench default to `127.0.0.1:7337`. [LAN access](docs/operation.md#trusted-lan-access) gives anyone who can reach Workbench unauthenticated control of managed work, not just a monitoring view.
 
 In another terminal, verify that the daemon is running and your role is available:
 
@@ -279,7 +275,7 @@ To assign the same workflow to new delegated tasks, set `initial_workflow: revie
 
 ## Monitor sessions and workflows
 
-With the daemon running, open `http://127.0.0.1:7337/` in a browser for a fleet-wide view of all projects, complete per-project session history, collapsible Markdown transcripts, live auto-follow updates, and in-page configuration reload (with optional LAN access via `server.web`; MCP and hook endpoints always stay local-only).
+Open `http://127.0.0.1:7337/` to follow tasks across projects. To start work there too, add `orchestrator.managed` choices to your config and select **Reload config**, then **New chat**. See [Web Workbench](docs/operation.md#web-workbench) for a Pi example, launch requirements and recovery controls.
 
 For terminal-based monitoring, open a terminal in your project directory and run:
 
@@ -298,7 +294,7 @@ Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--age
 ## Next steps
 
 - [Configuration](docs/operation.md#configuration) - set up Pi, Antigravity, Codex, and ACP roles, read-only modes, and delegation grants
-- [Monitor sessions and workflows](docs/operation.md#monitor-sessions-and-workflows) - Web monitoring page (local & LAN), `sfw` controls, and color themes
+- [Web Workbench](docs/operation.md#web-workbench) and [terminal monitor](docs/operation.md#terminal-monitor-sfw) - direct chats, review changes or inspect sessions with `sfw`
 - [Reload configuration and logs](docs/operation.md#reload-configuration-and-logs) - apply config changes live and inspect logs
 - [Run as a background service](docs/operation.md#run-as-a-background-service) - autostart with `systemd` (Linux) or `launchd` (macOS)
 - [Troubleshooting](docs/operation.md#troubleshooting) - diagnose connection, role, and task issues

@@ -2,12 +2,12 @@
 
 ## Architectural Goals and Constraints
 
-- Provide a single local Go binary (`subfleet`) supporting three primary modes: daemon with embedded Web Monitor (`serve`), MCP stdio-to-HTTP bridge (`mcp`), and interactive terminal monitor (`watch`), alongside host setup and lifecycle hook helpers (`setup`, `hook`).
+- Provide a single local Go binary (`subfleet`) supporting three primary modes: daemon with embedded Web Workbench (`serve`), MCP stdio-to-HTTP bridge (`mcp`), and interactive terminal monitor (`watch`), alongside host setup and lifecycle hook helpers (`setup`, `hook`).
 - Decouple business rules from transports (HTTP, MCP, TUI), storage (SQLite), logging infrastructure, and backend CLIs (`pi_rpc`, `codex_app_server`, `acp` with `generic`/`antigravity` profiles, `tmux_session` with `antigravity` profile) using Clean Architecture.
 - Enforce strict consumer-owned interfaces and compile-time implementation assertions (`ifaceguard`) with zero import cycles. Go interfaces are strictly behavioral ports (Dependency Inversion); multi-variant data structures use concrete discriminated structs, never sealed interfaces.
 - Keep session and workflow updates atomic in one local SQLite database. Recovery uses the same binary version and state directory.
-- Support the Operator HTTP API and embedded Web Monitoring API through a versioned (`/api/v1/...`) strict TypeSpec/OpenAPI contract while keeping streaming endpoints clean and unbuffered.
-- Keep the design focused on a trusted local developer environment: loopback-only binding (`127.0.0.1`) for MCP, hooks, and Operator APIs, optional fail-closed LAN listener (`server.web`) limited strictly to the Web UI, Web Monitoring API, and `POST /api/v1/reload`, no multi-tenant authentication, and no overengineering.
+- Support the Operator HTTP API and embedded Workbench API through a versioned (`/api/v1/...`) strict TypeSpec/OpenAPI contract while keeping streaming endpoints clean and unbuffered.
+- Keep MCP, hooks and non-web Operator routes on loopback. The optional `server.web` listener exposes the full Workbench, including execution, host file access and reload. Cross-origin protection is not authentication; all reachable clients must be trusted.
 - Preserve original error text and root causes for operators. For orchestrators, use the [MCP tool contract](mcp-contract.md).
 
 ## Key definitions and abbreviations
@@ -24,7 +24,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - **System boundary**: `subfleet` runs on the developer's local machine as one daemon process (`subfleet serve`) plus short-lived CLI clients (`subfleet mcp`, `subfleet watch`).
 - **External consumers**:
   - Local host agents (IDEs, CLI coding agents) connecting through the `subfleet mcp` stdio bridge.
-  - Human operators inspecting sessions and workflows via the embedded Web Monitoring SPA (on `127.0.0.1:<port>` by default or an optional dedicated `server.web` local/LAN listener), reloading configuration, or running `subfleet watch` over the loopback Operator HTTP API (`/health`, `/api/v1/...`).
+  - Human operators directing managed chats, observing external tasks and reviewing worktrees in Web Workbench, or inspecting sessions and workflows via `subfleet watch` on the loopback Operator API.
 - **Neighbor systems**:
   - Backend CLI executables (`pi`, `codex`, ACP CLIs such as `agy` or standard ACP binaries, and `antigravity` via `tmux`) launched as detached POSIX process groups.
   - Local filesystem for YAML configuration, rotating structured logs, managed agent definition files, and the SQLite database file in `state_dir`.
@@ -109,8 +109,12 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Provides: `controller/bridge.Usecase`.
 - `internal/usecase/transcript`:
   - Purpose: pure in-memory transcript projection (`*Projector`) shared between `usecase/watch` and `usecase/webmonitor`, handling tool call/result pairing, 24-field subagent call decoding, subagent role learning, bidirectional workflow tool deduplication, multi-patch `Apply` deltas, and UI-readability `orchestrator_token` omission without TUI/HTTP/SQLite dependencies.
+- `internal/usecase/workbench`:
+  - Coordinates launch choices, physical workspace resolution and managed commands through Catalog and Execution. Its reviewer resolves task and session origins before requesting read-only file and Git data for one checkout.
+- `internal/usecase/fleet`:
+  - Coordinates Stop across an admitted set of active attempts under a managed root or delegated branch. Execution owns per-target cancellation, settlement and recovery. Stop progress survives restart.
 - `internal/usecase/webmonitor`:
-  - Purpose: fleet-wide project grouping and per-project paginated session listing, live write-fault overlay merging, `LastSeq`-bounded transcript detail projection via `*transcript.Projector`, and unified per-tab SSE stream orchestration (`150ms` persistent trailing-edge throttle on fleet/session changes and atomic `transcript_patches`).
+  - Purpose: task navigation, outcomes, activity and session history for managed and external registrations, with live fault overlays and per-tab SSE updates. Visibility does not authorize control.
   - Consumes: `SessionQueryRepository` (`repository/inspection`), `SessionSource` (`usecase/live`), `LaunchReader`.
   - Provides: `controller/web.MonitorUsecase`, `controller/web.TranscriptStream`.
 - `internal/usecase/watch`:
@@ -120,7 +124,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
 - `internal/controller/http`:
   - Purpose: enforces distinct primary and dedicated loopback `Host`/`Origin` rules and protects the dedicated LAN listener against cross-origin requests, implements `api/operator.StrictServerInterface` for JSON REST routes (`/health`, `/api/v1/agents`, `/api/v1/sessions`, `/api/v1/workflow-runs`, `/api/v1/workflow-errors`, `/api/v1/reload`, `/api/v1/hooks/session-start`, and `/api/v1/hooks/restore`), reads `domain/workflow.Run` active-stage projection, serves on the HTTP context supplied and canceled by `internal/app`, while the daemon use case detaches a reload from request cancellation only after admitting it, mounts a dedicated `http.Handler` on the same `http.ServeMux` for streaming `GET /api/v1/sessions/{id}/events` (chunked JSONL snapshot by default or live SSE with keepalives, backpressure, pre-header auth errors, and disconnect handling), mounts `/mcp` as a standard-library `http.Handler` supplied by `internal/app`, and delegates unmatched non-legacy routes to `controller/web`.
 - `internal/controller/web`:
-  - Purpose: fail-closed Web UI and Web Monitoring API HTTP controller implementing `api/operator/webapi.StrictServerInterface` (`GET /api/v1/projects`, `GET /api/v1/projects/{projectKey}/sessions`, `GET /api/v1/sessions/{id}`, `GET /api/v1/web/files/{token}`, `POST /api/v1/reload`), unified per-tab SSE (`GET /api/v1/web/stream`) with generated `webapi` payloads and controller-owned framing, CSP/security headers, and embedded static SPA serving (`//go:embed dist`). Mounted on loopback delegation by default, or also on a dedicated local (loopback `Host`/`Origin` guarded) / LAN (`http.NewCrossOriginProtection()` guarded) TCP listener wired by `internal/app`.
+  - Purpose: serves the embedded SPA and the generated `api/operator/webapi.StrictServerInterface`, with separate streaming handlers. Routes monitoring, managed commands, review, file reads and reload to their respective use cases.
 - `internal/controller/mcp`:
   - Purpose: thin Streamable HTTP MCP transport and presentation adapter. Checks `mcpwire.BridgeMarker`, binds the SDK transport session to the external context or one global session ID, tracks admitted tool/prompt calls in cancellation and drain, validates wire-format arguments, filters `tools/list` and paginates `prompts/list`, translates domain errors (`domain/delegation.RejectionError`, `domain/workflow.OperationError`, `domain/workflow.ErrWorkflowsUnavailable`) into agent-safe guidance per the [MCP tool contract](mcp-contract.md), and delegates all 16 application operations to a single `controller/mcp.Usecase` interface (implemented by `usecase/mcp`).
 - `internal/controller/bridge`:
@@ -181,6 +185,8 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: test-only helpers, including executable filesystem fixtures.
 
 ## Component diagram
+
+The diagram shows the browser observation path. For managed commands, `controller/web` calls Workbench, which calls Execution directly for chat operations and through Fleet for scoped Stop. See the [Workbench solution](specs/features/web-workbench/solution.md) for the execution and recovery paths.
 
 ```mermaid
 ---
@@ -378,11 +384,13 @@ flowchart TD
     - clienthook/ - provider-neutral client hook orchestration (`SessionStart`, `RecordToken`, `Restore`, pseudo-XML formatting)
     - bridge/ - stdio MCP bridge session lifecycle, single-flight unknown-session recovery, and disconnect teardown
     - transcript/ - shared pure in-memory transcript projector (`*Projector`) used by `watch` and `webmonitor`
-    - webmonitor/ - fleet-wide project grouping, paginated per-project session queries, live overlay, and unified per-tab SSE stream
+    - webmonitor/ - task and session projections, live overlays and per-tab SSE
+    - workbench/ - managed commands, launch options and workspace review
+    - fleet/ - scoped cancellation of managed work
     - watch/ - `subfleet watch` data loading, SSE/polling subscriptions, and `viewdata` adaptation of `*transcript.Projector`
   - controller/ - thin external input/output adapters and transport validation
     - http/ - loopback HTTP server, strict `/api/v1/...` + `/health` handlers, dedicated streaming handler for `/api/v1/sessions/{id}/events`, `/mcp` handler mount, and fallback delegation to `controller/web`
-    - web/ - fail-closed Web Monitoring REST/SSE/reload controller and embedded static SPA (`//go:embed dist`)
+    - web/ - fail-closed Workbench REST/SSE/reload controller and embedded static SPA (`//go:embed dist`)
     - mcp/ - thin shared `*mcp.Server` Streamable HTTP transport and presentation adapter delegating all 16 MCP operations to `controller/mcp.Usecase`
     - bridge/ - thin stdio `mcp.IOTransport` / `mcp.Connection` framing and JSON-RPC error sanitization delegating to `usecase/bridge`
     - setup/ - thin CLI setup controller validating options and formatting `[]Action` output
@@ -544,9 +552,9 @@ Interfaces and their command/response types are owned by the consuming package a
   - Session, run, history and workflow error queries intersect workspace filters with the exact, case-sensitive recorded initiator. This is the external label `orchestrator` or the role that launched the session. A role's current grants and catalog membership do not affect inspection. The monitor sends the same filter when it reconnects to a journal.
   - Each JSONL line or SSE data field carries the generated `HistoryEvent` with a typed `HistoryPayload`. The repository decodes committed rows to history facts, retaining recorded empty or false values. The HTTP publisher maps those facts to public fields for both formats; `watch` reads the generated record, not SQLite JSON. An event with no facts has payload `{}`. Failure text and any saved pane screen are separate members.
   - Location: `api/operator/` (TypeSpec -> OpenAPI -> `oapi-codegen` `types.gen.go`, `client.gen.go`, `server.gen.go`, and `webapi/server.gen.go`).
-- **Web Monitoring API and Embedded SPA**:
+- **Web Workbench API and Embedded SPA**:
   - Type: REST (strict `oapi-codegen` `webapi.StrictServerInterface` with `include-tags: [web, reload]`, `exclude-tags: [streaming]`) + unified per-tab SSE (`GET /api/v1/web/stream`) + embedded static SPA (`//go:embed dist` from `web/`).
-  - Endpoints: `GET /api/v1/projects`, `GET /api/v1/projects/{projectKey}/sessions`, `GET /api/v1/sessions/{id}`, `GET /api/v1/web/stream` (`fleet_changed`, `session_updated`, `session_missing`, atomic `transcript_patches` with SSE `id:`), and `POST /api/v1/reload`.
+  - The [TypeSpec contract](../api/operator/main.tsp) covers task browsing, launch, conversation controls, stop scopes, operation lookup, review, file access and reload. Snapshots and stream cursors let the browser reconcile missed activity without replaying commands.
   - Served via loopback fallback delegation on `controller/http` in default local-only mode, or also on a dedicated fail-closed TCP listener (`server.web`) that never mounts `/mcp`, `/api/v1/hooks/*`, or unrelated Operator routes.
   - Location: `api/operator/webapi/`, `internal/controller/web/`, `web/`.
 - **Driver Event Stream**:
@@ -590,6 +598,9 @@ Internal failures retain their causes until serialization. Operator responses an
   - The workflow repository applies the same scope to active and recently closed runs without reading private definitions. Joining the linked session for executor attribution does not limit runs to the session discovery window. The monitor refreshes sessions, runs and recent workflow errors independently under the same filters. It keeps the selected journal separate from those views and resumes its stream from the last applied sequence even after discovery omits the session. A live write fault belongs to the session summary because the failed write may have left no journal event.
   - JSONL history snapshots (`Accept: application/x-ndjson` or omitted/`*/*`) stream using HTTP/1.1 chunked transfer encoding over short keyset-paginated SQLite read transactions (`seq > ? AND seq <= max_seq LIMIT N`) so paused clients never pin WAL checkpoints.
   - SSE readers subscribe to a Live-owned non-blocking coalescing wakeup channel (`chan struct{}` capacity 1) on `usecase/operator.SessionSource`, reading committed rows from the SQLite reader pool (`WHERE session_id = ? AND seq > ?`) so a slow `watch` terminal never stalls a session actor.
+- **Managed chat lifecycle**:
+  - A top-level registration identifies a task. Only a managed task has a daemon-owned depth-zero conversation with a pinned launch configuration and physical workspace. A fresh bridge binding on reopen preserves the owner, delegated sessions and standalone workflow.
+  - SQLite records command receipts separately from accepted turns. Execution serializes dispatch per conversation, advances the FIFO queue after normal completion and holds remaining items after interruption, failure or Stop. An ambiguous native write is not replayed automatically. The browser retains drafts and operation IDs for reconciliation.
 - **Config reload and atomic managed-agent sweep**:
   - Reloads are serialized in `usecase/daemon`. The daemon validates the complete candidate, including driver-owned option conflicts, and materializes its managed definitions before publishing it. Validation does not probe executable availability. The terminal driver only prunes files the current daemon exclusively installed and can still identify as unchanged. It does not claim existing files, even when their names and bytes match. It compares retained targets by file identity so directory aliases do not break retention.
   - Execution registers each selection under the admission lock, then releases the lock before preparation. `SweepManagedAgents` snapshots pending selections, waits outside the lock for their references and reads durable references before pruning. This protects the handoff to storage, including cold resumable conversations. Drivers interpret their opaque bindings.
@@ -607,7 +618,7 @@ Internal failures retain their causes until serialization. Operator responses an
 - **Daemon configuration** (loaded from reloadable YAML file via `internal/config` into `internal/domain/config`):
   - `server`: `host` (`127.0.0.1`), `port` (default `7337`), optional `web` (`host`, `port` defaulting to `7338` when a dedicated listener is configured), `state_dir`, `idle_ttl_seconds`, `max_depth`, `log_level`, `log_max_size_mib` (positive integer, default `10`), `log_max_archives` (positive integer, default `3`), plus driver-owned server fields (`server.tmux_socket` validated by `infra/driver/tmux` even when no tmux backend is configured).
   - `backends`: driver `type`, optional `profile`, executable `bin`, `extra_args`, `env`, and driver/profile-specific backend settings validated by `DriverConfigDecoder` and carried as opaque JSON bytes.
-  - `orchestrator`: optional top-level grants for roles and workflows (each defaulting to all configured targets), shared orchestrator profile settings (`agent_name`, `instructions`, `instructions_file`), and strictly validated client-specific subsections under `orchestrator.clients.<client>` (`antigravity`, `claude`, `codex`, `pi`) validated by `OrchestratorClientConfigDecoder`.
+  - `orchestrator`: optional top-level grants for roles and workflows (each defaulting to all configured targets), shared orchestrator profile settings (`agent_name`, `instructions`, `instructions_file`), named Workbench choices under `orchestrator.managed`, and strictly validated client-specific subsections under `orchestrator.clients.<client>` (`antigravity`, `claude`, `codex`, `pi`) validated by `OrchestratorClientConfigDecoder`.
   - `agents`: launchable roles with their own grants, each defaulting to none. Roles bind a backend with description, model, thinking/effort, instructions, YAML-relative `instructions_file`, tool filters, tags, optional `idle_ttl_seconds`, and driver-specific per-agent options validated against the selected backend and carried as opaque JSON bytes.
   - `workflows_dir`: optional directory of workflow definitions. Validation and literal prompt expansion precede publication; omission disables workflow requests without changing saved runs.
 - **Restore validation**: for records selected for recovery, `repository/execution` decodes `launch_settings_json`. `Driver.ValidateSaved` checks the prepared launch, including `driver_launch_json`, without applying YAML-only defaults or path normalization. When a retained resource exists, `RetainedDriver.Recover` decodes `runtime_json` and verifies ownership. Start with an empty state directory for a new installation; recovery applies to the same version.

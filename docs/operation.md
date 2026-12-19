@@ -279,17 +279,50 @@ A client disconnect, completed delegated turn or daemon restart does not end a r
 
 ## Monitor sessions and workflows
 
-### Web monitoring page
+### Web Workbench
 
-Whenever the daemon is running, open its monitoring page in a browser:
+Open `http://127.0.0.1:7337/` (replace `7337` with `server.port`). Search or group chats by project or activity. External clients such as Claude Code are read-only here: you can inspect workflows and delegations known to Subfleet, not the client's private conversation.
 
-```text
-http://127.0.0.1:7337/
+#### Start a managed chat
+
+Add named choices under `orchestrator.managed` in your configuration. For example, with a backend named `pi`:
+
+```yaml
+orchestrator:
+  managed:
+    daily:
+      backend: pi
+    review:
+      backend: pi
+      instructions: Review the proposed changes before editing.
 ```
 
-Replace `7337` with your configured `server.port`. The monitoring page lists all projects managed by the daemon (grouping Git worktrees and nested delegated subagents under their root project), displays complete active and historical sessions for the selected project with status/role filters and text search, renders default-collapsed transcripts with Markdown formatting and copyable text, streams live updates with auto-follow, and provides a **Reload config** control.
+Each name selects a backend, not a subagent or a client installed by `subfleet setup`. Choices share the top-level [grants](#agent-permissions) and can add `instructions` and `instructions_file` after shared instructions, plus optional `model` and `thinking` defaults. Reloading changes future choices, not the configuration selected for an existing chat. Without choices you can still observe external work.
 
-By default, the web page runs in **local-only mode** on `127.0.0.1:<server.port>`. To allow unauthenticated monitoring and config reload from other devices on a trusted local network (LAN), configure `server.web` in `config.yaml` and restart the daemon:
+Use an installed, signed-in Codex, Pi or Antigravity CLI on the daemon host. For Antigravity use `type: acp` with `profile: antigravity`; generic ACP and tmux are not managed launch options. A name in the picker does not verify the installation. These integrations have been tested with simulated CLI peers, not certified against live CLIs or models.
+
+1. Select **Reload config** after editing the file, then **New chat**.
+2. Choose a configuration and a known workspace or enter an absolute directory on the **daemon host**. Select **Review workspace** and check the resolved path.
+3. Optionally select a workflow, then **Start chat**. Wait for the chat to be ready before sending your first instruction. If launch fails, correct the reported problem and use **Retry launch**.
+
+#### Direct work and recover a chat
+
+- **Send** starts a turn when idle. While working, **Queue** adds a later turn. Edit or withdraw pending items before dispatch. Normal completion starts the oldest pending item first.
+- **Steer**, when available, targets only the current reply. It does not queue a follow-up. Image input, native commands and **Model** or **Thinking** controls also depend on session support. Setting changes apply to the next turn, not a steer. Check the confirmed values.
+- Use `@` to find workspace files or `/` to see commands. Use `/workflow` while idle to select a workflow.
+- **Stop** in the chat header targets the orchestrator and its active descendants. To stop only one branch, open its session from **Activity** and use **Stop** there. Check the affected descendants before confirming. Watch for remaining work or failed stops and use **Retry stop** if needed. Stopping preserves completed results and does not undo file changes.
+- A failed, interrupted or stopped chat turn pauses remaining messages. A direct correction with **Send** leaves them paused. When idle, choose **Resume queue** to continue in order, or remove the remaining items. Stopping a delegated branch does not pause the parent queue.
+- Closing a tab does not stop work. After a disconnect, check history and pending items before sending again. If offered, use **Retry original request** to resolve a lost response or **Restore draft** to recover unsent text. Do not send a duplicate if delivery is uncertain. **Resume chat** reopens a released conversation, not its paused queue. If continuation is unavailable, inspect the saved history and start a new chat.
+
+#### Review a task
+
+Use **Activity** to follow workflows and nested sessions. Open a session to compare its instructions and replies with the actions in the chat. A wait can expire while the work continues. Copy an individual message to preserve its Markdown, or open linked files for inspection.
+
+In **Changes**, check the workspace path and branch before opening a diff. Review staged, unstaged and untracked files separately. A shared checkout includes everyone's edits; switch to a separate worktree to inspect it. Changes shows current Git state, not authorship or a saved snapshot. An unavailable preview does not mean the checkout is clean.
+
+#### Trusted LAN access
+
+Workbench defaults to loopback. **Anyone who can reach a LAN listener can launch and stop work, read files and reload configuration without authentication.** Agents can modify files and run commands with their configured permissions on the daemon host. Only expose Workbench to trusted devices. To enable it, configure `server.web` and restart the daemon:
 
 ```yaml
 server:
