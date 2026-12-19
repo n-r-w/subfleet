@@ -222,7 +222,10 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 		Cursor:    record.Task.Cursor,
 		Sessions:  sessions,
 		Workflows: lo.Map(record.Workflows, func(r RunRow, _ int) web.TaskWorkflow { return taskWorkflow(&r) }),
-		Timeline:  lo.Map(record.Timeline, func(a ActivityRow, _ int) web.TaskActivity { return web.TaskActivity(a) }),
-		HasMore:   record.HasMore,
+		Timeline: lo.Map(
+			record.Timeline,
+			func(a ActivityRow, _ int) web.TaskActivity { return s.taskActivity(query.ID, &a) },
+		),
+		HasMore: record.HasMore,
 	}, nil
 }

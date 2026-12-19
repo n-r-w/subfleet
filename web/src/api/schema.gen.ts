@@ -327,6 +327,38 @@ export interface paths {
         patch: operations["RenameTask"];
         trace?: never;
     };
+    "/api/v1/web/tasks/{id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetDiff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/tasks/{id}/images/{part}": {
         parameters: {
             query?: never;
@@ -335,6 +367,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["GetMessageImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/mentions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetMentions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -823,8 +871,11 @@ export interface components {
             /** Format: date-time */
             last_turn_at?: string;
         };
-        /** @description Full session detail together with its projected transcript snapshot at last_event_seq. */
+        /** @description Transcript at last_event_seq and ordered history at the enclosing task cursor. */
         SessionDetailResponse: {
+            /** Format: int64 */
+            cursor: number;
+            history: components["schemas"]["WebSessionActivity"][];
             project_key: string;
             session: components["schemas"]["WebSessionDetail"];
             /** Format: int64 */
@@ -972,6 +1023,74 @@ export interface components {
          * @enum {string}
          */
         TranscriptToolState: "pending" | "succeeded" | "failed";
+        /** @description Verified invocation. Replace by id on later stream phases; order by invoked. */
+        WebAction: {
+            id: string;
+            owner: string;
+            /** @enum {string} */
+            tool: "subagent_start" | "subagent_send" | "subagent_wait";
+            caller_session_id?: string;
+            /** Format: int64 */
+            caller_attempt?: number;
+            /** Format: int64 */
+            caller_prompt?: number;
+            /** Format: int64 */
+            invoked: number;
+            /** Format: date-time */
+            invoked_at: string;
+            /** Format: int64 */
+            effect?: number;
+            /** Format: int64 */
+            returned?: number;
+            target_id?: string;
+            /** Format: int64 */
+            target_attempt?: number;
+            /** Format: int64 */
+            target_prompt?: number;
+            /** Format: int64 */
+            target_seq?: number;
+            /** Format: int64 */
+            target_cursor?: number;
+            targets: components["schemas"]["WebActionTarget"][];
+            any: boolean;
+            /** Format: double */
+            timeout_seconds: number;
+            timed_out?: boolean;
+            diagnostic?: string;
+        };
+        /** @description One requested target. Only returned results have an outcome. */
+        WebActionTarget: {
+            local_id: string;
+            session_id?: string;
+            /** Format: int64 */
+            attempt?: number;
+            outcome?: components["schemas"]["WebSessionOutcome"];
+            stopped_by?: string;
+            diagnostic?: string;
+        };
+        WebChange: {
+            path: string;
+            original?: string;
+            index: components["schemas"]["WebChangeLayer"];
+            worktree: components["schemas"]["WebChangeLayer"];
+            /** @enum {string} */
+            preview: "text" | "binary" | "oversized" | "conflict" | "submodule" | "inaccessible";
+            diagnostic?: string;
+        };
+        WebChangeLayer: {
+            status: string;
+            lines?: components["schemas"]["WebLineCounts"];
+        };
+        WebChanges: {
+            root: string;
+            branch?: string;
+            unborn: boolean;
+            /** @description Some changes were excluded by host policy. Empty files need not mean clean. */
+            restricted: boolean;
+            files: components["schemas"]["WebChange"][];
+            workspaces: components["schemas"]["WebReviewWorkspace"][];
+            initial_git_error?: string;
+        };
         WebChat: {
             stopped_by?: string;
             stopping?: boolean;
@@ -991,6 +1110,13 @@ export interface components {
         };
         /** @description Stable item coordinates within a managed attempt. A full update replaces prior deltas. */
         WebChatItem: {
+            file_links?: components["schemas"]["TranscriptFileLink"][];
+            tool_id?: string;
+            tool_subject?: string;
+            tool_args?: {
+                [key: string]: unknown;
+            };
+            tool_failed?: boolean;
             images?: components["schemas"]["WebImage"][];
             /** Format: int64 */
             attempt_id: number;
@@ -1044,6 +1170,13 @@ export interface components {
             physical_cwd: string;
             workflow?: string;
         } & components["schemas"]["WebWorkspace"];
+        WebDiff: {
+            file: components["schemas"]["WebChange"];
+            /** @description HEAD to index. */
+            index: string;
+            /** @description Index to working copy, or an untracked addition. */
+            worktree: string;
+        };
         WebEditMessage: {
             /** @description Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all. */
             image_ids: string[];
@@ -1123,6 +1256,14 @@ export interface components {
             directories: string[];
             workflows: string[];
         };
+        WebLineCounts: {
+            added: number;
+            removed: number;
+        };
+        WebMentions: {
+            paths: string[];
+            truncated: boolean;
+        };
         WebMessage: {
             /**
              * Format: int64
@@ -1193,12 +1334,50 @@ export interface components {
             /** Format: int64 */
             revision: number;
         } & components["schemas"]["WebIntent"];
+        WebReviewError: {
+            /** @description Keep other checkouts navigable if the selected checkout failed. */
+            workspaces?: components["schemas"]["WebReviewWorkspace"][];
+            initial_git_error?: string;
+        } & components["schemas"]["WebReviewProblem"];
+        WebReviewProblem: {
+            /** @enum {string} */
+            code: "unknown_task" | "unknown_session" | "unknown_directory" | "missing_directory" | "git_unavailable" | "not_repository" | "stale" | "protected" | "read_error";
+            error: string;
+        };
+        WebReviewWorkspace: {
+            session_id?: string;
+            physical_cwd: string;
+            root?: string;
+            shared: boolean;
+            problem?: components["schemas"]["WebReviewProblem"];
+        };
         WebSelection: {
             model: string;
             thinking: string;
         };
+        /** @description Ordered event, action or settlement. Several entries may share a cursor. */
+        WebSessionActivity: {
+            /** Format: int64 */
+            cursor: number;
+            /**
+             * Format: int64
+             * @description Session event sequence; zero for an action without a transcript event.
+             */
+            seq: number;
+            /** Format: int64 */
+            prompt_number: number;
+            /** Format: date-time */
+            created_at: string;
+            kind: string;
+            /** @description Zero-based index in the same response's entries. */
+            entry_index?: number;
+            action?: components["schemas"]["WebAction"];
+            outcome?: components["schemas"]["WebSessionOutcome"];
+            stopped_by?: string;
+        };
         /** @description Full metadata for a selected session, including live storage fault overlay. */
         WebSessionDetail: {
+            waiting: boolean;
             stopped_by?: string;
             id: string;
             local_id: string;
@@ -1249,6 +1428,7 @@ export interface components {
         WebSessionStatus: "starting" | "running" | "idle" | "suspended" | "error";
         /** @description Session summary row displayed in the selected project's session list. */
         WebSessionSummary: {
+            waiting: boolean;
             stopped_by?: string;
             id: string;
             local_id: string;
@@ -1334,6 +1514,8 @@ export interface components {
         };
         /** @description External means observation only, never a claim about the external client's availability or completion. */
         WebTask: {
+            /** @description An outstanding wait by this task's current turn, independent of active_count. */
+            waiting: boolean;
             id: string;
             kind: components["schemas"]["WebTaskKind"];
             title: string;
@@ -1352,6 +1534,9 @@ export interface components {
             workflow?: components["schemas"]["WebTaskWorkflow"];
         };
         WebTaskActivity: {
+            action?: components["schemas"]["WebAction"];
+            /** Format: int64 */
+            seq?: number;
             stopped_by?: string;
             chat?: components["schemas"]["WebChatItem"];
             /** Format: int64 */
@@ -2554,6 +2739,174 @@ export interface operations {
             };
         };
     };
+    GetChanges: {
+        parameters: {
+            query?: {
+                session_id?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebChanges"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+        };
+    };
+    GetDiff: {
+        parameters: {
+            query: {
+                /** @description Expected root from Changes, not authority to select a checkout. */
+                root: string;
+                path: string;
+                session_id?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebDiff"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+        };
+    };
     GetMessageImage: {
         parameters: {
             query?: never;
@@ -2592,6 +2945,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    GetMentions: {
+        parameters: {
+            query?: {
+                session_id?: string;
+                q?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebMentions"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReviewError"];
                 };
             };
         };

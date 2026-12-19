@@ -80,6 +80,7 @@ export const task = {
   kind: 'external',
   origin: 'observed',
   project: ALPHA_PROJECT,
+  waiting: false,
   active_count: 0,
   latest_activity_at: PRIOR_DAY_ISO,
 };

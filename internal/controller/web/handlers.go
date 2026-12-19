@@ -104,6 +104,8 @@ func (s *Service) GetSessionDetail(
 		roles = make(map[string]string)
 	}
 	return webapi.GetSessionDetail200JSONResponse{
+		Cursor:        detail.Cursor,
+		History:       mapSessionHistory(detail.History),
 		ProjectKey:    detail.ProjectKey,
 		Session:       mapWebSessionDetail(&detail.Session),
 		LastEventSeq:  detail.LastEventSeq,

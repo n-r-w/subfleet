@@ -1,0 +1,189 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/samber/lo"
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/review"
+)
+
+func reviewTarget(id string, session *string) ReviewTarget {
+	return ReviewTarget{
+		TaskID:    id,
+		SessionID: mo.PointerToOption(session),
+	}
+}
+
+// GetMentions returns workspace-relative suggestions for the selected member.
+func (s *Service) GetMentions(
+	ctx context.Context,
+	req webapi.GetMentionsRequestObject,
+) (webapi.GetMentionsResponseObject, error) {
+	p := req.Params
+	matches, err := s.reviewer.Mentions(ctx, reviewTarget(req.Id, p.SessionId), lo.FromPtr(p.Q))
+	if err == nil {
+		return webapi.GetMentions200JSONResponse{
+			Paths:     append([]string{}, matches.Paths...),
+			Truncated: matches.Truncated,
+		}, nil
+	}
+	detail, status := reviewError(err)
+	switch status {
+	case http.StatusNotFound:
+		return webapi.GetMentions404JSONResponse(detail), nil
+	case http.StatusForbidden:
+		return webapi.GetMentions403JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.GetMentions409JSONResponse(detail), nil
+	case http.StatusUnprocessableEntity:
+		return webapi.GetMentions422JSONResponse(detail), nil
+	case http.StatusServiceUnavailable:
+		return webapi.GetMentions503JSONResponse(detail), nil
+	default:
+		return webapi.GetMentions500JSONResponse(detail), nil
+	}
+}
+
+// GetChanges keeps other workspaces available when the selected checkout fails.
+func (s *Service) GetChanges(
+	ctx context.Context,
+	req webapi.GetChangesRequestObject,
+) (webapi.GetChangesResponseObject, error) {
+	v, err := s.reviewer.Changes(ctx, reviewTarget(req.Id, req.Params.SessionId))
+	workspaces := make([]webapi.WebReviewWorkspace, len(v.Workspaces))
+	for i, w := range v.Workspaces {
+		var problem *webapi.WebReviewProblem
+		if w.Err != nil {
+			code, _ := reviewCode(w.Err)
+			problem = &webapi.WebReviewProblem{
+				Code:  webapi.WebReviewProblemCode(code),
+				Error: w.Err.Error(),
+			}
+		}
+		workspaces[i] = webapi.WebReviewWorkspace{
+			SessionId:   w.SessionID.ToPointer(),
+			PhysicalCwd: w.PhysicalCWD,
+			Root:        w.Root.ToPointer(),
+			Shared:      w.Shared,
+			Problem:     problem,
+		}
+	}
+	if err == nil {
+		return webapi.GetChanges200JSONResponse{
+			Root:            v.Root,
+			Branch:          v.Branch.ToPointer(),
+			Unborn:          v.Unborn,
+			Restricted:      v.Restricted,
+			Files:           lo.Map(v.Files, func(f review.Change, _ int) webapi.WebChange { return mapChange(f) }),
+			Workspaces:      workspaces,
+			InitialGitError: v.InitialGitError.ToPointer(),
+		}, nil
+	}
+	detail, status := reviewError(err)
+	if len(workspaces) != 0 {
+		detail.Workspaces = &workspaces
+	}
+	detail.InitialGitError = v.InitialGitError.ToPointer()
+	switch status {
+	case http.StatusNotFound:
+		return webapi.GetChanges404JSONResponse(detail), nil
+	case http.StatusForbidden:
+		return webapi.GetChanges403JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.GetChanges409JSONResponse(detail), nil
+	case http.StatusUnprocessableEntity:
+		return webapi.GetChanges422JSONResponse(detail), nil
+	case http.StatusServiceUnavailable:
+		return webapi.GetChanges503JSONResponse(detail), nil
+	default:
+		return webapi.GetChanges500JSONResponse(detail), nil
+	}
+}
+
+// GetDiff rechecks membership and the checkout before serving either patch.
+func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) (webapi.GetDiffResponseObject, error) {
+	p := req.Params
+	diff, err := s.reviewer.Diff(ctx, reviewTarget(req.Id, p.SessionId), p.Root, p.Path)
+	if err == nil {
+		return webapi.GetDiff200JSONResponse{
+			File:     mapChange(diff.File),
+			Index:    diff.Index,
+			Worktree: diff.Worktree,
+		}, nil
+	}
+	detail, status := reviewError(err)
+	switch status {
+	case http.StatusNotFound:
+		return webapi.GetDiff404JSONResponse(detail), nil
+	case http.StatusForbidden:
+		return webapi.GetDiff403JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.GetDiff409JSONResponse(detail), nil
+	case http.StatusUnprocessableEntity:
+		return webapi.GetDiff422JSONResponse(detail), nil
+	case http.StatusServiceUnavailable:
+		return webapi.GetDiff503JSONResponse(detail), nil
+	default:
+		return webapi.GetDiff500JSONResponse(detail), nil
+	}
+}
+
+func mapChange(f review.Change) webapi.WebChange {
+	return webapi.WebChange{
+		Path:       f.Path,
+		Original:   f.Original.ToPointer(),
+		Index:      mapLayer(f.Index),
+		Worktree:   mapLayer(f.Worktree),
+		Preview:    webapi.WebChangePreview(f.Preview),
+		Diagnostic: optionalStringPtr(f.Diagnostic),
+	}
+}
+
+func mapLayer(layer review.Layer) webapi.WebChangeLayer {
+	var counts *webapi.WebLineCounts
+	if lines, ok := layer.Lines.Get(); ok {
+		counts = new(webapi.WebLineCounts(lines))
+	}
+	return webapi.WebChangeLayer{
+		Status: layer.Status,
+		Lines:  counts,
+	}
+}
+
+func reviewError(err error) (detail webapi.WebReviewError, status int) {
+	code, status := reviewCode(err)
+	return webapi.WebReviewError{
+		Code:            code,
+		Error:           err.Error(),
+		Workspaces:      nil,
+		InitialGitError: nil,
+	}, status
+}
+
+func reviewCode(err error) (code webapi.WebReviewErrorCode, status int) {
+	switch {
+	case errors.Is(err, ErrUnknownTask):
+		return webapi.WebReviewErrorCodeUnknownTask, http.StatusNotFound
+	case errors.Is(err, ErrUnknownSession):
+		return webapi.WebReviewErrorCodeUnknownSession, http.StatusNotFound
+	case errors.Is(err, review.ErrProtected):
+		return webapi.WebReviewErrorCodeProtected, http.StatusForbidden
+	case errors.Is(err, review.ErrStale):
+		return webapi.WebReviewErrorCodeStale, http.StatusConflict
+	case errors.Is(err, review.ErrUnknownDirectory):
+		return webapi.WebReviewErrorCodeUnknownDirectory, http.StatusUnprocessableEntity
+	case errors.Is(err, review.ErrMissingDirectory):
+		return webapi.WebReviewErrorCodeMissingDirectory, http.StatusUnprocessableEntity
+	case errors.Is(err, review.ErrNotRepository):
+		return webapi.WebReviewErrorCodeNotRepository, http.StatusUnprocessableEntity
+	case errors.Is(err, review.ErrGitUnavailable):
+		return webapi.WebReviewErrorCodeGitUnavailable, http.StatusServiceUnavailable
+	default:
+		return webapi.WebReviewErrorCodeReadError, http.StatusInternalServerError
+	}
+}

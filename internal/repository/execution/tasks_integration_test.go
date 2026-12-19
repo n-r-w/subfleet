@@ -4,6 +4,7 @@ package execution_test
 
 import (
 	"context"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/api/operator"
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
@@ -293,6 +295,16 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.NoError(t, err)
 	reader := inspection.New(db.Reader)
 	monitor := webmonitor.New(reader, source, nil, nil, "")
+	server := httptest.NewServer(web.New("local", "", monitor, nil, nil, nil, nil))
+	defer server.Close()
+	client, err := operator.NewClientWithResponses(server.URL)
+	require.NoError(t, err)
+	readSession := func() *operator.SessionDetailResponse {
+		response, readErr := client.GetSessionDetailWithResponse(ctx, parent.ID)
+		require.NoError(t, readErr)
+		require.NotNil(t, response.JSON200, string(response.Body))
+		return response.JSON200
+	}
 	tools := mcp.New(nil, identity, status.New(reader, source, nil, time.Now), nil, nil, store.New(db, nil), source)
 	query := web.TaskQuery{
 		ID:     "orch-1",
@@ -327,6 +339,15 @@ func TestNestedWaitHistory(t *testing.T) {
 		require.Equal(t, "unrelated", active.Entries[2].Detail)
 		require.Len(t, active.History, 4)
 		require.True(t, active.History[3].Action.MustGet().Returned.IsNone())
+		current := readSession()
+		require.True(t, current.Session.Waiting)
+		require.Nil(t, current.History[3].Action.Returned)
+		task, readErr := client.GetTaskWithResponse(ctx, query.ID, &operator.GetTaskParams{})
+		require.NoError(t, readErr)
+		require.NotNil(t, task.JSON200)
+		require.False(t, task.JSON200.Task.Waiting)
+		require.Equal(t, parent.ID, task.JSON200.Sessions[0].Id)
+		require.True(t, task.JSON200.Sessions[0].Waiting)
 	})
 	require.NoError(t, err)
 	require.True(t, observed)
@@ -380,6 +401,21 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.Len(t, detail.History, 5)
 	require.Equal(t, action, detail.History[3].Action.MustGet())
 	require.EqualValues(t, 3, detail.LastEventSeq)
+	// Act by reloading over HTTP after both returns without a new transcript event.
+	snapshot := readSession()
+	// Assert each action stays with the caller; a partial result is distinct from a timeout.
+	require.False(t, snapshot.Session.Waiting)
+	require.Equal(t, detail.Cursor, snapshot.Cursor)
+	require.Equal(t, detail.LastEventSeq, snapshot.LastEventSeq)
+	require.Len(t, snapshot.History, 5)
+	require.Equal(t, new(0), snapshot.History[0].EntryIndex)
+	partial := snapshot.History[3].Action
+	require.Equal(t, action.ID, partial.Id)
+	require.Equal(t, parent.ID, *partial.CallerSessionId)
+	require.True(t, partial.Any)
+	require.Nil(t, partial.Targets[0].Outcome)
+	require.Equal(t, operator.WebSessionOutcomeCompleted, *partial.Targets[1].Outcome)
+	require.True(t, *snapshot.History[4].Action.TimedOut)
 
 	// Act with a verified but invalid target after draining the stream.
 	req.LocalIDs, req.Timeout = []string{"sf-999"}, time.Second
@@ -393,6 +429,10 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.True(t, rejected.Targets[0].SessionID.IsNone())
 	require.Equal(t, updates[4].Cursor, rejected.Invoked)
 	require.Equal(t, updates[5].Cursor, rejected.Returned.MustGet())
+	invalid := readSession().History[5].Action
+	require.Equal(t, err.Error(), *invalid.Diagnostic)
+	require.Nil(t, invalid.TimedOut)
+	require.Nil(t, invalid.Targets[0].SessionId)
 
 	// Act by canceling the observer during a live progress callback.
 	canceled, stop := context.WithCancel(ctx)

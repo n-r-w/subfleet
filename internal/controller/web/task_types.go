@@ -95,6 +95,7 @@ type TaskOutcome struct {
 
 // TaskActivity identifies one immutable fact and its originating session or workflow.
 type TaskActivity struct {
+	FileLinks    []TranscriptFileLink
 	Action       mo.Option[delegation.Action]
 	Seq          mo.Option[int64]
 	Chat         mo.Option[chat.Item]

@@ -115,6 +115,7 @@ type RunRow struct {
 
 // ActivityRow describes one observed task event at its committed position.
 type ActivityRow struct {
+	ManagedCWD   string
 	Action       mo.Option[delegation.Action]
 	Seq          mo.Option[int64]
 	Chat         mo.Option[chat.Item]

@@ -1,7 +1,6 @@
 package webmonitor
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"math"
@@ -102,7 +101,7 @@ func (s *Service) OpenStream(
 		return nil, replayErr
 	}
 
-	stream.sessionCWD = cmp.Or(record.CWD, record.PhysicalCWD)
+	stream.sessionCWD = record.PhysicalCWD
 	stream.hasSession = true
 	stream.initialSummaryPending = true
 	return stream, nil

@@ -708,6 +708,8 @@ model WebTaskWorkflow {
 
 /** External means observation only, never a claim about the external client's availability or completion. */
 model WebTask {
+  /** An outstanding wait by this task's current turn, independent of active_count. */
+  waiting: boolean;
   id: string;
   kind: WebTaskKind;
   title: string;
@@ -966,6 +968,14 @@ model WebChat {
 
 /** Stable item coordinates within a managed attempt. A full update replaces prior deltas. */
 model WebChatItem {
+  file_links?: TranscriptFileLink[];
+  tool_id?: string;
+  tool_subject?: string;
+  @extension("x-go-type-skip-optional-pointer", true)
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  tool_args?: Record<unknown>;
+  tool_failed?: boolean;
   images?: WebImage[];
   attempt_id: int64;
   /** Stable identity of the original direct or queued instruction. */
@@ -1116,7 +1126,43 @@ op getOperation(@path operationId: string): WebReceipt
   | { @statusCode status: 404; @body detail: WebCommandError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
+/** One requested target. Only returned results have an outcome. */
+model WebActionTarget {
+  local_id: string;
+  session_id?: string;
+  attempt?: int64;
+  outcome?: WebSessionOutcome;
+  stopped_by?: string;
+  diagnostic?: string;
+}
+
+/** Verified invocation. Replace by id on later stream phases; order by invoked. */
+model WebAction {
+  id: string;
+  owner: string;
+  tool: "subagent_start" | "subagent_send" | "subagent_wait";
+  caller_session_id?: string;
+  caller_attempt?: int64;
+  caller_prompt?: int64;
+  invoked: int64;
+  invoked_at: utcDateTime;
+  effect?: int64;
+  returned?: int64;
+  target_id?: string;
+  target_attempt?: int64;
+  target_prompt?: int64;
+  target_seq?: int64;
+  target_cursor?: int64;
+  targets: WebActionTarget[];
+  any: boolean;
+  timeout_seconds: float64;
+  timed_out?: boolean;
+  diagnostic?: string;
+}
+
 model WebTaskActivity {
+  action?: WebAction;
+  seq?: int64;
   stopped_by?: string;
   chat?: WebChatItem;
   cursor: int64;
@@ -1177,8 +1223,104 @@ op getTask(
   | { @statusCode status: 404; @body detail: ErrorDetail; }
   | { @statusCode status: 500; @body detail: ErrorDetail; };
 
+model WebMentions {
+  paths: string[];
+  truncated: boolean;
+}
+
+model WebReviewProblem {
+  code: "unknown_task" | "unknown_session" | "unknown_directory" | "missing_directory" |
+    "git_unavailable" | "not_repository" | "stale" | "protected" | "read_error";
+  error: string;
+}
+
+model WebReviewWorkspace {
+  session_id?: string;
+  physical_cwd: string;
+  root?: string;
+  shared: boolean;
+  problem?: WebReviewProblem;
+}
+
+model WebReviewError extends WebReviewProblem {
+  /** Keep other checkouts navigable if the selected checkout failed. */
+  workspaces?: WebReviewWorkspace[];
+  initial_git_error?: string;
+}
+
+model WebLineCounts {
+  added: integer;
+  removed: integer;
+}
+
+model WebChangeLayer {
+  status: string;
+  lines?: WebLineCounts;
+}
+
+model WebChange {
+  path: string;
+  original?: string;
+  index: WebChangeLayer;
+  worktree: WebChangeLayer;
+  preview: "text" | "binary" | "oversized" | "conflict" | "submodule" | "inaccessible";
+  diagnostic?: string;
+}
+
+model WebChanges {
+  root: string;
+  branch?: string;
+  unborn: boolean;
+  /** Some changes were excluded by host policy. Empty files need not mean clean. */
+  restricted: boolean;
+  files: WebChange[];
+  workspaces: WebReviewWorkspace[];
+  initial_git_error?: string;
+}
+
+model WebDiff {
+  file: WebChange;
+  /** HEAD to index. */
+  index: string;
+  /** Index to working copy, or an untracked addition. */
+  worktree: string;
+}
+
+alias WebReviewFailure =
+  { @statusCode status: 403; @body detail: WebReviewError; }
+  | { @statusCode status: 404; @body detail: WebReviewError; }
+  | { @statusCode status: 409; @body detail: WebReviewError; }
+  | { @statusCode status: 422; @body detail: WebReviewError; }
+  | { @statusCode status: 500; @body detail: WebReviewError; }
+  | { @statusCode status: 503; @body detail: WebReviewError; };
+
+@get
+@route("/api/v1/web/tasks/{id}/mentions")
+@operationId("GetMentions")
+@tag("web")
+op getMentions(@path id: string, @query session_id?: string, @query q?: string): WebMentions | WebReviewFailure;
+
+@get
+@route("/api/v1/web/tasks/{id}/changes")
+@operationId("GetChanges")
+@tag("web")
+op getChanges(@path id: string, @query session_id?: string): WebChanges | WebReviewFailure;
+
+@get
+@route("/api/v1/web/tasks/{id}/diff")
+@operationId("GetDiff")
+@tag("web")
+op getDiff(
+  @path id: string,
+  /** Expected root from Changes, not authority to select a checkout. */
+  @query root: string,
+  @query path: string,
+  @query session_id?: string,
+): WebDiff | WebReviewFailure | { @statusCode status: 400; @body detail: ErrorDetail; };
+
 /** Session summary row displayed in the selected project's session list. */
 model WebSessionSummary {
+  waiting: boolean;
   stopped_by?: string;
   id: string;
   local_id: string;
@@ -1331,8 +1473,25 @@ model TranscriptEntry {
   subagent?: TranscriptSubagentCall;
 }
 
-/** Full session detail together with its projected transcript snapshot at last_event_seq. */
+/** Ordered event, action or settlement. Several entries may share a cursor. */
+model WebSessionActivity {
+  cursor: int64;
+  /** Session event sequence; zero for an action without a transcript event. */
+  seq: int64;
+  prompt_number: int64;
+  created_at: utcDateTime;
+  kind: string;
+  /** Zero-based index in the same response's entries. */
+  entry_index?: integer;
+  action?: WebAction;
+  outcome?: WebSessionOutcome;
+  stopped_by?: string;
+}
+
+/** Transcript at last_event_seq and ordered history at the enclosing task cursor. */
 model SessionDetailResponse {
+  cursor: int64;
+  history: WebSessionActivity[];
   project_key: string;
   session: WebSessionDetail;
   last_event_seq: int64;

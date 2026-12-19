@@ -91,6 +91,7 @@ function makeSession(overrides: Partial<WebSessionDetail> = {}): WebSessionDetai
     physical_cwd: '/repo',
     status: 'running',
     description: 'Implement feature',
+    waiting: false,
     has_write_fault: false,
     created_at: '2026-12-17T08:00:00Z',
     updated_at: '2026-12-17T08:01:00Z',
@@ -125,6 +126,8 @@ function makeDetailResponse(
 ): SessionDetailResponse {
   return {
     project_key: 'p_abc',
+    cursor: seq,
+    history: [],
     session: makeSession({ id, last_event_seq: seq }),
     last_event_seq: seq,
     entries,

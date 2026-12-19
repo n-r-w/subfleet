@@ -105,6 +105,9 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		"/api/v1/web/operations/{operationId}": "GetOperation",
 		"/api/v1/web/tasks/outcomes":           "GetTaskOutcomes",
 		"/api/v1/web/tasks/{id}":               "GetTask",
+		"/api/v1/web/tasks/{id}/mentions":      "GetMentions",
+		"/api/v1/web/tasks/{id}/changes":       "GetChanges",
+		"/api/v1/web/tasks/{id}/diff":          "GetDiff",
 	} {
 		resource := contract.Paths[path]
 		if id != "GetTasks" {
@@ -167,6 +170,19 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		}
 	}
 	schemas := contract.Components.Schemas
+	// Assert one action contract covers both task updates and ordered session history.
+	for _, name := range []string{"WebTaskActivity", "WebSessionActivity"} {
+		require.Equal(t, "#/components/schemas/WebAction", schemas[name].Properties["action"].Ref)
+		require.Equal(t, "int64", schemas[name].Properties["seq"].Format)
+	}
+	for _, name := range []string{"WebTask", "WebSessionDetail", "WebSessionSummary"} {
+		require.Contains(t, schemas[name].Required, "waiting")
+	}
+	require.Subset(t, schemas["SessionDetailResponse"].Required, []string{"cursor", "history"})
+	require.Contains(t, schemas["WebSessionActivity"].Properties, "entry_index")
+	for _, name := range []string{"tool_id", "tool_subject", "tool_args", "tool_failed", "file_links"} {
+		require.Contains(t, schemas["WebChatItem"].Properties, name)
+	}
 	for _, name := range []string{"TranscriptEntry", "TranscriptToolArgument", "WebFileResponse"} {
 		links := schemas[name].Properties["file_links"]
 		require.NotNil(t, links.Items)

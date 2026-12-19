@@ -117,25 +117,25 @@ func (e HistoryOutcome) Valid() bool {
 
 // Defines values for HistoryOutputKind.
 const (
-	Diagnostic HistoryOutputKind = "diagnostic"
-	Text       HistoryOutputKind = "text"
-	Thinking   HistoryOutputKind = "thinking"
-	ToolCall   HistoryOutputKind = "tool_call"
-	ToolResult HistoryOutputKind = "tool_result"
+	HistoryOutputKindDiagnostic HistoryOutputKind = "diagnostic"
+	HistoryOutputKindText       HistoryOutputKind = "text"
+	HistoryOutputKindThinking   HistoryOutputKind = "thinking"
+	HistoryOutputKindToolCall   HistoryOutputKind = "tool_call"
+	HistoryOutputKindToolResult HistoryOutputKind = "tool_result"
 )
 
 // Valid indicates whether the value is a known member of the HistoryOutputKind enum.
 func (e HistoryOutputKind) Valid() bool {
 	switch e {
-	case Diagnostic:
+	case HistoryOutputKindDiagnostic:
 		return true
-	case Text:
+	case HistoryOutputKindText:
 		return true
-	case Thinking:
+	case HistoryOutputKindThinking:
 		return true
-	case ToolCall:
+	case HistoryOutputKindToolCall:
 		return true
-	case ToolResult:
+	case HistoryOutputKindToolResult:
 		return true
 	default:
 		return false
@@ -418,6 +418,57 @@ func (e TranscriptToolState) Valid() bool {
 	}
 }
 
+// Defines values for WebActionTool.
+const (
+	SubagentSend  WebActionTool = "subagent_send"
+	SubagentStart WebActionTool = "subagent_start"
+	SubagentWait  WebActionTool = "subagent_wait"
+)
+
+// Valid indicates whether the value is a known member of the WebActionTool enum.
+func (e WebActionTool) Valid() bool {
+	switch e {
+	case SubagentSend:
+		return true
+	case SubagentStart:
+		return true
+	case SubagentWait:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebChangePreview.
+const (
+	WebChangePreviewBinary       WebChangePreview = "binary"
+	WebChangePreviewConflict     WebChangePreview = "conflict"
+	WebChangePreviewInaccessible WebChangePreview = "inaccessible"
+	WebChangePreviewOversized    WebChangePreview = "oversized"
+	WebChangePreviewSubmodule    WebChangePreview = "submodule"
+	WebChangePreviewText         WebChangePreview = "text"
+)
+
+// Valid indicates whether the value is a known member of the WebChangePreview enum.
+func (e WebChangePreview) Valid() bool {
+	switch e {
+	case WebChangePreviewBinary:
+		return true
+	case WebChangePreviewConflict:
+		return true
+	case WebChangePreviewInaccessible:
+		return true
+	case WebChangePreviewOversized:
+		return true
+	case WebChangePreviewSubmodule:
+		return true
+	case WebChangePreviewText:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFileErrorCode.
 const (
 	WebFileErrorFileNotFound     WebFileErrorCode = "file_not_found"
@@ -508,6 +559,84 @@ func (e WebMode) Valid() bool {
 	case WebModeLAN:
 		return true
 	case WebModeLocal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebReviewErrorCode.
+const (
+	WebReviewErrorCodeGitUnavailable   WebReviewErrorCode = "git_unavailable"
+	WebReviewErrorCodeMissingDirectory WebReviewErrorCode = "missing_directory"
+	WebReviewErrorCodeNotRepository    WebReviewErrorCode = "not_repository"
+	WebReviewErrorCodeProtected        WebReviewErrorCode = "protected"
+	WebReviewErrorCodeReadError        WebReviewErrorCode = "read_error"
+	WebReviewErrorCodeStale            WebReviewErrorCode = "stale"
+	WebReviewErrorCodeUnknownDirectory WebReviewErrorCode = "unknown_directory"
+	WebReviewErrorCodeUnknownSession   WebReviewErrorCode = "unknown_session"
+	WebReviewErrorCodeUnknownTask      WebReviewErrorCode = "unknown_task"
+)
+
+// Valid indicates whether the value is a known member of the WebReviewErrorCode enum.
+func (e WebReviewErrorCode) Valid() bool {
+	switch e {
+	case WebReviewErrorCodeGitUnavailable:
+		return true
+	case WebReviewErrorCodeMissingDirectory:
+		return true
+	case WebReviewErrorCodeNotRepository:
+		return true
+	case WebReviewErrorCodeProtected:
+		return true
+	case WebReviewErrorCodeReadError:
+		return true
+	case WebReviewErrorCodeStale:
+		return true
+	case WebReviewErrorCodeUnknownDirectory:
+		return true
+	case WebReviewErrorCodeUnknownSession:
+		return true
+	case WebReviewErrorCodeUnknownTask:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebReviewProblemCode.
+const (
+	WebReviewProblemCodeGitUnavailable   WebReviewProblemCode = "git_unavailable"
+	WebReviewProblemCodeMissingDirectory WebReviewProblemCode = "missing_directory"
+	WebReviewProblemCodeNotRepository    WebReviewProblemCode = "not_repository"
+	WebReviewProblemCodeProtected        WebReviewProblemCode = "protected"
+	WebReviewProblemCodeReadError        WebReviewProblemCode = "read_error"
+	WebReviewProblemCodeStale            WebReviewProblemCode = "stale"
+	WebReviewProblemCodeUnknownDirectory WebReviewProblemCode = "unknown_directory"
+	WebReviewProblemCodeUnknownSession   WebReviewProblemCode = "unknown_session"
+	WebReviewProblemCodeUnknownTask      WebReviewProblemCode = "unknown_task"
+)
+
+// Valid indicates whether the value is a known member of the WebReviewProblemCode enum.
+func (e WebReviewProblemCode) Valid() bool {
+	switch e {
+	case WebReviewProblemCodeGitUnavailable:
+		return true
+	case WebReviewProblemCodeMissingDirectory:
+		return true
+	case WebReviewProblemCodeNotRepository:
+		return true
+	case WebReviewProblemCodeProtected:
+		return true
+	case WebReviewProblemCodeReadError:
+		return true
+	case WebReviewProblemCodeStale:
+		return true
+	case WebReviewProblemCodeUnknownDirectory:
+		return true
+	case WebReviewProblemCodeUnknownSession:
+		return true
+	case WebReviewProblemCodeUnknownTask:
 		return true
 	default:
 		return false
@@ -1025,11 +1154,13 @@ type SessionOutcome string
 // SessionStatus defines model for Session.Status.
 type SessionStatus string
 
-// SessionDetailResponse Full session detail together with its projected transcript snapshot at last_event_seq.
+// SessionDetailResponse Transcript at last_event_seq and ordered history at the enclosing task cursor.
 type SessionDetailResponse struct {
-	Entries      []TranscriptEntry `json:"entries"`
-	LastEventSeq int64             `json:"last_event_seq"`
-	ProjectKey   string            `json:"project_key"`
+	Cursor       int64                `json:"cursor"`
+	Entries      []TranscriptEntry    `json:"entries"`
+	History      []WebSessionActivity `json:"history"`
+	LastEventSeq int64                `json:"last_event_seq"`
+	ProjectKey   string               `json:"project_key"`
 
 	// Session Full metadata for a selected session, including live storage fault overlay.
 	Session       WebSessionDetail  `json:"session"`
@@ -1189,6 +1320,77 @@ type TranscriptToolArgument struct {
 // TranscriptToolState Execution lifecycle state of a projected generic tool entry.
 type TranscriptToolState string
 
+// WebAction Verified invocation. Replace by id on later stream phases; order by invoked.
+type WebAction struct {
+	Any             bool              `json:"any"`
+	CallerAttempt   *int64            `json:"caller_attempt,omitempty"`
+	CallerPrompt    *int64            `json:"caller_prompt,omitempty"`
+	CallerSessionId *string           `json:"caller_session_id,omitempty"`
+	Diagnostic      *string           `json:"diagnostic,omitempty"`
+	Effect          *int64            `json:"effect,omitempty"`
+	Id              string            `json:"id"`
+	Invoked         int64             `json:"invoked"`
+	InvokedAt       time.Time         `json:"invoked_at"`
+	Owner           string            `json:"owner"`
+	Returned        *int64            `json:"returned,omitempty"`
+	TargetAttempt   *int64            `json:"target_attempt,omitempty"`
+	TargetCursor    *int64            `json:"target_cursor,omitempty"`
+	TargetId        *string           `json:"target_id,omitempty"`
+	TargetPrompt    *int64            `json:"target_prompt,omitempty"`
+	TargetSeq       *int64            `json:"target_seq,omitempty"`
+	Targets         []WebActionTarget `json:"targets"`
+	TimedOut        *bool             `json:"timed_out,omitempty"`
+	TimeoutSeconds  float64           `json:"timeout_seconds"`
+	Tool            WebActionTool     `json:"tool"`
+}
+
+// WebActionTool defines model for WebAction.Tool.
+type WebActionTool string
+
+// WebActionTarget One requested target. Only returned results have an outcome.
+type WebActionTarget struct {
+	Attempt    *int64  `json:"attempt,omitempty"`
+	Diagnostic *string `json:"diagnostic,omitempty"`
+	LocalId    string  `json:"local_id"`
+
+	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
+	Outcome   *WebSessionOutcome `json:"outcome,omitempty"`
+	SessionId *string            `json:"session_id,omitempty"`
+	StoppedBy *string            `json:"stopped_by,omitempty"`
+}
+
+// WebChange defines model for WebChange.
+type WebChange struct {
+	Diagnostic *string          `json:"diagnostic,omitempty"`
+	Index      WebChangeLayer   `json:"index"`
+	Original   *string          `json:"original,omitempty"`
+	Path       string           `json:"path"`
+	Preview    WebChangePreview `json:"preview"`
+	Worktree   WebChangeLayer   `json:"worktree"`
+}
+
+// WebChangePreview defines model for WebChange.Preview.
+type WebChangePreview string
+
+// WebChangeLayer defines model for WebChangeLayer.
+type WebChangeLayer struct {
+	Lines  *WebLineCounts `json:"lines,omitempty"`
+	Status string         `json:"status"`
+}
+
+// WebChanges defines model for WebChanges.
+type WebChanges struct {
+	Branch          *string     `json:"branch,omitempty"`
+	Files           []WebChange `json:"files"`
+	InitialGitError *string     `json:"initial_git_error,omitempty"`
+
+	// Restricted Some changes were excluded by host policy. Empty files need not mean clean.
+	Restricted bool                 `json:"restricted"`
+	Root       string               `json:"root"`
+	Unborn     bool                 `json:"unborn"`
+	Workspaces []WebReviewWorkspace `json:"workspaces"`
+}
+
 // WebChat defines model for WebChat.
 type WebChat struct {
 	AttemptId *int64       `json:"attempt_id,omitempty"`
@@ -1209,19 +1411,24 @@ type WebChat struct {
 
 // WebChatItem Stable item coordinates within a managed attempt. A full update replaces prior deltas.
 type WebChatItem struct {
-	AttemptId int64       `json:"attempt_id"`
-	CallId    *string     `json:"call_id,omitempty"`
-	Delivery  *string     `json:"delivery,omitempty"`
-	Delta     *bool       `json:"delta,omitempty"`
-	Error     *string     `json:"error,omitempty"`
-	Images    *[]WebImage `json:"images,omitempty"`
-	ItemId    string      `json:"item_id"`
+	AttemptId int64                 `json:"attempt_id"`
+	CallId    *string               `json:"call_id,omitempty"`
+	Delivery  *string               `json:"delivery,omitempty"`
+	Delta     *bool                 `json:"delta,omitempty"`
+	Error     *string               `json:"error,omitempty"`
+	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
+	Images    *[]WebImage           `json:"images,omitempty"`
+	ItemId    string                `json:"item_id"`
 
 	// MessageId Stable identity of the original direct or queued instruction.
-	MessageId *int64  `json:"message_id,omitempty"`
-	TargetId  *string `json:"target_id,omitempty"`
-	Text      *string `json:"text,omitempty"`
-	Tool      *string `json:"tool,omitempty"`
+	MessageId   *int64         `json:"message_id,omitempty"`
+	TargetId    *string        `json:"target_id,omitempty"`
+	Text        *string        `json:"text,omitempty"`
+	Tool        *string        `json:"tool,omitempty"`
+	ToolArgs    map[string]any `json:"tool_args,omitzero"`
+	ToolFailed  *bool          `json:"tool_failed,omitempty"`
+	ToolId      *string        `json:"tool_id,omitempty"`
+	ToolSubject *string        `json:"tool_subject,omitempty"`
 }
 
 // WebCommandError defines model for WebCommandError.
@@ -1266,6 +1473,17 @@ type WebCreateTask struct {
 	PhysicalCwd   string  `json:"physical_cwd"`
 	Revision      string  `json:"revision"`
 	Workflow      *string `json:"workflow,omitempty"`
+}
+
+// WebDiff defines model for WebDiff.
+type WebDiff struct {
+	File WebChange `json:"file"`
+
+	// Index HEAD to index.
+	Index string `json:"index"`
+
+	// Worktree Index to working copy, or an untracked addition.
+	Worktree string `json:"worktree"`
 }
 
 // WebEditMessage defines model for WebEditMessage.
@@ -1354,6 +1572,18 @@ type WebLaunchOptions struct {
 	Workflows      []string `json:"workflows"`
 }
 
+// WebLineCounts defines model for WebLineCounts.
+type WebLineCounts struct {
+	Added   int `json:"added"`
+	Removed int `json:"removed"`
+}
+
+// WebMentions defines model for WebMentions.
+type WebMentions struct {
+	Paths     []string `json:"paths"`
+	Truncated bool     `json:"truncated"`
+}
+
 // WebMessage defines model for WebMessage.
 type WebMessage struct {
 	CapabilityRevision *int64 `json:"capability_revision,omitempty"`
@@ -1435,10 +1665,61 @@ type WebResumeQueue struct {
 	Revision    int64  `json:"revision"`
 }
 
+// WebReviewError defines model for WebReviewError.
+type WebReviewError struct {
+	Code            WebReviewErrorCode `json:"code"`
+	Error           string             `json:"error"`
+	InitialGitError *string            `json:"initial_git_error,omitempty"`
+
+	// Workspaces Keep other checkouts navigable if the selected checkout failed.
+	Workspaces *[]WebReviewWorkspace `json:"workspaces,omitempty"`
+}
+
+// WebReviewErrorCode defines model for WebReviewError.Code.
+type WebReviewErrorCode string
+
+// WebReviewProblem defines model for WebReviewProblem.
+type WebReviewProblem struct {
+	Code  WebReviewProblemCode `json:"code"`
+	Error string               `json:"error"`
+}
+
+// WebReviewProblemCode defines model for WebReviewProblem.Code.
+type WebReviewProblemCode string
+
+// WebReviewWorkspace defines model for WebReviewWorkspace.
+type WebReviewWorkspace struct {
+	PhysicalCwd string            `json:"physical_cwd"`
+	Problem     *WebReviewProblem `json:"problem,omitempty"`
+	Root        *string           `json:"root,omitempty"`
+	SessionId   *string           `json:"session_id,omitempty"`
+	Shared      bool              `json:"shared"`
+}
+
 // WebSelection defines model for WebSelection.
 type WebSelection struct {
 	Model    string `json:"model"`
 	Thinking string `json:"thinking"`
+}
+
+// WebSessionActivity Ordered event, action or settlement. Several entries may share a cursor.
+type WebSessionActivity struct {
+	// Action Verified invocation. Replace by id on later stream phases; order by invoked.
+	Action    *WebAction `json:"action,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	Cursor    int64      `json:"cursor"`
+
+	// EntryIndex Zero-based index in the same response's entries.
+	EntryIndex *int   `json:"entry_index,omitempty"`
+	Kind       string `json:"kind"`
+
+	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
+	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
+	PromptNumber int64              `json:"prompt_number"`
+
+	// Seq Session event sequence; zero for an action without a transcript event.
+	Seq       int64   `json:"seq"`
+	StoppedBy *string `json:"stopped_by,omitempty"`
 }
 
 // WebSessionDetail Full metadata for a selected session, including live storage fault overlay.
@@ -1478,6 +1759,7 @@ type WebSessionDetail struct {
 	Thinking      *string          `json:"thinking,omitempty"`
 	TurnStartedAt *time.Time       `json:"turn_started_at,omitempty"`
 	UpdatedAt     time.Time        `json:"updated_at"`
+	Waiting       bool             `json:"waiting"`
 
 	// WriteFault The original failure and its delivery classification.
 	WriteFault *Failure `json:"write_fault,omitempty"`
@@ -1518,6 +1800,7 @@ type WebSessionSummary struct {
 	Status    WebSessionStatus `json:"status"`
 	StoppedBy *string          `json:"stopped_by,omitempty"`
 	UpdatedAt time.Time        `json:"updated_at"`
+	Waiting   bool             `json:"waiting"`
 
 	// WriteFault The original failure and its delivery classification.
 	WriteFault *Failure `json:"write_fault,omitempty"`
@@ -1590,19 +1873,22 @@ type WebStreamTranscriptPatches struct {
 
 // WebTask External means observation only, never a claim about the external client's availability or completion.
 type WebTask struct {
-	ActiveCount      int              `json:"active_count"`
-	Configuration    *string          `json:"configuration,omitempty"`
-	Cwd              *string          `json:"cwd,omitempty"`
-	Id               string           `json:"id"`
-	Initiator        *string          `json:"initiator,omitempty"`
-	Kind             WebTaskKind      `json:"kind"`
-	LatestActivityAt time.Time        `json:"latest_activity_at"`
-	Origin           WebTaskOrigin    `json:"origin"`
-	PhysicalCwd      *string          `json:"physical_cwd,omitempty"`
-	Project          WebTaskProject   `json:"project"`
-	Status           WebTaskStatus    `json:"status"`
-	Title            string           `json:"title"`
-	Workflow         *WebTaskWorkflow `json:"workflow,omitempty"`
+	ActiveCount      int            `json:"active_count"`
+	Configuration    *string        `json:"configuration,omitempty"`
+	Cwd              *string        `json:"cwd,omitempty"`
+	Id               string         `json:"id"`
+	Initiator        *string        `json:"initiator,omitempty"`
+	Kind             WebTaskKind    `json:"kind"`
+	LatestActivityAt time.Time      `json:"latest_activity_at"`
+	Origin           WebTaskOrigin  `json:"origin"`
+	PhysicalCwd      *string        `json:"physical_cwd,omitempty"`
+	Project          WebTaskProject `json:"project"`
+	Status           WebTaskStatus  `json:"status"`
+	Title            string         `json:"title"`
+
+	// Waiting An outstanding wait by this task's current turn, independent of active_count.
+	Waiting  bool             `json:"waiting"`
+	Workflow *WebTaskWorkflow `json:"workflow,omitempty"`
 }
 
 // WebTaskOrigin defines model for WebTask.Origin.
@@ -1613,6 +1899,9 @@ type WebTaskStatus string
 
 // WebTaskActivity defines model for WebTaskActivity.
 type WebTaskActivity struct {
+	// Action Verified invocation. Replace by id on later stream phases; order by invoked.
+	Action *WebAction `json:"action,omitempty"`
+
 	// Chat Stable item coordinates within a managed attempt. A full update replaces prior deltas.
 	Chat      *WebChatItem `json:"chat,omitempty"`
 	CreatedAt time.Time    `json:"created_at"`
@@ -1622,6 +1911,7 @@ type WebTaskActivity struct {
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
 	PromptNumber *int64             `json:"prompt_number,omitempty"`
+	Seq          *int64             `json:"seq,omitempty"`
 	SessionId    *string            `json:"session_id,omitempty"`
 	StoppedBy    *string            `json:"stopped_by,omitempty"`
 
@@ -1884,6 +2174,25 @@ type GetTaskParams struct {
 	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// GetChangesParams defines parameters for GetChanges.
+type GetChangesParams struct {
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+}
+
+// GetDiffParams defines parameters for GetDiff.
+type GetDiffParams struct {
+	// Root Expected root from Changes, not authority to select a checkout.
+	Root      string  `form:"root" json:"root"`
+	Path      string  `form:"path" json:"path"`
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+}
+
+// GetMentionsParams defines parameters for GetMentions.
+type GetMentionsParams struct {
+	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Q         *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
 // WithdrawMessageParams defines parameters for WithdrawMessage.
 type WithdrawMessageParams struct {
 	OperationId string `form:"operation_id" json:"operation_id"`
@@ -1973,8 +2282,17 @@ type ServerInterface interface {
 	// (PATCH /api/v1/web/tasks/{id})
 	RenameTask(w http.ResponseWriter, r *http.Request, id string)
 
+	// (GET /api/v1/web/tasks/{id}/changes)
+	GetChanges(w http.ResponseWriter, r *http.Request, id string, params GetChangesParams)
+
+	// (GET /api/v1/web/tasks/{id}/diff)
+	GetDiff(w http.ResponseWriter, r *http.Request, id string, params GetDiffParams)
+
 	// (GET /api/v1/web/tasks/{id}/images/{part})
 	GetMessageImage(w http.ResponseWriter, r *http.Request, id string, part string)
+
+	// (GET /api/v1/web/tasks/{id}/mentions)
+	GetMentions(w http.ResponseWriter, r *http.Request, id string, params GetMentionsParams)
 
 	// (POST /api/v1/web/tasks/{id}/messages)
 	SendMessage(w http.ResponseWriter, r *http.Request, id string)
@@ -2497,6 +2815,116 @@ func (siw *ServerInterfaceWrapper) RenameTask(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetChanges operation middleware
+func (siw *ServerInterfaceWrapper) GetChanges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetChangesParams
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetChanges(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDiff operation middleware
+func (siw *ServerInterfaceWrapper) GetDiff(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetDiffParams
+
+	// ------------- Required query parameter "root" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "root", r.URL.Query(), &params.Root, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "root"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "root", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDiff(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMessageImage operation middleware
 func (siw *ServerInterfaceWrapper) GetMessageImage(w http.ResponseWriter, r *http.Request) {
 
@@ -2523,6 +2951,61 @@ func (siw *ServerInterfaceWrapper) GetMessageImage(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMessageImage(w, r, id, part)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMentions operation middleware
+func (siw *ServerInterfaceWrapper) GetMentions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetMentionsParams
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMentions(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2977,7 +3460,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/outcomes", wrapper.GetTaskOutcomes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.RenameTask)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/changes", wrapper.GetChanges)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff", wrapper.GetDiff)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/images/{part}", wrapper.GetMessageImage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/mentions", wrapper.GetMentions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/messages", wrapper.SendMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/open", wrapper.OpenTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue", wrapper.QueueMessage)
@@ -3775,6 +4261,234 @@ func (response RenameTask500JSONResponse) VisitRenameTaskResponse(w http.Respons
 	return err
 }
 
+type GetChangesRequestObject struct {
+	Id     string `json:"id"`
+	Params GetChangesParams
+}
+
+type GetChangesResponseObject interface {
+	VisitGetChangesResponse(w http.ResponseWriter) error
+}
+
+type GetChanges200JSONResponse WebChanges
+
+func (response GetChanges200JSONResponse) VisitGetChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChanges403JSONResponse WebReviewError
+
+func (response GetChanges403JSONResponse) VisitGetChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChanges404JSONResponse WebReviewError
+
+func (response GetChanges404JSONResponse) VisitGetChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChanges409JSONResponse WebReviewError
+
+func (response GetChanges409JSONResponse) VisitGetChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChanges422JSONResponse WebReviewError
+
+func (response GetChanges422JSONResponse) VisitGetChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChanges500JSONResponse WebReviewError
+
+func (response GetChanges500JSONResponse) VisitGetChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChanges503JSONResponse WebReviewError
+
+func (response GetChanges503JSONResponse) VisitGetChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiffRequestObject struct {
+	Id     string `json:"id"`
+	Params GetDiffParams
+}
+
+type GetDiffResponseObject interface {
+	VisitGetDiffResponse(w http.ResponseWriter) error
+}
+
+type GetDiff200JSONResponse WebDiff
+
+func (response GetDiff200JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiff400JSONResponse ErrorDetail
+
+func (response GetDiff400JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiff403JSONResponse WebReviewError
+
+func (response GetDiff403JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiff404JSONResponse WebReviewError
+
+func (response GetDiff404JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiff409JSONResponse WebReviewError
+
+func (response GetDiff409JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiff422JSONResponse WebReviewError
+
+func (response GetDiff422JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiff500JSONResponse WebReviewError
+
+func (response GetDiff500JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiff503JSONResponse WebReviewError
+
+func (response GetDiff503JSONResponse) VisitGetDiffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMessageImageRequestObject struct {
 	Id   string `json:"id"`
 	Part string `json:"part"`
@@ -3848,6 +4562,113 @@ func (response GetMessageImage500JSONResponse) VisitGetMessageImageResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMentionsRequestObject struct {
+	Id     string `json:"id"`
+	Params GetMentionsParams
+}
+
+type GetMentionsResponseObject interface {
+	VisitGetMentionsResponse(w http.ResponseWriter) error
+}
+
+type GetMentions200JSONResponse WebMentions
+
+func (response GetMentions200JSONResponse) VisitGetMentionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMentions403JSONResponse WebReviewError
+
+func (response GetMentions403JSONResponse) VisitGetMentionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMentions404JSONResponse WebReviewError
+
+func (response GetMentions404JSONResponse) VisitGetMentionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMentions409JSONResponse WebReviewError
+
+func (response GetMentions409JSONResponse) VisitGetMentionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMentions422JSONResponse WebReviewError
+
+func (response GetMentions422JSONResponse) VisitGetMentionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMentions500JSONResponse WebReviewError
+
+func (response GetMentions500JSONResponse) VisitGetMentionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMentions503JSONResponse WebReviewError
+
+func (response GetMentions503JSONResponse) VisitGetMentionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4534,8 +5355,17 @@ type StrictServerInterface interface {
 	// (PATCH /api/v1/web/tasks/{id})
 	RenameTask(ctx context.Context, request RenameTaskRequestObject) (RenameTaskResponseObject, error)
 
+	// (GET /api/v1/web/tasks/{id}/changes)
+	GetChanges(ctx context.Context, request GetChangesRequestObject) (GetChangesResponseObject, error)
+
+	// (GET /api/v1/web/tasks/{id}/diff)
+	GetDiff(ctx context.Context, request GetDiffRequestObject) (GetDiffResponseObject, error)
+
 	// (GET /api/v1/web/tasks/{id}/images/{part})
 	GetMessageImage(ctx context.Context, request GetMessageImageRequestObject) (GetMessageImageResponseObject, error)
+
+	// (GET /api/v1/web/tasks/{id}/mentions)
+	GetMentions(ctx context.Context, request GetMentionsRequestObject) (GetMentionsResponseObject, error)
 
 	// (POST /api/v1/web/tasks/{id}/messages)
 	SendMessage(ctx context.Context, request SendMessageRequestObject) (SendMessageResponseObject, error)
@@ -4985,6 +5815,60 @@ func (sh *strictHandler) RenameTask(w http.ResponseWriter, r *http.Request, id s
 	}
 }
 
+// GetChanges operation middleware
+func (sh *strictHandler) GetChanges(w http.ResponseWriter, r *http.Request, id string, params GetChangesParams) {
+	var request GetChangesRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetChanges(ctx, request.(GetChangesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetChanges")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetChangesResponseObject); ok {
+		if err := validResponse.VisitGetChangesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetDiff operation middleware
+func (sh *strictHandler) GetDiff(w http.ResponseWriter, r *http.Request, id string, params GetDiffParams) {
+	var request GetDiffRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetDiff(ctx, request.(GetDiffRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDiff")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDiffResponseObject); ok {
+		if err := validResponse.VisitGetDiffResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMessageImage operation middleware
 func (sh *strictHandler) GetMessageImage(w http.ResponseWriter, r *http.Request, id string, part string) {
 	var request GetMessageImageRequestObject
@@ -5005,6 +5889,33 @@ func (sh *strictHandler) GetMessageImage(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMessageImageResponseObject); ok {
 		if err := validResponse.VisitGetMessageImageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMentions operation middleware
+func (sh *strictHandler) GetMentions(w http.ResponseWriter, r *http.Request, id string, params GetMentionsParams) {
+	var request GetMentionsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMentions(ctx, request.(GetMentionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMentions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMentionsResponseObject); ok {
+		if err := validResponse.VisitGetMentionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

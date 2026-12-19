@@ -9,6 +9,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
 // WorkbenchUsecase provides managed-only commands and receipt reconciliation.
@@ -78,6 +79,13 @@ var (
 	// ErrUnknownSession reports that the requested session ID does not exist.
 	ErrUnknownSession = errors.New("unknown session")
 )
+
+// ReviewUsecase resolves the selected member before reading workspace data.
+type ReviewUsecase interface {
+	Mentions(context.Context, ReviewTarget, string) (Mentions, error)
+	Changes(context.Context, ReviewTarget) (Changes, error)
+	Diff(context.Context, ReviewTarget, string, string) (review.Diff, error)
+}
 
 // FileUsecase inspects and opens only transcript-authorized files.
 type FileUsecase interface {

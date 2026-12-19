@@ -245,7 +245,14 @@ func verifyTaskStream(
 			var event operator.WebTaskActivity
 			require.NoError(t, json.Unmarshal([]byte(f.data), &event))
 			require.Equal(t, fmt.Sprint(view.Cursor), f.id)
-			require.Equal(t, "full", *event.Chat.Text)
+			require.Equal(t, "[full](subfleet.yaml)", *event.Chat.Text)
+			require.NotNil(t, event.Chat.FileLinks)
+			require.Equal(t, view.Timeline[len(view.Timeline)-1].Chat.FileLinks, event.Chat.FileLinks)
+			link := (*event.Chat.FileLinks)[0]
+			file, readErr := client.GetWebFileWithResponse(ctx, link.Token)
+			require.NoError(t, readErr)
+			require.NotNil(t, file.JSON200)
+			require.Equal(t, filepath.Join(*view.Task.PhysicalCwd, "subfleet.yaml"), file.JSON200.Path)
 			require.Equal(t, "reply", event.Chat.ItemId)
 			break
 		}

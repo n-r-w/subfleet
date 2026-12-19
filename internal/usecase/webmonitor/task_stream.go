@@ -39,7 +39,7 @@ func (s *transcriptStream) readTask(ctx context.Context) error {
 	}
 	for i := range page {
 		event := taskSignal(web.StreamEventTaskActivity)
-		event.Activity = mo.Some(web.TaskActivity(page[i]))
+		event.Activity = mo.Some(s.service.taskActivity(s.task, &page[i]))
 		s.cursor = page[i].Cursor
 		s.pending = append(s.pending, event)
 	}

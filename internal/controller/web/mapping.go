@@ -27,15 +27,12 @@ func mapProjectSummary(p *ProjectSummary) webapi.ProjectSummary {
 }
 
 func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
-	var outcome *webapi.WebSessionOutcome
-	if value, ok := s.Outcome.Get(); ok {
-		outcome = new(webapi.WebSessionOutcome(value))
-	}
 	var contextOnly *bool
 	if s.ContextOnly {
 		contextOnly = new(true)
 	}
 	return webapi.WebSessionSummary{
+		Waiting:            s.Waiting,
 		StoppedBy:          s.StoppedBy.ToPointer(),
 		Id:                 s.ID,
 		LocalId:            s.LocalID,
@@ -47,7 +44,7 @@ func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
 		Cwd:                s.CWD,
 		PhysicalCwd:        s.PhysicalCWD,
 		Status:             webapi.WebSessionStatus(s.Status),
-		Outcome:            outcome,
+		Outcome:            mapOutcome(s.Outcome),
 		Description:        s.Description,
 		HasWriteFault:      s.HasWriteFault,
 		WriteFault:         mapFailure(s.WriteFault),
@@ -63,11 +60,8 @@ func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
 
 func mapWebSessionDetail(d *SessionDetail) webapi.WebSessionDetail {
 	s := &d.Summary
-	var outcome *webapi.WebSessionOutcome
-	if value, ok := s.Outcome.Get(); ok {
-		outcome = new(webapi.WebSessionOutcome(value))
-	}
 	return webapi.WebSessionDetail{
+		Waiting:            s.Waiting,
 		StoppedBy:          s.StoppedBy.ToPointer(),
 		Id:                 s.ID,
 		LocalId:            s.LocalID,
@@ -79,7 +73,7 @@ func mapWebSessionDetail(d *SessionDetail) webapi.WebSessionDetail {
 		Cwd:                s.CWD,
 		PhysicalCwd:        s.PhysicalCWD,
 		Status:             webapi.WebSessionStatus(s.Status),
-		Outcome:            outcome,
+		Outcome:            mapOutcome(s.Outcome),
 		Description:        s.Description,
 		HasWriteFault:      s.HasWriteFault,
 		WriteFault:         mapFailure(s.WriteFault),

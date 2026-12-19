@@ -130,6 +130,7 @@ func mapTask(task *Task) webapi.WebTask {
 		run = new(mapTaskWorkflow(&w))
 	}
 	return webapi.WebTask{
+		Waiting:          task.Waiting,
 		Id:               task.ID,
 		Kind:             webapi.WebTaskKind(task.Kind),
 		Title:            task.Title,
@@ -167,34 +168,37 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 	if value, ok := item.Workflow.Get(); ok {
 		event = new(mapWorkflowEvent(&value))
 	}
-	var outcome *webapi.WebSessionOutcome
-	if value, ok := item.Outcome.Get(); ok {
-		outcome = new(webapi.WebSessionOutcome(value))
-	}
 	var entry *webapi.WebChatItem
 	if c, ok := item.Chat.Get(); ok {
 		entry = &webapi.WebChatItem{
-			Images:    optionalImages(c.Images),
-			AttemptId: c.AttemptID,
-			MessageId: mo.EmptyableToOption(c.MessageID).ToPointer(),
-			ItemId:    c.ID,
-			Text:      mo.EmptyableToOption(c.Text).ToPointer(),
-			CallId:    mo.EmptyableToOption(c.CallID).ToPointer(),
-			Tool:      mo.EmptyableToOption(c.Tool).ToPointer(),
-			Delta:     mo.EmptyableToOption(c.Delta).ToPointer(),
-			TargetId:  mo.EmptyableToOption(c.TargetID).ToPointer(),
-			Delivery:  mo.EmptyableToOption(string(c.Delivery)).ToPointer(),
-			Error:     mo.EmptyableToOption(c.Diagnostic).ToPointer(),
+			FileLinks:   mapFileLinks(item.FileLinks),
+			ToolId:      optionalStringPtr(c.ToolID),
+			ToolSubject: optionalStringPtr(c.ToolSubject),
+			ToolArgs:    c.ToolArgs,
+			ToolFailed:  mo.EmptyableToOption(c.ToolFailed).ToPointer(),
+			Images:      optionalImages(c.Images),
+			AttemptId:   c.AttemptID,
+			MessageId:   mo.EmptyableToOption(c.MessageID).ToPointer(),
+			ItemId:      c.ID,
+			Text:        mo.EmptyableToOption(c.Text).ToPointer(),
+			CallId:      mo.EmptyableToOption(c.CallID).ToPointer(),
+			Tool:        mo.EmptyableToOption(c.Tool).ToPointer(),
+			Delta:       mo.EmptyableToOption(c.Delta).ToPointer(),
+			TargetId:    mo.EmptyableToOption(c.TargetID).ToPointer(),
+			Delivery:    mo.EmptyableToOption(string(c.Delivery)).ToPointer(),
+			Error:       mo.EmptyableToOption(c.Diagnostic).ToPointer(),
 		}
 	}
 	return webapi.WebTaskActivity{
+		Action:       mapAction(item.Action),
+		Seq:          item.Seq.ToPointer(),
 		Chat:         entry,
 		Cursor:       item.Cursor,
 		Kind:         string(item.Kind),
 		CreatedAt:    item.CreatedAt,
 		SessionId:    item.SessionID.ToPointer(),
 		PromptNumber: item.PromptNumber.ToPointer(),
-		Outcome:      outcome,
+		Outcome:      mapOutcome(item.Outcome),
 		StoppedBy:    item.StoppedBy.ToPointer(),
 		Workflow:     event,
 	}

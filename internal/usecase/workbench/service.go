@@ -24,6 +24,8 @@ type Reviewer struct {
 	files   ReviewFiles
 }
 
+var _ web.ReviewUsecase = (*Reviewer)(nil)
+
 // NewReviewer binds host reads to durable origins.
 func NewReviewer(origins ReviewOrigins, files ReviewFiles) *Reviewer {
 	return &Reviewer{

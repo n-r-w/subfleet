@@ -897,6 +897,145 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - web
+  /api/v1/web/tasks/{id}/changes:
+    get:
+      operationId: GetChanges
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebChanges'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+      tags:
+        - web
+  /api/v1/web/tasks/{id}/diff:
+    get:
+      operationId: GetDiff
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: root
+          in: query
+          required: true
+          description: Expected root from Changes, not authority to select a checkout.
+          schema:
+            type: string
+          explode: false
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebDiff'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+      tags:
+        - web
   /api/v1/web/tasks/{id}/images/{part}:
     get:
       operationId: GetMessageImage
@@ -935,6 +1074,72 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+  /api/v1/web/tasks/{id}/mentions:
+    get:
+      operationId: GetMentions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: session_id
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebMentions'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReviewError'
       tags:
         - web
   /api/v1/web/tasks/{id}/messages:
@@ -2127,12 +2332,21 @@ components:
     SessionDetailResponse:
       type: object
       required:
+        - cursor
+        - history
         - project_key
         - session
         - last_event_seq
         - entries
         - subagent_roles
       properties:
+        cursor:
+          type: integer
+          format: int64
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebSessionActivity'
         project_key:
           type: string
         session:
@@ -2148,7 +2362,7 @@ components:
           type: object
           additionalProperties:
             type: string
-      description: Full session detail together with its projected transcript snapshot at last_event_seq.
+      description: Transcript at last_event_seq and ordered history at the enclosing task cursor.
     Sessions:
       type: object
       required:
@@ -2500,6 +2714,159 @@ components:
         - TranscriptToolPending
         - TranscriptToolSucceeded
         - TranscriptToolFailed
+    WebAction:
+      type: object
+      required:
+        - id
+        - owner
+        - tool
+        - invoked
+        - invoked_at
+        - targets
+        - any
+        - timeout_seconds
+      properties:
+        id:
+          type: string
+        owner:
+          type: string
+        tool:
+          type: string
+          enum:
+            - subagent_start
+            - subagent_send
+            - subagent_wait
+        caller_session_id:
+          type: string
+        caller_attempt:
+          type: integer
+          format: int64
+        caller_prompt:
+          type: integer
+          format: int64
+        invoked:
+          type: integer
+          format: int64
+        invoked_at:
+          type: string
+          format: date-time
+        effect:
+          type: integer
+          format: int64
+        returned:
+          type: integer
+          format: int64
+        target_id:
+          type: string
+        target_attempt:
+          type: integer
+          format: int64
+        target_prompt:
+          type: integer
+          format: int64
+        target_seq:
+          type: integer
+          format: int64
+        target_cursor:
+          type: integer
+          format: int64
+        targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebActionTarget'
+        any:
+          type: boolean
+        timeout_seconds:
+          type: number
+          format: double
+        timed_out:
+          type: boolean
+        diagnostic:
+          type: string
+      description: Verified invocation. Replace by id on later stream phases; order by invoked.
+    WebActionTarget:
+      type: object
+      required:
+        - local_id
+      properties:
+        local_id:
+          type: string
+        session_id:
+          type: string
+        attempt:
+          type: integer
+          format: int64
+        outcome:
+          $ref: '#/components/schemas/WebSessionOutcome'
+        stopped_by:
+          type: string
+        diagnostic:
+          type: string
+      description: One requested target. Only returned results have an outcome.
+    WebChange:
+      type: object
+      required:
+        - path
+        - index
+        - worktree
+        - preview
+      properties:
+        path:
+          type: string
+        original:
+          type: string
+        index:
+          $ref: '#/components/schemas/WebChangeLayer'
+        worktree:
+          $ref: '#/components/schemas/WebChangeLayer'
+        preview:
+          type: string
+          enum:
+            - text
+            - binary
+            - oversized
+            - conflict
+            - submodule
+            - inaccessible
+        diagnostic:
+          type: string
+    WebChangeLayer:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+        lines:
+          $ref: '#/components/schemas/WebLineCounts'
+    WebChanges:
+      type: object
+      required:
+        - root
+        - unborn
+        - restricted
+        - files
+        - workspaces
+      properties:
+        root:
+          type: string
+        branch:
+          type: string
+        unborn:
+          type: boolean
+        restricted:
+          type: boolean
+          description: Some changes were excluded by host policy. Empty files need not mean clean.
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebChange'
+        workspaces:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebReviewWorkspace'
+        initial_git_error:
+          type: string
     WebChat:
       type: object
       required:
@@ -2542,6 +2909,22 @@ components:
         - attempt_id
         - item_id
       properties:
+        file_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptFileLink'
+        tool_id:
+          type: string
+        tool_subject:
+          type: string
+        tool_args:
+          type: object
+          additionalProperties: {}
+          x-omitzero: true
+          x-omitempty: false
+          x-go-type-skip-optional-pointer: true
+        tool_failed:
+          type: boolean
         images:
           type: array
           items:
@@ -2664,6 +3047,21 @@ components:
           type: string
       allOf:
         - $ref: '#/components/schemas/WebWorkspace'
+    WebDiff:
+      type: object
+      required:
+        - file
+        - index
+        - worktree
+      properties:
+        file:
+          $ref: '#/components/schemas/WebChange'
+        index:
+          type: string
+          description: HEAD to index.
+        worktree:
+          type: string
+          description: Index to working copy, or an untracked addition.
     WebEditMessage:
       type: object
       required:
@@ -2861,6 +3259,28 @@ components:
           type: array
           items:
             type: string
+    WebLineCounts:
+      type: object
+      required:
+        - added
+        - removed
+      properties:
+        added:
+          type: integer
+        removed:
+          type: integer
+    WebMentions:
+      type: object
+      required:
+        - paths
+        - truncated
+      properties:
+        paths:
+          type: array
+          items:
+            type: string
+        truncated:
+          type: boolean
     WebMessage:
       type: object
       properties:
@@ -3013,6 +3433,54 @@ components:
           format: int64
       allOf:
         - $ref: '#/components/schemas/WebIntent'
+    WebReviewError:
+      type: object
+      properties:
+        workspaces:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebReviewWorkspace'
+          description: Keep other checkouts navigable if the selected checkout failed.
+        initial_git_error:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/WebReviewProblem'
+    WebReviewProblem:
+      type: object
+      required:
+        - code
+        - error
+      properties:
+        code:
+          type: string
+          enum:
+            - unknown_task
+            - unknown_session
+            - unknown_directory
+            - missing_directory
+            - git_unavailable
+            - not_repository
+            - stale
+            - protected
+            - read_error
+        error:
+          type: string
+    WebReviewWorkspace:
+      type: object
+      required:
+        - physical_cwd
+        - shared
+      properties:
+        session_id:
+          type: string
+        physical_cwd:
+          type: string
+        root:
+          type: string
+        shared:
+          type: boolean
+        problem:
+          $ref: '#/components/schemas/WebReviewProblem'
     WebSelection:
       type: object
       required:
@@ -3023,9 +3491,44 @@ components:
           type: string
         thinking:
           type: string
+    WebSessionActivity:
+      type: object
+      required:
+        - cursor
+        - seq
+        - prompt_number
+        - created_at
+        - kind
+      properties:
+        cursor:
+          type: integer
+          format: int64
+        seq:
+          type: integer
+          format: int64
+          description: Session event sequence; zero for an action without a transcript event.
+        prompt_number:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        kind:
+          type: string
+        entry_index:
+          type: integer
+          description: Zero-based index in the same response's entries.
+        action:
+          $ref: '#/components/schemas/WebAction'
+        outcome:
+          $ref: '#/components/schemas/WebSessionOutcome'
+        stopped_by:
+          type: string
+      description: Ordered event, action or settlement. Several entries may share a cursor.
     WebSessionDetail:
       type: object
       required:
+        - waiting
         - id
         - local_id
         - orchestrator_id
@@ -3045,6 +3548,8 @@ components:
         - last_event_seq
         - has_runtime
       properties:
+        waiting:
+          type: boolean
         stopped_by:
           type: string
         id:
@@ -3144,6 +3649,7 @@ components:
     WebSessionSummary:
       type: object
       required:
+        - waiting
         - id
         - local_id
         - orchestrator_id
@@ -3159,6 +3665,8 @@ components:
         - updated_at
         - latest_activity_at
       properties:
+        waiting:
+          type: boolean
         stopped_by:
           type: string
         id:
@@ -3341,6 +3849,7 @@ components:
     WebTask:
       type: object
       required:
+        - waiting
         - id
         - kind
         - title
@@ -3350,6 +3859,9 @@ components:
         - active_count
         - latest_activity_at
       properties:
+        waiting:
+          type: boolean
+          description: An outstanding wait by this task's current turn, independent of active_count.
         id:
           type: string
         kind:
@@ -3395,6 +3907,11 @@ components:
         - created_at
         - kind
       properties:
+        action:
+          $ref: '#/components/schemas/WebAction'
+        seq:
+          type: integer
+          format: int64
         stopped_by:
           type: string
         chat:

@@ -17,6 +17,7 @@ import (
 
 	branch "github.com/n-r-w/subfleet/internal/domain/branch"
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
+	review "github.com/n-r-w/subfleet/internal/domain/review"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -148,6 +149,75 @@ func (m *MockWorkbenchUsecase) Stop(arg0 context.Context, arg1 string, arg2 bran
 func (mr *MockWorkbenchUsecaseMockRecorder) Stop(arg0, arg1, arg2, arg3 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Stop", reflect.TypeOf((*MockWorkbenchUsecase)(nil).Stop), arg0, arg1, arg2, arg3)
+}
+
+// MockReviewUsecase is a mock of ReviewUsecase interface.
+type MockReviewUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockReviewUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockReviewUsecaseMockRecorder is the mock recorder for MockReviewUsecase.
+type MockReviewUsecaseMockRecorder struct {
+	mock *MockReviewUsecase
+}
+
+// NewMockReviewUsecase creates a new mock instance.
+func NewMockReviewUsecase(ctrl *gomock.Controller) *MockReviewUsecase {
+	mock := &MockReviewUsecase{ctrl: ctrl}
+	mock.recorder = &MockReviewUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockReviewUsecase) EXPECT() *MockReviewUsecaseMockRecorder {
+	return m.recorder
+}
+
+// Changes mocks base method.
+func (m *MockReviewUsecase) Changes(arg0 context.Context, arg1 ReviewTarget) (Changes, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Changes", arg0, arg1)
+	ret0, _ := ret[0].(Changes)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Changes indicates an expected call of Changes.
+func (mr *MockReviewUsecaseMockRecorder) Changes(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Changes", reflect.TypeOf((*MockReviewUsecase)(nil).Changes), arg0, arg1)
+}
+
+// Diff mocks base method.
+func (m *MockReviewUsecase) Diff(arg0 context.Context, arg1 ReviewTarget, arg2, arg3 string) (review.Diff, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Diff", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(review.Diff)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Diff indicates an expected call of Diff.
+func (mr *MockReviewUsecaseMockRecorder) Diff(arg0, arg1, arg2, arg3 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Diff", reflect.TypeOf((*MockReviewUsecase)(nil).Diff), arg0, arg1, arg2, arg3)
+}
+
+// Mentions mocks base method.
+func (m *MockReviewUsecase) Mentions(arg0 context.Context, arg1 ReviewTarget, arg2 string) (Mentions, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Mentions", arg0, arg1, arg2)
+	ret0, _ := ret[0].(Mentions)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Mentions indicates an expected call of Mentions.
+func (mr *MockReviewUsecaseMockRecorder) Mentions(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Mentions", reflect.TypeOf((*MockReviewUsecase)(nil).Mentions), arg0, arg1, arg2)
 }
 
 // MockFileUsecase is a mock of FileUsecase interface.

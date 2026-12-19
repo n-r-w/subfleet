@@ -15,18 +15,18 @@ import (
 )
 
 // The review token is a snapshot, not an authorization credential.
-type review struct {
+type stopReview struct {
 	Target      branch.Target
 	Generations []branch.Generation
 }
 
-func (r *review) decode(token string) bool {
+func (r *stopReview) decode(token string) bool {
 	data, err := base64.RawURLEncoding.DecodeString(token)
 	return err == nil && json.Unmarshal(data, r) == nil
 }
 
 func scopeResponse(scope branch.Scope) (webapi.WebStopScope, error) {
-	snapshot := review{
+	snapshot := stopReview{
 		Target:      scope.Target,
 		Generations: lo.Map(scope.Members, func(n branch.Node, _ int) branch.Generation { return n.Generation }),
 	}
@@ -67,7 +67,7 @@ func (s *Service) StopWork(
 	req webapi.StopWorkRequestObject,
 ) (webapi.StopWorkResponseObject, error) {
 	b := req.Body
-	var snapshot review
+	var snapshot stopReview
 	if !snapshot.decode(b.ScopeToken) || snapshot.Target.Task != b.TaskId ||
 		snapshot.Target.Session != lo.FromPtr(b.SessionId) || b.SessionId != nil && *b.SessionId == "" {
 		const message = "Review the selected branch again."

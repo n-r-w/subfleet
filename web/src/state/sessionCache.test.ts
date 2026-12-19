@@ -38,6 +38,8 @@ it('refreshes only unchanged references from a snapshot overtaken by SSE', () =>
     tool_args: [{ key: 'path', value: 'x', file_links: old }],
   };
   const snapshot = {
+    cursor: 4,
+    history: [],
     session: { id: 's', status: 'running' } as WebSessionDetail,
     last_event_seq: 4,
     project_key: 'p',

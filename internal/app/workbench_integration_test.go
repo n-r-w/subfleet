@@ -421,6 +421,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	const delayed = "delayed-send"
 	if scenario == "tool" {
 		checkManagedActions(t, ctx, daemon.db, id, delayed, snapshot().Chat.Epoch)
+		require.True(t, snapshot().Task.Waiting)
 	}
 	if scenario == "restart" {
 		pending, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
@@ -490,9 +491,10 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.NoError(t, uc.NewOutputEvent(1, native).ForAttempt(1).Publish(ctx, open.events))
 		require.NoError(t, barrier(uc.TurnAccepted))
 		assertNativeTool(t, ctx, daemon.db, id, native)
+		assertPublicTool(t, snapshot(), native)
 		submittedDone <- nil
 		settled := uc.NewSettlementEvent(1, execution.Settlement{
-			Response:     "full",
+			Response:     "[full](subfleet.yaml)",
 			Failure:      nil,
 			Stopped:      false,
 			NonResumable: false,
@@ -559,6 +561,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		// Assert only the stale command failed. No fault, lost result or detached child.
 		require.ErrorIs(t, err, mcpuc.ErrStaleCall)
 		require.Equal(t, view.Sessions, snapshot().Sessions)
+		checkReview(t, ctx, client, id, child.Id, dir, cfgPath)
 		require.NoError(t, daemon.executor.Send(ctx, id, child.LocalId, "next"))
 	}
 	if scenario == "output" {

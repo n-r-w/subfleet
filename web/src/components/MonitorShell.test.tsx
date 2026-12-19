@@ -19,6 +19,7 @@ const SAMPLE_SESSIONS: WebSessionSummary[] = [
     physical_cwd: '/work/alpha-repo',
     status: 'running',
     description: 'Cached task description',
+    waiting: false,
     has_write_fault: false,
     created_at: PRIOR_DAY_ISO,
     updated_at: PRIOR_DAY_ISO,

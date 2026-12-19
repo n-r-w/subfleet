@@ -182,7 +182,7 @@ func (s *Service) GetSessionDetail(
 		}
 	}
 
-	sessionCWD := cmp.Or(detail.Summary.CWD, detail.Summary.PhysicalCWD)
+	sessionCWD := detail.Summary.PhysicalCWD
 	projected := projector.Entries()
 	entries := make([]webcontroller.TranscriptEntry, 0, len(projected))
 	for i := range projected {

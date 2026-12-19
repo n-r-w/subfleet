@@ -274,6 +274,23 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 	require.Equal(t, sessionID, snapshot.Sessions[0].Id)
 	require.Equal(t, snapshot.Task.Id, snapshot.Sessions[0].RootOrchestratorId)
 	require.Nil(t, snapshot.Chat)
+	// Act through the same listener using an observed origin, then select its actual session.
+	rootChanges := doHTTPRequest(t, ctx, client, http.MethodGet, taskURL+"/changes", lanHost, nil)
+	require.Equal(t, http.StatusUnprocessableEntity, rootChanges.StatusCode)
+	var unavailable webapi.WebReviewError
+	require.NoError(t, json.UnmarshalRead(rootChanges.Body, &unavailable))
+	closeBody(t, rootChanges)
+	// Assert an inferred directory grants no access, but its member can still be selected.
+	require.Equal(t, webapi.WebReviewErrorCodeUnknownDirectory, unavailable.Code)
+	require.Len(t, *unavailable.Workspaces, 2)
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "member.txt"), []byte("member"), 0o600))
+	member := doHTTPRequest(t, ctx, client, http.MethodGet, taskURL+"/mentions?session_id="+sessionID, lanHost, nil)
+	require.Equal(t, http.StatusOK, member.StatusCode)
+	var suggestions webapi.WebMentions
+	require.NoError(t, json.UnmarshalRead(member.Body, &suggestions))
+	closeBody(t, member)
+	require.Equal(t, []string{"member.txt"}, suggestions.Paths)
+
 	// Act with a valid managed command against an external task on the trusted LAN.
 	media, body := upload.Body(t, map[string]string{"operation_id": "external", "text": "ignored"})
 	send, err := http.NewRequestWithContext(ctx, http.MethodPost, taskURL+"/messages", body)
@@ -417,6 +434,11 @@ agents:
   worker:
     backend: fake-pi
     description: Test worker
+  auditor:
+    backend: fake-pi
+    description: Assigned worker
+    workflows: [audit]
+    initial_workflow: audit
 `, flows, bin)
 	daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
 	defer stop()
@@ -463,6 +485,12 @@ agents:
 	require.Equal(t, run["run_id"], before.JSON200.Timeline[0].Workflow.RunId)
 	require.Equal(t, before.JSON200.Cursor, before.JSON200.Timeline[0].Cursor)
 
+	// Arrange a task subscription before any action, starting after the standalone activation.
+	taskStream, taskReader := openSSEStream(t, ctx, baseURL+"/api/v1/web/stream?task=orch-1", "",
+		http.Header{"Last-Event-ID": {fmt.Sprint(before.JSON200.Cursor)}})
+	defer func() { _ = taskStream.Body.Close() }()
+	requireSSEConnected(t, taskReader)
+
 	// Act by replacing the run and starting a delegate under that same owner.
 	next := callMCPTool(t, ctx, mcpSession, "workflow_activate", map[string]any{
 		"orchestrator_token": token, "workflow_id": "review", "run_id": run["run_id"], "revision": 1,
@@ -508,6 +536,7 @@ agents:
 		}
 	}
 	require.Positive(t, settlement)
+	checkActionReplay(t, ctx, client, taskReader, after.JSON200)
 	outcomes, err := client.GetTaskOutcomesWithResponse(ctx)
 	require.NoError(t, err)
 	require.NotNil(t, outcomes.JSON200)
@@ -590,6 +619,48 @@ agents:
 	cancelStream1()
 	_ = resp1.Body.Close()
 
+	// Act by reloading the session after the follow-up settled.
+	detail, err := client.GetSessionDetailWithResponse(ctx, sessionID)
+	require.NoError(t, err)
+	require.NotNil(t, detail.JSON200)
+	// Assert each prompt and result retain their order and original entry references.
+	var prompts []string
+	var finished []int64
+	var previous int64
+	for _, item := range detail.JSON200.History {
+		require.GreaterOrEqual(t, item.Cursor, previous)
+		previous = item.Cursor
+		if item.EntryIndex != nil {
+			entry := detail.JSON200.Entries[*item.EntryIndex]
+			if entry.Kind == operator.TranscriptEntryPrompt {
+				prompts = append(prompts, *entry.Text)
+			}
+		}
+		if item.Outcome != nil {
+			require.Equal(t, operator.WebSessionOutcomeCompleted, *item.Outcome)
+			finished = append(finished, item.PromptNumber)
+		}
+	}
+	require.Equal(t, []string{"first prompt", "second prompt"}, prompts)
+	require.Equal(t, []int64{1, 2}, finished)
+	require.GreaterOrEqual(t, detail.JSON200.Cursor, previous)
+	// Act by reloading the parent after the same delegate completed twice.
+	second, err := client.GetTaskWithResponse(ctx, "orch-1", &operator.GetTaskParams{})
+	require.NoError(t, err)
+	require.NotNil(t, second.JSON200)
+	// Assert a send points to the new prompt, not the original start or a duplicate session.
+	require.Len(t, second.JSON200.Sessions, 1)
+	var sends int
+	for _, item := range second.JSON200.Timeline {
+		if item.Action != nil && item.Action.Tool == operator.SubagentSend {
+			sends++
+			require.Equal(t, sessionID, *item.Action.TargetId)
+			require.EqualValues(t, 2, *item.Action.TargetPrompt)
+			require.Greater(t, *item.Action.TargetSeq, turn1LastSeq)
+		}
+	}
+	require.Equal(t, 1, sends)
+
 	// Act by committing turn 3 while disconnected, then reconnecting with Last-Event-ID.
 	_ = callMCPTool(t, ctx, mcpSession, "subagent_send", map[string]any{
 		"orchestrator_token": token,
@@ -632,6 +703,40 @@ agents:
 		}
 	}
 	require.Positive(t, reconnectPatches)
+
+	// Act by assigning a workflow in another session on the same task.
+	callMCPTool(t, ctx, mcpSession, "subagent_start", map[string]any{
+		"orchestrator_token": token, "subagent": "auditor", "prompt": "review",
+		"cwd": workDir, "description": "Workflow history",
+	})
+	// Assert the live workflow event points to the exact entry in the reloaded session.
+	for {
+		frame := readSSEFrame(t, taskReader)
+		if frame.event != "task_activity" {
+			continue
+		}
+		var event operator.WebTaskActivity
+		require.NoError(t, json.Unmarshal([]byte(frame.data), &event))
+		if event.Workflow == nil || event.SessionId == nil {
+			continue
+		}
+		require.Equal(t, "audit", event.Workflow.WorkflowId)
+		reloaded, e := client.GetSessionDetailWithResponse(ctx, *event.SessionId)
+		require.NoError(t, e)
+		require.NotNil(t, reloaded.JSON200)
+		var assigned bool
+		for _, h := range reloaded.JSON200.History {
+			if h.Cursor == event.Cursor {
+				require.Equal(t, event.Seq, &h.Seq)
+				entry := reloaded.JSON200.Entries[*h.EntryIndex]
+				require.Equal(t, event.Workflow.RunId, entry.Workflow.RunId)
+				require.Equal(t, event.Workflow.Revision, entry.Workflow.Revision)
+				assigned = true
+			}
+		}
+		require.True(t, assigned)
+		break
+	}
 }
 
 // TestWebMonitorConcurrentShutdownWithActiveSSEClients verifies dual listeners drain concurrently with SSE clients.

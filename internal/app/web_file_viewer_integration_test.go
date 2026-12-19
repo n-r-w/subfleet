@@ -284,12 +284,18 @@ func liveViewerLinks(
 	targets []string,
 ) (string, map[string]string) {
 	t.Helper()
-	// Arrange an idle session and subscribe before the turn that references the files.
+	// Arrange a session through an alias, then move the alias away from its physical checkout.
+	alias := filepath.Join(t.TempDir(), "workspace")
+	require.NoError(t, os.Symlink(cwd, alias))
 	session := connectTestMCP(t, ctx, "http://"+daemon.Addr()+mcpwire.Path)
 	defer func() { _ = session.Close() }()
 	owner := callMCPTool(t, ctx, session, "init", map[string]any{})["orchestrator_token"]
 	started := callMCPTool(t, ctx, session, "subagent_start", map[string]any{
-		"orchestrator_token": owner, "subagent": "worker", "cwd": cwd, "prompt": "ready", "description": "Viewer test",
+		"orchestrator_token": owner,
+		"subagent":           "worker",
+		"cwd":                alias,
+		"prompt":             "ready",
+		"description":        "Viewer test",
 	})
 	id, ok := started["session_id"].(string)
 	require.True(t, ok)
@@ -303,7 +309,11 @@ func liveViewerLinks(
 		)
 	}
 	wait()
+	require.NoError(t, os.Remove(alias))
+	require.NoError(t, os.Symlink(t.TempDir(), alias))
 	before := viewerSnapshot(t, e, id)
+	require.Equal(t, alias, before.Session.Cwd)
+	require.Equal(t, cwd, before.Session.PhysicalCwd)
 	url := fmt.Sprintf("%s/api/v1/web/stream?session=%s&after_seq=%d", e.base, id, before.LastEventSeq)
 	resp, reader := openSSEStream(t, ctx, url, e.host, nil)
 	defer func() { _ = resp.Body.Close() }()

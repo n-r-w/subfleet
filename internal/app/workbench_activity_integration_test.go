@@ -3,7 +3,10 @@
 package app
 
 import (
+	"bufio"
 	"context"
+	"encoding/json/v2"
+	"fmt"
 	"testing"
 	"time"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -23,6 +27,99 @@ import (
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
+
+func checkActionReplay(
+	t *testing.T,
+	ctx context.Context,
+	client *operator.ClientWithResponses,
+	reader *bufio.Reader,
+	snapshot *operator.WebTaskResponse,
+) {
+	t.Helper()
+	// Act by draining the subscription through the last observed wait and settlement.
+	var events []operator.WebTaskActivity
+	for {
+		frame := readSSEFrame(t, reader)
+		if frame.event != "task_activity" {
+			continue
+		}
+		var event operator.WebTaskActivity
+		require.NoError(t, json.Unmarshal([]byte(frame.data), &event))
+		require.Equal(t, fmt.Sprint(event.Cursor), frame.id)
+		events = append(events, event)
+		if event.Cursor >= snapshot.Cursor {
+			break
+		}
+	}
+	// Assert live workflow events and action phases refer to the same facts folded into the snapshot.
+	require.Equal(t, snapshot.Timeline[1:3], events[:2])
+	start := snapshot.Timeline[3].Action
+	require.NotNil(t, start)
+	require.Equal(t, "subagent_start", string(start.Tool))
+	require.Equal(t, snapshot.Sessions[0].Id, *start.TargetId)
+	require.NotNil(t, start.TargetSeq)
+	var wait *operator.WebAction
+	for _, item := range snapshot.Timeline[4:] {
+		if item.Action != nil {
+			wait = item.Action
+		}
+	}
+	require.NotNil(t, wait)
+	require.Equal(t, "subagent_wait", string(wait.Tool))
+	require.False(t, *wait.TimedOut)
+	require.Len(t, wait.Targets, 1)
+	require.Equal(t, *start.TargetId, *wait.Targets[0].SessionId)
+	require.Equal(t, operator.WebSessionOutcomeCompleted, *wait.Targets[0].Outcome)
+	var phases []operator.WebAction
+	var seq *int64
+	for _, event := range events {
+		if event.Action != nil && event.Action.Id == wait.Id {
+			phases = append(phases, *event.Action)
+		}
+		if event.Outcome != nil {
+			seq = event.Seq
+		}
+	}
+	require.Len(t, phases, 2)
+	require.Nil(t, phases[0].Returned)
+	require.Nil(t, phases[0].Targets[0].Outcome)
+	require.Equal(t, *wait, phases[1])
+	// Act by following the verified start into the session's transcript.
+	detail, err := client.GetSessionDetailWithResponse(ctx, *start.TargetId)
+	require.NoError(t, err)
+	require.NotNil(t, detail.JSON200)
+	// Assert the same acceptance and settlement are addressable across all three views.
+	var accepted, settled bool
+	for _, h := range detail.JSON200.History {
+		if h.Seq == *start.TargetSeq {
+			require.Equal(t, start.TargetCursor, &h.Cursor)
+			require.Equal(t, "first prompt", *detail.JSON200.Entries[*h.EntryIndex].Text)
+			accepted = true
+		}
+		if h.Outcome != nil {
+			require.Equal(t, &h.Seq, seq)
+			settled = true
+		}
+	}
+	require.True(t, accepted && settled)
+}
+
+func assertPublicTool(t *testing.T, view *operator.WebTaskResponse, native execution.Progress) {
+	t.Helper()
+	// Assert the public diagnostic carries the original native metadata, not a verified wait.
+	require.False(t, view.Task.Waiting)
+	var found bool
+	for _, ev := range view.Timeline {
+		if ev.Chat != nil && ev.Chat.ToolId != nil && *ev.Chat.ToolId == native.ToolID {
+			require.Nil(t, ev.Action)
+			require.Equal(t, native.Args, ev.Chat.ToolArgs)
+			require.Equal(t, native.Subject, *ev.Chat.ToolSubject)
+			require.True(t, *ev.Chat.ToolFailed)
+			found = true
+		}
+	}
+	require.True(t, found)
+}
 
 func assertNativeTool(t *testing.T, ctx context.Context, db *sqlite.Service, id string, native execution.Progress) {
 	t.Helper()

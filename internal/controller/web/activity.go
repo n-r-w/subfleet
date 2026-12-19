@@ -1,0 +1,72 @@
+package web
+
+import (
+	"github.com/samber/lo"
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+)
+
+func mapOutcome(value mo.Option[execution.Outcome]) *webapi.WebSessionOutcome {
+	outcome, ok := value.Get()
+	if !ok {
+		return nil
+	}
+	return new(webapi.WebSessionOutcome(outcome))
+}
+
+func mapAction(value mo.Option[delegation.Action]) *webapi.WebAction {
+	a, ok := value.Get()
+	if !ok {
+		return nil
+	}
+	return &webapi.WebAction{
+		Id:              a.ID,
+		Owner:           a.Owner,
+		Tool:            webapi.WebActionTool(a.Tool),
+		CallerSessionId: a.CallerSessionID.ToPointer(),
+		CallerAttempt:   a.CallerAttempt.ToPointer(),
+		CallerPrompt:    a.CallerPrompt.ToPointer(),
+		Invoked:         a.Invoked,
+		InvokedAt:       a.InvokedAt,
+		Effect:          a.Effect.ToPointer(),
+		Returned:        a.Returned.ToPointer(),
+		TargetId:        a.TargetID.ToPointer(),
+		TargetAttempt:   a.TargetAttempt.ToPointer(),
+		TargetPrompt:    a.TargetPrompt.ToPointer(),
+		TargetSeq:       a.TargetSeq.ToPointer(),
+		TargetCursor:    a.TargetCursor.ToPointer(),
+		Targets: lo.Map(a.Targets, func(t delegation.Target, _ int) webapi.WebActionTarget {
+			return webapi.WebActionTarget{
+				LocalId:    t.LocalID,
+				SessionId:  t.SessionID.ToPointer(),
+				Attempt:    t.Attempt.ToPointer(),
+				Outcome:    mapOutcome(t.Outcome),
+				StoppedBy:  t.StoppedBy.ToPointer(),
+				Diagnostic: t.Diagnostic.ToPointer(),
+			}
+		}),
+		Any:            a.Any,
+		TimeoutSeconds: a.Timeout.Seconds(),
+		TimedOut:       a.TimedOut.ToPointer(),
+		Diagnostic:     a.Diagnostic.ToPointer(),
+	}
+}
+
+func mapSessionHistory(items []SessionActivity) []webapi.WebSessionActivity {
+	return lo.Map(items, func(item SessionActivity, _ int) webapi.WebSessionActivity {
+		return webapi.WebSessionActivity{
+			Cursor:       item.Cursor,
+			Seq:          item.Seq,
+			PromptNumber: item.PromptNumber,
+			CreatedAt:    item.CreatedAt,
+			Kind:         string(item.Kind),
+			EntryIndex:   item.EntryIndex.ToPointer(),
+			Action:       mapAction(item.Action),
+			Outcome:      mapOutcome(item.Outcome),
+			StoppedBy:    item.StoppedBy.ToPointer(),
+		}
+	})
+}

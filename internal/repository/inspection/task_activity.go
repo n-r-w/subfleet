@@ -139,7 +139,7 @@ func taskSlice(
  coalesce(a.phase,m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
  ` + "coalesce(m.outcome," + settlementOutcome + `),
  case when m.outcome='stopped' then 'user' else json_extract(x.payload_json,'$.stopped_by') end,
- m.id,coalesce(t.attempt_id,m.attempt_id,0),coalesce(a.call_id,m.item_id,''),
+ m.id,coalesce(o.physical_cwd,''),coalesce(t.attempt_id,m.attempt_id,0),coalesce(a.call_id,m.item_id,''),
  coalesce(CASE WHEN m.kind='input_sent' THEN msg.body ELSE m.body END,''),
  CASE WHEN m.kind='input_sent' THEN msg.id ELSE 0 END,
  CASE WHEN m.kind='input_sent' THEN msg.images ELSE op.images END,
@@ -150,6 +150,7 @@ func taskSlice(
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
  LEFT JOIN managed_events m ON m.id=a.managed_event
+ LEFT JOIN orchestrators o ON o.id=m.owner
  LEFT JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id
  LEFT JOIN managed_operations op ON m.kind='` + string(execution.TurnSteered) + `'
  AND op.id=m.item_id AND op.owner=m.owner
@@ -195,7 +196,7 @@ func taskSlice(
 			&item.Kind,
 			&ms,
 			&item.Outcome, &item.StoppedBy,
-			&eventID,
+			&eventID, &item.ManagedCWD,
 			&fact.AttemptID,
 			&fact.ID,
 			&fact.Text, &fact.MessageID, &images,

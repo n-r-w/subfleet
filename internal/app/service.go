@@ -213,6 +213,7 @@ func New(
 		webFiles,
 		lifecycle,
 		workbench.New(agents, dirs, queries, executor, branches),
+		workbench.NewReviewer(queries, projectdir.NewReview(hostFiles)),
 	)
 	var webHandler http.Handler
 	if webListener != nil {

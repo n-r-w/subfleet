@@ -17,6 +17,7 @@ function makeDetail(overrides: Partial<WebSessionDetail> = {}): WebSessionDetail
     status: 'suspended',
     outcome: 'completed',
     description: 'Compact header verification',
+    waiting: false,
     has_write_fault: false,
     created_at: '2026-12-17T13:09:06Z',
     updated_at: '2026-12-17T13:38:06Z',

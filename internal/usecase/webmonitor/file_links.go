@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
 )
 
@@ -26,6 +27,33 @@ func (s *Service) fileLinks(
 		}
 	}
 	return links
+}
+
+func (s *Service) taskActivity(taskID string, row *ActivityRow) webcontroller.TaskActivity {
+	var targets []fileref.Target
+	// Only complete managed messages carry links. A fragment may not yet contain a full path.
+	if c, ok := row.Chat.Get(); ok && row.ManagedCWD != "" && !c.Delta {
+		switch {
+		case row.Kind == execution.InputSent || row.Kind == execution.TurnSteered:
+			targets = fileref.PlainTargets(c.Text)
+		case row.Kind == execution.EventKind(execution.Text) || row.Kind == execution.TurnFinished:
+			targets = fileref.MarkdownTargets(c.Text, false)
+		}
+	}
+	return webcontroller.TaskActivity{
+		FileLinks:    s.fileLinks(targets, taskID, row.ManagedCWD),
+		Action:       row.Action,
+		Seq:          row.Seq,
+		Chat:         row.Chat,
+		Cursor:       row.Cursor,
+		CreatedAt:    row.CreatedAt,
+		Kind:         row.Kind,
+		SessionID:    row.SessionID,
+		PromptNumber: row.PromptNumber,
+		Outcome:      row.Outcome,
+		StoppedBy:    row.StoppedBy,
+		Workflow:     row.Workflow,
+	}
 }
 
 func toolTargets(key, value string) []fileref.Target {
