@@ -1054,7 +1054,7 @@ details[open] > summary > .sf-chevron,
 .sf-transcript-collapse.ant-collapse
   > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure)
   > .ant-collapse-header {
-  padding: 6px 10px;
+  padding: 6px 7px 6px 10px;
   border-radius: 0;
 }
 
@@ -1080,6 +1080,7 @@ details[open] > summary > .sf-chevron,
   > .ant-collapse-header {
   cursor: default;
   color: var(--sf-text);
+  padding-inline-start: 32px;
 }
 
 .sf-transcript-collapse.ant-collapse
@@ -1127,8 +1128,10 @@ details[open] > summary > .sf-chevron,
 }
 
 .sf-entry-time {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
   font-family: var(--sf-font-mono);
   font-size: 11px;
@@ -1140,19 +1143,38 @@ details[open] > summary > .sf-chevron,
   position: relative;
   margin-left: auto;
 }
+.sf-entry-time > time {
+  transition: opacity 0.12s ease;
+}
 .sf-entry-time .sf-message-copy.ant-btn {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
   opacity: 0;
   pointer-events: none;
+  background: var(--sf-surface-hover);
+  transition: opacity 0.12s ease;
+}
+.sf-entry-time:has(.sf-message-copy:is(:focus-visible, :has(.anticon-check))) > time,
+.sf-entry-panel:is(:hover, :focus-within) .sf-entry-time:has(.sf-message-copy) > time {
+  opacity: 0;
 }
 .sf-entry-time .sf-message-copy:is(:focus-visible, :has(.anticon-check)),
-.sf-entry-panel:is(:hover, .ant-collapse-item-active) .sf-entry-time .sf-message-copy {
+.sf-entry-panel:is(:hover, :focus-within) .sf-entry-time .sf-message-copy {
   opacity: 1;
   pointer-events: auto;
 }
 @media (hover: none) {
-  .sf-entry-time .sf-message-copy.ant-btn {
+  .sf-entry-panel.ant-collapse-item-active .sf-entry-time .sf-message-copy.ant-btn {
+    position: static;
+    transform: none;
     opacity: 1;
     pointer-events: auto;
+    background: transparent;
+  }
+  .sf-entry-panel.ant-collapse-item-active .sf-entry-time:has(.sf-message-copy) > time {
+    opacity: 1;
   }
 }
 /* Keep native browser text selection unobstructed across all transcript bodies. */
