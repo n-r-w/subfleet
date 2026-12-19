@@ -52,14 +52,18 @@ type startupDiagnostics struct {
 // Pi may truncate an HTTP error body inside a quoted header or its array.
 const quotedHeaderPattern = `"(?:\\.|[^"\\])*(?:"|$)`
 
-var noticeCredential = regexp.MustCompile(`(?i)\b((?:authorization|(?:x-)?api-key)"?\s*:\s*|bearer[ \t]+)` +
-	`(?:\[(?:` + quotedHeaderPattern + `|[^\]"])*(?:\]|$)|` + quotedHeaderPattern +
-	`|(?:(?:bearer|basic|token|apikey)[ \t]+)?[^"\s,;}]+)`)
+var (
+	noticeHTTPBody   = regexp.MustCompile(`(?m)(MCP HTTP request failed with status \d+):[^\r\n]*`)
+	noticeCredential = regexp.MustCompile(`(?i)\b((?:authorization|(?:x-)?api-key)"?\s*:\s*|bearer[ \t]+)` +
+		`(?:\[(?:` + quotedHeaderPattern + `|[^\]"])*(?:\]|$)|` + quotedHeaderPattern +
+		`|(?:(?:bearer|basic|token|apikey)[ \t]+)?[^"\s,;}]+)`)
+)
 
 func (d *startupDiagnostics) sanitize(message string) string {
 	if d.proof != "" {
 		message = strings.ReplaceAll(message, d.proof, redactedProof)
 	}
+	message = noticeHTTPBody.ReplaceAllString(message, "$1")
 	return noticeCredential.ReplaceAllString(message, "${1}"+redactedProof)
 }
 

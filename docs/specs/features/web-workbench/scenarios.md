@@ -402,7 +402,7 @@ Also covers FRQ.16.5 and FRQ.16.
 
 **Shall:**
 - Keep the source list accessible on desktop, indicate the current item, support sequential review on a narrow screen and move focus into and out of the review. Dismiss only the intended surface. Backdrop clicks do not activate controls underneath.
-- Treat paging within the worktree as one diff location. Restore the last reviewed file on Forward. Preserve chat position and draft, show current outcomes and never replay a send or stop. Typing, pinning and live activity add no navigation steps.
+- Treat paging within the worktree as one diff location. Restore the last reviewed file on Forward. Preserve chat position and draft, show current outcomes and never replay a send or stop. Typing, toggling panel visibility and live activity add no navigation steps.
 
 ### How to test
 

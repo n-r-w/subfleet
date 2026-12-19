@@ -118,7 +118,10 @@ func TestManagedPiLateWarning(t *testing.T) {
 	require.NoError(t, transport.managed.startup.finish(nil))
 	stream := NewStream(SettlementCallbacks{})
 	line := []byte(`{"type":"extension_ui_request","method":"notify","notifyType":"warning",` +
-		`"message":"slow-peer HTTP 403: Authorization: Bearer secret; test-proof"}`)
+		`"message":"slow-peer HTTP 403: Authorization: Bearer secret; test-proof\n` +
+		`ext-peer: MCP HTTP request failed with status 400: ` +
+		`{\"X-Auth-Token\":[\"tok-canary\"],\"Cookie\":[\"sid-canary\"]}\n` +
+		`other-peer: connection refused"}`)
 	record, ok := framing.DecodeEnvelope(line)
 	require.True(t, ok)
 
@@ -127,7 +130,11 @@ func TestManagedPiLateWarning(t *testing.T) {
 
 	// Assert the operator sees the cause but later failures do not inherit it.
 	require.Contains(t, logs.String(), "slow-peer HTTP 403")
+	require.Contains(t, logs.String(), "ext-peer: MCP HTTP request failed with status 400")
+	require.Contains(t, logs.String(), "other-peer: connection refused")
 	require.NotContains(t, logs.String(), "secret")
+	require.NotContains(t, logs.String(), "tok-canary")
+	require.NotContains(t, logs.String(), "sid-canary")
 	require.NotContains(t, logs.String(), "test-proof")
 	require.EqualError(t, transport.managed.startup.readerFailure(context.Canceled), context.Canceled.Error())
 }

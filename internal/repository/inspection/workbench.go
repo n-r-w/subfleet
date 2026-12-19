@@ -13,6 +13,7 @@ import (
 func (s *Service) KnownDirectories(ctx context.Context) (_ []string, err error) {
 	const query = `SELECT physical_cwd FROM (
  SELECT physical_cwd, initialized_at_ms AS last_used FROM orchestrators
+ UNION ALL SELECT o.physical_cwd, a.created_at_ms FROM session_activity a JOIN orchestrators o ON o.id=a.task_id
  UNION ALL SELECT physical_cwd, last_activity_at_ms FROM sessions
  UNION ALL SELECT physical_cwd, updated_at_ms FROM workflow_runs
 ) WHERE physical_cwd<>''

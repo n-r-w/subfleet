@@ -66,6 +66,37 @@ func TestWorkbenchDirectories(t *testing.T) {
 	require.NotNil(t, options.JSON200)
 	require.Equal(t, []string{repo, hidden}, options.JSON200.Directories)
 
+	// Arrange newer managed chat activity in the older orchestrator without creating a new owner or child.
+	require.NoError(t, daemon.db.Transact(ctx, func(tx *sql.Tx) error {
+		if _, execErr := tx.ExecContext(
+			ctx,
+			`INSERT INTO managed_chats(orchestrator_id, configuration) VALUES ('second', 'pi')`,
+		); execErr != nil {
+			return execErr
+		}
+		const insertConversation = `INSERT INTO managed_conversations(owner, settings, revision, attempt_id, status)
+ VALUES ('second', '{}', 1, 1, 'ready')`
+		if _, execErr := tx.ExecContext(ctx, insertConversation); execErr != nil {
+			return execErr
+		}
+		var eventID int64
+		const insertEvent = `INSERT INTO managed_events(owner, kind, item_id, delta, tool_failed)
+ VALUES ('second', 'text', 'm1', 0, 0) RETURNING id`
+		if scanErr := tx.QueryRowContext(ctx, insertEvent).Scan(&eventID); scanErr != nil {
+			return scanErr
+		}
+		const insertActivity = `INSERT INTO session_activity(task_id, caller_id, created_at_ms, managed_event)
+ VALUES ('second', 'second', 10, ?)`
+		_, insertErr := tx.ExecContext(ctx, insertActivity, eventID)
+		return insertErr
+	}))
+	// Act through the launch options endpoint again.
+	options, err = client.GetLaunchOptionsWithResponse(ctx)
+	// Assert recent managed turn activity promotes that workspace to the front.
+	require.NoError(t, err)
+	require.NotNil(t, options.JSON200)
+	require.Equal(t, []string{hidden, repo}, options.JSON200.Directories)
+
 	// Act without query parameters.
 	initial, err := client.ListDirectoriesWithResponse(ctx, nil)
 	// Assert the daemon starts at home.
