@@ -43,3 +43,7 @@ Separated delegated policy, execution and live observation. Workflow changes now
 [Workbench](operation.md#web-workbench) combines managed chats, read-only external activity, ordered follow-ups, scoped Stop and worktree review. Managed integrations cover Codex, Pi, Antigravity and other compatible ACP assistants. Optional controls depend on the selected driver route and session capabilities. Unverified CLI versions produce a daemon log warning only.
 
 All 19 [scenarios](specs/features/web-workbench/scenarios.md) have relevant tests. Chromium verification used the embedded UI served by a real daemon with a fixture peer. No real provider calls were made; live CLI and model combinations remain unqualified. See the [solution](specs/features/web-workbench/solution.md) and [delivery plan](specs/features/web-workbench/delivery-plan.md).
+
+## RM13[planned]: Web Workbench embedded bottom terminal panel
+
+Add a collapsible, resizable bottom terminal panel to Web Workbench with a top-bar toggle, multi-tab shell sessions anchored to the active chat or subagent worktree directory, lazy-loaded browser emulation (`@xterm/xterm` + fit/web-links addons), and daemon-managed PTY sessions (`creack/pty`) over Origin-checked WebSockets with ring-buffer replay across tab switches and page reloads.
