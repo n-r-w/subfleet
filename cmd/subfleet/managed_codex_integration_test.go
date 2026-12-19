@@ -332,7 +332,7 @@ orchestrator:
 	if scenario == "refusal" || scenario == "wrong-client" {
 		require.Equal(t, "failed", string(*view.Chat.Outcome))
 		require.Equal(t, scenario == "refusal", view.Chat.CanSend)
-		require.False(t, view.Chat.CanOpen)
+		require.Equal(t, scenario == "wrong-client", view.Chat.CanOpen)
 		require.Equal(t, map[string]string{"refusal": "ready", "wrong-client": "failed"}[scenario], view.Chat.Status)
 		require.Equal(
 			t,

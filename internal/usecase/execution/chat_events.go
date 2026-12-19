@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/samber/mo"
@@ -71,14 +70,21 @@ func handleEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		if cause == nil {
 			cause = errors.New(stdioLost)
 		}
-		return failChat(r, cause, false), nil
+		return failChat(r, cause), nil
 	case e.Kind == BackendSessionBound:
 		id := e.BackendID.OrEmpty()
-		if id == "" || r.NativeID != "" && id != r.NativeID {
+		if id == "" {
 			return ManagedChange{}, ErrStaleHandle
+		}
+		if r.NativeID != "" {
+			if id != r.NativeID {
+				return ManagedChange{}, ErrStaleHandle
+			}
+			return ManagedChange{}, nil
 		}
 		c.Event = execution.BackendBound
 		c.Record.NativeID = id
+		c.Record.ProvisionalID = mo.None[string]()
 	case r.State.Status != chat.Starting:
 		return ManagedChange{}, ErrStaleHandle
 	case e.Kind == PrepareEffect:
@@ -126,7 +132,7 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 			cause = errors.New("submission refused")
 		}
 		failure := RefusalError{Cause: cause}
-		return failChat(r, failure, false).retainHandle(failure), nil
+		return failChat(r, failure).retainHandle(failure), nil
 	case TurnAccepted:
 		if r.State.Delivery == execution.Acknowledged {
 			return ManagedChange{}, nil
@@ -181,7 +187,7 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		if cause == nil {
 			cause = errors.New("assistant stopped unexpectedly")
 		}
-		c := failChat(r, cause, result.NonResumable)
+		c := failChat(r, cause)
 		if !result.NonResumable && c.Record.State.Delivery == execution.Acknowledged {
 			c = c.retainHandle(cause)
 		}
@@ -283,14 +289,14 @@ func (c *ManagedChange) holdQueue() {
 	c.Pending = r.State.Hold(c.Pending)
 }
 
-func failChat(r ManagedRecord, cause error, blocked bool) ManagedChange {
+func failChat(r ManagedRecord, cause error) ManagedChange {
 	input := r.resolveTerminalInput()
 	c := change(r)
 	v := &c.Record.State
 	c.Revoke = true
 	abandonAction(&c)
 	c.holdQueue()
-	v.Blocked = blocked || r.missingContinuation()
+	v.Blocked = false
 	v.Diagnostic = cause.Error()
 	v.Status = chat.Failed
 	if r.State.Status == chat.Starting {
@@ -311,9 +317,6 @@ func failChat(r ManagedRecord, cause error, blocked bool) ManagedChange {
 		c.FinishInput = chat.Failed
 		c.Event = execution.TurnFinished
 		c.Item.AttemptID = v.Version.AttemptID
-	}
-	if v.Blocked {
-		v.Diagnostic = fmt.Sprintf("%s: %s", cause, noContinuation)
 	}
 	c.Item.Diagnostic = v.Diagnostic
 	return c

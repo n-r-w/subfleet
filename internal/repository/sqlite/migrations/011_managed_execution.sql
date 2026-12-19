@@ -3,7 +3,7 @@ CREATE TABLE managed_conversations (
  owner TEXT PRIMARY KEY NOT NULL REFERENCES managed_chats(orchestrator_id),
  settings TEXT NOT NULL, prepared TEXT, native_id TEXT, git_error TEXT,
  revision INTEGER NOT NULL, attempt_id INTEGER NOT NULL, status TEXT NOT NULL,
- diagnostic TEXT, blocked INTEGER NOT NULL DEFAULT 0, provisional_id TEXT
+ diagnostic TEXT, provisional_id TEXT
 );
 CREATE TABLE managed_attempts (
  owner TEXT NOT NULL REFERENCES managed_conversations(owner), id INTEGER NOT NULL,

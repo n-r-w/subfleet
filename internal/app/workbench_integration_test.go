@@ -195,7 +195,8 @@ func TestManagedFirstTurn(t *testing.T) {
 		"stop-command", "stop-command-failed", "stop-command-restart", "stop-command-failed-restart",
 		"stop-command-failed-completed", "stop-command-refused",
 		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting", "stop-images",
-		"stop-followup", "stop-fault", "stop-retained", "stop-tool", "stop-tool-observed", "stop-unproven",
+		"stop-followup", "stop-fault", "stop-retained", "stop-tool", "stop-tool-observed",
+		"stop-unproven", "provisional-ok", "non-resumable",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario, empty) })
 	}
@@ -669,7 +670,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.False(t, member.Retained)
 		require.False(t, *snapshot().Chat.Stopping)
 		return
-	case "stop-tool", "stop-tool-observed", "stop-unproven":
+	case "stop-tool", "stop-tool-observed", "stop-unproven", "provisional-ok":
 		// Arrange the first input with only a provisional target. Prevent the evidence
 		// wake from committing acceptance in the crash image, not the child effect.
 		if scenario == "stop-tool" {
@@ -678,7 +679,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		}
 		exerciseManagedCalls(t, ctx, scenario, dir, open, snapshot, barrier)
 		before := snapshot()
-		proven := scenario != "stop-unproven"
+		proven := scenario == "stop-tool" || scenario == "stop-tool-observed"
 		require.Equal(t, proven, len(before.Sessions) == 1)
 		if scenario == "stop-tool-observed" {
 			require.Equal(t, "acknowledged", *before.Chat.Delivery)
@@ -713,14 +714,31 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		current := snapshot().Chat
 		require.Equal(t, new(operator.WebSessionOutcomeStopped), current.Outcome)
 		require.Equal(t, receipt.JSON200.Delivery, current.Delivery)
-		require.Equal(t, proven, current.CanOpen)
+		require.True(t, current.CanOpen)
 		if !proven {
 			require.Equal(t, "canceled", *current.Delivery)
-			require.False(t, current.CanSend)
-			message.OperationId = "blocked"
-			denied, sendErr := upload.SendMessage(ctx, t, client, id, message)
-			require.NoError(t, sendErr)
-			require.NotNil(t, denied.JSON409)
+			require.True(t, current.CanSend)
+			resumed, reopenErr := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
+			require.NoError(t, reopenErr)
+			require.NotNil(t, resumed.JSON202)
+			if scenario == "stop-unproven" {
+				var probe fixtureOpen
+				select {
+				case probe = <-opened:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				require.Equal(t, id, probe.request.Request.ID)
+				require.Equal(t, "native", probe.request.Request.BackendID)
+				require.NotEmpty(t, probe.request.Proof)
+				fresh := connect()
+				require.Empty(t, fresh.request.Request.BackendID)
+				require.NotEqual(t, probe.request.Proof, fresh.request.Proof)
+			} else {
+				probe := connect()
+				require.Equal(t, "native", probe.request.Request.BackendID)
+			}
+			watch(0, "ready")
 			return
 		}
 		require.Equal(t, "acknowledged", *current.Delivery)
@@ -936,6 +954,26 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		})
 		require.NoError(t, e)
 		require.NotNil(t, pending.JSON202)
+	}
+	if scenario == "non-resumable" {
+		require.NoError(t, barrier(uc.TurnAccepted))
+		submittedDone <- nil
+		require.NoError(t, uc.NewSettlementEvent(1, execution.Settlement{
+			Response:     "",
+			Failure:      errors.New("poisoned turn"),
+			Stopped:      false,
+			NonResumable: true,
+		}).ForAttempt(1).Publish(ctx, open.events))
+		watch(0, "failed")
+		failed := snapshot().Chat
+		require.True(t, failed.CanOpen)
+		require.Equal(t, new("poisoned turn"), failed.Error)
+		resumed, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
+		require.NoError(t, e)
+		require.NotNil(t, resumed.JSON202)
+		require.Equal(t, "native", connect().request.Request.BackendID)
+		watch(0, "ready")
+		return
 	}
 	if scenario == "restart" || scenario == "unsent" || scenario == "lost" {
 		// Arrange a crash image before graceful shutdown can reconcile input or release the binding.

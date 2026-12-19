@@ -133,7 +133,7 @@ func (s *Service) ChangeChat(
 func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, error) {
 	const query = `SELECT o.physical_cwd,o.managed_epoch,c.settings,coalesce(c.prepared,''),
  coalesce(c.native_id,''),c.provisional_id,
- c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),c.blocked,o.git_common_dir,
+ c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),o.git_common_dir,
  coalesce(msg.id,0),coalesce(msg.revision,0),coalesce(msg.body,''),coalesce(msg.images,'[]'),
  coalesce(a.queued,0),coalesce(a.selection,'{}'),
  coalesce(a.delivery,''),a.outcome,
@@ -148,7 +148,7 @@ func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, err
 	v.ID = id
 	err := tx.QueryRowContext(ctx, query, id).
 		Scan(&r.CWD, &v.Epoch, &settings, &prepared, &r.NativeID, &r.ProvisionalID, &v.Version.Revision, &v.Version.AttemptID,
-			&v.Status, &v.Diagnostic, &v.Blocked, &r.GitCommonDir, &r.Message.ID, &r.Message.Revision,
+			&v.Status, &v.Diagnostic, &r.GitCommonDir, &r.Message.ID, &r.Message.Revision,
 			&r.Message.Text, &images, &r.Queued, &selection, &v.Delivery, &v.Outcome, &r.Evidence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, chat.ErrUnknown
@@ -274,7 +274,7 @@ func updateConversation(
 		prepared = string(b)
 	}
 	const update = `UPDATE managed_conversations SET revision=revision+1,attempt_id=?,status=?,diagnostic=nullif(?,''),
- blocked=?,native_id=nullif(?,''),provisional_id=?,prepared=coalesce(nullif(?,''),prepared)
+ native_id=nullif(?,''),provisional_id=?,prepared=coalesce(nullif(?,''),prepared)
  WHERE owner=? AND revision=? AND attempt_id=?`
 	res, err := tx.ExecContext(
 		ctx,
@@ -282,7 +282,6 @@ func updateConversation(
 		v.Version.AttemptID,
 		v.Status,
 		v.Diagnostic,
-		v.Blocked,
 		r.NativeID,
 		r.ProvisionalID,
 		prepared,

@@ -236,7 +236,7 @@ func stopChat(r ManagedRecord, cause error) ManagedChange {
 		return releaseChat(r)
 	}
 	if cause != nil {
-		return failChat(r, cause, false)
+		return failChat(r, cause)
 	}
 	input := r.resolveTerminalInput()
 	c := releaseChat(r)

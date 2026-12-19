@@ -68,7 +68,7 @@ const taskNavigation = `, ` + taskRuns + `,
         coalesce(p.id,''),coalesce(p.workflow_id,''),coalesce(p.stage_id,''),coalesce(p.status,''),
         coalesce(p.description,''),coalesce(p.cwd,''),coalesce(p.physical_cwd,''),p.stage_summary,p.session_id,p.reason,
         coalesce(p.revision,0),coalesce(c.status,''),coalesce(c.revision,0),coalesce(c.attempt_id,0),
- coalesce(c.diagnostic,''),coalesce(c.blocked,0),coalesce(a1.delivery,''),a1.outcome,
+ coalesce(c.diagnostic,''),coalesce(a1.delivery,''),a1.outcome,
  coalesce(o.managed_epoch,0),EXISTS(SELECT 1 FROM managed_calls w
  WHERE w.owner=t.id AND w.attempt_id=c.attempt_id AND ` + outstandingWait + `)
  FROM roots t LEFT JOIN members m ON m.task_id=t.id
@@ -145,7 +145,6 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			&state.Version.Revision,
 			&state.Version.AttemptID,
 			&state.Diagnostic,
-			&state.Blocked,
 			&state.Delivery,
 			&state.Outcome,
 			&state.Epoch, &row.Waiting,

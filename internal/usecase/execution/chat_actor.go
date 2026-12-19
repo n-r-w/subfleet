@@ -239,7 +239,7 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 		return
 	}
 	if job.attempt == 0 {
-		a.fail(ctx, job.err, false)
+		a.fail(ctx, job.err)
 		return
 	}
 	_ = a.apply(ctx, job.failedSubmission)
@@ -249,7 +249,7 @@ func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
 	if r.State.Version.AttemptID != job.attempt || !r.State.InFlight() {
 		return ManagedChange{}, nil
 	}
-	c := failChat(r, job.err, false)
+	c := failChat(r, job.err)
 	_, refused := errors.AsType[RefusalError](job.err)
 	if r.State.Delivery == execution.Preparing || refused && c.Record.State.Delivery != execution.Acknowledged {
 		c = c.retainHandle(job.err)
@@ -274,7 +274,7 @@ func (a *chatActor) release(ctx context.Context) {
 		a.stopErr = errors.Join(a.stopErr, err)
 		slog.ErrorContext(ctx, "close managed handle", "task", a.id, "error", err)
 		if a.fault == nil {
-			a.fail(ctx, err, true)
+			a.fail(ctx, err)
 		}
 	}
 }
@@ -294,7 +294,7 @@ func shutdownChat(r ManagedRecord) (ManagedChange, error) {
 		c.Revoke = true
 		return c, nil
 	}
-	return failChat(r, errClosing, false), nil
+	return failChat(r, errClosing), nil
 }
 
 func (a *chatActor) deadline(timer *time.Timer) <-chan time.Time {
@@ -311,7 +311,7 @@ func (a *chatActor) deadline(timer *time.Timer) <-chan time.Time {
 
 func (a *chatActor) expire(ctx context.Context) bool {
 	if a.record.State.Status == chat.Starting {
-		a.fail(ctx, errors.New("managed session or bound tool listing did not become ready"), false)
+		a.fail(ctx, errors.New("managed session or bound tool listing did not become ready"))
 		return true
 	}
 	return a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
@@ -333,6 +333,9 @@ func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 		c.Record.State.Controls.Capabilities = chat.Capabilities{}
 	}
 	c.Record.State.Status = chat.Ready
+	if r.NativeID == "" {
+		c.Record.ProvisionalID = mo.None[string]()
+	}
 	if r.State.Delivery == execution.Preparing {
 		c.Record.State.Status = chat.Working
 	}
@@ -340,8 +343,8 @@ func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 	return c, nil
 }
 
-func (a *chatActor) fail(ctx context.Context, cause error, blocked bool) {
-	_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) { return failChat(r, cause, blocked), nil })
+func (a *chatActor) fail(ctx context.Context, cause error) {
+	_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) { return failChat(r, cause), nil })
 }
 
 const managedInstructions = "Use the bound Subfleet tools for permitted work. " +
@@ -372,21 +375,88 @@ func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, err
 	if err != nil {
 		return nil, err
 	}
-	prepared, err := prepareManaged(ctx, d, r)
-	if err != nil {
-		return nil, err
-	}
 	if a.epoch <= 0 {
 		return nil, ErrStaleHandle
+	}
+	epoch := uint64(a.epoch)
+	if r.NativeID != "" {
+		return a.openAttempt(ctx, d, r, epoch, physical, guidance, r.NativeID, a.proof.Proof)
+	}
+	if provisionalID, ok := r.ProvisionalID.Get(); ok && provisionalID != "" {
+		return a.openWithProvisional(ctx, d, r, epoch, physical, guidance, provisionalID)
+	}
+	return a.openAttempt(ctx, d, r, epoch, physical, guidance, "", a.proof.Proof)
+}
+
+func (a *chatActor) openWithProvisional(
+	ctx context.Context,
+	d ManagedDriver,
+	r ManagedRecord,
+	epoch uint64,
+	physical, guidance, provisionalID string,
+) (AgentHandle, error) {
+	h, probeErr := a.openAttempt(ctx, d, r, epoch, physical, guidance, provisionalID, a.proof.Proof)
+	if probeErr == nil {
+		if bindErr := NewBackendBoundEvent(epoch, provisionalID).Publish(ctx, a.events); bindErr != nil {
+			_ = h.Close()
+			return nil, bindErr
+		}
+		return h, nil
+	}
+	if h != nil {
+		_ = h.Close()
+	}
+	slog.InfoContext(
+		ctx,
+		"provisional managed session unavailable; starting fresh",
+		"task", a.id,
+		"provisional_id", provisionalID,
+		"error", probeErr,
+	)
+	proof := a.proof.Proof
+	if a.proof.RetryProof != nil {
+		if next, refreshed := a.proof.RetryProof(); refreshed {
+			proof = next
+		}
+	}
+	return a.openAttempt(ctx, d, r, epoch, physical, guidance, "", proof)
+}
+
+func (a *chatActor) openAttempt(
+	ctx context.Context,
+	d ManagedDriver,
+	r ManagedRecord,
+	epoch uint64,
+	physical, guidance, backendID, proof string,
+) (AgentHandle, error) {
+	if r.Prepared.HandlerID != "" {
+		if err := d.ValidateSaved(r.Prepared); err != nil {
+			return nil, err
+		}
+	}
+	var (
+		prepared PreparedLaunch
+		err      error
+	)
+	switch {
+	case backendID != "" && r.Prepared.HandlerID != "":
+		prepared, err = d.PrepareResume(ctx, r.Prepared, r.CWD)
+	case r.Prepared.HandlerID == "":
+		prepared, err = d.PrepareManaged(ctx, r.Settings, r.CWD)
+	default:
+		prepared = r.Prepared
+	}
+	if err != nil {
+		return nil, err
 	}
 	req := LaunchRequest{
 		ID:          a.id,
 		PhysicalCWD: physical,
 		Agent:       "",
 		Depth:       0,
-		Epoch:       uint64(a.epoch),
+		Epoch:       epoch,
 		AttemptID:   r.State.Version.AttemptID,
-		BackendID:   r.NativeID,
+		BackendID:   backendID,
 		Observation: "",
 	}
 	if bindErr := NewLaunchBoundEvent(req.Epoch, prepared).Publish(ctx, a.events); bindErr != nil {
@@ -394,7 +464,7 @@ func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, err
 	}
 	h, err := d.OpenManaged(ctx, prepared, ManagedOpen{
 		Request:     req,
-		Proof:       a.proof.Proof,
+		Proof:       proof,
 		RetryProof:  a.proof.RetryProof,
 		ListedTools: a.proof.ListedTools,
 		Guidance:    openGuidance(r.Settings, guidance),
@@ -403,7 +473,7 @@ func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, err
 	if err == nil && h == nil {
 		return nil, errors.New("driver returned no managed session")
 	}
-	if err == nil && r.NativeID != "" {
+	if err == nil && backendID != "" {
 		err = h.ConfirmResume(ctx, req)
 	}
 	return h, err
@@ -414,24 +484,6 @@ func openGuidance(settings ManagedSettings, guidance string) string {
 		return instructions + "\n\n" + guidance
 	}
 	return guidance
-}
-
-func prepareManaged(ctx context.Context, d ManagedDriver, r ManagedRecord) (PreparedLaunch, error) {
-	if r.Prepared.HandlerID != "" {
-		if err := d.ValidateSaved(r.Prepared); err != nil {
-			return PreparedLaunch{}, err
-		}
-	}
-	switch {
-	case r.NativeID != "":
-		return d.PrepareResume(ctx, r.Prepared, r.CWD)
-	case r.missingContinuation():
-		return PreparedLaunch{}, errors.New(noContinuation)
-	case r.Prepared.HandlerID == "":
-		return d.PrepareManaged(ctx, r.Settings, r.CWD)
-	default:
-		return r.Prepared, nil
-	}
 }
 
 func (a *chatActor) loadImages(ctx context.Context, parts []chat.Image) ([]chat.ImageInput, error) {

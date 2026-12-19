@@ -177,6 +177,7 @@ func (m *managedRuntime) openChat(r ManagedRecord) (ManagedChange, ManagedProof)
 	c.Bind = proof.Verifier
 	c.Record.State.Status = chat.Starting
 	c.Record.State.Diagnostic = ""
+	c.Record.State.Blocked = false
 	return c, proof
 }
 
@@ -268,7 +269,7 @@ func (s *Service) restoreChats(ctx context.Context) error {
 					return ManagedChange{}, nil
 				}
 				if r.State.InFlight() {
-					return failChat(r, errors.New(stdioLost), false), nil
+					return failChat(r, errors.New(stdioLost)), nil
 				}
 				return releaseChat(r), nil
 			},
@@ -314,26 +315,14 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 	return nil
 }
 
-func (r ManagedRecord) missingContinuation() bool {
-	return r.NativeID == "" && (r.State.Blocked ||
-		r.State.Delivery == execution.Dispatching ||
-		r.State.Delivery == execution.Acknowledged ||
-		r.State.Delivery == execution.Uncertain)
-}
-
 func releaseChat(r ManagedRecord) ManagedChange {
 	c := change(r)
 	c.Record.State.Status = chat.Released
+	c.Record.State.Blocked = false
 	abandonAction(&c)
 	c.Revoke = true
-	if r.missingContinuation() {
-		c.Record.State.Blocked = true
-		c.Record.State.Diagnostic = noContinuation
-	}
 	return c
 }
-
-const noContinuation = "no durable native conversation is available. Start a new chat"
 
 func (a *chatActor) storageFault(ctx context.Context, err error) {
 	a.fault = err

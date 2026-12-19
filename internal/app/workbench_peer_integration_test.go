@@ -79,7 +79,8 @@ orchestrator:
 }
 
 func provisionalTarget(scenario string) bool {
-	return scenario == "stop-tool" || scenario == "stop-tool-observed" || scenario == "stop-unproven"
+	return scenario == "stop-tool" || scenario == "stop-tool-observed" ||
+		scenario == "stop-unproven" || scenario == "provisional-ok"
 }
 
 func managedPeer(
@@ -237,7 +238,8 @@ func managedPeer(
 	}
 	if scenario == "restart" || scenario == "unsent" || scenario == "drain" || scenario == "stop-images" ||
 		scenario == "resume-before-stop" ||
-		scenario == "stop-tool" || scenario == "stop-tool-observed" {
+		scenario == "stop-tool" || scenario == "stop-tool-observed" ||
+		scenario == "provisional-ok" || scenario == "non-resumable" {
 		resumes := 1
 		if scenario == "restart" {
 			resumes++
@@ -245,6 +247,11 @@ func managedPeer(
 		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(resumes)
 		peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(resumes)
 		handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any()).Return(nil).Times(resumes)
+	}
+	if scenario == "stop-unproven" {
+		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(2)
+		peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(1)
+		handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any()).Return(errors.New("provisional missing")).Times(1)
 	}
 	return peer, opened, submitted, submittedDone
 }
@@ -345,7 +352,7 @@ func exerciseManagedCalls(
 		session := connectManagedTestMCP(t, ctx, open.request.DaemonURL+mcpwire.Path, open.request.Proof)
 		defer func() { _ = session.Close() }()
 		callMCPTool(t, ctx, session, "init", map[string]any{})
-		if scenario != "discovery" && scenario != "stop-unproven" {
+		if scenario != "discovery" && scenario != "stop-unproven" && scenario != "provisional-ok" {
 			callMCPTool(
 				t,
 				ctx,
