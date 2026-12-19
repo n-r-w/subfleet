@@ -98,14 +98,11 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   } = useTask(id);
   const snapshot = task.data;
   const [historyPositions] = useState<HistoryPositions>(() => new Map());
-  const { connectionState, isSessionMissing, reconnectNow } = useWebStream({
+  const { connectionState, reconnectNow } = useWebStream({
     sessionId,
     onReconnect,
     taskId: snapshot?.task.id,
     reset,
-    sessionDetailReady: Boolean(
-      !id && sessionId && sessionDetail?.session.id === sessionId && !detailNotFound,
-    ),
   });
 
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
@@ -200,16 +197,15 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
   });
-  const sessionIsNotFound = isSessionMissing || detailNotFound;
   const branchChat =
-    snapshot?.task.kind === 'managed' && owner === snapshot.task.id && !sessionIsNotFound
+    snapshot?.task.kind === 'managed' && owner === snapshot.task.id && !detailNotFound
       ? snapshot.chat
       : undefined;
   const sessionErrorMessage = sessionDetailQuery.error?.message;
   const renderDetailPane = () => {
     if (taskId && owner && taskId !== owner)
       return <Alert type="error" title="Session belongs to a different chat" />;
-    if (sessionIsNotFound) {
+    if (detailNotFound) {
       return (
         <div className="sf-empty-pad">
           <Alert

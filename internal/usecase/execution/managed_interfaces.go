@@ -32,14 +32,13 @@ type ManagedOpen struct {
 	Request     LaunchRequest
 	Proof       string
 	RetryProof  func() (string, bool)                   // Replace an unused bridge proof before another native open.
-	Ready       <-chan struct{}                         // Closed on the binding's first tool listing.
 	ListedTools func(context.Context) ([]string, error) // First SDK inventory for this binding.
 	Guidance    string
 }
 
 // Validate checks the binding and guidance required before any managed launch.
 func (o ManagedOpen) Validate() error {
-	if o.Proof == "" || o.DaemonURL == "" || o.Ready == nil || o.ListedTools == nil || o.Guidance == "" {
+	if o.Proof == "" || o.DaemonURL == "" || o.ListedTools == nil || o.Guidance == "" {
 		return errors.New("missing managed bridge or guidance")
 	}
 	return nil

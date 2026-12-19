@@ -98,7 +98,6 @@ func TestManagedPiInterrupt(t *testing.T) {
 		DaemonURL:   rt.url,
 		Proof:       proof.Proof,
 		RetryProof:  proof.RetryProof,
-		Ready:       proof.Ready,
 		ListedTools: proof.ListedTools,
 		Guidance:    "initial",
 	}
@@ -106,7 +105,6 @@ func TestManagedPiInterrupt(t *testing.T) {
 	for _, omit := range []func(*uc.ManagedOpen){
 		func(o *uc.ManagedOpen) { o.Proof = "" },
 		func(o *uc.ManagedOpen) { o.DaemonURL = "" },
-		func(o *uc.ManagedOpen) { o.Ready = nil },
 		func(o *uc.ManagedOpen) { o.ListedTools = nil },
 		func(o *uc.ManagedOpen) { o.Guidance = "" },
 	} {

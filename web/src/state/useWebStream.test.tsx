@@ -7,15 +7,8 @@ import {
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  SessionDetailResponse,
-  TranscriptEntry,
-  WebSessionDetail,
-  WebStreamTranscriptPatches,
-} from '../api/types';
+import type { SessionDetailResponse, TranscriptEntry, WebSessionDetail } from '../api/types';
 import {
-  applySessionUpdated,
-  applyTranscriptPatches,
   createSessionDetailCache,
   mergeSessionDetailSnapshot,
   visibleTranscriptEntries,
@@ -136,56 +129,22 @@ function makeDetailResponse(
 }
 
 describe('sessionCache pure reconciliation', () => {
-  // Verifies cursor decoupling, stale patch dropping, hidden filtering, and stale snapshot rejection.
-  it('decouples last_event_seq from session_updated, applies multi-patch updates, and filters hidden entries', () => {
-    // Arrange initial snapshot at seq 5 with entry 0 (tool) and entry 1 (prompt).
-    const initial = createSessionDetailCache(
-      makeDetailResponse('sf-1', 5, [
-        makeEntry(0, { kind: 'tool', tool_name: 'workflow_transition' }),
-        makeEntry(1, { kind: 'prompt', text: 'do work' }),
-      ]),
+  it('filters hidden entries and rejects stale detail snapshots', () => {
+    // Arrange hidden and unordered entries.
+    const current = createSessionDetailCache(
+      makeDetailResponse('sf-1', 6, [makeEntry(2), makeEntry(0, { hidden: true }), makeEntry(1)]),
     );
 
-    // Act apply session_updated claiming a higher session.last_event_seq (9) before patches arrive.
-    const afterSessionUpdated = applySessionUpdated(
-      initial,
-      makeSession({ id: 'sf-1', status: 'idle', outcome: 'completed', last_event_seq: 9 }),
-    );
-
-    // Assert session metadata updated while cached.last_event_seq stayed at 5.
-    expect(afterSessionUpdated.session.status).toBe('idle');
-    expect(afterSessionUpdated.last_event_seq).toBe(5);
-
-    // Act drop stale patch seq <= 5.
-    const afterStalePatch = applyTranscriptPatches(afterSessionUpdated, {
-      seq: 5,
-      patches: [{ op: 'append', entry: makeEntry(2, { kind: 'answer', text: 'stale' }) }],
-    });
-    expect(afterStalePatch).toBe(afterSessionUpdated);
-
-    // Act apply atomic multi-patch at seq 6 that hides index 0 and appends index 2 + merges subagent_roles.
-    const patchFrame: WebStreamTranscriptPatches = {
-      seq: 6,
-      patches: [
-        { op: 'update', entry: makeEntry(0, { kind: 'tool', hidden: true }) },
-        { op: 'append', entry: makeEntry(2, { kind: 'workflow', text: 'transition' }) },
-      ],
-      subagent_roles: { child2: 'coder' },
-    };
-    const afterPatch = applyTranscriptPatches(afterSessionUpdated, patchFrame);
-
-    // Assert index 0 remains in map as hidden, visible list filters it out, seq advanced to 6, and roles merged.
-    expect(afterPatch.last_event_seq).toBe(6);
-    expect(afterPatch.entriesByIndex[0]?.hidden).toBe(true);
-    expect(visibleTranscriptEntries(afterPatch).map((e) => e.index)).toEqual([1, 2]);
-    expect(afterPatch.subagent_roles).toEqual({ child1: 'investigator', child2: 'coder' });
-
-    // Assert stale GET snapshot with lower last_event_seq is ignored.
-    const staleSnapshot = mergeSessionDetailSnapshot(
-      afterPatch,
+    // Act when an older read arrives after the current snapshot.
+    const merged = mergeSessionDetailSnapshot(
+      current,
       makeDetailResponse('sf-1', 5, [makeEntry(0)]),
     );
-    expect(staleSnapshot).toBe(afterPatch);
+
+    // Assert the current entries survive and only visible ones appear in order.
+    expect(merged).toBe(current);
+    expect(merged.entriesByIndex[0]?.hidden).toBe(true);
+    expect(visibleTranscriptEntries(merged).map((entry) => entry.index)).toEqual([1, 2]);
   });
 });
 
@@ -221,9 +180,8 @@ describe('useWebStream hook', () => {
     });
   });
 
-  // Verifies cross-session ref sync, session_missing detachment, and disconnect/reconnect recovery.
-  it('syncs after_seq across session switches, handles session_missing, and recovers after disconnect', () => {
-    // Arrange cached details for sf-1 (seq 10) and sf-2 (seq 3).
+  it('resumes the task cursor and refreshes only the current session after a switch', () => {
+    // Arrange two sessions with native sequences distinct from the task cursor.
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -238,21 +196,20 @@ describe('useWebStream hook', () => {
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
     const refetchSpy = vi.spyOn(queryClient, 'refetchQueries');
 
-    // Act mount watching sf-1 (loaded).
+    queryClient.setQueryData(['task', 'orch-1'], { cursor: 20 });
     const { result, rerender } = renderHook(
-      ({ sessionId, ready }: { sessionId?: string; ready: boolean }) =>
-        useWebStream({ sessionId, sessionDetailReady: ready }),
+      (sessionId: string) => useWebStream({ sessionId, taskId: 'orch-1' }),
       {
-        initialProps: { sessionId: 'sf-1', ready: true },
+        initialProps: 'sf-1',
         wrapper: ({ children }) => (
           <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
         ),
       },
     );
 
-    // Assert first EventSource opened with sf-1 and after_seq=10.
+    // Assert the task cursor selects the stream position.
     expect(FakeEventSource.instances).toHaveLength(1);
-    expect(FakeEventSource.instances[0]?.url).toBe('/api/v1/web/stream?session=sf-1&after_seq=10');
+    expect(FakeEventSource.instances[0]?.url).toBe('/api/v1/web/stream?task=orch-1&after_seq=20');
 
     // Act open connection after an outcome could have been missed.
     act(() => {
@@ -265,43 +222,24 @@ describe('useWebStream hook', () => {
     );
     invalidateSpy.mockClear();
 
-    // Act receive transcript_patches at seq 11 (must advance cursor without reopening EventSource).
-    act(() => {
-      FakeEventSource.instances[0]?.emitEvent('transcript_patches', {
-        seq: 11,
-        patches: [{ op: 'append', entry: makeEntry(1, { kind: 'answer', text: 'hello' }) }],
-      });
-    });
+    // Act switch sessions in the same task and disconnect after a newer snapshot.
+    rerender('sf-2');
     expect(FakeEventSource.instances).toHaveLength(1);
-    expect(queryClient.getQueryData(sessionDetailQueryKey('sf-1'))).toMatchObject({
-      last_event_seq: 11,
-    });
-
-    // Act switch to sf-2, then switch back to cached sf-1.
-    rerender({ sessionId: 'sf-2', ready: true });
-    expect(FakeEventSource.instances).toHaveLength(2);
-    expect(FakeEventSource.instances[1]?.url).toBe('/api/v1/web/stream?session=sf-2&after_seq=3');
-
-    rerender({ sessionId: 'sf-1', ready: true });
-    expect(FakeEventSource.instances).toHaveLength(3);
-    expect(FakeEventSource.instances[2]?.url).toBe('/api/v1/web/stream?session=sf-1&after_seq=11');
-
-    // Act simulate CLOSED error -> schedules backoff reconnect using latest seq 11.
+    queryClient.setQueryData(['task', 'orch-1'], { cursor: 25 });
     act(() => {
-      FakeEventSource.instances[2]?.emitOpen();
-      FakeEventSource.instances[2]?.emitError(FakeEventSource.CLOSED);
+      FakeEventSource.instances[0]?.emitError(FakeEventSource.CLOSED);
     });
     expect(result.current.connectionState).toBe('disconnected');
 
     act(() => {
       vi.advanceTimersByTime(1100);
     });
-    expect(FakeEventSource.instances).toHaveLength(4);
-    expect(FakeEventSource.instances[3]?.url).toBe('/api/v1/web/stream?session=sf-1&after_seq=11');
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(FakeEventSource.instances[1]?.url).toBe('/api/v1/web/stream?task=orch-1&after_seq=25');
 
     // Act reopen after disconnect -> refreshes active grants, leaving inactive sessions stale.
     act(() => {
-      FakeEventSource.instances[3]?.emitOpen();
+      FakeEventSource.instances[1]?.emitOpen();
     });
     expect(result.current.connectionState).toBe('live');
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['task'] }, { cancelRefetch: false });
@@ -314,18 +252,10 @@ describe('useWebStream hook', () => {
       queryKey: ['sessionDetail'],
       refetchType: 'none',
     });
-    expect(queryClient.getQueryState(sessionDetailQueryKey('sf-2'))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(sessionDetailQueryKey('sf-1'))?.isInvalidated).toBe(true);
     expect(
       refetchSpy.mock.calls.filter(([filters]) => filters?.queryKey?.[0] === 'sessionDetail'),
-    ).toEqual([[{ queryKey: sessionDetailQueryKey('sf-1'), exact: true }]]);
-
-    // Act receive session_missing for sf-1 -> marks missing and detaches ?session= from stream.
-    act(() => {
-      FakeEventSource.instances[3]?.emitEvent('session_missing', { session_id: 'sf-1' });
-    });
-    expect(result.current.isSessionMissing).toBe(true);
-    expect(FakeEventSource.instances).toHaveLength(5);
-    expect(FakeEventSource.instances[4]?.url).toBe('/api/v1/web/stream');
+    ).toEqual([[{ queryKey: sessionDetailQueryKey('sf-2'), exact: true }]]);
   });
 
   // Verifies fleet_changed invalidates task and tasks queries.
@@ -335,13 +265,13 @@ describe('useWebStream hook', () => {
     });
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    renderHook(() => useWebStream({ sessionId: 'sf-pending', sessionDetailReady: false }), {
+    renderHook(() => useWebStream({ sessionId: 'sf-pending' }), {
       wrapper: ({ children }) => (
         <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
       ),
     });
 
-    // Assert stream omits ?session= until GET /api/v1/sessions/{id} succeeds.
+    // Assert only fleet updates are requested while the task is unknown.
     expect(FakeEventSource.instances).toHaveLength(1);
     expect(FakeEventSource.instances[0]?.url).toBe('/api/v1/web/stream');
 
@@ -374,7 +304,7 @@ describe('useWebStream hook', () => {
       .catch(() => {});
     const refetchSpy = vi.spyOn(queryClient, 'refetchQueries');
 
-    renderHook(() => useWebStream({ sessionId: 'sf-err', sessionDetailReady: false }), {
+    renderHook(() => useWebStream({ sessionId: 'sf-err' }), {
       wrapper: ({ children }) => (
         <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
       ),
@@ -413,7 +343,7 @@ describe('useWebStream hook', () => {
 
     const { result } = renderHook(
       () => {
-        const stream = useWebStream({ sessionId: undefined, sessionDetailReady: false });
+        const stream = useWebStream({});
         const sessions = useInfiniteQuery<
           PageData,
           Error,
@@ -508,7 +438,7 @@ describe('useWebStream hook', () => {
 
     const { result } = renderHook(
       () => {
-        const stream = useWebStream({ sessionId: undefined, sessionDetailReady: false });
+        const stream = useWebStream({});
         const task = useQuery<string[]>({
           queryKey: ['task'],
           queryFn: () => {
@@ -552,8 +482,7 @@ describe('useWebStream hook', () => {
     expect(callCount).toBe(2);
   });
 
-  // Verifies Finding #4 Path B: intentional stream replacement on attachedSessionId change reconciles fleet on replacement onopen without refetching healthy sessionDetail.
-  it('reconciles fleet lists when a replacement EventSource opens after switching attachedSessionId', () => {
+  it('reconciles fleet lists when the resolved task replaces the fleet stream', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -564,12 +493,11 @@ describe('useWebStream hook', () => {
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
     const refetchSpy = vi.spyOn(queryClient, 'refetchQueries');
 
-    // Arrange mount initial stream without attached session and open it.
+    // Arrange a direct session route before its task is resolved.
     const { rerender } = renderHook(
-      ({ sessionId, ready }: { sessionId?: string; ready: boolean }) =>
-        useWebStream({ sessionId, sessionDetailReady: ready }),
+      (taskId: string | undefined) => useWebStream({ sessionId: 'sf-1', taskId }),
       {
-        initialProps: { sessionId: undefined as string | undefined, ready: false },
+        initialProps: undefined as string | undefined,
         wrapper: ({ children }) => (
           <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
         ),
@@ -581,8 +509,8 @@ describe('useWebStream hook', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['tasks'] }, { cancelRefetch: false });
     invalidateSpy.mockClear();
 
-    // Act attach sf-1, replacing the EventSource, and emit open on the replacement stream.
-    rerender({ sessionId: 'sf-1', ready: true });
+    // Act attach the resolved task and open its stream.
+    rerender('orch-1');
     expect(FakeEventSource.instances).toHaveLength(2);
     act(() => {
       FakeEventSource.instances[1]?.emitOpen();

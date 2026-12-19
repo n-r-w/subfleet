@@ -849,6 +849,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'stopped by parent',
     );
     const stream = await taskStream();
+    expect(stream?.url).toBe('/api/v1/web/stream?task=orch-alpha&after_seq=9');
+    expect(StubEventSource.instances.some(({ url }) => url.includes('session='))).toBe(false);
     // A sibling settlement and a root reply advance the task, not this transcript.
     cursor = 11;
     act(() => {

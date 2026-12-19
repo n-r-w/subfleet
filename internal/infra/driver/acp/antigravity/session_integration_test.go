@@ -409,7 +409,6 @@ done
 			},
 			DaemonURL: "http://127.0.0.1:1234",
 			Proof:     "fixture",
-			Ready:     ready,
 			RetryProof: func() (string, bool) {
 				select {
 				case <-ready:
@@ -425,7 +424,13 @@ done
 			Guidance: "initial",
 		}, events)
 
-		// Assert the peer received no replacement session/new under the consumed binding.
+		// Assert discovery ran at retry authorization and prevented a second session/new.
+		select {
+		case _, ok := <-ready:
+			require.False(t, ok)
+		default:
+			require.FailNow(t, "retry authorization did not reach discovery")
+		}
 		require.Error(t, err)
 		require.Nil(t, h)
 		count, readErr := os.ReadFile(countFile)

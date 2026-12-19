@@ -253,7 +253,7 @@ export function TranscriptView({
         ),
       });
     }
-    // A standalone session stream can append entries before its next history snapshot.
+    // Include visible entries not referenced by the history snapshot.
     for (const entry of remaining.values()) ordered.push(panel(entry));
     return ordered;
   }, [entries, history, onSelect, subagentRoles, onOpenFile]);

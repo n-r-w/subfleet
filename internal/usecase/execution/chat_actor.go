@@ -391,7 +391,6 @@ func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, err
 		Request:     req,
 		Proof:       a.proof.Proof,
 		RetryProof:  a.proof.RetryProof,
-		Ready:       a.proof.Ready,
 		ListedTools: a.proof.ListedTools,
 		Guidance:    openGuidance(r.Settings, guidance),
 		DaemonURL:   a.manager.managed.services.DaemonURL,

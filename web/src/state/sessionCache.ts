@@ -1,10 +1,4 @@
-import type {
-  SessionDetailCache,
-  SessionDetailResponse,
-  TranscriptEntry,
-  WebSessionDetail,
-  WebStreamTranscriptPatches,
-} from '../api/types';
+import type { SessionDetailCache, SessionDetailResponse, TranscriptEntry } from '../api/types';
 
 export function createSessionDetailCache(response: SessionDetailResponse): SessionDetailCache {
   const entriesByIndex: Record<number, TranscriptEntry> = {};
@@ -42,7 +36,7 @@ export function mergeSessionDetailSnapshot(
     existing.session.id === incoming.session.id &&
     (incoming.last_event_seq < existing.last_event_seq || incoming.cursor < existing.cursor)
   ) {
-    // A live patch overtook the snapshot. Refresh grants, never the older entry contents.
+    // Refresh grants without replacing newer entry contents.
     let entries: SessionDetailCache['entriesByIndex'] | undefined;
     for (const entry of incoming.entries) {
       const current = existing.entriesByIndex[entry.index];
@@ -75,58 +69,6 @@ export function mergeSessionDetailSnapshot(
     return entries ? { ...existing, entriesByIndex: entries } : existing;
   }
   return createSessionDetailCache(incoming);
-}
-
-// Updates only session metadata; never advances last_event_seq so in-flight patches are not dropped.
-export function applySessionUpdated(
-  current: SessionDetailCache,
-  updatedSession: WebSessionDetail,
-): SessionDetailCache {
-  if (current.session.id !== updatedSession.id) {
-    return current;
-  }
-  return {
-    ...current,
-    session: updatedSession,
-  };
-}
-
-export function applyTranscriptPatches(
-  current: SessionDetailCache,
-  frame: WebStreamTranscriptPatches,
-): SessionDetailCache {
-  if (frame.seq <= current.last_event_seq) {
-    return current;
-  }
-
-  const nextEntries: Record<number, TranscriptEntry> = { ...current.entriesByIndex };
-  let indicesChanged = false;
-  const nextIndices = [...current.entryIndices];
-
-  for (const patch of frame.patches) {
-    const idx = patch.entry.index;
-    if (!(idx in nextEntries)) {
-      nextIndices.push(idx);
-      indicesChanged = true;
-    }
-    nextEntries[idx] = patch.entry;
-  }
-
-  if (indicesChanged) {
-    nextIndices.sort((a, b) => a - b);
-  }
-
-  const nextRoles = frame.subagent_roles
-    ? { ...current.subagent_roles, ...frame.subagent_roles }
-    : current.subagent_roles;
-
-  return {
-    ...current,
-    last_event_seq: frame.seq,
-    entriesByIndex: nextEntries,
-    entryIndices: indicesChanged ? nextIndices : current.entryIndices,
-    subagent_roles: nextRoles,
-  };
 }
 
 export function visibleTranscriptEntries(cache: SessionDetailCache | undefined): TranscriptEntry[] {
