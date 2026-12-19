@@ -335,7 +335,7 @@ func TestTwoRouteTmuxProbingAndValidation(t *testing.T) {
 		},
 	})
 
-	// Act and Assert minimum rejection, unverified warning, and unregistered profile availability error.
+	// Act and Assert minimum rejection, silent best-effort routing, and unregistered profile availability error.
 	settings := f.launchSettings([]string{"--v1-only"})
 	require.NoError(t, os.WriteFile(f.versionFile, []byte("0.8.0\n"), 0o600))
 	require.ErrorContains(
@@ -348,7 +348,8 @@ func TestTwoRouteTmuxProbingAndValidation(t *testing.T) {
 	warnAvail := svc.CheckAvailability(t.Context(), settings.Backend)
 	require.NoError(t, warnAvail.Failure)
 	require.Equal(t, "v1-term", warnAvail.HandlerID)
-	require.Contains(t, warnAvail.Warning, "1.0.1")
+	require.Equal(t, "1.0.1", warnAvail.Version)
+	require.Empty(t, warnAvail.Warning)
 
 	missingBackend := settings.Backend
 	missingBackend.Profile = "missing"

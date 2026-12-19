@@ -168,8 +168,12 @@ func TestCodexForwardingHealth(t *testing.T) {
 			require.Nil(t, status.Warning, name)
 		}
 	}
-	require.Contains(t, *health.Backends["missing"].Warning, "0.177.4")
-	require.Contains(t, *health.Backends["mixedSources"].Warning, "0.177.4")
+	// Assert an unverified release retains version evidence but adds nothing to either forwarding warning.
+	for name, verified := range map[string]string{"missing": "explicit", "mixedSources": "remote"} {
+		status := health.Backends[name]
+		require.Equal(t, new("0.177.4"), status.InstalledVersion)
+		require.Equal(t, health.Backends[verified].Warning, status.Warning)
+	}
 	require.Contains(t, *health.Backends["notDir"].Warning, statErr.Error())
 	require.Contains(t, *health.Backends["malformed"].Warning, parseErr.Error())
 

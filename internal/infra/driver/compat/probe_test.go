@@ -3,6 +3,8 @@
 package compat
 
 import (
+	"bytes"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -85,7 +87,7 @@ func TestCompatibilityConstruction(t *testing.T) {
 	def, ok := table.Default()
 	require.True(t, ok)
 	require.Equal(t, "op2", def)
-	avail, ops := table.Select("cli v1.0.0")
+	avail, ops := table.Select(t.Context(), "cli v1.0.0")
 	require.NoError(t, avail.Failure)
 	require.Empty(t, avail.Warning)
 	require.Equal(t, "h1", avail.HandlerID)
@@ -93,9 +95,10 @@ func TestCompatibilityConstruction(t *testing.T) {
 }
 
 // TestCompatibilitySelectionAndBinding verifies version selection, prereleases, fallback, warnings, and saved bindings.
+//
+//nolint:paralleltest // These cases capture the process-wide default logger.
 func TestCompatibilitySelectionAndBinding(t *testing.T) {
-	t.Parallel()
-	// Arrange a multi-route table with a minimum floor below the lowest route boundary.
+	// Arrange a capture of the daemon log and a multi-route table with a minimum floor below the lowest route boundary.
 	table, err := NewCompatibility(
 		"1.0.0",
 		[]string{"mycli version:", "mycli"},
@@ -106,7 +109,12 @@ func TestCompatibilitySelectionAndBinding(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	// Act and Assert route selection across boundaries, prereleases, fallback, minimum rejection, and unverified warnings.
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	// Act and Assert routing and log-only warnings for each selected handler.
 	cases := []struct {
 		name        string
 		output      string
@@ -144,7 +152,7 @@ func TestCompatibilitySelectionAndBinding(t *testing.T) {
 			wantWarn:    true,
 		},
 		{
-			name:        "exact 1.2.0 verified even when boundary had build metadata",
+			name:        "different build metadata is unverified on the same route",
 			output:      "mycli 1.2.0+other",
 			wantErr:     "",
 			wantVersion: "1.2.0+other",
@@ -191,8 +199,9 @@ func TestCompatibilitySelectionAndBinding(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			avail, ops := table.Select(tc.output)
+			logs.Reset()
+			avail, ops := table.Select(t.Context(), tc.output)
+			require.Empty(t, avail.Warning)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, avail.Failure, tc.wantErr)
 				require.Equal(t, tc.wantVersion, avail.Version)
@@ -204,10 +213,11 @@ func TestCompatibilitySelectionAndBinding(t *testing.T) {
 			require.Equal(t, tc.wantHandler, avail.HandlerID)
 			require.Equal(t, tc.wantOps, ops)
 			if tc.wantWarn {
-				require.Contains(t, avail.Warning, tc.wantVersion)
-				require.Contains(t, avail.Warning, tc.wantHandler)
+				require.Contains(t, logs.String(), "level=WARN")
+				require.Contains(t, logs.String(), "version="+tc.wantVersion)
+				require.Contains(t, logs.String(), "handler="+tc.wantHandler)
 			} else {
-				require.Empty(t, avail.Warning)
+				require.NotContains(t, logs.String(), "level=WARN")
 			}
 		})
 	}
@@ -238,7 +248,7 @@ func TestCompatibilityEmptyTable(t *testing.T) {
 	// Arrange a zero-value compatibility table.
 	var empty Compatibility[string]
 	// Act and Assert Select, ProbeVersion, ResolveBinding, and Default behavior.
-	avail, ops := empty.Select("1.0.0")
+	avail, ops := empty.Select(t.Context(), "1.0.0")
 	require.Error(t, avail.Failure)
 	require.Empty(t, ops)
 

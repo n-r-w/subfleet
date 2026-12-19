@@ -50,11 +50,19 @@ func checkWorkbenchCodex(t *testing.T, scenario string) {
 	require.NoError(t, os.Link(filepath.Join(flows, "review.yaml"), filepath.Join(flows, "build.yaml")))
 	exe, err := os.Executable()
 	require.NoError(t, err)
+	// Exercise the same controls on the route's verified release and a newer unknown release.
+	version := "0.178.0"
+	switch scenario {
+	case "clamp":
+		version = "0.172.0"
+	case "controls":
+		version = "0.179.0"
+	}
 	bin := filepath.Join(dir, "codex")
 	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, `#!/bin/sh
-if [ "$1" = --version ]; then echo 'codex-cli 0.178.0'; exit; fi
+if [ "$1" = --version ]; then echo 'codex-cli %s'; exit; fi
 exec %q -test.run=^TestWorkbenchCodexPeer$ -- "$@"
-`, exe), 0o700))
+`, version, exe), 0o700))
 	cfgPath := filepath.Join(dir, "config.yaml")
 	require.NoError(t, os.WriteFile(cfgPath, fmt.Appendf(nil, `workflows_dir: %q
 server: {state_dir: %q, port: 0}
@@ -149,7 +157,11 @@ orchestrator:
 		t.Fatal(*view.Chat.Error)
 	}
 	require.True(t, view.Chat.CanSend)
+	require.Len(t, view.Chat.Controls.Models, 2)
+	require.Equal(t, "fixture", view.Chat.Controls.Effective.Model)
 	require.Equal(t, "high", view.Chat.Controls.Effective.Thinking)
+	require.Equal(t, "next", view.Chat.Controls.Models[1].Model)
+	require.Equal(t, []string{"low"}, view.Chat.Controls.Models[1].Thinking)
 	// Arrange a crash boundary immediately after the first native confirmation commit.
 	var cutoff *sql.DB
 	if scenario == "confirmation" {

@@ -66,7 +66,7 @@ func agentResponse(agent Agent) operator.Agent {
 	}
 }
 
-// availabilityResponse preserves the complete prerequisite failure and any compatibility warning.
+// availabilityResponse preserves the complete prerequisite failure and any operator warning.
 func availabilityResponse(status catalog.Availability) operator.Availability {
 	var reason *string
 	if status.Failure != nil {

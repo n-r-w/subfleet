@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	backendUnavailable = "backend unavailable"     // backendUnavailable logs a failed availability probe.
-	backendWarning     = "backend version warning" // backendWarning logs an unverified CLI version warning.
-	backendAvailable   = "backend available"       // backendAvailable logs a successful availability probe.
+	backendUnavailable = "backend unavailable" // backendUnavailable logs a failed availability probe.
+	backendWarning     = "backend warning"     // backendWarning logs a nonblocking prerequisite issue.
+	backendAvailable   = "backend available"   // backendAvailable logs a successful availability probe.
 	logKeyBackend      = "backend"
 	logKeyDriver       = "driver"
 	logKeyVersion      = "version"

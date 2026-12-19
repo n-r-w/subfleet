@@ -40,6 +40,6 @@ Separated delegated policy, execution and live observation. Workflow changes now
 
 ## RM12[implemented, pending final acceptance]: Web Workbench
 
-[Workbench](operation.md#web-workbench) combines managed chats, read-only external activity, ordered follow-ups, scoped Stop and worktree review. Managed integrations cover Codex, Pi and the Antigravity ACP profile, not generic ACP. Optional controls depend on session capabilities.
+[Workbench](operation.md#web-workbench) combines managed chats, read-only external activity, ordered follow-ups, scoped Stop and worktree review. Managed integrations cover Codex, Pi and the Antigravity ACP profile, not generic ACP. Optional controls depend on the selected driver route and session capabilities. Unverified CLI versions produce a daemon log warning only.
 
 All 19 [scenarios](specs/features/web-workbench/scenarios.md) have relevant tests. Chromium verification used the embedded UI served by a real daemon with a fixture peer. No real provider calls were made; live CLI and model combinations remain unqualified. See the [solution](specs/features/web-workbench/solution.md) and [delivery plan](specs/features/web-workbench/delivery-plan.md).

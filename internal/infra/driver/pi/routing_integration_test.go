@@ -171,7 +171,7 @@ done
 		Backend: backend,
 	}
 
-	// Act and Assert minimum rejection, unverified warning, and newest-route ConfigDecoder validation.
+	// Act and Assert minimum rejection, silent best-effort routing, and newest-route ConfigDecoder validation.
 	require.NoError(t, os.WriteFile(versionFile, []byte("1.5.0\n"), 0o600))
 	lowAvail := svc.CheckAvailability(t.Context(), backend)
 	require.ErrorContains(t, lowAvail.Failure, "below the minimum supported version 1.6.0")
@@ -180,7 +180,8 @@ done
 	warnAvail := svc.CheckAvailability(t.Context(), backend)
 	require.NoError(t, warnAvail.Failure)
 	require.Equal(t, "v1-rpc", warnAvail.HandlerID)
-	require.Contains(t, warnAvail.Warning, "1.7.1")
+	require.Equal(t, "1.7.1", warnAvail.Version)
+	require.Empty(t, warnAvail.Warning)
 
 	// Assert ConfigDecoder validates via the newest route without executing a version probe.
 	probeMarker := filepath.Join(dir, "pi-decoder-probed")

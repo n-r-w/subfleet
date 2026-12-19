@@ -28,15 +28,13 @@ func TestCompatibilityVersionRouting(t *testing.T) {
 		wantVersion string
 		wantHandler string
 		wantErr     bool
-		wantWarning bool
 	}{
 		{
-			name:        "minimum version accepted with unverified warning",
+			name:        "minimum version accepted",
 			output:      "antigravity CLI version: 1.5.15",
 			wantVersion: "1.5.15",
 			wantHandler: HandlerID,
 			wantErr:     false,
-			wantWarning: true,
 		},
 		{
 			name:        "verified version accepted without warning",
@@ -44,15 +42,13 @@ func TestCompatibilityVersionRouting(t *testing.T) {
 			wantVersion: "1.5.25",
 			wantHandler: HandlerID,
 			wantErr:     false,
-			wantWarning: false,
 		},
 		{
-			name:        "newer version accepted with warning",
+			name:        "newer version accepted",
 			output:      "antigravity 1.6.0",
 			wantVersion: "1.6.0",
 			wantHandler: HandlerID,
 			wantErr:     false,
-			wantWarning: true,
 		},
 		{
 			name:        "below minimum rejected",
@@ -60,7 +56,6 @@ func TestCompatibilityVersionRouting(t *testing.T) {
 			wantVersion: "1.5.14",
 			wantHandler: "",
 			wantErr:     true,
-			wantWarning: false,
 		},
 		{
 			name:        "malformed output rejected",
@@ -68,7 +63,6 @@ func TestCompatibilityVersionRouting(t *testing.T) {
 			wantVersion: "",
 			wantHandler: "",
 			wantErr:     true,
-			wantWarning: false,
 		},
 	}
 
@@ -76,7 +70,7 @@ func TestCompatibilityVersionRouting(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			avail, _ := compatibility().Select(tc.output)
+			avail, _ := compatibility().Select(t.Context(), tc.output)
 			require.Equal(t, tc.wantVersion, avail.Version)
 			require.Equal(t, tc.wantHandler, avail.HandlerID)
 			if tc.wantErr {
@@ -84,11 +78,7 @@ func TestCompatibilityVersionRouting(t *testing.T) {
 			} else {
 				require.NoError(t, avail.Failure)
 			}
-			if tc.wantWarning {
-				require.NotEmpty(t, avail.Warning)
-			} else {
-				require.Empty(t, avail.Warning)
-			}
+			require.Empty(t, avail.Warning)
 		})
 	}
 }

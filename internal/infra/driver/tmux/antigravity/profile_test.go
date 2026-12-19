@@ -32,7 +32,7 @@ func TestRegistrationAndDefinitionRendering(t *testing.T) {
 	}
 
 	// Act by selecting a verified version with prefix, decoding defaults, and rendering a managed definition.
-	avail, prof := reg.Compatibility.Select("antigravity CLI version: 1.5.22")
+	avail, prof := reg.Compatibility.Select(t.Context(), "antigravity CLI version: 1.5.22")
 	mdp, hasManaged := prof.(tmux.ManagedDefinitionProfile)
 	require.True(t, hasManaged)
 	rendered, err := mdp.RenderDefinition(input)
@@ -103,8 +103,8 @@ func TestRegistrationAndDefinitionRendering(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act by probing 1.5.20 vs 1.6.0 on the two-route Antigravity table.
-	a1, p1 := twoRoute.Select("agy 1.5.20")
-	a2, p2 := twoRoute.Select("agy 1.6.0")
+	a1, p1 := twoRoute.Select(t.Context(), "agy 1.5.20")
+	a2, p2 := twoRoute.Select(t.Context(), "agy 1.6.0")
 	rawBackend, err := json.Marshal(backendSettings{
 		DataDir:   "/tmp/data",
 		AgentsDir: "/tmp/agents",

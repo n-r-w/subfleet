@@ -32,7 +32,14 @@ func piRPCFixture(t *testing.T, dir string) string {
 	require.NoError(t, err)
 	bin := filepath.Join(dir, "pi-rpc")
 	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, `#!/bin/sh
-if [ "$1" = --version ]; then echo 1.10.0; exit; fi
+if [ "$1" = --version ]; then
+  case "$SCENARIO" in
+    resume) echo 1.7.0 ;;
+    clamp) echo 1.11.0 ;;
+    *) echo 1.10.0 ;;
+  esac
+  exit
+fi
 exec node %q "$@"
 `, peer), 0o700))
 	return bin
@@ -254,6 +261,10 @@ orchestrator:
 	c := view.Chat.Controls
 	require.False(t, c.Steer)
 	require.Equal(t, "local/fixture", c.Effective.Model)
+	require.Equal(t, "high", c.Effective.Thinking)
+	require.Len(t, c.Models, 2)
+	require.Equal(t, "local/next", c.Models[1].Model)
+	require.Contains(t, c.Models[1].Thinking, "low")
 	// Assert the notification-only /mcp status command is absent but a standalone extension remains available.
 	require.Equal(t, []operator.WebNativeCommand{{Name: "/fixture", Source: "extension"}}, c.Commands)
 	require.NotNil(t, c.Images)

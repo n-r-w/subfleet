@@ -156,10 +156,6 @@ func (s *Service) start(
 	if err != nil {
 		return nil, err
 	}
-	// Only this app-server protocol has been checked for managed settings
-	// notifications and targeted, client-correlated delivery.
-	const controlsVersion = "0.178.0"
-	plan.ManagedControls = managed.IsSome() && prepared.InstalledVersion == controlsVersion
 	return ops.launch(ctx, plan, req, events, ops)
 }
 

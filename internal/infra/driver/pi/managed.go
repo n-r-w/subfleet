@@ -3,9 +3,6 @@ package pi
 import (
 	"context"
 	"errors"
-	"fmt"
-
-	"golang.org/x/mod/semver"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
@@ -33,10 +30,6 @@ func (s *Service) OpenManaged(ctx context.Context, prepared uc.PreparedLaunch, o
 	ops, err := s.compatibility.ResolveBinding(prepared.HandlerID, prepared.InstalledVersion)
 	if err != nil {
 		return nil, err
-	}
-	const minimum = "v1.10.0"
-	if semver.Compare("v"+prepared.InstalledVersion, minimum) < 0 {
-		return nil, fmt.Errorf("managed Pi RPC requires %s or newer", minimum)
 	}
 	snapshot, err := launch.DecodeSnapshot(prepared.Snapshot)
 	if err != nil {

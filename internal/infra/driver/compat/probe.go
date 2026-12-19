@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -147,7 +148,7 @@ func ProbeExecutable[T any](
 			Warning:   "",
 		}, zero
 	}
-	result, selected := rules.Select(output.StdoutPrefix)
+	result, selected := rules.Select(ctx, output.StdoutPrefix)
 	if result.Failure != nil && result.Version == "" {
 		result.Failure = fmt.Errorf(
 			"identify CLI version from %q %s: %w\n%s%s",
@@ -162,7 +163,7 @@ func ProbeExecutable[T any](
 }
 
 // Select interprets version output and returns availability together with the selected operation set.
-func (c Compatibility[T]) Select(output string) (availability catalog.Availability, ops T) {
+func (c Compatibility[T]) Select(ctx context.Context, output string) (availability catalog.Availability, ops T) {
 	var result catalog.Availability
 	var zero T
 	if len(c.routes) == 0 {
@@ -202,8 +203,8 @@ func (c Compatibility[T]) Select(output string) (availability catalog.Availabili
 	}
 	result.HandlerID = selected.HandlerID
 	if !slices.Contains(selected.Verified, version) {
-		const warning = "Installed CLI version %s is unverified; using handler %s on a best-effort basis."
-		result.Warning = fmt.Sprintf(warning, version, selected.HandlerID)
+		const warning = "unverified CLI version; using selected handler on a best-effort basis"
+		slog.WarnContext(ctx, warning, "version", version, "handler", selected.HandlerID)
 	}
 	return result, selected.Operations
 }

@@ -44,9 +44,6 @@ func (t *Transport) qualify(
 	if err := t.checkTools(ctx, id, plan.Bridge.OrEmpty()); err != nil {
 		return err
 	}
-	if !plan.ManagedControls {
-		return nil
-	}
 	return t.discover(ctx, id, raw, req.Epoch, events)
 }
 
