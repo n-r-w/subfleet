@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"sync"
 	"time"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
 )
 
 const (
@@ -15,8 +17,8 @@ const (
 )
 
 type grantKey struct {
-	sessionID string
-	path      string
+	origin web.FileOrigin
+	path   string
 }
 
 type grant struct {

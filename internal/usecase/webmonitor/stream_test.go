@@ -263,7 +263,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	)
 
 	grants := NewMockFileGrantIssuer(ctrl)
-	grants.EXPECT().IssueGrant("sf-live", wantPath).Return("live").Times(2)
+	grants.EXPECT().IssueGrant(sessionOrigin("sf-live"), wantPath).Return("live").Times(2)
 	svc := New(repo, source, nil, grants, "/injected")
 	svc.throttleInterval = 40 * time.Millisecond
 

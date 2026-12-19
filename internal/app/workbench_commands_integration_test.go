@@ -27,17 +27,7 @@ func checkCommands(
 	t.Helper()
 	// Arrange a quiet session advertising a local collision and features its handle cannot implement.
 	before := snapshot()
-	event := uc.NewBarrierEvent(uc.CapabilitiesChanged, open.request.Request.Epoch)
-	event.Capabilities = chat.Capabilities{
-		Revision:    2,
-		SteerImages: false,
-		ImageBytes:  0,
-		Steer:       true,
-		Effective:   mo.None[chat.Selection](),
-		Models:      []chat.Model{{Name: "unavailable", Thinking: nil, Images: false}},
-		Commands:    []chat.Command{{Name: "/new", Source: "peer"}, {Name: "/ping", Source: "peer"}},
-	}
-	require.NoError(t, event.Publish(ctx, open.events))
+	event := advertiseCommands(t, ctx, open)
 	// Act with a delayed replacement.
 	event.Capabilities.Revision = 1
 	event.Capabilities.Commands = nil
@@ -47,6 +37,9 @@ func checkCommands(
 	require.Equal(t, before.Cursor, view.Cursor)
 	require.False(t, view.Chat.Controls.Steer)
 	require.Empty(t, view.Chat.Controls.Models)
+	// Assert suppressing an unavailable picker does not discard the current model's input support.
+	require.NotNil(t, view.Chat.Controls.Images)
+	require.Nil(t, view.Chat.Controls.SteerImages)
 	require.Equal(t, []operator.WebNativeCommand{{Name: "/ping", Source: "peer"}}, view.Chat.Controls.Commands)
 	b := operator.WebMessage{
 		OperationId:        "native",
@@ -82,4 +75,52 @@ func checkCommands(
 	replay := send()
 	require.Equal(t, "completed", replay.JSON202.Disposition)
 	require.Nil(t, snapshot().Chat.AttemptId)
+}
+
+func advertiseCommands(t *testing.T, ctx context.Context, open fixtureOpen) uc.DriverEvent {
+	t.Helper()
+	event := uc.NewBarrierEvent(uc.CapabilitiesChanged, open.request.Request.Epoch)
+	event.Capabilities = chat.Capabilities{
+		Revision:    2,
+		SteerImages: false,
+		ImageCounts: map[string]int{"unavailable": chat.MaxImages},
+		ImageBytes:  chat.MaxTotalBytes,
+		Steer:       true,
+		Effective: mo.Some(chat.Selection{
+			Model:    "unavailable",
+			Thinking: "",
+		}),
+		Models:   []chat.Model{{Name: "unavailable", Thinking: nil, ModelOnly: true}},
+		Commands: []chat.Command{{Name: "/new", Source: "peer"}, {Name: "/ping", Source: "peer"}},
+	}
+	require.NoError(t, event.Publish(ctx, open.events))
+	return event
+}
+
+// startSlowCommand waits for the native operation to enter the fixture, not just for admission.
+func startSlowCommand(
+	t *testing.T,
+	ctx context.Context,
+	c *operator.ClientWithResponses,
+	id string,
+	open fixtureOpen,
+	epoch int64,
+) {
+	t.Helper()
+	advertiseCommands(t, ctx, open)
+	r, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
+		OperationId:        "slow",
+		Text:               "/ping slow",
+		Epoch:              &epoch,
+		CapabilityRevision: new(int64(2)),
+		Command:            new("/ping"),
+		SteerAttempt:       nil,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, r.JSON202, string(r.Body))
+	select {
+	case <-open.commandStarted:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 }

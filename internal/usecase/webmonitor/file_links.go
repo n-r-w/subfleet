@@ -12,11 +12,12 @@ import (
 
 func (s *Service) fileLinks(
 	targets []fileref.Target,
-	sessionID, cwd string,
+	origin webcontroller.FileOrigin,
+	cwd string,
 ) []webcontroller.TranscriptFileLink {
 	var links []webcontroller.TranscriptFileLink
 	for raw, ref := range fileref.Resolve(targets, cwd, s.homeDir) {
-		token := s.grants.IssueGrant(sessionID, ref.Path)
+		token := s.grants.IssueGrant(origin, ref.Path)
 		if token != "" {
 			links = append(links, webcontroller.TranscriptFileLink{
 				RawTarget: raw,
@@ -41,7 +42,10 @@ func (s *Service) taskActivity(taskID string, row *ActivityRow) webcontroller.Ta
 		}
 	}
 	return webcontroller.TaskActivity{
-		FileLinks:    s.fileLinks(targets, taskID, row.ManagedCWD),
+		FileLinks: s.fileLinks(targets, webcontroller.FileOrigin{
+			Kind: webcontroller.FileOriginTask,
+			ID:   taskID,
+		}, row.ManagedCWD),
 		Action:       row.Action,
 		Seq:          row.Seq,
 		Chat:         row.Chat,

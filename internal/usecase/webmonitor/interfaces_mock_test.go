@@ -15,6 +15,7 @@ import (
 	context "context"
 	reflect "reflect"
 
+	web "github.com/n-r-w/subfleet/internal/controller/web"
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
 	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	execution "github.com/n-r-w/subfleet/internal/domain/execution"
@@ -290,15 +291,15 @@ func (m *MockFileGrantIssuer) EXPECT() *MockFileGrantIssuerMockRecorder {
 }
 
 // IssueGrant mocks base method.
-func (m *MockFileGrantIssuer) IssueGrant(sessionID, resolvedPath string) string {
+func (m *MockFileGrantIssuer) IssueGrant(origin web.FileOrigin, resolvedPath string) string {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "IssueGrant", sessionID, resolvedPath)
+	ret := m.ctrl.Call(m, "IssueGrant", origin, resolvedPath)
 	ret0, _ := ret[0].(string)
 	return ret0
 }
 
 // IssueGrant indicates an expected call of IssueGrant.
-func (mr *MockFileGrantIssuerMockRecorder) IssueGrant(sessionID, resolvedPath any) *gomock.Call {
+func (mr *MockFileGrantIssuerMockRecorder) IssueGrant(origin, resolvedPath any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IssueGrant", reflect.TypeOf((*MockFileGrantIssuer)(nil).IssueGrant), sessionID, resolvedPath)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IssueGrant", reflect.TypeOf((*MockFileGrantIssuer)(nil).IssueGrant), origin, resolvedPath)
 }

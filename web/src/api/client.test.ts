@@ -87,7 +87,12 @@ describe('fetchWebFile', () => {
         .fn()
         .mockResolvedValueOnce(
           Response.json(
-            { code: 'file_not_found', error: 'gone', path: '/x', session_id: 's' },
+            {
+              code: 'file_not_found',
+              error: 'gone',
+              path: '/x',
+              origin: { kind: 'session', id: 's' },
+            },
             { status: 404 },
           ),
         )
@@ -101,7 +106,7 @@ describe('fetchWebFile', () => {
       code: 'file_not_found',
       message: 'gone',
       path: '/x',
-      sessionId: 's',
+      origin: { kind: 'session', id: 's' },
     });
     await expect(fetchWebFile('t')).rejects.toMatchObject({ status: 502, message: 'gateway' });
     await expect(fetchWebFile('t')).rejects.toMatchObject({ status: 0, message: 'offline' });

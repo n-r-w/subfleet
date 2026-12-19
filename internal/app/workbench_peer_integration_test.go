@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,8 +26,9 @@ import (
 )
 
 type fixtureOpen struct {
-	request uc.ManagedOpen
-	events  chan<- uc.DriverEvent
+	request        uc.ManagedOpen
+	events         chan<- uc.DriverEvent
+	commandStarted <-chan struct{}
 }
 
 // saveCrashImage takes a transactionally consistent database snapshot, including the WAL.
@@ -98,7 +100,8 @@ func managedPeer(
 			MockManagedSelector: NewMockManagedSelector(ctrl),
 		}
 	}
-	if scenario == "commands" {
+	commandStarted := make(chan struct{})
+	if scenario == "commands" || strings.HasPrefix(scenario, "stop-command") {
 		native := NewMockManagedCommander(ctrl)
 		live = struct {
 			*MockAgentHandle
@@ -107,14 +110,27 @@ func managedPeer(
 			MockAgentHandle:      handle,
 			MockManagedCommander: native,
 		}
-		native.EXPECT().Command(gomock.Any(), chat.Action{
-			ID:                 "native",
-			Images:             []chat.Image{},
-			Kind:               chat.Native,
-			Text:               "/ping foo",
-			AttemptID:          0,
-			CapabilityRevision: 2,
-		}).Return(nil).Times(1)
+		if scenario == "commands" {
+			native.EXPECT().Command(gomock.Any(), chat.Action{
+				ID:                 "native",
+				Images:             []chat.Image{},
+				Kind:               chat.Native,
+				Text:               "/ping foo",
+				AttemptID:          0,
+				CapabilityRevision: 2,
+			}).Return(nil).Times(1)
+		} else {
+			native.EXPECT().Command(gomock.Any(), gomock.Cond(func(a chat.Action) bool { return a.ID == "slow" })).
+				DoAndReturn(func(ctx context.Context, _ chat.Action) error {
+					close(commandStarted)
+					select {
+					case err := <-submittedDone:
+						return err
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				})
+		}
 	}
 	prepared := uc.PreparedLaunch{
 		Driver:           driver.CodexAppServer,
@@ -126,6 +142,10 @@ func managedPeer(
 	opened = make(chan fixtureOpen, 1)
 	submitted = make(chan uc.Input, 1)
 	submittedDone = make(chan error, 1)
+	if scenario == "stop-before-resume" || scenario == "drain-before-resume" {
+		// Fail an unexpected recovery before the fixture can block on bridge readiness.
+		peer.EXPECT().ValidateSaved(prepared).Return(errors.New("unexpected recovery")).MaxTimes(1)
+	}
 	if scenario == "prepare" {
 		peer.EXPECT().
 			PrepareManaged(gomock.Any(), gomock.Any(), dir).
@@ -140,8 +160,9 @@ func managedPeer(
 		) (uc.AgentHandle, error) {
 			select {
 			case opened <- fixtureOpen{
-				request: r,
-				events:  events,
+				request:        r,
+				events:         events,
+				commandStarted: commandStarted,
 			}:
 			case <-ctx.Done():
 				return nil, ctx.Err()
@@ -200,6 +221,7 @@ func managedPeer(
 		Times(submissions)
 
 	if scenario == "restart" || scenario == "unsent" || scenario == "drain" || scenario == "stop-images" ||
+		scenario == "resume-before-stop" ||
 		scenario == "stop-tool" || scenario == "stop-tool-observed" {
 		resumes := 1
 		if scenario == "restart" {
@@ -262,15 +284,33 @@ func verifyTaskStream(
 			var event operator.WebTaskActivity
 			require.NoError(t, json.Unmarshal([]byte(f.data), &event))
 			require.Equal(t, fmt.Sprint(view.Cursor), f.id)
-			require.Equal(t, "[full](subfleet.yaml)", *event.Chat.Text)
+			require.Equal(t, "[full](subfleet.yaml) [report](report.md)", *event.Chat.Text)
 			require.NotNil(t, event.Chat.FileLinks)
 			require.Equal(t, view.Timeline[len(view.Timeline)-1].Chat.FileLinks, event.Chat.FileLinks)
+			require.Len(t, *event.Chat.FileLinks, 2)
 			link := (*event.Chat.FileLinks)[0]
 			file, readErr := client.GetWebFileWithResponse(ctx, link.Token)
 			require.NoError(t, readErr)
 			require.NotNil(t, file.JSON200)
 			require.Equal(t, filepath.Join(*view.Task.PhysicalCwd, "subfleet.yaml"), file.JSON200.Path)
 			require.Equal(t, "reply", event.Chat.ItemId)
+
+			// Arrange a linked report containing a relative reference to the same file.
+			report := filepath.Join(*view.Task.PhysicalCwd, "report.md")
+			require.NoError(t, os.WriteFile(report, []byte("[config](subfleet.yaml)"), 0o600))
+			// Act by following the managed answer to Markdown.
+			doc, readErr := client.GetWebFileWithResponse(ctx, (*event.Chat.FileLinks)[1].Token)
+			require.NoError(t, readErr)
+			require.NotNil(t, doc.JSON200)
+			// Assert direct and nested links share the task origin and grant.
+			require.NotNil(t, doc.JSON200.FileLinks)
+			require.Len(t, *doc.JSON200.FileLinks, 1)
+			require.Equal(t, link.Token, (*doc.JSON200.FileLinks)[0].Token)
+			require.Equal(t, operator.WebFileOrigin{
+				Kind: operator.WebFileOriginTask,
+				Id:   id,
+			}, doc.JSON200.Origin)
+			require.Equal(t, doc.JSON200.Origin, file.JSON200.Origin)
 			break
 		}
 	}

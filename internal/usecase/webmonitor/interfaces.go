@@ -7,6 +7,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
@@ -193,5 +194,5 @@ type LaunchReader func(driver.SavedLaunch) (driver.LaunchSelection, error)
 
 // FileGrantIssuer returns an opaque grant or an empty string for denied paths.
 type FileGrantIssuer interface {
-	IssueGrant(sessionID, resolvedPath string) string
+	IssueGrant(origin web.FileOrigin, resolvedPath string) string
 }

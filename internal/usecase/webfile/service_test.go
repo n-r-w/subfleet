@@ -19,6 +19,13 @@ import (
 	web "github.com/n-r-w/subfleet/internal/controller/web"
 )
 
+func sessionOrigin(id string) web.FileOrigin {
+	return web.FileOrigin{
+		Kind: web.FileOriginSession,
+		ID:   id,
+	}
+}
+
 // TestAvailableFiles checks each authorized path once even across distinct session grants.
 func TestAvailableFiles(t *testing.T) {
 	t.Parallel()
@@ -28,19 +35,20 @@ func TestAvailableFiles(t *testing.T) {
 	reader.EXPECT().IsRegular("/file").Return(true)
 	reader.EXPECT().IsRegular("/missing").Return(false)
 	svc := New(reader, time.Now, "")
-	first := svc.IssueGrant("first", "/file")
-	second := svc.IssueGrant("second", "/file")
-	missing := svc.IssueGrant("first", "/missing")
-	absent := svc.IssueGrant("second", "/missing")
+	first := svc.IssueGrant(sessionOrigin("first"), "/file")
+	second := svc.IssueGrant(sessionOrigin("second"), "/file")
+	missing := svc.IssueGrant(sessionOrigin("first"), "/missing")
+	absent := svc.IssueGrant(sessionOrigin("second"), "/missing")
 
 	// Act with both valid and unknown grants.
 	got := svc.AvailableFiles(t.Context(), []string{first, missing, "unknown", second, absent})
 
 	// Assert each usable grant survives without probing unknown paths.
+	require.NotEqual(t, first, second)
 	require.ElementsMatch(t, []string{first, second}, got)
 }
 
-// TestGrantLifetime checks deduplication, MRU eviction, session isolation and expiration without sleeps.
+// TestGrantLifetime checks deduplication, MRU eviction, origin isolation and expiration without sleeps.
 func TestGrantLifetime(t *testing.T) {
 	t.Parallel()
 	// Arrange two slots and a manually advanced clock.
@@ -51,21 +59,24 @@ func TestGrantLifetime(t *testing.T) {
 	now := time.Unix(1, 0)
 	svc := New(reader, func() time.Time { return now }, "")
 	svc.grants.maxGrants = 2
-	// Act by issuing grants for two sessions.
-	a := svc.IssueGrant("s", "/a")
-	other := svc.IssueGrant("other", "/a")
-	// Assert token format, separate sessions and skipped denials.
+	// Act by issuing grants for a task and session with the same ID.
+	a := svc.IssueGrant(sessionOrigin("s"), "/a")
+	other := svc.IssueGrant(web.FileOrigin{
+		Kind: web.FileOriginTask,
+		ID:   "s",
+	}, "/a")
+	// Assert token format, isolated origins and skipped denials.
 	raw, err := base64.RawURLEncoding.DecodeString(a)
 	require.NoError(t, err)
 	require.Len(t, raw, 16)
 	require.NotEqual(t, a, other)
-	require.Empty(t, svc.IssueGrant("s", ""))
-	require.Empty(t, svc.IssueGrant("s", "/deny"))
+	require.Empty(t, svc.IssueGrant(sessionOrigin("s"), ""))
+	require.Empty(t, svc.IssueGrant(sessionOrigin("s"), "/deny"))
 	// Act by refreshing one key, then overflowing the store.
 	now = now.Add(12 * time.Hour)
-	again := svc.IssueGrant("s", "/a")
-	b := svc.IssueGrant("s", "/b")
-	// Assert the other session was evicted and never reaches the host.
+	again := svc.IssueGrant(sessionOrigin("s"), "/a")
+	b := svc.IssueGrant(sessionOrigin("s"), "/b")
+	// Assert the task grant was evicted and never reaches the host.
 	require.Equal(t, a, again)
 	for _, tok := range []string{other, "", a + "x", "/a"} {
 		_, openErr := svc.OpenFile(t.Context(), tok)
@@ -79,7 +90,7 @@ func TestGrantLifetime(t *testing.T) {
 	require.ErrorIs(t, err, web.ErrFileNotFound)
 	// Act on an expired key before looking up its token.
 	now = now.Add(12 * time.Hour)
-	rotated := svc.IssueGrant("s", "/a")
+	rotated := svc.IssueGrant(sessionOrigin("s"), "/a")
 	// Assert neither the rotated nor lazily expired token can return.
 	require.NotEqual(t, a, rotated)
 	for _, tok := range []string{a, b} {
@@ -95,7 +106,7 @@ func TestHostFailures(t *testing.T) {
 	reader := NewMockHostFileReader(gomock.NewController(t))
 	reader.EXPECT().IsDenied("/p").Return(false)
 	svc := New(reader, time.Now, "")
-	token := svc.IssueGrant("s", "/p")
+	token := svc.IssueGrant(sessionOrigin("s"), "/p")
 	fault := errors.New("host error")
 	for cause, want := range map[error]error{
 		ErrDenied: web.ErrFileGrantInvalid, ErrNotFound: web.ErrFileNotFound, ErrPermission: web.ErrFilePermissionDenied,
@@ -115,7 +126,7 @@ func TestHostFailures(t *testing.T) {
 			}
 			require.True(t, ok)
 			require.Equal(t, "/p", granted.Path)
-			require.Equal(t, "s", granted.SessionID)
+			require.Equal(t, sessionOrigin("s"), granted.Origin)
 			require.ErrorIs(t, err, cause)
 		}
 	}
@@ -128,7 +139,7 @@ func TestMarkdownGrants(t *testing.T) {
 	reader := NewMockHostFileReader(gomock.NewController(t))
 	svc := New(reader, time.Now, "/injected")
 	reader.EXPECT().IsDenied("/alias.md").Return(false)
-	token := svc.IssueGrant("s", "/alias.md")
+	token := svc.IssueGrant(sessionOrigin("s"), "/alias.md")
 	source := "[up](../README.md#section) `src.go:2-4` bare.txt bare.txt ![pic](assets/a.png) " +
 		"![blob](blob:foo.png) <img src='blob:bad.png'> <img src='assets/b.svg'> " +
 		"![remote](https://example.com/x.png) [private](private.txt) [home](~/notes.md)\n\n" +
@@ -162,7 +173,7 @@ func TestMarkdownGrants(t *testing.T) {
 	}
 	for i, raw := range targets {
 		require.Equal(t, raw, view.FileLinks[i].RawTarget)
-		require.Equal(t, svc.IssueGrant("s", paths[i]), view.FileLinks[i].Token)
+		require.Equal(t, svc.IssueGrant(sessionOrigin("s"), paths[i]), view.FileLinks[i].Token)
 	}
 	require.Equal(t, mo.Some(2), view.FileLinks[1].LineStart)
 	require.Equal(t, mo.Some(4), view.FileLinks[1].LineEnd)
@@ -175,7 +186,7 @@ func TestMarkdownGrantLimit(t *testing.T) {
 	reader := NewMockHostFileReader(gomock.NewController(t))
 	svc := New(reader, time.Now, "")
 	reader.EXPECT().IsDenied("/doc.md").Return(false)
-	token := svc.IssueGrant("s", "/doc.md")
+	token := svc.IssueGrant(sessionOrigin("s"), "/doc.md")
 	var source strings.Builder
 	for i := range 510 {
 		source.WriteString(strconv.Itoa(i) + ".go ")
@@ -249,7 +260,7 @@ func TestPreviewAndDownload(t *testing.T) {
 		{"/a.unknown", "", strings.Repeat("x", limit+1), web.PreviewOversized, web.FileInlineNone, ""},
 	} {
 		reader.EXPECT().IsDenied(tc.path).Return(false)
-		token := svc.IssueGrant("s", tc.path)
+		token := svc.IssueGrant(sessionOrigin("s"), tc.path)
 		for range 2 {
 			reader.EXPECT().Open(gomock.Any(), tc.path).Return(HostFile{
 				Path:    tc.target,
@@ -302,7 +313,7 @@ func TestGrowingPreview(t *testing.T) {
 	reader := NewMockHostFileReader(gomock.NewController(t))
 	reader.EXPECT().IsDenied("/report.md").Return(false)
 	svc := New(reader, time.Now, "")
-	token := svc.IssueGrant("s", "/report.md")
+	token := svc.IssueGrant(sessionOrigin("s"), "/report.md")
 	reader.EXPECT().Open(gomock.Any(), "/report.md").Return(HostFile{
 		Path:    "/report.md",
 		Size:    1,
@@ -325,7 +336,7 @@ func TestMarkdownQueryStringTargets(t *testing.T) {
 		reader.EXPECT().IsDenied(p).Return(false).AnyTimes()
 	}
 	svc := New(reader, time.Now, "")
-	token := svc.IssueGrant("s", "/docs/index.md")
+	token := svc.IssueGrant(sessionOrigin("s"), "/docs/index.md")
 	md := "![a](assets/a.png?raw=true)\n<img src=\"assets/b.png?raw=true\" />\n[next](next.md?plain=1#L5) " +
 		"[unavailable](~/skip.md)\n"
 	reader.EXPECT().Open(gomock.Any(), "/docs/index.md").Return(HostFile{

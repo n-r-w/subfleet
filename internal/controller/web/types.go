@@ -110,6 +110,21 @@ type TranscriptFileLink struct {
 	LineEnd   mo.Option[int]
 }
 
+// FileOrigin identifies the conversation that authorized a file and its nested links.
+type FileOrigin struct {
+	Kind FileOriginKind
+	ID   string
+}
+
+// FileOriginKind distinguishes task IDs from delegated session IDs.
+type FileOriginKind string
+
+// Return destinations of transcript file grants.
+const (
+	FileOriginTask    FileOriginKind = "task"
+	FileOriginSession FileOriginKind = "session"
+)
+
 // FilePreviewKind identifies the presentation offered by inspection.
 type FilePreviewKind string
 
@@ -137,7 +152,7 @@ const (
 // FileInspectView contains metadata and optionally the bounded text preview.
 type FileInspectView struct {
 	Token             string
-	SessionID         string
+	Origin            FileOrigin
 	Name              string
 	Path              string
 	Size              int64
@@ -153,7 +168,6 @@ type FileInspectView struct {
 type OpenedFile struct {
 	Name       string
 	Path       string
-	SessionID  string
 	Size       int64
 	MediaType  string
 	InlineKind FileInlineKind
@@ -162,9 +176,9 @@ type OpenedFile struct {
 
 // FileGrantError adds host context only for failures of a valid grant.
 type FileGrantError struct {
-	Path      string
-	SessionID string
-	Err       error
+	Path   string
+	Origin FileOrigin
+	Err    error
 }
 
 func (e *FileGrantError) Error() string { return e.Err.Error() }

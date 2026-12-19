@@ -3106,10 +3106,30 @@ components:
         path:
           type: string
           description: Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid.
-        session_id:
-          type: string
-          description: Originating session ID when the grant is valid so standalone tabs can link back to the session. Omitted on grant_invalid.
+        origin:
+          allOf:
+            - $ref: '#/components/schemas/WebFileOrigin'
+          description: Return destination for a valid grant. Omitted on grant_invalid.
       description: Structured error payload returned by Web Monitor file endpoints.
+    WebFileOrigin:
+      type: object
+      required:
+        - kind
+        - id
+      properties:
+        kind:
+          $ref: '#/components/schemas/WebFileOriginKind'
+        id:
+          type: string
+      description: The task or delegated session whose transcript authorized this file and its nested links.
+    WebFileOriginKind:
+      type: string
+      enum:
+        - task
+        - session
+      x-enum-varnames:
+        - WebFileOriginTask
+        - WebFileOriginSession
     WebFilePreviewKind:
       type: string
       enum:
@@ -3131,7 +3151,7 @@ components:
       type: object
       required:
         - token
-        - session_id
+        - origin
         - name
         - path
         - size
@@ -3140,8 +3160,8 @@ components:
       properties:
         token:
           type: string
-        session_id:
-          type: string
+        origin:
+          $ref: '#/components/schemas/WebFileOrigin'
         name:
           type: string
         path:

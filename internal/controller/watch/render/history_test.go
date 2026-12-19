@@ -141,6 +141,10 @@ func TestRenderWorkflowAndSubagentEntries(t *testing.T) {
 	require.Contains(t, wfCollapsed, "workflow_transition · review")
 	require.NotContains(t, wfCollapsed, "Basis:")
 	require.Contains(t, wfExpanded, "Basis: Checks passed")
+	// Assert both presentations distinguish inferred native calls from recorded workflow events.
+	require.NotContains(t, wfCollapsed, "Unverified")
+	require.Contains(t, subCollapsed, "Unverified")
+	require.Contains(t, subExpanded, "Unverified")
 	require.Contains(t, subCollapsed, "◆  subagent_send · sf-1 (extractor)")
 	require.Contains(t, subCollapsed, "First line")
 	require.NotContains(t, subCollapsed, "Second line")

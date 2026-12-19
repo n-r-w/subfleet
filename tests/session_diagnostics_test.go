@@ -95,7 +95,10 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 
 			// Act through the session use case and read both live and committed state after the failed start.
 			ownerID := actor.OrchestratorID.MustGet()
-			id, startErr := sessions.Start(ctx, ownerID, actor, mcp.StartRequest{
+			id, startErr := sessions.Start(ctx, mcp.SessionCall{
+				Owner: ownerID,
+				ID:    mo.None[string](),
+			}, actor, mcp.StartRequest{
 				Agent:       "worker",
 				CWD:         cwd,
 				Description: "rollback",

@@ -112,8 +112,8 @@ func (s *Service) restoreSession(ctx context.Context, record RecoveryRecord) (fu
 	return nil, a.releaseRecovered(ctx, recovered, cause)
 }
 
-// restoreInterruption retires a fenced follow-up over a settled turn before
-// considering the handle. Retained resources still need inspection or a drain.
+// restoreInterruption retires a fenced candidate before settling its turn.
+// Retained resources still need inspection or a drain.
 func (a *actor) restoreInterruption(ctx context.Context) (bool, error) {
 	store := a.manager.managed.services.Stops
 	if store == nil || (!a.view.Attempt.Pending() && a.view.Outcome.IsSome()) {
@@ -124,9 +124,12 @@ func (a *actor) restoreInterruption(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	a.stoppedBy = branch.User
-	if a.view.Attempt.Pending() && a.view.Outcome.IsSome() {
+	// Queued steering has its own release settlement. An unacknowledged
+	// steer must not shadow the stopped turn when no handle can drain it.
+	steering := a.runtime == "" && a.view.Status == execution.Running && a.view.Attempt != execution.Queued
+	if a.view.Attempt.Pending() && (a.view.Outcome.IsSome() || steering) {
 		candidate := a.update(execution.SubmissionFailed).rejected(a.submissionFailure(context.Canceled))
-		candidate.cancelCandidate(a.stoppedBy, false)
+		candidate.cancelCandidate(a.stoppedBy, steering)
 		if writeErr := a.commit(ctx, candidate); writeErr != nil {
 			return false, writeErr
 		}

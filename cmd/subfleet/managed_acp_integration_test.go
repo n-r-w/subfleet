@@ -28,7 +28,7 @@ func TestWorkbenchACP(t *testing.T) {
 	for _, scenario := range []string{
 		"tool", "discovery", "disconnect", "refusal", "late-tool", "controls", "clamp", "load", "wrong-id",
 		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored", "command-failure", "echo", "switch",
-		"generic-controls", "generic-approval", "generic-ignored", "generic-load",
+		"fixed", "generic-controls", "generic-approval", "generic-ignored", "generic-load",
 		"startup-retry", "startup-listed", "startup-cancel",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario) })
@@ -264,7 +264,7 @@ orchestrator:
 		return
 	}
 	var images [][]byte
-	if scenario == "controls" || scenario == "clamp" || scenario == "command-failure" {
+	if scenario == "controls" || scenario == "clamp" || scenario == "command-failure" || scenario == "fixed" {
 		// Act via a standalone native command, then change the next turn's configuration.
 		native := msg
 		native.OperationId, native.Text, native.Command = "compact", "/compact", new("/compact")
@@ -286,17 +286,31 @@ orchestrator:
 		require.Empty(t, c.Commands)
 		require.Nil(t, v.Chat.Delivery)
 		require.NotNil(t, c.Images)
-		require.Len(t, c.Models, 2)
-		change, e := client.ChangeSettingsWithResponse(ctx, id, operator.WebSettings{
-			OperationId:        "select",
-			Epoch:              v.Chat.Epoch,
-			CapabilityRevision: c.CapabilityRevision,
-			Revision:           c.SettingsRevision,
-			Model:              "next",
-			Thinking:           "low",
-		})
-		require.NoError(t, e)
-		require.NotNil(t, change.JSON202, string(change.Body))
+		if scenario == "fixed" {
+			require.Empty(t, c.Models)
+			require.Nil(t, c.SteerImages)
+		} else {
+			require.Len(t, c.Models, 2)
+			require.Equal(t, []string{"low", "high"}, c.Models[0].Thinking)
+			require.Empty(t, c.Models[1].Thinking)
+			// Act with an unconfirmed pair, including a level shared by the generic peer's models.
+			choice := operator.WebSettings{
+				OperationId:        "select",
+				Epoch:              v.Chat.Epoch,
+				CapabilityRevision: c.CapabilityRevision,
+				Revision:           c.SettingsRevision,
+				Model:              "next",
+				Thinking:           "low",
+			}
+			change, changeErr := client.ChangeSettingsWithResponse(ctx, id, choice)
+			require.NoError(t, changeErr)
+			// Assert only the model can be selected before the peer publishes its dependent levels.
+			require.NotNil(t, change.JSON409)
+			choice.Thinking = ""
+			change, changeErr = client.ChangeSettingsWithResponse(ctx, id, choice)
+			require.NoError(t, changeErr)
+			require.NotNil(t, change.JSON202, string(change.Body))
+		}
 		images = append(images, screenshot(t, "png"))
 	} else {
 		require.Nil(t, c.Images)
@@ -379,6 +393,9 @@ orchestrator:
 		}
 	}
 	require.Equal(t, 1, inputs)
+	if scenario == "fixed" {
+		return
+	}
 	if scenario == "late-tool" {
 		// Act after A settled with an outstanding tool. Its result arrives while B awaits a reply.
 		msg.OperationId, msg.Text = "second", "second"
@@ -417,8 +434,32 @@ orchestrator:
 	}
 	if scenario == "controls" {
 		require.Equal(t, "next", v.Chat.Controls.Effective.Model)
-		require.Equal(t, "low", v.Chat.Controls.Effective.Thinking)
+		require.Equal(t, "off", v.Chat.Controls.Effective.Thinking)
+		require.Empty(t, v.Chat.Controls.Models[0].Thinking)
+		levels := []string{"off"}
+		if generic {
+			levels = append(levels, "low")
+		}
+		require.Equal(t, levels, v.Chat.Controls.Models[1].Thinking)
+		require.Empty(t, v.Chat.Controls.Desired.Thinking)
 		require.False(t, v.Chat.Controls.Pending)
+		// Act with the same pair after the dependent choices have been refreshed.
+		c = v.Chat.Controls
+		change, e := client.ChangeSettingsWithResponse(ctx, id, operator.WebSettings{
+			OperationId:        "thinking",
+			Epoch:              v.Chat.Epoch,
+			CapabilityRevision: c.CapabilityRevision,
+			Revision:           c.SettingsRevision,
+			Model:              "next",
+			Thinking:           "low",
+		})
+		require.NoError(t, e)
+		// Assert only the peer that confirmed the shared level accepts it.
+		if generic {
+			require.NotNil(t, change.JSON202)
+		} else {
+			require.NotNil(t, change.JSON409)
+		}
 		// Assert each contiguous group of deltas owns one distinct position in History.
 		var blocks [][2]string
 		seen := make(map[string]bool)

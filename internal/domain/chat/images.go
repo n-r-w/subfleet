@@ -28,33 +28,37 @@ type ImageInput struct {
 	Data []byte
 }
 
-// ImageBudget returns zero without positive evidence for the selected model and operation.
-func (c Capabilities) ImageBudget(choice Selection, steer bool) int32 {
-	if steer && (!c.Steer || !c.SteerImages) {
-		return 0
-	}
-	for _, model := range c.Models {
-		if model.Name == choice.Model && model.Images {
-			return min(MaxTotalBytes, c.ImageBytes)
-		}
-	}
-	return 0
+// ImageLimits bounds a complete message for a single model and operation.
+type ImageLimits struct {
+	Count, Bytes int32
 }
 
-// CheckImages rechecks a complete message against a fresh capability snapshot.
-func CheckImages(images []Image, budget int32) error {
+// ImageBudget returns zero without positive evidence for the selected model and operation.
+func (c Capabilities) ImageBudget(choice Selection, steer bool) ImageLimits {
+	count := c.ImageCounts[choice.Model]
+	if count <= 0 || c.ImageBytes <= 0 || steer && (!c.Steer || !c.SteerImages) {
+		return ImageLimits{}
+	}
+	return ImageLimits{
+		Count: int32(min(MaxImages, count)),
+		Bytes: min(MaxTotalBytes, c.ImageBytes),
+	}
+}
+
+// Check rechecks a complete message against a fresh capability snapshot.
+func (limits ImageLimits) Check(images []Image) error {
 	if len(images) == 0 {
 		return nil
 	}
-	if budget <= 0 {
+	if limits.Count <= 0 {
 		return errors.New("images unavailable for this model or operation")
 	}
-	if len(images) > MaxImages {
-		return fmt.Errorf("at most %d images per message", MaxImages)
+	if len(images) > int(limits.Count) {
+		return fmt.Errorf("at most %d images per message", limits.Count)
 	}
 	for _, part := range images {
-		budget -= part.Size
-		if budget < 0 {
+		limits.Bytes -= part.Size
+		if limits.Bytes < 0 {
 			return errors.New("combined images exceed the available upload limit")
 		}
 	}
@@ -90,8 +94,8 @@ func (s State) ResolveImages(kind string, r Request) ([]Image, error) {
 		}
 		parts = append(parts, part)
 	}
-	// Retaining stored parts needs no live handle. Dispatch checks the resumed model.
-	if s.Status == Released && kind == Edit && !hasUploads {
+	// A subset of the original parts needs no upload approval. Dispatch checks the live model.
+	if kind == Edit && !hasUploads {
 		return parts, nil
 	}
 	caps := s.Controls.Capabilities
@@ -102,5 +106,5 @@ func (s State) ResolveImages(kind string, r Request) ([]Image, error) {
 	if kind != Steer {
 		choice = s.Controls.Desired.OrElse(choice)
 	}
-	return parts, CheckImages(parts, caps.ImageBudget(choice, kind == Steer))
+	return parts, caps.ImageBudget(choice, kind == Steer).Check(parts)
 }

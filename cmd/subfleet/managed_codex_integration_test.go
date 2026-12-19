@@ -35,7 +35,7 @@ func TestWorkbenchCodex(t *testing.T) {
 	for _, scenario := range []string{
 		"tool-disconnect", "confirmation", "controls", "clamp", "resume", "wrong-thread", "inventory", "policy",
 		"policy-reload", "approval", "steer-disconnect", "text-only", "refusal", "wrong-client", "interrupted",
-		"active", "lost-reply",
+		"active", "lost-reply", "catalog-hidden",
 		"failed", "aborted", "switch", "initial-clamp", "internal", "malformed", "contradiction", "catalog-malformed",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchCodex(t, scenario) })
@@ -196,6 +196,16 @@ orchestrator:
 		t.Fatal(*view.Chat.Error)
 	}
 	require.True(t, view.Chat.CanSend)
+	if scenario == "catalog-hidden" {
+		// Assert modalities on the effective thread survive exclusion from the model picker.
+		controls := view.Chat.Controls
+		require.Equal(t, "fixture", controls.Effective.Model)
+		require.Len(t, controls.Models, 1)
+		require.Equal(t, "next", controls.Models[0].Model)
+		require.NotNil(t, controls.Images)
+		require.NotNil(t, controls.SteerImages)
+		return
+	}
 	if scenario == "catalog-unsupported" || scenario == "catalog-failed" {
 		// Assert only effective settings survive a failed optional query.
 		require.Empty(t, view.Chat.Controls.Models)

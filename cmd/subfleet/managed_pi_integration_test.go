@@ -326,6 +326,11 @@ orchestrator:
 		})
 		require.NoError(t, e)
 		require.NotNil(t, selected.JSON202, string(selected.Body))
+		// Assert the desired model's stricter request count applies before dispatch.
+		next := snapshot().Chat.Controls
+		require.True(t, next.Pending)
+		require.NotNil(t, next.Images)
+		require.Equal(t, int32(1), next.Images.MaxCount)
 	}
 	// Act with a single ordinary attempt. No preflight or command may have produced a user message.
 	var images [][]byte
@@ -339,6 +344,16 @@ orchestrator:
 	}
 	if scenario == "image-limit" {
 		images = append(images, screenshot(t, "png"), screenshot(t, "jpeg"))
+	} else if scenario == "resume" {
+		// Act with two valid images, then retry with one using the same operation ID.
+		over, e := upload.SendMessage(ctx, t, client, id, message, screenshot(t, "png"), screenshot(t, "jpeg"))
+		require.NoError(t, e)
+		// Assert the over-limit request received no durable receipt.
+		require.NotNil(t, over.JSON409, string(over.Body))
+		require.Equal(t, "images", *over.JSON409.Field)
+		missing, e := client.GetOperationWithResponse(ctx, message.OperationId)
+		require.NoError(t, e)
+		require.NotNil(t, missing.JSON404)
 	}
 	if scenario == "resume" || scenario == "clamp" {
 		message.Text = ""
@@ -357,10 +372,16 @@ orchestrator:
 		}, 5*time.Second, 10*time.Millisecond)
 		// Act on the LAN while the first turn is active, then review the stop scope.
 		image := screenshot(t, "png")
-		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+		follow := operator.WebQueuedMessage{
 			OperationId: "follow-up",
 			Text:        "Review this",
-		}, image)
+		}
+		over, e := upload.QueueMessage(ctx, t, client, id, follow, image, image)
+		require.NoError(t, e)
+		// Assert the same per-message ceiling applies before enqueueing, without consuming the ID.
+		require.NotNil(t, over.JSON409, string(over.Body))
+		require.Equal(t, "images", *over.JSON409.Field)
+		queued, e := upload.QueueMessage(ctx, t, client, id, follow, image)
 		require.NoError(t, e)
 		require.NotNil(t, queued.JSON202, string(queued.Body))
 		review, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
@@ -421,6 +442,12 @@ orchestrator:
 		require.Equal(t, "local/next", view.Chat.Controls.Effective.Model)
 		fallthrough
 	case "image-limit", "refused", "handled":
+		if scenario == "image-limit" {
+			// Assert a count-only change at preflight is published and the whole message stays unsent.
+			require.Greater(t, view.Chat.Controls.CapabilityRevision, c.CapabilityRevision)
+			require.NotNil(t, view.Chat.Controls.Images)
+			require.Equal(t, int32(1), view.Chat.Controls.Images.MaxCount)
+		}
 		require.Equal(t, "refused", *view.Chat.Delivery)
 		require.True(t, view.Chat.CanSend)
 		return

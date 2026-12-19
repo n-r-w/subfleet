@@ -31,15 +31,15 @@ func optionalImages(parts []chat.Image) *[]webapi.WebImage {
 	return new(mapImages(parts))
 }
 
-func imageLimits(budget int32) *webapi.WebImageLimits {
-	if budget <= 0 {
+func imageLimits(budget chat.ImageLimits) *webapi.WebImageLimits {
+	if budget.Count == 0 {
 		return nil
 	}
 	return &webapi.WebImageLimits{
 		MediaTypes:    []string{chat.PNG, chat.JPEG},
 		MaxBytes:      chat.MaxImageBytes,
-		MaxTotalBytes: budget,
-		MaxCount:      chat.MaxImages,
+		MaxTotalBytes: budget.Bytes,
+		MaxCount:      budget.Count,
 		MaxPixels:     chat.MaxPixels,
 	}
 }

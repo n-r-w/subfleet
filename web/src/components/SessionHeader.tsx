@@ -1,7 +1,6 @@
 import { BranchesOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, Tag } from 'antd';
-import type { WebSessionDetail } from '../api/types';
-import type { ActiveWorkflowState } from '../state/sessionCache';
+import type { TaskSnapshot, WebSessionDetail } from '../api/types';
 import {
   activityStatus,
   attributed,
@@ -12,16 +11,16 @@ import {
 
 export interface SessionHeaderProps {
   session: WebSessionDetail;
-  activeWorkflow?: ActiveWorkflowState;
+  activeWorkflow?: TaskSnapshot['workflows'][number];
   onSelectSession?: (sessionId: string) => void;
 }
 
 export function SessionHeader({ session, activeWorkflow, onSelectSession }: SessionHeaderProps) {
   const modelDisplay = [session.model, session.thinking].filter(Boolean).join(' · ');
   const workflowTitle = activeWorkflow
-    ? activeWorkflow.stageSummary
-      ? `Workflow ${activeWorkflow.workflowId} · stage ${activeWorkflow.stageId}: ${activeWorkflow.stageSummary}`
-      : `Workflow ${activeWorkflow.workflowId} · stage ${activeWorkflow.stageId}`
+    ? activeWorkflow.stage_summary
+      ? `Workflow ${activeWorkflow.workflow_id} · stage ${activeWorkflow.stage_id}: ${activeWorkflow.stage_summary}`
+      : `Workflow ${activeWorkflow.workflow_id} · stage ${activeWorkflow.stage_id}`
     : undefined;
 
   return (
@@ -43,7 +42,7 @@ export function SessionHeader({ session, activeWorkflow, onSelectSession }: Sess
               className="sf-detail-workflow-tag"
               title={workflowTitle}
             >
-              {activeWorkflow.workflowId} · {activeWorkflow.stageId}
+              {activeWorkflow.workflow_id} · {activeWorkflow.stage_id}
             </Tag>
           ) : null}
           {session.has_write_fault ? (

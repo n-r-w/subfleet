@@ -4,11 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { ApiError, fetchSessionDetail, postReload } from '../api/client';
 import type { SessionDetailCache } from '../api/types';
-import {
-  deriveActiveWorkflow,
-  mergeSessionDetailSnapshot,
-  visibleTranscriptEntries,
-} from '../state/sessionCache';
+import { mergeSessionDetailSnapshot, visibleTranscriptEntries } from '../state/sessionCache';
 import type { ThemeMode } from '../state/theme';
 import { useLinkedEntries } from '../state/useAvailableFiles';
 import { useOutcomes } from '../state/useOutcomes';
@@ -114,7 +110,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
 
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
   const linkedEntries = useLinkedEntries(visibleEntries);
-  const activeWorkflow = useMemo(() => deriveActiveWorkflow(visibleEntries), [visibleEntries]);
 
   const work = useWorkbench(connectionState === 'live', snapshot);
   const { unseen, error } = useOutcomes(snapshot);
@@ -283,7 +278,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         )}
         <SessionHeader
           session={sessionDetail.session}
-          activeWorkflow={activeWorkflow}
+          activeWorkflow={snapshot?.workflows.find(
+            (run) => run.session_id === sessionDetail.session.id && run.status === 'active',
+          )}
           onSelectSession={handleSelectSession}
         />
         <TranscriptView

@@ -30,12 +30,9 @@ func review(ctx context.Context, tx *sql.Tx, target branch.Target) (branch.Scope
 	}
 	state := r.State
 	var root branch.Node
-	root.ID = target.Task
-	root.Epoch = state.Epoch
-	root.Attempt = state.Version.AttemptID
+	root.Generation = r.Generation()
 	root.Preparing = state.Status == chat.Starting
 	root.Active = state.HasWork()
-	root.Action = state.Active.OrEmpty().ID
 	const title = "SELECT coalesce(title,configuration) FROM managed_chats WHERE orchestrator_id=?"
 	if readErr := tx.QueryRowContext(ctx, title, state.ID).Scan(&root.Name); readErr != nil {
 		return branch.Scope{}, state, readErr
@@ -145,8 +142,9 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 			if readErr := tx.QueryRowContext(ctx, exists, n.ID, branch.Stopping).Scan(&stopping); readErr != nil {
 				return state, readErr
 			}
-			const insert = `INSERT INTO stop_members(operation,id,name,epoch,attempt,owner,local_id,preparing,disposition)
- VALUES(?,?,?,?,?,?,?,?,?)`
+			const insert = `INSERT INTO stop_members(operation,id,name,epoch,attempt,action_id,
+ owner,local_id,preparing,disposition)
+ VALUES(?,?,?,?,?,?,?,?,?,?)`
 			if _, e = tx.ExecContext(
 				ctx,
 				insert,
@@ -155,6 +153,7 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 				n.Name,
 				n.Epoch,
 				n.Attempt,
+				n.Action,
 				n.Owner,
 				n.Local,
 				n.Preparing,
@@ -251,7 +250,8 @@ func (s *Service) Outstanding(ctx context.Context) ([]branch.Node, error) {
 		if err := releaseExclusions(ctx, tx); err != nil {
 			return err
 		}
-		const read = `SELECT DISTINCT id,epoch,attempt,owner,local_id,preparing FROM stop_members WHERE disposition=?`
+		const read = `SELECT DISTINCT id,epoch,attempt,action_id,owner,local_id,preparing
+ FROM stop_members WHERE disposition=?`
 		rows, err := tx.QueryContext(ctx, read, branch.Stopping)
 		if err != nil {
 			return err
@@ -259,7 +259,15 @@ func (s *Service) Outstanding(ctx context.Context) ([]branch.Node, error) {
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			var n branch.Node
-			if readErr := rows.Scan(&n.ID, &n.Epoch, &n.Attempt, &n.Owner, &n.Local, &n.Preparing); readErr != nil {
+			if readErr := rows.Scan(
+				&n.ID,
+				&n.Epoch,
+				&n.Attempt,
+				&n.Action,
+				&n.Owner,
+				&n.Local,
+				&n.Preparing,
+			); readErr != nil {
 				return readErr
 			}
 			nodes = append(nodes, n)

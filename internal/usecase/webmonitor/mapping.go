@@ -16,13 +16,17 @@ func (s *Service) mapTranscriptEntry(
 	entry *transcript.Entry,
 	sessionID, sessionCWD string,
 ) webcontroller.TranscriptEntry {
+	origin := webcontroller.FileOrigin{
+		Kind: webcontroller.FileOriginSession,
+		ID:   sessionID,
+	}
 	var args []webcontroller.TranscriptToolArgument
 	if len(entry.ToolArgs) > 0 {
 		args = make([]webcontroller.TranscriptToolArgument, 0, len(entry.ToolArgs))
 		for _, arg := range entry.ToolArgs {
 			var links []webcontroller.TranscriptFileLink
 			if entry.Kind == transcript.Tool {
-				links = s.fileLinks(toolTargets(arg.Key, arg.Value), sessionID, sessionCWD)
+				links = s.fileLinks(toolTargets(arg.Key, arg.Value), origin, sessionCWD)
 			}
 			args = append(args, webcontroller.TranscriptToolArgument{
 				FileLinks: links,
@@ -47,7 +51,7 @@ func (s *Service) mapTranscriptEntry(
 		// Tool links belong only to individual arguments; other entry text is not scanned.
 	}
 	return webcontroller.TranscriptEntry{
-		FileLinks:  s.fileLinks(targets, sessionID, sessionCWD),
+		FileLinks:  s.fileLinks(targets, origin, sessionCWD),
 		Index:      entry.Index,
 		Kind:       string(entry.Kind),
 		Hidden:     entry.Hidden,

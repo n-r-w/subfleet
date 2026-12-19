@@ -111,8 +111,8 @@ export function FileViewerBody({
         <p>{error.message}</p>
         {code === 'grant_invalid' ? (
           <>
-            <p>Return to the session transcript and reopen the file link.</p>
-            {standalone && !(error instanceof WebFileApiError && error.sessionId) ? (
+            <p>Return to the original conversation and reopen the file link.</p>
+            {standalone && !(error instanceof WebFileApiError && error.origin) ? (
               <Link to="/">Open Web Monitor</Link>
             ) : null}
           </>

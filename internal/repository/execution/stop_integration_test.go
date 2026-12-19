@@ -3,6 +3,7 @@
 package execution_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -12,15 +13,18 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
+	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/fleet"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
+	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
 // TestRetainedStop separates failed progress from admission, explicit retry and startup cleanup.
@@ -131,17 +135,32 @@ func TestRetainedStop(t *testing.T) {
 	}
 	// Restore scans the entire store, so each crash must finish before the next admission.
 	for _, phase := range []execution.Attempt{execution.Preparing, execution.Dispatching} {
-		checkRetainedFollowup(t, repo, reads, phase)
+		checkInterruptedCandidate(t, repo, reads, phase, false)
+		checkInterruptedCandidate(t, repo, reads, phase, true)
 	}
 }
 
-// checkRetainedFollowup recovers a Stop committed after admission but before actor cancellation.
-func checkRetainedFollowup(t *testing.T, repo *store.Service, reads *inspection.Service, phase execution.Attempt) {
+// checkInterruptedCandidate recovers a fenced follow-up or steer before actor cancellation.
+func checkInterruptedCandidate(
+	t *testing.T,
+	repo *store.Service,
+	reads *inspection.Service,
+	phase execution.Attempt,
+	steer bool,
+) {
 	t.Helper()
 	ctx := t.Context()
-	// Arrange a completed A, a pending B and a surviving driver resource.
-	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), mo.Some(`{"resource":"retained"}`))
-	view := done.View
+	// Arrange a pending B over a running A without a handle or a completed A with a retained resource.
+	view := reserveSession(t, repo)
+	if steer {
+		input, accepted := firstPrompt(view, mo.None[string]())
+		_, err := repo.CommitTurn(ctx, input, accepted)
+		require.NoError(t, err)
+		view = accepted.View
+	} else {
+		done, _ := answerFirstPrompt(t, repo, view, mo.Some(`{"resource":"retained"}`))
+		view = done.View
+	}
 	view.State = view.Admit()
 	require.NoError(t, repo.AdmitAttempt(ctx, view.State, 2, mo.None[string]()))
 	if phase == execution.Dispatching {
@@ -157,7 +176,7 @@ func checkRetainedFollowup(t *testing.T, repo *store.Service, reads *inspection.
 	scope, err := repo.InspectBranch(ctx, target)
 	require.NoError(t, err)
 	intent := chat.Intent{
-		ID:     string(phase),
+		ID:     view.ID,
 		Kind:   branch.Stop,
 		Target: view.ID,
 		Digest: "reviewed",
@@ -184,10 +203,13 @@ func checkRetainedFollowup(t *testing.T, repo *store.Service, reads *inspection.
 	inspect := gomock.Cond(func(r uc.RecoveryRequest) bool {
 		return r.Operation == uc.InspectRetained && r.Resource.Runtime != "" && r.BackendID == "native"
 	})
-	retained.EXPECT().Recover(gomock.Any(), inspect, gomock.Any()).Return(recovered, nil)
-	handle.EXPECT().Close()
+	if !steer {
+		retained.EXPECT().Recover(gomock.Any(), inspect, gomock.Any()).Return(recovered, nil)
+		handle.EXPECT().Close()
+	}
 	signals := live.New()
-	svc := uc.New(repo, reads, nil, nil, nil, signals, map[driver.Kind]uc.Driver{
+	flows := workflow.New(nil, signals, nil, catalog.New(config.Config{}, nil), workflow.ActivationText{})
+	svc := uc.New(repo, reads, nil, nil, flows, signals, map[driver.Kind]uc.Driver{
 		driver.ACP: struct {
 			*MockDriver
 			*MockRetainedDriver
@@ -214,16 +236,23 @@ func checkRetainedFollowup(t *testing.T, repo *store.Service, reads *inspection.
 	case <-time.After(3 * time.Second):
 		t.Fatal("stop did not finish")
 	}
-	// Assert B owns the cancellation in storage, Fleet and both parent reads, while A stays intact.
+	// Assert a steer leaves cancellation on A, whereas a follow-up shadows A's completed answer.
 	views, err := reads.ReadSessions(ctx, target.Task, view.LocalID)
 	require.NoError(t, err)
 	require.Len(t, views, 1)
 	current := views[0]
 	require.False(t, current.HasRuntime)
-	require.Equal(t, execution.Completed, current.Outcome.MustGet())
-	require.Equal(t, "prior", current.Response.MustGet())
 	require.Equal(t, execution.Canceled, current.Attempt, phase)
-	require.Equal(t, mo.Some(branch.User), current.CandidateStop, phase)
+	if steer {
+		require.True(t, current.CandidateStop.IsNone())
+		require.Equal(t, execution.Stopped, current.Outcome.MustGet())
+		require.Equal(t, mo.Some(branch.User), current.StoppedBy)
+		require.EqualValues(t, 1, current.ResultAttempt.MustGet())
+	} else {
+		require.Equal(t, execution.Completed, current.Outcome.MustGet())
+		require.Equal(t, "prior", current.Response.MustGet())
+		require.Equal(t, mo.Some(branch.User), current.CandidateStop, phase)
+	}
 	_, progress, err := reads.ReadReceipt(ctx, intent.ID)
 	require.NoError(t, err)
 	require.Equal(t, branch.Completed, progress.Disposition)
@@ -247,5 +276,41 @@ func checkRetainedFollowup(t *testing.T, repo *store.Service, reads *inspection.
 	require.Equal(t, execution.Stopped, state[0].Outcome.MustGet())
 	require.Equal(t, branch.User, state[0].StoppedBy.MustGet())
 	require.True(t, state[0].WaitResponse().IsNone())
+	if steer {
+		// Act with an explicit continuation after Fleet releases the fence.
+		saved, _, readErr := repo.ReadLaunch(ctx, view.ID)
+		require.NoError(t, readErr)
+		adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, "/physical").Return(saved.Prepared, nil)
+		var launch uc.LaunchRequest
+		var events chan<- uc.DriverEvent
+		adapter.EXPECT().Launch(gomock.Any(), saved.Prepared, gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, _ uc.PreparedLaunch, req uc.LaunchRequest,
+				ch chan<- uc.DriverEvent,
+			) (uc.AgentHandle, error) {
+				launch, events = req, ch
+				return handle, nil
+			})
+		handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any())
+		handle.EXPECT().Submit(gomock.Any(), gomock.Any(), false).DoAndReturn(
+			func(ctx context.Context, in uc.Input, _ bool) error {
+				for _, kind := range []uc.DriverEventKind{uc.InputSent, uc.TurnAccepted} {
+					if e := uc.NewBarrierEvent(kind, launch.Epoch).
+						ForAttempt(in.AttemptID).
+						Publish(ctx, events); e != nil {
+						return e
+					}
+				}
+				return nil
+			})
+		handle.EXPECT().Close()
+		err = svc.Send(ctx, mcp.SessionCall{
+			Owner: target.Task,
+			ID:    mo.None[string](),
+		}, view.LocalID, "continue")
+		// Assert only the new instruction reaches the same conversation.
+		require.NoError(t, err)
+		require.Equal(t, "native", launch.BackendID)
+		require.EqualValues(t, 3, launch.AttemptID)
+	}
 	require.NoError(t, svc.Close(ctx))
 }

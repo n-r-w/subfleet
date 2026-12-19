@@ -76,8 +76,9 @@ type ProjectDirResolver interface {
 	ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error)
 }
 
-// ViewReader resolves a delegated session for command admission.
+// ViewReader resolves delegated sessions and reviewed operations for command decisions.
 type ViewReader interface {
+	ReadReceipt(ctx context.Context, id string) (chat.Intent, chat.Receipt, error)
 	ReadSessions(ctx context.Context, owner, localID string) ([]delegation.View, error)
 }
 

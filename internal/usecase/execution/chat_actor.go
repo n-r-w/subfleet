@@ -449,7 +449,7 @@ func (a *chatActor) loadImages(ctx context.Context, parts []chat.Image) ([]chat.
 func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle) error {
 	caps := r.State.Controls.Capabilities
 	choice := r.Selection.Choice.OrElse(caps.Effective.OrEmpty())
-	if err := chat.CheckImages(r.Message.Images, caps.ImageBudget(choice, false)); err != nil {
+	if err := caps.ImageBudget(choice, false).Check(r.Message.Images); err != nil {
 		return err
 	}
 	images, err := a.loadImages(ctx, r.Message.Images)

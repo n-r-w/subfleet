@@ -257,6 +257,7 @@ func replyControl(
 				"data": []any{
 					map[string]any{
 						"model":                     "fixture",
+						"hidden":                    scenario == "catalog-hidden",
 						"inputModalities":           []string{"text", "image"},
 						"supportedReasoningEfforts": []any{map[string]string{"reasoningEffort": "high"}},
 					},

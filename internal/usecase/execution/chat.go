@@ -10,6 +10,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -22,7 +23,7 @@ type managedRuntime struct {
 	drivers  map[driver.Kind]ManagedDriver
 	mu       sync.Mutex
 	handles  map[string]*chatActor
-	pending  []string
+	pending  []branch.Generation
 }
 
 // ConfigureManaged installs the daemon's managed execution ports before restore.
@@ -143,11 +144,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 				if !v.CanOpen() {
 					return ManagedChange{}, unavailable(v)
 				}
-				proof = m.services.Bindings.IssueBinding()
-				c.Bind = proof.Verifier
-				c.Record.State.Status = chat.Starting
-				c.Record.State.Diagnostic = ""
-				c.Record.State.Controls.Capabilities = chat.Capabilities{}
+				c, proof = m.openChat(r)
 			default:
 				admitted, err := m.admit(r, a, i, req)
 				admitted.Uploads = req.Images
@@ -171,6 +168,17 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 		}
 	}
 	return receipt, nil
+}
+
+// openChat binds both operator opens and eligible recovery opens in the admission transaction.
+func (m *managedRuntime) openChat(r ManagedRecord) (ManagedChange, ManagedProof) {
+	proof := m.services.Bindings.IssueBinding()
+	c := change(r)
+	c.Bind = proof.Verifier
+	c.Record.State.Status = chat.Starting
+	c.Record.State.Diagnostic = ""
+	c.Record.State.Controls.Capabilities = chat.Capabilities{}
+	return c, proof
 }
 
 func needsDispatch(kind string) bool {
@@ -219,6 +227,21 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 	})
 }
 
+// Generation identifies the same managed work for Stop review and deferred recovery.
+func (r ManagedRecord) Generation() branch.Generation {
+	return branch.Generation{
+		ID:      r.State.ID,
+		Epoch:   r.State.Epoch,
+		Attempt: r.State.Version.AttemptID,
+		Action:  r.State.Active.OrEmpty().ID,
+	}
+}
+
+func (r ManagedRecord) canRecover() bool {
+	v := r.State
+	return !v.Stopping && (v.Status == chat.Starting || v.InFlight() && v.Delivery == execution.Preparing)
+}
+
 // restoreChats runs before admission. Only a content-free launch or an input
 // known not to have reached its dispatch barrier can be scheduled again.
 func (s *Service) restoreChats(ctx context.Context) error {
@@ -239,16 +262,14 @@ func (s *Service) restoreChats(ctx context.Context) error {
 				if r.State.Stopping && r.State.HasWork() {
 					return stopChat(r, nil), nil
 				}
-				switch r.State.Status {
-				case chat.Starting, chat.Working:
-					if r.State.Status == chat.Starting || r.State.Delivery == execution.Preparing {
-						m.pending = append(m.pending, id)
-						return ManagedChange{}, nil
-					}
-					return failChat(r, errors.New(stdioLost), false), nil
-				default:
-					return releaseChat(r), nil
+				if r.canRecover() {
+					m.pending = append(m.pending, r.Generation())
+					return ManagedChange{}, nil
 				}
+				if r.State.InFlight() {
+					return failChat(r, errors.New(stdioLost), false), nil
+				}
+				return releaseChat(r), nil
 			},
 		)
 		if err != nil {
@@ -263,27 +284,30 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 	m := &s.managed
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, id := range m.pending {
-		proof := m.services.Bindings.IssueBinding()
-		var epoch int64
-		_, _, err := m.services.Store.ChangeChat(
+	for _, pending := range m.pending {
+		var proof ManagedProof
+		receipt, _, err := m.services.Store.ChangeChat(
 			ctx,
-			id,
+			pending.ID,
 			mo.None[chat.Intent](),
 			func(r ManagedRecord) (ManagedChange, error) {
-				epoch = r.State.Epoch + 1
-				c := change(r)
-				c.Bind = proof.Verifier
-				c.Record.State.Status = chat.Starting
-				c.Record.State.Controls.Capabilities = chat.Capabilities{}
+				if r.Generation() != pending || !r.canRecover() {
+					return ManagedChange{}, nil
+				}
+				c, binding := m.openChat(r)
+				proof = binding
 				return c, nil
 			},
 		)
 		if err != nil {
-			proof.Retire()
+			if proof.Retire != nil {
+				proof.Retire()
+			}
 			return err
 		}
-		s.startChat(ctx, id, epoch, proof)
+		if proof.Retire != nil {
+			s.startChat(ctx, pending.ID, receipt.Epoch, proof)
+		}
 	}
 	m.pending = nil
 	return nil

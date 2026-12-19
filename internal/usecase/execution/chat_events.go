@@ -355,10 +355,10 @@ func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, err
 	}
 	caps := r.State.Controls.Capabilities
 	if choice, ok := r.Selection.Choice.Get(); ok &&
-		(!caps.Supports(choice) || caps.Effective != r.Selection.Choice) {
+		(!caps.Supports(choice) || !caps.Confirms(choice)) {
 		return ManagedChange{}, errSelectionChanged
 	}
-	if err := chat.CheckImages(r.Message.Images, caps.ImageBudget(caps.Effective.OrEmpty(), false)); err != nil {
+	if err := caps.ImageBudget(caps.Effective.OrEmpty(), false).Check(r.Message.Images); err != nil {
 		return ManagedChange{}, errors.Join(errSelectionChanged, err)
 	}
 	if r.NativeID == "" {

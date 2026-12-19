@@ -288,7 +288,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       ],
     };
     const file = {
-      session_id: 'sf-cached-1',
+      origin: { kind: 'session', id: 'sf-cached-1' },
       size: 12,
       preview_kind: 'markdown',
       media_type: 'text/markdown',
@@ -342,6 +342,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     viewer().scrollTop = 320;
     fireEvent.click(drawer.getByText('next.md'));
     const gone = await drawer.findByRole('link', { name: 'gone' });
+    expect(drawer.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
+      'href',
+      '/files/next',
+    );
     expect(viewer().scrollTop).toBe(0);
     viewer().scrollTop = 75;
     fireEvent.click(gone);
@@ -424,7 +428,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         if (success && url.endsWith('/fresh'))
           return Response.json({
             token: 'fresh',
-            session_id: 'sf-cached-1',
+            origin: { kind: 'session', id: 'sf-cached-1' },
             name: 'src.go',
             path: '/src.go',
             size: 10,
@@ -658,6 +662,102 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.getByText('session created')).toBeVisible());
     expect(screen.getByText('Check dependencies')).toBeVisible();
+  });
+
+  it('uses the same saved runs in Activity and the Session badge even with incomplete history', async () => {
+    // Arrange an assignment that failed before acceptance, without an exit event.
+    localStorage.clear();
+    const run = {
+      session_id: 'sf-cached-1',
+      run_id: 'run-1',
+      workflow_id: 'audit',
+      stage_id: 'plan',
+      status: 'failed',
+      revision: 2,
+      cwd: '/work',
+      physical_cwd: '/work',
+    };
+    let runs = [run];
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/sf-cached-1'))
+        return Response.json({
+          ...snapshot,
+          entries: [
+            {
+              ...original,
+              kind: 'workflow',
+              workflow: {
+                run_id: run.run_id,
+                workflow_id: run.workflow_id,
+                revision: 1,
+                kind: 'initial_workflow',
+                to: { id: 'plan', summary: 'Plan the audit' },
+                created_at: PRIOR_DAY_ISO,
+              },
+            },
+          ],
+        });
+      if (url.endsWith('/orch-alpha'))
+        return Response.json({
+          ...detail,
+          sessions: SAMPLE_SESSIONS,
+          workflows: [
+            {
+              ...run,
+              run_id: 'sibling',
+              session_id: 'other',
+              workflow_id: 'other',
+              status: 'active',
+            },
+            ...runs,
+          ],
+        });
+      return Response.json(page);
+    });
+
+    // Act by opening the session directly.
+    browse('/tasks/orch-alpha/sessions/sf-cached-1');
+    const session = within(await screen.findByRole('region', { name: 'Session detail' }));
+    const activity = within(await screen.findByRole('complementary', { name: 'Activity' }));
+    // Assert the original assignment remains in history, but is no longer active.
+    expect(await activity.findByText('audit · plan · failed')).toBeVisible();
+    expect(await session.findByText('audit · initial_workflow · plan')).toBeVisible();
+    expect(session.queryByText('audit · plan')).toBeNull();
+    expect(session.queryByText('other · plan')).toBeNull();
+
+    // Act on fresh task snapshots while the historical entries stay unchanged.
+    const refresh = () =>
+      act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    const next = { ...run, run_id: 'run-2', workflow_id: 'coding', status: 'active', revision: 1 };
+    runs = [run, next];
+    refresh();
+    // Assert activation and a stage transition come from the selected session's current run.
+    expect(await session.findByText('coding · plan')).toBeVisible();
+    const advanced = { ...next, stage_id: 'build', revision: 2 };
+    runs = [run, advanced];
+    refresh();
+    expect(await session.findByText('coding · build')).toBeVisible();
+
+    // Act by replacing that run, then exiting the successor.
+    const replaced = { ...advanced, status: 'replaced', revision: 3 };
+    const successor = { ...next, run_id: 'run-3', workflow_id: 'review' };
+    runs = [run, replaced, successor];
+    refresh();
+    // Assert the replacement is visible in both views and exit removes only the badge.
+    expect(await session.findByText('review · plan')).toBeVisible();
+    expect(activity.getByText('review · plan · active')).toBeVisible();
+    runs = [run, replaced, { ...successor, status: 'exited', revision: 2 }];
+    refresh();
+    expect(await activity.findByText('review · plan · exited')).toBeVisible();
+    expect(session.queryByText('review · plan')).toBeNull();
+
+    // Act by activating a new run after exit.
+    runs = [...runs, { ...next, run_id: 'run-4', workflow_id: 'check' }];
+    refresh();
+    // Assert a prior exit cannot hide the new stage.
+    expect(await session.findByText('check · plan')).toBeVisible();
   });
 
   it('reads session history by entry index and refreshes a nested wait at unchanged event seq', async () => {

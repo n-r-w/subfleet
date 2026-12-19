@@ -42,11 +42,14 @@ func (s *Service) change(
 			receipt.OperationID = i.ID
 		}
 		state, err := apply(tx, &receipt)
-		if err != nil || !web {
+		if err != nil {
 			return err
 		}
 		receipt.TaskID = state.ID
 		receipt.Epoch = state.Epoch
+		if !web {
+			return nil
+		}
 		receipt.Kind = i.Kind
 		receipt.Disposition = chat.Done
 		var capabilityRevision int64

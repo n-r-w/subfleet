@@ -34,17 +34,25 @@ func (p *protocol) capabilities() chat.Capabilities {
 		Commands:    nil,
 		Steer:       false,
 		SteerImages: false,
-		ImageBytes:  0,
+		ImageCounts: nil,
+		ImageBytes:  chat.MaxTotalBytes,
 	}
 	if p.caps.Images {
-		caps.ImageBytes = chat.MaxTotalBytes
+		caps.ImageCounts = map[string]int{actual.Model: chat.MaxImages}
 	}
-	levels := thinking.Values()
 	for _, name := range model.Values() {
+		if p.caps.Images {
+			caps.ImageCounts[name] = chat.MaxImages
+		}
+		// ACP replaces dependent options on model selection. Only the current list is evidenced.
+		var levels []string
+		if name == actual.Model {
+			levels = thinking.Values()
+		}
 		caps.Models = append(caps.Models, chat.Model{
-			Name:     name,
-			Thinking: levels,
-			Images:   p.caps.Images,
+			Name:      name,
+			Thinking:  levels,
+			ModelOnly: true,
 		})
 	}
 	for _, name := range p.coalescer.Commands(p.sessionID) {
@@ -102,7 +110,7 @@ func (p *protocol) selectSettings(ctx context.Context, choice chat.Selection) er
 	if !p.sub.Managed || p.sub.Active() || !caps.Supports(choice) {
 		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
 	}
-	if caps.Effective == mo.Some(choice) {
+	if caps.Confirms(choice) {
 		return nil
 	}
 	selection, cancel := context.WithTimeout(ctx, p.timeouts.Session)

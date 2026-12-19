@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	subagentUnverified     = "Unverified "
 	subagentFailedSuffix   = "failed"
 	subagentInitPending    = "initializing…"
 	subagentInitReady      = "ready"
@@ -71,7 +72,8 @@ func subagentCallTone(call *viewdata.SubagentCall) theme.Tone {
 }
 
 func subagentHeading(call *viewdata.SubagentCall, roles map[string]string) string {
-	heading := workflowIcon + string(call.Op)
+	// Watch sees native tool observations, not the daemon's verified action records.
+	heading := subagentUnverified + workflowIcon + string(call.Op)
 	if summary := subagentSummary(call, roles); summary != "" {
 		heading += workflowStageSep + summary
 	}

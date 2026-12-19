@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -183,16 +184,17 @@ func (m nativeModel) thinking() []string {
 	return levels
 }
 
-func (m nativeModel) checkImages(count int) error {
+func (m nativeModel) imageCount() int {
 	if !slices.Contains(m.Input, imageBlock) {
-		return fmt.Errorf("selected Pi model %s does not accept images", m.name())
+		return 0
 	}
+	count := chat.MaxImages
 	for _, limit := range []int{m.Limits.Images.Message, m.Limits.Images.Request} {
-		if limit > 0 && count > limit {
-			return fmt.Errorf("selected Pi model %s accepts at most %d images", m.name(), limit)
+		if limit > 0 {
+			count = min(count, limit)
 		}
 	}
-	return nil
+	return count
 }
 
 func (t *Transport) discover(ctx context.Context, state nativeState) error {
@@ -227,6 +229,7 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Cap
 	const reservedBytes = 2 << 20
 	const maxImageBytes = (framing.MaxFrameBytes - reservedBytes) / 4 * 3
 	caps := chat.Capabilities{
+		ImageCounts: map[string]int{state.Model.name(): state.Model.imageCount()},
 		ImageBytes:  maxImageBytes,
 		Revision:    revision,
 		Steer:       false,
@@ -243,13 +246,23 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Cap
 			continue
 		}
 		thinking := m.thinking()
-		if m.name() == state.Model.name() && len(r.Levels) > 0 {
-			thinking = r.Levels
+		name := m.name()
+		if name == state.Model.name() {
+			// A partial picker entry must not erase live input evidence. Apply both sets of limits.
+			if m.Input == nil {
+				m.Input = state.Model.Input
+			}
+			caps.ImageCounts[name] = min(m.imageCount(), caps.ImageCounts[name])
+			if len(r.Levels) > 0 {
+				thinking = r.Levels
+			}
+		} else {
+			caps.ImageCounts[name] = m.imageCount()
 		}
 		caps.Models = append(caps.Models, chat.Model{
-			Name:     m.name(),
-			Thinking: thinking,
-			Images:   slices.Contains(m.Input, imageBlock),
+			Name:      name,
+			Thinking:  thinking,
+			ModelOnly: len(thinking) == 0,
 		})
 	}
 	for _, command := range r.Commands {
@@ -267,9 +280,10 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Cap
 
 func (t *Transport) replace(ctx context.Context, caps chat.Capabilities) error {
 	previous := t.managed.caps
-	if previous.Effective == caps.Effective && slices.Equal(previous.Commands, caps.Commands) &&
+	if previous.Effective == caps.Effective && maps.Equal(previous.ImageCounts, caps.ImageCounts) &&
+		slices.Equal(previous.Commands, caps.Commands) &&
 		slices.EqualFunc(previous.Models, caps.Models, func(a, b chat.Model) bool {
-			return a.Name == b.Name && a.Images == b.Images && slices.Equal(a.Thinking, b.Thinking)
+			return a.Name == b.Name && a.ModelOnly == b.ModelOnly && slices.Equal(a.Thinking, b.Thinking)
 		}) {
 		return nil
 	}

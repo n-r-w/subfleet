@@ -6,7 +6,7 @@ import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
 
 const file: WebFileResponse = {
   token: 'grant',
-  session_id: 's1',
+  origin: { kind: 'session', id: 's1' },
   name: 'test.md',
   path: '/tmp/test.md',
   size: 128,
@@ -90,10 +90,12 @@ describe('standalone viewer', () => {
     });
   });
 
-  it('follows a document link with a line range and supports browser Back', async () => {
+  it('preserves the managed task return link across nested documents and browser Back', async () => {
+    // Arrange a managed answer linking to Markdown with another document and a line range.
+    const managed = { ...file, origin: { kind: 'task', id: 'task one' } };
     const { fetcher } = open(
       Response.json({
-        ...file,
+        ...managed,
         text: '[**next**](next.md#L1-L2) ![local](assets/a.png) [missing](missing.md)',
         file_links: [
           { raw_target: 'next.md#L1-L2', token: 'next', line_start: 1, line_end: 2 },
@@ -109,13 +111,23 @@ describe('standalone viewer', () => {
       '/api/v1/web/files/img/content',
     );
     expect(link).toHaveAttribute('href', '/files/next#L1-L2');
+    expect(screen.getByRole('link', { name: /task one/ })).toHaveAttribute(
+      'href',
+      '/tasks/task%20one',
+    );
+    // Act by following the nested link in the standalone viewer.
     fetcher.mockResolvedValueOnce(
-      Response.json({ ...file, token: 'next', name: 'next.md', text: 'one\ntwo' }),
+      Response.json({ ...managed, token: 'next', name: 'next.md', text: 'one\ntwo' }),
     );
     const viewer = () => document.querySelector('.sf-viewer-body') as HTMLElement;
     viewer().scrollTop = 210;
     fireEvent.click(screen.getByText('next'));
     expect(await screen.findByText('next.md')).toBeInTheDocument();
+    // Assert the nested viewer still links to the task, not a session with its ID.
+    expect(screen.getByRole('link', { name: /task one/ })).toHaveAttribute(
+      'href',
+      '/tasks/task%20one',
+    );
     expect(window.location.pathname + window.location.hash).toBe('/files/next#L1-L2');
     expect(screen.getAllByRole('row')[1]).toHaveClass('sf-line-target');
     window.history.back();
@@ -296,15 +308,17 @@ describe('standalone viewer', () => {
     ['file_not_found', 404],
     ['non_regular_file', 422],
   ])(
-    'preserves %s diagnostics and only links valid grants to the session',
+    'preserves %s diagnostics and only links valid grants to their origin',
     async (code, status) => {
+      // Arrange host failures for both types of grant and an invalid grant without context.
       const valid = code !== 'grant_invalid';
+      const origin = code === 'file_not_found' ? { kind: 'task', id: 'chat' } : file.origin;
       const { fetcher } = open(
         Response.json(
           {
             code,
             error: 'original detail',
-            ...(valid ? { session_id: 's1', path: file.path } : {}),
+            ...(valid ? { origin, path: file.path } : {}),
           },
           { status },
         ),
@@ -314,7 +328,7 @@ describe('standalone viewer', () => {
       expect(error).toHaveAttribute('data-code', code);
       expect(document.querySelector('header a')).toHaveAttribute(
         'href',
-        valid ? '/sessions/s1' : '/',
+        !valid ? '/' : code === 'file_not_found' ? '/tasks/chat' : '/sessions/s1',
       );
       if (valid) expect(screen.getByText(file.path)).toBeInTheDocument();
       else expect(error.querySelector('a')).toHaveAttribute('href', '/');

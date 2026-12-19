@@ -23,6 +23,98 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// reviewBeforeResume pauses after Restore and optionally fences or drains before Serve.
+func reviewBeforeResume(
+	t *testing.T,
+	ctx context.Context,
+	restored *Service,
+	intent chat.Intent,
+	scenario string,
+) branch.Scope {
+	t.Helper()
+	review, err := restored.executor.InspectBranch(ctx, branch.Target{
+		Task:    intent.Target,
+		Session: "",
+	})
+	require.NoError(t, err)
+	require.Len(t, review.Members, 1)
+	if scenario == "resume-before-stop" {
+		return review
+	}
+	// Act by committing the fence before the listener releases deferred opens.
+	_, admitted, err := restored.executor.Fence(ctx, intent, review)
+	require.NoError(t, err)
+	require.Len(t, admitted.Members, 1)
+	if scenario == "drain-before-resume" {
+		restored.executor.InterruptMember(ctx, admitted.Members[0])
+		require.Eventually(t, func() bool {
+			current, readErr := restored.executor.InspectBranch(ctx, review.Target)
+			return readErr == nil && !current.Stopping
+		}, 3*time.Second, time.Millisecond)
+	}
+	return review
+}
+
+// interruptCommand uses the admission boundary when a restart or completion must win before cancellation.
+func interruptCommand(
+	t *testing.T, ctx context.Context, daemon *Service, client *operator.ClientWithResponses,
+	id, scenario string, submittedDone chan<- error,
+) {
+	t.Helper()
+	if scenario == "stop-command" || scenario == "stop-command-failed" {
+		review, err := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
+		require.NoError(t, err)
+		require.NotNil(t, review.JSON200)
+		confirmStop(t, ctx, client, operator.WebStop{
+			OperationId: "stop-command",
+			TaskId:      id,
+			SessionId:   nil,
+			ScopeToken:  review.JSON200.ScopeToken,
+		}, false)
+		return
+	}
+	scope, e := daemon.executor.InspectBranch(ctx, branch.Target{
+		Task:    id,
+		Session: "",
+	})
+	require.NoError(t, e)
+	_, admitted, e := daemon.executor.Fence(ctx, chat.Intent{
+		ID:     "stop-command",
+		Kind:   branch.Stop,
+		Target: id,
+		Digest: "reviewed",
+	}, scope)
+	require.NoError(t, e)
+	require.Len(t, admitted.Members, 1)
+	if scenario == "stop-command-failed-completed" {
+		// Act by letting this command finish before cancellation reaches the actor.
+		submittedDone <- nil
+		require.Eventually(t, func() bool {
+			r, err := client.GetOperationWithResponse(ctx, "slow")
+			return err == nil && r.JSON200 != nil && r.JSON200.Disposition == chat.Done
+		}, 3*time.Second, time.Millisecond)
+		daemon.executor.InterruptMember(ctx, admitted.Members[0])
+	}
+}
+
+func assertCommandStop(t *testing.T, ctx context.Context, client *operator.ClientWithResponses, completed bool) {
+	t.Helper()
+	awaitStop(t, ctx, client, "stop-command", 1, false)
+	progress, e := client.GetOperationWithResponse(ctx, "stop-command")
+	require.NoError(t, e)
+	member := (*progress.JSON200.Members)[0]
+	if completed {
+		require.Equal(t, branch.Completed, member.Disposition)
+		require.Nil(t, member.StoppedBy)
+	} else {
+		require.Equal(t, branch.Stopped, member.Disposition)
+		require.Equal(t, new(branch.User), member.StoppedBy)
+		command, readErr := client.GetOperationWithResponse(ctx, "slow")
+		require.NoError(t, readErr)
+		require.Equal(t, chat.Uncertain, command.JSON200.Disposition)
+	}
+}
+
 func checkStop(
 	t *testing.T,
 	ctx context.Context,

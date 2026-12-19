@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,7 +69,9 @@ func TestManagedFirstTurn(t *testing.T) {
 	for _, scenario := range []string{
 		"tool", "discovery", "output", "shutdown", "storage", "refusal", "restart", "unsent",
 		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
-		"replacement", "effect-first", "wake-first",
+		"replacement", "effect-first", "wake-first", "stop-before-resume", "drain-before-resume", "resume-before-stop",
+		"stop-command", "stop-command-failed", "stop-command-restart", "stop-command-failed-restart",
+		"stop-command-failed-completed",
 		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting", "stop-images",
 		"stop-followup", "stop-fault", "stop-retained", "stop-tool", "stop-tool-observed", "stop-unproven",
 	} {
@@ -87,10 +90,14 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	require.NoError(t, err)
 	require.NoError(t, os.CopyFS(cfg.StateDir, os.DirFS(empty)))
 	peer, opened, submitted, submittedDone := managedPeer(t, dir, scenario)
+	var beforeServe func(*Service)
 	start := func() (*Service, *operator.ClientWithResponses, func()) {
 		daemon, e := New(ctx, cfg, load, new(slog.LevelVar), "test")
 		require.NoError(t, e)
 		daemon.executor.RegisterManaged(driver.CodexAppServer, peer)
+		if beforeServe != nil {
+			beforeServe(daemon)
+		}
 		serving, stop := context.WithCancel(ctx)
 		done := make(chan error, 1)
 		go func() { done <- daemon.Serve(serving) }()
@@ -340,6 +347,44 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.True(t, current.Controls.Paused)
 		return
 	}
+	if scenario == "stop-before-resume" || scenario == "drain-before-resume" || scenario == "resume-before-stop" {
+		// Arrange a crash before input dispatch. Pause after Restore has scheduled a safe open.
+		crashDir := t.TempDir()
+		saveCrashImage(t, ctx, cfg.StateDir, crashDir)
+		stop()
+		stop = nil
+		cfg.StateDir = crashDir
+		var review branch.Scope
+		intent := chat.Intent{
+			ID:     "race",
+			Kind:   branch.Stop,
+			Target: id,
+			Digest: "reviewed",
+		}
+		beforeServe = func(restored *Service) {
+			review = reviewBeforeResume(t, ctx, restored, intent, scenario)
+		}
+		daemon, client, stop = start()
+		// Act at the serialized resume barrier regardless of Serve's scheduling.
+		require.NoError(t, daemon.executor.ResumeChats(ctx))
+		if scenario != "resume-before-stop" {
+			// Assert no new binding, launch or replay displaced the reviewed work.
+			require.Equal(t, review.Members[0].Epoch, snapshot().Chat.Epoch)
+			require.Empty(t, opened)
+			if scenario == "stop-before-resume" {
+				daemon.executor.InterruptMember(ctx, review.Members[0])
+			}
+			awaitStop(t, ctx, client, intent.ID, 1, false)
+		} else {
+			// Assert the old generation cannot cancel the replacement. Review it afresh.
+			_, _, e := daemon.executor.Fence(ctx, intent, review)
+			require.ErrorIs(t, e, branch.ErrChanged)
+			require.Greater(t, snapshot().Chat.Epoch, review.Members[0].Epoch)
+			cancelOpen()
+		}
+		require.Equal(t, new(operator.WebSessionOutcomeStopped), snapshot().Chat.Outcome)
+		return
+	}
 	if scenario == "rebind" {
 		// Arrange a crash before any native write and fail only the fresh binding.
 		inject(`CREATE TRIGGER reject_binding BEFORE UPDATE OF managed_epoch ON orchestrators
@@ -363,6 +408,47 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 			uc.NewBarrierEvent(uc.TurnAccepted, open.request.Request.Epoch).ForAttempt(42).Publish(ctx, open.events),
 			uc.ErrStaleHandle,
 		)
+	}
+	if strings.HasPrefix(scenario, "stop-command") {
+		// Arrange an ordinary result followed by a blocked native command on the same handle.
+		require.NoError(t, barrier(uc.TurnAccepted))
+		submittedDone <- nil
+		prior := execution.Settlement{
+			Response:     "answer",
+			Failure:      nil,
+			Stopped:      false,
+			NonResumable: false,
+		}
+		if strings.Contains(scenario, "failed") {
+			prior.Failure = errors.New("ordinary failure")
+		}
+		event := uc.NewSettlementEvent(open.request.Request.Epoch, prior).ForAttempt(input.AttemptID)
+		event.Ack = make(chan error, 1)
+		require.NoError(t, event.Publish(ctx, open.events))
+		before := snapshot()
+		expected := operator.WebSessionOutcomeCompleted
+		if prior.Failure != nil {
+			expected = operator.WebSessionOutcomeFailed
+		}
+		require.Equal(t, &expected, before.Chat.Outcome)
+		startSlowCommand(t, ctx, client, id, open, before.Chat.Epoch)
+		// Act through the operator endpoint or pause at admission to reproduce a race.
+		interruptCommand(t, ctx, daemon, client, id, scenario, submittedDone)
+		if strings.HasSuffix(scenario, "restart") {
+			crashDir := t.TempDir()
+			saveCrashImage(t, ctx, cfg.StateDir, crashDir)
+			stop()
+			stop = nil
+			cfg.StateDir = crashDir
+			daemon, client, stop = start()
+		}
+		// Assert Stop follows the command's disposition; the prior turn retains its own result.
+		assertCommandStop(t, ctx, client, scenario == "stop-command-failed-completed")
+		after := snapshot()
+		require.Equal(t, before.Chat.Outcome, after.Chat.Outcome)
+		require.Nil(t, after.Chat.StoppedBy)
+		require.Equal(t, before.Timeline, after.Timeline)
+		return
 	}
 	switch scenario {
 	case "shutdown":
@@ -693,7 +779,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		assertPublicTool(t, snapshot(), native)
 		submittedDone <- nil
 		settled := uc.NewSettlementEvent(1, execution.Settlement{
-			Response:     "[full](subfleet.yaml)",
+			Response:     "[full](subfleet.yaml) [report](report.md)",
 			Failure:      nil,
 			Stopped:      false,
 			NonResumable: false,

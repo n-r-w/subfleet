@@ -69,6 +69,13 @@ func TestWorkbenchACPPeer(t *testing.T) {
 	var previousRun string
 	model, thinking := "fixture", "low"
 	options := func() []any {
+		levels := []any{map[string]string{"value": "low"}, map[string]string{"value": "high"}}
+		if model == "next" {
+			levels = []any{map[string]string{"value": "off"}}
+			if generic {
+				levels = append(levels, map[string]string{"value": "low"})
+			}
+		}
 		return []any{
 			map[string]any{
 				"id": "vendor", "category": "model", "currentValue": model, "type": "select",
@@ -76,7 +83,7 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			},
 			map[string]any{
 				"id": thinkingID, "currentValue": thinking, "type": "select",
-				"options": []any{map[string]string{"value": "low"}, map[string]string{"value": "high"}},
+				"options": levels,
 			},
 		}
 	}
@@ -114,7 +121,9 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				"_meta": map[string]any{
 					"antigravity": map[string]any{"systemPrompt": map[string]bool{"append": true}},
 				},
-				"promptCapabilities": map[string]bool{"image": scenario == "controls" || scenario == "clamp"},
+				"promptCapabilities": map[string]bool{
+					"image": scenario == "controls" || scenario == "clamp" || scenario == "fixed",
+				},
 			}
 			if scenario == "unsupported" {
 				caps["loadSession"] = false
@@ -194,8 +203,14 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			if p["configId"] == "vendor" {
 				if scenario != "clamp" {
 					model = p["value"].(string)
+					if model == "next" {
+						thinking = "off"
+					}
 				}
 			} else {
+				if !sent {
+					require.NotEqual(t, "next", model, "no thinking override requested for the new model")
+				}
 				require.Equal(t, thinkingID, p["configId"])
 				thinking = p["value"].(string)
 			}
@@ -217,7 +232,11 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				if scenario == "command-failure" {
 					text("⚠ agent executor error: compact failed")
 				}
-				update(map[string]any{"sessionUpdate": "config_option_update", "configOptions": options()})
+				after := options()
+				if scenario == "fixed" {
+					after = nil
+				}
+				update(map[string]any{"sessionUpdate": "config_option_update", "configOptions": after})
 				update(map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": []any{}})
 				reply(map[string]string{"stopReason": "end_turn"})
 				continue
@@ -292,13 +311,18 @@ func TestWorkbenchACPPeer(t *testing.T) {
 					map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": "invalid request"}},
 				)
 				continue
-			case "controls":
-				require.Equal(t, "next", model)
-				require.Equal(t, "low", thinking)
+			case "controls", "fixed":
+				if scenario == "controls" {
+					require.Equal(t, "next", model)
+					require.Equal(t, "off", thinking)
+				}
 				require.Equal(t, map[string]any{
 					"type": "image", "mimeType": "image/png",
 					"data": base64.StdEncoding.EncodeToString(screenshot(t, "png")),
 				}, parts[2])
+				if scenario == "fixed" {
+					break
+				}
 				for _, chunk := range "part" {
 					text(string(chunk))
 				}

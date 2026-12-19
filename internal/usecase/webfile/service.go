@@ -61,13 +61,13 @@ func (s *Service) AvailableFiles(ctx context.Context, tokens []string) []string 
 }
 
 // IssueGrant checks path policy without opening the referenced file.
-func (s *Service) IssueGrant(sessionID, resolvedPath string) string {
+func (s *Service) IssueGrant(origin web.FileOrigin, resolvedPath string) string {
 	if resolvedPath == "" || s.reader.IsDenied(resolvedPath) {
 		return ""
 	}
 	return s.grants.issue(grantKey{
-		sessionID: sessionID,
-		path:      resolvedPath,
+		origin: origin,
+		path:   resolvedPath,
 	})
 }
 
@@ -80,7 +80,7 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 	format := classify(key.path, file.Path)
 	view := web.FileInspectView{
 		Token:             token,
-		SessionID:         key.sessionID,
+		Origin:            key.origin,
 		Name:              filepath.Base(key.path),
 		Path:              key.path,
 		Size:              file.Size,
@@ -95,15 +95,15 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 		return web.FileInspectView{}, key.hostError(err)
 	}
 	if md, ok := view.Text.Get(); ok && view.PreviewKind == web.PreviewMarkdown {
-		view.FileLinks = s.documentLinks(key.sessionID, filepath.Dir(file.Path), md)
+		view.FileLinks = s.documentLinks(key.origin, filepath.Dir(file.Path), md)
 	}
 	return view, nil
 }
 
-func (s *Service) documentLinks(sessionID, dir, markdown string) []web.TranscriptFileLink {
+func (s *Service) documentLinks(origin web.FileOrigin, dir, markdown string) []web.TranscriptFileLink {
 	var links []web.TranscriptFileLink
 	for raw, ref := range fileref.Resolve(fileref.MarkdownTargets(markdown, true), dir, s.homeDir) {
-		token := s.IssueGrant(sessionID, ref.Path)
+		token := s.IssueGrant(origin, ref.Path)
 		if token == "" {
 			continue
 		}
@@ -130,7 +130,6 @@ func (s *Service) OpenFile(ctx context.Context, token string) (web.OpenedFile, e
 	return web.OpenedFile{
 		Name:       filepath.Base(key.path),
 		Path:       key.path,
-		SessionID:  key.sessionID,
 		Size:       file.Size,
 		MediaType:  format.media,
 		InlineKind: format.inline,
@@ -187,8 +186,8 @@ func (k grantKey) hostError(err error) error {
 		}
 	}
 	return &web.FileGrantError{
-		Path:      k.path,
-		SessionID: k.sessionID,
-		Err:       err,
+		Path:   k.path,
+		Origin: k.origin,
+		Err:    err,
 	}
 }

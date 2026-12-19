@@ -43,8 +43,11 @@ func TestFileInspection(t *testing.T) {
 	// Arrange an empty source file.
 	svc, files := fileHandler(t)
 	files.EXPECT().InspectFile(gomock.Any(), "tok").Return(FileInspectView{
-		Token:             "tok",
-		SessionID:         "s",
+		Token: "tok",
+		Origin: FileOrigin{
+			Kind: FileOriginSession,
+			ID:   "s",
+		},
 		Name:              "a.go",
 		Path:              "/a.go",
 		Size:              0,
@@ -61,15 +64,18 @@ func TestFileInspection(t *testing.T) {
 	require.Equal(t, 200, rec.Code)
 	require.JSONEq(
 		t,
-		`{"token":"tok","session_id":"s","name":"a.go","path":"/a.go","size":0,
+		`{"token":"tok","origin":{"kind":"session","id":"s"},"name":"a.go","path":"/a.go","size":0,
  "media_type":"text/plain","preview_kind":"text","language":"go","text":""}`,
 		rec.Body.String(),
 	)
 
 	// Arrange a Markdown preview with a line reference.
 	files.EXPECT().InspectFile(gomock.Any(), "doc").Return(FileInspectView{
-		Token:             "doc",
-		SessionID:         "s",
+		Token: "doc",
+		Origin: FileOrigin{
+			Kind: FileOriginTask,
+			ID:   "s",
+		},
 		Name:              "a.md",
 		Path:              "/a.md",
 		Size:              6,
@@ -86,7 +92,7 @@ func TestFileInspection(t *testing.T) {
 	rec = fileRequest(t, svc, "GET", "doc", "")
 	// Assert the response pairs the raw text with the granted target.
 	require.Equal(t, 200, rec.Code)
-	require.JSONEq(t, `{"token":"doc","session_id":"s","name":"a.md","path":"/a.md","size":6,
+	require.JSONEq(t, `{"token":"doc","origin":{"kind":"task","id":"s"},"name":"a.md","path":"/a.md","size":6,
  "media_type":"text/markdown","preview_kind":"markdown","text":"a.go:2",
  "file_links":[{"raw_target":"a.go:2","token":"child","line_start":2}]}`, rec.Body.String())
 }
@@ -108,9 +114,12 @@ func TestFileErrors(t *testing.T) {
 		{errors.New("disk fault"), "internal_error", 500},
 	} {
 		var err error = &FileGrantError{
-			Path:      "/test",
-			SessionID: "s",
-			Err:       tc.cause,
+			Path: "/test",
+			Origin: FileOrigin{
+				Kind: FileOriginTask,
+				ID:   "s",
+			},
+			Err: tc.cause,
 		}
 		if errors.Is(tc.cause, ErrFileGrantInvalid) {
 			err = tc.cause
@@ -130,16 +139,16 @@ func TestFileErrors(t *testing.T) {
 				require.Equal(t, tc.status, rec.Code)
 				require.Equal(t, tc.status, head.Code)
 				require.Empty(t, head.Body.String())
-				var body map[string]string
+				var body map[string]any
 				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 				require.Equal(t, tc.code, body["code"])
 				require.Contains(t, body["error"], tc.cause.Error())
 				if errors.Is(tc.cause, ErrFileGrantInvalid) {
 					require.NotContains(t, body, "path")
-					require.NotContains(t, body, "session_id")
+					require.NotContains(t, body, "origin")
 				} else {
 					require.Equal(t, "/test", body["path"])
-					require.Equal(t, "s", body["session_id"])
+					require.Equal(t, map[string]any{"kind": "task", "id": "s"}, body["origin"])
 				}
 			}
 		}
@@ -221,7 +230,6 @@ func TestFileContent(t *testing.T) {
 		} {
 			files.EXPECT().OpenFile(gomock.Any(), "tok").Return(OpenedFile{
 				Name:       "nä/me\r\n\\.pdf",
-				SessionID:  "s",
 				Path:       "/test",
 				Size:       6,
 				MediaType:  tc.media,

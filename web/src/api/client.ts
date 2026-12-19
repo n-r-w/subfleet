@@ -255,7 +255,7 @@ export function fetchSessionDetail(
 export class WebFileApiError extends ApiError {
   readonly code?: WebFileErrorCode;
   readonly path?: string;
-  readonly sessionId?: string;
+  readonly origin?: WebFileResponse['origin'];
 
   // A zero status means the daemon could not be reached.
   constructor(status: number, detail: ParsedError) {
@@ -263,7 +263,7 @@ export class WebFileApiError extends ApiError {
     this.name = 'WebFileApiError';
     this.code = detail.code as WebFileErrorCode | undefined;
     this.path = detail.path;
-    this.sessionId = detail.session_id;
+    this.origin = detail.origin;
   }
 }
 

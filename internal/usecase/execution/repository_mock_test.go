@@ -167,6 +167,22 @@ func (m *MockViewReader) EXPECT() *MockViewReaderMockRecorder {
 	return m.recorder
 }
 
+// ReadReceipt mocks base method.
+func (m *MockViewReader) ReadReceipt(ctx context.Context, id string) (chat.Intent, chat.Receipt, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadReceipt", ctx, id)
+	ret0, _ := ret[0].(chat.Intent)
+	ret1, _ := ret[1].(chat.Receipt)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ReadReceipt indicates an expected call of ReadReceipt.
+func (mr *MockViewReaderMockRecorder) ReadReceipt(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadReceipt", reflect.TypeOf((*MockViewReader)(nil).ReadReceipt), ctx, id)
+}
+
 // ReadSessions mocks base method.
 func (m *MockViewReader) ReadSessions(ctx context.Context, owner, localID string) ([]delegation.View, error) {
 	m.ctrl.T.Helper()

@@ -66,7 +66,7 @@ func (t *Transport) discover(
 	if err := json.Unmarshal(thread, &initial); err != nil {
 		return err
 	}
-	models, err := t.models(ctx, initial.Provider)
+	models, imageCounts, err := t.models(ctx, initial.Provider)
 	if err != nil {
 		rpc, native := errors.AsType[framing.RPCError](err)
 		if !native {
@@ -81,6 +81,7 @@ func (t *Transport) discover(
 	const reservedBytes = 2 << 20
 	const maxImageBytes = (framing.MaxRPCFrame - reservedBytes) / 4 * 3
 	caps := chat.Capabilities{
+		ImageCounts: imageCounts,
 		ImageBytes:  maxImageBytes,
 		SteerImages: true,
 		Revision:    1,
@@ -124,16 +125,17 @@ func modelDiagnostic(err error, plan launch.Plan) string {
 	return credentialValue.ReplaceAllString(message, "$1"+redacted)
 }
 
-func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, error) {
+func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, map[string]int, error) {
 	params := map[string]string{}
 	if provider != "" {
 		params["modelProvider"] = provider
 	}
 	var models []chat.Model
+	imageCounts := make(map[string]int)
 	for {
 		raw, err := t.Call(ctx, listModels, params, ignoreNotification)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var page struct {
 			Data []struct {
@@ -147,10 +149,16 @@ func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, 
 			Cursor string `json:"nextCursor"`
 		}
 		if err = json.Unmarshal(raw, &page); err != nil {
-			return nil, fmt.Errorf("read Codex models: %w", err)
+			return nil, nil, fmt.Errorf("read Codex models: %w", err)
 		}
 		for _, v := range page.Data {
-			if v.Name == "" || v.Hidden {
+			if v.Name == "" {
+				continue
+			}
+			if slices.Contains(v.Modalities, "image") {
+				imageCounts[v.Name] = chat.MaxImages
+			}
+			if v.Hidden {
 				continue
 			}
 			thinking := make([]string, 0, len(v.Efforts))
@@ -158,13 +166,13 @@ func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, 
 				thinking = append(thinking, e.Value)
 			}
 			models = append(models, chat.Model{
-				Name:     v.Name,
-				Thinking: thinking,
-				Images:   slices.Contains(v.Modalities, "image"),
+				Name:      v.Name,
+				Thinking:  thinking,
+				ModelOnly: len(thinking) == 0,
 			})
 		}
 		if page.Cursor == "" {
-			return models, nil
+			return models, imageCounts, nil
 		}
 		params["cursor"] = page.Cursor
 	}

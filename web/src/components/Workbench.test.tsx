@@ -663,6 +663,7 @@ describe('Managed workbench', () => {
       if (path === 'files/new')
         return Response.json({
           token: 'new',
+          origin: { kind: 'task', id: task.id },
           name: 'doc.md',
           path: '/actual/doc.md',
           preview_kind: 'markdown',
@@ -674,6 +675,11 @@ describe('Managed workbench', () => {
     fireEvent.click(await screen.findByRole('link', { name: 'docs' }));
     expect(screen.getByText('missing')).not.toHaveAttribute('href');
     expect(await screen.findByText('Fresh evidence')).toBeVisible();
+    // Assert a separate tab will inspect the same managed grant as the drawer.
+    expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
+      'href',
+      '/files/new',
+    );
   });
 
   it('recovers the start of a message split across durable pages before copying it', async () => {

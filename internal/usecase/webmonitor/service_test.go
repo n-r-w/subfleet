@@ -475,8 +475,8 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 		},
 	}
 	grants := NewMockFileGrantIssuer(ctrl)
-	grants.EXPECT().IssueGrant("sf-1", "/notes.md").Return("snapshot")
-	grants.EXPECT().IssueGrant("sf-1", "/injected/home.md").Return("home")
+	grants.EXPECT().IssueGrant(sessionOrigin("sf-1"), "/notes.md").Return("snapshot")
+	grants.EXPECT().IssueGrant(sessionOrigin("sf-1"), "/injected/home.md").Return("home")
 	svc := New(repo, source, launches, grants, "/injected")
 
 	// Act on missing and valid session IDs.

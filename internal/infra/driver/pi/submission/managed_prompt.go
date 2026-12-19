@@ -71,8 +71,10 @@ func (call *rpcCall) attach(images []chat.ImageInput, caps chat.Capabilities, mo
 	if len(images) == 0 {
 		return nil
 	}
-	if err := model.checkImages(len(images)); err != nil {
-		return err
+	if limit := model.imageCount(); limit == 0 {
+		return fmt.Errorf("selected Pi model %s does not accept images", model.name())
+	} else if len(images) > limit {
+		return fmt.Errorf("selected Pi model %s accepts at most %d images", model.name(), limit)
 	}
 	parts := make([]chat.Image, 0, len(images))
 	for _, part := range images {
@@ -83,7 +85,7 @@ func (call *rpcCall) attach(images []chat.ImageInput, caps chat.Capabilities, mo
 			Data: part.Data,
 		})
 	}
-	if err := chat.CheckImages(parts, caps.ImageBudget(caps.Effective.OrEmpty(), false)); err != nil {
+	if err := caps.ImageBudget(caps.Effective.OrEmpty(), false).Check(parts); err != nil {
 		return err
 	}
 	if limit := model.Limits.RequestBytes; limit > 0 {

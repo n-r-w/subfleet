@@ -99,7 +99,8 @@ async function discover() {
 }
 if (resume) await discover();
 const models = ['fixture', 'next'].map(id => ({provider:'local', id, reasoning:true, input:['text','image']}));
-if (scenario === 'image-limit') models[0].inputLimits = {images:{maxPerMessage:1}};
+if (scenario === 'interrupt') models[0].inputLimits = {images:{maxPerMessage:1}};
+if (scenario === 'resume' || scenario === 'clamp') models[1].inputLimits = {images:{maxPerMessage:3,maxPerRequest:1}};
 let model = resume ? models.find(m => m.id === saved.model) : models[0];
 let thinkingLevel = resume ? saved.thinkingLevel : 'high', queries = 0, cleared = false;
 for await (const input of createInterface({input:process.stdin})) {
@@ -108,7 +109,15 @@ for await (const input of createInterface({input:process.stdin})) {
     switch (req.type) {
         case 'get_state': reply({model, thinkingLevel, sessionId, sessionFile, isStreaming:false,
             pendingMessageCount:0, messageCount:resume && scenario !== 'missing' ? 2 : 0}); break;
-        case 'get_available_models': reply({models:scenario === 'unavailable' ? [] : models}); break;
+        case 'get_available_models':
+            if (scenario === 'alias') {
+                // A picker entry may omit modalities that get_state reports for the effective model.
+                const [current, next] = models;
+                reply({models:[{...current,input:undefined},next]});
+            } else reply({models:scenario === 'unavailable' ? [] : models});
+            // Only the active model readback tightens between launch and dispatch.
+            if (scenario === 'image-limit') model = {...model,inputLimits:{images:{maxPerMessage:1}}};
+            break;
         case 'get_available_thinking_levels': reply({levels:['low','high']}); break;
         case 'get_commands': reply({commands:[{name:'mcp', source:'extension'},
             {name:'fixture', source:scenario === 'changed-command' && queries++ > 0 ? 'prompt' : 'extension'}, {name:'review',source:'prompt'},

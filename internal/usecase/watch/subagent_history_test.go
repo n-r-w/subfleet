@@ -719,7 +719,8 @@ func TestSubagentToolNameVariants(t *testing.T) {
 		h.Apply(&res)
 		rendered := renderTestHistory(t, &h, 100, false)
 
-		// Assert identical clean output without backend prefixes.
+		// Assert native observations are identified as unverified, independently of the backend prefix.
+		require.Contains(t, rendered, "Unverified", tc.name)
 		require.Contains(t, rendered, "◆  subagent_start · extractor (sf-1)", tc.name)
 		require.Contains(t, rendered, "Read files", tc.name)
 		require.NotContains(t, rendered, "mcp_subfleet_", tc.name)

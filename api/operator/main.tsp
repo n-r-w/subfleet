@@ -1626,20 +1626,32 @@ enum WebFileErrorCode {
   internal_error,
 }
 
+@extension("x-enum-varnames", #["WebFileOriginTask", "WebFileOriginSession"])
+enum WebFileOriginKind {
+  task,
+  session,
+}
+
+/** The task or delegated session whose transcript authorized this file and its nested links. */
+model WebFileOrigin {
+  kind: WebFileOriginKind;
+  id: string;
+}
+
 /** Structured error payload returned by Web Monitor file endpoints. */
 model WebFileErrorDetail {
   code: WebFileErrorCode;
   error: string;
   /** Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid. */
   path?: string;
-  /** Originating session ID when the grant is valid so standalone tabs can link back to the session. Omitted on grant_invalid. */
-  session_id?: string;
+  /** Return destination for a valid grant. Omitted on grant_invalid. */
+  origin?: WebFileOrigin;
 }
 
 /** Metadata and optional inline text payload for one transcript-authorized file. */
 model WebFileResponse {
   token: string;
-  session_id: string;
+  origin: WebFileOrigin;
   name: string;
   path: string;
   @minValue(0)

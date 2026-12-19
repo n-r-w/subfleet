@@ -88,7 +88,7 @@ func (s *Service) GetWebFile(
 	}
 	return webapi.GetWebFile200JSONResponse{
 		Token:             view.Token,
-		SessionId:         view.SessionID,
+		Origin:            mapFileOrigin(view.Origin),
 		Name:              view.Name,
 		Path:              view.Path,
 		Size:              view.Size,
@@ -101,25 +101,32 @@ func (s *Service) GetWebFile(
 	}, nil
 }
 
+func mapFileOrigin(origin FileOrigin) webapi.WebFileOrigin {
+	return webapi.WebFileOrigin{
+		Kind: webapi.WebFileOriginKind(origin.Kind),
+		Id:   origin.ID,
+	}
+}
+
 func fileError(err error) (int, webapi.WebFileErrorDetail) {
 	if errors.Is(err, ErrFileGrantInvalid) {
 		return http.StatusNotFound, webapi.WebFileErrorDetail{
-			Code:      webapi.WebFileErrorGrantInvalid,
-			Error:     ErrFileGrantInvalid.Error(),
-			Path:      nil,
-			SessionId: nil,
+			Code:   webapi.WebFileErrorGrantInvalid,
+			Error:  ErrFileGrantInvalid.Error(),
+			Path:   nil,
+			Origin: nil,
 		}
 	}
 	status := http.StatusInternalServerError
 	detail := webapi.WebFileErrorDetail{
-		Code:      webapi.WebFileErrorInternalError,
-		Error:     err.Error(),
-		Path:      nil,
-		SessionId: nil,
+		Code:   webapi.WebFileErrorInternalError,
+		Error:  err.Error(),
+		Path:   nil,
+		Origin: nil,
 	}
 	if failure, ok := errors.AsType[*FileGrantError](err); ok {
 		detail.Path = &failure.Path
-		detail.SessionId = &failure.SessionID
+		detail.Origin = new(mapFileOrigin(failure.Origin))
 	}
 	switch {
 	case errors.Is(err, ErrFileNotFound):

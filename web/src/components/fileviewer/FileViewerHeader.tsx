@@ -9,6 +9,7 @@ import { Button, message, Segmented } from 'antd';
 import { Link } from 'react-router';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
+import { taskPath } from '../../state/useReview';
 import { useCopyText } from '../useCopyText';
 import { isPlainClick } from './linkText';
 
@@ -94,7 +95,13 @@ export function FileViewerHeader({
     if (await copy(value)) void notice.success('Copied');
   };
   const path = file?.path ?? error?.path;
-  const session = file?.session_id ?? error?.sessionId;
+  const origin = file?.origin ?? error?.origin;
+  const returnPath = !origin
+    ? '/'
+    : origin.kind === 'task'
+      ? taskPath(origin.id)
+      : `/sessions/${encodeURIComponent(origin.id)}`;
+  const returnLabel = origin?.id ?? 'Web Monitor';
   const markdown = file?.preview_kind === 'markdown';
   const copyable = file?.preview_kind === 'text' || markdown;
   const label = lineStart ? `L${lineStart}${lineEnd ? `-${lineEnd}` : ''}` : '';
@@ -177,12 +184,8 @@ export function FileViewerHeader({
               onClick={onClose}
             />
           ) : (
-            <Link
-              className="sf-viewer-return"
-              to={session ? `/sessions/${encodeURIComponent(session)}` : '/'}
-              title={session ?? 'Web Monitor'}
-            >
-              <ArrowLeftOutlined /> <span>{session ?? 'Web Monitor'}</span>
+            <Link className="sf-viewer-return" to={returnPath} title={returnLabel}>
+              <ArrowLeftOutlined /> <span>{returnLabel}</span>
             </Link>
           )}
         </div>

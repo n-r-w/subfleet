@@ -45,13 +45,13 @@ type Action struct {
 }
 
 type (
-	// Selection pairs a model with its dependent thinking level.
+	// Selection requests a model and, when nonempty, a specific thinking level.
 	Selection struct{ Model, Thinking string }
 	// Model contains only choices available on this session.
 	Model struct {
-		Name     string
-		Thinking []string
-		Images   bool
+		Name      string
+		Thinking  []string
+		ModelOnly bool // The model can be selected without a thinking override.
 	}
 )
 
@@ -60,6 +60,8 @@ type Command struct{ Name, Source string }
 
 // Capabilities is replaced as a unit for a single handle generation.
 type Capabilities struct {
+	// ImageCounts includes fixed and non-selectable models. An unnamed session uses the empty key.
+	ImageCounts map[string]int
 	ImageBytes  int32
 	SteerImages bool
 	Revision    int64
@@ -80,14 +82,21 @@ type Controls struct {
 
 // Pending includes a previously used override that the current handle must reapply.
 func (c Controls) Pending() bool {
-	return c.SettingsRevision != c.UsedRevision || c.Desired.IsSome() && c.Desired != c.Capabilities.Effective
+	desired, ok := c.Desired.Get()
+	return c.SettingsRevision != c.UsedRevision || ok && !c.Capabilities.Confirms(desired)
+}
+
+// Confirms requires readback of every requested setting, not a particular default for an omitted one.
+func (c Capabilities) Confirms(v Selection) bool {
+	actual, ok := c.Effective.Get()
+	return ok && actual.Model == v.Model && (v.Thinking == "" || actual.Thinking == v.Thinking)
 }
 
 // Supports checks the pair, not two independent catalogs.
 func (c Capabilities) Supports(v Selection) bool {
 	for _, model := range c.Models {
 		if model.Name == v.Model && v.Model != "" {
-			return slices.Contains(model.Thinking, v.Thinking) || len(model.Thinking) == 0 && v.Thinking == ""
+			return slices.Contains(model.Thinking, v.Thinking) || model.ModelOnly && v.Thinking == ""
 		}
 	}
 	return false

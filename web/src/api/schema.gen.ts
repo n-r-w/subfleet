@@ -1194,9 +1194,16 @@ export interface components {
             error: string;
             /** @description Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid. */
             path?: string;
-            /** @description Originating session ID when the grant is valid so standalone tabs can link back to the session. Omitted on grant_invalid. */
-            session_id?: string;
+            /** @description Return destination for a valid grant. Omitted on grant_invalid. */
+            origin?: components["schemas"]["WebFileOrigin"];
         };
+        /** @description The task or delegated session whose transcript authorized this file and its nested links. */
+        WebFileOrigin: {
+            kind: components["schemas"]["WebFileOriginKind"];
+            id: string;
+        };
+        /** @enum {string} */
+        WebFileOriginKind: "task" | "session";
         /**
          * @description Rendering category selected by the daemon for a transcript-authorized file.
          * @enum {string}
@@ -1205,7 +1212,7 @@ export interface components {
         /** @description Metadata and optional inline text payload for one transcript-authorized file. */
         WebFileResponse: {
             token: string;
-            session_id: string;
+            origin: components["schemas"]["WebFileOrigin"];
             name: string;
             path: string;
             /** Format: int64 */

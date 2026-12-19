@@ -282,14 +282,7 @@ func answerFirstPrompt(
 	runtime mo.Option[string],
 ) (executionuc.TurnUpdate, int64) {
 	t.Helper()
-	input := inputUpdate(view)
-	accepted := input
-	accepted.Event = execution.TurnAccepted
-	accepted.View.Version.Revision++
-	accepted.View.State = accepted.View.BeginTurn()
-	accepted.BackendID = "native"
-	accepted.StartedAt = accepted.At
-	accepted.DriverState.Runtime = runtime
+	input, accepted := firstPrompt(view, runtime)
 	done := accepted
 	done.View.Version.Revision++
 	done.Event = execution.TurnFinished
@@ -305,6 +298,18 @@ func answerFirstPrompt(
 	cursor, err := repo.CommitTurn(t.Context(), input, accepted, done)
 	require.NoError(t, err)
 	return done, cursor
+}
+
+func firstPrompt(view delegation.View, runtime mo.Option[string]) (executionuc.TurnUpdate, executionuc.TurnUpdate) {
+	input := inputUpdate(view)
+	accepted := input
+	accepted.Event = execution.TurnAccepted
+	accepted.View.Version.Revision++
+	accepted.View.State = accepted.View.BeginTurn()
+	accepted.BackendID = "native"
+	accepted.StartedAt = accepted.At
+	accepted.DriverState.Runtime = runtime
+	return input, accepted
 }
 
 // TestFollowupAdmission verifies that a crash before dispatch cannot replace or replay an accepted answer.

@@ -355,7 +355,10 @@ func liveViewerLinks(
 		_, body := viewerRequest(t, e, http.MethodGet, viewerAPI+links[target], nil, 200)
 		var preview operator.WebFileResponse
 		require.NoError(t, json.Unmarshal(body, &preview))
-		require.Equal(t, id, preview.SessionId)
+		require.Equal(t, operator.WebFileOrigin{
+			Kind: operator.WebFileOriginSession,
+			Id:   id,
+		}, preview.Origin)
 		require.Equal(t, viewerPath(cwd, target), preview.Path)
 		require.NotNil(t, preview.Text)
 		require.Contains(t, *preview.Text, expected)
@@ -440,7 +443,10 @@ func checkViewerArtifact(t *testing.T, e viewerEndpoint, id, cwd, token string, 
 	_, body := viewerRequest(t, e, http.MethodGet, path, nil, 200)
 	var preview operator.WebFileResponse
 	require.NoError(t, json.Unmarshal(body, &preview))
-	require.Equal(t, id, preview.SessionId)
+	require.Equal(t, operator.WebFileOrigin{
+		Kind: operator.WebFileOriginSession,
+		Id:   id,
+	}, preview.Origin)
 	require.Equal(t, viewerPath(cwd, a.target), preview.Path)
 	require.Equal(t, int64(len(a.body)), preview.Size)
 	require.Equal(t, a.kind, preview.PreviewKind)
@@ -464,7 +470,7 @@ func checkViewerArtifact(t *testing.T, e viewerEndpoint, id, cwd, token string, 
 		var child operator.WebFileResponse
 		require.NoError(t, json.Unmarshal(next, &child))
 		// Assert the child inherits the session and resolves beside the report.
-		require.Equal(t, id, child.SessionId)
+		require.Equal(t, preview.Origin, child.Origin)
 		require.Equal(t, filepath.Join(filepath.Dir(preview.Path), "next.md"), child.Path)
 		require.Equal(t, new("# Next"), child.Text)
 		// Act by loading the image through its granted content URL.
@@ -516,9 +522,9 @@ func checkViewerError(t *testing.T, e viewerEndpoint, token string, status int, 
 		require.Equal(t, code, detail["code"])
 		if code == "grant_invalid" {
 			require.NotContains(t, detail, "path")
-			require.NotContains(t, detail, "session_id")
+			require.NotContains(t, detail, "origin")
 		} else {
-			require.Equal(t, id, detail["session_id"])
+			require.Equal(t, map[string]any{"kind": "session", "id": id}, detail["origin"])
 			require.Equal(t, path, detail["path"])
 		}
 	}

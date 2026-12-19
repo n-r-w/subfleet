@@ -486,6 +486,24 @@ func (e WebFileErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for WebFileOriginKind.
+const (
+	WebFileOriginSession WebFileOriginKind = "session"
+	WebFileOriginTask    WebFileOriginKind = "task"
+)
+
+// Valid indicates whether the value is a known member of the WebFileOriginKind enum.
+func (e WebFileOriginKind) Valid() bool {
+	switch e {
+	case WebFileOriginSession:
+		return true
+	case WebFileOriginTask:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebFilePreviewKind.
 const (
 	WebFilePreviewBinary    WebFilePreviewKind = "binary"
@@ -1494,12 +1512,21 @@ type WebFileErrorDetail struct {
 	Code  WebFileErrorCode `json:"code"`
 	Error string           `json:"error"`
 
+	// Origin Return destination for a valid grant. Omitted on grant_invalid.
+	Origin *WebFileOrigin `json:"origin,omitempty"`
+
 	// Path Resolved/referenced host path when the grant is valid and failure occurred on the host file. Omitted on grant_invalid.
 	Path *string `json:"path,omitempty"`
-
-	// SessionId Originating session ID when the grant is valid so standalone tabs can link back to the session. Omitted on grant_invalid.
-	SessionId *string `json:"session_id,omitempty"`
 }
+
+// WebFileOrigin The task or delegated session whose transcript authorized this file and its nested links.
+type WebFileOrigin struct {
+	Id   string            `json:"id"`
+	Kind WebFileOriginKind `json:"kind"`
+}
+
+// WebFileOriginKind defines model for WebFileOriginKind.
+type WebFileOriginKind string
 
 // WebFilePreviewKind Rendering category selected by the daemon for a transcript-authorized file.
 type WebFilePreviewKind string
@@ -1513,14 +1540,16 @@ type WebFileResponse struct {
 	Language  *string `json:"language,omitempty"`
 	MediaType string  `json:"media_type"`
 	Name      string  `json:"name"`
-	Path      string  `json:"path"`
+
+	// Origin The task or delegated session whose transcript authorized this file and its nested links.
+	Origin WebFileOrigin `json:"origin"`
+	Path   string        `json:"path"`
 
 	// PreviewKind Rendering category selected by the daemon for a transcript-authorized file.
 	PreviewKind WebFilePreviewKind `json:"preview_kind"`
 
 	// PreviewLimitBytes Preview byte cap reported when preview_kind is oversized.
 	PreviewLimitBytes *int64 `json:"preview_limit_bytes,omitempty"`
-	SessionId         string `json:"session_id"`
 	Size              int64  `json:"size"`
 
 	// Text UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files).

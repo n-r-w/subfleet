@@ -25,24 +25,25 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
-// checkReleasedEdit keeps a pending image through Stop and an edit without a live model.
+// checkReleasedEdit keeps pending images editable across Stop, a reduced count and a text-only model.
 func checkReleasedEdit(
 	t *testing.T, ctx context.Context, c *operator.ClientWithResponses, id string,
 	open fixtureOpen, snapshot func() *operator.WebTaskResponse, connect func() fixtureOpen, watch func(int64, string),
 ) {
 	t.Helper()
-	// Arrange two pending images on a capable handle, then release the handle.
+	// Arrange three pending images on a capable handle, then release the handle.
 	event := uc.NewBarrierEvent(uc.CapabilitiesChanged, open.request.Request.Epoch)
 	event.Capabilities = chat.Capabilities{
 		Revision:    1,
 		SteerImages: false,
+		ImageCounts: map[string]int{"vision": chat.MaxImages},
 		ImageBytes:  chat.MaxTotalBytes,
 		Steer:       false,
 		Effective: mo.Some(chat.Selection{
 			Model:    "vision",
 			Thinking: "",
 		}),
-		Models:   []chat.Model{{Name: "vision", Thinking: nil, Images: true}},
+		Models:   []chat.Model{{Name: "vision", Thinking: nil, ModelOnly: true}},
 		Commands: nil,
 	}
 	require.NoError(t, event.Publish(ctx, open.events))
@@ -51,11 +52,11 @@ func checkReleasedEdit(
 	queued, err := upload.QueueMessage(ctx, t, c, id, operator.WebQueuedMessage{
 		OperationId: "queue",
 		Text:        "later",
-	}, data.Bytes(), data.Bytes())
+	}, data.Bytes(), data.Bytes(), data.Bytes())
 	require.NoError(t, err)
 	require.NotNil(t, queued.JSON202, string(queued.Body))
 	item := snapshot().Chat.Controls.Queue[0]
-	require.Len(t, item.Images, 2)
+	require.Len(t, item.Images, 3)
 	scope, err := c.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
 	require.NoError(t, err)
 	confirmStop(t, ctx, c, operator.WebStop{
@@ -65,7 +66,7 @@ func checkReleasedEdit(
 		ScopeToken:  scope.JSON200.ScopeToken,
 	}, false)
 
-	// Act with a replacement, then change only text while keeping both original images.
+	// Act with a replacement, then change only text while keeping all original images.
 	edit := operator.WebEditMessage{
 		OperationId: "replace",
 		Text:        "edited",
@@ -76,7 +77,7 @@ func checkReleasedEdit(
 	require.NoError(t, err)
 	require.NotNil(t, replaced.JSON409)
 	edit.OperationId = "edit"
-	edit.ImageIds = []string{item.Images[0].Id, item.Images[1].Id}
+	edit.ImageIds = []string{item.Images[0].Id, item.Images[1].Id, item.Images[2].Id}
 	saved, err := upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit)
 	require.NoError(t, err)
 	require.NotNil(t, saved.JSON202, string(saved.Body))
@@ -92,9 +93,9 @@ func checkReleasedEdit(
 	// Act by removing only the first image while the handle is still released.
 	edit.OperationId = "remove-first"
 	edit.Revision = controls.Queue[0].Revision
-	edit.ImageIds = []string{item.Images[1].Id}
+	edit.ImageIds = []string{item.Images[1].Id, item.Images[2].Id}
 	saved, err = upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit)
-	// Assert the paused item retains only the second image.
+	// Assert the paused item retains only the last two images.
 	require.NoError(t, err)
 	require.NotNil(t, saved.JSON202, string(saved.Body))
 	controls = snapshot().Chat.Controls
@@ -102,12 +103,72 @@ func checkReleasedEdit(
 	require.Len(t, controls.Queue, 1)
 	require.Equal(t, item.Images[1:], controls.Queue[0].Images)
 
-	// Act by resuming on a handle that no longer advertises images.
+	// Arrange a reopened handle whose new model accepts only one image.
 	reopened, err := c.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "reopen"})
 	require.NoError(t, err)
 	require.NotNil(t, reopened.JSON202)
-	connect()
+	next := connect()
 	watch(0, "ready")
+	publish := func(revision int64, model string, count int) {
+		t.Helper()
+		changed := uc.NewBarrierEvent(uc.CapabilitiesChanged, next.request.Request.Epoch)
+		changed.Capabilities = chat.Capabilities{
+			Revision:    revision,
+			SteerImages: false,
+			ImageCounts: map[string]int{model: count},
+			ImageBytes:  chat.MaxTotalBytes,
+			Steer:       false,
+			Effective: mo.Some(chat.Selection{
+				Model:    model,
+				Thinking: "",
+			}),
+			Models:   nil,
+			Commands: nil,
+		}
+		require.NoError(t, changed.Publish(ctx, next.events))
+	}
+	publish(1, "limited", 1)
+	limits := snapshot().Chat.Controls.Images
+	require.NotNil(t, limits)
+	require.Equal(t, int32(1), limits.MaxCount)
+	// Act by attempting delivery under the reduced count.
+	limited, err := c.ResumeQueueWithResponse(ctx, id, operator.WebResumeQueue{
+		OperationId: "limited",
+		Revision:    controls.QueueRevision,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, limited.JSON202)
+	watch(0, "ready")
+	// Assert the claim is held intact and no Submit ran.
+	controls = snapshot().Chat.Controls
+	require.True(t, controls.Paused)
+	require.Len(t, controls.Queue, 1)
+	require.Equal(t, item.Images[1:], controls.Queue[0].Images)
+
+	// Arrange a text-only model in the same live session.
+	publish(2, "text", 0)
+	require.Nil(t, snapshot().Chat.Controls.Images)
+
+	// Act by editing the caption and removing one more image on the text-only handle.
+	edit.ImageIds = []string{item.Images[2].Id}
+	edit.OperationId, edit.Text = "caption", "updated caption"
+	edit.Revision = controls.Queue[0].Revision
+	saved, err = upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit)
+	// Assert the edit succeeds without granting permission to upload or send an image.
+	require.NoError(t, err)
+	require.NotNil(t, saved.JSON202, string(saved.Body))
+	controls = snapshot().Chat.Controls
+	require.Equal(t, edit.Text, controls.Queue[0].Text)
+	require.Equal(t, item.Images[2:], controls.Queue[0].Images)
+	// Act by trying to add a new image alongside the retained part.
+	edit.OperationId, edit.Revision = "append", controls.Queue[0].Revision
+	edit.ImageIds = append(edit.ImageIds, "")
+	replaced, err = upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit, data.Bytes())
+	// Assert the unsupported upload is still rejected.
+	require.NoError(t, err)
+	require.NotNil(t, replaced.JSON409)
+
+	// Act by trying to deliver the edited message.
 	resumed, err := c.ResumeQueueWithResponse(ctx, id, operator.WebResumeQueue{
 		OperationId: "resume",
 		Revision:    controls.QueueRevision,

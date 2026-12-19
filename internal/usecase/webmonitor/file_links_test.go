@@ -17,6 +17,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
+func sessionOrigin(id string) webcontroller.FileOrigin {
+	return webcontroller.FileOrigin{
+		Kind: webcontroller.FileOriginSession,
+		ID:   id,
+	}
+}
+
 func fileEntry(kind transcript.EntryKind, body string, args []transcript.ToolArgument) transcript.Entry {
 	return transcript.Entry{
 		Index:      0,
@@ -56,9 +63,9 @@ func TestAnswerLinks(t *testing.T) {
 		"/cwd/foo(1)&x.go", "/cwd/README.md", "/a b", "/tmp/a b", "/cwd/50%_report.md", "/notes",
 		"/cwd/after.go", "/cwd/README.md",
 	} {
-		grants.EXPECT().IssueGrant("s", path).Return("token")
+		grants.EXPECT().IssueGrant(sessionOrigin("s"), path).Return("token")
 	}
-	grants.EXPECT().IssueGrant("s", "/private").Return("")
+	grants.EXPECT().IssueGrant(sessionOrigin("s"), "/private").Return("")
 	// Act through the same mapper used for snapshots and patches.
 	got := New(nil, nil, nil, grants, "").mapTranscriptEntry(&entry, "s", "/cwd")
 	// Assert locator parsing never changes copyable Markdown.
@@ -110,9 +117,9 @@ func TestPlainFileLinks(t *testing.T) {
 				{"internal/service.go:142:3", "/cwd/internal/service.go", 142, 0},
 			}
 			for _, ref := range want {
-				grants.EXPECT().IssueGrant("s", ref.path).Return(ref.path)
+				grants.EXPECT().IssueGrant(sessionOrigin("s"), ref.path).Return(ref.path)
 			}
-			grants.EXPECT().IssueGrant("s", "/cwd/denied.md").Return("")
+			grants.EXPECT().IssueGrant(sessionOrigin("s"), "/cwd/denied.md").Return("")
 			// Act through the snapshot and live patch mapper.
 			got := New(nil, nil, nil, grants, "").mapTranscriptEntry(&entry, "s", "/cwd")
 			// Assert original tokens, resolved paths and ranges stay paired in encounter order.
@@ -135,11 +142,11 @@ func TestPromptLinks(t *testing.T) {
 	t.Parallel()
 	// Arrange repeated references and a bare path.
 	grants := NewMockFileGrantIssuer(gomock.NewController(t))
-	grants.EXPECT().IssueGrant("s", "/a b").Return("one")
-	grants.EXPECT().IssueGrant("s", "/z").Return("two")
-	grants.EXPECT().IssueGrant("s", "/tmp/x.txt").Return("short")
-	grants.EXPECT().IssueGrant("s", "/tmp/x.txt.old").Return("long")
-	grants.EXPECT().IssueGrant("s", "/tmp/a.md").Return("wrapped")
+	grants.EXPECT().IssueGrant(sessionOrigin("s"), "/a b").Return("one")
+	grants.EXPECT().IssueGrant(sessionOrigin("s"), "/z").Return("two")
+	grants.EXPECT().IssueGrant(sessionOrigin("s"), "/tmp/x.txt").Return("short")
+	grants.EXPECT().IssueGrant(sessionOrigin("s"), "/tmp/x.txt.old").Return("long")
+	grants.EXPECT().IssueGrant(sessionOrigin("s"), "/tmp/a.md").Return("wrapped")
 	entry := fileEntry(
 		transcript.Prompt,
 		"foo /foo (file:///a%20b#L10-L14), file:///a%20b#L10-L14; FILE:///z:8.!?: "+
@@ -192,7 +199,7 @@ func TestToolLinks(t *testing.T) {
 		"/cwd/50%20report.md", "/cwd/x", "/z", "/cwd/new.go", "/x y",
 		"/cwd/[id]/page.tsx", "/cwd/[notes].md", "/cwd/[bad",
 	} {
-		grants.EXPECT().IssueGrant("s", path).Return(path)
+		grants.EXPECT().IssueGrant(sessionOrigin("s"), path).Return(path)
 	}
 	// Act on the projected tool call.
 	got := New(nil, nil, nil, grants, "").mapTranscriptEntry(&entry, "s", "/cwd")
@@ -223,8 +230,8 @@ func TestTildeHomeExpansion(t *testing.T) {
 	cfgPath := filepath.Join(home, ".config", "subfleet", "config.yaml")
 	scriptPath := filepath.Join(home, "myscript")
 	grants := NewMockFileGrantIssuer(gomock.NewController(t))
-	grants.EXPECT().IssueGrant("s", cfgPath).Return("cfg").Times(3)
-	grants.EXPECT().IssueGrant("s", scriptPath).Return("scr")
+	grants.EXPECT().IssueGrant(sessionOrigin("s"), cfgPath).Return("cfg").Times(3)
+	grants.EXPECT().IssueGrant(sessionOrigin("s"), scriptPath).Return("scr")
 
 	answer := fileEntry(transcript.Answer, "See [cfg](~/.config/subfleet/config.yaml) and `~/myscript:42`.", nil)
 	prompt := fileEntry(transcript.Prompt, "Check `~/.config/subfleet/config.yaml`", nil)
@@ -255,8 +262,8 @@ func TestTildeHomeExpansion(t *testing.T) {
 
 	// Arrange absolute, CWD-relative and home-relative targets without a usable home.
 	mixed := fileEntry(transcript.Answer, "[a](/a.md) [b](b.md) [skip](~/skip.md)", nil)
-	grants.EXPECT().IssueGrant("s", "/a.md").Return("a").Times(2)
-	grants.EXPECT().IssueGrant("s", "/cwd/b.md").Return("b").Times(2)
+	grants.EXPECT().IssueGrant(sessionOrigin("s"), "/a.md").Return("a").Times(2)
+	grants.EXPECT().IssueGrant(sessionOrigin("s"), "/cwd/b.md").Return("b").Times(2)
 	for _, homeDir := range []string{"", "relative"} {
 		// Act with a missing or relative home.
 		got := New(nil, nil, nil, grants, homeDir).mapTranscriptEntry(&mixed, "s", "/cwd")

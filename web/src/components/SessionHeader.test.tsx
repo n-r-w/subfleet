@@ -63,9 +63,14 @@ describe('SessionHeader compact layout', () => {
       <SessionHeader
         session={makeDetail()}
         activeWorkflow={{
-          workflowId: 'subagent-arch-assessment',
-          stageId: 'business_model',
-          stageSummary: 'Build independent domain model',
+          run_id: 'wf-1',
+          workflow_id: 'subagent-arch-assessment',
+          revision: 1,
+          stage_id: 'business_model',
+          stage_summary: 'Build independent domain model',
+          status: 'active',
+          cwd: '/work',
+          physical_cwd: '/work',
         }}
       />,
     );

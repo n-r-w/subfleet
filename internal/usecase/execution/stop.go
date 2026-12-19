@@ -119,6 +119,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 		<-a.done
 		cause = errors.Join(a.stopErr, a.fault)
 	}
+	r.Disposition = branch.Stopped
 	_, _, err := m.services.Store.ChangeChat(
 		ctx,
 		n.ID,
@@ -135,17 +136,11 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 					r.Retained = true
 					return ManagedChange{}, cause
 				}
-				r.Disposition = branch.Stopped
-				r.StoppedBy = mo.Some(branch.User)
 				return stopChat(record, nil), nil
 			}
 			// A content-free open preserves the previous instruction's outcome.
-			r.Disposition = branch.Stopped
 			if !n.Preparing {
 				r.Disposition = string(state.Outcome.OrElse(execution.Stopped))
-			}
-			if r.Disposition == branch.Stopped {
-				r.StoppedBy = mo.Some(branch.User)
 			}
 			return ManagedChange{}, nil
 		},
@@ -153,7 +148,33 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 	if err != nil {
 		r.Retained = true
 	}
-	return joinDistinct(err, cause)
+	if stopErr := joinDistinct(err, cause); stopErr != nil {
+		return stopErr
+	}
+	if n.Action != "" {
+		if readErr := s.actionDisposition(ctx, n.Action, r); readErr != nil {
+			return readErr
+		}
+	}
+	if r.Disposition == branch.Stopped {
+		r.StoppedBy = mo.Some(branch.User)
+	}
+	return nil
+}
+
+// A steer belongs to its turn. A standalone command has its own receipt;
+// stopping its handle leaves unconfirmed delivery uncertain on that receipt.
+func (s *Service) actionDisposition(ctx context.Context, id string, r *branch.Result) error {
+	_, action, err := s.views.ReadReceipt(ctx, id)
+	if err != nil || action.Kind != chat.Native {
+		return err
+	}
+	r.Disposition = branch.Stopped
+	if action.Disposition == chat.Done || action.Disposition == chat.Failed {
+		r.Disposition = action.Disposition
+		r.Diagnostic = mo.EmptyableToOption(action.Diagnostic)
+	}
+	return nil
 }
 
 // interrupt keeps the event pump available while native cancellation drains.
