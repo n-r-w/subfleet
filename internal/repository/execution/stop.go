@@ -47,20 +47,21 @@ func review(ctx context.Context, tx *sql.Tx, target branch.Target) (branch.Scope
 	if err != nil {
 		return branch.Scope{}, state, err
 	}
-	const ops = `SELECT DISTINCT x.operation FROM stop_exclusions x WHERE x.id=? ORDER BY x.operation`
+	const ops = `SELECT x.operation,op.disposition FROM stop_exclusions x
+ JOIN managed_operations op ON op.id=x.operation WHERE x.id=? ORDER BY x.operation`
 	rows, err := tx.QueryContext(ctx, ops, target.ID())
 	if err != nil {
 		return scope, state, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var id string
-		if readErr := rows.Scan(&id); readErr != nil {
+		var id, disposition string
+		if readErr := rows.Scan(&id, &disposition); readErr != nil {
 			return scope, state, readErr
 		}
 		scope.Operations = append(scope.Operations, id)
+		scope.Stopping = scope.Stopping || disposition == branch.Stopping
 	}
-	scope.Stopping = len(scope.Operations) > 0
 	return scope, state, rows.Err()
 }
 
@@ -71,7 +72,8 @@ func lineage(ctx context.Context, tx *sql.Tx, root branch.Node) ([]branch.Node, 
  ON coalesce(o.parent_session_id,o.id)=t.id JOIN sessions s ON s.orchestrator_id=o.id
  )
  SELECT t.id,t.parent,s.orchestrator_id,s.local_session_id,s.description,s.attempt_id,s.status,
- a.phase,s.runtime_json IS NOT NULL AND s.status=?,0,t.depth
+ a.phase,(s.runtime_json IS NOT NULL AND s.status=?) OR EXISTS(
+ SELECT 1 FROM stop_members m WHERE m.id=s.id AND m.attempt=s.attempt_id AND m.retained=1),0,t.depth
  FROM tree t JOIN sessions s ON s.id=t.id JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id
  UNION ALL SELECT l.id,t.id,l.owner,'',l.name,0,?,'',0,1,t.depth+1 FROM tree t
  JOIN orchestrators o ON coalesce(o.parent_session_id,o.id)=t.id
@@ -175,7 +177,7 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 func (s *Service) FinishMember(ctx context.Context, n branch.Node, result branch.Result) error {
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
 		const finish = `UPDATE stop_members SET disposition=?,stopped_by=?,diagnostic=?,retained=?
- WHERE id=? AND attempt=? AND epoch=? AND (disposition=? OR retained=1)`
+ WHERE id=? AND attempt=? AND epoch=? AND disposition=?`
 		if _, err := tx.ExecContext(
 			ctx,
 			finish,
@@ -189,6 +191,14 @@ func (s *Service) FinishMember(ctx context.Context, n branch.Node, result branch
 			branch.Stopping,
 		); err != nil {
 			return err
+		}
+		// A successful cleanup clears retention across retries without rewriting
+		// the failed operation's disposition or original diagnostic.
+		if !result.Retained {
+			const cleared = `UPDATE stop_members SET retained=0 WHERE id=? AND attempt=? AND epoch=? AND retained=1`
+			if _, err := tx.ExecContext(ctx, cleared, n.ID, n.Attempt, n.Epoch); err != nil {
+				return err
+			}
 		}
 		const settle = `UPDATE managed_operations SET disposition=CASE WHEN EXISTS(
  SELECT 1 FROM stop_members WHERE operation=managed_operations.id AND disposition=?) THEN ? ELSE ? END
@@ -206,11 +216,15 @@ func (s *Service) FinishMember(ctx context.Context, n branch.Node, result branch
 		); err != nil {
 			return err
 		}
-		const release = `DELETE FROM stop_exclusions WHERE NOT EXISTS(
- SELECT 1 FROM stop_members WHERE operation=stop_exclusions.operation AND (disposition=? OR retained=1))`
-		_, err := tx.ExecContext(ctx, release, branch.Stopping)
-		return err
+		return releaseExclusions(ctx, tx)
 	})
+}
+
+func releaseExclusions(ctx context.Context, tx *sql.Tx) error {
+	const release = `DELETE FROM stop_exclusions WHERE NOT EXISTS(
+ SELECT 1 FROM stop_members WHERE operation=stop_exclusions.operation AND (disposition=? OR retained=1))`
+	_, err := tx.ExecContext(ctx, release, branch.Stopping)
+	return err
 }
 
 // Outstanding runs once during startup; no old eligibility probe can still execute.
@@ -218,6 +232,21 @@ func (s *Service) Outstanding(ctx context.Context) ([]branch.Node, error) {
 	var nodes []branch.Node
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM launch_reservations"); err != nil {
+			return err
+		}
+		// Restore runs first. Only a settled attempt whose resource is now
+		// absent has verified cleanup; never schedule another failed interrupt.
+		const cleared = `UPDATE stop_members AS m SET retained=0 WHERE retained=1 AND (EXISTS(
+ SELECT 1 FROM sessions s JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id
+ WHERE s.id=m.id AND s.attempt_id=m.attempt AND s.runtime_json IS NULL
+ AND s.outcome IS NOT NULL AND a.phase NOT IN (?,?,?))
+ OR EXISTS(SELECT 1 FROM managed_conversations c JOIN orchestrators o ON o.id=c.owner
+ WHERE c.owner=m.id AND c.attempt_id=m.attempt AND o.managed_epoch=m.epoch AND c.status IN (?,?)))`
+		if _, err := tx.ExecContext(ctx, cleared, execution.Preparing, execution.Dispatching, execution.Queued,
+			chat.Failed, chat.Released); err != nil {
+			return err
+		}
+		if err := releaseExclusions(ctx, tx); err != nil {
 			return err
 		}
 		const read = `SELECT DISTINCT id,epoch,attempt,owner,local_id,preparing FROM stop_members WHERE disposition=?`

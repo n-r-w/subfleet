@@ -83,10 +83,16 @@ func (a *actor) candidateFailure(code string, cause error) execution.FailureErro
 // recordSubmissionFailure journals a rejected candidate without replacing the committed turn.
 func (a *actor) recordSubmissionFailure(ctx context.Context, failure execution.FailureError, paneScreen string) error {
 	update := a.update(execution.SubmissionFailed).rejected(failure)
+	var requester string
 	if a.release != nil && a.release.reason == releaseStop {
+		requester = a.stoppedBy
+	} else if errors.Is(failure, branch.ErrFenced) {
+		requester = branch.User
+	}
+	if requester != "" {
 		update.View.Attempt = execution.Canceled
 		if a.turnKind != turnKindSteer {
-			update.View.CandidateStop = mo.Some(a.stoppedBy)
+			update.View.CandidateStop = mo.Some(requester)
 		}
 	}
 	update.PaneScreen = paneScreen

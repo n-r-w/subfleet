@@ -264,7 +264,7 @@ func (a *actor) evict(shutdown bool) bool {
 	a.manager.mu.Lock()
 	defer a.manager.mu.Unlock()
 	if !shutdown &&
-		(len(a.pending) != 0 || a.storageFault() != nil) {
+		(len(a.pending) != 0 || a.startReply != nil || a.storageFault() != nil) {
 		return false
 	}
 	for i := range a.pending {

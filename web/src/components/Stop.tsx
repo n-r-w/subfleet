@@ -56,10 +56,8 @@ export function useStop(
         !query.state.data || query.state.data.disposition === 'stopping' ? 1000 : false,
     })),
   });
-  const stopping =
-    preview?.stopping ||
-    (!session && chat?.stopping) ||
-    results.some((r) => r.data?.disposition === 'stopping');
+  // A retained failure still blocks chat commands, but not an explicit Stop retry.
+  const stopping = preview?.stopping || results.some((r) => r.data?.disposition === 'stopping');
   const blocked = !chat || !work.enabled || !!pending || !!stopping || !!scope.error;
   const disabled = blocked || !preview?.available;
   function close() {
@@ -156,7 +154,13 @@ export function useStop(
       </div>
     </>
   );
-  return { button, status, disabled, request, stopping: !!stopping || !!pending };
+  return {
+    button,
+    status,
+    disabled,
+    request,
+    stopping: !!stopping || !!pending || (!session && !!chat?.stopping),
+  };
 }
 
 export function BranchStop({

@@ -146,22 +146,19 @@ func TestStopDuringPreparation(t *testing.T) {
 // TestStartCancellationAfterReservation distinguishes a disconnected caller from explicit cancellation.
 func TestStartCancellationAfterReservation(t *testing.T) {
 	t.Parallel()
-	for _, shutdown := range []bool{false, true} {
-		name := "Stop"
-		if shutdown {
-			name = "shutdown"
-		}
+	for _, name := range []string{"Stop", "shutdown", "fenced"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			synctest.Test(t, func(t *testing.T) { checkLateStart(t, shutdown) })
+			synctest.Test(t, func(t *testing.T) { checkLateStart(t, name) })
 		})
 	}
 }
 
-// checkLateStart exercises both release paths with a late first handle.
-func checkLateStart(t *testing.T, shutdown bool) {
+// checkLateStart exercises cancellation both before and after the launch worker returns.
+func checkLateStart(t *testing.T, name string) {
 	t.Helper()
-	// Arrange an initial launch that returns a handle only after cancellation.
+	shutdown := name == "shutdown"
+	// Arrange an initial launch that overlaps cancellation.
 	ctrl := gomock.NewController(t)
 	catalog, dirs := NewMockCatalogPolicy(ctrl), NewMockProjectDirResolver(ctrl)
 	repo, queries := NewMockSessionRepository(ctrl), NewMockViewReader(ctrl)
@@ -193,6 +190,9 @@ func checkLateStart(t *testing.T, shutdown bool) {
 		func(ctx context.Context, _ PreparedLaunch, _ LaunchRequest, _ chan<- DriverEvent) (AgentHandle, error) {
 			entered <- ctx
 			<-unblock
+			if name == "fenced" {
+				return nil, branch.ErrFenced
+			}
 			return handle, nil
 		})
 	outcome := execution.Stopped
@@ -202,7 +202,9 @@ func checkLateStart(t *testing.T, shutdown bool) {
 	} else {
 		queries.EXPECT().ReadSessions(gomock.Any(), "owner", view.LocalID).Return([]delegation.View{view}, nil)
 	}
-	handle.EXPECT().Close()
+	if name != "fenced" {
+		handle.EXPECT().Close()
+	}
 	repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 		return u.Event == execution.TurnFinished && u.View.Version.AttemptID == 1 &&
 			u.View.Attempt == execution.Canceled && u.View.Outcome.OrEmpty() == outcome
@@ -214,6 +216,19 @@ func checkLateStart(t *testing.T, shutdown bool) {
 	started := make(chan error, 1)
 	go func() { _, err := s.Start(ctx, "owner", testActor(), req); started <- err }()
 	lifetime := <-entered
+	if name == "fenced" {
+		// Act after the worker observed the exclusion but before any handle existed.
+		unblock <- struct{}{}
+		synctest.Wait()
+		result, err := s.Stop(t.Context(), "owner", view.LocalID)
+		synctest.Wait()
+		// Assert the reservation was neither evicted nor left without a reply.
+		require.NoError(t, err)
+		require.Equal(t, execution.Stopped, result)
+		require.Len(t, started, 1)
+		require.Error(t, <-started)
+		return
+	}
 	cancel()
 
 	// Assert the caller has an unknown outcome and the launch is still active.

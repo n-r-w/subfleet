@@ -301,6 +301,11 @@ func (a *actor) finishSubmit(ctx context.Context, result workerResult) {
 	}
 	if a.startReply != nil && result.err != nil {
 		if errors.Is(result.err, branch.ErrFenced) {
+			// The durable fence can beat Fleet's mailbox command. Retire the
+			// candidate now, before a cold actor can be evicted without replying.
+			if a.view.Status != execution.Starting && a.view.Attempt.Pending() {
+				_ = a.recordSubmissionFailure(ctx, a.submissionFailure(result.err), "")
+			}
 			return
 		}
 		a.failJob(ctx, result.err)

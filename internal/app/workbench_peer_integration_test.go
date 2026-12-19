@@ -153,7 +153,7 @@ func managedPeer(
 			NonResumable: false,
 		}).ForAttempt(1)
 		handle.EXPECT().Interrupt(gomock.Any()).Return([]uc.DriverEvent{event}, nil)
-	case "stop-error":
+	case "stop-error", "stop-retained":
 		handle.EXPECT().Interrupt(gomock.Any()).Return(nil, errors.New("interrupt refused"))
 	}
 	submissions := 1

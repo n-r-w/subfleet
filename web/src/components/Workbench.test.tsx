@@ -42,11 +42,11 @@ describe('Managed workbench', () => {
       if (path === 'tasks/orch-alpha/stop-scope?session_id=sf-1')
         return Response.json({
           name: 'Lead',
-          available: true,
+          available: posts.length < 2,
           descendants: 0,
           scope_token: 'leaf',
-          stopping: false,
-          operations: [],
+          stopping: posts.length === 1 && !failed,
+          operations: posts.length === 1 ? [posts[0]?.operation_id] : [],
         });
       if (path === 'stops') {
         posts.push(body);
@@ -99,6 +99,7 @@ describe('Managed workbench', () => {
     expect(posts).toHaveLength(1);
     fireEvent.click(restored.getByRole('button', { name: 'Retry stop' }));
     await restored.findByText(/stopped by you/i);
+    await waitFor(() => expect(restored.getByRole('button', { name: 'Stop' })).toBeDisabled());
     expect(posts).toHaveLength(2);
     expect(posts[1]?.operation_id).not.toEqual(posts[0]?.operation_id);
   });
@@ -112,17 +113,23 @@ describe('Managed workbench', () => {
         return Response.json({
           ...managed,
           chat: finished
-            ? { ...ready, status: 'released', outcome: 'stopped', stopped_by: 'user' }
+            ? {
+                ...ready,
+                status: 'released',
+                outcome: 'stopped',
+                stopped_by: 'user',
+                stopping: true,
+              }
             : { ...ready, stopping: true },
         });
       if (path.endsWith('/stop-scope'))
         return Response.json({
           name: task.title,
-          available: false,
-          descendants: 0,
+          available: true,
+          descendants: finished ? 1 : 2,
           scope_token: 'scope',
           stopping: !finished,
-          operations: finished ? [] : ['existing'],
+          operations: ['existing'],
         });
       if (path === 'operations/existing')
         return Response.json({
@@ -156,7 +163,10 @@ describe('Managed workbench', () => {
     await screen.findByText(/sf-two.*completed/, {}, { timeout: 3000 });
     expect(await screen.findByText('stopped by you')).toBeVisible();
     expect(screen.getByText('released')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled();
+    const retry = await screen.findByRole('button', { name: 'Retry stop' });
+    expect(retry).toBeEnabled();
+    fireEvent.click(retry);
+    expect(await screen.findByRole('button', { name: 'Stop chat' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Review branch sf-failed' })).toBeEnabled();
     expect(posts).toHaveLength(0);
   });

@@ -40,7 +40,7 @@ func TestManagedFirstTurn(t *testing.T) {
 		"tool", "discovery", "output", "storage", "refusal", "restart", "unsent",
 		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
 		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting",
-		"stop-followup", "stop-fault",
+		"stop-followup", "stop-fault", "stop-retained",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario, empty) })
 	}
@@ -341,6 +341,42 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.Contains(t, rejected.JSON500.Error, "stop storage denied")
 		require.False(t, snapshot().Chat.Controls.Paused)
 		require.NoError(t, barrier(uc.TurnAccepted))
+		return
+	case "stop-retained":
+		// Arrange an interrupt failure whose disposition also cannot commit.
+		require.NoError(t, barrier(uc.TurnAccepted))
+		inject(`CREATE TRIGGER reject_result BEFORE INSERT ON managed_events
+ BEGIN SELECT RAISE(ABORT,'result storage denied'); END`)
+		review, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
+		require.NoError(t, e)
+		require.NotNil(t, review.JSON200)
+		confirmStop(t, ctx, client, operator.WebStop{
+			OperationId: "retained",
+			TaskId:      id,
+			SessionId:   nil,
+			ScopeToken:  review.JSON200.ScopeToken,
+		}, true)
+		inject(`DROP TRIGGER reject_result`)
+		progress, e := client.GetOperationWithResponse(ctx, "retained")
+		require.NoError(t, e)
+		require.True(t, (*progress.JSON200.Members)[0].Retained)
+		review, e = client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
+		require.NoError(t, e)
+		require.False(t, review.JSON200.Stopping)
+		require.True(t, review.JSON200.Available)
+
+		// Act after the failed actor retired, without retrying its interrupt.
+		stop()
+		daemon, client, stop = start()
+
+		// Assert local recovery reconciles the exclusion, not the failed interrupt.
+		progress, e = client.GetOperationWithResponse(ctx, "retained")
+		require.NoError(t, e)
+		require.Equal(t, "failed", progress.JSON200.Disposition)
+		member := (*progress.JSON200.Members)[0]
+		require.Contains(t, *member.Error, "interrupt refused")
+		require.False(t, member.Retained)
+		require.False(t, *snapshot().Chat.Stopping)
 		return
 	case "stop-restart":
 		// Arrange a crash after durable exclusion, before Fleet starts any cancellation.

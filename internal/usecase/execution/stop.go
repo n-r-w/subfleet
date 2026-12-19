@@ -88,6 +88,8 @@ func (s *Service) stopDelegated(ctx context.Context, n branch.Node, r *branch.Re
 	_, err := s.control(ctx, n.Owner, n.Local, cmd)
 	views, readErr := s.views.ReadSessions(ctx, n.Owner, n.Local)
 	if readErr != nil || len(views) == 0 {
+		// A missing disposition is not evidence that the resource was released.
+		r.Retained = true
 		return errors.Join(err, readErr, errors.New("cannot verify stopped session"))
 	}
 	view := views[0].Current()
