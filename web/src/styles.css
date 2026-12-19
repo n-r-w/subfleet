@@ -676,11 +676,11 @@ details[open] > summary > .sf-chevron,
   border-radius: 5px;
   line-height: 1.35;
 }
-.cm-tooltip-autocomplete > ul > li[aria-selected] {
-  background: var(--sf-accent-soft, rgba(59, 130, 246, 0.16));
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: color-mix(in srgb, var(--sf-accent) 16%, var(--sf-surface));
   color: var(--sf-text);
 }
-.cm-tooltip-autocomplete > ul > li:has(.sf-mention-item) .cm-completionLabel {
+.cm-tooltip.cm-tooltip-autocomplete > ul > li:has(.sf-mention-item) .cm-completionLabel {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -729,13 +729,32 @@ details[open] > summary > .sf-chevron,
   color: var(--sf-accent);
   font-weight: 600;
 }
-.sf-mention-hint {
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] .sf-mention-name {
+  color: var(--sf-text);
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] .sf-mention-parent {
+  color: var(--sf-text-muted);
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] .sf-mention-match {
+  color: var(--sf-accent);
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] .sf-mention-icon {
+  color: var(--sf-text);
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] .sf-mention-icon[data-kind="folder"] {
+  color: var(--sf-accent);
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul > li.sf-mention-hint {
   display: list-item;
   list-style: none;
-  padding: 4px 10px;
+  font-family: var(--sf-font-sans);
+  padding: 5px 8px 6px;
+  margin-bottom: 2px;
   font-size: 11px;
   color: var(--sf-text-muted);
   border-bottom: 1px solid var(--sf-border);
+  border-radius: 0;
+  pointer-events: none;
 }
 .sf-chat-tools .sf-row .ant-input-affix-wrapper {
   flex: 1;
