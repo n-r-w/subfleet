@@ -328,7 +328,8 @@ details[open] > summary > .sf-chevron,
   white-space: nowrap;
 }
 [data-grouping="project"] > .sf-card {
-  padding-inline-start: 20px;
+  margin-inline-start: 16px;
+  padding-inline-start: 10px;
 }
 .sf-card .sf-row {
   gap: 6px;
@@ -700,13 +701,17 @@ details[open] > summary > .sf-chevron,
 .sf-file-row > span:not(:first-child) {
   font-size: 11px;
 }
-.sf-changes :where(button:hover),
-.sf-file-row[aria-current="true"] {
+.sf-changes details .sf-file-row {
+  width: calc(100% - 14px);
+  margin-inline-start: 14px;
+  padding: 6px 4px 6px 8px;
+}
+.sf-changes :where(button:hover) {
   background: var(--sf-surface-hover);
 }
 .sf-file-row[aria-current="true"] {
-  box-shadow: inset 3px 0 #1677ff;
-  padding-left: 7px;
+  background: var(--sf-surface-active);
+  box-shadow: inset 3px 0 var(--sf-accent);
 }
 .sf-split.reviewing .sf-changes {
   flex: 0 0 295px;
