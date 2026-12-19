@@ -397,13 +397,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             >
               {sessionId && (
                 <header className="sf-row">
-                  <Button
-                    size="small"
-                    icon={<ArrowLeftOutlined aria-hidden="true" />}
-                    onClick={route.back}
-                  >
-                    Back
-                  </Button>
                   <span className="sf-tabs">
                     <Button
                       size="small"
@@ -434,11 +427,20 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                       chat={branchChat}
                     />
                   )}
-                  {route.path && (
-                    <Button size="small" aria-label="Close session" onClick={route.close}>
-                      ×
+                  <span className="sf-review-actions">
+                    <Button
+                      size="small"
+                      icon={<ArrowLeftOutlined aria-hidden="true" />}
+                      onClick={route.back}
+                    >
+                      Back
                     </Button>
-                  )}
+                    {route.path && (
+                      <Button size="small" aria-label="Close session" onClick={route.close}>
+                        ×
+                      </Button>
+                    )}
+                  </span>
                 </header>
               )}
               {sessionId
@@ -496,6 +498,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               review={route}
               open={(checkout, path) => {
                 dismiss();
+                if (!sessionId && route.root === checkout && route.path === path) {
+                  route.close();
+                  return;
+                }
                 route.diff(checkout, path);
               }}
               select={(target) => handleSelectSession(target, true)}
@@ -505,7 +511,14 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               key={id}
               snapshot={snapshot}
               selected={sessionId}
-              onSelect={handleSelectSession}
+              onSelect={(target) => {
+                if (target === sessionId && !route.changes) {
+                  dismiss();
+                  route.close();
+                  return;
+                }
+                handleSelectSession(target);
+              }}
             />
           ) : (
             <div className="sf-empty-pad">{id ? 'No activity available' : 'Select a chat'}</div>

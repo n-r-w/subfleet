@@ -330,11 +330,6 @@ export function DiffView({
   return (
     <section aria-label="Diff" tabIndex={-1} ref={focus} className="sf-diff sf-scroll">
       <div className="sf-row sf-diff-head">
-        {back && (
-          <Button size="small" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={back}>
-            Back
-          </Button>
-        )}
         <strong title={`${root}/${path}`}>{path}</strong>
         {valid && <span className="sf-pill">{data.branch || 'Detached HEAD'}</span>}
         <span className="sf-diff-nav">
@@ -361,6 +356,11 @@ export function DiffView({
             aria-label="Refresh diff"
             onClick={() => refetch()}
           />
+          {back && (
+            <Button size="small" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={back}>
+              Back
+            </Button>
+          )}
         </span>
       </div>
       {error ? (

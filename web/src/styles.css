@@ -868,13 +868,13 @@ pre {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 16px;
+  padding: 5px 12px;
   background: var(--sf-surface);
   border-bottom: 1px solid var(--sf-border);
 }
 
 .sf-transcript-scroll {
-  padding: 12px 16px;
+  padding: 8px 12px;
 }
 
 .sf-transcript-collapse {
@@ -882,32 +882,92 @@ pre {
   border: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
 }
 
-.sf-transcript-collapse > .ant-collapse-item {
+.sf-transcript-collapse.ant-collapse > .ant-collapse-item {
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+}
+
+.sf-transcript-collapse.ant-collapse > .ant-collapse-item > .ant-collapse-header {
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: transparent;
+  align-items: center;
+  color: var(--sf-text);
+}
+
+.sf-transcript-collapse.ant-collapse > .ant-collapse-item > .ant-collapse-panel {
+  background: transparent;
+  border-top: none;
+}
+
+.sf-transcript-collapse.ant-collapse
+  > .ant-collapse-item
+  > .ant-collapse-panel
+  > .ant-collapse-body {
+  margin: 2px 6px 6px 16px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--sf-border);
+}
+
+.sf-transcript-collapse.ant-collapse > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure) {
+  margin-block: 4px;
   border: 1px solid var(--sf-border);
   border-radius: 6px;
   background: var(--sf-surface);
   overflow: hidden;
 }
 
-.sf-transcript-collapse > .sf-entry-prompt {
+.sf-transcript-collapse.ant-collapse > .sf-entry-prompt {
   border-left: 3px solid #1677ff;
 }
 
-.sf-transcript-collapse > .sf-entry-answer {
+.sf-transcript-collapse.ant-collapse > .sf-entry-answer {
   border-left: 3px solid #52c41a;
 }
 
-.sf-transcript-collapse > .sf-status-failure {
+.sf-transcript-collapse.ant-collapse > .sf-status-failure {
   border-left: 3px solid var(--sf-err-border);
 }
 
-.sf-transcript-collapse > .sf-entry-static > .ant-collapse-header,
-.sf-transcript-collapse > .sf-entry-static.ant-collapse-item-disabled > .ant-collapse-header {
+.sf-transcript-collapse.ant-collapse
+  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure)
+  > .ant-collapse-header {
+  padding: 6px 10px;
+  border-radius: 0;
+}
+
+.sf-transcript-collapse.ant-collapse
+  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure)
+  > .ant-collapse-panel {
+  background: var(--sf-surface);
+  border-top: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent);
+}
+
+.sf-transcript-collapse.ant-collapse
+  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure)
+  > .ant-collapse-panel
+  > .ant-collapse-body {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: none;
+}
+
+.sf-transcript-collapse.ant-collapse > .sf-entry-static > .ant-collapse-header,
+.sf-transcript-collapse.ant-collapse
+  > .sf-entry-static.ant-collapse-item-disabled
+  > .ant-collapse-header {
   cursor: default;
   color: var(--sf-text);
+}
+
+.sf-transcript-collapse.ant-collapse
+  > .ant-collapse-item:not(.sf-entry-static)
+  > .ant-collapse-header:hover {
+  background: var(--sf-surface-hover);
 }
 
 .sf-transcript-collapse .ant-collapse-title {
@@ -940,7 +1000,7 @@ pre {
 }
 
 .sf-entry-preview {
-  color: var(--sf-text-muted);
+  color: var(--sf-text);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;

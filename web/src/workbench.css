@@ -197,7 +197,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sf-diff-nav {
+.sf-diff-nav,
+.sf-review-actions {
   margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
@@ -366,17 +367,14 @@
   border-inline-start: 2px solid var(--sf-border);
   padding-inline-start: 7px;
 }
-.sf-subagent-step .sf-step:not([open]) {
-  opacity: 0.9;
-}
 .sf-timeline [data-item-index] {
   padding-block: 3px;
 }
 .sf-timeline article:has(> .sf-step) {
   background: transparent;
   border: none;
-  color: var(--sf-text-muted);
-  padding-block: 2px;
+  color: var(--sf-text);
+  padding: 0 5px;
 }
 .sf-step[open] > :not(summary) {
   margin-inline-start: 20px;
@@ -400,6 +398,7 @@
 }
 .sf-message-time time,
 .sf-step time {
+  color: var(--sf-text-muted);
   font: 11px var(--sf-font-mono);
   white-space: nowrap;
 }
@@ -407,6 +406,11 @@
   flex-wrap: nowrap;
   list-style: none;
   cursor: pointer;
+  padding: 3px 4px;
+  border-radius: 5px;
+}
+.sf-step > summary.sf-row:hover {
+  background: var(--sf-surface-hover);
 }
 .sf-step > summary::-webkit-details-marker {
   display: none;

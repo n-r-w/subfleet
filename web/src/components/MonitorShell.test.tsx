@@ -1591,4 +1591,65 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     );
     localStorage.clear();
   });
+
+  it('toggles detail and diff panes closed when re-clicking the selected sidebar item and places Back on the right edge', async () => {
+    // Arrange a task with one subagent and one modified root file.
+    localStorage.clear();
+    const file = {
+      path: 'src/app.ts',
+      index: {},
+      worktree: { status: 'M', lines: { added: 2, removed: 0 } },
+    };
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.endsWith('/tasks/orch-alpha/changes'))
+        return Response.json({
+          root: '/main',
+          branch: 'main',
+          files: [file],
+          workspaces: [],
+        });
+      if (url.includes('/tasks/orch-alpha/diff'))
+        return Response.json({
+          file,
+          index: '',
+          worktree: '@@ -1 +1 @@\n-old\n+new\n',
+        });
+      if (url.includes('/sessions/sf-cached-1'))
+        return Response.json({
+          cursor: 1,
+          session: SAMPLE_SESSIONS[0],
+          transcript: [],
+        });
+      return Response.json(
+        url.includes('/tasks/orch-alpha') ? { ...detail, sessions: SAMPLE_SESSIONS } : page,
+      );
+    });
+    browse('/tasks/orch-alpha');
+
+    // Act: open a subagent from Activity, confirm Back sits on the right edge, then re-click the selected subagent to close.
+    const inspector = screen.getByRole('complementary', { name: 'Activity' });
+    const subagentCard = await within(inspector).findByTitle('sf-cached-1');
+    fireEvent.click(subagentCard);
+    const sessionPane = await screen.findByLabelText('Session detail');
+    expect(
+      within(sessionPane).getByRole('button', { name: 'Back' }).closest('.sf-review-actions'),
+    ).not.toBeNull();
+    fireEvent.click(within(sessionPane).getByRole('button', { name: 'Session' }));
+    expect(screen.getByLabelText('Session detail')).toBeVisible();
+    fireEvent.click(subagentCard);
+    await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
+
+    // Act: switch to Changes, open a file diff, confirm Back sits in .sf-diff-nav, then re-click the file to close.
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Changes' }));
+    const fileBtn = await within(inspector).findByRole('button', { name: /app\.ts/ });
+    fireEvent.click(fileBtn);
+    const diffPane = await screen.findByLabelText('Diff');
+    expect(
+      within(diffPane).getByRole('button', { name: 'Back' }).closest('.sf-diff-nav'),
+    ).not.toBeNull();
+    fireEvent.click(fileBtn);
+    await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
+  });
 });
