@@ -103,7 +103,9 @@ export function sessionStatusColor(status: WebSessionStatus): string {
 
 export function stoppedChat(chat?: Chat) {
   return (
-    chat?.status === 'released' && !chat.error && (chat.outcome === 'stopped' || !!chat.stopped_by)
+    (chat?.status === 'released' || chat?.status === 'ready') &&
+    !chat.error &&
+    (chat.outcome === 'stopped' || !!chat.stopped_by)
   );
 }
 

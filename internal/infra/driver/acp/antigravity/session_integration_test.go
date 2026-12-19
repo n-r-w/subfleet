@@ -808,3 +808,171 @@ done
 		require.Contains(t, string(line), `"value":"high"`)
 	}
 }
+
+// TestManagedHandleRetainedAfterInterrupt verifies a healthy managed ACP handle stays usable
+// for a follow-up prompt after Interrupt cancels an active turn.
+func TestManagedHandleRetainedAfterInterrupt(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a fake managed Antigravity ACP peer that waits for session/cancel on prompt 1
+	// and answers prompt 2 normally on the same process.
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "fake-agy-retain")
+	const script = `#!/bin/sh
+prompt_count=0
+pending_id=""
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      ;;
+    *'"method":"session/new"'*)
+      printf '%s%s\n' \
+        '{"jsonrpc":"2.0","id":'"$id"',"result":{"sessionId":"s-retain",' \
+        '"configOptions":[{"id":"model","category":"model","currentValue":"m1"}]}}'
+      ;;
+    *'"method":"session/prompt"'*)
+      prompt_count=$((prompt_count + 1))
+      if [ "$prompt_count" -eq 1 ]; then
+        pending_id="$id"
+        printf '%s%s\n' \
+          '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-retain",' \
+          '"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"working"}}}}'
+      else
+        printf '%s%s\n' \
+          '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-retain",' \
+          '"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"follow-up ok"}}}}'
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+      fi
+      ;;
+    *'"method":"session/cancel"'*)
+      if [ -n "$pending_id" ]; then
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"` +
+		submission.StopReasonCancelled + `"}}\n' "$pending_id"
+        pending_id=""
+      fi
+      ;;
+  esac
+done
+`
+	require.NoError(t, testfs.WriteExecutable(bin, []byte(script)))
+
+	backendRaw, err := json.Marshal(backendSettings{
+		AgentsDir:         filepath.Join(dir, "agents"),
+		StartupRetry:      defaultStartupRetry(),
+		VerificationRetry: defaultVerificationRetry(),
+	})
+	require.NoError(t, err)
+	snapBytes, err := json.Marshal(acp.LaunchSnapshot{
+		Profile:         driver.Antigravity,
+		Executable:      bin,
+		ExtraArgs:       nil,
+		Env:             nil,
+		Model:           "",
+		Thinking:        "",
+		Mode:            "",
+		Instructions:    "",
+		ManagedAgent:    "",
+		BackendSettings: backendRaw,
+		RoleSettings:    nil,
+	})
+	require.NoError(t, err)
+
+	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{
+		driver.Antigravity: Registration(filepath.Join(t.TempDir(), "acp-logs")),
+	}, "test")
+	prepared := executionuc.PreparedLaunch{
+		Driver:           driver.ACP,
+		HandlerID:        HandlerID,
+		InstalledVersion: verifiedCLIVersion,
+		Snapshot:         snapBytes,
+		ManagedAgent:     "",
+	}
+	events := make(chan executionuc.DriverEvent, 16)
+	turnSent := make(chan struct{}, 1)
+	turnDone := make(chan string, 1)
+	ctx := t.Context()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case ev := <-events:
+				if ev.Ack != nil {
+					ev.Ack <- nil
+				}
+				if ev.Kind == executionuc.Output && ev.AttemptID == 1 {
+					select {
+					case turnSent <- struct{}{}:
+					default:
+					}
+				}
+				if ev.Kind == executionuc.TurnSettled && ev.AttemptID == 2 {
+					turnDone <- ev.Result.MustGet().Response
+				}
+			}
+		}
+	}()
+
+	h, err := svc.OpenManaged(ctx, prepared, executionuc.ManagedOpen{
+		Request: executionuc.LaunchRequest{
+			AttemptID:   1,
+			ID:          "managed-retain",
+			PhysicalCWD: dir,
+			Agent:       "",
+			Depth:       0,
+			Epoch:       1,
+			BackendID:   "",
+			Observation: "",
+		},
+		DaemonURL: "http://127.0.0.1:1234",
+		Proof:     "fixture",
+		RetryProof: func() (string, bool) {
+			return "replacement", true
+		},
+		ListedTools: func(context.Context) ([]string, error) {
+			return []string{"init"}, nil
+		},
+		Guidance: "initial",
+	}, events)
+	require.NoError(t, err)
+	defer func() { _ = h.Close() }()
+
+	// Assert the managed handle advertises retention support.
+	retainer, ok := h.(executionuc.ManagedRetainable)
+	require.True(t, ok)
+	require.True(t, retainer.RetainAfterStop())
+
+	// Act 1: start turn 1 and interrupt it cleanly.
+	require.NoError(t, h.Submit(ctx, executionuc.Input{
+		AttemptID: 1,
+		Images:    nil,
+		Text:      "first",
+		Context:   "",
+	}, false))
+	select {
+	case <-turnSent:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first prompt dispatch")
+	}
+	_, intErr := h.Interrupt(ctx)
+	require.NoError(t, intErr)
+	require.True(t, retainer.RetainAfterStop())
+
+	// Act 2: submit turn 2 on the exact same handle.
+	require.NoError(t, h.Submit(ctx, executionuc.Input{
+		AttemptID: 2,
+		Images:    nil,
+		Text:      "second",
+		Context:   "",
+	}, false))
+
+	// Assert turn 2 completed on the retained process.
+	select {
+	case got := <-turnDone:
+		require.Equal(t, "follow-up ok", got)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for follow-up turn completion")
+	}
+}

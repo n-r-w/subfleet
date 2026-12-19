@@ -152,6 +152,36 @@ func TestBackendSessionBoundIdempotentClearsProvisional(t *testing.T) {
 	require.Empty(t, repeat.Event)
 }
 
+// TestStopChatRetained keeps a live handle ready when stopping an active turn
+// and returns no change when the turn already finished.
+func TestStopChatRetained(t *testing.T) {
+	t.Parallel()
+
+	// Arrange an acknowledged in-flight turn on a native conversation.
+	r := begin(ManagedRecord{}, chat.Message{}, false)
+	sent, err := inputBarrier(r, mo.Some("native-1"))
+	require.NoError(t, err)
+	sent.Record.acknowledge()
+
+	// Act by settling the stop while retaining the handle.
+	retained, err := stopChatRetained(sent.Record)
+
+	// Assert the handle stays ready without revocation and reports stopped.
+	require.NoError(t, err)
+	require.False(t, retained.Revoke)
+	require.Equal(t, chat.Ready, retained.Record.State.Status)
+	require.False(t, retained.Record.State.Blocked)
+	require.Equal(t, mo.Some(execution.Stopped), retained.Record.State.Outcome)
+	require.Equal(t, execution.TurnFinished, retained.Event)
+
+	// Act again after work has settled.
+	noop, err := stopChatRetained(retained.Record)
+
+	// Assert no redundant change is emitted.
+	require.NoError(t, err)
+	require.Empty(t, noop.Event)
+}
+
 // TestSettlementBeforeEvidenceWake keeps a resumable handle when tool evidence precedes its notification.
 func TestSettlementBeforeEvidenceWake(t *testing.T) {
 	t.Parallel()

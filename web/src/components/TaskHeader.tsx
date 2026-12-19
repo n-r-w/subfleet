@@ -15,7 +15,7 @@ function status({ chat, task }: TaskState) {
   if (chat.status === 'working') return 'Working';
   if (chat.status === 'failed') return chat.attempt_id ? 'Failed' : 'Launch failed';
   if (chat.error) return 'Failed';
-  if (chat.status === 'released') {
+  if (chat.status === 'released' || chat.status === 'ready') {
     if (stoppedChat(chat)) return 'Stopped';
     if (chat.outcome === 'failed') return 'Failed';
   }
@@ -183,7 +183,8 @@ export function ChatNotice({ chat, empty }: { chat?: Chat; empty: boolean }) {
         </div>
       ) : chat?.status === 'starting' ? (
         <div className="sf-preparing">Preparing chat…</div>
-      ) : chat?.status === 'released' && chat.outcome === 'stopped' ? (
+      ) : (chat?.status === 'released' || chat?.status === 'ready') &&
+        chat.outcome === 'stopped' ? (
         attributed(chat.outcome, chat.stopped_by)
       ) : chat ? (
         <div className="sf-empty-chat">

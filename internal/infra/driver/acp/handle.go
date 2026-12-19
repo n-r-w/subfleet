@@ -26,7 +26,10 @@ type handle struct {
 	frames        chan framing.Envelope
 	scanDone      chan struct{}
 	done          chan struct{}
+	handleCtx     context.Context
 	cancel        context.CancelFunc
+	effectsMu     sync.Mutex
+	effectsCtx    context.Context
 	cancelEffects context.CancelFunc
 	request       executionuc.LaunchRequest
 	events        chan<- executionuc.DriverEvent
@@ -38,9 +41,10 @@ type handle struct {
 }
 
 var (
-	_ executionuc.AgentHandle      = (*handle)(nil)
-	_ executionuc.ManagedCommander = (*handle)(nil)
-	_ executionuc.ManagedSelector  = (*handle)(nil)
+	_ executionuc.AgentHandle       = (*handle)(nil)
+	_ executionuc.ManagedCommander  = (*handle)(nil)
+	_ executionuc.ManagedSelector   = (*handle)(nil)
+	_ executionuc.ManagedRetainable = (*handle)(nil)
 )
 
 // commandKind identifies one serialized worker operation handled by the protocol loop.
@@ -95,7 +99,10 @@ func startHandle(
 		frames:        make(chan framing.Envelope),
 		scanDone:      make(chan struct{}),
 		done:          make(chan struct{}),
+		handleCtx:     handleCtx,
 		cancel:        cancel,
+		effectsMu:     sync.Mutex{},
+		effectsCtx:    effectsCtx,
 		cancelEffects: cancelEffects,
 		request:       req,
 		events:        events,
@@ -106,7 +113,7 @@ func startHandle(
 		endErr:        nil,
 	}
 	go h.scan(handleCtx)
-	go h.run(handleCtx, effectsCtx, snapshot, profile, sess, limits, clientVersion)
+	go h.run(handleCtx, snapshot, profile, sess, limits, clientVersion)
 	return h
 }
 
@@ -141,9 +148,38 @@ func (h *handle) SelectSettings(ctx context.Context, choice chat.Selection) erro
 // Interrupt sends session/cancel and drains frames up to deadline without closing the subprocess.
 func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, error) {
 	// Unblock pending authorizations and writes without stopping observation of the retiring handle.
-	h.cancelEffects()
+	h.cancelCurrentEffects()
 	result := h.execute(newCommand(ctx, interruptCommand))
+	if result.err == nil && h.handleCtx.Err() == nil {
+		h.resetEffects()
+	}
 	return result.drained, result.err
+}
+
+// RetainAfterStop reports whether this managed handle can safely continue after a clean Interrupt.
+func (h *handle) RetainAfterStop() bool {
+	return h.proof.IsSome() && h.handleCtx.Err() == nil
+}
+
+func (h *handle) currentEffectsCtx() context.Context {
+	h.effectsMu.Lock()
+	defer h.effectsMu.Unlock()
+	return h.effectsCtx
+}
+
+func (h *handle) cancelCurrentEffects() {
+	h.effectsMu.Lock()
+	cancel := h.cancelEffects
+	h.effectsMu.Unlock()
+	cancel()
+}
+
+func (h *handle) resetEffects() {
+	next, cancel := context.WithCancel(h.handleCtx)
+	h.effectsMu.Lock()
+	h.effectsCtx = next
+	h.cancelEffects = cancel
+	h.effectsMu.Unlock()
 }
 
 // Close is the single idempotent owner of subprocess teardown and profile handle-close cleanup.

@@ -19,7 +19,7 @@ func StopWithBufferedCommand(t *testing.T, s *Service, opened chat.Receipt, comm
 	// Arrange an idle actor advertising a standalone command.
 	var a chatActor
 	a.manager, a.id, a.epoch = s, opened.TaskID, opened.Epoch
-	a.jobs, a.stop, a.done = make(chan chatJob, 1), make(chan struct{}, 1), make(chan struct{})
+	a.jobs, a.stop, a.done = make(chan chatJob, 1), make(chan chan error, 1), make(chan struct{})
 	a.proof.Retire = func() {}
 	s.managed.handles[a.id] = &a
 	const name = "/review"
@@ -55,8 +55,8 @@ func StopWithBufferedCommand(t *testing.T, s *Service, opened chat.Receipt, comm
 		err:     result,
 	}
 	s.InterruptMember(ctx, admitted.Members[0])
-	<-a.stop
-	a.interrupt(ctx)
+	reply := <-a.stop
+	a.interrupt(ctx, reply)
 	a.release(ctx)
 	close(a.done)
 	s.actors.Wait()

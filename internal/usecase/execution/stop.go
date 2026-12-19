@@ -112,12 +112,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 	m.mu.Unlock()
 	var cause error
 	if a != nil && a.epoch == n.Epoch {
-		select {
-		case a.stop <- struct{}{}:
-		case <-a.done:
-		}
-		<-a.done
-		cause = errors.Join(a.stopErr, a.fault)
+		cause = signalStop(a)
 	}
 	r.Disposition = branch.Stopped
 	_, _, err := m.services.Store.ChangeChat(
@@ -177,8 +172,24 @@ func (s *Service) actionDisposition(ctx context.Context, id string, r *branch.Re
 	return nil
 }
 
+func signalStop(a *chatActor) error {
+	reply := make(chan error, 1)
+	select {
+	case a.stop <- reply:
+		select {
+		case err := <-reply:
+			return err
+		case <-a.done:
+			return errors.Join(a.stopErr, a.fault)
+		}
+	case <-a.done:
+		return errors.Join(a.stopErr, a.fault)
+	}
+}
+
 // interrupt keeps the event pump available while native cancellation drains.
-func (a *chatActor) interrupt(ctx context.Context) {
+// It returns true when a healthy retainable handle stays alive for follow-up turns.
+func (a *chatActor) interrupt(ctx context.Context, reply chan error) bool {
 	// Stop may win the pump select even though the command already replied.
 	// Settle that reply normally, but never wait for an outstanding command.
 	if a.record.State.Active.OrEmpty().Kind == chat.Native {
@@ -186,21 +197,81 @@ func (a *chatActor) interrupt(ctx context.Context) {
 		case job := <-a.jobs:
 			a.finishJob(ctx, job)
 			if a.fault != nil {
-				return
+				return false
 			}
 		default:
 		}
 	}
+	canRetain := a.canRetainAfterStop()
 	if a.cancelWork != nil {
 		a.cancelWork()
+		a.cancelWork = nil
 	}
 	if err := a.apply(ctx, observeChat); err != nil {
-		return
+		return false
 	}
 	if a.handle != nil && a.record.State.InFlight() && a.record.State.Delivery != execution.Preparing {
 		a.stopErr = a.drain(ctx)
 	}
-	_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) { return stopChat(r, a.stopErr), nil })
+	if canRetain && a.retainAfterStop(ctx, reply) {
+		return true
+	}
+	if a.fault == nil {
+		_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) { return stopChat(r, a.stopErr), nil })
+	}
+	return false
+}
+
+func (a *chatActor) canRetainAfterStop() bool {
+	retainer, ok := a.handle.(ManagedRetainable)
+	return ok && retainer.RetainAfterStop() &&
+		a.record.State.InFlight() &&
+		a.record.State.Delivery != execution.Preparing &&
+		a.record.NativeID != ""
+}
+
+func (a *chatActor) retainAfterStop(ctx context.Context, reply chan error) bool {
+	if a.stopErr != nil || a.fault != nil || a.record.State.Status == chat.Failed {
+		return false
+	}
+	if a.busy {
+		if last := <-a.jobs; last.handle != nil {
+			a.handle = last.handle
+		}
+		a.busy = false
+	}
+	err := a.apply(ctx, stopChatRetained)
+	if err == nil && a.fault == nil {
+		reply <- nil
+		return true
+	}
+	a.stopErr = errors.Join(a.stopErr, err)
+	return false
+}
+
+// stopChatRetained settles an interrupted turn as stopped while keeping the live handle ready.
+func stopChatRetained(r ManagedRecord) (ManagedChange, error) {
+	if !r.State.HasWork() {
+		return ManagedChange{}, nil
+	}
+	input := r.resolveTerminalInput()
+	c := change(r)
+	v := &c.Record.State
+	v.Status = chat.Ready
+	v.Blocked = false
+	abandonAction(&c)
+	c.Revoke = false
+	if input {
+		c.holdQueue()
+		if v.Delivery != execution.Acknowledged {
+			v.Delivery = execution.Canceled
+		}
+		v.Outcome = mo.Some(execution.Stopped)
+		c.Event = execution.TurnFinished
+		c.Item.AttemptID = v.Version.AttemptID
+		c.FinishInput = branch.Stopped
+	}
+	return c, nil
 }
 
 func (a *chatActor) drain(ctx context.Context) error {

@@ -45,7 +45,7 @@ type protocol struct {
 
 // run executes the serialized protocol-owner loop until handle context cancellation or stream loss.
 func (h *handle) run(
-	ctx, effectsCtx context.Context,
+	ctx context.Context,
 	snapshot LaunchSnapshot,
 	profile Profile,
 	sess Session,
@@ -59,10 +59,10 @@ func (h *handle) run(
 		select {
 		case <-ctx.Done():
 		case <-p.retryChan():
-			p.fireRetry(effectsCtx)
+			p.fireRetry(h.currentEffectsCtx())
 		case frame, open := <-h.frames:
 			if open {
-				p.dispatchFrame(ctx, effectsCtx, frame)
+				p.dispatchFrame(ctx, h.currentEffectsCtx(), frame)
 			} else {
 				p.cancelRetryTimer()
 				p.loss = h.process.ExitCause(ctx, h.scanErr)

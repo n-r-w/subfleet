@@ -14,7 +14,7 @@ import (
 )
 
 type chatActor struct {
-	stop        chan struct{}
+	stop        chan chan error
 	cancelWork  context.CancelFunc
 	stopErr     error
 	manager     *Service
@@ -95,14 +95,12 @@ func (a *chatActor) run(ctx context.Context) {
 		}
 	}(a.record)
 	defer func() { cancel(); a.release(ctx) }()
-	if a.pump(ctx, lifetime, wake) {
-		a.interrupt(ctx)
-	}
+	a.pump(ctx, lifetime, wake)
 }
 
-// pump returns true when Stop requires an interrupt. Offer command barriers only
+// pump processes commands, events, and stops. Offer command barriers only
 // while pumping, never while waiting for a prior handle or draining the CLI.
-func (a *chatActor) pump(ctx, lifetime context.Context, wake <-chan struct{}) bool {
+func (a *chatActor) pump(ctx, lifetime context.Context, wake <-chan struct{}) {
 	m := &a.manager.managed
 	m.mu.Lock()
 	a.barriers = make(chan (<-chan error))
@@ -115,35 +113,55 @@ func (a *chatActor) pump(ctx, lifetime context.Context, wake <-chan struct{}) bo
 	listing := a.proof.Ready
 	for a.fault == nil && a.record.State.Status != chat.Failed {
 		if err := a.checkReady(ctx, listing); err != nil {
-			return false
+			return
 		}
-		select {
-		case <-a.stop:
-			return a.flush(ctx) == nil
-		case <-a.manager.shutdown:
-			a.shutdown(ctx)
-			return false
-		case a.barriers <- flushed:
-			flushed <- a.flush(ctx)
-		case <-a.deltas.deadline:
-			_ = a.flush(ctx)
-		case <-a.deadline(timer):
-			if a.expire(ctx) {
-				return false
-			}
-		case <-listing:
-			listing = nil
-		case <-a.nextInput():
-			a.dispatch(lifetime)
-		case job := <-a.jobs:
-			a.finishJob(ctx, job)
-		case <-wake:
-			a.observeEvidence(ctx)
-		case event := <-a.events:
-			a.respond(ctx, event)
+		var keep bool
+		listing, keep = a.pumpStep(ctx, lifetime, wake, listing, timer, flushed)
+		if !keep {
+			return
 		}
 	}
-	return false
+}
+
+func (a *chatActor) pumpStep(
+	ctx, lifetime context.Context,
+	wake <-chan struct{},
+	listing <-chan struct{},
+	timer *time.Timer,
+	flushed chan error,
+) (<-chan struct{}, bool) {
+	select {
+	case reply := <-a.stop:
+		return listing, a.handleStop(ctx, reply)
+	case <-a.manager.shutdown:
+		a.shutdown(ctx)
+		return listing, false
+	case a.barriers <- flushed:
+		flushed <- a.flush(ctx)
+	case <-a.deltas.deadline:
+		_ = a.flush(ctx)
+	case <-a.deadline(timer):
+		return listing, !a.expire(ctx)
+	case <-listing:
+		return nil, true
+	case <-a.nextInput():
+		a.dispatch(lifetime)
+	case job := <-a.jobs:
+		a.finishJob(ctx, job)
+	case <-wake:
+		a.observeEvidence(ctx)
+	case event := <-a.events:
+		a.respond(ctx, event)
+	}
+	return listing, true
+}
+
+func (a *chatActor) handleStop(ctx context.Context, reply chan error) bool {
+	if err := a.flush(ctx); err != nil {
+		reply <- err
+		return false
+	}
+	return a.interrupt(ctx, reply)
 }
 
 func (a *chatActor) checkReady(ctx context.Context, listing <-chan struct{}) error {

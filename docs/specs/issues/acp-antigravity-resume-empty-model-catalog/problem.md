@@ -1,6 +1,6 @@
 # Problem Statement
 
-**ISS.13 — Open.**
+**ISS.13 — Fixed.**
 
 ## Key definitions and abbreviations
 
@@ -54,4 +54,4 @@ This issue covers Antigravity ACP startup and resume model-catalog readiness and
 
 ## Open Questions
 
-- On `agy 1.6.1`, why did `session/resume` return an empty model catalog (`Models: []`, `Effective: null`, single `/usage` command): is it the same transient startup model-catalog timeout seen on `session/new`, or a `1.6.1`-specific `session/resume` behavior? (Purpose: determine whether retrying `session/resume` or waiting for catalog/config updates resolves it reliably; without an answer, retry alone might repeat the same empty response.)
+No open questions. Empty model catalogs are now retried and rejected before sending prompts on both fresh (including default-model) and resumed launches regardless of log cause, and healthy managed ACP handles stay alive after a clean `Stop`.

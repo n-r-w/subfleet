@@ -207,7 +207,7 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 		jobs:       make(chan chatJob, 1),
 		busy:       false,
 		discovered: false,
-		stop:       make(chan struct{}, 1),
+		stop:       make(chan chan error, 1),
 		stopErr:    nil,
 		cancelWork: nil,
 	}

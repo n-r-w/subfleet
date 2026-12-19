@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { TranscriptEntry } from '../api/types';
-import { abbreviateHomePath, buildEntryPreview, formatElapsed, formatShortTime } from './format';
+import {
+  abbreviateHomePath,
+  buildEntryPreview,
+  formatElapsed,
+  formatShortTime,
+  stoppedChat,
+} from './format';
 
 it.each([
   ['/home/ann', '~'],
@@ -110,5 +116,31 @@ describe('buildEntryPreview', () => {
     };
 
     expect(buildEntryPreview(otherFinished, {})).toBe('timed_out');
+  });
+});
+
+describe('stoppedChat', () => {
+  it('recognizes both released and retained ready stopped chats without errors', () => {
+    expect(
+      stoppedChat({ status: 'released', outcome: 'stopped', revision: 1, epoch: 1 } as never),
+    ).toBe(true);
+    expect(
+      stoppedChat({ status: 'ready', outcome: 'stopped', revision: 1, epoch: 1 } as never),
+    ).toBe(true);
+    expect(
+      stoppedChat({ status: 'ready', stopped_by: 'user', revision: 1, epoch: 1 } as never),
+    ).toBe(true);
+    expect(
+      stoppedChat({
+        status: 'ready',
+        outcome: 'stopped',
+        error: 'failed',
+        revision: 1,
+        epoch: 1,
+      } as never),
+    ).toBe(false);
+    expect(
+      stoppedChat({ status: 'working', outcome: 'stopped', revision: 1, epoch: 1 } as never),
+    ).toBe(false);
   });
 });
