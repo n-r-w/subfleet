@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Subfleet — Web Workbench Chat Archive &amp; Delete Conceptual Mockup</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 16px;
+    background: #0b0e14;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .demo-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    max-width: 1080px;
+    margin: 0 auto 10px auto;
+    font-size: 12px;
+    color: #8b949e;
+  }
+  .demo-reset {
+    border: 1px solid #30363d;
+    background: #212830;
+    color: #e6edf3;
+    font: inherit;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .demo-reset:hover { background: #2b333d; }
+
+  .sf-mockup {
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-accent: #1677ff;
+    --sf-danger: #f5222d;
+    --sf-danger-soft: rgba(245, 34, 45, 0.14);
+    --sf-workflow: #2dd4bf;
+    --sf-prompt-bg: #171f29;
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    max-width: 1080px;
+    height: 640px;
+    margin: 0 auto;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  .sf-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 36px;
+    padding: 0 10px;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    flex-shrink: 0;
+  }
+  .sf-topbar-left { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+  .sf-live-badge {
+    font-size: 11px; font-weight: 500; padding: 1px 6px; border-radius: 4px;
+    background: rgba(46, 160, 67, 0.16); color: #3fb950; border: 1px solid rgba(46, 160, 67, 0.35);
+  }
+  .sf-topbar-hint { font-size: 11px; color: var(--sf-text-muted); }
+
+  .sf-body { display: flex; flex: 1; min-height: 0; }
+  .sf-sidebar {
+    width: 280px; flex-shrink: 0; display: flex; flex-direction: column;
+    background: var(--sf-bg); border-right: 1px solid var(--sf-border); min-height: 0;
+  }
+  .sf-chat-tools {
+    display: flex; flex-direction: column; gap: 6px; padding: 8px;
+    border-bottom: 1px solid var(--sf-border); flex-shrink: 0;
+  }
+  .sf-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+  .sf-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    height: 24px; padding: 0 8px; font: inherit; font-size: 12px;
+    color: var(--sf-text); background: var(--sf-btn-bg); border: 1px solid var(--sf-btn-border);
+    border-radius: 5px; cursor: pointer; white-space: nowrap;
+  }
+  .sf-btn:hover:not(:disabled) { filter: brightness(1.14); }
+  .sf-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .sf-btn-primary { background: var(--sf-accent); border-color: var(--sf-accent); color: #fff; }
+  .sf-btn-danger { background: transparent; border-color: var(--sf-danger); color: #ff7875; }
+  .sf-btn-danger-solid { background: var(--sf-danger); border-color: var(--sf-danger); color: #fff; }
+  .sf-btn-text { background: transparent; border-color: transparent; color: var(--sf-text-muted); padding: 0 5px; }
+  .sf-btn-text:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: var(--sf-text); filter: none; }
+
+  .sf-input {
+    flex: 1; min-width: 0; height: 24px; padding: 0 8px; font: inherit; font-size: 12px;
+    color: var(--sf-text); background: var(--sf-surface); border: 1px solid var(--sf-border);
+    border-radius: 5px; outline: none;
+  }
+  .sf-input:focus { border-color: var(--sf-accent); }
+  .sf-input::placeholder { color: var(--sf-text-muted); }
+
+  .sf-archive-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 8px; background: var(--sf-surface); border-bottom: 1px solid var(--sf-border); flex-shrink: 0;
+  }
+  .sf-archive-bar-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12px; }
+
+  .sf-scroll { flex: 1; overflow-y: auto; padding: 4px 0; }
+  .sf-group {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 8px 4px 8px; color: var(--sf-text-muted); font-size: 12px; font-weight: 500;
+  }
+  .sf-group-left { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+  .sf-count {
+    font-size: 11px; padding: 0 5px; border-radius: 9px;
+    background: var(--sf-surface-hover); color: var(--sf-text-muted);
+  }
+
+  .sf-card-wrap { position: relative; }
+  .sf-card {
+    display: block; width: 100%; text-align: left; border: none; background: transparent;
+    color: var(--sf-text); font: inherit; padding: 6px 10px 6px 18px; cursor: pointer;
+    border-left: 2px solid transparent; transition: background 0.1s;
+  }
+  .sf-card:hover { background: var(--sf-surface-hover); }
+  .sf-card[aria-current="page"] { background: var(--sf-surface-active); border-left-color: var(--sf-accent); }
+  .sf-card-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sf-card-title {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-weight: 500; font-size: 12.5px;
+  }
+  .sf-card-title.untitled { font-style: italic; font-weight: 400; color: var(--sf-text-muted); }
+  .sf-card-time { font-size: 11px; color: var(--sf-text-muted); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .sf-card-meta {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+    margin-top: 2px; padding-left: 19px; font-size: 11px; color: var(--sf-text-muted);
+  }
+
+  .sf-card-actions {
+    position: absolute; right: 6px; top: 4px; display: inline-flex; align-items: center; gap: 2px;
+    opacity: 0; pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--sf-surface-hover) 12px);
+    padding-left: 14px; border-radius: 4px;
+  }
+  .sf-card-wrap.selected .sf-card-actions {
+    background: linear-gradient(to right, transparent, var(--sf-surface-active) 12px);
+  }
+  .sf-card-wrap:hover .sf-card-actions,
+  .sf-card-wrap:focus-within .sf-card-actions,
+  .sf-card-wrap.menu-open .sf-card-actions { opacity: 1; pointer-events: auto; }
+  .sf-card-wrap:hover .sf-card-time,
+  .sf-card-wrap:focus-within .sf-card-time,
+  .sf-card-wrap.menu-open .sf-card-time { visibility: hidden; }
+
+  .sf-icon-btn {
+    display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
+    border: none; border-radius: 4px; background: transparent; color: var(--sf-text-muted); cursor: pointer; padding: 0;
+  }
+  .sf-icon-btn:hover { background: rgba(255, 255, 255, 0.1); color: var(--sf-text); }
+
+  .sf-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; padding: 0 5px; border-radius: 4px; line-height: 16px; }
+  .sf-pill-active { background: rgba(22, 119, 255, 0.18); color: #69b1ff; }
+  .sf-pill-failed { background: var(--sf-danger-soft); color: #ff7875; }
+  .sf-pill-archived { background: rgba(139, 148, 158, 0.18); color: #b1bac4; border: 1px solid rgba(139, 148, 158, 0.3); }
+  .sf-workflow { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-workflow); font-size: 11px; }
+
+  .sf-sidebar-footer { border-top: 1px solid var(--sf-border); padding: 6px 8px; flex-shrink: 0; background: var(--sf-bg); }
+  .sf-archive-entry {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    padding: 6px 8px; border: none; border-radius: 5px; background: transparent;
+    color: var(--sf-text-muted); font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .sf-archive-entry:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-archive-entry-left { display: inline-flex; align-items: center; gap: 7px; }
+
+  .sf-main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--sf-bg); }
+  .sf-task-head { padding: 8px 14px; border-bottom: 1px solid var(--sf-border); background: var(--sf-bg); flex-shrink: 0; }
+  .sf-task-head-top { display: flex; align-items: center; gap: 7px; }
+  .sf-task-title { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-task-head-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+  .sf-task-meta { margin-top: 2px; font-size: 11.5px; color: var(--sf-text-muted); display: flex; align-items: center; gap: 6px; }
+
+  .sf-transcript { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; user-select: text; }
+  .sf-msg { padding: 9px 12px; border-radius: 6px; border: 1px solid var(--sf-border); font-size: 13px; }
+  .sf-msg.user { background: var(--sf-prompt-bg); }
+  .sf-msg.assistant { background: var(--sf-surface); }
+  .sf-msg-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--sf-text-muted); margin-bottom: 4px; }
+  .sf-empty-main {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; color: var(--sf-text-muted); padding: 24px; text-align: center;
+  }
+
+  .sf-composer {
+    padding: 10px 14px; border-top: 1px solid var(--sf-border); background: var(--sf-surface);
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  .sf-composer-input {
+    flex: 1; height: 32px; padding: 0 10px; background: var(--sf-bg); border: 1px solid var(--sf-border);
+    border-radius: 6px; color: var(--sf-text-muted); display: flex; align-items: center; font-size: 12.5px;
+  }
+  .sf-archived-footer {
+    padding: 10px 14px; border-top: 1px solid var(--sf-border); background: var(--sf-surface);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0;
+  }
+  .sf-archived-footer-text { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--sf-text-muted); }
+
+  .sf-menu {
+    position: absolute; z-index: 40; min-width: 156px; background: #1c2128;
+    border: 1px solid var(--sf-btn-border); border-radius: 6px; padding: 4px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  }
+  .sf-menu-item {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: none;
+    border-radius: 4px; background: transparent; color: var(--sf-text); font: inherit; font-size: 12px;
+    cursor: pointer; text-align: left;
+  }
+  .sf-menu-item:hover { background: rgba(255, 255, 255, 0.08); }
+  .sf-menu-item.danger { color: #ff7875; }
+  .sf-menu-item.danger:hover { background: var(--sf-danger-soft); }
+  .sf-menu-sep { height: 1px; background: var(--sf-border); margin: 4px 0; }
+
+  .sf-popconfirm {
+    position: absolute; z-index: 50; width: 256px; background: #1c2128;
+    border: 1px solid var(--sf-btn-border); border-radius: 8px; padding: 10px 12px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  }
+  .sf-popconfirm-title { font-weight: 600; font-size: 12.5px; margin-bottom: 4px; color: var(--sf-text); }
+  .sf-popconfirm-desc { font-size: 11.5px; color: var(--sf-text-muted); margin-bottom: 10px; }
+  .sf-popconfirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+  .sf-modal-backdrop {
+    position: absolute; inset: 0; z-index: 60; background: rgba(1, 4, 9, 0.68);
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .sf-modal {
+    width: 100%; max-width: 400px; background: #1c2128; border: 1px solid var(--sf-btn-border);
+    border-radius: 8px; padding: 16px 18px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7);
+  }
+  .sf-modal h3 { margin: 0 0 8px 0; font-size: 14.5px; color: var(--sf-text); }
+  .sf-modal p { margin: 0 0 14px 0; font-size: 12.5px; color: var(--sf-text-muted); line-height: 1.5; }
+  .sf-modal-warn {
+    padding: 8px 10px; border-radius: 6px; background: rgba(210, 153, 34, 0.14);
+    border: 1px solid rgba(210, 153, 34, 0.35); color: #e3b341; font-size: 12px; margin-bottom: 12px;
+  }
+  .sf-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  .sf-toast {
+    position: absolute; bottom: 60px; right: 16px; z-index: 55;
+    display: inline-flex; align-items: center; gap: 10px; padding: 8px 12px;
+    background: #212830; border: 1px solid var(--sf-btn-border); border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); font-size: 12.5px; color: var(--sf-text);
+  }
+  .sf-empty-list { padding: 20px 14px; text-align: center; color: var(--sf-text-muted); font-size: 12px; }
+  .demo-note { max-width: 1080px; margin: 10px auto 0 auto; font-size: 11.5px; color: #8b949e; }
+</style>
+</head>
+<body>
+
+<div class="demo-bar">
+  <span>Conceptual mockup for <strong>RM15: Web Workbench chat archiving and deletion</strong> (Footer Archive, ⋯ row menu, Popconfirm/Modal).</span>
+  <button type="button" class="demo-reset" id="btn-reset">Reset demo</button>
+</div>
+
+<div class="sf-mockup" id="app"></div>
+
+<div class="demo-note">
+  Conceptual mockup fixing user flows, information hierarchy, and key states. Concrete widget implementation and styling use Ant Design primitives (Dropdown, Popconfirm, Modal, message/notification).
+</div>
+
+<script>
+const ICONS = {
+  chat: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6l-3 2.5V12H2.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/></svg>`,
+  external: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 2.5-3 2.5-7 3.5"/></svg>`,
+  folder: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.8 4.2a1 1 0 0 1 1-1h3.2l1.3 1.4h5.9a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V4.2Z"/></svg>`,
+  archive: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="3" rx="0.8"/><path d="M3 5.5v7a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-7M6.3 8.5h3.4"/></svg>`,
+  restore: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 7.5a5 5 0 1 1 1.5 3.6M3 4.5v3h3"/></svg>`,
+  trash: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.8 4.2h10.4M6 4.2V2.8h4v1.4M4.2 4.2l.6 9a1 1 0 0 0 1 .9h4.4a1 1 0 0 0 1-.9l.6-9"/></svg>`,
+  more: `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>`,
+  pencil: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M11.2 2.5l2.3 2.3L5.3 13H3v-2.3l8.2-8.2Z"/></svg>`,
+  back: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.8 3.5L5.2 8l4.6 4.5"/></svg>`
+};
+
+function initialItems() {
+  return [
+    {
+      id: 'ext-1', project: 'agent-rules-improvement', path: '~/dev/nrw/agent-rules-improvement',
+      kind: 'external', title: 'Grade 8 Gemini Helium new-c...', time: '20:18:00',
+      config: '', status: 'finished', activeCount: 0, archived: false,
+      messages: [
+        { role: 'user', time: '20:15:10', text: 'Run benchmark grading for prompt revision 8.' },
+        { role: 'assistant', time: '20:18:00', text: 'Completed grading run across 14 scenarios.' }
+      ]
+    },
+    {
+      id: 'chat-new1', project: 'ideas', path: '~/dev/nrw/ideas',
+      kind: 'managed', title: '', time: '18:36:29',
+      config: 'antigravity', status: 'created', activeCount: 0, archived: false,
+      messages: []
+    },
+    {
+      id: 'chat-hi', project: 'ideas', path: '~/dev/nrw/ideas',
+      kind: 'managed', title: 'hi', time: '20:38:02',
+      config: 'pi', status: 'finished', activeCount: 0, archived: false,
+      messages: [
+        { role: 'user', time: '14:50:13', text: 'hi' },
+        { role: 'assistant', time: '14:50:17', text: 'Hi! What would you like to work on?' }
+      ]
+    },
+    {
+      id: 'chat-failed', project: 'ideas', path: '~/dev/nrw/ideas',
+      kind: 'managed', title: '', time: '12:28:22',
+      config: 'pi', status: 'failed', activeCount: 0, archived: false,
+      messages: [
+        { role: 'assistant', time: '12:28:22', text: 'Could not start the chat: provider process exited during handshake.' }
+      ]
+    },
+    {
+      id: 'ext-active', project: 'subfleet-go', path: '~/dev/nrw/subfleet-go',
+      kind: 'external', title: 'Investigate how Subfleet han...', time: '20:38:33',
+      config: '', status: 'working', activeCount: 1, archived: false,
+      messages: [
+        { role: 'user', time: '20:35:00', text: 'Investigate how Subfleet handles session cleanup on daemon restart.' },
+        { role: 'assistant', time: '20:38:33', text: 'Delegated trace to investigator subagent (1 active)...' }
+      ]
+    },
+    {
+      id: 'ext-wf', project: 'subfleet-go', path: '~/dev/nrw/subfleet-go',
+      kind: 'external', title: 'Fix Pi managed startup (FND....', time: '20:18:00',
+      config: '', status: 'finished', activeCount: 0, workflow: 'coding · implement', archived: false,
+      messages: [
+        { role: 'user', time: '20:02:00', text: 'Fix Pi managed startup timeout in headless mode.' },
+        { role: 'assistant', time: '20:18:00', text: 'Implemented handshake retry and verified integration tests.' }
+      ]
+    },
+    {
+      id: 'arch-1', project: 'ideas', path: '~/dev/nrw/ideas',
+      kind: 'managed', title: 'Prototype CLI flags for export', time: 'Yesterday',
+      config: 'codex', status: 'finished', activeCount: 0, archived: true,
+      messages: [
+        { role: 'user', time: 'Yesterday', text: 'Draft minimal CLI flags for exporting chat transcripts as markdown.' },
+        { role: 'assistant', time: 'Yesterday', text: 'Proposed `subfleet export <chat-id> --format md|json --out <path>`.' }
+      ]
+    },
+    {
+      id: 'arch-2', project: 'subfleet-go', path: '~/dev/nrw/subfleet-go',
+      kind: 'external', title: 'Audit TypeSpec error codes', time: 'Dec 17',
+      config: '', status: 'finished', activeCount: 0, archived: true,
+      messages: [
+        { role: 'user', time: 'Dec 17', text: 'Check consistency of HTTP error codes in api/operator/main.tsp.' },
+        { role: 'assistant', time: 'Dec 17', text: 'All 12 endpoints return structured ErrorResponse with code + message.' }
+      ]
+    }
+  ];
+}
+
+const state = {
+  view: 'active',
+  search: '',
+  selectedId: 'chat-hi',
+  items: initialItems(),
+  openMenu: null,
+  popconfirm: null,
+  modal: null,
+  toast: null,
+  toastTimer: null
+};
+
+function showToast(text, undoId) {
+  if (state.toastTimer) clearTimeout(state.toastTimer);
+  state.toast = { text, undoId };
+  state.toastTimer = setTimeout(() => { state.toast = null; render(); }, 5000);
+}
+function getItem(id) { return state.items.find(i => i.id === id); }
+function isRunning(item) { return item.status === 'working' || item.activeCount > 0; }
+function visibleItems() {
+  const q = state.search.trim().toLowerCase();
+  return state.items.filter(item => {
+    if ((state.view === 'archive') !== item.archived) return false;
+    if (!q) return true;
+    return (item.title || 'New chat').toLowerCase().includes(q)
+      || item.project.toLowerCase().includes(q)
+      || (item.config || '').toLowerCase().includes(q);
+  });
+}
+function selectFallbackAfterRemoval(removedId, removedProject) {
+  if (state.selectedId !== removedId) return;
+  const remaining = visibleItems();
+  const sameProject = removedProject ? remaining.find(i => i.project === removedProject) : undefined;
+  state.selectedId = sameProject?.id ?? remaining[0]?.id ?? null;
+}
+
+function requestArchive(id) {
+  state.openMenu = null;
+  state.popconfirm = null;
+  const item = getItem(id);
+  if (!item) return;
+  if (isRunning(item)) { state.modal = { type: 'archive', id }; render(); return; }
+  performArchive(id);
+}
+function performArchive(id) {
+  const item = getItem(id);
+  if (!item) return;
+  const proj = item.project;
+  item.archived = true;
+  item.status = item.status === 'working' ? 'stopped' : item.status;
+  item.activeCount = 0;
+  state.modal = null;
+  selectFallbackAfterRemoval(id, proj);
+  showToast(`Archived "${item.title || 'New chat'}"`, id);
+  render();
+}
+function performRestore(id) {
+  state.openMenu = null;
+  const item = getItem(id);
+  if (!item) return;
+  const proj = item.project;
+  item.archived = false;
+  if (state.view === 'archive') selectFallbackAfterRemoval(id, proj);
+  showToast(`Restored "${item.title || 'New chat'}"`, null);
+  render();
+}
+function requestDelete(id, rect) {
+  const anchorRect = state.openMenu?.anchorRect ?? rect;
+  state.openMenu = null;
+  const item = getItem(id);
+  if (!item) return;
+  if (isRunning(item) || !anchorRect) {
+    state.popconfirm = null;
+    state.modal = { type: 'delete', id };
+  } else {
+    const appRect = document.getElementById('app').getBoundingClientRect();
+    const top = Math.min(Math.max(12, anchorRect.bottom - appRect.top + 6), appRect.height - 140);
+    const left = Math.min(Math.max(12, anchorRect.right - appRect.left - 256), appRect.width - 268);
+    state.popconfirm = { id, top, left };
+  }
+  render();
+}
+function performDelete(id) {
+  const item = getItem(id);
+  if (!item) return;
+  const name = item.title || 'New chat';
+  const proj = item.project;
+  state.items = state.items.filter(i => i.id !== id);
+  state.modal = null;
+  state.popconfirm = null;
+  selectFallbackAfterRemoval(id, proj);
+  showToast(`Deleted "${name}"`, null);
+  render();
+}
+
+function render() {
+  const app = document.getElementById('app');
+  const archivedCount = state.items.filter(i => i.archived).length;
+  const items = visibleItems();
+  const groups = new Map();
+  for (const item of items) {
+    if (!groups.has(item.project)) groups.set(item.project, []);
+    groups.get(item.project).push(item);
+  }
+  const selected = getItem(state.selectedId);
+
+  const archiveBarHtml = state.view === 'archive'
+    ? `<div class="sf-archive-bar">
+         <button type="button" class="sf-btn sf-btn-text" id="btn-back-active">${ICONS.back} Back to chats</button>
+         <span class="sf-archive-bar-title">${ICONS.archive} Archive <span class="sf-count">${archivedCount}</span></span>
+       </div>`
+    : '';
+
+  const listHtml = items.length === 0
+    ? `<div class="sf-empty-list">${state.view === 'archive' ? 'Archive is empty' : 'No matching chats'}</div>`
+    : [...groups.entries()].map(([project, list]) => `
+        <section>
+          <div class="sf-group">
+            <span class="sf-group-left">${ICONS.folder} <span>${project}</span> <span class="sf-count">${list.length}</span></span>
+          </div>
+          ${list.map(item => {
+            const isSel = item.id === state.selectedId;
+            const isMenuOpen = (state.openMenu?.id === item.id && state.openMenu.anchor === 'card') || state.popconfirm?.id === item.id;
+            return `
+              <div class="sf-card-wrap ${isSel ? 'selected' : ''} ${isMenuOpen ? 'menu-open' : ''}">
+                <button type="button" class="sf-card" data-select="${item.id}" aria-current="${isSel ? 'page' : 'false'}">
+                  <div class="sf-card-row">
+                    <span style="color:var(--sf-text-muted);display:inline-flex;">${item.kind === 'managed' ? ICONS.chat : ICONS.external}</span>
+                    <span class="sf-card-title ${item.title ? '' : 'untitled'}">${item.title || 'New chat'}</span>
+                    <span class="sf-card-time">${item.time}</span>
+                  </div>
+                  ${(item.config || item.status === 'failed' || item.activeCount > 0 || item.workflow) ? `
+                    <div class="sf-card-meta">
+                      ${item.config ? `<span>${item.config}</span>` : ''}
+                      ${item.status === 'failed' ? `<span class="sf-pill sf-pill-failed">failed</span>` : ''}
+                      ${item.activeCount > 0 ? `<span class="sf-pill sf-pill-active">${item.activeCount} active</span>` : ''}
+                      ${item.workflow ? `<span class="sf-workflow">${item.workflow}</span>` : ''}
+                    </div>` : ''}
+                </button>
+                <div class="sf-card-actions">
+                  <button type="button" class="sf-icon-btn" data-action="menu" data-id="${item.id}" title="More actions" aria-label="More actions">${ICONS.more}</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </section>
+      `).join('');
+
+  const footerArchiveHtml = state.view === 'active'
+    ? `<div class="sf-sidebar-footer">
+         <button type="button" class="sf-archive-entry" id="btn-open-archive">
+           <span class="sf-archive-entry-left">${ICONS.archive} <span>Archive</span></span>
+           <span class="sf-count">${archivedCount}</span>
+         </button>
+       </div>`
+    : '';
+
+  const mainHtml = !selected
+    ? `<div class="sf-empty-main"><div style="opacity:0.55;">${ICONS.chat}</div><div>Select a chat or start a new one</div></div>`
+    : `
+      <header class="sf-task-head">
+        <div class="sf-task-head-top">
+          <span style="color:var(--sf-text-muted);display:inline-flex;">${selected.kind === 'managed' ? ICONS.chat : ICONS.external}</span>
+          <span class="sf-task-title">${selected.title || 'New chat'}</span>
+          ${selected.kind === 'managed' && !selected.archived ? `<button type="button" class="sf-icon-btn" title="Rename chat" aria-label="Rename">${ICONS.pencil}</button>` : ''}
+          ${selected.archived ? `<span class="sf-pill sf-pill-archived">Archived</span>` : ''}
+          <div class="sf-task-head-actions">
+            ${isRunning(selected) ? `<button type="button" class="sf-btn sf-btn-danger">Stop</button>` : ''}
+            ${!selected.archived ? `<button type="button" class="sf-icon-btn" data-action="header-menu" data-id="${selected.id}" title="Chat actions" aria-label="Chat actions">${ICONS.more}</button>` : ''}
+          </div>
+        </div>
+        <div class="sf-task-meta">
+          ${[selected.config, selected.path].filter(Boolean).join(' · ')}
+          ${selected.activeCount > 0 ? `<span class="sf-pill sf-pill-active">${selected.activeCount} active</span>` : ''}
+        </div>
+      </header>
+      <div class="sf-transcript">
+        ${selected.messages.length === 0
+          ? `<div class="sf-empty-main"><div>What would you like to work on?</div></div>`
+          : selected.messages.map(m => `
+              <div class="sf-msg ${m.role}">
+                <div class="sf-msg-head">
+                  <span>${m.role === 'user' ? 'You' : (selected.config || 'Orchestrator')}</span>
+                  <span>${m.time}</span>
+                </div>
+                <div>${m.text}</div>
+              </div>
+            `).join('')
+        }
+      </div>
+      ${selected.archived
+        ? `<div class="sf-archived-footer">
+             <span class="sf-archived-footer-text">${ICONS.archive} This chat is archived (read-only). Restore it to continue.</span>
+             <div class="sf-row">
+               <button type="button" class="sf-btn sf-btn-primary" data-action="restore" data-id="${selected.id}">Restore chat</button>
+               <button type="button" class="sf-btn sf-btn-danger" data-action="delete" data-id="${selected.id}">Delete</button>
+             </div>
+           </div>`
+        : `<div class="sf-composer">
+             <div class="sf-composer-input">Write a message…</div>
+             <button type="button" class="sf-btn sf-btn-primary" disabled>Send ↵</button>
+           </div>`
+      }
+    `;
+
+  const menuItem = state.openMenu ? getItem(state.openMenu.id) : null;
+  const menuHtml = menuItem
+    ? `<div class="sf-menu" style="top:${state.openMenu.top}px;left:${state.openMenu.left}px;" role="menu">
+         ${menuItem.kind === 'managed' && !menuItem.archived && state.openMenu.anchor === 'card' ? `<button type="button" class="sf-menu-item" data-menu="rename">${ICONS.pencil} Rename</button>` : ''}
+         ${!menuItem.archived ? `<button type="button" class="sf-menu-item" data-menu="archive" data-id="${menuItem.id}">${ICONS.archive} Archive</button>` : ''}
+         ${menuItem.archived ? `<button type="button" class="sf-menu-item" data-menu="restore" data-id="${menuItem.id}">${ICONS.restore} Restore</button>` : ''}
+         <div class="sf-menu-sep"></div>
+         <button type="button" class="sf-menu-item danger" data-menu="delete" data-id="${menuItem.id}">${ICONS.trash} Delete permanently</button>
+       </div>`
+    : '';
+
+  const popItem = state.popconfirm ? getItem(state.popconfirm.id) : null;
+  const popHtml = popItem
+    ? `<div class="sf-popconfirm" style="top:${state.popconfirm.top}px;left:${state.popconfirm.left}px;" role="dialog">
+         <div class="sf-popconfirm-title">Delete "${popItem.title || 'New chat'}"?</div>
+         <div class="sf-popconfirm-desc">History in Subfleet will be removed permanently. Repository files and local changes will not be affected.</div>
+         <div class="sf-popconfirm-actions">
+           <button type="button" class="sf-btn" id="pop-cancel">Cancel</button>
+           <button type="button" class="sf-btn sf-btn-danger-solid" id="pop-confirm" data-id="${popItem.id}">Delete</button>
+         </div>
+       </div>`
+    : '';
+
+  const modalItem = state.modal ? getItem(state.modal.id) : null;
+  const modalHtml = modalItem
+    ? `<div class="sf-modal-backdrop" id="modal-backdrop">
+         <div class="sf-modal" role="dialog" aria-modal="true">
+           <h3>${state.modal.type === 'delete' ? `Delete "${modalItem.title || 'New chat'}"?` : `Archive active ${modalItem.kind === 'managed' ? 'chat' : 'session'} "${modalItem.title || 'New chat'}"?`}</h3>
+           ${isRunning(modalItem)
+             ? `<div class="sf-modal-warn">This ${modalItem.kind === 'managed' ? 'chat' : 'session'} is currently running${modalItem.activeCount ? ` (${modalItem.activeCount} active subagent${modalItem.activeCount > 1 ? 's' : ''})` : ''}. Active work will be stopped first.</div>`
+             : ''
+           }
+           <p>
+             ${state.modal.type === 'delete'
+               ? 'History in Subfleet will be removed permanently. Repository files and local changes will not be affected.'
+               : 'It will move to Archive and can be viewed or restored later. Repository files and local changes will not be affected.'
+             }
+           </p>
+           <div class="sf-modal-actions">
+             <button type="button" class="sf-btn" id="modal-cancel">Cancel</button>
+             ${state.modal.type === 'delete'
+               ? `<button type="button" class="sf-btn sf-btn-danger-solid" id="modal-confirm" data-id="${modalItem.id}">${isRunning(modalItem) ? 'Stop & Delete' : 'Delete'}</button>`
+               : `<button type="button" class="sf-btn sf-btn-primary" id="modal-confirm" data-id="${modalItem.id}">Stop & Archive</button>`
+             }
+           </div>
+         </div>
+       </div>`
+    : '';
+
+  const toastHtml = state.toast
+    ? `<div class="sf-toast" role="status">
+         <span>${state.toast.text}</span>
+         ${state.toast.undoId ? `<button type="button" class="sf-btn sf-btn-primary" id="toast-undo" data-id="${state.toast.undoId}">Undo</button>` : ''}
+       </div>`
+    : '';
+
+  app.innerHTML = `
+    <div class="sf-topbar">
+      <div class="sf-topbar-left"><span>Subfleet</span><span class="sf-live-badge">Live</span></div>
+      <span class="sf-topbar-hint">${state.view === 'archive' ? 'Viewing Archive' : 'Active workspace'}</span>
+    </div>
+    <div class="sf-body">
+      <aside class="sf-sidebar">
+        ${archiveBarHtml}
+        <div class="sf-chat-tools">
+          <div class="sf-row">
+            ${state.view === 'active' ? `<button type="button" class="sf-btn sf-btn-primary">+ New</button>` : ''}
+            <input class="sf-input" id="search-input" placeholder="${state.view === 'archive' ? 'Search archive' : 'Search chats'}" value="${state.search.replace(/"/g, '&quot;')}" />
+          </div>
+          <div class="sf-row">
+            <button type="button" class="sf-btn" style="flex:1;justify-content:space-between;"><span>Project</span><span style="opacity:0.6;">▾</span></button>
+            <button type="button" class="sf-btn">Filters</button>
+          </div>
+        </div>
+        <div class="sf-scroll">${listHtml}</div>
+        ${footerArchiveHtml}
+      </aside>
+      <main class="sf-main">${mainHtml}</main>
+    </div>
+    ${menuHtml}${popHtml}${modalHtml}${toastHtml}
+  `;
+
+  const searchInput = document.getElementById('search-input');
+  searchInput?.addEventListener('input', (e) => {
+    state.search = e.target.value;
+    render();
+    const el = document.getElementById('search-input');
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  });
+  document.getElementById('btn-open-archive')?.addEventListener('click', () => {
+    state.view = 'archive'; state.openMenu = null; state.popconfirm = null;
+    state.selectedId = visibleItems()[0]?.id ?? null; render();
+  });
+  document.getElementById('btn-back-active')?.addEventListener('click', () => {
+    state.view = 'active'; state.openMenu = null; state.popconfirm = null;
+    state.selectedId = visibleItems()[0]?.id ?? null; render();
+  });
+  app.querySelectorAll('[data-select]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.selectedId = btn.dataset.select; state.openMenu = null; state.popconfirm = null; render();
+    });
+  });
+  app.querySelectorAll('[data-action]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const { action, id } = btn.dataset;
+      const rect = btn.getBoundingClientRect();
+      const appRect = app.getBoundingClientRect();
+      if (action === 'restore') performRestore(id);
+      else if (action === 'delete') requestDelete(id, rect);
+      else if (action === 'menu' || action === 'header-menu') {
+        const anchor = action === 'menu' ? 'card' : 'header';
+        const isSame = state.openMenu?.id === id && state.openMenu.anchor === anchor;
+        state.popconfirm = null;
+        if (isSame) state.openMenu = null;
+        else {
+          const top = Math.min(rect.bottom - appRect.top + 4, appRect.height - 130);
+          const left = Math.min(Math.max(8, rect.right - appRect.left - 156), appRect.width - 164);
+          state.openMenu = { id, anchor, top, left, anchorRect: rect };
+        }
+        render();
+      }
+    });
+  });
+  app.querySelectorAll('[data-menu]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const act = btn.dataset.menu;
+      const id = btn.dataset.id;
+      const rect = btn.getBoundingClientRect();
+      if (act === 'archive') requestArchive(id);
+      else if (act === 'restore') performRestore(id);
+      else if (act === 'delete') requestDelete(id, rect);
+      else if (act === 'rename') { state.openMenu = null; showToast('Inline rename (existing behavior)', null); render(); }
+    });
+  });
+  document.getElementById('pop-cancel')?.addEventListener('click', () => { state.popconfirm = null; render(); });
+  document.getElementById('pop-confirm')?.addEventListener('click', (e) => performDelete(e.currentTarget.dataset.id));
+  document.getElementById('modal-cancel')?.addEventListener('click', () => { state.modal = null; render(); });
+  document.getElementById('modal-backdrop')?.addEventListener('click', (e) => { if (e.target.id === 'modal-backdrop') { state.modal = null; render(); } });
+  document.getElementById('modal-confirm')?.addEventListener('click', (e) => {
+    const id = e.currentTarget.dataset.id;
+    if (state.modal?.type === 'delete') performDelete(id);
+    else if (state.modal?.type === 'archive') performArchive(id);
+  });
+  document.getElementById('toast-undo')?.addEventListener('click', (e) => performRestore(e.currentTarget.dataset.id));
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && (state.modal || state.popconfirm || state.openMenu)) {
+    state.modal = null; state.popconfirm = null; state.openMenu = null; render();
+  }
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.sf-menu') && !e.target.closest('[data-action="menu"]') && !e.target.closest('[data-action="header-menu"]')) {
+    if (state.openMenu) { state.openMenu = null; render(); }
+  }
+  if (!e.target.closest('.sf-popconfirm') && !e.target.closest('[data-action="delete"]') && !e.target.closest('[data-menu="delete"]')) {
+    if (state.popconfirm) { state.popconfirm = null; render(); }
+  }
+});
+document.getElementById('btn-reset').addEventListener('click', () => {
+  state.items = initialItems(); state.view = 'active'; state.search = '';
+  state.selectedId = 'chat-hi'; state.openMenu = null; state.popconfirm = null;
+  state.modal = null; state.toast = null; render();
+});
+
+render();
+</script>
+</body>
+</html>

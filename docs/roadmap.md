@@ -47,3 +47,11 @@ All 19 [scenarios](specs/features/web-workbench/scenarios.md) have relevant test
 ## RM13[planned]: Web Workbench embedded bottom terminal panel
 
 Add a collapsible, resizable bottom terminal panel to Web Workbench with a top-bar toggle, multi-tab shell sessions anchored to the active chat or subagent worktree directory, lazy-loaded browser emulation (`@xterm/xterm` + fit/web-links addons), and daemon-managed PTY sessions (`creack/pty`) over Origin-checked WebSockets with ring-buffer replay across tab switches and page reloads.
+
+## RM14[planned]: Web Workbench project file browser
+
+Add a read-only `Files` tab to the Web Workbench right panel (alongside `Activity` and `Changes`) anchored to the active project or selected worktree directory, with lazy directory expansion, filename filtering/search, and opening files through the existing file viewer (`RM10` drawer preview, separate tab, and download).
+
+## RM15[planned]: Web Workbench chat archiving and deletion
+
+Add reversible archiving into a dedicated read-only `Archive` sidebar mode (entered from a pinned sidebar footer control, with instant `Undo` toast for idle items) and permanent deletion (from both the active list and Archive) for managed chats and external sessions, using a single `⋯` row/header action menu, inline `Popconfirm` for idle deletes, and stop-warning `Modal` confirmations for active chats or sessions with running subagents without touching repository files on disk. See [problem.md](specs/features/web-workbench-chat-archive-delete/problem.md), [prd.md](specs/features/web-workbench-chat-archive-delete/prd.md), and [mockup.html](specs/features/web-workbench-chat-archive-delete/mockup.html).
