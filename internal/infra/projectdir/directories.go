@@ -1,0 +1,89 @@
+package projectdir
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
+)
+
+// ListDirectories follows directory links while preserving their names for parent navigation.
+func (*Service) ListDirectories(
+	ctx context.Context,
+	targetPath string,
+	showHidden bool,
+) (workbench.DirectoryListing, error) {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		home = ""
+	} else {
+		home = filepath.Clean(home)
+	}
+	if strings.TrimSpace(targetPath) == "" {
+		targetPath = cmp.Or(home, string(filepath.Separator))
+	}
+	if !filepath.IsAbs(targetPath) {
+		return workbench.DirectoryListing{}, fmt.Errorf(
+			"%w: path %q must be absolute",
+			workbench.ErrInvalidDirectory,
+			targetPath,
+		)
+	}
+	path := filepath.Clean(targetPath)
+	children, err := os.ReadDir(path)
+	if err != nil {
+		switch {
+		case errors.Is(err, os.ErrNotExist), errors.Is(err, os.ErrPermission), errors.Is(err, syscall.ENOTDIR),
+			errors.Is(err, syscall.ELOOP), errors.Is(err, syscall.ENAMETOOLONG), errors.Is(err, syscall.EINVAL):
+			return workbench.DirectoryListing{}, fmt.Errorf("%w: %w", workbench.ErrInvalidDirectory, err)
+		default:
+			return workbench.DirectoryListing{}, err
+		}
+	}
+	entries := make([]workbench.DirectoryEntry, 0)
+	for _, child := range children {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return workbench.DirectoryListing{}, ctxErr
+		}
+		if !showHidden && strings.HasPrefix(child.Name(), ".") {
+			continue
+		}
+		childPath := filepath.Join(path, child.Name())
+		if !child.IsDir() {
+			if child.Type()&os.ModeSymlink == 0 {
+				continue
+			}
+			info, statErr := os.Stat(childPath)
+			if statErr != nil || !info.IsDir() {
+				continue
+			}
+		}
+		_, gitErr := os.Stat(filepath.Join(childPath, gitDir))
+		entries = append(entries, workbench.DirectoryEntry{
+			Name:  child.Name(),
+			Path:  childPath,
+			IsGit: gitErr == nil,
+		})
+	}
+	// ReadDir supplies exact-name order, retained for entries with equal folded names.
+	slices.SortStableFunc(entries, func(a, b workbench.DirectoryEntry) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	parent := filepath.Dir(path)
+	return workbench.DirectoryListing{
+		Path:       path,
+		HomePath:   home,
+		ParentPath: mo.TupleToOption(parent, parent != path),
+		IsRoot:     parent == path,
+		Entries:    entries,
+	}, nil
+}

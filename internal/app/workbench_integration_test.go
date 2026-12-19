@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,83 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
+
+// TestWorkbenchDirectories browses the daemon host through the generated client without launching a task.
+func TestWorkbenchDirectories(t *testing.T) {
+	t.Parallel()
+	// Arrange an isolated daemon and a host workspace outside its state directory.
+	ctx := t.Context()
+	daemon, stop := startWebMonitorDaemon(t, ctx, "server: {port: 0, state_dir: state}\n")
+	defer stop()
+	client, err := operator.NewClientWithResponses("http://" + daemon.Addr())
+	require.NoError(t, err)
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	repo, hidden := filepath.Join(dir, "repo"), filepath.Join(dir, ".hidden")
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o700))
+	require.NoError(t, os.Mkdir(hidden, 0o700))
+	file := filepath.Join(hidden, ".git")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	alias := filepath.Join(dir, "alias")
+	require.NoError(t, os.Symlink(repo, alias))
+	require.NoError(t, os.Symlink(filepath.Join(dir, "absent"), filepath.Join(dir, "broken")))
+
+	// Act without query parameters.
+	initial, err := client.ListDirectoriesWithResponse(ctx, nil)
+	// Assert the daemon starts at home.
+	require.NoError(t, err)
+	require.NotNil(t, initial.JSON200)
+	require.Equal(t, filepath.Clean(home), initial.JSON200.Path)
+	require.Equal(t, filepath.Clean(home), initial.JSON200.HomePath)
+
+	// Act with both visibility settings.
+	for _, show := range []bool{false, true} {
+		result, listErr := client.ListDirectoriesWithResponse(ctx, &operator.ListDirectoriesParams{
+			Path:       &dir,
+			ShowHidden: &show,
+		})
+		// Assert both types of Git marker and directory aliases survive transport.
+		require.NoError(t, listErr)
+		require.NotNil(t, result.JSON200)
+		require.Equal(t, dir, result.JSON200.Path)
+		require.False(t, result.JSON200.IsRoot)
+		require.Equal(t, filepath.Dir(dir), *result.JSON200.ParentPath)
+		entries := []operator.WebDirectoryEntry{
+			{Name: "alias", Path: alias, IsGit: true},
+			{Name: "repo", Path: repo, IsGit: true},
+		}
+		if show {
+			entries = append([]operator.WebDirectoryEntry{{Name: ".hidden", Path: hidden, IsGit: true}}, entries...)
+		}
+		require.Equal(t, entries, result.JSON200.Entries)
+	}
+
+	// Act at the host root.
+	root := "/"
+	top, err := client.ListDirectoriesWithResponse(ctx, &operator.ListDirectoriesParams{
+		Path:       &root,
+		ShowHidden: nil,
+	})
+	// Assert there is no parent field, even as null.
+	require.NoError(t, err)
+	require.NotNil(t, top.JSON200)
+	require.True(t, top.JSON200.IsRoot)
+	require.NotContains(t, string(top.Body), `"parent_path"`)
+
+	// Act with invalid paths.
+	for _, path := range []string{"relative", filepath.Join(dir, "missing"), file} {
+		result, listErr := client.ListDirectoriesWithResponse(ctx, &operator.ListDirectoriesParams{
+			Path:       &path,
+			ShowHidden: nil,
+		})
+		// Assert actionable validation errors identify the rejected input.
+		require.NoError(t, listErr)
+		require.NotNil(t, result.JSON400)
+		require.Equal(t, "path", *result.JSON400.Field)
+		require.Contains(t, result.JSON400.Error, path)
+	}
+}
 
 func replyDelta(text string) uc.DriverEvent {
 	event := uc.NewOutputEvent(1, execution.Progress{

@@ -162,6 +162,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/directories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListDirectories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/file-availability": {
         parameters: {
             query?: never;
@@ -1177,6 +1193,18 @@ export interface components {
             /** @description Index to working copy, or an untracked addition. */
             worktree: string;
         };
+        WebDirectoryEntry: {
+            name: string;
+            path: string;
+            is_git: boolean;
+        };
+        WebDirectoryListing: {
+            path: string;
+            parent_path?: string;
+            is_root: boolean;
+            home_path: string;
+            entries: components["schemas"]["WebDirectoryEntry"][];
+        };
         WebEditMessage: {
             /** @description Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all. */
             image_ids: string[];
@@ -2176,6 +2204,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    ListDirectories: {
+        parameters: {
+            query?: {
+                /** @description Absolute host directory. Omit or leave blank for the daemon user's home directory. */
+                path?: string;
+                show_hidden?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebDirectoryListing"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
                 };
             };
         };

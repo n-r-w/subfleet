@@ -18,10 +18,25 @@ type WorkbenchUsecase interface {
 	Stop(context.Context, string, branch.Scope, string) (chat.Receipt, branch.Scope, error)
 	// LaunchOptions combines the current catalog and known host locations.
 	LaunchOptions(context.Context) (LaunchOptions, error)
+	ListDirectories(context.Context, string, bool) (DirectoryListing, error)
 	ResolveWorkspace(context.Context, Workspace) (Resolution, error)
 	Execute(context.Context, Command) (chat.Receipt, error)
 	Operation(context.Context, string) (chat.Receipt, error)
 	MessageImage(context.Context, string, string) ([]byte, error)
+}
+
+// DirectoryEntry describes a child folder and its direct Git marker.
+type DirectoryEntry struct {
+	Name, Path string
+	IsGit      bool
+}
+
+// DirectoryListing contains one level of host navigation.
+type DirectoryListing struct {
+	Path, HomePath string
+	ParentPath     mo.Option[string]
+	IsRoot         bool
+	Entries        []DirectoryEntry
 }
 
 // LaunchOptions combines the current catalog and known host locations.

@@ -91,3 +91,10 @@ Format each entry as `## TD.NN: <short title>` with bullets `**Location:**` (rel
 - **Observation:** Compact UI controls, badges, and status indicators tend to use longer grammatically inflected or multi-word English labels (for example `Errored` instead of `Error`, `Faulted` instead of `Fault`, or verbose status strings like `Waiting on subagents` / `Lifecycle Failure`) instead of short, scannable tokens.
 - **Impact:** Extra characters waste limited horizontal space in narrow sidebars, headers, and pills, causing unnecessary wrapping or truncation.
 - **Note:** The `Errored` / `Faulted` summary pills in the sessions pane header were removed in `7f15037`, but the guideline applies across all compact UI labels: audit remaining web UI (and TUI) badges, counters, and status labels and shorten them where concise nouns/tokens are clearer.
+
+## TD.15: Expose context window usage across managed drivers, Operator API, and Web Workbench composer
+
+- **Location:** [ACP updates](../internal/infra/driver/acp/updates/updates.go#L267), [Pi](../internal/infra/driver/pi/), [Codex](../internal/infra/driver/codex/), [managed chat](../internal/domain/chat/), [Operator API](../api/operator/main.tsp), [Composer](../web/src/components/Composer.tsx)
+- **Observation:** ACP handles `KindUsageUpdate` as a step boundary. Context window usage is not propagated end to end from managed drivers through chat state and the Operator API to the Workbench.
+- **Impact:** Operators cannot tell how much context remains before sending another message or attachment.
+- **Note:** Expose usage and capacity as optional telemetry per driver. When available, show a compact ring in the composer with a usage popover. Omit the indicator when usage is unknown.

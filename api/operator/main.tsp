@@ -759,6 +759,20 @@ model WebTaskOutcomesResponse {
   outcomes: WebTaskOutcome[];
 }
 
+model WebDirectoryEntry {
+  name: string;
+  path: string;
+  is_git: boolean;
+}
+
+model WebDirectoryListing {
+  path: string;
+  parent_path?: string;
+  is_root: boolean;
+  home_path: string;
+  entries: WebDirectoryEntry[];
+}
+
 model WebLaunchOptions {
   configurations: string[];
   revision: string;
@@ -1002,6 +1016,18 @@ model WebCommandError {
   recovery: string;
   current?: WebChat;
 }
+
+@get
+@route("/api/v1/web/directories")
+@operationId("ListDirectories")
+@tag("web")
+op listDirectories(
+  @doc("Absolute host directory. Omit or leave blank for the daemon user's home directory.")
+  @query path?: string,
+  @query show_hidden?: boolean = false,
+): WebDirectoryListing
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @get
 @route("/api/v1/web/launch-options")

@@ -1504,6 +1504,22 @@ type WebDiff struct {
 	Worktree string `json:"worktree"`
 }
 
+// WebDirectoryEntry defines model for WebDirectoryEntry.
+type WebDirectoryEntry struct {
+	IsGit bool   `json:"is_git"`
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+}
+
+// WebDirectoryListing defines model for WebDirectoryListing.
+type WebDirectoryListing struct {
+	Entries    []WebDirectoryEntry `json:"entries"`
+	HomePath   string              `json:"home_path"`
+	IsRoot     bool                `json:"is_root"`
+	ParentPath *string             `json:"parent_path,omitempty"`
+	Path       string              `json:"path"`
+}
+
 // WebEditMessage defines model for WebEditMessage.
 type WebEditMessage struct {
 	// ImageIds Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all.
@@ -2190,6 +2206,13 @@ type GetProjectSessionsParams struct {
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListDirectoriesParams defines parameters for ListDirectories.
+type ListDirectoriesParams struct {
+	// Path Absolute host directory. Omit or leave blank for the daemon user's home directory.
+	Path       *string `form:"path,omitempty" json:"path,omitempty"`
+	ShowHidden *bool   `form:"show_hidden,omitempty" json:"show_hidden,omitempty"`
+}
+
 // GetWebFileAvailabilityParams defines parameters for GetWebFileAvailability.
 type GetWebFileAvailabilityParams struct {
 	Token []string `form:"token" json:"token"`
@@ -2289,6 +2312,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/sessions/{id})
 	GetSessionDetail(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/web/directories)
+	ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams)
 
 	// (GET /api/v1/web/file-availability)
 	GetWebFileAvailability(w http.ResponseWriter, r *http.Request, params GetWebFileAvailabilityParams)
@@ -2511,6 +2537,52 @@ func (siw *ServerInterfaceWrapper) GetSessionDetail(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSessionDetail(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDirectories operation middleware
+func (siw *ServerInterfaceWrapper) ListDirectories(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDirectoriesParams
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "show_hidden" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "show_hidden", r.URL.Query(), &params.ShowHidden, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "show_hidden"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "show_hidden", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDirectories(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3488,6 +3560,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{projectKey}/sessions", wrapper.GetProjectSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/reload", wrapper.PostReload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions/{id}", wrapper.GetSessionDetail)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/directories", wrapper.ListDirectories)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/file-availability", wrapper.GetWebFileAvailability)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/launch-options", wrapper.GetLaunchOptions)
@@ -3732,6 +3805,56 @@ func (response GetSessionDetail404JSONResponse) VisitGetSessionDetailResponse(w 
 type GetSessionDetail500JSONResponse ErrorDetail
 
 func (response GetSessionDetail500JSONResponse) VisitGetSessionDetailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDirectoriesRequestObject struct {
+	Params ListDirectoriesParams
+}
+
+type ListDirectoriesResponseObject interface {
+	VisitListDirectoriesResponse(w http.ResponseWriter) error
+}
+
+type ListDirectories200JSONResponse WebDirectoryListing
+
+func (response ListDirectories200JSONResponse) VisitListDirectoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDirectories400JSONResponse WebCommandError
+
+func (response ListDirectories400JSONResponse) VisitListDirectoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDirectories500JSONResponse WebCommandError
+
+func (response ListDirectories500JSONResponse) VisitListDirectoriesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -5363,6 +5486,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/sessions/{id})
 	GetSessionDetail(ctx context.Context, request GetSessionDetailRequestObject) (GetSessionDetailResponseObject, error)
 
+	// (GET /api/v1/web/directories)
+	ListDirectories(ctx context.Context, request ListDirectoriesRequestObject) (ListDirectoriesResponseObject, error)
+
 	// (GET /api/v1/web/file-availability)
 	GetWebFileAvailability(ctx context.Context, request GetWebFileAvailabilityRequestObject) (GetWebFileAvailabilityResponseObject, error)
 
@@ -5572,6 +5698,32 @@ func (sh *strictHandler) GetSessionDetail(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSessionDetailResponseObject); ok {
 		if err := validResponse.VisitGetSessionDetailResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDirectories operation middleware
+func (sh *strictHandler) ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams) {
+	var request ListDirectoriesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDirectories(ctx, request.(ListDirectoriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDirectories")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDirectoriesResponseObject); ok {
+		if err := validResponse.VisitListDirectoriesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

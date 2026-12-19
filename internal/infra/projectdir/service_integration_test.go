@@ -10,6 +10,8 @@ import (
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // TestResolveWorkingDirectory checks physical paths and preserves filesystem failures.
@@ -56,6 +58,14 @@ func TestResolveSearchOnlyDirectory(t *testing.T) {
 	// Assert the physical spelling can be read without opening the directory for enumeration.
 	require.NoError(t, err)
 	require.Equal(t, dir, physical)
+
+	// Act by browsing the same link as an unprivileged user.
+	if os.Geteuid() != 0 {
+		_, err = New().ListDirectories(t.Context(), alias, false)
+		// Assert enumeration retains the permission failure and path classification.
+		require.ErrorIs(t, err, os.ErrPermission)
+		require.ErrorIs(t, err, workbench.ErrInvalidDirectory)
+	}
 }
 
 // TestResolveGitCommonDir verifies repository discovery across main checkouts, worktrees, symlinks, and errors.

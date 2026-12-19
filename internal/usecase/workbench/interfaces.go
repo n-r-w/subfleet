@@ -3,6 +3,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 
 	"github.com/samber/mo"
 
@@ -11,6 +12,25 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	checkout "github.com/n-r-w/subfleet/internal/domain/review"
 )
+
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Directories
+
+// ErrInvalidDirectory identifies a host path that the operator can correct.
+var ErrInvalidDirectory = errors.New("invalid directory")
+
+// DirectoryEntry describes a child folder and its direct Git marker.
+type DirectoryEntry struct {
+	Name, Path string
+	IsGit      bool
+}
+
+// DirectoryListing contains one level of host navigation.
+type DirectoryListing struct {
+	Path, HomePath string
+	ParentPath     mo.Option[string]
+	IsRoot         bool
+	Entries        []DirectoryEntry
+}
 
 // LaunchOptions lists names and workflow IDs from one publication.
 type LaunchOptions struct {
@@ -24,6 +44,7 @@ type (
 
 	// Directories resolves host paths, treating Git as optional metadata.
 	Directories interface {
+		ListDirectories(context.Context, string, bool) (DirectoryListing, error)
 		ResolveWorkingDirectory(string) (string, error)
 		ResolveGitCommonDir(context.Context, string) (mo.Option[string], error)
 	}

@@ -398,6 +398,45 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - streaming
+  /api/v1/web/directories:
+    get:
+      operationId: ListDirectories
+      parameters:
+        - name: path
+          in: query
+          required: false
+          description: Absolute host directory. Omit or leave blank for the daemon user's home directory.
+          schema:
+            type: string
+          explode: false
+        - name: show_hidden
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebDirectoryListing'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
   /api/v1/web/file-availability:
     get:
       operationId: GetWebFileAvailability
@@ -3062,6 +3101,39 @@ components:
         worktree:
           type: string
           description: Index to working copy, or an untracked addition.
+    WebDirectoryEntry:
+      type: object
+      required:
+        - name
+        - path
+        - is_git
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        is_git:
+          type: boolean
+    WebDirectoryListing:
+      type: object
+      required:
+        - path
+        - is_root
+        - home_path
+        - entries
+      properties:
+        path:
+          type: string
+        parent_path:
+          type: string
+        is_root:
+          type: boolean
+        home_path:
+          type: string
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebDirectoryEntry'
     WebEditMessage:
       type: object
       required:

@@ -1494,6 +1494,22 @@ type WebDiff struct {
 	Worktree string `json:"worktree"`
 }
 
+// WebDirectoryEntry defines model for WebDirectoryEntry.
+type WebDirectoryEntry struct {
+	IsGit bool   `json:"is_git"`
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+}
+
+// WebDirectoryListing defines model for WebDirectoryListing.
+type WebDirectoryListing struct {
+	Entries    []WebDirectoryEntry `json:"entries"`
+	HomePath   string              `json:"home_path"`
+	IsRoot     bool                `json:"is_root"`
+	ParentPath *string             `json:"parent_path,omitempty"`
+	Path       string              `json:"path"`
+}
+
 // WebEditMessage defines model for WebEditMessage.
 type WebEditMessage struct {
 	// ImageIds Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all.
@@ -2200,6 +2216,13 @@ type GetSessionEventsParams struct {
 	GitCommonDir *string `form:"git_common_dir,omitempty" json:"git_common_dir,omitempty"`
 	AfterSeq     *int64  `form:"after_seq,omitempty" json:"after_seq,omitempty"`
 	LastEventID  *string `json:"Last-Event-ID,omitempty"`
+}
+
+// ListDirectoriesParams defines parameters for ListDirectories.
+type ListDirectoriesParams struct {
+	// Path Absolute host directory. Omit or leave blank for the daemon user's home directory.
+	Path       *string `form:"path,omitempty" json:"path,omitempty"`
+	ShowHidden *bool   `form:"show_hidden,omitempty" json:"show_hidden,omitempty"`
 }
 
 // GetWebFileAvailabilityParams defines parameters for GetWebFileAvailability.

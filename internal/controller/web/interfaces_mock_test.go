@@ -75,6 +75,21 @@ func (mr *MockWorkbenchUsecaseMockRecorder) LaunchOptions(arg0 any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LaunchOptions", reflect.TypeOf((*MockWorkbenchUsecase)(nil).LaunchOptions), arg0)
 }
 
+// ListDirectories mocks base method.
+func (m *MockWorkbenchUsecase) ListDirectories(arg0 context.Context, arg1 string, arg2 bool) (DirectoryListing, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListDirectories", arg0, arg1, arg2)
+	ret0, _ := ret[0].(DirectoryListing)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListDirectories indicates an expected call of ListDirectories.
+func (mr *MockWorkbenchUsecaseMockRecorder) ListDirectories(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListDirectories", reflect.TypeOf((*MockWorkbenchUsecase)(nil).ListDirectories), arg0, arg1, arg2)
+}
+
 // MessageImage mocks base method.
 func (m *MockWorkbenchUsecase) MessageImage(arg0 context.Context, arg1, arg2 string) ([]byte, error) {
 	m.ctrl.T.Helper()

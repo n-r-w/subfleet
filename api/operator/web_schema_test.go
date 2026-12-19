@@ -70,6 +70,37 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Equal(t, "PostReload", reloadOp.OperationID)
 	require.Contains(t, reloadOp.Tags, "reload")
 
+	// Assert host browsing has optional query inputs and a parent only below root.
+	browse := contract.Paths["/api/v1/web/directories"].Get
+	require.NotNil(t, browse)
+	require.Contains(t, browse.Tags, "web")
+	require.Equal(t, "ListDirectories", browse.OperationID)
+	require.Len(t, browse.Parameters, 2)
+	var names []string
+	for _, param := range browse.Parameters {
+		require.Equal(t, "query", param.In)
+		require.False(t, param.Required)
+		names = append(names, param.Name)
+	}
+	require.ElementsMatch(t, []string{"path", "show_hidden"}, names)
+	require.Contains(t, browse.Responses, "400")
+	require.Contains(t, browse.Responses, "500")
+	require.Equal(
+		t,
+		"#/components/schemas/WebDirectoryListing",
+		browse.Responses["200"].Content["application/json"].Schema.Ref,
+	)
+	listing := contract.Components.Schemas["WebDirectoryListing"]
+	require.ElementsMatch(t, []string{"path", "home_path", "is_root", "entries"}, listing.Required)
+	require.Contains(t, listing.Properties, "parent_path")
+	require.NotNil(t, listing.Properties["entries"].Items)
+	require.Equal(t, "#/components/schemas/WebDirectoryEntry", listing.Properties["entries"].Items.Ref)
+	require.ElementsMatch(
+		t,
+		[]string{"name", "path", "is_git"},
+		contract.Components.Schemas["WebDirectoryEntry"].Required,
+	)
+
 	// Assert launch, recovery and admission use the same generated web subset as browsing.
 	for path, id := range map[string]string{
 		"/api/v1/web/workspace-resolution":    "ResolveWorkspace",
