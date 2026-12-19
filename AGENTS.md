@@ -132,6 +132,8 @@ Keep end-to-end suite wiring and assertions in the `tests/` root and test infras
 
 Use `itestkit` to test Subfleet through its public API. External dependencies may be replaced with mocks or test processes, depending on what the scenario needs to verify. Neither `task itest` nor `task check` sends requests to real LLMs or requires provider API keys. Tests that call a real model run separately and only when explicitly requested.
 
+When adding or changing behavior exposed through a public API (for example, MCP tools, Operator HTTP endpoints, driver lifecycle, or CLI commands), add or update end-to-end tests in `tests/` covering the full request-to-persistence chain, extending `tests/internal/` handlers or fixtures when needed. Do not rely on unit tests or package-level integration tests alone, because they do not exercise the full daemon wiring, transport, and API contract end to end.
+
 End-to-end tests and package tests may cover the same behavior. Keep the assertions that establish the outcome of an end-to-end scenario, including its persisted effects. Do not remove or weaken an end-to-end assertion because a package test already checks it.
 
 ### Mocking
