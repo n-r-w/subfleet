@@ -84,3 +84,10 @@ Format each entry as `## TD.NN: <short title>` with bullets `**Location:**` (rel
 - **Location:** [Execution guidance](../internal/usecase/execution/chat_actor.go), [Pi refresh](../internal/infra/driver/pi/launch/managed_bridge.go), [ACP delivery](../internal/infra/driver/acp/submission/managed.go)
 - **Observation:** Opening and refreshing a handle combine frozen instructions and current guidance in different places.
 - **Impact:** A change to composition may reach only some launches or later turns. Keep native delivery adapter-specific (FND.43).
+
+## TD.14: Keep UI status and badge labels concise instead of grammatically verbose
+
+- **Location:** [web/src/utils/format.ts](../web/src/utils/format.ts#L86-L136), [web/src/components/](../web/src/components/)
+- **Observation:** Compact UI controls, badges, and status indicators tend to use longer grammatically inflected or multi-word English labels (for example `Errored` instead of `Error`, `Faulted` instead of `Fault`, or verbose status strings like `Waiting on subagents` / `Lifecycle Failure`) instead of short, scannable tokens.
+- **Impact:** Extra characters waste limited horizontal space in narrow sidebars, headers, and pills, causing unnecessary wrapping or truncation.
+- **Note:** The `Errored` / `Faulted` summary pills in the sessions pane header were removed in `7f15037`, but the guideline applies across all compact UI labels: audit remaining web UI (and TUI) badges, counters, and status labels and shorten them where concise nouns/tokens are clearer.

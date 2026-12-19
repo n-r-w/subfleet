@@ -9,3 +9,4 @@
 | ISS.05 | Fixed | [A follow-up can fail when workflow activity is recorded during cold session resume](cold-session-workflow-append/problem.md) |
 | ISS.06 | Open | [Expanded watch omits arguments expected by the recovery case for a failed `subagent_list`](watch-recovered-subagent-list/problem.md) |
 | ISS.07 | Open | [MCP tool descriptions, input schemas, annotations, and companion guidance have gaps and inconsistencies for agents](mcp-tool-descriptions-minimal-sufficiency/problem.md) |
+| ISS.08 | Open | [Session header `Last change` timestamp stays stale during active work and should be replaced with agent work duration](session-header-last-change-duration/problem.md) |
