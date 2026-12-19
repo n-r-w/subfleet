@@ -3,7 +3,7 @@
 Implement the approved Web Workbench as one change to Subfleet. Sources below are relative to docs/specs/features/web-workbench/.
 
 ## Key definitions and abbreviations
-See terms.md. RM11.1 is accepted. A step is a verified local commit, not a separate release.
+See terms.md. RM11.1 is accepted. A step contains one or more verified local commits, not a separate release.
 
 ## Delivery Strategy
 See solution.md, Rollout and Data Migration.
@@ -33,10 +33,13 @@ Sequential steps, parallel assignments only where marked.
 8. Live evidence, historical actions, current sessions, waits and review. Parallel senior developer assignments for richer action projections and Git/file adapter behind consumer ports, then sequential API integration and browser panels by senior developer. Verify mixed checkouts, revoked reads, wait timeout, navigation and panel isolation.
 9. Integrated public scenarios, embedded browser and trusted LAN checks, operational docs and roadmap. One senior developer for cross-feature gaps, developer for docs after evidence. No separate consumer handoff: embedded client ships here.
 
-Early behavioral review on fixed commits of steps 2 through 8 alongside subsequent work where isolated. Recheck changed paths. Final parallel behavioral review and code quality passes each split by execution/MCP, drivers and web/API including boundary interactions.
+10. Reconcile shared execution and launch decisions. Three parallel senior developers: cancellation attribution and continuation evidence across live and restored execution; workflow replacement through MCP and Workbench; driver bridge startup, Pi argument parsing and Codex refusal and discovery handling. Verify retained-runtime recovery, tool-first Stop, successor metadata, literal arguments and RPC failures. Review the combined result before final acceptance.
+11. Align reader decisions and terminal configuration. In parallel: one senior developer for current attempt, write faults and SQL status across readers; one senior developer for task visibility, settlement classification and server-owned card grouping through the generated client; one developer for `terminal_monitor.theme` in place of `watch.theme` without aliases. Check filters before paging, history and Changes on external calls, group membership across pages, and terminal-only settings. Integrate and verify shared read paths and generated code together.
+
+Early behavioral review on fixed commits of steps 2 through 8 and 10 alongside subsequent work where isolated. Recheck changed paths. Final parallel behavioral review and code quality passes each split by execution/MCP, drivers and web/API including boundary interactions.
 
 ### Delivery Boundaries
-UNT.01 includes steps 1-9, accepted together.
+UNT.01 includes steps 1-11, accepted together.
 
 ## Overengineering and Overspecification Considerations
 See solution.md. File splits, patch versions and batch sizes remain local choices.
@@ -48,7 +51,7 @@ Meet prd.md and scenarios.md using solution.md and conceptual mockup.html.
 #### Behavior
 Follow all 19 entry-to-result scenarios in scenarios.md; never infer control from visibility.
 #### Work
-Steps 1-9 cover daemon, clients, generated contract, web and tests. No rejected findings at planning time.
+Steps 1-11 cover daemon, clients, generated contract, web and tests. No rejected findings at planning time.
 #### Requirements for the performer
 Go concurrency, SQLite transactions, native protocols and rendered React verification.
 #### Verification
