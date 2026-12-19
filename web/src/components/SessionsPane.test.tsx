@@ -40,7 +40,7 @@ describe('SessionsPane', () => {
         has_write_fault: true,
         physical_cwd: '/other',
       }),
-      makeSession({ id: 'sf-1', status: 'idle' }),
+      makeSession({ id: 'sf-1', status: 'idle', description: '' }),
       makeSession({ id: 'sf-3', outcome: 'stopped', stopped_by: 'user' }),
     ];
     const select = vi.fn();
@@ -54,7 +54,7 @@ describe('SessionsPane', () => {
     );
     const cards = within(screen.getByRole('list')).getAllByRole('button');
     expect(cards).toHaveLength(3);
-    expect(cards[0]).toHaveTextContent('sf-1');
+    expect(cards[0]).toHaveAccessibleName(/^coder · sf-1/);
     expect(cards[0]).toHaveTextContent('completed');
     expect(cards[0]).not.toHaveTextContent(/idle|by orchestrator|\/repo/);
     expect(screen.queryByText(/orch-1/)).toBeNull();
@@ -90,6 +90,10 @@ describe('SessionsPane', () => {
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
     const first = () => within(screen.getByRole('list')).getAllByRole('button')[0];
     expect(first()).toHaveTextContent('sf-2');
+    expect(first()).toHaveAccessibleName(/^Analyze.*Scout.*sf-2/);
+    change('Search subagents', 'SF-2');
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    change('Search subagents', '');
     change('Sort subagents', 'oldest');
     expect(first()).toHaveTextContent('sf-1');
     change('Filter by status', 'completed');

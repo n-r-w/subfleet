@@ -102,7 +102,9 @@ export function SessionsPane({
         {rows.map(({ session, depth }) => {
           const run = workflows?.get(session.id);
           const last = session.latest_activity_at;
-          const end = isActiveStatus(session.status) ? now : Date.parse(last);
+          const running = isActiveStatus(session.status);
+          const headline = session.description || `${session.agent} · ${session.id}`;
+          const end = running ? now : Date.parse(last);
           const elapsed = formatElapsed(end - Date.parse(session.created_at));
           const path = session.physical_cwd || session.cwd;
           return (
@@ -114,12 +116,19 @@ export function SessionsPane({
               <button
                 type="button"
                 className="sf-session-card"
-                data-active={isActiveStatus(session.status)}
+                data-active={running}
                 aria-current={session.id === selectedSessionId ? 'true' : undefined}
                 onClick={() => onSelectSession(session.id)}
               >
                 <span className="sf-row">
-                  <code>{session.id}</code>
+                  {running && (
+                    <span className="sf-chat-dot" data-state="working" aria-hidden="true" />
+                  )}
+                  <strong className="sf-sess-desc" title={headline}>
+                    {headline}
+                  </strong>
+                </span>
+                <span className="sf-row">
                   <SessionStatus session={session} />
                   <Tag color="purple">{session.agent}</Tag>
                   {session.has_write_fault && (
@@ -128,11 +137,6 @@ export function SessionsPane({
                     </Tag>
                   )}
                 </span>
-                {session.description && (
-                  <span className="sf-sess-desc" title={session.description}>
-                    {session.description}
-                  </span>
-                )}
                 {run && (
                   <span
                     className="sf-session-stage"
@@ -150,6 +154,7 @@ export function SessionsPane({
                   </span>
                 )}
                 <span className="sf-session-time">
+                  <span>{session.id}</span> ·
                   <time dateTime={last} title={formatTimestamp(last)}>
                     {formatShortTime(last)}
                   </time>

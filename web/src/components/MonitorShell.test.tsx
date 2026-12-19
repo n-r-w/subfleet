@@ -750,11 +750,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(main.getByText('External session')).toBeVisible();
     expect(main.queryByText(/Delegated sessions/)).toBeNull();
     expect(main.queryByText(/observed origin/)).toBeNull();
-    fireEvent.click(
-      await main.findByRole('button', {
-        name: /Started sf-cached-1 \(coder\): Cached task description/,
-      }),
-    );
+    const start = await main.findByRole('button', {
+      name: 'Started coder: Cached task description',
+    });
+    expect(start).toHaveAttribute('title', 'sf-cached-1');
+    const details = start.closest('details');
+    fireEvent.click(start);
+    expect(details).not.toHaveAttribute('open');
     await screen.findByLabelText('Session detail');
     fireEvent.click(screen.getByLabelText('Close session'));
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
@@ -818,11 +820,21 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const pill = main.getByText('Done', { selector: 'strong' });
     expect(pill).toHaveAttribute('data-state', 'completed');
     const finished = pill.closest('article');
-    expect(finished).toHaveTextContent('coder · sf-cached-1');
+    const result = await main.findByRole('button', { name: 'coder: Cached task description' });
+    expect(result.closest('article')).toBe(finished);
+    expect(result).toHaveAttribute('title', session.id);
     expect(finished).not.toHaveTextContent(/Turn|#1|completed/);
     expect(finished).toHaveTextContent('Cached task description');
     await waitFor(() => expect(main.getByText('1 result')).toBeVisible());
-    expect(main.getByText('Sent message to sf-cached-1 (coder)')).toBeVisible();
+    const send = main.getByRole('button', {
+      name: 'Sent message to coder: Cached task description',
+    });
+    expect(send).toHaveAttribute('title', session.id);
+    for (const label of ['Agent', 'Wait']) {
+      const pill = main.getByText(label, { selector: 'summary strong' });
+      fireEvent.click(pill);
+      expect(pill.closest('details')).toHaveAttribute('open');
+    }
   });
 
   it('opens root progress in the header and expands readable workflow changes without run identifiers', async () => {
@@ -956,10 +968,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const session = within(await screen.findByRole('region', { name: 'Session detail' }));
     const activity = within(await screen.findByRole('complementary', { name: 'Activity' }));
     // Assert the original assignment remains in history, but is no longer active.
-    const card = within(await activity.findByRole('button', { name: /sf-cached-1.*coder/ }));
+    const card = within(await activity.findByRole('button', { name: /coder.*sf-cached-1/ }));
     expect(card.getByText('audit · plan · failed')).toBeVisible();
     expect(card.queryByText(/other · plan/)).toBeNull();
-    const sibling = within(activity.getByRole('button', { name: /other.*coder/ }));
+    const sibling = within(activity.getByRole('button', { name: /coder.*other/ }));
     expect(sibling.getByText('other · plan · active')).toBeVisible();
     expect(activity.queryByText(/orchestrate|legacy/)).toBeNull();
     expect(activity.getAllByText(/· plan ·/)).toHaveLength(2);

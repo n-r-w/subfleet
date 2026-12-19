@@ -7,7 +7,7 @@ import { useTaskFiles } from '../state/useTask';
 import { attributed, formatShortTime, formatTimestamp, workflowStages } from '../utils/format';
 import { Attachments } from './Attachments';
 import { CopyButton } from './CopyButton';
-import { Delegation } from './Delegation';
+import { Delegation, sessionLabel } from './Delegation';
 import { type FileRequest, renderTextWithFileLinks } from './fileviewer/linkText';
 import { Answer } from './TranscriptEntryBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
@@ -71,7 +71,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
             <span title={action}>{action}</span>
             {owner && (
               <span className="sf-pill" title={owner}>
-                {owner}
+                {session?.agent || id}
               </span>
             )}
             {event.ground && <span className="sf-pill sf-step-preview">{event.ground}</span>}
@@ -152,11 +152,21 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
           <span>{steer ? 'Steered' : (chat.delivery ?? 'Pending')}</span>
         )}
         {answer && kind !== 'turn_finished' && <span>Partial</span>}
-        {id && (
-          <Button size="small" onClick={() => onSelect(id)}>
-            {session?.agent} · {id}
-          </Button>
-        )}
+        {id &&
+          (finished ? (
+            <button
+              type="button"
+              className="sf-action-link"
+              title={id}
+              onClick={() => onSelect(id)}
+            >
+              {sessionLabel(session, id)}
+            </button>
+          ) : (
+            <Button size="small" onClick={() => onSelect(id)}>
+              {session?.agent} · {id}
+            </Button>
+          ))}
         {!finished && row.outcome && !(answer && row.outcome === 'completed') && (
           <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
         )}
@@ -165,7 +175,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
           {(prompt || answer) && text && <CopyButton message text={text} />}
         </span>
       </div>
-      {session && <div>{session.description}</div>}
+      {session && !finished && <div>{session.description}</div>}
       {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
       {text &&
         (answer ? (

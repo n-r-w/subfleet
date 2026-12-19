@@ -282,10 +282,14 @@ pre {
   color: inherit;
   text-decoration: none;
 }
+.sf-card[data-kind]:has(+ .sf-card) {
+  border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent);
+}
 .sf-card:hover {
   background: var(--sf-surface-hover);
 }
-.sf-card[aria-current] {
+.sf-card[aria-current="page"],
+.sf-session-card[aria-current="true"] {
   background: var(--sf-surface-active);
   box-shadow: inset 3px 0 var(--sf-accent);
 }
@@ -695,29 +699,20 @@ pre {
   text-align: left;
   color: var(--sf-text-muted);
   background: transparent;
-  border: none;
+  border: 1px solid var(--sf-border);
   border-radius: 5px;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.sf-session-card[data-active="true"] {
+.sf-session-card:where([data-active="true"]) {
   color: var(--sf-text);
   background: var(--sf-surface);
-  box-shadow: inset 3px 0 var(--sf-accent);
 }
-.sf-session-card:hover {
+.sf-session-card:where(:hover) {
   background: var(--sf-surface-hover);
-}
-.sf-session-card[aria-current] {
-  background: var(--sf-surface-active);
-  color: var(--sf-text);
 }
 .sf-session-card .sf-row {
   gap: 4px;
-}
-.sf-session-card code {
-  font-size: 12px;
-  font-weight: 700;
 }
 .sf-session-card .ant-tag {
   margin-inline-end: 0;
@@ -733,13 +728,13 @@ pre {
 .sf-session-time {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   color: var(--sf-text-muted);
   font: 11px var(--sf-font-mono);
   gap: 4px;
   white-space: nowrap;
 }
 .sf-session-time time {
+  margin-inline-end: auto;
   overflow: hidden;
   text-overflow: ellipsis;
 }

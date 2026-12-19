@@ -259,13 +259,13 @@
 .sf-timeline [data-item-index] {
   padding-block: 3px;
 }
-.sf-timeline article:has(> :is(.sf-step, .sf-action)):not(:has(details[open])) {
+.sf-timeline article:has(> .sf-step:not([open])) {
   background: transparent;
-  border: none;
+  border-color: transparent;
   color: var(--sf-text-muted);
   padding-block: 2px;
 }
-.sf-timeline article:not(:has(details[open])) :is(.sf-step, .sf-action) .sf-pill {
+.sf-timeline .sf-step:not([open]) .sf-pill {
   border: none;
   background: none;
   font-weight: 500;
@@ -285,25 +285,28 @@
   flex: none;
 }
 .sf-message-time time,
-.sf-action time,
 .sf-step time {
   font: 11px var(--sf-font-mono);
   white-space: nowrap;
 }
-.sf-step > summary.sf-row,
-.sf-row.sf-action,
-.sf-action summary {
+.sf-step > summary.sf-row {
   flex-wrap: nowrap;
+  list-style: none;
   cursor: pointer;
 }
-.sf-step > summary::before,
-.sf-action summary::before {
+.sf-step > summary::-webkit-details-marker {
+  display: none;
+}
+.sf-step > summary::before {
   content: "▸";
+  width: 14px;
+  flex: 0 0 14px;
+  text-align: center;
+  line-height: 14px;
   color: var(--sf-text-muted);
 }
-.sf-step[open] > summary::before,
-.sf-action details[open] > summary::before {
-  content: "▾";
+.sf-step[open] > summary::before {
+  transform: rotate(90deg);
 }
 .sf-step[open] summary .sf-step-preview {
   display: none;
@@ -311,20 +314,20 @@
 .sf-step:where([open]) > summary {
   margin-bottom: 6px;
 }
-.sf-action summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.sf-step > summary > strong.sf-pill {
+  flex: none;
 }
-.sf-step:where(:not([open])) > summary > span,
-.sf-action summary > span,
-:where(.sf-action) > .sf-action-link {
+.sf-step > summary > b {
+  white-space: nowrap;
+}
+.sf-step:not([open]) > summary > :is(span, .sf-action-link) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .sf-action-link {
-  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 0;
   font: inherit;
   cursor: pointer;
@@ -335,29 +338,6 @@
 }
 .sf-action-link:hover {
   text-decoration: underline;
-}
-.sf-action details {
-  min-width: 0;
-}
-.sf-action details > div {
-  padding-top: 4px;
-}
-.sf-action summary > b {
-  white-space: nowrap;
-}
-.sf-row.sf-action:has(details[open]) {
-  flex-wrap: wrap;
-}
-.sf-action details[open] {
-  order: 1;
-  flex-basis: 100%;
-}
-.sf-action:has(details[open]) > .sf-action-link,
-.sf-action details[open] summary > span {
-  white-space: normal;
-}
-.sf-action details button {
-  display: inline;
 }
 .sf-tabs .sf-tab {
   border-radius: 0;
@@ -385,7 +365,4 @@
 }
 .sf-launch-refresh {
   color: var(--sf-text-muted);
-}
-.sf-action time {
-  margin-left: auto;
 }
