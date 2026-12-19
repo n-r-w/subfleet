@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Button, Input, Spin } from 'antd';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { useNavigate } from 'react-router';
 import { fetchTasks } from '../api/client';
 import type { TaskCard, TaskFilters } from '../api/types';
 import { useStoredValue } from '../state/usePreference';
@@ -137,6 +137,7 @@ export function Chats({
   onNewInProject?: (path: string) => void;
   error: Error | null;
 }) {
+  const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState(false);
 
@@ -313,10 +314,19 @@ export function Chats({
           {hidden.map(([id, label]) => {
             const title = titles.get(id) ?? cards.get(id)?.task.title ?? 'Open chat';
             return (
-              <Link className="sf-card" key={id} to={taskPath(id)} title={title} onClick={onSelect}>
+              <button
+                type="button"
+                className="sf-card"
+                key={id}
+                title={title}
+                onClick={() => {
+                  void navigate(taskPath(id));
+                  onSelect?.();
+                }}
+              >
                 <b data-state={label}>Failed outside filter</b>
                 <span className="sf-missed-title">{title}</span>
-              </Link>
+              </button>
             );
           })}
         </section>
@@ -374,13 +384,16 @@ export function Chats({
               )
             )}
             {visible.map((task) => (
-              <Link
+              <button
+                type="button"
                 key={task.id}
                 data-kind={task.kind}
                 className="sf-card"
-                to={taskPath(task.id)}
                 aria-current={selected === task.id ? 'page' : undefined}
-                onClick={onSelect}
+                onClick={() => {
+                  void navigate(taskPath(task.id));
+                  onSelect?.();
+                }}
               >
                 <Card
                   stopped={task.id === selected && selectedStopped}
@@ -389,7 +402,7 @@ export function Chats({
                   branch={branch(task.physical_cwd)}
                   grouped={grouped}
                 />
-              </Link>
+              </button>
             ))}
             {!closed && extra > 0 && (
               <Button size="small" type="text" onClick={() => setFull(toggle(full, key))}>

@@ -455,8 +455,9 @@ describe('Managed workbench', () => {
     );
     browse('/tasks/orch-alpha');
     await connect();
-    const link = await screen.findByRole('link', { name: /New chat/ });
-    expect(await within(link).findByRole('img', { name: 'Stopped' })).toBeVisible();
+    const sidebar = screen.getByRole('complementary', { name: 'Chats' });
+    const item = await within(sidebar).findByRole('button', { name: /New chat.*Plan/ });
+    expect(await within(item).findByRole('img', { name: 'Stopped' })).toBeVisible();
     expect(screen.getByRole('main').querySelector('header')).toHaveTextContent('Plan');
   });
   it('offers the retained catalog and sends directly from a released chat without running live-only commands', async () => {
@@ -1169,9 +1170,9 @@ describe('Managed workbench', () => {
     act(() => stream?.emitEvent('task_changed', {}));
     await screen.findByText(/4 active/);
     expect(earlierReads).toBe(2);
-    fireEvent.click(screen.getByRole('link', { name: /Other task/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Other task/ }));
     await waitFor(() => expect(anchor).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole('link', { name: /Plan migration/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Plan migration/ }));
 
     // Assert a remounted row requests availability with the renewed grant.
     expect(await screen.findByRole('link', { name: 'keep' })).toHaveAttribute(

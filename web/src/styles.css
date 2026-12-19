@@ -296,10 +296,16 @@ details[open] > summary > .sf-chevron,
 }
 .sf-card {
   display: block;
+  width: 100%;
+  font: inherit;
   font-size: 12px;
   padding: 5px 10px;
   color: inherit;
+  background: transparent;
+  border: 0;
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
 }
 .sf-card[data-kind]:has(+ .sf-card) {
   border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent);
@@ -346,6 +352,7 @@ details[open] > summary > .sf-chevron,
   white-space: nowrap;
 }
 [data-grouping="project"] > .sf-card {
+  width: calc(100% - 16px);
   margin-inline-start: 16px;
   padding-inline-start: 10px;
 }

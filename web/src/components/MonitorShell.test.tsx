@@ -540,14 +540,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     );
     expect(screen.getAllByTitle(formatTimestamp(PRIOR_DAY_ISO)).length).toBeGreaterThan(0);
     expect(screen.queryByText(/view only/i)).toBeNull();
-    expect(await screen.findByRole('link', { name: /Plan migration/ })).not.toHaveTextContent(
+    expect(await screen.findByRole('button', { name: /Plan migration/ })).not.toHaveTextContent(
       'orchestrator',
     );
     expect(screen.queryByText(/orchestrator/i)).toBeNull();
     expect(screen.getAllByRole('img', { name: 'External session' })).toHaveLength(2);
     expect(screen.queryByText(/^external$/i)).toBeNull();
     expect(
-      screen.getByRole('link', { name: /Plan migration/ }).querySelector('.sf-card-meta'),
+      screen.getByRole('button', { name: /Plan migration/ }).querySelector('.sf-card-meta'),
     ).toBeNull();
     expect(screen.queryByRole('button', { name: /send|stop|steer/i })).toBeNull();
     fail = true;
@@ -556,7 +556,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       expect(screen.getAllByText(/Network unavailable/).length).toBeGreaterThan(0),
     );
     expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible();
-    expect(screen.getByRole('link', { name: /Plan migration/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Plan migration/ })).toBeVisible();
   });
 
   it('keeps the selected chat in capped projects and starts chats at the project path', async () => {
@@ -594,7 +594,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     const first = browse('/tasks/orch-alpha');
     const toggle = () => screen.getByRole('button', { name: /alpha-repo 8/ });
-    const selected = await screen.findByRole('link', { name: /New chat.*pi/ });
+    const selected = await screen.findByRole('button', { name: /New chat.*pi/ });
     expect(selected).toHaveAttribute('aria-current', 'page');
     expect(
       toggle().querySelector('svg[aria-hidden="true"][width="12"][height="12"]'),
@@ -604,19 +604,21 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'data-state',
       'working',
     );
-    expect(screen.getAllByRole('link')).toHaveLength(6);
+    const chatCards = () =>
+      screen.getByRole('complementary', { name: 'Chats' }).querySelectorAll('button.sf-card');
+    expect(chatCards()).toHaveLength(6);
     fireEvent.click(screen.getByText('Show more (2)'));
-    expect(screen.getAllByRole('link')).toHaveLength(8);
+    expect(chatCards()).toHaveLength(8);
     fireEvent.click(screen.getByText('Show less'));
     fireEvent.click(toggle());
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(chatCards()).toHaveLength(0);
     first.unmount();
     browse('/tasks/orch-alpha');
     await screen.findByRole('button', { name: /alpha-repo 8/ });
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle());
     fireEvent.change(screen.getByLabelText('Search chats'), { target: { value: 'chat' } });
-    await waitFor(() => expect(screen.getAllByRole('link')).toHaveLength(8));
+    await waitFor(() => expect(chatCards()).toHaveLength(8));
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
     await screen.findByText('Live');
     fireEvent.click(screen.getByLabelText('New chat in alpha-repo'));
@@ -712,11 +714,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     failure = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
     fireEvent.click(await screen.findByRole('button', { name: /Chats.*1.*failure/i }));
-    fireEvent.click(screen.getByRole('link', { name: /failed/i }));
+    fireEvent.click(screen.getByRole('button', { name: /failed/i }));
     await waitFor(() =>
       expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible(),
     );
-    expect(screen.queryByRole('link', { name: /failure/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /failure/i })).toBeNull();
     expect(screen.getByLabelText('Hide external')).toBeChecked();
   });
 
@@ -1369,8 +1371,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       });
     });
     browse('/tasks/orch-alpha');
-    const mainCard = await screen.findByRole('link', { name: /Plan migration/ });
-    const otherCard = screen.getByRole('link', { name: /Other checkout/ });
+    const mainCard = await screen.findByRole('button', { name: /Plan migration/ });
+    const otherCard = screen.getByRole('button', { name: /Other checkout/ });
     fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
     expect(await screen.findByText(/restricted/i)).toBeVisible();
     expect(screen.queryByText(/clean|no local changes/i)).toBeNull();
@@ -1447,7 +1449,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     const first = browse('/tasks/orch-alpha');
     await screen.findByText('Check dependencies', { selector: 'summary span' });
-    expect(await screen.findByRole('link', { name: /Failed/ })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /Failed/ })).toBeVisible();
     const toggle = screen.getByRole('button', { name: /Chats · 1 new/ });
     expect(toggle).not.toHaveTextContent('1');
     fireEvent.click(toggle);
@@ -1455,11 +1457,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(toggle);
     visibility.mockReturnValue('visible');
     fireEvent(document, new Event('visibilitychange'));
-    await waitFor(() => expect(screen.queryByRole('link', { name: /Failed/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Failed/ })).toBeNull());
     first.unmount();
     cursor++;
     browse();
-    expect(await screen.findByRole('link', { name: /Updated/ })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /Updated/ })).toBeVisible();
     localStorage.clear();
   });
 
