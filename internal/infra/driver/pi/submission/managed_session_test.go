@@ -48,6 +48,10 @@ func TestManagedPiStartupDiagnostics(t *testing.T) {
 				`"notifyType":"error","message":"authorization: Basic secret2, BEARER secret3, ` +
 					`Authorization: secret4, Authorization: Token secret5"`,
 			)
+			notify(`"notifyType":"warning","message":"gateway HTTP 400: {\"Authorization\": [\"Basic secret6\",` +
+				`\"Token secret7\"], \"X-Api-Key\": [\"secret8\"], \"Api-Key\": \"secret9\"}; bad request"`)
+			notify(`"notifyType":"warning","message":"HTTP 403: {\"Api-Key\": [\"secret10..."`)
+			notify(`"notifyType":"warning","message":"/project/mcp.json: invalid JSON"`)
 			notify(`"notifyType":"error","message":"load failed: test-proof/test-proof"`)
 			open := uc.ManagedOpen{
 				Request:    uc.LaunchRequest{},
@@ -88,6 +92,9 @@ func TestManagedPiStartupDiagnostics(t *testing.T) {
 			require.ErrorContains(t, err, "offline")
 			require.ErrorContains(t, err, "/tmp/mcp.json gateway HTTP 401")
 			require.ErrorContains(t, err, "denied")
+			require.ErrorContains(t, err, "gateway HTTP 400")
+			require.ErrorContains(t, err, "bad request")
+			require.ErrorContains(t, err, "/project/mcp.json: invalid JSON")
 			require.NotContains(t, err.Error(), "secret")
 			require.ErrorContains(t, err, "error")
 			require.ErrorContains(t, err, "load failed")

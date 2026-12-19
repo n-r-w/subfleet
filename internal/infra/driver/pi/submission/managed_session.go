@@ -49,8 +49,12 @@ type startupDiagnostics struct {
 	failure  error
 }
 
-var noticeCredential = regexp.MustCompile(`(?i)\b(authorization"?[ \t]*:[ \t]*|bearer[ \t]+)` +
-	`(?:"[^"\r\n]*"|(?:(?:bearer|basic|token|apikey)[ \t]+)?[^"\s,;}]+)`)
+// Pi may truncate an HTTP error body inside a quoted header or its array.
+const quotedHeaderPattern = `"(?:\\.|[^"\\])*(?:"|$)`
+
+var noticeCredential = regexp.MustCompile(`(?i)\b((?:authorization|(?:x-)?api-key)"?\s*:\s*|bearer[ \t]+)` +
+	`(?:\[(?:` + quotedHeaderPattern + `|[^\]"])*(?:\]|$)|` + quotedHeaderPattern +
+	`|(?:(?:bearer|basic|token|apikey)[ \t]+)?[^"\s,;}]+)`)
 
 func (d *startupDiagnostics) sanitize(message string) string {
 	if d.proof != "" {

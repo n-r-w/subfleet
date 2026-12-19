@@ -11,9 +11,12 @@ import (
 
 // KnownDirectories lists distinct recorded physical workspace origins.
 func (s *Service) KnownDirectories(ctx context.Context) (_ []string, err error) {
-	const query = `SELECT physical_cwd FROM orchestrators WHERE physical_cwd<>''
- UNION SELECT physical_cwd FROM sessions WHERE physical_cwd<>''
- UNION SELECT physical_cwd FROM workflow_runs WHERE physical_cwd<>'' ORDER BY 1`
+	const query = `SELECT physical_cwd FROM (
+ SELECT physical_cwd, initialized_at_ms AS last_used FROM orchestrators
+ UNION ALL SELECT physical_cwd, last_activity_at_ms FROM sessions
+ UNION ALL SELECT physical_cwd, updated_at_ms FROM workflow_runs
+) WHERE physical_cwd<>''
+ GROUP BY physical_cwd ORDER BY MAX(last_used) DESC, physical_cwd ASC`
 	rows, err := s.reader.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err

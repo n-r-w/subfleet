@@ -53,6 +53,19 @@ func TestWorkbenchDirectories(t *testing.T) {
 	require.NoError(t, os.Symlink(repo, alias))
 	require.NoError(t, os.Symlink(filepath.Join(dir, "absent"), filepath.Join(dir, "broken")))
 
+	// Arrange an older workspace, then another one, then reuse the first.
+	require.NoError(t, daemon.db.Transact(ctx, func(tx *sql.Tx) error {
+		_, insertErr := tx.ExecContext(ctx, `INSERT INTO orchestrators(id, token_hash, initialized_at_ms, physical_cwd)
+ VALUES ('first', 'h1', 1, ?), ('second', 'h2', 2, ?), ('reuse', 'h3', 3, ?)`, repo, hidden, repo)
+		return insertErr
+	}))
+	// Act through the launch options endpoint.
+	options, err := client.GetLaunchOptionsWithResponse(ctx)
+	// Assert reuse puts the alphabetically later workspace first exactly once.
+	require.NoError(t, err)
+	require.NotNil(t, options.JSON200)
+	require.Equal(t, []string{repo, hidden}, options.JSON200.Directories)
+
 	// Act without query parameters.
 	initial, err := client.ListDirectoriesWithResponse(ctx, nil)
 	// Assert the daemon starts at home.

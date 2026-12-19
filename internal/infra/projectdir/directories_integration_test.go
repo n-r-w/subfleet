@@ -58,8 +58,27 @@ func TestListDirectories(t *testing.T) {
 	require.Equal(t, child("link"), linked.Path)
 	require.Empty(t, linked.Entries)
 
+	// Arrange a link whose target has a different parent.
+	require.NoError(t, os.Symlink(child("alpha/.git"), child("Bravo/link")))
+	target := child("Bravo/link") + "/.."
+	physical, err := svc.ResolveWorkingDirectory(target)
+	require.NoError(t, err)
+
+	// Act on the alias and then traverse its parent explicitly.
+	alias, err := svc.ListDirectories(t.Context(), child("Bravo/link"), false)
+	// Assert ordinary navigation retains the alias.
+	require.NoError(t, err)
+	require.Equal(t, child("Bravo/link"), alias.Path)
+	// Act with the uncleaned path used at launch.
+	parent, err := svc.ListDirectories(t.Context(), target, true)
+	// Assert the listing and its children agree with launch resolution.
+	require.NoError(t, err)
+	require.Equal(t, physical, parent.Path)
+	require.Len(t, parent.Entries, 1)
+	require.Equal(t, filepath.Join(physical, ".git"), parent.Entries[0].Path)
+
 	// Act on invalid inputs.
-	for _, path := range []string{"relative", child("missing"), child("file")} {
+	for _, path := range []string{"relative", child("missing"), child("missing") + "/..", child("file")} {
 		_, err = svc.ListDirectories(t.Context(), path, false)
 		// Assert callers can recognize input failures without losing the path.
 		require.ErrorIs(t, err, workbench.ErrInvalidDirectory)

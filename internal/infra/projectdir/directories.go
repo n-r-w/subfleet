@@ -17,7 +17,7 @@ import (
 )
 
 // ListDirectories follows directory links while preserving their names for parent navigation.
-func (*Service) ListDirectories(
+func (s *Service) ListDirectories(
 	ctx context.Context,
 	targetPath string,
 	showHidden bool,
@@ -38,16 +38,13 @@ func (*Service) ListDirectories(
 			targetPath,
 		)
 	}
-	path := filepath.Clean(targetPath)
+	path, err := s.listingPath(targetPath)
+	if err != nil {
+		return workbench.DirectoryListing{}, listingError(err)
+	}
 	children, err := os.ReadDir(path)
 	if err != nil {
-		switch {
-		case errors.Is(err, os.ErrNotExist), errors.Is(err, os.ErrPermission), errors.Is(err, syscall.ENOTDIR),
-			errors.Is(err, syscall.ELOOP), errors.Is(err, syscall.ENAMETOOLONG), errors.Is(err, syscall.EINVAL):
-			return workbench.DirectoryListing{}, fmt.Errorf("%w: %w", workbench.ErrInvalidDirectory, err)
-		default:
-			return workbench.DirectoryListing{}, err
-		}
+		return workbench.DirectoryListing{}, listingError(err)
 	}
 	entries := make([]workbench.DirectoryEntry, 0)
 	for _, child := range children {
@@ -86,4 +83,20 @@ func (*Service) ListDirectories(
 		IsRoot:     parent == path,
 		Entries:    entries,
 	}, nil
+}
+
+func (s *Service) listingPath(target string) (string, error) {
+	// The host must follow links before evaluating parent segments, just as at launch.
+	if slices.Contains(strings.Split(target, string(filepath.Separator)), "..") {
+		return s.ResolveWorkingDirectory(target)
+	}
+	return filepath.Clean(target), nil
+}
+
+func listingError(err error) error {
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.ENOTDIR) ||
+		errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENAMETOOLONG) || errors.Is(err, syscall.EINVAL) {
+		return fmt.Errorf("%w: %w", workbench.ErrInvalidDirectory, err)
+	}
+	return err
 }

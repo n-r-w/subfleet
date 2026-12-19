@@ -149,7 +149,7 @@ func TestWorkbenchPi(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
 		"resume", "alias", "inline", "inline-switch", "missing", "inventory", "extra-tool", "nonce", "refused", "handled",
-		"queued", "unknown", "failed", "startup-close",
+		"queued", "unknown", "failed", "startup-close", "shortened",
 		"interrupt", "clamp", "aborted", "question", "changed-command", "extension-error", "image-limit", "unavailable",
 	} {
 		t.Run(scenario, func(t *testing.T) {
@@ -281,6 +281,10 @@ orchestrator:
 		require.Equal(t, "failed", view.Chat.Status)
 		require.NotNil(t, view.Chat.Error)
 		require.Contains(t, *view.Chat.Error, reason)
+		if scenario == "startup-close" {
+			require.Contains(t, *view.Chat.Error, "agent/mcp.json: invalid JSON")
+			require.NotContains(t, *view.Chat.Error, "CONFIG_CAN")
+		}
 		// Assert qualification, fatal extension and process-loss paths retain both notices.
 		switch scenario {
 		case "inventory", "startup-close", "extension-error":

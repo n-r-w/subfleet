@@ -22,7 +22,7 @@ async function mcpConfigLoader() {
         try {
             file = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
         } catch (error) {
-            errors.push(`${path}: ${error.message}`);
+            errors.push(`${path}: ${error instanceof SyntaxError ? 'invalid JSON' : error.message}`);
             return;
         }
         if (!isRecord(file) || (file.mcpServers !== undefined && !isRecord(file.mcpServers))) {
@@ -77,10 +77,17 @@ async function mcpConfigLoader() {
         return {...state, servers};
     }
 
-    function isManagedTool(name) {
-        return name.startsWith(reserved + '__') && !otherPrefixes.some(prefix => name.startsWith(prefix));
+    function activeManagedTools(pi) {
+        const active = pi.getActiveTools();
+        if (!pi.getAllTools) {
+            return active.filter(name => name.startsWith(reserved + '__') &&
+                !otherPrefixes.some(prefix => name.startsWith(prefix)));
+        }
+        // Pi shortens long tool names, but retains the full namespace in metadata.
+        const managed = new Set(pi.getAllTools().filter(tool => tool.namespace?.name === reserved).map(tool => tool.name));
+        return active.filter(name => managed.has(name));
     }
-    return {loadConfig, isManagedTool};
+    return {loadConfig, activeManagedTools};
 }
 
 function isRecord(value) {
@@ -147,7 +154,7 @@ export default async function (pi) {
         exposure: 'direct',
     });
 
-    const {loadConfig, isManagedTool} = await mcpConfigLoader();
+    const {loadConfig, activeManagedTools} = await mcpConfigLoader();
     await createMcpExtension({ loadConfig })(pi);
 
     // MCP connects asynchronously, including after its first-prompt wait expires.
@@ -157,7 +164,7 @@ export default async function (pi) {
         readFileSync(config.guidance, 'utf8');
         const selection = config.restoreBranch ? branchSelection(ctx) : undefined;
         poll = setInterval(() => {
-            const tools = pi.getActiveTools().filter(isManagedTool);
+            const tools = activeManagedTools(pi);
             if (!tools.length) return;
             clearInterval(poll);
             ctx.ui.notify(JSON.stringify({ nonce: config.nonce, tools, selection }), 'info');

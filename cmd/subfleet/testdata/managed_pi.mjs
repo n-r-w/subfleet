@@ -92,6 +92,12 @@ if (trusted || scenario === 'inventory') {
         local:{url:'https://example.invalid'}, forbidden:{url:'https://example.invalid', auth:{provider:'local'}},
     }}));
 }
+if (scenario === 'startup-close') {
+    mkdirSync(dirname(globalPath), {recursive:true});
+    writeFileSync(globalPath, '{"key":CONFIG_CANARY}');
+}
+const foreign = 'mcp__subfleet__production_observability_platform_us_eas_70f9ac6a';
+const firstPoll = Promise.withResolvers();
 const events = {};
 async function emit(name, event, ctx) {
     for (const fn of events[name]) await fn(event, ctx);
@@ -135,13 +141,23 @@ await (await import(extension)).default({
             assert.equal(loaded.autoEnableCodemode, true);
             assert.deepEqual(loaded.errors, []);
             assert.deepEqual(loaded.servers, [{name:'canary', config:canary, scope:'global', source:globalPath}]);
+        } else if (scenario === 'startup-close') {
+            context.ui.notify(loaded.errors[0], 'warning');
         } else assert.deepEqual(loaded, {servers:[], errors:[]});
         if (['inventory', 'startup-close', 'extension-error'].includes(scenario)) {
             context.ui.notify('fixture connection refused: HTTP 401 Authorization: Bearer test-canary', 'warning');
             context.ui.notify('fixture runtime failed: '+proof, 'error');
         }
     },
+    getAllTools: ['shortened', 'extra-tool'].includes(scenario) ? () => [
+        {name:foreign, namespace:{name:'mcp__subfleet__production_observability_platform_us_east_1_primary'}},
+        ...[...tools, 'mcp__subfleet__inactive'].map(name => ({name, namespace:{name:'mcp__subfleet'}})),
+    ] : undefined,
     getActiveTools() {
+        if (scenario === 'shortened') {
+            firstPoll.resolve();
+            return [foreign, ...tools];
+        }
         // The unrelated server is active first and stays active when the bridge connects.
         return trusted ? ['mcp__subfleet__other__init', ...tools] : tools;
     },
@@ -152,6 +168,8 @@ assert.equal(server.env.SUBFLEET_MANAGED_PROOF, proof);
 assert(!process.env.SUBFLEET_MANAGED_PROOF);
 assert.equal(events.session_start.length, 2);
 await emit('session_start', {}, context);
+// Wait for a foreign-only poll before starting the bridge.
+if (scenario === 'shortened') await firstPoll.promise;
 if (scenario === 'startup-close') {
     await emit('session_shutdown', {}, context);
     // Flush both notices and end the RPC stream before any tool listing.
