@@ -206,7 +206,9 @@ describe('Managed workbench', () => {
     expect(screen.queryByLabelText('Workflow')).toBeNull();
     fireEvent.change(filter, { target: { value: 'WORK/78/' } });
     expect(screen.getAllByRole('button', { name: /^\/work/ })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: '/work/78/project' }));
+    const recent = screen.getByRole('button', { name: '/work/78/project' });
+    expect(recent.querySelector('[data-entity="project"]')).toBeVisible();
+    fireEvent.click(recent);
     expect(filter).toBeVisible();
     expect(screen.getByText('Selected: /work/78/project')).toBeVisible();
     expect(screen.getByText('Start chat').closest('button')).toBeEnabled();

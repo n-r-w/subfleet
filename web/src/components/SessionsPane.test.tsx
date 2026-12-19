@@ -54,6 +54,7 @@ describe('SessionsPane', () => {
     );
     const cards = within(screen.getByRole('list')).getAllByRole('button');
     expect(cards).toHaveLength(3);
+    for (const card of cards) expect(card.querySelector('[data-entity="subagent"]')).toBeVisible();
     expect(cards[0]).toHaveAccessibleName(/^coder · sf-1/);
     expect(cards[0]).toHaveTextContent('completed');
     expect(cards[0]).not.toHaveTextContent(/idle|by orchestrator|\/repo/);
@@ -89,15 +90,16 @@ describe('SessionsPane', () => {
     const change = (label: string, value: string) =>
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
     const first = () => within(screen.getByRole('list')).getAllByRole('button')[0];
-    expect(first()).toHaveTextContent('sf-2');
-    expect(first()).toHaveAccessibleName(/^Analyze.*Scout.*sf-2/);
+    expect(first()).toHaveTextContent('Analyze');
+    expect(first()).toHaveAccessibleName(/^Analyze.*Scout/);
+    expect(first()).not.toHaveTextContent('sf-2');
     change('Search subagents', 'SF-2');
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     change('Search subagents', '');
     change('Sort subagents', 'oldest');
-    expect(first()).toHaveTextContent('sf-1');
+    expect(first()).toHaveTextContent('Description for sf-1');
     change('Filter by status', 'completed');
-    expect(screen.queryByText('sf-2')).toBeNull();
+    expect(screen.queryByText('Scout')).toBeNull();
     change('Search subagents', 'SCOUT');
     expect(screen.getByText('No matching subagents')).toBeVisible();
     fireEvent.click(screen.getByText('Reset'));
@@ -106,11 +108,11 @@ describe('SessionsPane', () => {
     expect(matches).toHaveLength(2);
     for (const match of matches) expect(match).not.toHaveClass('sf-nested');
     change('Search subagents', '');
-    expect(screen.getByText('sf-3').closest('li')).toHaveClass('sf-nested');
+    expect(screen.getByTitle('sf-3').closest('li')).toHaveClass('sf-nested');
     change('Filter by status', 'failed');
-    fireEvent.click(screen.getByText('sf-3'));
+    fireEvent.click(screen.getByTitle('sf-3'));
     expect(select).toHaveBeenCalledWith('sf-3');
-    expect(screen.queryByText('sf-2')).toBeNull();
+    expect(screen.queryByText('Scout')).toBeNull();
   });
 
   it('keeps elapsed time next to last activity and only advances live sessions', () => {

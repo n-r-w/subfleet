@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { TaskSnapshot, WebSessionSummary } from '../api/types';
 import { isActiveStatus, type SessionSort, sessionRows } from '../state/sessionTree';
 import { formatElapsed, formatShortTime, formatTimestamp } from '../utils/format';
+import { EntityIcon } from './EntityIcon';
 import { SessionStatus } from './SessionStatus';
 
 interface SessionsPaneProps {
@@ -68,7 +69,7 @@ export function SessionsPane({
             onChange={(event) => setStatus(event.target.value)}
           >
             <option value="all">All</option>
-            <option value="active">Active</option>
+            <option value="active">Running</option>
             <option value="completed">Completed</option>
             <option value="failed">Failed</option>
             <option value="stopped">Stopped</option>
@@ -78,7 +79,7 @@ export function SessionsPane({
             value={sort}
             onChange={(event) => setSort(event.target.value as SessionSort)}
           >
-            <option value="active">Active first</option>
+            <option value="active">Running first</option>
             <option value="newest">Newest</option>
             <option value="oldest">Oldest</option>
           </select>
@@ -121,14 +122,15 @@ export function SessionsPane({
                 onClick={() => onSelectSession(session.id)}
               >
                 <span className="sf-row">
-                  {running && (
-                    <span className="sf-chat-dot" data-state="working" aria-hidden="true" />
-                  )}
+                  <EntityIcon kind="subagent" />
                   <strong className="sf-sess-desc" title={headline}>
                     {headline}
                   </strong>
                 </span>
                 <span className="sf-row">
+                  {running && (
+                    <span className="sf-chat-dot" data-state="working" aria-hidden="true" />
+                  )}
                   <SessionStatus session={session} />
                   <Tag color="purple">{session.agent}</Tag>
                   {session.has_write_fault && (
@@ -141,11 +143,16 @@ export function SessionsPane({
                   <span
                     className="sf-session-stage"
                     data-state={run.status}
-                    title={[run.description, run.stage_summary, run.reason]
+                    title={[
+                      `${run.workflow_id} · ${run.stage_id} · ${run.status}`,
+                      run.description,
+                      run.stage_summary,
+                      run.reason,
+                    ]
                       .filter(Boolean)
                       .join('\n')}
                   >
-                    {run.workflow_id} · {run.stage_id} · {run.status}
+                    <EntityIcon kind="workflow" size={12} /> {run.workflow_id} · {run.stage_id}
                   </span>
                 )}
                 {path !== workspace && (
@@ -153,8 +160,7 @@ export function SessionsPane({
                     {path || 'Unknown directory'}
                   </span>
                 )}
-                <span className="sf-session-time">
-                  <span>{session.id}</span> ·
+                <span className="sf-session-time" title={session.id}>
                   <time dateTime={last} title={formatTimestamp(last)}>
                     {formatShortTime(last)}
                   </time>

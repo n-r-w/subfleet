@@ -18,6 +18,7 @@ import {
 } from '../utils/format';
 import { CopyButton } from './CopyButton';
 import { Delegation } from './Delegation';
+import { EntityIcon } from './EntityIcon';
 import type { OpenFile } from './fileviewer/linkText';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 
@@ -183,9 +184,20 @@ export function TranscriptView({
         label: (
           <div className="sf-entry-header" data-entry={key}>
             <div className="sf-entry-header-left">
-              <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
-                {entryKindLabel(entry.kind)}
-              </Tag>
+              {entry.kind === 'tool' ||
+              entry.kind === 'thinking' ||
+              entry.kind === 'workflow' ||
+              entry.kind === 'subagent' ? (
+                entry.subagent?.op === 'subagent_wait' ? (
+                  <EntityIcon kind="wait" title="Wait" />
+                ) : (
+                  <EntityIcon kind={entry.kind} title={entryKindLabel(entry.kind)} />
+                )
+              ) : (
+                <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
+                  {entryKindLabel(entry.kind)}
+                </Tag>
+              )}
               {row?.outcome && (
                 <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
               )}
@@ -199,7 +211,11 @@ export function TranscriptView({
                   {preview}
                 </span>
               ) : (
-                entry.kind === 'answer' && <span className="sf-muted">{sessionId}</span>
+                entry.kind === 'answer' && (
+                  <span className="sf-muted">
+                    <EntityIcon kind="subagent" /> {sessionId}
+                  </span>
+                )
               )}
             </div>
             <span className="sf-entry-time">

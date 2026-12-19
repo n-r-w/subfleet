@@ -151,15 +151,6 @@ export function entryStatusColor(status: TranscriptEntryStatus, kind: Transcript
   if (kind === 'answer') {
     return 'green';
   }
-  if (kind === 'thinking') {
-    return 'purple';
-  }
-  if (kind === 'workflow') {
-    return 'geekblue';
-  }
-  if (kind === 'subagent') {
-    return status === 'failure' ? 'error' : 'cyan';
-  }
   switch (status) {
     case 'success':
       return 'success';

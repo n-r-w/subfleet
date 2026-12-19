@@ -1,4 +1,4 @@
-import { FolderOutlined, PlusOutlined } from '@ant-design/icons';
+import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input, Modal, Select } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -7,6 +7,7 @@ import { ApiError, launchOptions, listDirectories, resolveWorkspace } from '../a
 import { useStoredValue } from '../state/usePreference';
 import { taskPath } from '../state/useReview';
 import type { Workbench } from '../state/useWorkbench';
+import { EntityIcon } from './EntityIcon';
 import { OperationStatus } from './ManagedControls';
 
 export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void }) {
@@ -196,7 +197,7 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
                       key={value}
                       title={value}
                       size="small"
-                      type={value === name ? 'primary' : 'text'}
+                      type="text"
                       aria-pressed={value === name}
                       onClick={() => selectOrchestrator(value)}
                     >
@@ -227,7 +228,8 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
                   aria-pressed={!browsing}
                   onClick={() => selectPath('recent', cwd || undefined)}
                 >
-                  Recent{recent.length ? ` (${recent.length})` : ''}
+                  Recent
+                  {recent.length > 1 && <span className="sf-count">{recent.length}</span>}
                 </Button>
                 <Button
                   type="text"
@@ -277,7 +279,7 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
                     aria-pressed={cwd === path}
                     onClick={() => selectPath('recent', path)}
                   >
-                    <FolderOutlined aria-hidden="true" />
+                    <EntityIcon kind="project" />
                     <strong>{path.split('/').filter(Boolean).at(-1) || path}</strong>
                     <small>{path.slice(0, path.lastIndexOf('/')) || '/'}</small>
                   </button>
@@ -329,7 +331,7 @@ export function Launch({ work, dismiss }: { work: Workbench; dismiss: () => void
                       type="button"
                       onClick={() => selectPath('browse', entry.path)}
                     >
-                      <FolderOutlined aria-hidden="true" />
+                      <EntityIcon kind="project" />
                       <span>{entry.name}</span>
                       {entry.is_git && <b className="sf-pill">git</b>}
                     </button>

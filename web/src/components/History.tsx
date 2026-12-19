@@ -8,6 +8,7 @@ import { attributed, formatShortTime, formatTimestamp, workflowStages } from '..
 import { Attachments } from './Attachments';
 import { CopyButton } from './CopyButton';
 import { Delegation, sessionLabel } from './Delegation';
+import { EntityIcon } from './EntityIcon';
 import { type FileRequest, renderTextWithFileLinks } from './fileviewer/linkText';
 import { Answer } from './TranscriptEntryBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
@@ -44,7 +45,12 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
   if (row.action)
     return (
       <article data-anchor={itemKey(row)}>
-        <Delegation action={row.action} onSelect={onSelect} session={session} />
+        <Delegation
+          action={row.action}
+          onSelect={onSelect}
+          session={session}
+          sessions={snapshot.sessions}
+        />
       </article>
     );
   const steer = kind === 'turn_steered';
@@ -65,9 +71,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
       <article data-anchor={itemKey(row)} className={id ? 'sf-subagent-step' : undefined}>
         <details className="sf-step">
           <summary className="sf-row">
-            <strong className="sf-pill" data-state="workflow">
-              Workflow
-            </strong>
+            <EntityIcon kind="workflow" title="Workflow" />
             <span title={action}>{action}</span>
             {owner && (
               <span className="sf-pill" title={owner}>
@@ -95,9 +99,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
       <article data-anchor={itemKey(row)}>
         <details className="sf-step">
           <summary className="sf-row">
-            <strong className="sf-pill" data-state={tool ? 'tool' : 'thinking'}>
-              {tool ? 'Tool' : 'Thinking'}
-            </strong>
+            <EntityIcon kind={tool ? 'tool' : 'thinking'} title={tool ? 'Tool' : 'Thinking'} />
             <span className={!chat?.tool && !chat?.tool_subject ? 'sf-step-preview' : undefined}>
               {[chat?.tool, chat?.tool_subject].filter(Boolean).join(' · ') || text}
             </span>
@@ -160,7 +162,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
               title={id}
               onClick={() => onSelect(id)}
             >
-              {sessionLabel(session, id)}
+              <EntityIcon kind="subagent" /> {sessionLabel(session, id)}
             </button>
           ) : (
             <Button size="small" onClick={() => onSelect(id)}>

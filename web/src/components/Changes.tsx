@@ -191,7 +191,8 @@ export function ChangeList({
           {[...dirs].map(([dir, files]) => (
             <details open key={dir}>
               <summary>
-                {dir} · {files.length}
+                {dir}
+                {files.length > 1 && <span className="sf-count">{files.length}</span>}
               </summary>
               {files.map((file) => (
                 <button
@@ -223,7 +224,10 @@ export function ChangeList({
       )}
       {removed.length > 0 && (
         <details className="sf-removed-worktrees">
-          <summary>Removed worktrees ({removed.length})</summary>
+          <summary>
+            Removed worktrees
+            {removed.length > 1 && <span className="sf-count">{removed.length}</span>}
+          </summary>
           {removed}
         </details>
       )}
@@ -233,6 +237,7 @@ export function ChangeList({
 
 function Patch({ diff, theme }: { diff: Diff; theme: ThemeMode }) {
   const { file } = diff;
+  const both = !!diff.index && !!diff.worktree;
   return (
     <>
       <div className="sf-row">
@@ -248,13 +253,15 @@ function Patch({ diff, theme }: { diff: Diff; theme: ThemeMode }) {
           if (!patch) return null;
           return (
             <section key={key}>
-              <h4>
-                {key === 'index'
-                  ? 'Staged'
-                  : file.worktree.status === '?'
-                    ? 'Untracked'
-                    : 'Unstaged'}
-              </h4>
+              {both && (
+                <h4>
+                  {key === 'index'
+                    ? 'Staged'
+                    : file.worktree.status === '?'
+                      ? 'Untracked'
+                      : 'Unstaged'}
+                </h4>
+              )}
               {patch.includes('\n@@ ') ? (
                 <Suspense fallback={<Spin />}>
                   <PatchDiff
@@ -284,7 +291,8 @@ export function DiffView({
   review,
   checkout,
   theme,
-}: Props & { task: string; theme: ThemeMode }) {
+  back,
+}: Props & { task: string; theme: ThemeMode; back?: () => void }) {
   const { path, root } = review;
   const { data, error, refetch } = checkout;
   const files = data?.files ?? [];
@@ -315,35 +323,40 @@ export function DiffView({
   };
   return (
     <section aria-label="Diff" tabIndex={-1} ref={focus} className="sf-diff sf-scroll">
-      <div className="sf-row">
-        <strong>{path}</strong>
-        <Button
-          size="small"
-          disabled={!valid || index === 0}
-          title="Previous file"
-          aria-label="Previous file"
-          icon={<ArrowLeftOutlined />}
-          onClick={() => page(index - 1)}
-        />
-        <Button
-          size="small"
-          disabled={!valid || index === files.length - 1}
-          title="Next file"
-          aria-label="Next file"
-          icon={<ArrowRightOutlined />}
-          onClick={() => page(index + 1)}
-        />
-        <Button
-          size="small"
-          icon={<ReloadOutlined />}
-          title="Refresh diff"
-          aria-label="Refresh diff"
-          onClick={() => refetch()}
-        />
+      <div className="sf-row sf-diff-head">
+        {back && (
+          <Button size="small" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={back}>
+            Back
+          </Button>
+        )}
+        <strong title={`${root}/${path}`}>{path}</strong>
+        {valid && <span className="sf-pill">{data.branch || 'Detached HEAD'}</span>}
+        <span className="sf-diff-nav">
+          <Button
+            size="small"
+            disabled={!valid || index === 0}
+            title="Previous file"
+            aria-label="Previous file"
+            icon={<ArrowLeftOutlined />}
+            onClick={() => page(index - 1)}
+          />
+          <Button
+            size="small"
+            disabled={!valid || index === files.length - 1}
+            title="Next file"
+            aria-label="Next file"
+            icon={<ArrowRightOutlined />}
+            onClick={() => page(index + 1)}
+          />
+          <Button
+            size="small"
+            icon={<ReloadOutlined />}
+            title="Refresh diff"
+            aria-label="Refresh diff"
+            onClick={() => refetch()}
+          />
+        </span>
       </div>
-      <code>
-        {root} · {valid && (data.branch || 'Detached HEAD')}
-      </code>
       {error ? (
         <Problem error={error} />
       ) : data && !valid ? (

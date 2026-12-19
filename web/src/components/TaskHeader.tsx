@@ -4,10 +4,11 @@ import type { Chat } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { Workbench } from '../state/useWorkbench';
 import { attributed } from '../utils/format';
+import { EntityIcon } from './EntityIcon';
 import { RenameChat } from './ManagedControls';
 
 function status({ chat, task }: TaskState) {
-  if (!chat) return 'External';
+  if (!chat) return undefined;
   if (chat.status === 'starting') return 'Starting…';
   if (task.waiting) return 'Waiting';
   if (chat.status === 'working') return 'Working';
@@ -51,6 +52,11 @@ export function TaskHeader({
   return (
     <header className="sf-task-head">
       <div className="sf-row">
+        {chat ? (
+          <EntityIcon kind="chat" data-state={label} />
+        ) : (
+          <EntityIcon kind="external" title="External session" />
+        )}
         <strong title={name}>{name}</strong>
         {chat && <RenameChat id={task.id} title={task.title} work={work} current={current} />}
         {root && (
@@ -70,13 +76,15 @@ export function TaskHeader({
             }
           >
             <button type="button" className="sf-pill sf-root-workflow" data-state={root.status}>
-              {root.workflow_id} · {root.stage_id}
+              <EntityIcon kind="workflow" /> {root.workflow_id} · {root.stage_id}
             </button>
           </Popover>
         )}
-        <span className="sf-pill" data-state={label}>
-          {label}
-        </span>
+        {label && (
+          <span className="sf-pill" data-state={label}>
+            {label}
+          </span>
+        )}
         {chat?.can_open && (
           <Button
             size="small"
@@ -91,7 +99,6 @@ export function TaskHeader({
         {jumpToLatest && (
           <Button
             className="sf-latest"
-            type="primary"
             size="small"
             aria-label="Jump to latest"
             onClick={jumpToLatest}

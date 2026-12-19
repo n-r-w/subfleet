@@ -7,6 +7,7 @@ import type { TaskCard, TaskFilters } from '../api/types';
 import { useStoredValue } from '../state/usePreference';
 import { taskPath } from '../state/useReview';
 import { activityStatus, formatShortTime, formatTimestamp } from '../utils/format';
+import { EntityIcon } from './EntityIcon';
 
 const projectLimit = 6;
 
@@ -30,22 +31,17 @@ function Card({
   const managed = task.kind === 'managed';
   const config = task.configuration || (task.initiator !== 'orchestrator' && task.initiator);
   const status = activityStatus(task);
-  const showStatus = !managed || (status !== 'finished' && status !== 'created');
+  const showStatus = status !== 'external' && status !== 'finished' && status !== 'created';
   const context = [config, grouped ? undefined : task.project.name, branch]
     .filter((value, i, values) => value && values.indexOf(value) === i)
     .join(' · ');
   return (
     <>
       <div className="sf-row">
-        {managed && (
-          <span
-            className="sf-chat-dot"
-            data-state={task.status}
-            title={status}
-            aria-hidden={showStatus}
-            aria-label={status}
-            role="img"
-          />
+        {managed ? (
+          <EntityIcon kind="chat" data-state={task.status} title={status} />
+        ) : (
+          <EntityIcon kind="external" title="External session" />
         )}
         <strong title={title || 'New chat'}>{title || <em>New chat</em>}</strong>
         {outcome && (
@@ -61,30 +57,32 @@ function Card({
           {formatShortTime(task.latest_activity_at)}
         </time>
       </div>
-      <div
-        className="sf-card-meta"
-        title={[context, task.physical_cwd ?? task.project.path].filter(Boolean).join(' · ')}
-      >
-        {context && <span className="sf-chat-context">{context}</span>}
-        {showStatus && (
-          <span className="sf-pill" data-state={task.status}>
-            {status}
-          </span>
-        )}
-        {task.active_count > 0 && (
-          <span className="sf-pill" data-state="active">
-            {task.active_count} active
-          </span>
-        )}
-        {workflow && (
-          <span
-            title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
-            data-state={workflow.status}
-          >
-            {workflow.workflow_id} · {workflow.stage_id}
-          </span>
-        )}
-      </div>
+      {(context || showStatus || task.active_count > 0 || workflow) && (
+        <div
+          className="sf-card-meta"
+          title={[context, task.physical_cwd ?? task.project.path].filter(Boolean).join(' · ')}
+        >
+          {context && <span className="sf-chat-context">{context}</span>}
+          {showStatus && (
+            <span className="sf-pill" data-state={task.status}>
+              {status}
+            </span>
+          )}
+          {task.active_count > 0 && (
+            <span className="sf-pill" data-state="active">
+              {task.active_count} active
+            </span>
+          )}
+          {workflow && (
+            <span
+              title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
+              data-state={workflow.status}
+            >
+              <EntityIcon kind="workflow" size={12} /> {workflow.workflow_id} · {workflow.stage_id}
+            </span>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -210,7 +208,7 @@ export function Chats({
           <Button
             size="small"
             aria-expanded={expanded}
-            type={active ? 'primary' : 'default'}
+            className={active ? 'sf-toggle-active' : undefined}
             onClick={() => setExpanded(!expanded)}
           >
             Filters{active ? ` · ${active}` : ''}
@@ -293,7 +291,7 @@ export function Chats({
           </div>
         )}
         {sections.map(({ key, project, closed, extra, more, visible }) => (
-          <section key={key}>
+          <section key={key} data-grouping={filters.grouping}>
             {project ? (
               <div className="sf-group">
                 <button
@@ -304,9 +302,11 @@ export function Chats({
                   onClick={() => setCollapsed(toggle(collapsed, key))}
                 >
                   <span aria-hidden="true">{closed ? '▸' : '▾'}</span>
-                  <span>
-                    {project.name} · {totals.get(key)}
-                  </span>
+                  <EntityIcon kind="project" />
+                  <span>{project.name}</span>{' '}
+                  {(totals.get(key) ?? 0) > 1 && (
+                    <span className="sf-count">{totals.get(key)}</span>
+                  )}
                 </button>
                 {project.path && (
                   <Button
@@ -324,7 +324,10 @@ export function Chats({
             ) : (
               filters.grouping !== 'feed' && (
                 <div className="sf-group">
-                  {key} · {totals.get(key)}
+                  <span>{key}</span>{' '}
+                  {(totals.get(key) ?? 0) > 1 && (
+                    <span className="sf-count">{totals.get(key)}</span>
+                  )}
                 </div>
               )
             )}

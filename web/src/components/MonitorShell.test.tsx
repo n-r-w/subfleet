@@ -539,6 +539,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'orchestrator',
     );
     expect(screen.queryByText(/orchestrator/i)).toBeNull();
+    expect(screen.getAllByRole('img', { name: 'External session' })).toHaveLength(2);
+    expect(screen.queryByText(/^external$/i)).toBeNull();
+    expect(
+      screen.getByRole('link', { name: /Plan migration/ }).querySelector('.sf-card-meta'),
+    ).toBeNull();
     expect(screen.queryByRole('button', { name: /send|stop|steer/i })).toBeNull();
     fail = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
@@ -556,6 +561,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       task: {
         ...task,
         kind: 'managed',
+        status: 'working',
         configuration: 'pi',
         title: i === 7 ? 'pi' : `Chat ${i}`,
         id: i === 7 ? task.id : String(i),
@@ -582,9 +588,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       });
     });
     const first = browse('/tasks/orch-alpha');
-    const toggle = () => screen.getByRole('button', { name: /alpha-repo · 8/ });
+    const toggle = () => screen.getByRole('button', { name: /alpha-repo 8/ });
     const selected = await screen.findByRole('link', { name: /New chat.*pi/ });
     expect(selected).toHaveAttribute('aria-current', 'page');
+    expect(toggle().querySelector('[data-entity="project"]')).toBeVisible();
+    expect(within(selected).getByRole('img', { name: 'working' })).toHaveAttribute(
+      'data-state',
+      'working',
+    );
     expect(screen.getAllByRole('link')).toHaveLength(6);
     fireEvent.click(screen.getByText('Show more (2)'));
     expect(screen.getAllByRole('link')).toHaveLength(8);
@@ -593,7 +604,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.queryByRole('link')).toBeNull();
     first.unmount();
     browse('/tasks/orch-alpha');
-    await screen.findByText('alpha-repo · 8');
+    await screen.findByRole('button', { name: /alpha-repo 8/ });
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle());
     fireEvent.change(screen.getByLabelText('Search chats'), { target: { value: 'chat' } });
@@ -641,19 +652,19 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     browse();
     expect(screen.getByLabelText('Grouping')).toHaveValue('project');
-    expect(await screen.findByText('alpha-repo · 31')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'alpha-repo 31' })).toBeVisible();
     fireEvent.click(screen.getByText('Show more (24)'));
     fireEvent.click(screen.getByText('Load more'));
-    expect(await screen.findByText('Beta · 1')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Beta' })).toBeVisible();
     expect(screen.getAllByText('Card 29')).toHaveLength(1);
-    expect(screen.getByText('alpha-repo · 31').closest('section')).toContainElement(
-      screen.getByText('End of Alpha'),
-    );
+    expect(
+      screen.getByRole('button', { name: 'alpha-repo 31' }).closest('section'),
+    ).toContainElement(screen.getByText('End of Alpha'));
     refreshed = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
-    expect((await screen.findByText('Beta · 2')).closest('section')).toContainElement(
-      screen.getByText('Added'),
-    );
+    expect(
+      (await screen.findByRole('button', { name: 'Beta 2' })).closest('section'),
+    ).toContainElement(screen.getByText('Added'));
     expect(screen.getAllByText('Card 29')).toHaveLength(1);
   });
 
@@ -747,7 +758,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const earlier = await screen.findByText('Earlier activity');
     expect(earlier.closest('.sf-timeline')).not.toBeNull();
     const main = within(screen.getByRole('main'));
-    expect(main.getByText('External session')).toBeVisible();
+    expect(main.getByText('External session', { selector: 'header strong' })).toBeVisible();
     expect(main.queryByText(/Delegated sessions/)).toBeNull();
     expect(main.queryByText(/observed origin/)).toBeNull();
     const start = await main.findByRole('button', {
@@ -758,7 +769,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(start);
     expect(details).not.toHaveAttribute('open');
     await screen.findByLabelText('Session detail');
-    fireEvent.click(screen.getByLabelText('Close session'));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
     fireEvent.click(earlier);
     await waitFor(() => expect(screen.getByText('session created')).toBeVisible());
@@ -766,7 +777,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(inspector).getByLabelText('Search subagents')).toBeVisible();
     const list = within(inspector).getByRole('list', { name: 'Subagents' });
     expect(within(list).getAllByRole('button')).toHaveLength(2);
-    fireEvent.click(within(inspector).getByText('sf-cached-1'));
+    fireEvent.click(within(inspector).getByTitle('sf-cached-1'));
     expect(await screen.findByRole('button', { name: /Collapse all/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: /stop|send|steer/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
@@ -822,6 +833,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const finished = pill.closest('article');
     const result = await main.findByRole('button', { name: 'coder: Cached task description' });
     expect(result.closest('article')).toBe(finished);
+    expect(result.querySelector('[data-entity="subagent"]')).toBeVisible();
+    expect(main.getByRole('img', { name: 'Workflow' })).toBeVisible();
     expect(result).toHaveAttribute('title', session.id);
     expect(finished).not.toHaveTextContent(/Turn|#1|completed/);
     expect(finished).toHaveTextContent('Cached task description');
@@ -831,9 +844,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     expect(send).toHaveAttribute('title', session.id);
     for (const label of ['Agent', 'Wait']) {
-      const pill = main.getByText(label, { selector: 'summary strong' });
-      fireEvent.click(pill);
-      expect(pill.closest('details')).toHaveAttribute('open');
+      const icon = main.getByRole('img', { name: label });
+      fireEvent.click(icon);
+      expect(icon.closest('details')).toHaveAttribute('open');
     }
   });
 
@@ -882,6 +895,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse('/tasks/orch-alpha');
     const pill = await screen.findByRole('button', { name: 'coding · test' });
     expect(pill.closest('header')).toHaveTextContent(task.title);
+    expect(pill.querySelector('[data-entity="workflow"]')).toBeVisible();
     expect(document.body).not.toHaveTextContent('↗');
     expect(screen.getByText('No delegated sessions')).toBeVisible();
     fireEvent.click(pill);
@@ -968,13 +982,15 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const session = within(await screen.findByRole('region', { name: 'Session detail' }));
     const activity = within(await screen.findByRole('complementary', { name: 'Activity' }));
     // Assert the original assignment remains in history, but is no longer active.
-    const card = within(await activity.findByRole('button', { name: /coder.*sf-cached-1/ }));
-    expect(card.getByText('audit · plan · failed')).toBeVisible();
+    const card = within(
+      (await activity.findByTitle('sf-cached-1')).closest('button') as HTMLElement,
+    );
+    expect(card.getByText('audit · plan')).toHaveAttribute('data-state', 'failed');
     expect(card.queryByText(/other · plan/)).toBeNull();
-    const sibling = within(activity.getByRole('button', { name: /coder.*other/ }));
-    expect(sibling.getByText('other · plan · active')).toBeVisible();
+    const sibling = within(activity.getByTitle('other').closest('button') as HTMLElement);
+    expect(sibling.getByText('other · plan')).toHaveAttribute('data-state', 'active');
     expect(activity.queryByText(/orchestrate|legacy/)).toBeNull();
-    expect(activity.getAllByText(/· plan ·/)).toHaveLength(2);
+    expect(activity.getAllByText(/· plan/)).toHaveLength(2);
     expect(await session.findByText('audit · initial_workflow · plan')).toBeVisible();
     expect(session.queryByText('audit · plan')).toBeNull();
     expect(session.queryByText('other · plan')).toBeNull();
@@ -993,8 +1009,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     refresh();
     expect(await session.findByText('coding · build')).toBeVisible();
     expect(activity.queryByText(/orchestrate/)).toBeNull();
-    expect(card.getByText('coding · build · active')).toBeVisible();
-    expect(activity.queryByText('audit · plan · failed')).toBeNull();
+    expect(card.getByText('coding · build')).toHaveAttribute('data-state', 'active');
+    expect(activity.queryByText('audit · plan')).toBeNull();
 
     // Act by replacing that run, then exiting the successor.
     const replaced = { ...advanced, status: 'replaced', revision: 3 };
@@ -1003,10 +1019,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     refresh();
     // Assert the replacement is visible in both views and exit removes only the badge.
     expect(await session.findByText('review · plan')).toBeVisible();
-    expect(activity.getByText('review · plan · active')).toBeVisible();
+    expect(activity.getByText('review · plan')).toHaveAttribute('data-state', 'active');
     runs = [run, replaced, { ...successor, status: 'exited', revision: 2 }];
     refresh();
-    expect(await card.findByText('review · plan · exited')).toBeVisible();
+    await waitFor(() =>
+      expect(card.getByText('review · plan')).toHaveAttribute('data-state', 'exited'),
+    );
     expect(activity.queryByText(/coding · build/)).toBeNull();
     expect(session.queryByText('review · plan')).toBeNull();
 
@@ -1315,7 +1333,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.getByText('Permission denied')).toBeVisible();
     const removed = screen.getByTitle('Directory vanished');
     expect(removed).not.toBeVisible();
-    fireEvent.click(screen.getByText('Removed worktrees (1)'));
+    fireEvent.click(screen.getByText('Removed worktrees'));
     expect(removed).toBeVisible();
     expect(removed).toHaveTextContent('sf-old · /gone · removed');
     expect(screen.queryByRole('alert')).toBeNull();

@@ -69,6 +69,7 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(screen.queryByText('UNIQUE_TOOL_RESULT_BODY')).not.toBeInTheDocument();
 
     // Act expand entry 2 (tool) by clicking its collapse header.
+    expect(screen.getByRole('img', { name: 'Tool' })).toBeVisible();
     const toolHeader = screen.getByText(/run_command/i).closest('.ant-collapse-header');
     expect(toolHeader).not.toBeNull();
     if (!toolHeader) {

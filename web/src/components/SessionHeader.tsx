@@ -1,7 +1,8 @@
-import { BranchesOutlined, WarningOutlined } from '@ant-design/icons';
+import { WarningOutlined } from '@ant-design/icons';
 import { Alert, Tag } from 'antd';
 import type { TaskSnapshot, WebSessionDetail } from '../api/types';
 import { formatTimestamp } from '../utils/format';
+import { EntityIcon } from './EntityIcon';
 import { SessionStatus } from './SessionStatus';
 
 export interface SessionHeaderProps {
@@ -22,13 +23,14 @@ export function SessionHeader({ session, activeWorkflow, onSelectSession }: Sess
     <div className="sf-detail-head">
       <div className="sf-detail-title-row">
         <div className="sf-detail-title-left">
+          <EntityIcon kind="subagent" />
           <code className="sf-detail-id">{session.id}</code>
           <SessionStatus session={session} />
           <Tag color="purple">{session.agent}</Tag>
           {activeWorkflow ? (
             <Tag
               color="geekblue"
-              icon={<BranchesOutlined />}
+              icon={<EntityIcon kind="workflow" />}
               className="sf-detail-workflow-tag"
               title={workflowTitle}
             >

@@ -1,3 +1,4 @@
+import { ArrowLeftOutlined } from '@ant-design/icons';
 import { replaceEqualDeep, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -389,48 +390,52 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               tabIndex={-1}
               className="sf-review"
             >
-              <header className="sf-row">
-                <Button size="small" onClick={route.back}>
-                  Back
-                </Button>
-                {sessionId ? (
-                  <strong>
+              {sessionId && (
+                <header className="sf-row">
+                  <Button
+                    size="small"
+                    icon={<ArrowLeftOutlined aria-hidden="true" />}
+                    onClick={route.back}
+                  >
+                    Back
+                  </Button>
+                  <span className="sf-tabs">
                     <Button
                       size="small"
-                      type={route.changes ? 'text' : 'primary'}
+                      type="text"
+                      className="sf-tab"
+                      aria-pressed={!route.changes}
                       onClick={() => handleSelectSession(sessionId)}
                     >
                       Session
                     </Button>
                     <Button
                       size="small"
-                      type={route.changes ? 'primary' : 'text'}
+                      type="text"
+                      className="sf-tab"
+                      aria-pressed={route.changes}
                       onClick={() => handleSelectSession(sessionId, true)}
                     >
                       Changes
                     </Button>
-                  </strong>
-                ) : (
-                  <strong>Diff</strong>
-                )}
-                {branchChat && id && sessionId && (
-                  <BranchStop
-                    key={sessionId}
-                    work={work}
-                    task={id}
-                    session={sessionId}
-                    onSelect={handleSelectSession}
-                    chat={branchChat}
-                  />
-                )}
-                <Button
-                  size="small"
-                  aria-label={sessionId ? 'Close session' : 'Close review'}
-                  onClick={route.close}
-                >
-                  ×
-                </Button>
-              </header>
+                  </span>
+                  {branchChat && id && (
+                    <BranchStop
+                      key={sessionId}
+                      work={work}
+                      task={id}
+                      session={sessionId}
+                      onSelect={handleSelectSession}
+                      chat={branchChat}
+                    />
+                  )}
+                  {route.path && (
+                    <Button size="small" aria-label="Close session" onClick={route.close}>
+                      ×
+                    </Button>
+                  )}
+                </header>
+              )}
               {sessionId
                 ? renderDetailPane()
                 : id && (
@@ -440,6 +445,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                       task={id}
                       review={route}
                       theme={themeMode}
+                      back={route.back}
                     />
                   )}
             </section>

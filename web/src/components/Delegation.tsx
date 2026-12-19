@@ -1,5 +1,6 @@
 import type { Action, WebSessionSummary } from '../api/types';
 import { attributed, formatShortTime, formatTimestamp } from '../utils/format';
+import { EntityIcon } from './EntityIcon';
 
 export function sessionLabel(session: WebSessionSummary | undefined, id: string) {
   return session ? [session.agent, session.description].filter(Boolean).join(': ') : id;
@@ -9,10 +10,12 @@ export function Delegation({
   action,
   onSelect,
   session,
+  sessions,
 }: {
   action: Action;
   onSelect: (id: string) => void;
   session?: WebSessionSummary;
+  sessions?: WebSessionSummary[];
 }) {
   const wait = action.tool === 'subagent_wait';
   const start = action.tool === 'subagent_start';
@@ -31,7 +34,14 @@ export function Delegation({
         : action.returned === undefined && !action.effect
           ? 'Pending'
           : undefined;
-  const targets = action.targets.map((t) => t.session_id ?? t.local_id).join(', ');
+  const rawTargets = action.targets.map((t) => t.session_id ?? t.local_id).join(', ');
+  const waitLabel = (t: Action['targets'][number]) => {
+    const id = t.session_id ?? t.local_id;
+    const found = sessions?.find((s) => s.id === t.session_id || s.local_id === t.local_id);
+    if (!found) return id;
+    return action.targets.length === 1 ? sessionLabel(found, id) : found.agent || id;
+  };
+  const targets = action.targets.map(waitLabel).join(', ');
   const summary = wait
     ? `${action.returned === undefined ? 'Waiting' : 'Waited'} for ${targets}`
     : target
@@ -42,9 +52,7 @@ export function Delegation({
   return (
     <details className="sf-step">
       <summary className="sf-row">
-        <strong className="sf-pill" data-state={wait ? 'Waiting' : 'active'}>
-          {wait ? 'Wait' : 'Agent'}
-        </strong>
+        <EntityIcon kind={wait ? 'wait' : 'subagent'} title={wait ? 'Wait' : 'Agent'} />
         {target && !wait ? (
           <button
             className="sf-action-link"
@@ -59,7 +67,7 @@ export function Delegation({
             {summary}
           </button>
         ) : (
-          <span title={wait ? targets : undefined}>{summary}</span>
+          <span title={wait ? rawTargets : undefined}>{summary}</span>
         )}
         {result && (
           <b data-state={action.diagnostic ? 'failed' : action.timed_out ? 'Waiting' : undefined}>

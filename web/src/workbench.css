@@ -1,3 +1,14 @@
+.sf-count {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--sf-text-muted);
+  opacity: 0.85;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sf-border) 45%, transparent);
+  line-height: 1.45;
+  margin-inline-start: 4px;
+}
 .sf-panel-toggles {
   display: inline-flex;
   align-items: center;
@@ -56,18 +67,28 @@
   background: color-mix(in srgb, currentColor 9%, transparent);
   border-radius: 5px;
 }
-.sf-pill:is([data-state="External"], [data-state="external"], [data-state="created"]) {
+[data-entity] {
+  flex: none;
+  vertical-align: middle;
+}
+[data-entity="external"],
+[data-entity="tool"],
+[data-entity="wait"] {
   color: var(--sf-text-muted);
+}
+[data-entity="project"],
+[data-entity="thinking"] {
+  color: light-dark(#946000, #eab650);
+}
+[data-entity="subagent"] {
+  color: var(--sf-hl-symbol);
+}
+[data-entity="workflow"] {
+  color: light-dark(#007783, #56d4dd);
 }
 [data-state="Waiting"],
 [data-state="Stopped"],
 [data-state="stopped"] {
-  color: var(--sf-hl-string);
-}
-[data-state="tool"] {
-  color: var(--sf-hl-symbol);
-}
-[data-state="thinking"] {
   color: var(--sf-hl-string);
 }
 .sf-launch {
@@ -99,6 +120,27 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.sf-orchestrators [aria-pressed="true"],
+.sf-toggle-active.ant-btn {
+  color: var(--sf-hl-value);
+  background: var(--sf-surface-active);
+  border: 1px solid color-mix(in srgb, var(--sf-accent) 60%, var(--sf-border));
+}
+.sf-diff-head {
+  gap: 8px;
+}
+.sf-diff-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-diff-nav {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 .sf-orchestrators [aria-pressed="false"],
 .sf-directory-modes {
@@ -153,9 +195,6 @@
 .sf-directories button:where(:hover) {
   background: var(--sf-surface-hover);
 }
-.sf-directories button .anticon {
-  color: var(--sf-hl-value);
-}
 .sf-directories .sf-pill {
   margin-left: auto;
   color: var(--sf-hl-addition);
@@ -164,7 +203,7 @@
   background: var(--sf-surface-active);
   color: var(--sf-hl-value);
 }
-.sf-directories button :is(strong, small, span:not(.anticon)),
+.sf-directories button :is(strong, small, span),
 .sf-selected {
   overflow: hidden;
   white-space: nowrap;
@@ -206,16 +245,13 @@
   overflow-wrap: anywhere;
   line-height: 1.55;
 }
-.sf-step [data-state="workflow"] {
-  color: var(--sf-hl-value);
-}
 .sf-step :where(summary span).sf-pill {
   display: block;
   max-width: 24%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sf-step summary :where([data-state="workflow"]) ~ .sf-step-preview:where(:not(.sf-pill)) {
+.sf-step summary :where([data-entity="workflow"]) ~ .sf-step-preview:where(:not(.sf-pill)) {
   flex: 1 1 0;
   color: var(--sf-text-muted);
 }
@@ -313,9 +349,6 @@
 }
 .sf-step:where([open]) > summary {
   margin-bottom: 6px;
-}
-.sf-step > summary > strong.sf-pill {
-  flex: none;
 }
 .sf-step > summary > b {
   white-space: nowrap;

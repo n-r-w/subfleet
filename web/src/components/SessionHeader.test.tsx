@@ -92,6 +92,8 @@ describe('SessionHeader compact layout', () => {
     );
 
     // Assert active workflow tag shows workflow ID, stage ID, and stage summary tooltip.
+    expect(document.querySelector('[data-entity="subagent"]')).toBeVisible();
+    expect(document.querySelector('[data-entity="workflow"]')).toBeVisible();
     const wfBadge = screen.getByText('subagent-arch-assessment · business_model');
     expect(wfBadge).toBeInTheDocument();
     expect(wfBadge.closest('.sf-detail-workflow-tag')).toHaveAttribute(
