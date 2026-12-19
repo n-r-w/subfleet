@@ -679,22 +679,34 @@ describe('Managed workbench', () => {
   it('recovers the start of a message split across durable pages before copying it', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    let active = 0;
+    const start = activity(5, 'text', 'let', true);
+    const readStart = vi.fn(() => start.chat);
     peer((path) => {
       if (path === 'tasks/orch-alpha')
         return Response.json({
           ...managed,
+          task: { ...managed.task, active_count: active },
           has_more: true,
           timeline: [activity(7, 'text', 'ter', true), activity(9, 'text', 's', true)],
         });
-      if (path === 'tasks/orch-alpha?before=7')
-        return Response.json({
+      if (path === 'tasks/orch-alpha?before=7') {
+        const response = Response.json({});
+        vi.spyOn(response, 'json').mockResolvedValue({
           ...managed,
           timeline: [
             activity(2, 'input_sent', 'start', false, 1, 'instruction'),
             activity(4, 'turn_accepted', '', false, 1, 'instruction'),
-            activity(5, 'text', 'let', true),
+            {
+              ...start,
+              get chat() {
+                return readStart();
+              },
+            },
           ],
         });
+        return response;
+      }
     });
     browse('/tasks/orch-alpha');
     const reply = await screen.findByText('letters');
@@ -705,6 +717,15 @@ describe('Managed workbench', () => {
       }),
     );
     expect(writeText).toHaveBeenCalledWith('letters');
+
+    // A controls-only refresh must not fold the earlier page again.
+    await connect();
+    readStart.mockClear();
+    active = 3;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    await screen.findByText(/3 active/);
+    expect(readStart).not.toHaveBeenCalled();
+    expect(screen.queryByText('Earlier activity')).toBeNull();
   });
 
   it('merges task SSE by attempt and item, replaces deltas, copies Markdown and resets a cursor gap', async () => {

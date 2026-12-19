@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { replaceEqualDeep, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useLayoutEffect, useState } from 'react';
 import { fetchTask } from '../api/client';
 import type { Activity, TaskSnapshot } from '../api/types';
@@ -16,8 +16,29 @@ function prepend(snapshot: TaskSnapshot, earlier: TaskSnapshot) {
 // already being read, filling gaps backwards when returning after a long absence.
 function merge(previous: TaskState | undefined, latest: TaskSnapshot) {
   if (!previous) return taskState(latest);
-  const rows = previous.timeline.toArray();
   const first = latest.timeline[0]?.cursor ?? Infinity;
+  // Controls can change without activity. Compare the entire returned page
+  // (including folded actions and file links), not the loaded history.
+  const offset = previous.timeline.size - latest.timeline.length;
+  if (
+    latest.cursor === previous.cursor &&
+    (offset === 0 ||
+      (offset > 0 &&
+        latest.has_more &&
+        (previous.timeline.get(offset - 1)?.cursor ?? Infinity) < first)) &&
+    latest.timeline.every(
+      (row, i) => replaceEqualDeep(row, previous.timeline.get(offset + i)) === row,
+    )
+  ) {
+    return {
+      ...latest,
+      snapshotCursor: latest.cursor,
+      timeline: previous.timeline,
+      history: previous.history,
+      has_more: offset ? previous.has_more : latest.has_more,
+    };
+  }
+  const rows = previous.timeline.toArray();
   // Snapshots only contain the invocation. Preserve streamed effects and
   // returns for older invocations when replacing the recent page.
   const updates = new Map(
