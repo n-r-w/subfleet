@@ -16,6 +16,13 @@ Format each entry as `## TD.NN: <short title>` with bullets `**Location:**` (rel
 - **Impact:** Full absolute home paths consume limited horizontal space across lists, headers, and metadata chips, causing earlier truncation and harder visual scanning.
 - **Note:** The browser does not know the daemon host's home directory on its own, so shortening paths consistently across UI surfaces (while keeping full paths available in tooltips/copy actions as needed) will require exposing the home directory prefix or a display helper from the daemon API.
 
+## TD.03: Audit and systematize icons across UI surfaces
+
+- **Location:** [web/src/components/SessionHeader.tsx](../web/src/components/SessionHeader.tsx#L39-L48), [web/src/components/](../web/src/components/), [internal/controller/watch/](../internal/controller/watch/)
+- **Observation:** Icons are picked ad hoc per component without a shared semantic mapping. For example, `SessionHeader` uses `BranchesOutlined` (commonly associated with Git branches and VCS operations) on the active workflow tag rather than a workflow/process icon.
+- **Impact:** Semantically mismatched or inconsistent pictograms across views make status badges and controls harder to scan and can mislead operators about what an indicator represents.
+- **Note:** Inventory all `@ant-design/icons` usages in the web UI (as well as glyphs/symbols in the TUI), define a consistent icon-to-concept mapping, and replace mismatched icons.
+
 ## TD.04: Share the common execution lifecycle after RM12
 
 - **Location:** [Managed execution](../internal/usecase/execution/chat_actor.go), [delegated execution](../internal/usecase/execution/runtime.go), [turn rules](../internal/domain/execution/turn.go)
