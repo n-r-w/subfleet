@@ -49,6 +49,7 @@ const (
 	// turnKindSteer marks a follow-up sent while a turn is already running.
 	turnKindSteer = "steer"
 
+	// Structured attribute keys emitted across session lifecycle logs.
 	logKeySessionID   = "session_id"
 	logKeyAgent       = "agent"
 	logKeyBackend     = "backend"

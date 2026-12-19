@@ -30,9 +30,13 @@ const CodePromptHandled = "prompt_handled"
 
 // FailureError classifies a failure without replacing its original cause or delivery facts.
 type FailureError struct {
-	Code           string
-	Cause          error
-	Uncertain      bool
+	// Code is the machine-readable failure classification code.
+	Code string
+	// Cause preserves the original underlying error.
+	Cause error
+	// Uncertain reports whether delivery crossed its barrier without acknowledgment.
+	Uncertain bool
+	// MayHaveEffects reports whether a failed submission may still have taken effect.
 	MayHaveEffects bool
 }
 
@@ -44,22 +48,32 @@ func (f FailureError) Unwrap() error { return f.Cause }
 
 // Version fences writes and live faults by both committed revision and conversation-local attempt.
 type Version struct {
-	Revision  int64
+	// Revision increments on every committed state update.
+	Revision int64
+	// AttemptID identifies the conversation-local input attempt.
 	AttemptID int64
 }
 
 // State is the current conversation and its most recent turn, independent of ownership.
 type State struct {
+	// StoppedBy records who stopped the settled turn; CandidateStop fences an in-flight candidate.
 	StoppedBy, CandidateStop mo.Option[string]
-	ID                       string
-	Status                   Status
-	Version                  Version
-	Attempt                  Attempt // Latest admission, independent of the current turn's result.
-	LastSeq                  int64   // History cursor; workflow entries can advance it independently.
-	HasRuntime               bool
-	Outcome                  mo.Option[Outcome]
-	Response                 mo.Option[string]
-	Failure                  mo.Option[FailureError]
+	// ID is the global session identifier.
+	ID string
+	// Status is the current lifecycle status.
+	Status Status
+	// Version fences state updates and faults by revision and attempt ID.
+	Version Version
+	Attempt Attempt // Latest admission, independent of the current turn's result.
+	LastSeq int64   // History cursor; workflow entries can advance it independently.
+	// HasRuntime reports whether the session currently holds a live runtime resource.
+	HasRuntime bool
+	// Outcome holds the terminal outcome of the settled turn.
+	Outcome mo.Option[Outcome]
+	// Response holds the assistant response text for a completed turn.
+	Response mo.Option[string]
+	// Failure holds the classified failure when the turn or submission failed.
+	Failure mo.Option[FailureError]
 }
 
 // Reserve initializes a conversation before the first prompt is acknowledged.
@@ -137,11 +151,17 @@ const (
 
 // Progress represents a single normalized backend output record.
 type Progress struct {
-	Kind    OutputKind
-	Text    string
-	Tool    string
-	ToolID  string
+	// Kind classifies the output record.
+	Kind OutputKind
+	// Text carries assistant text, thinking content, tool output, or diagnostic text.
+	Text string
+	// Tool is the name of the invoked tool when Kind is ToolCall or ToolResult.
+	Tool string
+	// ToolID is the backend correlation identifier for the tool invocation.
+	ToolID string
+	// Subject holds a concise target or summary for the tool call.
 	Subject string
 	Args    map[string]any // Args is nil when the call supplied no argument object.
-	Failed  bool
+	// Failed reports whether the tool invocation returned an error.
+	Failed bool
 }

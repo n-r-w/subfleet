@@ -21,6 +21,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 )
 
+// Multipart upload limits, field names, and HTTP route patterns enforced by limitUploads.
 const (
 	uploadDeadline = 60 * time.Second
 	maxMetadata    = 1 << 20
@@ -34,6 +35,7 @@ const (
 	editPattern    = "PATCH /api/v1/web/tasks/{id}/queue/{item}"
 )
 
+// limitUploads validates multipart headers, size limits, and read deadlines before parsing uploads.
 // Both mounts run this middleware before the strict handler opens the multipart reader.
 func limitUploads(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +60,7 @@ func limitUploads(next http.Handler) http.Handler {
 	})
 }
 
+// writeUploadError writes an HTTP 400 WebCommandError attributed to the images field.
 func writeUploadError(w http.ResponseWriter, r *http.Request, err error) {
 	w.Header().Set(contentTypeHeader, jsonMedia)
 	w.WriteHeader(http.StatusBadRequest)
@@ -66,6 +69,7 @@ func writeUploadError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// uploadError builds a WebCommandError for multipart upload validation failures.
 func uploadError(field string, err error) webapi.WebCommandError {
 	const recovery = "Correct the message or remove invalid images and try again."
 	return webapi.WebCommandError{
@@ -76,6 +80,7 @@ func uploadError(field string, err error) webapi.WebCommandError {
 	}
 }
 
+// readMetadata reads the required first JSON metadata part and rejects unknown fields.
 func readMetadata(reader *multipart.Reader, v any) error {
 	p, err := reader.NextRawPart()
 	if err != nil {
@@ -91,6 +96,7 @@ func readMetadata(reader *multipart.Reader, v any) error {
 	return json.Unmarshal(data, v, json.RejectUnknownMembers(true))
 }
 
+// readPart reads a multipart part up to limit bytes, returning an error if exceeded.
 func readPart(p *multipart.Part, limit int64) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(p, limit+1))
 	if err != nil {
@@ -102,6 +108,7 @@ func readPart(p *multipart.Part, limit int64) ([]byte, error) {
 	return data, nil
 }
 
+// readImages validates command text, reads uploaded images, and merges existing IDs on edit.
 func (cmd *Command) readImages(reader *multipart.Reader, ids []string) *webapi.WebCommandError {
 	if chat.Reserved(cmd.Text) {
 		return new(uploadError(fieldText, errors.New("local commands cannot be submitted")))
@@ -117,6 +124,7 @@ func (cmd *Command) readImages(reader *multipart.Reader, ids []string) *webapi.W
 	return nil
 }
 
+// editImages aligns retained image IDs with newly uploaded replacement images in order.
 func editImages(ids []string, uploads []chat.ImageInput) ([]chat.ImageInput, error) {
 	if ids == nil || len(ids) > chat.MaxImages {
 		return nil, errors.New("supply the final image_ids list")
@@ -140,6 +148,7 @@ func editImages(ids []string, uploads []chat.ImageInput) ([]chat.ImageInput, err
 	return parts, nil
 }
 
+// readImages reads and decodes up to chat.MaxImages image parts within the total byte budget.
 func readImages(reader *multipart.Reader) ([]chat.ImageInput, error) {
 	var parts []chat.ImageInput
 	remaining := int64(chat.MaxTotalBytes)
@@ -166,6 +175,7 @@ func readImages(reader *multipart.Reader) ([]chat.ImageInput, error) {
 	}
 }
 
+// decodeImage validates media type, dimensions, and decodability for one uploaded image part.
 func decodeImage(p *multipart.Part, limit int64) (chat.ImageInput, error) {
 	var input chat.ImageInput
 	data, err := readPart(p, limit)

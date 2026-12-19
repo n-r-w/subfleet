@@ -27,18 +27,26 @@ const (
 
 // TurnInput carries the raw turn completion signals passed to a profile classifier.
 type TurnInput struct {
-	StopReason      string
-	RPCError        error
+	// StopReason is the stopReason field returned by session/prompt.
+	StopReason string
+	// RPCError is the correlated JSON-RPC or completeness error, if any.
+	RPCError error
+	// AccumulatedText is the newline-joined assistant text collected during the turn.
 	AccumulatedText string
 }
 
 // TurnOutcome is the classified terminal result of an ACP turn.
 type TurnOutcome struct {
-	Response     string
-	Failure      error
-	Stopped      bool
+	// Response is the final assistant text for a successful turn.
+	Response string
+	// Failure holds the terminal error when the turn failed.
+	Failure error
+	// Stopped reports whether the turn ended due to cancellation.
+	Stopped bool
+	// NonResumable marks failures that prevent resuming the backend session.
 	NonResumable bool
-	Diagnostics  []string
+	// Diagnostics carries user-facing diagnostic messages emitted before settlement.
+	Diagnostics []string
 }
 
 // TurnClassifier maps ACP completion signals into a Subfleet TurnOutcome.
@@ -46,17 +54,25 @@ type TurnClassifier func(TurnInput) TurnOutcome
 
 // TurnRetryRequest describes a failed turn attempt eligible for profile-owned retry planning.
 type TurnRetryRequest struct {
-	Outcome     TurnOutcome
-	Attempt     int
+	// Outcome is the classified failure from the completed attempt.
+	Outcome TurnOutcome
+	// Attempt is the 1-based retry attempt number being considered.
+	Attempt int
+	// HasProgress reports whether concrete output or tool activity occurred in this attempt.
 	HasProgress bool
-	IsCommand   bool
+	// IsCommand reports whether the failed prompt was a native slash command.
+	IsCommand bool
 }
 
 // TurnRetryDecision instructs the ACP driver whether to retry the active turn after a delay.
 type TurnRetryDecision struct {
-	Retry      bool
-	Delay      time.Duration
-	Prompt     string
+	// Retry reports whether another attempt should be scheduled.
+	Retry bool
+	// Delay is the backoff duration before dispatching the retry prompt.
+	Delay time.Duration
+	// Prompt overrides the original prompt blocks when non-empty.
+	Prompt string
+	// Diagnostic is an optional user-facing message emitted when scheduling the retry.
 	Diagnostic string
 }
 
@@ -108,18 +124,25 @@ func StandardClassify(in TurnInput) TurnOutcome {
 
 // promptParams is the wire payload for ACP session/prompt.
 type promptParams struct {
-	SessionID string        `json:"sessionId"`
-	Prompt    []promptBlock `json:"prompt"`
+	// SessionID targets the active ACP session.
+	SessionID string `json:"sessionId"`
+	// Prompt holds the ordered text and image content blocks.
+	Prompt []promptBlock `json:"prompt"`
 }
 
 // promptBlock represents an ACP text or base64 image content block.
 type promptBlock struct {
+	// Type is the ACP content block discriminator ("text" or "image").
 	Type string `json:"type"`
+	// Text carries text content when Type is "text".
 	Text string `json:"text,omitempty"`
+	// Data carries raw image bytes encoded by JSON as base64 when Type is "image".
 	Data []byte `json:"data,omitempty"`
+	// MIME carries the image media type when Type is "image".
 	MIME string `json:"mimeType,omitempty"`
 }
 
+// textBlock constructs an ACP text content block.
 func textBlock(text string) promptBlock {
 	return promptBlock{
 		Type: contentTypeText,
@@ -131,38 +154,65 @@ func textBlock(text string) promptBlock {
 
 // promptResult decodes the ACP session/prompt JSON-RPC response object.
 type promptResult struct {
+	// StopReason reports why the peer ended the prompt turn.
 	StopReason string `json:"stopReason"`
 }
 
 // State owns active turn, concurrent steering, in-turn retries, and first-prompt instruction tracking.
 type State struct {
-	Managed          bool
-	Epoch            uint64
+	// Managed selects managed-session submission, evidence, and steering rules.
+	Managed bool
+	// Epoch identifies the handle ownership epoch attached to emitted DriverEvents.
+	Epoch uint64
+	// SupportsSteering reports whether the peer accepts concurrent steering prompts.
 	SupportsSteering bool
-	Instructions     string
-	NativePrompt     bool
-	FirstPromptSent  bool
-	Coalescer        *updates.Coalescer
-	Classify         TurnClassifier
-	PlanRetry        TurnRetryPlanner
-	BeforeTurn       func()
-	NextID           func() int64
-	Write            io.Writer
-	Emit             func(context.Context, executionuc.DriverEvent) error
+	// Instructions holds standing role or orchestrator instructions for fallback injection.
+	Instructions string
+	// NativePrompt reports whether instructions were already delivered natively by the peer.
+	NativePrompt bool
+	// FirstPromptSent tracks whether a non-command prompt has been submitted in this session.
+	FirstPromptSent bool
+	// Coalescer buffers streaming chunks and tool state for the active turn.
+	Coalescer *updates.Coalescer
+	// Classify maps raw prompt completion signals into a TurnOutcome.
+	Classify TurnClassifier
+	// PlanRetry optionally schedules in-turn retries after eligible failures.
+	PlanRetry TurnRetryPlanner
+	// BeforeTurn runs profile-owned per-turn setup immediately before prompt dispatch.
+	BeforeTurn func()
+	// NextID allocates monotonically increasing JSON-RPC request IDs.
+	NextID func() int64
+	// Write sends framed JSON-RPC requests to the subprocess stdin pipe.
+	Write io.Writer
+	// Emit publishes DriverEvents synchronously to the actor or interrupt drain slice.
+	Emit func(context.Context, executionuc.DriverEvent) error
 
-	activeID              int64
-	activeAttemptID       int64
-	pendingSteerID        int64
+	// activeID is the JSON-RPC ID of the currently active session/prompt request.
+	activeID int64
+	// activeAttemptID correlates emitted output and barriers with the active input attempt.
+	activeAttemptID int64
+	// pendingSteerID is the JSON-RPC ID of a queued concurrent steering prompt.
+	pendingSteerID int64
+	// pendingSteerAttemptID is the attempt ID owning the queued steering prompt.
 	pendingSteerAttemptID int64
-	pendingSteerItemID    string
-	supersededID          int64
-	retryPending          bool
-	retryAttempt          int
-	hasProgress           bool
-	activeIsCommand       bool
-	activePromptBlocks    []promptBlock
+	// pendingSteerItemID is the managed action ItemID for the queued steering prompt.
+	pendingSteerItemID string
+	// supersededID is the prior prompt RPC ID still draining after a steering boundary.
+	supersededID int64
+	// retryPending reports whether the turn is paused waiting for a retry timer.
+	retryPending bool
+	// retryAttempt counts how many retries have already been scheduled for this turn.
+	retryAttempt int
+	// hasProgress reports whether concrete progress was observed during the current attempt.
+	hasProgress bool
+	// activeIsCommand records whether the active prompt is a native command.
+	activeIsCommand bool
+	// activePromptBlocks retains the prompt blocks for potential retry replay.
+	activePromptBlocks []promptBlock
+	// pendingSteerIsCommand records whether the queued steering prompt is a native command.
 	pendingSteerIsCommand bool
-	pendingSteerBlocks    []promptBlock
+	// pendingSteerBlocks retains the queued steering prompt blocks until promotion.
+	pendingSteerBlocks []promptBlock
 }
 
 // AttemptID correlates output and terminal evidence with the active input.
@@ -357,6 +407,7 @@ func (s *State) HandleResponse(ctx context.Context, frame framing.Envelope) (boo
 	return true, retry, err
 }
 
+// promotePendingSteerOnEndTurn flushes prior output and promotes a queued managed steer when turn 1 ends cleanly.
 func (s *State) promotePendingSteerOnEndTurn(ctx context.Context, frame framing.Envelope) (bool, error) {
 	if raw, rpcErr := frame.Response(framing.MethodSessionPrompt); rpcErr == nil &&
 		decodeStopReason(raw) == StopReasonEndTurn {
@@ -408,6 +459,7 @@ func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnR
 	return TurnRetryDecision{}, s.publishOutcome(ctx, outcome, stopReason, rpcErr)
 }
 
+// publishOutcome emits outcome diagnostics, clears turn state, and publishes rejection or settlement.
 func (s *State) publishOutcome(ctx context.Context, outcome TurnOutcome, stopReason string, rpcErr error) error {
 	for _, msg := range outcome.Diagnostics {
 		if msg == "" {

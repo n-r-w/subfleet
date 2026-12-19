@@ -42,17 +42,25 @@ const (
 // Default uses the terminal's own ANSI palette.
 const Default = "terminal"
 
+// Error format and Chroma formatter names used when selecting a theme.
 const (
+	// unsupportedThemeFormat reports an unrecognized theme configuration value.
 	unsupportedThemeFormat = "unsupported terminal_monitor.theme %q"
-	trueColorFormatter     = "terminal16m" // trueColorFormatter preserves the selected syntax colors.
-	ansiFormatter          = "terminal16"  // ansiFormatter quantizes syntax to the terminal's own 16 slots.
+	// trueColorFormatter preserves the selected syntax colors.
+	trueColorFormatter = "terminal16m"
+	// ansiFormatter quantizes syntax to the terminal's own 16 slots.
+	ansiFormatter = "terminal16"
 )
 
 // Theme holds the colors and Markdown style selected for one monitor launch.
 type Theme struct {
-	colors     [toneCount]ansi.Color
-	markdown   markdownansi.StyleConfig
-	formatter  string
+	// colors stores the resolved ANSI color for each semantic Tone slot.
+	colors [toneCount]ansi.Color
+	// markdown holds the Glamour style configuration adapted to colors.
+	markdown markdownansi.StyleConfig
+	// formatter selects the Chroma ANSI formatter name for fenced code blocks.
+	formatter string
+	// codeColors caches RGB substitutions that raise low-contrast syntax tokens.
 	codeColors *strings.Replacer
 }
 

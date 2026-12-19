@@ -58,61 +58,61 @@ const (
 
 // Command is one correlated JSONL request sent to Pi.
 type Command struct {
-	Type              string  `json:"type"`
-	ID                string  `json:"id"`
-	Message           *string `json:"message,omitzero"`
-	Images            []Image `json:"images,omitempty"`
-	Provider          string  `json:"provider,omitempty"`
-	ModelID           string  `json:"modelId,omitempty"`
-	Level             string  `json:"level,omitempty"`
-	StreamingBehavior string  `json:"streamingBehavior,omitempty"`
+	Type              string  `json:"type"`                        // RPC command name.
+	ID                string  `json:"id"`                          // Correlation ID matched by response frames.
+	Message           *string `json:"message,omitzero"`            // Prompt or command text; nil for non-prompt RPCs.
+	Images            []Image `json:"images,omitempty"`            // Optional base64-encoded image attachments.
+	Provider          string  `json:"provider,omitempty"`          // Model provider identifier for selection changes.
+	ModelID           string  `json:"modelId,omitempty"`           // Model identifier for selection changes.
+	Level             string  `json:"level,omitempty"`             // Thinking level for selection changes.
+	StreamingBehavior string  `json:"streamingBehavior,omitempty"` // Queueing behavior when a turn is already active.
 }
 
 // Image is a Pi image block; JSON encodes the raw bytes as base64.
 type Image struct {
-	Type string `json:"type"`
-	MIME string `json:"mimeType"`
-	Data []byte `json:"data"`
+	Type string `json:"type"`     // Content block kind ("image").
+	MIME string `json:"mimeType"` // Media type of the encoded image bytes.
+	Data []byte `json:"data"`     // Raw image bytes serialized as base64.
 }
 
 // AssistantUpdate carries an incremental text or reasoning block.
 type AssistantUpdate struct {
-	Type  string `json:"type"`
-	Delta string `json:"delta"`
+	Type  string `json:"type"`  // Delta kind (text or thinking).
+	Delta string `json:"delta"` // Incremental chunk text.
 }
 
 // Envelope selects a single protocol record without decoding unrelated payloads.
 type Envelope struct {
-	Type          string          `json:"type"`
-	ID            string          `json:"id"`
-	Message       jsontext.Value  `json:"message"`
-	Aborted       *bool           `json:"aborted"`
-	ExtensionPath string          `json:"extensionPath"`
-	Event         string          `json:"event"`
-	Error         string          `json:"error"`
-	Steering      []string        `json:"steering"`
-	FollowUp      []string        `json:"followUp"`
-	Method        string          `json:"method"`
-	NotifyType    string          `json:"notifyType"`
-	Update        AssistantUpdate `json:"assistantMessageEvent"`
-	ToolCallID    string          `json:"toolCallId"`
-	ToolName      string          `json:"toolName"`
-	Result        jsontext.Value  `json:"result"`
-	PartialResult jsontext.Value  `json:"partialResult"`
-	IsError       bool            `json:"isError"`
+	Type          string          `json:"type"`                  // Wire record kind.
+	ID            string          `json:"id"`                    // Correlation ID on response frames.
+	Message       jsontext.Value  `json:"message"`               // Raw message payload for start/end events.
+	Aborted       *bool           `json:"aborted"`               // Explicit abort flag on agent_settled frames.
+	ExtensionPath string          `json:"extensionPath"`         // Originating extension or command scope on errors.
+	Event         string          `json:"event"`                 // Failing extension lifecycle event name.
+	Error         string          `json:"error"`                 // Error detail reported by an extension failure.
+	Steering      []string        `json:"steering"`              // Pending steering queue snapshot.
+	FollowUp      []string        `json:"followUp"`              // Pending follow-up queue snapshot.
+	Method        string          `json:"method"`                // UI request method name.
+	NotifyType    string          `json:"notifyType"`            // Notification severity (info, warning, error).
+	Update        AssistantUpdate `json:"assistantMessageEvent"` // Partial assistant delta payload.
+	ToolCallID    string          `json:"toolCallId"`            // Tool call identifier for execution events.
+	ToolName      string          `json:"toolName"`              // Invoked tool name for execution events.
+	Result        jsontext.Value  `json:"result"`                // Final tool execution result JSON.
+	PartialResult jsontext.Value  `json:"partialResult"`         // Intermediate tool execution result JSON.
+	IsError       bool            `json:"isError"`               // Whether the tool execution ended in error.
 }
 
 // Acknowledgment keeps missing success distinct from an explicit refusal.
 type Acknowledgment struct {
-	Command *string      `json:"command"`
-	Success *bool        `json:"success"`
-	Error   string       `json:"error"`
-	Data    ResponseData `json:"data"`
+	Command *string      `json:"command"` // Echoed command name when present.
+	Success *bool        `json:"success"` // Explicit success boolean; nil if malformed/omitted.
+	Error   string       `json:"error"`   // Backend error text accompanying a refusal or failure.
+	Data    ResponseData `json:"data"`    // Structured acknowledgment payload.
 }
 
 // ResponseData holds Pi's reported delivery disposition.
 type ResponseData struct {
-	Disposition string `json:"disposition"`
+	Disposition string `json:"disposition"` // Whether input started, queued, or was handled directly.
 }
 
 // NewScanner returns a line scanner bounded to Pi's maximum JSONL frame size.

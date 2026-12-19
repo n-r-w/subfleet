@@ -21,10 +21,14 @@ import (
 
 // stdioProbe observes a real bridge process and the daemon's HTTP session through a private forwarding listener.
 type stdioProbe struct {
-	command  *mcp.CommandTransport
-	conn     mcp.Connection
+	// command is the underlying subprocess transport being wrapped.
+	command *mcp.CommandTransport
+	// conn retains the live transport connection so tests can close stdin directly.
+	conn mcp.Connection
+	// endpoint is the real daemon base URL targeted after disconnect.
 	endpoint string
-	session  chan string
+	// session captures the first Mcp-Session-Id header returned by the daemon.
+	session chan string
 }
 
 var _ mcp.Transport = (*stdioProbe)(nil)

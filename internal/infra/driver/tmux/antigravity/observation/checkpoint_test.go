@@ -274,23 +274,26 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 func TestFailureClassificationAndFormatting(t *testing.T) {
 	t.Parallel()
 
-	// Arrange representative poisoned-session and account-verification cases.
+	// Act by formatting a poisoned-session diagnostic.
 	poisonedMsg, poisonedNonRes := formatFailureDiagnostic(
 		"Agent execution terminated: INVALID_THINKING_SIGNATURE",
 		[]string{"Agent execution terminated: INVALID_THINKING_SIGNATURE"},
 		"",
 		"",
 	)
+	// Assert it is classified as non-resumable with guidance.
 	require.True(t, poisonedNonRes)
 	require.Contains(t, poisonedMsg, "INVALID_THINKING_SIGNATURE")
 	require.Contains(t, poisonedMsg, "cannot be resumed")
 
+	// Act by formatting an account-verification diagnostic with a verification URL.
 	verifyMsg, verifyNonRes := formatFailureDiagnostic(
 		"Request failed: VALIDATION_REQUIRED",
 		[]string{"Request failed: VALIDATION_REQUIRED"},
 		"https://accounts.google.com/verify?t=1",
 		"",
 	)
+	// Assert it remains resumable and appends the verification URL.
 	require.False(t, verifyNonRes)
 	require.Contains(t, verifyMsg, "Request failed: VALIDATION_REQUIRED")
 	require.Contains(t, verifyMsg, "Verification URL: https://accounts.google.com/verify?t=1")

@@ -5,14 +5,16 @@ import (
 	"strings"
 )
 
+// mentionScore holds the sort key for ranking a file or directory mention candidate.
 type mentionScore struct {
-	tier    int
-	primary int
-	depth   int
-	length  int
-	path    string
+	tier    int    // tier is the primary match-quality rank (lower is better).
+	primary int    // primary breaks ties within a tier by offset, distance, or negative fuzzy score.
+	depth   int    // depth is the number of path separators in the candidate.
+	length  int    // length is the candidate path length excluding a trailing slash.
+	path    string // path is the original candidate path used for final lexical tie-breaking.
 }
 
+// scoreMention computes the ranking score for path against query, returning false when unmatched.
 func scoreMention(path, query string) (mentionScore, bool) {
 	q := strings.TrimPrefix(strings.ReplaceAll(strings.ToLower(strings.TrimSpace(query)), "\\", "/"), "./")
 	isDir := strings.HasSuffix(path, "/")
@@ -47,6 +49,7 @@ func scoreMention(path, query string) (mentionScore, bool) {
 	}, true
 }
 
+// scorePathQuery ranks a query containing a path separator against a candidate path.
 func scorePathQuery(lower, orig, q string) (tier, primary int, ok bool) {
 	const (
 		tierExact = iota
@@ -76,6 +79,7 @@ func scorePathQuery(lower, orig, q string) (tier, primary int, ok bool) {
 	return 0, 0, false
 }
 
+// scoreNameQuery ranks a single-segment query against basename, stem, parent segments, and fuzzy matches.
 func scoreNameQuery(lower, orig, q string, isDir bool) (tier, primary int, ok bool) {
 	const (
 		tierExactBase = iota
@@ -129,6 +133,7 @@ func scoreNameQuery(lower, orig, q string, isDir bool) (tier, primary int, ok bo
 	return 0, 0, false
 }
 
+// compareMention orders two mention scores from best match to worst.
 func compareMention(a, b mentionScore) int {
 	return cmp.Or(
 		cmp.Compare(a.tier, b.tier),
@@ -139,6 +144,7 @@ func compareMention(a, b mentionScore) int {
 	)
 }
 
+// wordBoundaryMatch finds the first occurrence of q in lower aligned to a word boundary in orig.
 func wordBoundaryMatch(orig, lower, q string) (int, bool) {
 	offset := 0
 	for {
@@ -154,6 +160,7 @@ func wordBoundaryMatch(orig, lower, q string) (int, bool) {
 	}
 }
 
+// segmentMatchDistance returns the distance from the nearest matching parent segment to the basename.
 func segmentMatchDistance(lower, q string) (int, bool) {
 	parts := strings.Split(lower, "/")
 	const lastParentOffset = 2
@@ -165,6 +172,7 @@ func segmentMatchDistance(lower, q string) (int, bool) {
 	return 0, false
 }
 
+// isWordBoundary reports whether pos starts a token or camelCase word in orig.
 func isWordBoundary(orig string, pos int) bool {
 	if pos == 0 {
 		return true
@@ -176,6 +184,7 @@ func isWordBoundary(orig string, pos int) bool {
 	return cur >= 'A' && cur <= 'Z' && (prev < 'A' || prev > 'Z')
 }
 
+// fuzzyMatchScore scores a subsequence match of query in lower using boundary and gap weights.
 func fuzzyMatchScore(lower, orig, query string) (int, bool) {
 	const (
 		scoreMatch       = 1

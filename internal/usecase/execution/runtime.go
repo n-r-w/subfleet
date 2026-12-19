@@ -18,30 +18,30 @@ import (
 
 // actor owns transitions and the handle; pending and cancelLoad use the manager lock.
 type actor struct {
-	stoppedBy    string
-	pendingRunID mo.Option[string]
+	stoppedBy    string            // Attribution recorded when stopCommand terminates a turn.
+	pendingRunID mo.Option[string] // Workflow run ID tied to the active start attempt.
 	manager      *Service
-	view         delegation.View
-	saved        SavedLaunch
+	view         delegation.View // Last committed session view.
+	saved        SavedLaunch     // Immutable launch record and latest prompt number.
 	adapter      Driver
-	pending      []command
-	cancelLoad   context.CancelFunc
-	wake         chan struct{}
-	events       chan DriverEvent
-	epoch        uint64
-	turnAttempt  int64 // Last accepted instruction on this handle; admission alone does not replace it.
-	handle       AgentHandle
-	cancelHandle context.CancelFunc
-	cancelSubmit context.CancelFunc
-	busy         bool
-	release      *releaseRequest
-	idleSince    time.Time
-	prompt       string
-	withContext  bool
-	turnKind     string
-	startedAt    time.Time
-	runtime      string
-	startReply   chan commandResult
+	pending      []command          // Queued owner commands guarded by manager.mu.
+	cancelLoad   context.CancelFunc // Cancels an in-flight cold launch read under manager.mu.
+	wake         chan struct{}      // Signals the actor loop when new commands arrive.
+	events       chan DriverEvent   // Ordered stream of events and barriers from the driver.
+	epoch        uint64             // Current handle fence epoch.
+	turnAttempt  int64              // Last accepted instruction on this handle; admission alone does not replace it.
+	handle       AgentHandle        // Live backend handle owned exclusively by this actor.
+	cancelHandle context.CancelFunc // Cancels the lifetime context of the active handle.
+	cancelSubmit context.CancelFunc // Cancels the current submission I/O without killing the handle.
+	busy         bool               // True while the worker goroutine is running a job.
+	release      *releaseRequest    // Active teardown request awaiting worker completion.
+	idleSince    time.Time          // Timestamp when the current handle last became idle.
+	prompt       string             // Prompt text of the candidate awaiting acceptance.
+	withContext  bool               // True when the candidate input included workflow guidance.
+	turnKind     string             // Lifecycle log label for the candidate attempt.
+	startedAt    time.Time          // Start timestamp of the active turn.
+	runtime      string             // Persisted retained runtime identifier, if any.
+	startReply   chan commandResult // Pending reply channel for the active start or send caller.
 }
 
 // newActor allocates the actor mailbox and its lifetime event stream.

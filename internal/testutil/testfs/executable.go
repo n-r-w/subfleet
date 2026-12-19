@@ -6,6 +6,7 @@ import (
 	"syscall"
 )
 
+// executableMode grants owner read, write, and execute permissions for test fixture scripts.
 const executableMode os.FileMode = 0o700
 
 // WriteExecutable writes an executable test fixture while holding

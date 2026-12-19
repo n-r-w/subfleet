@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
+// Canonical tool payload keys, kinds, and title prefixes used during normalization.
 const (
 	keyCommand         = "command"
 	keyWorkingDir      = "working_dir"
@@ -28,9 +29,12 @@ const (
 
 // rawToolMeta extracts title, kind, and update type from a raw ACP tool_call object.
 type rawToolMeta struct {
+	// SessionUpdate is the ACP update kind (for example, tool_call or tool_call_update).
 	SessionUpdate string `json:"sessionUpdate"`
-	Title         string `json:"title"`
-	Kind          string `json:"kind"`
+	// Title is the human-readable tool call title emitted by the peer.
+	Title string `json:"title"`
+	// Kind is the ACP tool category string (for example, execute or other).
+	Kind string `json:"kind"`
 }
 
 // normalizeToolCall rewrites Antigravity mixed-case tool keys to snake_case and resolves tool name and subject.
@@ -59,6 +63,7 @@ func unwrapLazyMCP(payload updates.ToolCallPayload, meta rawToolMeta) (updates.T
 	return unwrapLazyMCPTitle(payload, meta)
 }
 
+// unwrapLazyMCPArgs extracts the canonical MCP tool name and arguments from a call_mcp_tool payload.
 func unwrapLazyMCPArgs(payload updates.ToolCallPayload, title string) (updates.ToolCallPayload, bool) {
 	toolName, ok := payload.Args[keyToolName].(string)
 	toolName = strings.TrimSpace(toolName)
@@ -84,6 +89,7 @@ func unwrapLazyMCPArgs(payload updates.ToolCallPayload, title string) (updates.T
 	return payload, true
 }
 
+// flattenLazyArguments converts a lazy MCP Arguments object into normalized snake_case keys.
 func flattenLazyArguments(raw any) map[string]any {
 	rawArgs, ok := raw.(map[string]any)
 	if !ok {
@@ -95,6 +101,7 @@ func flattenLazyArguments(raw any) map[string]any {
 	return normalizeArgs(rawArgs)
 }
 
+// unwrapLazyMCPTitle strips the MCP Tool prefix from lazy MCP call titles.
 func unwrapLazyMCPTitle(payload updates.ToolCallPayload, meta rawToolMeta) (updates.ToolCallPayload, bool) {
 	after, ok := strings.CutPrefix(meta.Title, mcpToolTitlePrefix)
 	if !ok {

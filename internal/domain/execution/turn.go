@@ -82,9 +82,13 @@ func (a Attempt) SubmissionFailure(code string, cause error) FailureError {
 
 // Settlement is the outcome produced by the backend's terminal observation.
 type Settlement struct {
-	Response     string
-	Failure      error
-	Stopped      bool
+	// Response is the assistant's final text when the turn completed without error.
+	Response string
+	// Failure holds the terminal error reported by the backend, if any.
+	Failure error
+	// Stopped reports that the turn ended due to an explicit interruption.
+	Stopped bool
+	// NonResumable reports that the session cannot safely continue on its existing backend state.
 	NonResumable bool
 }
 

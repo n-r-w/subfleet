@@ -21,20 +21,20 @@ const (
 
 // AgentDefinition describes an Antigravity Markdown agent file to render.
 type AgentDefinition struct {
-	Name          string
-	Description   string
-	Tools         *[]string
-	HeaderComment string
-	Body          string
+	Name          string    // Name is the agent identifier written to frontmatter.
+	Description   string    // Description summarizes the agent's role.
+	Tools         *[]string // Tools is the optional allowlist; nil omits the key and empty writes [].
+	HeaderComment string    // HeaderComment is placed directly after the closing frontmatter delimiter.
+	Body          string    // Body is the optional Markdown instruction body.
 }
 
 // frontMatter is Antigravity's native agent definition YAML header.
 type frontMatter struct {
-	Name        string    `yaml:"name"`
-	Description string    `yaml:"description"`
-	MainAgent   bool      `yaml:"mainAgent"`
-	Subagent    bool      `yaml:"subagent"`
-	Tools       *[]string `yaml:"tools,omitempty"`
+	Name        string    `yaml:"name"`            // Name is the agent identifier.
+	Description string    `yaml:"description"`     // Description summarizes the agent's role.
+	MainAgent   bool      `yaml:"mainAgent"`       // MainAgent marks the definition as a main agent.
+	Subagent    bool      `yaml:"subagent"`        // Subagent marks the definition as a subagent.
+	Tools       *[]string `yaml:"tools,omitempty"` // Tools is the optional tools allowlist.
 }
 
 // RenderAgentDefinition renders an Antigravity Markdown agent file with YAML frontmatter,

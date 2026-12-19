@@ -9,6 +9,7 @@ import (
 	"strings"
 )
 
+// Permissions and filename template for per-launch diagnostic logs.
 const (
 	logDirPerm    os.FileMode = 0o700
 	logFilePerm   os.FileMode = 0o600

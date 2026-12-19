@@ -12,31 +12,52 @@ import (
 
 // savedHistoryRecord reads optional members without changing the existing event writer's omission rules.
 type savedHistoryRecord struct {
-	BackendID        *string               `json:"backend_session_id"`
-	Prompt           *string               `json:"prompt"`
-	Kind             *execution.OutputKind `json:"kind"`
-	Text             *string               `json:"text"`
-	Tool             *string               `json:"tool"`
-	ToolID           *string               `json:"tool_id"`
-	ToolSubject      *string               `json:"tool_subject"`
-	ToolArgs         map[string]any        `json:"tool_args"`
-	Failed           *bool                 `json:"is_error"`
-	StoppedBy        *string               `json:"stopped_by"`
-	Outcome          *execution.Outcome    `json:"outcome"`
-	Response         *string               `json:"response"`
-	Failure          *savedHistoryFailure  `json:"failure"`
-	Detail           *string               `json:"detail"`
-	PaneScreen       *string               `json:"pane_screen"`
-	HandlerID        *string               `json:"handler_id"`
-	InstalledVersion *string               `json:"installed_version"`
+	// BackendID stores the backend-native session identifier when recorded.
+	BackendID *string `json:"backend_session_id"`
+	// Prompt stores the submitted user or turn prompt text.
+	Prompt *string `json:"prompt"`
+	// Kind classifies an assistant or tool output event.
+	Kind *execution.OutputKind `json:"kind"`
+	// Text stores output or status message content.
+	Text *string `json:"text"`
+	// Tool stores the invoked tool name.
+	Tool *string `json:"tool"`
+	// ToolID stores the backend call identifier for a tool event.
+	ToolID *string `json:"tool_id"`
+	// ToolSubject stores the human-readable target summary of a tool call.
+	ToolSubject *string `json:"tool_subject"`
+	// ToolArgs stores decoded JSON arguments passed to the tool.
+	ToolArgs map[string]any `json:"tool_args"`
+	// Failed reports whether the event or tool call ended in error.
+	Failed *bool `json:"is_error"`
+	// StoppedBy identifies the actor or mechanism that terminated the turn or session.
+	StoppedBy *string `json:"stopped_by"`
+	// Outcome records the terminal outcome of a turn or session.
+	Outcome *execution.Outcome `json:"outcome"`
+	// Response stores the final assistant response captured on completion.
+	Response *string `json:"response"`
+	// Failure stores structured diagnostic details for a failed event.
+	Failure *savedHistoryFailure `json:"failure"`
+	// Detail stores auxiliary diagnostic or state-transition context.
+	Detail *string `json:"detail"`
+	// PaneScreen stores a captured terminal screen snapshot when available.
+	PaneScreen *string `json:"pane_screen"`
+	// HandlerID identifies the driver handler that executed the session.
+	HandlerID *string `json:"handler_id"`
+	// InstalledVersion records the detected backend CLI version.
+	InstalledVersion *string `json:"installed_version"`
 }
 
 // savedHistoryFailure reads the original diagnostic and retains the presence of its optional classification.
 type savedHistoryFailure struct {
-	Code           string `json:"code"`
-	Message        string `json:"message"`
-	Uncertain      bool   `json:"uncertain"`
-	MayHaveEffects *bool  `json:"may_have_effects"`
+	// Code is the machine-readable failure classification.
+	Code string `json:"code"`
+	// Message is the human-readable failure text.
+	Message string `json:"message"`
+	// Uncertain reports whether the failure leaves execution state ambiguous.
+	Uncertain bool `json:"uncertain"`
+	// MayHaveEffects reports whether the failed operation might have produced side effects.
+	MayHaveEffects *bool `json:"may_have_effects"`
 }
 
 // decodeHistoryFacts converts the persisted representation to neutral values for inspection.

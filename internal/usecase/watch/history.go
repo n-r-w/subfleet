@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
+// Transcript heading and status format templates.
 const (
 	promptHeading         = "▸  Prompt · Turn %d"               // promptHeading labels the recorded prompt and its turn.
 	answerHeading         = "●  Assistant"                      // answerHeading labels Markdown output.
@@ -33,8 +34,8 @@ const (
 
 // history delegates transcript projection to transcript.Projector and adapts semantic entries to viewdata.
 type history struct {
-	projector transcript.Projector
-	entries   []viewdata.Entry
+	projector transcript.Projector // Semantic transcript projector tracking revisions and subagent roles.
+	entries   []viewdata.Entry     // Projected viewdata entries kept in arrival order.
 }
 
 // Snapshot returns the current projected transcript entries, learned roles, and mutation counters.
@@ -77,6 +78,7 @@ func (h *history) Apply(event *execution.HistoryEvent) {
 	}
 }
 
+// mapTranscriptEntry converts one semantic transcript entry into a watch viewdata entry.
 func mapTranscriptEntry(e *transcript.Entry) viewdata.Entry {
 	out := viewdata.Entry{
 		Kind:       viewdata.PlainEntry,
@@ -123,6 +125,7 @@ func mapTranscriptEntry(e *transcript.Entry) viewdata.Entry {
 	return out
 }
 
+// mapPlainEntryContent resolves the heading and detail text for non-structured transcript entries.
 func mapPlainEntryContent(e *transcript.Entry) (title, detail string) {
 	switch e.Kind {
 	case transcript.Thinking:
@@ -151,6 +154,7 @@ func mapPlainEntryContent(e *transcript.Entry) (title, detail string) {
 	}
 }
 
+// formatToolTitle formats the tool row heading according to its execution state.
 func formatToolTitle(e *transcript.Entry) string {
 	switch e.ToolState {
 	case transcript.ToolSucceeded:
@@ -164,6 +168,7 @@ func formatToolTitle(e *transcript.Entry) string {
 	}
 }
 
+// mapEntryStatus translates a transcript entry status into the corresponding viewdata status.
 func mapEntryStatus(status transcript.EntryStatus) viewdata.EntryStatus {
 	switch status {
 	case transcript.StatusNeutral:
@@ -183,6 +188,7 @@ func mapEntryStatus(status transcript.EntryStatus) viewdata.EntryStatus {
 	}
 }
 
+// mapToolArgs converts transcript tool arguments into viewdata key-value pairs.
 func mapToolArgs(args []transcript.ToolArgument) []viewdata.ToolArgument {
 	if args == nil {
 		return nil
@@ -197,6 +203,7 @@ func mapToolArgs(args []transcript.ToolArgument) []viewdata.ToolArgument {
 	return out
 }
 
+// mapDomainWorkflowOption converts an optional domain workflow event into viewdata format.
 func mapDomainWorkflowOption(src mo.Option[workflow.Event]) mo.Option[viewdata.WorkflowEvent] {
 	ev, ok := src.Get()
 	if !ok {
@@ -219,6 +226,7 @@ func mapDomainWorkflowOption(src mo.Option[workflow.Event]) mo.Option[viewdata.W
 	})
 }
 
+// mapDomainStageRef converts an optional domain workflow stage reference into viewdata format.
 func mapDomainStageRef(src mo.Option[workflow.StageRef]) mo.Option[viewdata.WorkflowStage] {
 	st, ok := src.Get()
 	if !ok {
@@ -230,6 +238,7 @@ func mapDomainStageRef(src mo.Option[workflow.StageRef]) mo.Option[viewdata.Work
 	})
 }
 
+// mapSubagentCallOption converts an optional semantic subagent call into viewdata format.
 func mapSubagentCallOption(src mo.Option[transcript.SubagentCall]) mo.Option[viewdata.SubagentCall] {
 	c, ok := src.Get()
 	if !ok {
@@ -263,6 +272,7 @@ func mapSubagentCallOption(src mo.Option[transcript.SubagentCall]) mo.Option[vie
 	})
 }
 
+// mapSubagentCallState translates a semantic subagent call state into viewdata format.
 func mapSubagentCallState(state transcript.SubagentCallState) viewdata.SubagentCallState {
 	switch state {
 	case transcript.SubagentPending:
@@ -276,6 +286,7 @@ func mapSubagentCallState(state transcript.SubagentCallState) viewdata.SubagentC
 	}
 }
 
+// mapSubagentListItems converts subagent role list entries into viewdata format.
 func mapSubagentListItems(items []transcript.SubagentListItem) []viewdata.SubagentListItem {
 	if items == nil {
 		return nil
@@ -290,6 +301,7 @@ func mapSubagentListItems(items []transcript.SubagentListItem) []viewdata.Subage
 	return out
 }
 
+// mapSubagentWorkflowItems converts available workflow entries into viewdata format.
 func mapSubagentWorkflowItems(items []transcript.SubagentWorkflowItem) []viewdata.SubagentWorkflowItem {
 	if items == nil {
 		return nil
@@ -304,6 +316,7 @@ func mapSubagentWorkflowItems(items []transcript.SubagentWorkflowItem) []viewdat
 	return out
 }
 
+// mapSubagentWaitResults converts subagent wait outcomes into viewdata format.
 func mapSubagentWaitResults(items []transcript.SubagentWaitResult) []viewdata.SubagentWaitResult {
 	if items == nil {
 		return nil
@@ -319,6 +332,7 @@ func mapSubagentWaitResults(items []transcript.SubagentWaitResult) []viewdata.Su
 	return out
 }
 
+// mapSubagentStatusSessions converts subagent status session summaries into viewdata format.
 func mapSubagentStatusSessions(items []transcript.SubagentStatusSession) []viewdata.SubagentStatusSession {
 	if items == nil {
 		return nil
@@ -341,6 +355,7 @@ func eventLabel(kind execution.EventKind) string {
 	return collapseWhitespace(strings.ReplaceAll(string(kind), "_", " "))
 }
 
+// collapseWhitespace normalizes line endings and collapses consecutive whitespace into single spaces.
 func collapseWhitespace(text string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(text, "\r\n", "\n")), " ")
 }

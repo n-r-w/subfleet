@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
+// reviewTarget builds a ReviewTarget from a task ID and optional session ID pointer.
 func reviewTarget(id string, session *string) ReviewTarget {
 	return ReviewTarget{
 		TaskID:    id,
@@ -133,6 +134,7 @@ func (s *Service) GetDiff(ctx context.Context, req webapi.GetDiffRequestObject) 
 	}
 }
 
+// mapChange converts a domain Git change entry into its Web API model.
 func mapChange(f review.Change) webapi.WebChange {
 	return webapi.WebChange{
 		Path:       f.Path,
@@ -144,6 +146,7 @@ func mapChange(f review.Change) webapi.WebChange {
 	}
 }
 
+// mapLayer converts a staged or worktree change layer into its Web API model.
 func mapLayer(layer review.Layer) webapi.WebChangeLayer {
 	var counts *webapi.WebLineCounts
 	if lines, ok := layer.Lines.Get(); ok {
@@ -155,6 +158,7 @@ func mapLayer(layer review.Layer) webapi.WebChangeLayer {
 	}
 }
 
+// reviewError maps a review error to its Web API detail and HTTP status code.
 func reviewError(err error) (detail webapi.WebReviewError, status int) {
 	code, status := reviewCode(err)
 	return webapi.WebReviewError{
@@ -165,6 +169,7 @@ func reviewError(err error) (detail webapi.WebReviewError, status int) {
 	}, status
 }
 
+// reviewCode maps known review domain errors to machine-readable codes and HTTP statuses.
 func reviewCode(err error) (code webapi.WebReviewErrorCode, status int) {
 	switch {
 	case errors.Is(err, ErrUnknownTask):

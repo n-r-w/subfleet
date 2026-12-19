@@ -20,14 +20,14 @@ import (
 
 // Pi CLI flag constants and delimiters.
 const (
-	argMode         = "--mode"    // argMode selects the native protocol.
-	rpcMode         = "rpc"       // rpcMode enables Pi's JSONL interface.
-	argApprove      = "--approve" // argApprove lets the configured Pi role run without a terminal.
-	ArgFork         = "--fork"    // ArgFork creates a transcript from a source conversation.
-	ArgEndOptions   = "--"        // ArgEndOptions makes the remaining Pi arguments positional.
-	argExtension    = "--extension"
-	shortExtension  = "-e"
-	sessionPath     = "--session"
+	argMode         = "--mode"                 // argMode selects the native protocol.
+	rpcMode         = "rpc"                    // rpcMode enables Pi's JSONL interface.
+	argApprove      = "--approve"              // argApprove lets the configured Pi role run without a terminal.
+	ArgFork         = "--fork"                 // ArgFork creates a transcript from a source conversation.
+	ArgEndOptions   = "--"                     // ArgEndOptions makes the remaining Pi arguments positional.
+	argExtension    = "--extension"            // argExtension loads a Pi extension module.
+	shortExtension  = "-e"                     // shortExtension is the short form of argExtension.
+	sessionPath     = "--session"              // sessionPath selects an explicit session file path.
 	ArgSessionID    = "--session-id"           // ArgSessionID supplies the reserved conversation ID.
 	argSessionDir   = "--session-dir"          // argSessionDir selects native state storage.
 	ArgModel        = common.ModelFlag         // ArgModel selects the configured model.
@@ -44,18 +44,18 @@ const (
 
 // Snapshot stores the executable and immutable structured settings of one Pi launch.
 type Snapshot struct {
-	Executable          string            `json:"executable"`
-	ExtraArgs           []string          `json:"extra_args"`
-	Env                 map[string]string `json:"env"`
-	SessionDir          string            `json:"session_dir"`
-	Model               string            `json:"model"`
-	Thinking            string            `json:"thinking"`
-	Tools               []string          `json:"tools"`
-	ExcludeTools        []string          `json:"exclude_tools"`
-	UseAgent            string            `json:"use_agent"`
-	Instructions        string            `json:"instructions"`
-	InstructionsFile    string            `json:"instructions_file"`
-	ReplaceSystemPrompt bool              `json:"replace_system_prompt"`
+	Executable          string            `json:"executable"`            // Absolute path to the Pi binary.
+	ExtraArgs           []string          `json:"extra_args"`            // Validated user-supplied CLI flags.
+	Env                 map[string]string `json:"env"`                   // Additional environment variables.
+	SessionDir          string            `json:"session_dir"`           // Native session storage directory.
+	Model               string            `json:"model"`                 // Configured model identifier.
+	Thinking            string            `json:"thinking"`              // Configured thinking level.
+	Tools               []string          `json:"tools"`                 // Explicitly allowed tool names.
+	ExcludeTools        []string          `json:"exclude_tools"`         // Explicitly excluded tool names.
+	UseAgent            string            `json:"use_agent"`             // Optional named Pi subagent.
+	Instructions        string            `json:"instructions"`          // Inline role instructions text.
+	InstructionsFile    string            `json:"instructions_file"`     // Path to role instructions file.
+	ReplaceSystemPrompt bool              `json:"replace_system_prompt"` // Replaces native system prompt when true.
 }
 
 // DecodeSnapshot checks saved runtime data independently of the current YAML configuration.

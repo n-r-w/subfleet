@@ -130,6 +130,7 @@ func (s *Service) ChangeChat(
 	})
 }
 
+// readChat loads the current managed conversation state, active attempt, and pending controls inside tx.
 func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, error) {
 	const query = `SELECT o.physical_cwd,o.managed_epoch,c.settings,coalesce(c.prepared,''),
  coalesce(c.native_id,''),c.provisional_id,
@@ -174,6 +175,7 @@ func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, err
 	return r, err
 }
 
+// storeChat applies binding updates, title edits, attempts, controls, and conversation revision changes.
 func storeChat(ctx context.Context, tx *sql.Tx, prev uc.ManagedRecord, c uc.ManagedChange) (chat.State, error) {
 	r := c.Record
 	v := r.State
@@ -256,6 +258,7 @@ func persistAttempt(ctx context.Context, tx *sql.Tx, prev chat.State, r uc.Manag
 	return nil
 }
 
+// updateConversation advances the revision optimistically, records its event, and closes receipts.
 func updateConversation(
 	ctx context.Context,
 	tx *sql.Tx,

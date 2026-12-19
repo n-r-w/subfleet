@@ -17,13 +17,19 @@ const historyPageSize = 64
 type history struct {
 	service *Service
 
-	live   bool
+	// live reports whether the stream stays open waiting for new events at the tail.
+	live bool
+	// cursor tracks the session ID, last delivered sequence, upper bound, and page size.
 	cursor EventQuery
-	scope  Scope
-	wake   <-chan struct{}
+	// scope restricts history visibility to the caller's resolved filter.
+	scope Scope
+	// wake receives coalesced commit notifications when live is true.
+	wake <-chan struct{}
 
+	// release unsubscribes wake from the live source when the stream closes.
 	release func()
-	page    []execution.HistoryEvent
+	// page buffers the remaining events from the latest repository read.
+	page []execution.HistoryEvent
 }
 
 var _ controller.HistoryStream = (*history)(nil)

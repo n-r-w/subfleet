@@ -91,6 +91,7 @@ func TestSubagentInitLeavesRawResultEmptyAndParsesLists(t *testing.T) {
 func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
 	t.Parallel()
 
+	// Arrange a zero-value projector.
 	var p Projector
 
 	// Act 1: subagent_list.

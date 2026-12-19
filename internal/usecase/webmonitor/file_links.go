@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
 )
 
+// fileLinks resolves candidate file targets and issues origin-scoped grants for allowed paths.
 func (s *Service) fileLinks(
 	targets []fileref.Target,
 	origin webcontroller.FileOrigin,
@@ -30,6 +31,7 @@ func (s *Service) fileLinks(
 	return links
 }
 
+// taskActivity adapts a durable activity row and extracts file links for complete managed chat messages.
 func (s *Service) taskActivity(taskID string, row *ActivityRow) webcontroller.TaskActivity {
 	var targets []fileref.Target
 	// Only complete managed messages carry links. A fragment may not yet contain a full path.
@@ -60,6 +62,7 @@ func (s *Service) taskActivity(taskID string, row *ActivityRow) webcontroller.Ta
 	}
 }
 
+// toolTargets extracts bounded, non-glob file targets from a normalized tool argument key/value pair.
 func toolTargets(key, value string) []fileref.Target {
 	key = strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "_", ""), "-", ""))
 	candidates := argumentValues(key, value)
@@ -101,6 +104,7 @@ const (
 	argChanges         = "changes"
 )
 
+// argumentValues parses raw tool argument strings into candidate file paths for allowlisted keys or file URIs.
 func argumentValues(key, raw string) []string {
 	value := strings.TrimSpace(raw)
 	multiline := strings.ContainsAny(raw, "\r\n")

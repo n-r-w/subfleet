@@ -18,11 +18,13 @@ import (
 
 // Service verifies caller identities and issues durable orchestrator credentials.
 type Service struct {
-	repo     Repository
-	dirs     ProjectDirResolver
-	faults   WriteFaultReader
-	now      func() time.Time
-	mu       sync.Mutex
+	repo   Repository
+	dirs   ProjectDirResolver
+	faults WriteFaultReader
+	now    func() time.Time
+	// mu guards listings.
+	mu sync.Mutex
+	// listings maps active attempt verifier keys to their live bridge discovery state.
 	listings map[string]bridgeListing
 }
 

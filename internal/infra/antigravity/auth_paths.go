@@ -8,6 +8,7 @@ import (
 	"strings"
 )
 
+// Antigravity installation-root discovery flags, environment keys, and directory names.
 const (
 	geminiDirFlag = "--gemini-dir"
 	geminiHome    = "GEMINI_CLI_HOME"
@@ -57,6 +58,7 @@ func NewAuthPathDenier(extraRoots func() []string) func(string) bool {
 	return authPathDenier(home, realHome, runtime.GOOS, ProtectedEnvAndFlagRoots(env, nil), extraRoots)
 }
 
+// authPathDenier builds a lexical path denier scoped to canonicalized installation roots.
 func authPathDenier(home, realHome, platform string, envRoots []string, extraRoots func() []string) func(string) bool {
 	home = normalizePath(home, platform)
 	realHome = normalizePath(realHome, platform)
@@ -98,6 +100,7 @@ func authPathDenier(home, realHome, platform string, envRoots []string, extraRoo
 	}
 }
 
+// normalizePath cleans path and applies Darwin case and /private alias normalization.
 func normalizePath(path, platform string) string {
 	path = filepath.Clean(path)
 	if platform != darwinOS {
@@ -114,6 +117,7 @@ func normalizePath(path, platform string) string {
 	return path
 }
 
+// mostSpecificRoot returns root when it is an absolute prefix of path longer than current.
 func mostSpecificRoot(path, current, root string) string {
 	if len(root) > len(current) && filepath.IsAbs(root) &&
 		(path == root || strings.HasPrefix(path, strings.TrimSuffix(root, "/")+"/")) {
@@ -122,6 +126,7 @@ func mostSpecificRoot(path, current, root string) string {
 	return current
 }
 
+// deniedByRoot reports whether path under root falls outside the allowed config and brain entries.
 func deniedByRoot(path, root string) bool {
 	rel := strings.TrimPrefix(strings.TrimPrefix(path, root), "/")
 	switch rel {

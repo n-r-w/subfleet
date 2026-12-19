@@ -34,13 +34,19 @@ const (
 	hookManagedByHooksFlagDescription = "Omit hidden discovery tools (init, subagent_list, workflow_list) from hook rules."
 )
 
+// hookCmd defines the CLI arguments and flags for the hook subcommand.
 type hookCmd struct {
+	// Client is the orchestrator client name emitting the hook event.
 	Client string `arg:"" help:"Orchestrator client name."`
-	Event  string `arg:"" help:"Client lifecycle hook event."`
+	// Event is the client lifecycle hook event name.
+	Event string `arg:"" help:"Client lifecycle hook event."`
 
-	URL            string `help:"${url_help}"          default:"${default_url}" short:"u"`
-	StateDir       string `help:"${state_dir_help}"                                       placeholder:"PATH"`
-	ManagedByHooks bool   `help:"${hook_managed_help}"`
+	// URL is the running local daemon base URL.
+	URL string `help:"${url_help}" default:"${default_url}" short:"u"`
+	// StateDir overrides the local hook state directory when non-empty.
+	StateDir string `help:"${state_dir_help}" placeholder:"PATH"`
+	// ManagedByHooks omits hidden discovery tools from injected hook rules.
+	ManagedByHooks bool `help:"${hook_managed_help}"`
 }
 
 // hookShouldFailOpen reports whether a parse error occurred after parsing hook <client> <event>.

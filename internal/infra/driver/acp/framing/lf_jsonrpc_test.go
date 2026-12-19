@@ -106,12 +106,13 @@ func TestEnvelopeResponse(t *testing.T) {
 func TestIDMatchesAndWriters(t *testing.T) {
 	t.Parallel()
 
-	// Arrange IDs and an output buffer.
+	// Act and Assert numeric/string ID matching behavior.
 	require.True(t, framing.IDMatches(jsontext.Value("42"), 42))
 	require.True(t, framing.IDMatches(jsontext.Value(`"42"`), 42))
 	require.False(t, framing.IDMatches(jsontext.Value("41"), 42))
 	require.False(t, framing.IDMatches(nil, 42))
 
+	// Arrange an output buffer for frame serialization.
 	var buf bytes.Buffer
 
 	// Act by writing a request, notification, result, and error frame.

@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Fixture file and session names shared across the private Antigravity environment.
 const (
 	agySocketFile = "tmux-socket"
 	agyNativeDir  = "native"
@@ -35,11 +36,16 @@ const (
 
 // Fixture owns a private terminal server and its synthetic CLI.
 type Fixture struct {
-	dir       string
-	t         *testing.T
-	original  string
+	// dir is the physical case directory containing native state and wrappers.
+	dir string
+	// t registers fixture cleanup and skips when prerequisites are missing.
+	t *testing.T
+	// original is the primary private tmux temporary directory.
+	original string
+	// relocated is the alternate private tmux directory for same-label isolation checks.
 	relocated string
-	decoy     string
+	// decoy is the socket path of the unrelated tmux server sharing the same label.
+	decoy string
 }
 
 // New prepares Antigravity paths under the physical case directory.
@@ -55,7 +61,9 @@ func New(t *testing.T, dir string) *Fixture {
 
 // PrepareRequest controls which private tmux commands can be faulted.
 type PrepareRequest struct {
-	TerminalFaults   bool `json:"terminal_faults"`
+	// TerminalFaults installs a forwarding tmux wrapper that can inject faults and audit verbs.
+	TerminalFaults bool `json:"terminal_faults"`
+	// PrivateSocketDir starts a second decoy tmux server sharing the same socket label.
 	PrivateSocketDir bool `json:"private_socket_dir"`
 }
 

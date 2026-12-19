@@ -122,6 +122,7 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 	}, nil
 }
 
+// mapTaskProject converts a domain TaskProject into its Web API model.
 func mapTaskProject(project TaskProject) webapi.WebTaskProject {
 	return webapi.WebTaskProject{
 		Key:  project.Key,
@@ -130,6 +131,7 @@ func mapTaskProject(project TaskProject) webapi.WebTaskProject {
 	}
 }
 
+// mapTask converts a domain Task header into its Web API model.
 func mapTask(task *Task) webapi.WebTask {
 	var run *webapi.WebTaskWorkflow
 	if w, ok := task.Workflow.Get(); ok {
@@ -153,6 +155,7 @@ func mapTask(task *Task) webapi.WebTask {
 	}
 }
 
+// mapTaskWorkflow converts a domain TaskWorkflow summary into its Web API model.
 func mapTaskWorkflow(run *TaskWorkflow) webapi.WebTaskWorkflow {
 	return webapi.WebTaskWorkflow{
 		RunId:        run.RunID,
@@ -169,6 +172,7 @@ func mapTaskWorkflow(run *TaskWorkflow) webapi.WebTaskWorkflow {
 	}
 }
 
+// mapTaskActivity converts a domain TaskActivity record into its Web API model.
 func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 	var event *webapi.WorkflowEvent
 	if value, ok := item.Workflow.Get(); ok {

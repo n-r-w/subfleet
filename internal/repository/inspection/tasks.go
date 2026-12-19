@@ -29,6 +29,7 @@ const taskRuns = `runs AS (
  WHERE o.task_id IS NOT NULL OR (r.session_id IS NULL AND r.orchestrator_id IS NULL)
 )`
 
+// runOrder sorts active and standalone workflow runs ahead of older or delegated runs.
 const runOrder = `(status='` + workflow.Active + `') DESC, (session_id IS NULL) DESC,
  updated_at_ms DESC, cursor DESC, id`
 
@@ -107,6 +108,7 @@ func (s *Service) ListTaskRows(ctx context.Context, faults []webmonitor.FaultOve
 	return scanTasks(rows)
 }
 
+// scanTasks decodes navigation rows returned by taskNavigation queries.
 func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	var tasks []webmonitor.TaskRow
@@ -216,6 +218,7 @@ func (s *Service) ReadTask(
 	}, true, nil
 }
 
+// taskWorkflows lists all workflow runs associated with task id in runOrder.
 func taskWorkflows(ctx context.Context, tx *sql.Tx, id string) (_ []webmonitor.RunRow, err error) {
 	const query = `WITH ` + taskRuns + ` SELECT id,workflow_id,stage_id,status,description,cwd,physical_cwd,
  stage_summary,session_id,reason,revision FROM runs WHERE task_id=? ORDER BY ` + runOrder

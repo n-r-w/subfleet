@@ -25,7 +25,9 @@ type Repository interface {
 
 // BoundOwner includes the ownership facts needed for continuation discovery.
 type BoundOwner struct {
-	Binding              delegation.ManagedBinding
+	// Binding is the authenticated managed root binding.
+	Binding delegation.ManagedBinding
+	// HasSessions and HasRuns report whether the owner has existing sessions or workflow runs.
 	HasSessions, HasRuns bool
 }
 
@@ -42,10 +44,16 @@ type WriteFaultReader interface {
 
 // NewOrchestrator holds the durable credential verifier and optional workspace origin of an owner.
 type NewOrchestrator struct {
+	// ParentSessionID binds a delegated orchestrator to its parent session, if any.
 	ParentSessionID mo.Option[string]
-	TokenHash       string
-	InitializedAt   time.Time
-	CWD             mo.Option[string]
-	PhysicalCWD     mo.Option[string]
-	GitCommonDir    mo.Option[string]
+	// TokenHash stores the SHA-256 hex verifier for the issued bearer token.
+	TokenHash string
+	// InitializedAt records when the orchestrator credential was created.
+	InitializedAt time.Time
+	// CWD holds the raw working directory reported for a root orchestrator, if known.
+	CWD mo.Option[string]
+	// PhysicalCWD holds the resolved physical working directory for a root orchestrator, if known.
+	PhysicalCWD mo.Option[string]
+	// GitCommonDir holds the resolved Git common directory for a root orchestrator, if known.
+	GitCommonDir mo.Option[string]
 }

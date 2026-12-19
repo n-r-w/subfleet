@@ -207,6 +207,7 @@ func TestServiceInstall(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
+				// Arrange mocked Store returning the conflicting target file state.
 				ctrl := gomock.NewController(t)
 				store := NewMockStore(ctrl)
 				cfgDir := "/tmp/gemini"
@@ -219,6 +220,7 @@ func TestServiceInstall(t *testing.T) {
 				}, nil)
 				store.EXPECT().InspectFile(agentPath).Return(tc.fileState, nil)
 
+				// Act run install against the conflicting target.
 				svc := New(store)
 				_, err := svc.Setup(t.Context(), setupuc.Options{
 					BinaryPath: "/bin/subfleet",
@@ -232,6 +234,8 @@ func TestServiceInstall(t *testing.T) {
 						ClientSettings:  mo.None[[]byte](),
 					}),
 				})
+
+				// Assert pre-flight rejects the target before touching config files.
 				require.ErrorContains(t, err, tc.wantErr)
 			})
 		}
@@ -240,11 +244,14 @@ func TestServiceInstall(t *testing.T) {
 	t.Run("rejects empty binary path and canceled context", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange mocked Store with a resolved config directory.
 		ctrl := gomock.NewController(t)
 		store := NewMockStore(ctrl)
 		store.EXPECT().ResolveConfigDir("").Return("/tmp/gemini", nil)
 
 		svc := New(store)
+
+		// Act & Assert empty binary path returns an error.
 		_, err := svc.Setup(t.Context(), setupuc.Options{
 			BinaryPath:        "   ",
 			ConfigDir:         "",
@@ -254,6 +261,7 @@ func TestServiceInstall(t *testing.T) {
 		})
 		require.ErrorContains(t, err, "binary path")
 
+		// Act & Assert canceled context returns context.Canceled immediately.
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		_, err = svc.Setup(ctx, setupuc.Options{
@@ -333,6 +341,7 @@ func TestServiceUninstall(t *testing.T) {
 	t.Run("reports unchanged target only when configured and no managed agents exist", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange mocked Store with no managed agents and unchanged MCP/hooks plans.
 		ctrl := gomock.NewController(t)
 		store := NewMockStore(ctrl)
 		cfgDir := "/tmp/gemini"
@@ -365,6 +374,7 @@ func TestServiceUninstall(t *testing.T) {
 			Updated: nil,
 		}, nil)
 
+		// Act run dry-run uninstall with configured orchestrator instructions.
 		svc := New(store)
 		actions, err := svc.Setup(t.Context(), setupuc.Options{
 			BinaryPath: "",
@@ -378,6 +388,8 @@ func TestServiceUninstall(t *testing.T) {
 				ClientSettings:  mo.None[[]byte](),
 			}),
 		})
+
+		// Assert all three targets report unchanged.
 		require.NoError(t, err)
 		require.Equal(t, []setupuc.Action{
 			{Kind: setupuc.ActionUnchanged, Path: mcpPath},
@@ -389,6 +401,7 @@ func TestServiceUninstall(t *testing.T) {
 	t.Run("refuses uninstall on unmarked foreign target before touching MCP or hooks", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange mocked Store with an unmarked foreign agent file at the target path.
 		ctrl := gomock.NewController(t)
 		store := NewMockStore(ctrl)
 		cfgDir := "/tmp/gemini"
@@ -405,6 +418,7 @@ func TestServiceUninstall(t *testing.T) {
 			Content: []byte("foreign content"),
 		}, nil)
 
+		// Act run uninstall against the foreign target.
 		svc := New(store)
 		_, err := svc.Setup(t.Context(), setupuc.Options{
 			BinaryPath: "",
@@ -418,6 +432,8 @@ func TestServiceUninstall(t *testing.T) {
 				ClientSettings:  mo.None[[]byte](),
 			}),
 		})
+
+		// Assert uninstall refuses removal before planning MCP or hooks.
 		require.ErrorContains(t, err, "refusing to remove")
 	})
 }

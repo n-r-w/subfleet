@@ -24,11 +24,11 @@ const (
 
 // releaseRequest retains the command reply while cleanup runs independently.
 type releaseRequest struct {
-	lateHandle AgentHandle // Acquired after the fence; only the release worker may use it.
-	reason     releaseReason
-	reply      chan commandResult
-	loss       error
-	writeFault error
+	lateHandle AgentHandle        // Acquired after the fence; only the release worker may use it.
+	reason     releaseReason      // Cause triggering handle teardown.
+	reply      chan commandResult // Caller reply channel for explicit stop requests.
+	loss       error              // Previously recorded handle loss cause.
+	writeFault error              // Storage error encountered during stop release.
 }
 
 // releaseHandle schedules interruption and cleanup of the exact owned handle.

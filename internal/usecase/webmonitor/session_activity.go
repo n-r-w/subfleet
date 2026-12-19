@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
+// sessionItem initializes a SessionActivity entry with empty optional metadata fields.
 func sessionItem(cursor, seq, prompt int64, kind execution.EventKind, at time.Time) web.SessionActivity {
 	return web.SessionActivity{
 		Cursor:       cursor,
@@ -54,6 +55,7 @@ func appendActivity(
 	return items
 }
 
+// mergeActions appends delegation actions to the session activity slice and stably sorts by cursor.
 func mergeActions(items []web.SessionActivity, actions []delegation.Action) []web.SessionActivity {
 	if len(actions) == 0 {
 		return items

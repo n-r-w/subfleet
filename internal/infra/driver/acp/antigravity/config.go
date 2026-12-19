@@ -18,6 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
+// Default Antigravity CLI paths, config keys, and option flags.
 const (
 	defaultBin        = "agy"
 	defaultGeminiDir  = ".gemini"
@@ -77,10 +78,14 @@ func allowedModes() []string {
 
 // startupRetrySettings limits retries before the first prompt when Antigravity's model catalog fails to load.
 type startupRetrySettings struct {
-	MaxAttempts         int     `json:"max_attempts"`
+	// MaxAttempts caps total session open attempts before giving up.
+	MaxAttempts int `json:"max_attempts"`
+	// InitialDelaySeconds sets the delay before the first retry.
 	InitialDelaySeconds float64 `json:"initial_delay_seconds"`
-	Multiplier          float64 `json:"multiplier"`
-	TimeoutSeconds      float64 `json:"timeout_seconds"`
+	// Multiplier scales the retry delay after each failed attempt.
+	Multiplier float64 `json:"multiplier"`
+	// TimeoutSeconds bounds total startup retry elapsed time and per-delay cap.
+	TimeoutSeconds float64 `json:"timeout_seconds"`
 }
 
 // defaultStartupRetry returns the default retry bounds for Antigravity ACP model catalog startup failures.
@@ -160,9 +165,12 @@ func loadStartupRetry(raw []byte) (startupRetrySettings, error) {
 
 // verificationRetrySettings limits in-turn retries after transient Verification Required failures.
 type verificationRetrySettings struct {
-	MaxAttempts         int     `json:"max_attempts"`
+	// MaxAttempts caps total turn attempts including the initial run.
+	MaxAttempts int `json:"max_attempts"`
+	// InitialDelaySeconds sets the delay before the first in-turn retry.
 	InitialDelaySeconds float64 `json:"initial_delay_seconds"`
-	Multiplier          float64 `json:"multiplier"`
+	// Multiplier scales the retry delay after each failed attempt.
+	Multiplier float64 `json:"multiplier"`
 }
 
 // defaultVerificationRetry returns default in-turn retry bounds for transient Verification Required failures.
@@ -243,13 +251,17 @@ func loadVerificationRetry(raw []byte) (verificationRetrySettings, error) {
 
 // backendSettings stores decoded Antigravity ACP backend configuration in LaunchSnapshot.
 type backendSettings struct {
-	AgentsDir         string                    `json:"agents_dir"`
-	StartupRetry      startupRetrySettings      `json:"startup_retry"`
+	// AgentsDir is the resolved directory holding Antigravity agent definitions.
+	AgentsDir string `json:"agents_dir"`
+	// StartupRetry configures retries for empty model catalog responses on startup.
+	StartupRetry startupRetrySettings `json:"startup_retry"`
+	// VerificationRetry configures in-turn retries for transient verification errors.
 	VerificationRetry verificationRetrySettings `json:"verification_retry"`
 }
 
 // roleSettings stores decoded Antigravity ACP role configuration in LaunchSnapshot.
 type roleSettings struct {
+	// UseAgent selects an existing native Antigravity agent definition by name.
 	UseAgent string `json:"use_agent,omitempty"`
 }
 

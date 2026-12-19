@@ -17,19 +17,20 @@ const privateDirectory = 0o700
 
 // runtimeState stores Antigravity's private per-launch log path inside tmux's opaque retainedRuntime.ProfileState.
 type runtimeState struct {
-	LogPath string `json:"log_path"`
+	LogPath string `json:"log_path"` // LogPath is the absolute per-launch diagnostic log file path.
 }
 
 // launchSession owns per-launch Antigravity dataDir, private launch log path, and version-routed operations.
 type launchSession struct {
-	profile profile
-	ctx     tmux.LaunchContext
-	dataDir string
-	logPath string
-	mode    string
-	agent   string
+	profile profile            // profile supplies the version-routed Antigravity operation hooks.
+	ctx     tmux.LaunchContext // ctx holds immutable launch selections for argv construction.
+	dataDir string             // dataDir is the absolute Antigravity data directory.
+	logPath string             // logPath is the private per-launch diagnostic log file path.
+	mode    string             // mode is the configured interactive Antigravity CLI mode.
+	agent   string             // agent is the resolved managed or native agent definition name.
 }
 
+// launchSession implements tmux.Session.
 var _ tmux.Session = (*launchSession)(nil)
 
 // State encodes the private launch log path for cross-restart recovery and cleanup.

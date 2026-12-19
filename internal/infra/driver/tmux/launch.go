@@ -20,18 +20,19 @@ import (
 
 // launchSnapshot freezes the terminal and opaque profile options selected for a conversation.
 type launchSnapshot struct {
-	Profile      driver.ProfileKind `json:"profile"`
-	Terminal     string             `json:"tmux_executable"`
-	Socket       string             `json:"socket"`
-	Executable   string             `json:"executable"`
-	Backend      backendSettings    `json:"backend"`
-	Env          map[string]string  `json:"env"`
-	ExtraArgs    []string           `json:"extra_args"`
-	Model        string             `json:"model"`
-	Effort       string             `json:"effort"`
-	ManagedAgent string             `json:"managed_agent,omitempty"`
-	RoleSettings []byte             `json:"role_settings,omitempty"`
-	CWD          string             `json:"cwd"`
+	Profile    driver.ProfileKind `json:"profile"`         // Profile selects the registered terminal profile.
+	Terminal   string             `json:"tmux_executable"` // Terminal is the absolute tmux binary path.
+	Socket     string             `json:"socket"`          // Socket names the tmux server socket.
+	Executable string             `json:"executable"`      // Executable is the absolute CLI binary path.
+	// Backend stores frozen tmux and profile backend options.
+	Backend      backendSettings   `json:"backend"`
+	Env          map[string]string `json:"env"`                     // Env stores the merged launch env vars.
+	ExtraArgs    []string          `json:"extra_args"`              // ExtraArgs stores cloned CLI arguments.
+	Model        string            `json:"model"`                   // Model stores the selected model ID.
+	Effort       string            `json:"effort"`                  // Effort stores the thinking/effort level.
+	ManagedAgent string            `json:"managed_agent,omitempty"` // ManagedAgent names the generated agent.
+	RoleSettings []byte            `json:"role_settings,omitempty"` // RoleSettings holds opaque role JSON.
+	CWD          string            `json:"cwd"`                     // CWD is the absolute working directory.
 }
 
 // PrepareLaunch binds the CLI handler and captures its immutable role and terminal configuration.

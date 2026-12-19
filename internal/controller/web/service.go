@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 )
 
+// HTTP header, path prefix, and streaming timing constants for the Web Monitor server.
 const (
 	cspHeader = "Content-Security-Policy"
 	cspValue  = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
@@ -41,20 +42,26 @@ const (
 
 // Service serves the Web Monitor SPA, Web REST endpoints, reload endpoint, and unified SSE stream.
 type Service struct {
-	webMode           string
-	webAddr           string
-	apiMux            *http.ServeMux
-	monitor           MonitorUsecase
-	workbench         WorkbenchUsecase
-	reviewer          ReviewUsecase
-	files             FileUsecase
-	reloader          ReloadUsecase
-	assets            fs.FS
-	indexHTML         []byte
+	// webMode identifies the configured listener mode exposed via /api/v1/projects.
+	webMode string
+	// webAddr is the bound HTTP address exposed via /api/v1/projects.
+	webAddr   string
+	apiMux    *http.ServeMux
+	monitor   MonitorUsecase
+	workbench WorkbenchUsecase
+	reviewer  ReviewUsecase
+	files     FileUsecase
+	reloader  ReloadUsecase
+	assets    fs.FS
+	// indexHTML caches the embedded SPA entry page for fallback routing.
+	indexHTML []byte
+	// keepAliveInterval sets the pause between SSE keepalive comments.
 	keepAliveInterval time.Duration
-	writeTimeout      time.Duration
+	// writeTimeout bounds each SSE frame write and flush.
+	writeTimeout time.Duration
 }
 
+// Compile-time checks that Service satisfies http.Handler and the generated server interface.
 var (
 	_ http.Handler                 = (*Service)(nil)
 	_ webapi.StrictServerInterface = (*Service)(nil)
@@ -77,6 +84,7 @@ func New(
 	return newWithAssets(webMode, webAddr, monitor, files, reloader, workbench, reviewer, sub)
 }
 
+// newWithAssets constructs a Service backed by the supplied SPA filesystem.
 func newWithAssets(
 	webMode, webAddr string,
 	monitor MonitorUsecase,
@@ -156,10 +164,12 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// writeBindingError responds with HTTP 400 when generated request parameter binding fails.
 func writeBindingError(w http.ResponseWriter, r *http.Request, err error) {
 	writeWebError(r.Context(), w, http.StatusBadRequest, err)
 }
 
+// writeWebError writes a JSON ErrorDetail payload with the given HTTP status code.
 func writeWebError(ctx context.Context, w http.ResponseWriter, status int, err error) {
 	const writeErrMsg = "write Web Monitor HTTP error"
 	w.Header().Set(contentTypeHeader, jsonMedia)

@@ -72,6 +72,7 @@ func (s *Service) InterruptMember(ctx context.Context, n branch.Node) {
 	}()
 }
 
+// cancelPreparation aborts an in-flight pre-launch reservation and waits for cleanup.
 func (s *Service) cancelPreparation(id string) {
 	s.mu.Lock()
 	var done <-chan struct{}
@@ -88,6 +89,7 @@ func (s *Service) cancelPreparation(id string) {
 	}
 }
 
+// stopDelegated routes a user-attributed stop to a delegated session and reads its final state.
 func (s *Service) stopDelegated(ctx context.Context, n branch.Node, r *branch.Result) error {
 	cmd := newCommand(stopCommand, "")
 	cmd.stoppedBy = branch.User
@@ -105,6 +107,7 @@ func (s *Service) stopDelegated(ctx context.Context, n branch.Node, r *branch.Re
 	return err
 }
 
+// stopManaged signals a live managed chat actor to stop and settles any unfinished durable work.
 func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Result) error {
 	m := &s.managed
 	m.mu.Lock()
@@ -172,6 +175,7 @@ func (s *Service) actionDisposition(ctx context.Context, id string, r *branch.Re
 	return nil
 }
 
+// signalStop sends a stop request to a chat actor and waits for its reply or exit.
 func signalStop(a *chatActor) error {
 	reply := make(chan error, 1)
 	select {
@@ -222,6 +226,7 @@ func (a *chatActor) interrupt(ctx context.Context, reply chan error) bool {
 	return false
 }
 
+// canRetainAfterStop reports whether the active handle may stay open after interrupting a live turn.
 func (a *chatActor) canRetainAfterStop() bool {
 	retainer, ok := a.handle.(ManagedRetainable)
 	return ok && retainer.RetainAfterStop() &&
@@ -230,6 +235,7 @@ func (a *chatActor) canRetainAfterStop() bool {
 		a.record.NativeID != ""
 }
 
+// retainAfterStop settles the interrupted turn without closing the healthy handle.
 func (a *chatActor) retainAfterStop(ctx context.Context, reply chan error) bool {
 	if a.stopErr != nil || a.fault != nil || a.record.State.Status == chat.Failed {
 		return false
@@ -274,6 +280,7 @@ func stopChatRetained(r ManagedRecord) (ManagedChange, error) {
 	return c, nil
 }
 
+// drain runs native interruption while keeping the event stream serviced until completion.
 func (a *chatActor) drain(ctx context.Context) error {
 	limit, cancel := context.WithTimeout(ctx, releaseTimeout)
 	defer cancel()

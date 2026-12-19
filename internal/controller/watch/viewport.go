@@ -13,21 +13,32 @@ import (
 
 // historyRow ties a wrapped row to its entry and line for viewport restoration after reflow.
 type historyRow struct {
-	entry  int
+	// entry is the index of the source entry in HistorySnapshot.Entries.
+	entry int
+	// offset is the row index within that entry's rendered output.
 	offset int
-	text   string
+	// text is the formatted terminal line including ANSI styling.
+	text string
 }
 
 // historyViewport caches rendered transcript rows and bookmarks the top visible row when following is off.
 type historyViewport struct {
-	rows           []historyRow
-	width          int
-	formatted      int
-	revision       uint64
+	// rows holds all currently formatted transcript display lines.
+	rows []historyRow
+	// width is the inner pane width used for the cached rows.
+	width int
+	// formatted is the count of snapshot entries already rendered into rows.
+	formatted int
+	// revision tracks the last applied HistorySnapshot.Revision.
+	revision uint64
+	// reflowRevision tracks the last applied HistorySnapshot.ReflowRevision.
 	reflowRevision uint64
-	expanded       bool
-	top            int
-	paused         bool
+	// expanded records whether cached rows were rendered in expanded mode.
+	expanded bool
+	// top is the index of the first visible display row.
+	top int
+	// paused keeps top anchored instead of auto-following new rows at the bottom.
+	paused bool
 }
 
 // format updates the transcript layout and preserves an explicitly scrolled anchor.
@@ -112,9 +123,12 @@ func (v *historyViewport) move(delta, height int) {
 
 // viewRange describes the visible part of a collection of items or rendered rows.
 type viewRange struct {
-	top      int
+	// top is the index of the first visible item or row.
+	top int
+	// capacity is the number of items or rows that fit in the viewport.
 	capacity int
-	total    int
+	// total is the full count of items or rows in the collection.
+	total int
 }
 
 // detailRange clamps the page to the last full set of detail rows after a resize.
@@ -144,10 +158,15 @@ const (
 
 // bounds describes one pane including its border and header rows.
 type bounds struct {
-	x       int
-	y       int
-	width   int
-	height  int
+	// x is the left terminal column of the pane border.
+	x int
+	// y is the top terminal row of the pane border.
+	y int
+	// width is the total pane width including borders.
+	width int
+	// height is the total pane height including borders.
+	height int
+	// headers is the number of fixed interior rows reserved above the scrollable body.
 	headers int
 }
 
@@ -170,10 +189,15 @@ func (b bounds) contains(x, y int) bool {
 
 // layout describes one screen for both drawing and input hit testing.
 type layout struct {
-	list      bounds
-	history   bounds
-	itemRows  int
+	// list holds the geometry of the left/top discovery pane.
+	list bounds
+	// history holds the geometry of the right/bottom detail pane.
+	history bounds
+	// itemRows is the number of terminal rows allocated per session list item.
+	itemRows int
+	// faultRows stores wrapped lines for the active session write fault, if any.
 	faultRows []string
+	// faultPage tracks the visible slice of faultRows inside the history header.
 	faultPage viewRange
 }
 

@@ -194,6 +194,7 @@ func readAgent(f fields.Fields, workflows map[string]workflow.Definition) (polic
 	return readLaunch(f, agent)
 }
 
+// Common launch keys shared by agent roles and managed orchestrator entries.
 const (
 	backendKey  = "backend"
 	modelKey    = "model"

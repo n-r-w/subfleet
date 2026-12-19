@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
+// mapTranscriptEntry converts one semantic transcript entry and its file links into web controller format.
 func (s *Service) mapTranscriptEntry(
 	entry *transcript.Entry,
 	sessionID, sessionCWD string,
@@ -72,6 +73,7 @@ func (s *Service) mapTranscriptEntry(
 	}
 }
 
+// mapSubagentCall converts a semantic subagent call payload into web controller format.
 func mapSubagentCall(call *transcript.SubagentCall) webcontroller.TranscriptSubagentCall {
 	var waitResults []webcontroller.TranscriptSubagentWaitResult
 	if len(call.WaitResults) > 0 {
@@ -125,6 +127,7 @@ func mapSubagentCall(call *transcript.SubagentCall) webcontroller.TranscriptSuba
 	}
 }
 
+// mapSubagentListItems converts semantic subagent list items into web controller format.
 func mapSubagentListItems(items []transcript.SubagentListItem) []webcontroller.TranscriptSubagentListItem {
 	if len(items) == 0 {
 		return nil
@@ -139,6 +142,7 @@ func mapSubagentListItems(items []transcript.SubagentListItem) []webcontroller.T
 	return out
 }
 
+// mapSubagentWorkflowItems converts semantic subagent workflow items into web controller format.
 func mapSubagentWorkflowItems(items []transcript.SubagentWorkflowItem) []webcontroller.TranscriptSubagentWorkflowItem {
 	if len(items) == 0 {
 		return nil
@@ -153,6 +157,7 @@ func mapSubagentWorkflowItems(items []transcript.SubagentWorkflowItem) []webcont
 	return out
 }
 
+// mapTranscriptPatches converts a slice of semantic transcript patches into web controller format.
 func (s *Service) mapTranscriptPatches(
 	patches []transcript.Patch,
 	sessionID, sessionCWD string,
@@ -169,44 +174,44 @@ func (s *Service) mapTranscriptPatches(
 
 // normalizedFailure holds only comparable scalar fields for deterministic summary comparison.
 type normalizedFailure struct {
-	Code           string
-	Message        string
-	Uncertain      bool
-	MayHaveEffects bool
+	Code           string // Machine-readable failure classification code.
+	Message        string // Rendered failure message text.
+	Uncertain      bool   // Reports whether the execution outcome is uncertain.
+	MayHaveEffects bool   // Reports whether the failure may have caused side effects.
 }
 
 // normalizedSessionSummary holds all wire-visible SessionDetail fields in comparable value form.
 type normalizedSessionSummary struct {
-	Waiting            bool
-	ID                 string
-	LocalID            string
-	OrchestratorID     string
-	RootOrchestratorID string
-	ParentSessionID    mo.Option[string]
-	Agent              string
-	Initiator          string
-	CWD                string
-	PhysicalCWD        string
-	Status             execution.Status
-	Outcome            mo.Option[execution.Outcome]
-	StoppedBy          mo.Option[string]
-	Description        string
-	HasWriteFault      bool
-	WriteFault         mo.Option[normalizedFailure]
-	Failure            mo.Option[normalizedFailure]
-	CreatedAt          string
-	UpdatedAt          string
-	LastTurnAt         mo.Option[string]
-	LastActivityAt     mo.Option[string]
-	LatestActivityAt   string
-	Backend            string
-	Driver             string
-	Model              mo.Option[string]
-	Thinking           mo.Option[string]
-	LastEventSeq       int64
-	HasRuntime         bool
-	Response           mo.Option[string]
-	TurnStartedAt      mo.Option[string]
+	Waiting            bool                         // Active wait flag on the session.
+	ID                 string                       // Operator session identifier.
+	LocalID            string                       // Backend-local session identifier.
+	OrchestratorID     string                       // Direct owning orchestrator identifier.
+	RootOrchestratorID string                       // Top-level orchestrator identifier.
+	ParentSessionID    mo.Option[string]            // Optional parent session identifier.
+	Agent              string                       // Configured subagent role name.
+	Initiator          string                       // Identity that initiated the session.
+	CWD                string                       // Requested working directory path.
+	PhysicalCWD        string                       // Resolved canonical working directory path.
+	Status             execution.Status             // Effective session lifecycle status.
+	Outcome            mo.Option[execution.Outcome] // Latest turn outcome, when settled.
+	StoppedBy          mo.Option[string]            // Identity that stopped the session, when stopped.
+	Description        string                       // Short session task description.
+	HasWriteFault      bool                         // Reports whether a write fault affects the session.
+	WriteFault         mo.Option[normalizedFailure] // Normalized live or stored write fault.
+	Failure            mo.Option[normalizedFailure] // Normalized execution failure diagnostic.
+	CreatedAt          string                       // RFC3339Nano UTC creation timestamp.
+	UpdatedAt          string                       // RFC3339Nano UTC last update timestamp.
+	LastTurnAt         mo.Option[string]            // Optional RFC3339Nano UTC last turn timestamp.
+	LastActivityAt     mo.Option[string]            // Optional RFC3339Nano UTC last activity timestamp.
+	LatestActivityAt   string                       // RFC3339Nano UTC combined latest activity timestamp.
+	Backend            string                       // Backend identifier.
+	Driver             string                       // Driver kind string.
+	Model              mo.Option[string]            // Optional selected model name.
+	Thinking           mo.Option[string]            // Optional selected thinking level.
+	LastEventSeq       int64                        // Last committed event sequence number.
+	HasRuntime         bool                         // Reports whether an active runtime handle exists.
+	Response           mo.Option[string]            // Optional latest turn response text.
+	TurnStartedAt      mo.Option[string]            // Optional RFC3339Nano UTC active turn start time.
 }
 
 // normalizeSessionSummary converts SessionDetail into a comparable value struct for safe change detection.
@@ -246,6 +251,7 @@ func normalizeSessionSummary(detail *webcontroller.SessionDetail) normalizedSess
 	}
 }
 
+// normalizeFailure converts an optional FailureError into a comparable scalar struct.
 func normalizeFailure(failure mo.Option[execution.FailureError]) mo.Option[normalizedFailure] {
 	val, ok := failure.Get()
 	if !ok {
@@ -259,6 +265,7 @@ func normalizeFailure(failure mo.Option[execution.FailureError]) mo.Option[norma
 	})
 }
 
+// formatOptionalTime formats an optional timestamp as UTC RFC3339Nano.
 func formatOptionalTime(value mo.Option[time.Time]) mo.Option[string] {
 	ts, ok := value.Get()
 	if !ok {

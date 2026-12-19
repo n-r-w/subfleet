@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/status"
 )
 
+// Diagnostic markers and notices appended for verification and poisoned-session failures.
 const (
 	validationRequiredMarker = "VALIDATION_REQUIRED"
 	validationRequiredNotice = "Account verification required (VALIDATION_REQUIRED)."

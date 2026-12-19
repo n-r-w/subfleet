@@ -25,60 +25,94 @@ const (
 
 // Request carries the guards specific to a single operation, not a global activity cursor.
 type Request struct {
-	Images                                                 []ImageInput
-	Text, Command, Workflow, RunID, CatalogRevision        string
+	// Images holds uploaded or retained image parts for the request.
+	Images []ImageInput
+	// Text, Command, Workflow, RunID, and CatalogRevision carry operation-specific input and catalog guards.
+	Text, Command, Workflow, RunID, CatalogRevision string
+	// ItemID, Revision, AttemptID, Epoch, and CapabilityRevision guard against stale state or choices.
 	ItemID, Revision, AttemptID, Epoch, CapabilityRevision int64
-	Choice                                                 Selection
+	// Choice holds the requested model and optional thinking level.
+	Choice Selection
 }
 
 // Message keeps its identity and position across edits, claims and returns.
 type Message struct {
-	Images       []Image
+	// Images holds metadata for image attachments retained on this message.
+	Images []Image
+	// ID is the chat-local message identifier; Revision increments on every edit or hold return.
 	ID, Revision int64
-	Text         string
+	// Text is the message body.
+	Text string
 }
 
 // Action is a command or targeted steer, never an ordinary attempt.
 type Action struct {
-	Images                        []Image
-	ID, Kind, Text                string
+	// Images holds metadata for images attached to a steering action.
+	Images []Image
+	// ID, Kind, and Text identify the action, its operation kind, and submitted text.
+	ID, Kind, Text string
+	// AttemptID and CapabilityRevision bind the action to the targeted attempt and capability snapshot.
 	AttemptID, CapabilityRevision int64
 }
 
 type (
 	// Selection requests a model and, when nonempty, a specific thinking level.
-	Selection struct{ Model, Thinking string }
+	Selection struct {
+		// Model is the selected backend model identifier.
+		Model string
+		// Thinking is the optional thinking level override for Model.
+		Thinking string
+	}
 	// Model contains only choices available on this session.
 	Model struct {
-		Name      string
+		// Name is the model identifier advertised by the session.
+		Name string
+		// Thinking lists supported thinking level values for Name.
 		Thinking  []string
 		ModelOnly bool // The model can be selected without a thinking override.
 	}
 )
 
 // Command identifies an advertised slash command and its origin.
-type Command struct{ Name, Source string }
+type Command struct {
+	// Name is the slash-prefixed command token.
+	Name string
+	// Source identifies where the command originated.
+	Source string
+}
 
 // Capabilities is replaced as a unit for a single handle generation.
 type Capabilities struct {
 	// ImageCounts includes fixed and non-selectable models. An unnamed session uses the empty key.
 	ImageCounts map[string]int
-	ImageBytes  int32
+	// ImageBytes is the maximum combined image payload size in bytes reported by the session.
+	ImageBytes int32
+	// SteerImages reports whether steering actions accept image attachments.
 	SteerImages bool
-	Revision    int64
-	Effective   mo.Option[Selection]
-	Models      []Model
-	Commands    []Command
-	Steer       bool
+	// Revision increments whenever the session publishes a new capability snapshot.
+	Revision int64
+	// Effective holds the model and thinking level confirmed by the live handle.
+	Effective mo.Option[Selection]
+	// Models lists the selectable models and their supported thinking levels.
+	Models []Model
+	// Commands lists native slash commands advertised by the session.
+	Commands []Command
+	// Steer reports whether the live handle supports mid-turn steering.
+	Steer bool
 }
 
 // Controls holds chat-specific choices independent of individual attempts.
 type Controls struct {
-	LastID, QueueRevision          int64
-	Paused                         bool
-	Capabilities                   Capabilities
+	// LastID allocates chat-local message IDs; QueueRevision increments on queue state changes.
+	LastID, QueueRevision int64
+	// Paused holds queued dispatch until explicitly resumed.
+	Paused bool
+	// Capabilities holds the latest snapshot advertised by the live handle.
+	Capabilities Capabilities
+	// SettingsRevision tracks Desired updates; UsedRevision records the last applied revision.
 	SettingsRevision, UsedRevision int64
-	Desired                        mo.Option[Selection]
+	// Desired holds the user-selected model and thinking override for subsequent turns.
+	Desired mo.Option[Selection]
 }
 
 // Pending includes a previously used override that the current handle must reapply.

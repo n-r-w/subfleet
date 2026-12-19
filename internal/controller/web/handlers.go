@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// Pagination bounds for session and task list endpoints.
 const (
 	defaultSessionsLimit = 50
 	minSessionsLimit     = 1
@@ -138,6 +139,7 @@ func (s *Service) PostReload(
 	}, nil
 }
 
+// buildProjectSessionsQuery validates request parameters and builds a ProjectSessionsQuery.
 func buildProjectSessionsQuery(req webapi.GetProjectSessionsRequestObject) (ProjectSessionsQuery, error) {
 	if req.ProjectKey == "" {
 		return ProjectSessionsQuery{}, errors.New("project key is required")
@@ -190,6 +192,7 @@ func buildProjectSessionsQuery(req webapi.GetProjectSessionsRequestObject) (Proj
 	}, nil
 }
 
+// parseSessionStatus validates a raw session status filter string.
 func parseSessionStatus(raw string) (execution.Status, bool) {
 	switch execution.Status(raw) {
 	case execution.Starting, execution.Running, execution.Idle, execution.Suspended, execution.Error:

@@ -35,18 +35,30 @@ var (
 
 // State separates handle readiness from the outcome of an instruction.
 type State struct {
-	Stopping   bool
-	ID         string
-	Epoch      int64
-	Version    execution.Version
-	Status     string
-	Delivery   execution.Attempt
-	Outcome    mo.Option[execution.Outcome]
+	// Stopping reports whether a stop fence currently blocks new operations.
+	Stopping bool
+	// ID is the managed conversation's global identifier.
+	ID string
+	// Epoch identifies the current handle generation.
+	Epoch int64
+	// Version fences updates by committed revision and attempt ID.
+	Version execution.Version
+	// Status is the current handle lifecycle status constant.
+	Status string
+	// Delivery tracks acceptance progress of the active attempt.
+	Delivery execution.Attempt
+	// Outcome holds the terminal outcome once the latest attempt settles.
+	Outcome mo.Option[execution.Outcome]
+	// Diagnostic preserves the latest failure or lifecycle detail text.
 	Diagnostic string
-	Blocked    bool
-	Controls   Controls
-	Queue      []Message
-	Active     mo.Option[Action]
+	// Blocked reports that continuity is lost and the conversation cannot resume or accept sends.
+	Blocked bool
+	// Controls holds queued messages, pause state, capabilities, and desired model selection.
+	Controls Controls
+	// Queue holds pending messages awaiting dispatch in FIFO order.
+	Queue []Message
+	// Active holds the in-flight steer or native command when present.
+	Active mo.Option[Action]
 }
 
 // CanSend permits direct corrections without releasing a held queue.
@@ -86,30 +98,56 @@ func (m Message) Title() string {
 }
 
 // Intent identifies a single request across browser retries.
-type Intent struct{ ID, Kind, Target, Digest string }
+type Intent struct {
+	// ID is the caller-supplied idempotency operation key.
+	ID string
+	// Kind is the managed operation constant requested.
+	Kind string
+	// Target identifies the conversation or task targeted by the request.
+	Target string
+	// Digest fingerprints the request payload to detect conflicting retries.
+	Digest string
+}
 
 // Receipt identifies admission independently of native acceptance.
 type Receipt struct {
-	Members                   []branch.Result
-	Images                    []Image
-	Delivery                  execution.Attempt
+	// Members holds per-member outcomes for stop receipts.
+	Members []branch.Result
+	// Images holds metadata for accepted image attachments.
+	Images []Image
+	// Delivery reports the attempt's acceptance state.
+	Delivery execution.Attempt
+	// OperationID, TaskID, and Kind identify the admitted operation and target task.
 	OperationID, TaskID, Kind string
-	Epoch, AttemptID          int64
-	Disposition, Diagnostic   string
-	ItemID, Revision          int64
-	RunID, Text               string
+	// Epoch and AttemptID identify the handle generation and attempt assigned to the request.
+	Epoch, AttemptID int64
+	// Disposition and Diagnostic record the admission outcome and any detail message.
+	Disposition, Diagnostic string
+	// ItemID and Revision identify the affected queued message when applicable.
+	ItemID, Revision int64
+	// RunID and Text hold the workflow run ID and message text associated with the receipt.
+	RunID, Text string
 }
 
 // Item is a chronological update to a stable per-attempt message or verified call.
 type Item struct {
+	// ToolID and ToolSubject identify the native tool invocation and its subject.
 	// Native tool metadata is not evidence of a verified daemon call.
-	ToolID, ToolSubject                          string
-	ToolArgs                                     map[string]any
-	ToolFailed                                   bool
-	Images                                       []Image
-	MessageID                                    int64
-	AttemptID                                    int64
+	ToolID, ToolSubject string
+	// ToolArgs holds decoded native tool call arguments when present.
+	ToolArgs map[string]any
+	// ToolFailed reports whether the tool invocation returned an error.
+	ToolFailed bool
+	// Images holds metadata for images attached to the message item.
+	Images []Image
+	// MessageID identifies the queued or user message associated with this item.
+	MessageID int64
+	// AttemptID identifies the attempt that produced this item.
+	AttemptID int64
+	// ID, Text, CallID, Tool, TargetID, and Diagnostic carry item identity, content, call linkage, and error text.
 	ID, Text, CallID, Tool, TargetID, Diagnostic string
-	Delivery                                     execution.Attempt
-	Delta                                        bool
+	// Delivery reports the attempt's acceptance state at the time of the item.
+	Delivery execution.Attempt
+	// Delta reports whether Text is an incremental chunk to append to the item.
+	Delta bool
 }

@@ -74,16 +74,21 @@ const (
 //
 //go:generate go tool mockgen -destination=managed_mock_test.go -package=app -build_constraint=integration github.com/n-r-w/subfleet/internal/usecase/execution ManagedDriver,AgentHandle,ManagedCommander,ManagedSelector
 type Service struct {
-	executor    *executionuc.Service
-	listener    *net.TCPListener
+	executor *executionuc.Service
+	// listener is the bound primary IPv4 loopback TCP listener.
+	listener *net.TCPListener
+	// webListener is the optional dedicated TCP listener for the web monitor.
 	webListener *net.TCPListener
-	webMode     string
-	webAddr     string
-	webHandler  http.Handler
-	http        *httpcontroller.Service
-	mcp         *mcpcontroller.Service
-	db          *sqlite.Service
-	daemon      *daemon.Service
+	// webMode is the active web monitor access mode ("local" or "lan").
+	webMode string
+	// webAddr is the resolved authority serving the web monitor.
+	webAddr string
+	// webHandler serves requests on webListener when a dedicated listener is bound.
+	webHandler http.Handler
+	http       *httpcontroller.Service
+	mcp        *mcpcontroller.Service
+	db         *sqlite.Service
+	daemon     *daemon.Service
 }
 
 // New initializes state and starts listening, ready for one call to Serve.

@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// mapChat projects optional managed chat state into its Web API view.
 func mapChat(c mo.Option[chat.State]) *webapi.WebChat {
 	state, ok := c.Get()
 	if !ok {
@@ -41,6 +42,7 @@ func mapChat(c mo.Option[chat.State]) *webapi.WebChat {
 	}
 }
 
+// mapReceipt converts a durable command receipt into the Web API payload.
 func mapReceipt(r chat.Receipt) webapi.WebReceipt {
 	return webapi.WebReceipt{
 		Members:     mapMembers(r.Members),
@@ -60,6 +62,7 @@ func mapReceipt(r chat.Receipt) webapi.WebReceipt {
 	}
 }
 
+// commandError maps a command failure to its Web API detail and HTTP status code.
 func commandError(err error) (message webapi.WebCommandError, code int) {
 	const retry = "Check the cause and reconcile the operation before retrying."
 	detail := webapi.WebCommandError{
@@ -183,6 +186,7 @@ func (s *Service) CreateTask(
 	}
 }
 
+// taskCommand builds a base Command carrying only operation identity, target, and text.
 func taskCommand(kind, id, target, text string) Command {
 	var request chat.Request
 	request.Text = text

@@ -13,7 +13,9 @@ import (
 
 // CellColors holds the terminal colors set at a visible cell.
 type CellColors struct {
+	// Foreground is the normalized foreground color token (default, ansi:N, or #rrggbb).
 	Foreground string
+	// Background is the normalized background color token (default, ansi:N, or #rrggbb).
 	Background string
 }
 
@@ -99,7 +101,9 @@ func describeColor(c color.Color) string {
 
 // cellStyle tracks the active colors while reading terminal SGR parameters.
 type cellStyle struct {
+	// fg is the currently active foreground color, or nil for terminal default.
 	fg color.Color
+	// bg is the currently active background color, or nil for terminal default.
 	bg color.Color
 }
 

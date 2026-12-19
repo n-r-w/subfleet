@@ -23,8 +23,11 @@ import (
 
 // Fixture owns a case's Pi executable and private working directories.
 type Fixture struct {
-	dir   string
-	t     *testing.T
+	// dir is the physical case directory holding the Pi wrapper executable.
+	dir string
+	// t registers FIFO cleanup and skips when running against a built daemon.
+	t *testing.T
+	// built reports whether the case runs an external daemon binary without test SQL functions.
 	built bool
 }
 

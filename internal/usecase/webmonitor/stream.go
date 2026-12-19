@@ -15,28 +15,28 @@ import (
 
 // transcriptStream drives one unified per-tab SSE connection with persistent trailing-edge throttling.
 type transcriptStream struct {
-	service    *Service
-	sessionCWD string
+	service    *Service // Owning webmonitor service used for repository reads and mapping.
+	sessionCWD string   // Canonical working directory of the watched session for file links.
 
-	sessionID             string
-	hasSession            bool
-	task                  string
-	drainTask             bool
-	cursor                int64
-	projector             transcript.Projector
-	historyWake           <-chan struct{}
-	releaseHistory        func()
-	eventPage             []execution.HistoryEvent
-	initialSummaryPending bool
-	lastSummary           mo.Option[normalizedSessionSummary]
+	sessionID             string                              // Watched session identifier, empty for fleet-only streams.
+	hasSession            bool                                // Reports whether session tracking is currently attached.
+	task                  string                              // Watched task identifier, empty when not streaming a task.
+	drainTask             bool                                // Reports whether more task activity pages should be read.
+	cursor                int64                               // Last delivered session sequence or task activity cursor.
+	projector             transcript.Projector                // Incremental transcript projector for watched sessions.
+	historyWake           <-chan struct{}                     // Signal channel closed when new session events commit.
+	releaseHistory        func()                              // Cleanup callback releasing the history subscription.
+	eventPage             []execution.HistoryEvent            // Buffered durable events waiting to be projected.
+	initialSummaryPending bool                                // Defers initial session_updated until catch-up finishes.
+	lastSummary           mo.Option[normalizedSessionSummary] // Previous summary used to suppress duplicate updates.
 
-	changes          <-chan struct{}
-	throttlePending  bool
-	throttleTimer    *time.Timer
-	throttleInterval time.Duration
-	fleetRev         int64
+	changes          <-chan struct{} // Broadcast channel signaling fleet or task state changes.
+	throttlePending  bool            // Reports whether a throttled fleet/session refresh is armed.
+	throttleTimer    *time.Timer     // Trailing-edge timer coalescing rapid change signals.
+	throttleInterval time.Duration   // Coalescing delay applied to change broadcasts.
+	fleetRev         int64           // Monotonic revision emitted on fleet_changed events.
 
-	pending []webcontroller.StreamEvent
+	pending []webcontroller.StreamEvent // Queued events ready to return before polling again.
 }
 
 var _ webcontroller.TranscriptStream = (*transcriptStream)(nil)
@@ -156,6 +156,7 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 	}
 }
 
+// throttleChannel returns the armed throttle timer channel, or nil when idle.
 func (s *transcriptStream) throttleChannel() <-chan time.Time {
 	if s.throttlePending && s.throttleTimer != nil {
 		return s.throttleTimer.C
@@ -171,6 +172,7 @@ func (s *transcriptStream) Close() {
 	s.detachSession()
 }
 
+// detachSession clears watched-session state and releases its history subscription.
 func (s *transcriptStream) detachSession() {
 	s.hasSession = false
 	s.historyWake = nil
@@ -180,6 +182,7 @@ func (s *transcriptStream) detachSession() {
 	}
 }
 
+// popPending removes and returns the oldest queued stream event.
 func (s *transcriptStream) popPending() webcontroller.StreamEvent {
 	ev := s.pending[0]
 	s.pending[0] = webcontroller.StreamEvent{}
@@ -187,6 +190,7 @@ func (s *transcriptStream) popPending() webcontroller.StreamEvent {
 	return ev
 }
 
+// replaySilently advances the projector through events up to upper without emitting patches.
 func (s *transcriptStream) replaySilently(ctx context.Context, upper int64) error {
 	after := int64(0)
 	for after < upper {
@@ -210,6 +214,7 @@ func (s *transcriptStream) replaySilently(ctx context.Context, upper int64) erro
 	return nil
 }
 
+// nextTranscriptOrInitialSummary drains pending transcript patches before emitting the initial session summary.
 func (s *transcriptStream) nextTranscriptOrInitialSummary(
 	ctx context.Context,
 ) (webcontroller.StreamEvent, bool, error) {
@@ -274,6 +279,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 	return ev, true, nil
 }
 
+// handleThrottleFired re-subscribes to changes and queues fleet, task, and changed session updates.
 func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 	s.throttlePending = false
 	// Re-subscribe BEFORE reading state so changes occurring during read close the new channel.
@@ -306,6 +312,7 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 	return nil
 }
 
+// refreshWatchedSession reloads the watched session and emits an update only when its summary changed.
 func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontroller.StreamEvent, bool, error) {
 	detail, _, found, err := s.service.loadSessionDetail(ctx, s.sessionID)
 	if err != nil {
@@ -332,6 +339,7 @@ func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontro
 	}, true, nil
 }
 
+// missingSessionEvent constructs a terminal notification indicating the watched session no longer exists.
 func missingSessionEvent(sessionID string) webcontroller.StreamEvent {
 	return webcontroller.StreamEvent{
 		Activity:          mo.None[webcontroller.TaskActivity](),

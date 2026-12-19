@@ -11,10 +11,14 @@ import (
 
 // CallID losslessly represents a JSON-RPC 2.0 request identifier as a comparable value.
 type CallID struct {
-	IsSet    bool
+	// IsSet reports whether the identifier is present (false for notifications).
+	IsSet bool
+	// IsString reports whether the identifier uses Str instead of Num.
 	IsString bool
-	Str      string
-	Num      int64
+	// Str holds the string identifier when IsString is true.
+	Str string
+	// Num holds the integer identifier when IsSet is true and IsString is false.
+	Num int64
 }
 
 // FrameKind classifies a JSON-RPC frame exchanged across the bridge.
@@ -31,19 +35,28 @@ const (
 
 // RPCError carries a structured JSON-RPC error without wire tags or SDK types.
 type RPCError struct {
-	Code    int64
+	// Code is the numeric JSON-RPC error code.
+	Code int64
+	// Message is the error summary text.
 	Message string
-	Data    []byte
+	// Data holds the raw optional JSON error payload.
+	Data []byte
 }
 
 // Frame is an untagged internal representation of an MCP JSON-RPC message.
 type Frame struct {
-	Kind   FrameKind
-	ID     CallID
+	// Kind classifies whether the frame is a call, notification, or response.
+	Kind FrameKind
+	// ID identifies the JSON-RPC call or response; unset for notifications.
+	ID CallID
+	// Method names the JSON-RPC procedure for call and notification frames.
 	Method string
+	// Params holds the raw JSON parameters for call and notification frames.
 	Params []byte
+	// Result holds the raw JSON result payload for response frames.
 	Result []byte
-	RPC    mo.Option[RPCError]
+	// RPC carries the error payload when a response frame represents failure.
+	RPC mo.Option[RPCError]
 }
 
 // FailureKind classifies a bridge-level transport or admission failure for agent-facing guidance.
@@ -62,12 +75,18 @@ const (
 
 // Reply carries either an upstream JSON-RPC response or a bridge-level failure for a host frame.
 type Reply struct {
-	ID      CallID
-	Method  string
-	Result  []byte
-	RPC     mo.Option[RPCError]
+	// ID correlates the reply with the originating host request.
+	ID CallID
+	// Method names the originating request method for error sanitization.
+	Method string
+	// Result holds the raw JSON result payload for a successful response.
+	Result []byte
+	// RPC carries an upstream JSON-RPC error when present.
+	RPC mo.Option[RPCError]
+	// Failure classifies a bridge-level transport or admission error.
 	Failure FailureKind
-	Err     error
+	// Err holds the underlying operator-facing failure cause.
+	Err error
 }
 
 // Usecase orchestrates MCP session handshake, admission, forwarding, recovery, and teardown.

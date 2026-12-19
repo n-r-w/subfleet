@@ -18,33 +18,52 @@ const (
 
 // Env carries per-invocation runtime inputs shared across client hook adapters.
 type Env struct {
-	Stdin           io.Reader
-	BoundSession    mo.Option[string]
+	// Stdin supplies the raw JSON hook payload emitted by the client.
+	Stdin io.Reader
+	// BoundSession holds the session ID from the client environment when present.
+	BoundSession mo.Option[string]
+	// BoundSessionErr records a malformed session binding error for fail-open handling.
 	BoundSessionErr error
-	ManagedByHooks  bool
+	// ManagedByHooks reports whether Subfleet lifecycle hooks manage this client.
+	ManagedByHooks bool
 }
 
 // SessionStartInput describes a provider-neutral client hook SessionStart invocation.
 type SessionStartInput struct {
+	// InheritsInstructions reports whether the new session inherits parent instructions.
 	InheritsInstructions bool
-	IncludeInstructions  bool
-	ConversationID       string
-	CWD                  string
-	BoundSession         mo.Option[string]
-	ManagedByHooks       bool
-	CheckpointSource     string
+	// IncludeInstructions requests bootstrap instructions in the hook reply.
+	IncludeInstructions bool
+	// ConversationID identifies the client conversation for token binding.
+	ConversationID string
+	// CWD is the client's working directory for the session.
+	CWD string
+	// BoundSession holds the session ID from the client environment when present.
+	BoundSession mo.Option[string]
+	// ManagedByHooks reports whether Subfleet lifecycle hooks manage this client.
+	ManagedByHooks bool
+	// CheckpointSource identifies the event or origin of any restored checkpoint.
+	CheckpointSource string
 }
 
 // RestoreInput describes a provider-neutral client hook Restore invocation.
 type RestoreInput struct {
+	// RetainsInstructions reports whether the restored session kept prior instructions.
 	RetainsInstructions bool
+	// IncludeInstructions requests bootstrap instructions in the hook reply.
 	IncludeInstructions bool
-	ConversationID      string
-	CWD                 string
-	BoundSession        mo.Option[string]
-	ManagedByHooks      bool
-	RequireCheckpoint   bool
-	CheckpointSource    string
+	// ConversationID identifies the client conversation being restored.
+	ConversationID string
+	// CWD is the client's working directory for the session.
+	CWD string
+	// BoundSession holds the session ID from the client environment when present.
+	BoundSession mo.Option[string]
+	// ManagedByHooks reports whether Subfleet lifecycle hooks manage this client.
+	ManagedByHooks bool
+	// RequireCheckpoint fails restoration when no checkpoint exists for the conversation.
+	RequireCheckpoint bool
+	// CheckpointSource identifies the event or origin triggering restoration.
+	CheckpointSource string
 }
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=hook -build_constraint=!integration

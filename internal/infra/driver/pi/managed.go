@@ -12,11 +12,12 @@ import (
 
 // managedHandle adds the qualified controls without changing delegated submission or steering.
 type managedHandle struct {
-	*handle
-	extension launch.Extension
-	cancel    context.CancelFunc
+	*handle                      // Embedded base RPC handle.
+	extension launch.Extension   // Private bootstrap files and provisional session ID.
+	cancel    context.CancelFunc // Stops the protocol reader goroutine on close.
 }
 
+// managedHandle satisfies the execution handle, selector, and command contracts.
 var (
 	_ uc.AgentHandle      = (*managedHandle)(nil)
 	_ uc.ManagedSelector  = (*managedHandle)(nil)
@@ -79,20 +80,24 @@ func (h *managedHandle) Submit(ctx context.Context, input uc.Input, _ bool) erro
 	return h.transport.SubmitManaged(ctx, input)
 }
 
+// SelectSettings updates the live model and thinking selection through the transport.
 func (h *managedHandle) SelectSettings(ctx context.Context, choice chat.Selection) error {
 	return h.transport.SelectSettings(ctx, choice)
 }
 
+// Command invokes a live advertised extension command through the transport.
 func (h *managedHandle) Command(ctx context.Context, action chat.Action) error {
 	return h.transport.Command(ctx, action)
 }
 
+// Interrupt clears queued native input before aborting the active run.
 func (h *managedHandle) Interrupt(ctx context.Context) ([]uc.DriverEvent, error) {
 	clearErr := h.transport.ClearQueue(ctx)
 	drained, err := h.handle.Interrupt(ctx)
 	return drained, errors.Join(clearErr, err)
 }
 
+// Close cancels the protocol reader, closes the base handle, and removes extension files.
 func (h *managedHandle) Close() error {
 	h.cancel()
 	return errors.Join(h.handle.Close(), h.extension.Close())

@@ -10,12 +10,16 @@ import (
 
 // View associates the conversation with its address and task in the owning registration.
 type View struct {
+	// State holds the conversation's execution lifecycle and latest turn outcome.
 	execution.State
 	// ResultAttempt owns the running prompt or visible result; Version fences the latest admission.
 	ResultAttempt mo.Option[int64]
 
-	LocalID     string
-	Agent       string
+	// LocalID is the caller-local session identifier within the owning registration.
+	LocalID string
+	// Agent is the configured role name executed by this session.
+	Agent string
+	// Description is the short task label supplied when starting the session.
 	Description string
 }
 

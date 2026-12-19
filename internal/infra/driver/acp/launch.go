@@ -78,6 +78,7 @@ func (s *Service) PrepareManaged(
 	})
 }
 
+// prepare merges profile environment defaults, binds the executable, and marshals the launch snapshot.
 func (s *Service) prepare(
 	ctx context.Context, cwd, definition string, snapshot LaunchSnapshot,
 ) (executionuc.PreparedLaunch, error) {
@@ -164,6 +165,7 @@ func (s *Service) Launch(
 	return h, err
 }
 
+// start validates the snapshot, restores managed definitions if needed, spawns the subprocess, and starts its handle.
 func (s *Service) start(
 	ctx context.Context,
 	prepared executionuc.PreparedLaunch,
@@ -238,6 +240,7 @@ func (s *Service) start(
 	), spawnErr
 }
 
+// launchProcessArgs selects CLI arguments and inherited bridge env for delegated or managed launches.
 func launchProcessArgs(req executionuc.LaunchRequest, sess Session, managed bool) (args, binding []string, err error) {
 	if !managed {
 		args, err = sess.LaunchArgs()

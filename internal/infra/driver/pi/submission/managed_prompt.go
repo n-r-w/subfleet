@@ -46,6 +46,7 @@ func (t *Transport) SubmitManaged(ctx context.Context, input uc.Input) error {
 	return err
 }
 
+// preflight refreshes capabilities, rejects implicit slash commands, and updates guidance before dispatch.
 func (t *Transport) preflight(ctx context.Context, state nativeState, input uc.Input) error {
 	effective := t.managed.caps.Effective
 	if err := t.discover(ctx, state); err != nil {
@@ -67,6 +68,7 @@ func (t *Transport) preflight(ctx context.Context, state nativeState, input uc.I
 	return t.managed.extension.Refresh(input.Context)
 }
 
+// attach validates and encodes image attachments onto the RPC command against model and byte limits.
 func (call *rpcCall) attach(images []chat.ImageInput, caps chat.Capabilities, model nativeModel) error {
 	if len(images) == 0 {
 		return nil

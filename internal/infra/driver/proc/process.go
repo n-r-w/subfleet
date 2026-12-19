@@ -25,7 +25,7 @@ import (
 const (
 	terminateGrace        = 500 * time.Millisecond // terminateGrace bounds graceful group exit.
 	exitDrain             = time.Second            // exitDrain bounds pipe drain and exit diagnostics.
-	pipeCloseTimeout      = time.Second            // pipeCloseTimeout bounds waiting on inherited output pipes after exit.
+	pipeCloseTimeout      = time.Second            // pipeCloseTimeout bounds waiting on inherited pipes after exit.
 	descendantReapTimeout = 2 * time.Second        // descendantReapTimeout bounds opt-in launch-marker teardown.
 	descendantReapGrace   = 100 * time.Millisecond // descendantReapGrace bounds SIGTERM grace for detached children.
 
@@ -39,6 +39,7 @@ const (
 	processStarted = "backend process started" // processStarted logs child process creation at debug level.
 	processExited  = "backend process exited"  // processExited logs child process termination at debug level.
 
+	// Structured log attribute keys for process lifecycle debug records.
 	logKeySessionID  = "session_id"
 	logKeyDriver     = "driver"
 	logKeyProtocol   = "protocol"
@@ -51,6 +52,7 @@ const (
 
 // processOptions configures optional behaviors on StartProcess.
 type processOptions struct {
+	// launchMarkerTeardown enables env-marker descendant reaping after the leader exits.
 	launchMarkerTeardown bool
 }
 
@@ -66,7 +68,9 @@ func WithLaunchMarkerTeardown() ProcessOption {
 
 // syncedTail guards a bounded stderr ring buffer for concurrent live reads and pipe copies.
 type syncedTail struct {
-	mu  sync.Mutex
+	// mu serializes ring-buffer writes and text snapshots.
+	mu sync.Mutex
+	// buf retains the most recent stderr bytes up to diagnosticLimit.
 	buf *circbuf.Buffer
 }
 
@@ -86,19 +90,32 @@ func (s *syncedTail) Text() string {
 
 // Process owns an independent POSIX process group and its stdio pipes.
 type Process struct {
-	Input        *os.File
-	Output       *os.File
-	LaunchedAt   time.Time
-	process      *os.Process
-	name         string
-	protocol     string
-	sessionID    string
+	// Input is the parent write end of the child's stdin pipe.
+	Input *os.File
+	// Output is the parent read end of the child's stdout pipe.
+	Output *os.File
+	// LaunchedAt records the timestamp immediately before spawning the child.
+	LaunchedAt time.Time
+	// process is the spawned process group leader.
+	process *os.Process
+	// name is the backend display name used in diagnostics and logs.
+	name string
+	// protocol labels the child's transport protocol in diagnostics and logs.
+	protocol string
+	// sessionID is the global session ID attached to lifecycle logs.
+	sessionID string
+	// launchMarker tags the child environment for opt-in descendant reaping.
 	launchMarker string
-	stderr       *syncedTail
-	exited       chan struct{}
-	done         chan struct{}
-	exitErr      error
-	cleanupErr   error
+	// stderr captures the bounded, concurrency-safe stderr tail.
+	stderr *syncedTail
+	// exited closes as soon as the leader Wait call returns.
+	exited chan struct{}
+	// done closes after group cleanup, stderr drain, and exitErr assignment complete.
+	done chan struct{}
+	// exitErr holds the combined exit and diagnostic error published by closing done.
+	exitErr error
+	// cleanupErr holds any error from signaling, descendant reaping, or closing diagnostics.
+	cleanupErr error
 }
 
 // Stderr returns a snapshot of the process's live bounded stderr tail.
@@ -110,7 +127,10 @@ func (p *Process) Stderr() string {
 }
 
 // ProcessExitError wraps the diagnostics of a reaped leader.
-type ProcessExitError struct{ cause error }
+type ProcessExitError struct {
+	// cause is the underlying exit error and captured diagnostics.
+	cause error
+}
 
 // Error returns the native exit diagnostic.
 func (e ProcessExitError) Error() string { return e.cause.Error() }
@@ -255,8 +275,10 @@ func StartProcess(
 
 // stderrResult holds diagnostics separately from the native process exit status.
 type stderrResult struct {
+	// text is the formatted bounded stderr snapshot captured on drain completion.
 	text string
-	err  error
+	// err is any pipe read error returned while draining stderr.
+	err error
 }
 
 // reap observes the leader independently of descendants that retain its diagnostics pipe.
@@ -375,9 +397,12 @@ func (p *Process) signalGroup(signal syscall.Signal) error {
 
 // CapturedOutput holds bounded stdout prefix and stderr tail captured from a command.
 type CapturedOutput struct {
+	// StdoutPrefix contains only complete leading stdout lines for version parsing.
 	StdoutPrefix string
-	Stdout       string
-	Stderr       string
+	// Stdout contains the formatted stdout prefix including any truncation marker.
+	Stdout string
+	// Stderr contains the formatted stderr tail including any truncation marker.
+	Stderr string
 }
 
 // RunCaptured runs a command in its own process group with a timeout and bounded output capture.

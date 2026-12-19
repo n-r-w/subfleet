@@ -34,7 +34,9 @@ const (
 
 // Service owns the serialized SQLite writer and concurrent read pool.
 type Service struct {
+	// writer serializes all mutating transactions on a single SQLite connection.
 	writer *sql.DB
+	// Reader serves concurrent query-only reads against the WAL database.
 	Reader *sql.DB
 }
 

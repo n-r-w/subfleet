@@ -47,7 +47,7 @@ const (
 type Service struct {
 	store        Store
 	appServer    AppServer
-	sessionIDEnv string
+	sessionIDEnv string // sessionIDEnv is the env var name forwarded to the Subfleet MCP server.
 }
 
 var _ setupuc.Installer = (*Service)(nil)

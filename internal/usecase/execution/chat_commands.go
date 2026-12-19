@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
+// rejected returns a conflict error carrying the current state and offending field.
 func rejected(v chat.State, field string, cause error) (ManagedChange, error) {
 	return ManagedChange{}, workbench.ConflictError{
 		Cause:   cause,
@@ -21,6 +22,7 @@ func rejected(v chat.State, field string, cause error) (ManagedChange, error) {
 	}
 }
 
+// requiresActor reports whether a command requires a live actor matching the durable epoch.
 func requiresActor(kind, status string) bool {
 	switch kind {
 	case chat.Edit, chat.Withdraw, chat.Pause:
@@ -32,6 +34,7 @@ func requiresActor(kind, status string) bool {
 	}
 }
 
+// admit validates a managed chat command against faults, actor liveness, images, and lifecycle state.
 func (m *managedRuntime) admit(
 	r ManagedRecord,
 	a *chatActor,
@@ -60,6 +63,7 @@ func (m *managedRuntime) admit(
 	return c, err
 }
 
+// admitControl routes validated non-open chat intents to their state-transition helpers.
 func (m *managedRuntime) admitControl(
 	r ManagedRecord,
 	i chat.Intent,
@@ -86,6 +90,7 @@ func (m *managedRuntime) admitControl(
 	}
 }
 
+// selectWorkflow attaches a new workflow run or confirms replacement of the active run.
 func (m *managedRuntime) selectWorkflow(r ManagedRecord, req chat.Request) (ManagedChange, error) {
 	if !r.State.CanSelectWorkflow() {
 		return ManagedChange{}, unavailable(r.State)
@@ -124,6 +129,7 @@ func (m *managedRuntime) selectWorkflow(r ManagedRecord, req chat.Request) (Mana
 	return c, nil
 }
 
+// begin advances the record into a new Preparing turn and freezes any pending settings override.
 func begin(r ManagedRecord, msg chat.Message, queued bool) ManagedRecord {
 	v := &r.State
 	v.Status = chat.Working
@@ -145,6 +151,7 @@ func begin(r ManagedRecord, msg chat.Message, queued bool) ManagedRecord {
 	return r
 }
 
+// wake signals the actor loop without blocking if a wake-up is already pending.
 func (a *chatActor) wake() {
 	select {
 	case a.input <- struct{}{}:
@@ -152,6 +159,7 @@ func (a *chatActor) wake() {
 	}
 }
 
+// abandonAction clears an unconfirmed active steer or command as uncertain on session loss.
 func abandonAction(c *ManagedChange) {
 	if c.Record.State.Active.IsSome() {
 		c.Record.State.Active = mo.None[chat.Action]()
@@ -160,6 +168,7 @@ func abandonAction(c *ManagedChange) {
 	}
 }
 
+// finishAction clears the active action with its disposition and emits TurnSteered on delivered steers.
 func finishAction(r ManagedRecord, disposition, diagnostic string) ManagedChange {
 	c := change(r)
 	action := r.State.Active.OrEmpty()
@@ -175,6 +184,7 @@ func finishAction(r ManagedRecord, disposition, diagnostic string) ManagedChange
 	return c
 }
 
+// runAction executes a steer or standalone native command against the live handle.
 func (a *chatActor) runAction(ctx context.Context, r ManagedRecord, h AgentHandle, action chat.Action) error {
 	if action.CapabilityRevision != r.State.Controls.Capabilities.Revision {
 		return RefusalError{Cause: ErrStaleHandle}
@@ -193,6 +203,7 @@ func (a *chatActor) runAction(ctx context.Context, r ManagedRecord, h AgentHandl
 	return RefusalError{Cause: errors.New("native operation unavailable")}
 }
 
+// settleAction records the outcome of a completed or failed steer or native command.
 func (a *chatActor) settleAction(ctx context.Context, id string, err error) {
 	_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
 		action, ok := r.State.Active.Get()
@@ -217,6 +228,7 @@ func (a *chatActor) settleAction(ctx context.Context, id string, err error) {
 	})
 }
 
+// admitAction validates and installs a steer or standalone native command on the current revision.
 func admitAction(r ManagedRecord, i chat.Intent, req chat.Request, images []chat.Image) (ManagedChange, error) {
 	c := change(r)
 	v := &c.Record.State
@@ -241,6 +253,7 @@ func admitAction(r ManagedRecord, i chat.Intent, req chat.Request, images []chat
 	return c, nil
 }
 
+// queueCommand applies queue edits, pause, or resume against the pending message slot.
 func queueCommand(r ManagedRecord, i chat.Intent, req chat.Request, images []chat.Image) (ManagedChange, error) {
 	c := change(r)
 	v := &c.Record.State

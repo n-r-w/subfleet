@@ -151,6 +151,7 @@ func TestRenderWorkflowAndSubagentEntries(t *testing.T) {
 	require.Contains(t, subExpanded, "Second line")
 }
 
+// testRenderTheme returns the default monitor theme for render package tests.
 func testRenderTheme(t *testing.T) *theme.Theme {
 	t.Helper()
 	p, err := theme.Select(theme.Default)
@@ -158,6 +159,7 @@ func testRenderTheme(t *testing.T) *theme.Theme {
 	return p
 }
 
+// visibleRows strips ANSI sequences and trailing spaces so assertions compare visible lines.
 func visibleRows(rows []string) string {
 	var plain strings.Builder
 	for _, row := range rows {

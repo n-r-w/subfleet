@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/fields"
 )
 
+// Pi orchestrator client config keys under orchestrator.clients.pi.
 const (
 	orchestratorToolsKey               = "tools"
 	orchestratorExcludeToolsKey        = "exclude_tools"
@@ -21,16 +22,16 @@ const (
 
 // clientSettingsWire is the JSON encoding of Pi-specific orchestrator settings.
 type clientSettingsWire struct {
-	Tools               *[]string `json:"tools,omitzero"`
-	ExcludeTools        *[]string `json:"exclude_tools,omitzero"`
-	ReplaceSystemPrompt bool      `json:"replace_system_prompt,omitzero"`
+	Tools               *[]string `json:"tools,omitzero"`                 // Tools is the optional tools allowlist.
+	ExcludeTools        *[]string `json:"exclude_tools,omitzero"`         // ExcludeTools lists excluded tools.
+	ReplaceSystemPrompt bool      `json:"replace_system_prompt,omitzero"` // ReplaceSystemPrompt replaces the prompt.
 }
 
 // Settings holds Pi-specific orchestrator settings after decoding.
 type Settings struct {
-	Tools               mo.Option[[]string]
-	ExcludeTools        mo.Option[[]string]
-	ReplaceSystemPrompt bool
+	Tools               mo.Option[[]string] // Tools is the optional explicit tools allowlist.
+	ExcludeTools        mo.Option[[]string] // ExcludeTools is the optional list of excluded tools.
+	ReplaceSystemPrompt bool                // ReplaceSystemPrompt replaces the default system prompt when true.
 }
 
 // Decoder validates Pi settings under orchestrator.clients.pi.

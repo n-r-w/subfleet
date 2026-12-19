@@ -35,15 +35,21 @@ const (
 
 // mcpServerConfig is the desired [mcp_servers.subfleet] payload sent via config/batchWrite.
 type mcpServerConfig struct {
-	Command        string   `json:"command"`
-	Args           []string `json:"args"`
-	EnvVars        []string `json:"env_vars"`
-	ToolTimeoutSec int      `json:"tool_timeout_sec"`
+	// Command is the executable path used to launch the MCP server.
+	Command string `json:"command"`
+	// Args lists command-line arguments passed to Command.
+	Args []string `json:"args"`
+	// EnvVars names environment variables forwarded to the MCP server process.
+	EnvVars []string `json:"env_vars"`
+	// ToolTimeoutSec sets Codex's per-tool execution timeout in seconds.
+	ToolTimeoutSec int `json:"tool_timeout_sec"`
 }
 
 // hookStateWriteValue is the [hooks.state."<key>"] payload written for Subfleet hooks on install.
 type hookStateWriteValue struct {
-	Enabled     bool   `json:"enabled"`
+	// Enabled controls whether Codex executes the hook entry.
+	Enabled bool `json:"enabled"`
+	// TrustedHash records the approved hook hash matching hooks/list currentHash.
 	TrustedHash string `json:"trusted_hash"`
 }
 

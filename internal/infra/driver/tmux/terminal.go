@@ -16,8 +16,9 @@ import (
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// Tmux command verbs, timing bounds, launch marker env, and debug log text.
 const (
-	spawn           = "new-session"
+	spawn           = "new-session"          // spawn is the tmux subcommand that creates an owned pane.
 	commandTimeout  = 2 * time.Second        // commandTimeout bounds each tmux client.
 	groupGrace      = 100 * time.Millisecond // groupGrace gives the pane process time to exit once signaled.
 	pasteGrace      = 80 * time.Millisecond  // pasteGrace lets the editor consume bracketed paste before Enter.
@@ -27,11 +28,14 @@ const (
 
 // terminal addresses one owned pane on a specifically selected tmux server.
 type terminal struct {
-	bin, socket, name, path string
-	label                   string
-	endpoint                string
-	owned                   paneIdentity
-	reservationOnly         bool // The creation client is known not to have started.
+	bin             string       // bin is the resolved tmux executable path.
+	socket          string       // socket is the named tmux server socket.
+	name            string       // name is the unique tmux session and buffer target name.
+	path            string       // path is the PATH value passed to tmux client invocations.
+	label           string       // label names the profile in pane exit and timeout diagnostics.
+	endpoint        string       // endpoint is the absolute server socket path reported at creation.
+	owned           paneIdentity // owned binds the exact original pane returned by tmux new-session.
+	reservationOnly bool         // reservationOnly records that the creation client is known not to have started.
 }
 
 // run executes a socket-scoped tmux command without loading user configuration.

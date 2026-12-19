@@ -37,6 +37,7 @@ func (s *Service) SessionStart(ctx context.Context, req hook.SessionStartInput) 
 	return msg, err
 }
 
+// start calls daemon SessionStart, persists token and optional checkpoint cursor, and formats startup context.
 func (s *Service) start(ctx context.Context, req hook.SessionStartInput, previousDigest string) (string, error) {
 	if s.daemon == nil {
 		return "", nil

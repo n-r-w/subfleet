@@ -62,8 +62,8 @@ const (
 
 // ToolArgument holds one formatted tool argument key and its full string value.
 type ToolArgument struct {
-	Key   string
-	Value string
+	Key   string // Key is the normalized argument field name.
+	Value string // Value is the formatted argument string (with empty strings quoted as "").
 }
 
 // SubagentOp identifies a Subfleet init or subagent_* MCP tool operation.
@@ -92,81 +92,81 @@ const (
 
 // SubagentListItem holds one role entry returned by subagent_list or init.
 type SubagentListItem struct {
-	Name        string
-	Description string
+	Name        string // Name is the subagent role identifier.
+	Description string // Description summarizes the role's purpose.
 }
 
 // SubagentWorkflowItem holds one workflow entry returned by init.
 type SubagentWorkflowItem struct {
-	ID          string
-	Description string
+	ID          string // ID is the workflow identifier.
+	Description string // Description summarizes the workflow's purpose.
 }
 
 // SubagentWaitResult holds one settled session entry returned by subagent_wait.
 type SubagentWaitResult struct {
-	ID       string
-	Outcome  string
-	Response mo.Option[string]
+	ID       string            // ID is the waited child session identifier.
+	Outcome  string            // Outcome is the session's reported turn outcome.
+	Response mo.Option[string] // Response holds the returned final text when present.
 }
 
 // SubagentStatusSession holds one session entry returned by subagent_status.
 type SubagentStatusSession struct {
-	ID          string
-	Subagent    string
-	Description string
-	Status      string
-	Outcome     string
+	ID          string // ID is the child session identifier.
+	Subagent    string // Subagent is the role name of the session.
+	Description string // Description is the session's task description.
+	Status      string // Status is the current lifecycle state.
+	Outcome     string // Outcome is the latest turn outcome, if settled.
 }
 
 // SubagentCall stores structured arguments and results for one subagent_* or init MCP tool call.
 type SubagentCall struct {
-	Op    SubagentOp
-	State SubagentCallState
+	Op    SubagentOp        // Op identifies which Subfleet MCP tool was called.
+	State SubagentCallState // State tracks whether the call is pending, succeeded, or failed.
 
-	TargetRole      string
-	TargetSessionID string
-	SessionIDs      []string
-	CWD             string
-	Description     string
-	Prompt          string
-	Message         string
-	Mode            string
-	TimeoutSeconds  mo.Option[float64]
+	TargetRole      string             // TargetRole is the requested subagent role name.
+	TargetSessionID string             // TargetSessionID is the single target child session ID.
+	SessionIDs      []string           // SessionIDs lists target session IDs for multi-session waits.
+	CWD             string             // CWD is the working directory supplied for subagent_start.
+	Description     string             // Description is the task summary supplied for subagent_start.
+	Prompt          string             // Prompt is the initial prompt text sent to a new subagent.
+	Message         string             // Message is the follow-up message sent via subagent_send.
+	Mode            string             // Mode is the wait mode (for example, any or all).
+	TimeoutSeconds  mo.Option[float64] // TimeoutSeconds is the requested wait timeout in seconds.
 
-	RawResult          string
-	ErrorText          string
-	ListParsed         bool
-	StartedID          string
-	WaitParsed         bool
-	WaitTimeout        bool
-	StatusParsed       bool
-	StopOutcome        string
-	WaitResults        []SubagentWaitResult
-	Sessions           []SubagentStatusSession
-	InitSubagents      []SubagentListItem
-	ListItems          []SubagentListItem
-	AvailableWorkflows []SubagentWorkflowItem
+	RawResult          string                  // RawResult preserves unparsed result text (omitted for init).
+	ErrorText          string                  // ErrorText holds the unwrapped error text when State is failed.
+	ListParsed         bool                    // ListParsed reports whether a subagent_list payload was parsed.
+	StartedID          string                  // StartedID is the child session ID returned by subagent_start.
+	WaitParsed         bool                    // WaitParsed reports whether a subagent_wait payload was parsed.
+	WaitTimeout        bool                    // WaitTimeout reports whether subagent_wait returned due to timeout.
+	StatusParsed       bool                    // StatusParsed reports whether a subagent_status payload was parsed.
+	StopOutcome        string                  // StopOutcome is the outcome string returned by subagent_stop.
+	WaitResults        []SubagentWaitResult    // WaitResults holds parsed results from subagent_wait.
+	Sessions           []SubagentStatusSession // Sessions holds parsed session rows from subagent_status.
+	InitSubagents      []SubagentListItem      // InitSubagents holds available roles returned by init.
+	ListItems          []SubagentListItem      // ListItems holds available roles returned by subagent_list.
+	AvailableWorkflows []SubagentWorkflowItem  // AvailableWorkflows holds available workflows returned by init.
 }
 
 // Entry represents one projected semantic transcript item with stable index and consumer-neutral fields.
 type Entry struct {
-	Index      int
-	Kind       EntryKind
-	Hidden     bool
-	TurnNumber int64
-	CreatedAt  time.Time
-	Settlement string
-	EventKind  execution.EventKind
-	Outcome    execution.Outcome
-	ToolName   string
-	ToolState  ToolState
-	Text       string
-	Detail     string
-	Result     string
-	ToolArgs   []ToolArgument
-	Workflow   mo.Option[workflow.Event]
-	Subagent   mo.Option[SubagentCall]
-	Status     EntryStatus
+	Index      int                       // Index is the entry's stable zero-based position in the transcript.
+	Kind       EntryKind                 // Kind identifies the semantic category of this entry.
+	Hidden     bool                      // Hidden hides redundant tool rows suppressed by a workflow card.
+	TurnNumber int64                     // TurnNumber is the recorded prompt number associated with this entry.
+	CreatedAt  time.Time                 // CreatedAt is the timestamp of the originating history event.
+	Settlement string                    // Settlement annotates stopped prompts (interrupted or canceled).
+	EventKind  execution.EventKind       // EventKind preserves the originating history event kind.
+	Outcome    execution.Outcome         // Outcome records the turn outcome on TurnFinished entries.
+	ToolName   string                    // ToolName is the display name for generic tool entries.
+	ToolState  ToolState                 // ToolState tracks pending, succeeded, or failed generic tool calls.
+	Text       string                    // Text holds primary prompt, answer, thinking, or diagnostic text.
+	Detail     string                    // Detail holds secondary summary or failure diagnostic text.
+	Result     string                    // Result holds the body of a generic tool result when not promoted.
+	ToolArgs   []ToolArgument            // ToolArgs holds formatted arguments for generic tool calls.
+	Workflow   mo.Option[workflow.Event] // Workflow holds the structured payload for Workflow entries.
+	Subagent   mo.Option[SubagentCall]   // Subagent holds the structured payload for Subagent entries.
+	Status     EntryStatus               // Status conveys consumer-neutral severity or actor role.
 }
 
 // PatchOp identifies whether a transcript patch appends a new entry or updates an existing one in place.
@@ -180,12 +180,12 @@ const (
 
 // Patch carries one incremental mutation produced by Projector.Apply.
 type Patch struct {
-	Op    PatchOp
-	Entry Entry
+	Op    PatchOp // Op selects append or in-place update.
+	Entry Entry   // Entry holds the new or updated entry snapshot.
 }
 
 // ApplyResult holds the ordered patches and subagent role change indicator emitted by one Apply call.
 type ApplyResult struct {
-	Patches      []Patch
-	RolesChanged bool
+	Patches      []Patch // Patches lists incremental transcript mutations in application order.
+	RolesChanged bool    // RolesChanged reports whether learned subagentRoles mappings changed.
 }

@@ -43,6 +43,7 @@ func readManaged(
 	return result, nil
 }
 
+// readManagedChoice decodes one named managed orchestrator launch and appends its instructions to shared.
 func readManagedChoice(f fields.Fields, shared string) (policy.ManagedOrchestrator, error) {
 	var choice policy.ManagedOrchestrator
 	var inline, path string

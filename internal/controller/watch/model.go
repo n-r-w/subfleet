@@ -19,55 +19,86 @@ const refreshInterval = 500 * time.Millisecond
 
 // journalStream adapts one journal subscription into Bubble Tea commands with pointer-identity fencing.
 type journalStream struct {
+	// receive blocks for the next batch from the underlying subscription.
 	receive tea.Cmd
-	cancel  func()
+	// cancel closes the subscription and prevents further reads.
+	cancel func()
 }
 
 // received wraps one journal batch with the stream identity that produced it.
 type received struct {
+	// stream identifies the reader generation that emitted batch.
 	stream *journalStream
-	batch  Batch
+	// batch carries the delivered journal update, admission, or termination signal.
+	batch Batch
 }
 
 // model owns the terminal's selection, viewport and only active history subscription.
 type model struct {
-	project       string
-	palette       *theme.Theme
-	width         int
-	height        int
-	focus         pane
-	mouse         bool
-	expanded      bool
-	loaded        bool
-	sessions      []viewdata.Session
-	listError     error
-	selection     *selection
-	view          listView
-	errors        errorPane
+	// project is the scoped working directory path displayed in the summary bar.
+	project string
+	// palette holds the active color theme and Markdown styling.
+	palette *theme.Theme
+	// width is the latest terminal column count.
+	width int
+	// height is the latest terminal row count.
+	height int
+	// focus identifies which pane receives keyboard navigation.
+	focus pane
+	// mouse enables cell-motion mouse navigation when true; false allows native text selection.
+	mouse bool
+	// expanded toggles full detail rendering for transcript cards and run metadata.
+	expanded bool
+	// loaded reports whether at least one session list refresh has completed.
+	loaded bool
+	// sessions holds the latest scoped session summaries returned by the Operator API.
+	sessions []viewdata.Session
+	// listError stores the error from the most recent session list refresh, if any.
+	listError error
+	// selection holds the pinned session journal and viewport, or nil when none is selected.
+	selection *selection
+	// view selects which collection is displayed in the left discovery pane.
+	view listView
+	// errors holds the state of the workflow errors pane.
+	errors errorPane
+	// refreshErrors issues an asynchronous workflow errors query.
 	refreshErrors tea.Cmd
-	runs          runPane
-	refreshRuns   tea.Cmd
-	refresh       tea.Cmd
-	openJournal   func(string) Journal
-	subscribe     func(Journal) *journalStream
+	// runs holds the state of the workflow runs pane.
+	runs runPane
+	// refreshRuns issues an asynchronous workflow runs query.
+	refreshRuns tea.Cmd
+	// refresh issues an asynchronous session list query.
+	refresh tea.Cmd
+	// openJournal creates a journal projector for the given session ID.
+	openJournal func(string) Journal
+	// subscribe starts a live stream reader for the given journal.
+	subscribe func(Journal) *journalStream
 }
 
 var _ tea.Model = (*model)(nil)
 
 // selection keeps a global session ID, its journal projector, stream generation, and viewport cache.
 type selection struct {
-	summary  viewdata.Session
-	journal  Journal
-	stream   *journalStream
+	// summary holds the latest known metadata for the selected session.
+	summary viewdata.Session
+	// journal projects the selected session's event stream into transcript snapshots.
+	journal Journal
+	// stream identifies the currently active subscription, or nil when disconnected.
+	stream *journalStream
+	// faultTop tracks the scroll offset within the wrapped write-fault banner.
 	faultTop int
+	// viewport caches formatted transcript rows and scroll position.
 	viewport historyViewport
-	err      error
+	// err stores the most recent journal stream error, if any.
+	err error
 }
 
 // collection is the result of one Operator refresh.
 type collection struct {
+	// sessions holds the fetched session summaries when err is nil.
 	sessions []viewdata.Session
-	err      error
+	// err reports a failed session list refresh.
+	err error
 }
 
 // refreshDue triggers the next list request without delaying the terminal event loop.

@@ -256,6 +256,7 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	require.Equal(t, executionuc.TurnSettled, emitted[len(emitted)-1].Kind)
 }
 
+// newManagedSteerTestState builds a managed submission State wired to in-memory buffers for steering tests.
 func newManagedSteerTestState(supports bool, out *bytes.Buffer, emitted *[]executionuc.DriverEvent) submission.State {
 	var nextID int64
 	return submission.State{

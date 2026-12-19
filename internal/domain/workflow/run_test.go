@@ -154,6 +154,7 @@ func TestReplaceSameWorkflow(t *testing.T) {
 	require.Equal(t, before, run)
 }
 
+// newTestRun builds a minimal Run fixture at the given status and route.
 func newTestRun(def Definition, status string, route []string) Run {
 	return Run{
 		ID:              "run-1",

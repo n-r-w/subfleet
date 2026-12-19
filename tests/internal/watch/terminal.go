@@ -22,13 +22,20 @@ import (
 
 // Terminal keeps one process attached to a test-owned pseudoterminal.
 type Terminal struct {
-	cmd     *exec.Cmd
-	pty     *os.File
+	// cmd is the running watch subprocess attached to the PTY slave.
+	cmd *exec.Cmd
+	// pty is the PTY master file descriptor read and written by the test.
+	pty *os.File
+	// initial stores the termios state captured before watch entered raw mode.
 	initial *term.State
-	mu      sync.Mutex
-	output  strings.Builder
-	change  chan struct{}
-	done    chan error
+	// mu guards concurrent reads and writes to output.
+	mu sync.Mutex
+	// output accumulates raw bytes emitted by the PTY master.
+	output strings.Builder
+	// change signals waiting assertions when new output arrives or the stream closes.
+	change chan struct{}
+	// done receives the subprocess Wait result once output capture ends.
+	done chan error
 }
 
 // StartTerminal launches a monitor with a private PTY.

@@ -19,20 +19,21 @@ import (
 
 // Observer jointly interprets an append-only transcript, SQLite status tables, and turn-scoped launch logs.
 type Observer struct {
-	dataDir     string
-	logPath     string
-	previousIDs map[string]struct{}
-	log         transcript
-	checkpoint  checkpoint
+	dataDir     string              // dataDir is the Antigravity data directory root.
+	logPath     string              // logPath is the per-launch diagnostic log path.
+	previousIDs map[string]struct{} // previousIDs snapshots conversations existing before the first prompt.
+	log         transcript          // log tracks the observed transcript_full.jsonl cursor and identity.
+	checkpoint  checkpoint          // checkpoint holds accumulated durable turn state.
 }
 
+// Observer implements tmux.Observer.
 var _ tmux.Observer = (*Observer)(nil)
 
 // Context carries Antigravity data and launch-log paths for starting or restoring observation.
 type Context struct {
-	DataDir        string
-	ConversationID string
-	LogPath        string
+	DataDir        string // DataDir is the absolute Antigravity data directory.
+	ConversationID string // ConversationID identifies the conversation, or empty before creation.
+	LogPath        string // LogPath is the per-launch diagnostic log path for failure enrichment.
 }
 
 // Begin captures a transcript, summary, and launch-log baseline before the driver can paste a prompt.

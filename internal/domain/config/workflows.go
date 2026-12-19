@@ -9,8 +9,11 @@ import (
 
 // WorkflowCatalog binds the definitions and permissions from one publication.
 type WorkflowCatalog struct {
-	Definitions  map[string]workflow.Definition
-	Agents       map[string]Agent
+	// Definitions maps workflow IDs to compiled definitions; nil disables workflows.
+	Definitions map[string]workflow.Definition
+	// Agents maps role names to their validated configurations and grants.
+	Agents map[string]Agent
+	// Orchestrator holds grants for the external orchestrator caller.
 	Orchestrator Permissions
 }
 

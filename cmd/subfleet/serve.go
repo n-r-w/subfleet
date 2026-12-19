@@ -20,7 +20,9 @@ const (
 	listening = "subfleet listening"
 )
 
+// serveCmd defines the flags for starting the local daemon.
 type serveCmd struct {
+	// Config overrides the path to the daemon YAML configuration file.
 	Config string `help:"${config_help}" placeholder:"PATH" short:"c"`
 }
 

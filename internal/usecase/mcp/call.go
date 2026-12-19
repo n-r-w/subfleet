@@ -14,12 +14,14 @@ import (
 // ErrStaleCall rejects an effect after its originating binding or turn retired.
 var ErrStaleCall = errors.New("managed call no longer belongs to this turn")
 
+// Tool names recorded in the call journal for workflow mutations.
 const (
 	activateCall   = "workflow_activate"
 	transitionCall = "workflow_transition"
 	exitCall       = "workflow_exit"
 )
 
+// invocation builds an Invocation with only the tool name populated.
 func invocation(tool string) Invocation {
 	return Invocation{
 		Tool:     tool,
@@ -29,6 +31,7 @@ func invocation(tool string) Invocation {
 	}
 }
 
+// beginCall flushes managed output when bound, journals the call, and publishes a commit signal.
 func (s *Service) beginCall(
 	ctx context.Context, actor *delegation.Identity, binding mo.Option[delegation.ManagedBinding], call Invocation,
 ) (SessionCall, error) {
@@ -60,6 +63,7 @@ func (s *Service) beginCall(
 	}, nil
 }
 
+// finishCall records the outcome of a journaled call without propagating request cancellation.
 func (s *Service) finishCall(
 	ctx context.Context, call SessionCall, result WaitResult, cause error,
 ) {

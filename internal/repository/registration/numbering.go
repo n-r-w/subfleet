@@ -8,6 +8,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
+// Session ID formatting and sequence-allocation SQL statements.
 const (
 	sessionID      = delegation.IDPrefix + "%d"
 	allocateGlobal = `INSERT INTO sequences(name,last_value) VALUES('session',1)

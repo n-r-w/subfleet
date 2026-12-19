@@ -19,8 +19,8 @@ const (
 
 // checkpointRecord decodes only the fields needed to identify a compaction checkpoint.
 type checkpointRecord struct {
-	Type      string `json:"type"`
-	StepIndex *int64 `json:"step_index"`
+	Type      string `json:"type"`       // Type identifies the JSONL record kind.
+	StepIndex *int64 `json:"step_index"` // StepIndex is the optional explicit compaction step index.
 }
 
 // Reader scans Antigravity JSONL transcript files for CHECKPOINT records.

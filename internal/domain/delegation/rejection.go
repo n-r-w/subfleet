@@ -50,9 +50,12 @@ func (reason RejectionReason) WithDiagnostic(diagnostic string) error {
 
 // RejectionError carries an operator diagnostic and a separate rejection reason.
 type RejectionError struct {
-	reason     RejectionReason
+	// reason classifies the rejection decision for callers.
+	reason RejectionReason
+	// diagnostic holds the operator message when no underlying cause error exists.
 	diagnostic string
-	cause      error
+	// cause holds the wrapped underlying error when present.
+	cause error
 }
 
 // Reason returns the structured rejection decision.

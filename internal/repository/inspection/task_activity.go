@@ -23,6 +23,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
+// SQL expressions classifying terminal execution events and extracting their settlement outcomes.
 const (
 	settlementKinds = `('` + string(execution.TurnFinished) + `','` +
 		string(execution.SteeringFailed) + `','` + string(execution.SubmissionFailed) + `')`
@@ -65,6 +66,7 @@ func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRo
 	return marks, rows.Err()
 }
 
+// taskSessions loads all sessions belonging to the task rooted at id in creation order.
 func taskSessions(ctx context.Context, tx *sql.Tx, id string) (_ []webmonitor.SessionRecord, err error) {
 	const query = `WITH RECURSIVE ` + rootSessionsAllCTE + `
  SELECT ` + webSessionBaseColumns + `, 0, 1` + webSessionLaunchColumns + viewrow.CurrentResult + `
@@ -128,6 +130,7 @@ func (s *Service) ReadTaskActivity(
 	return rows, false, err
 }
 
+// taskSlice reads one bounded page of task activity before or after boundary and enriches verified delegation actions.
 func taskSlice(
 	ctx context.Context,
 	tx *sql.Tx,

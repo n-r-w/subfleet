@@ -11,7 +11,7 @@ import (
 
 // deniedError preserves the original diagnostic string while matching watchctrl.ErrDenied via errors.Is.
 type deniedError struct {
-	err error
+	err error // Original scope-denial error returned by the Operator client.
 }
 
 // Error returns the complete original diagnostic without altering its wording.
@@ -31,6 +31,7 @@ func mapError(err error) error {
 	return err
 }
 
+// mapSessions converts Operator session snapshots into controller viewdata records.
 func mapSessions(items []Session) []viewdata.Session {
 	if items == nil {
 		return nil
@@ -61,6 +62,7 @@ func mapSessions(items []Session) []viewdata.Session {
 	return out
 }
 
+// mapWriteFault converts an optional Operator write fault into viewdata format.
 func mapWriteFault(src mo.Option[Failure]) mo.Option[viewdata.WriteFault] {
 	f, ok := src.Get()
 	if !ok {
@@ -74,6 +76,7 @@ func mapWriteFault(src mo.Option[Failure]) mo.Option[viewdata.WriteFault] {
 	})
 }
 
+// mapWorkflowRuns converts Operator workflow run snapshots into controller viewdata records.
 func mapWorkflowRuns(items []WorkflowRun) []viewdata.WorkflowRun {
 	if items == nil {
 		return nil
@@ -105,6 +108,7 @@ func mapWorkflowRuns(items []WorkflowRun) []viewdata.WorkflowRun {
 	return out
 }
 
+// mapWorkflowEvents converts a slice of Operator workflow events into viewdata records.
 func mapWorkflowEvents(items []WorkflowEvent) []viewdata.WorkflowEvent {
 	if items == nil {
 		return nil
@@ -116,6 +120,7 @@ func mapWorkflowEvents(items []WorkflowEvent) []viewdata.WorkflowEvent {
 	return out
 }
 
+// mapWorkflowEvent converts one Operator workflow event into a viewdata record.
 func mapWorkflowEvent(ev *WorkflowEvent) viewdata.WorkflowEvent {
 	return viewdata.WorkflowEvent{
 		RunID:               ev.RunID,
@@ -134,6 +139,7 @@ func mapWorkflowEvent(ev *WorkflowEvent) viewdata.WorkflowEvent {
 	}
 }
 
+// mapWorkflowStage converts an optional Operator workflow stage into viewdata format.
 func mapWorkflowStage(src mo.Option[WorkflowStage]) mo.Option[viewdata.WorkflowStage] {
 	st, ok := src.Get()
 	if !ok {
@@ -145,6 +151,7 @@ func mapWorkflowStage(src mo.Option[WorkflowStage]) mo.Option[viewdata.WorkflowS
 	})
 }
 
+// mapWorkflowErrors converts Operator workflow error snapshots into controller viewdata records.
 func mapWorkflowErrors(items []WorkflowError) []viewdata.WorkflowError {
 	if items == nil {
 		return nil

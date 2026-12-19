@@ -27,32 +27,32 @@ const (
 
 // Result holds the terminal settlement and failure classification for one Pi turn.
 type Result struct {
-	Settlement execution.Settlement
-	Aborted    bool
-	HasFailure bool
+	Settlement execution.Settlement // Normalized final outcome reported to execution.
+	Aborted    bool                 // Whether agent_settled reported an aborted turn.
+	HasFailure bool                 // Whether an assistant error occurred independent of abort.
 }
 
 // Observation keeps response candidates until Pi emits its settlement marker.
 type Observation struct {
-	text         string
-	failure      error
-	cancellation error
+	text         string // Latest non-empty assistant answer text.
+	failure      error  // Non-abort assistant failure retained until recovery.
+	cancellation error  // Assistant-reported abort cause retained until recovery.
 }
 
 // message contains the final assistant or tool-result fields used by the adapter.
 type message struct {
-	Role         string `json:"role"`
-	StopReason   string `json:"stopReason"`
-	ErrorMessage string `json:"errorMessage"`
-	toolOutput
-	ToolCallID jsontext.Value `json:"toolCallId"`
-	IsError    bool           `json:"isError"`
+	Role         string         `json:"role"`         // Message sender role (assistant or toolResult).
+	StopReason   string         `json:"stopReason"`   // Assistant stop reason classification.
+	ErrorMessage string         `json:"errorMessage"` // Native error message on failed attempts.
+	toolOutput                  // Embedded content and details payload.
+	ToolCallID   jsontext.Value `json:"toolCallId"` // Raw JSON tool call identifier (string or number).
+	IsError      bool           `json:"isError"`    // Whether a toolResult represents a tool failure.
 }
 
 // toolOutput retains Pi's content and optional details independently of the message envelope.
 type toolOutput struct {
-	Content jsontext.Value `json:"content,omitzero"`
-	Details jsontext.Value `json:"details,omitzero"`
+	Content jsontext.Value `json:"content,omitzero"` // Raw content block array JSON.
+	Details jsontext.Value `json:"details,omitzero"` // Optional structured tool metadata JSON.
 }
 
 // text joins plain text blocks and leaves structured or annotated output as JSON.
@@ -91,12 +91,12 @@ func (r toolOutput) structuredText() string {
 
 // block is one Pi message content record.
 type block struct {
-	Type      string         `json:"type"`
-	Text      string         `json:"text"`
-	Thinking  string         `json:"thinking"`
-	ID        string         `json:"id"`
-	Name      string         `json:"name"`
-	Arguments jsontext.Value `json:"arguments"`
+	Type      string         `json:"type"`      // Content block kind (text, thinking, toolCall).
+	Text      string         `json:"text"`      // Plain text payload for text blocks.
+	Thinking  string         `json:"thinking"`  // Reasoning text for thinking blocks.
+	ID        string         `json:"id"`        // Tool invocation identifier for toolCall blocks.
+	Name      string         `json:"name"`      // Tool name for toolCall blocks.
+	Arguments jsontext.Value `json:"arguments"` // Raw JSON arguments for toolCall blocks.
 }
 
 // Reset clears the turn observation state for a newly accepted or steered turn.

@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
+// Continuation prompt and diagnostic format for transient verification retries.
 const (
 	continuePromptText       = "Continue from where you stopped."
 	verificationRetryDiagFmt = "retrying after transient Verification Required (attempt %d/%d in %s)"
@@ -23,14 +24,23 @@ const (
 
 // launchSession owns per-launch Antigravity diagnostic log state, startup retry, and turn classification context.
 type launchSession struct {
-	ctx                       acp.LaunchContext
-	logPath                   string
-	logCleanup                func() error
-	logOffset                 int64
-	rawTexts                  []string
-	keptTexts                 []string
-	hasBlockFilter            bool
-	verificationRetry         verificationRetrySettings
+	// ctx carries the launch snapshot and session identifiers.
+	ctx acp.LaunchContext
+	// logPath points to the private diagnostic log file for this launch.
+	logPath string
+	// logCleanup removes the private diagnostic log file when the session closes.
+	logCleanup func() error
+	// logOffset records the diagnostic log byte offset at the start of the current turn.
+	logOffset int64
+	// rawTexts accumulates unfiltered assistant text chunks for the current attempt.
+	rawTexts []string
+	// keptTexts accumulates assistant text chunks retained by the block filter.
+	keptTexts []string
+	// hasBlockFilter reports whether NewBlockFilter was invoked for the current turn.
+	hasBlockFilter bool
+	// verificationRetry holds validated in-turn verification retry bounds.
+	verificationRetry verificationRetrySettings
+	// lastTransientVerification records whether the last turn failed with a retryable verification error.
 	lastTransientVerification bool
 }
 

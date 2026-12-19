@@ -15,92 +15,135 @@ const (
 
 // ConversationState tracks the Subfleet token and compaction cursor for one client conversation.
 type ConversationState struct {
-	InstructionDigest  string
-	OrchestratorToken  string
+	// InstructionDigest is the hex SHA-256 digest of the last delivered orchestrator instructions.
+	InstructionDigest string
+	// OrchestratorToken is the daemon-issued token bound to this conversation.
+	OrchestratorToken string
+	// LastCheckpointStep is the highest compaction checkpoint step already restored.
 	LastCheckpointStep int64
-	UpdatedAt          time.Time
+	// UpdatedAt records when the stored conversation state was last written.
+	UpdatedAt time.Time
 }
 
 // SessionStartRequest carries inputs sent to the daemon's hook session-start endpoint.
 type SessionStartRequest struct {
+	// SessionID identifies an existing delegated session when bound.
 	SessionID mo.Option[string]
-	CWD       string
+	// CWD is the trimmed working directory of the client conversation.
+	CWD string
 }
 
 // SessionStartResponse carries startup credentials and catalogs returned by the daemon.
 type SessionStartResponse struct {
+	// OrchestratorInstructions holds optional operator-configured orchestrator guidance.
 	OrchestratorInstructions string
-	OrchestratorToken        string
-	Subagents                []Subagent
-	Workflows                []Workflow
+	// OrchestratorToken is the newly issued token for a top-level session, if any.
+	OrchestratorToken string
+	// Subagents lists permitted subagent roles for the caller.
+	Subagents []Subagent
+	// Workflows lists permitted workflow definitions for the caller.
+	Workflows []Workflow
 }
 
 // RestoreRequest carries inputs sent to the daemon's hook restore endpoint.
 type RestoreRequest struct {
-	SessionID         mo.Option[string]
+	// SessionID identifies an existing delegated session when bound.
+	SessionID mo.Option[string]
+	// OrchestratorToken authenticates a top-level session restore request.
 	OrchestratorToken string
 }
 
 // RestoreResponse carries active workflow and subagent state returned by the daemon.
 type RestoreResponse struct {
+	// OrchestratorInstructions holds optional operator-configured orchestrator guidance.
 	OrchestratorInstructions string
-	OrchestratorToken        string
-	Sessions                 []SubagentStatus
-	Subagents                []Subagent
-	WorkflowRun              mo.Option[WorkflowRun]
-	Workflows                []Workflow
+	// OrchestratorToken is the orchestrator token to include in restored context.
+	OrchestratorToken string
+	// Sessions lists existing child subagent sessions to report after compaction.
+	Sessions []SubagentStatus
+	// Subagents lists permitted subagent roles for the caller.
+	Subagents []Subagent
+	// WorkflowRun holds the active workflow run to resume, if present.
+	WorkflowRun mo.Option[WorkflowRun]
+	// Workflows lists permitted workflow definitions for the caller.
+	Workflows []Workflow
 }
 
 // Subagent describes one permitted subagent role in hook catalogs.
 type Subagent struct {
-	Name        string
+	// Name is the configured subagent role identifier.
+	Name string
+	// Description summarizes the role for the caller.
 	Description string
 }
 
 // Workflow describes one permitted workflow definition in hook catalogs.
 type Workflow struct {
-	ID          string
+	// ID is the workflow definition identifier.
+	ID string
+	// Description summarizes the workflow for the caller.
 	Description string
 }
 
 // SubagentStatus describes an existing child session restored after compaction.
 type SubagentStatus struct {
-	SessionID   string
-	Agent       string
-	Status      string
+	// SessionID is the unique identifier of the child session.
+	SessionID string
+	// Agent is the subagent role name of the child session.
+	Agent string
+	// Status is the current lifecycle status string of the child session.
+	Status string
+	// Description is the optional short task description for the child session.
 	Description string
 }
 
 // WorkflowRun describes an active workflow run restored after compaction.
 type WorkflowRun struct {
-	RunID        string
-	WorkflowID   string
-	Revision     int64
-	Status       string
+	// RunID identifies the active workflow run.
+	RunID string
+	// WorkflowID identifies the workflow definition being executed.
+	WorkflowID string
+	// Revision is the current optimistic concurrency revision of the run.
+	Revision int64
+	// Status is the current lifecycle status of the workflow run.
+	Status string
+	// SharedPrompt is the workflow-level prompt shared across stages.
 	SharedPrompt string
-	Stage        WorkflowStage
-	Guidance     string
+	// Stage is the currently active workflow stage.
+	Stage WorkflowStage
+	// Guidance holds optional daemon-supplied continuation guidance.
+	Guidance string
 }
 
 // WorkflowStage describes the active stage of a restored workflow run.
 type WorkflowStage struct {
-	ID          string
-	Final       bool
-	Goal        string
-	Prompt      string
+	// ID identifies the stage within the workflow definition.
+	ID string
+	// Final reports whether the stage is terminal.
+	Final bool
+	// Goal states the objective of the stage.
+	Goal string
+	// Prompt holds the stage-specific instructions.
+	Prompt string
+	// Transitions lists the allowed outgoing transitions from this stage.
 	Transitions []WorkflowEdge
 }
 
 // WorkflowEdge describes an outgoing transition from a workflow stage.
 type WorkflowEdge struct {
-	To      string
-	Type    string
+	// To is the target stage ID.
+	To string
+	// Type classifies the transition kind.
+	Type string
+	// Grounds lists the optional grounds justifying this transition.
 	Grounds []WorkflowGround
 }
 
 // WorkflowGround describes one allowed ground for a workflow transition.
 type WorkflowGround struct {
-	ID   string
+	// ID identifies the transition ground.
+	ID string
+	// When describes the condition under which the ground applies.
 	When string
 }
 

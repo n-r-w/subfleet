@@ -22,6 +22,7 @@ const (
 	// AntigravityPeerDispatchEnv enables the Antigravity ACP peer entry point inside the test binary.
 	AntigravityPeerDispatchEnv = "ACP_ANTIGRAVITY_FIXTURE_PEER"
 
+	// Fixture filenames written inside the peer working directory for observations.
 	agyArgsFile    = "acp-args"
 	agyEnvFile     = "acp-env"
 	agyLogPathFile = "acp-log-paths"
@@ -139,7 +140,9 @@ func RunAntigravityPeer(t *testing.T) {
 
 // agyPromptReq holds one incoming ACP session/prompt JSON-RPC request for scenario handling.
 type agyPromptReq struct {
-	id     jsontext.Value
+	// id is the JSON-RPC request identifier echoed in the prompt result.
+	id jsontext.Value
+	// params holds the raw session/prompt parameters from the daemon.
 	params jsontext.Value
 }
 

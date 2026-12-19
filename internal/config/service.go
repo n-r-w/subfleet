@@ -21,25 +21,39 @@ const maxPort = 65535
 
 // document holds the server, backend, and agent sections of the YAML configuration.
 type document struct {
-	Server   server                          `yaml:"server"`
-	Extra    map[string]yaml.Node            `yaml:",inline"`
+	// Server holds the daemon listener, storage, and runtime settings.
+	Server server `yaml:"server"`
+	// Extra captures remaining top-level keys such as workflows_dir, orchestrator, and obsolete keys.
+	Extra map[string]yaml.Node `yaml:",inline"`
+	// Backends maps backend names to their raw YAML field nodes.
 	Backends map[string]map[string]yaml.Node `yaml:"backends"`
-	Agents   map[string]map[string]yaml.Node `yaml:"agents"`
+	// Agents maps role names to their raw YAML field nodes.
+	Agents map[string]map[string]yaml.Node `yaml:"agents"`
 }
 
 // server holds the daemon startup fields at the YAML boundary.
 type server struct {
-	Host     string    `yaml:"host"`
-	Port     yaml.Node `yaml:"port"`
-	Web      yaml.Node `yaml:"web"`
-	StateDir string    `yaml:"state_dir"`
+	// Host is the daemon bind address; only loopback is permitted.
+	Host string `yaml:"host"`
+	// Port is the raw YAML node for the primary daemon TCP port.
+	Port yaml.Node `yaml:"port"`
+	// Web is the raw YAML node for the optional server.web block.
+	Web yaml.Node `yaml:"web"`
+	// StateDir is the configured directory for daemon state and database files.
+	StateDir string `yaml:"state_dir"`
 
-	MaxDepth       yaml.Node            `yaml:"max_depth"`
-	IdleTTLSeconds yaml.Node            `yaml:"idle_ttl_seconds"`
-	LogLevel       string               `yaml:"log_level"`
-	LogMaxSizeMiB  yaml.Node            `yaml:"log_max_size_mib"`
-	LogMaxArchives yaml.Node            `yaml:"log_max_archives"`
-	Extra          map[string]yaml.Node `yaml:",inline"`
+	// MaxDepth is the raw YAML node for the nested delegation depth limit.
+	MaxDepth yaml.Node `yaml:"max_depth"`
+	// IdleTTLSeconds is the raw YAML node for the default idle session lifetime.
+	IdleTTLSeconds yaml.Node `yaml:"idle_ttl_seconds"`
+	// LogLevel is the configured slog threshold name.
+	LogLevel string `yaml:"log_level"`
+	// LogMaxSizeMiB is the raw YAML node for per-file log rotation size in MiB.
+	LogMaxSizeMiB yaml.Node `yaml:"log_max_size_mib"`
+	// LogMaxArchives is the raw YAML node for retained rotated log files.
+	LogMaxArchives yaml.Node `yaml:"log_max_archives"`
+	// Extra captures unrecognized or driver-owned server settings.
+	Extra map[string]yaml.Node `yaml:",inline"`
 }
 
 // Load reads a YAML file and resolves its startup paths.
@@ -167,9 +181,13 @@ func (d document) validate(base string, adapters decoders) (policy.Config, error
 	}, nil
 }
 
+// resolvedCatalog groups the validated workflows, roles, grants, managed launches, and shared instructions.
 type resolvedCatalog struct {
-	managed      map[string]policy.ManagedOrchestrator
-	workflows    policy.WorkflowCatalog
+	// managed holds named root launches decoded under orchestrator.managed.
+	managed map[string]policy.ManagedOrchestrator
+	// workflows holds compiled workflow definitions, agent roles, and orchestrator grants.
+	workflows policy.WorkflowCatalog
+	// instructions holds the resolved shared orchestrator instructions body.
 	instructions string
 }
 

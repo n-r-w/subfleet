@@ -28,6 +28,7 @@ import (
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// testProfileKind identifies the synthetic profile used by tmux integration tests.
 const testProfileKind driver.ProfileKind = "custom-term"
 
 // fakeTmuxFixture owns temporary executables, state files, and an isolated child process group.

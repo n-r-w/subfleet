@@ -45,8 +45,12 @@ type Subscription interface {
 
 // Batch carries one ready set of journal updates, quiet-journal admission, or a terminal error.
 type Batch struct {
-	Apply    func()
+	// Apply commits the buffered journal mutations when non-nil.
+	Apply func()
+	// Admitted reports that the server accepted a quiet journal stream without new events.
 	Admitted bool
-	Err      error
-	Closed   bool
+	// Err holds the terminal or transport error that ended this receive, if any.
+	Err error
+	// Closed reports that the underlying stream ended cleanly.
+	Closed bool
 }

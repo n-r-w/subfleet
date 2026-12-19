@@ -28,12 +28,18 @@ const (
 
 // Service orchestrates a single stdio MCP bridge session against an upstream daemon.
 type Service struct {
-	upstream           Upstream
-	session            *sessionState
-	pending            *pendingCalls
-	workers            sync.WaitGroup
-	controlBudget      time.Duration
-	admissionErr       error
+	upstream Upstream
+	// session tracks the negotiated upstream session and recovery state.
+	session *sessionState
+	// pending tracks in-flight host call IDs for teardown cancellation.
+	pending *pendingCalls
+	// workers tracks active forwarding and stream listener goroutines.
+	workers sync.WaitGroup
+	// controlBudget bounds each session control phase (initialize, admit, cancel, delete).
+	controlBudget time.Duration
+	// admissionErr stores the outcome of notifications/initialized admission.
+	admissionErr error
+	// admissionAttempted reports whether notifications/initialized has already been processed.
 	admissionAttempted bool
 }
 
@@ -249,6 +255,7 @@ func logTransportFailure(ctx context.Context, err error) {
 	}
 }
 
+// toUpstreamCallID converts a controller CallID into an upstream CallID.
 func toUpstreamCallID(id ctrlbridge.CallID) CallID {
 	return CallID{
 		IsSet:    id.IsSet,
@@ -258,6 +265,7 @@ func toUpstreamCallID(id ctrlbridge.CallID) CallID {
 	}
 }
 
+// toControllerCallID converts an upstream CallID into a controller CallID.
 func toControllerCallID(id CallID) ctrlbridge.CallID {
 	return ctrlbridge.CallID{
 		IsSet:    id.IsSet,
@@ -267,6 +275,7 @@ func toControllerCallID(id CallID) ctrlbridge.CallID {
 	}
 }
 
+// toUpstreamFrameKind converts a controller FrameKind into an upstream FrameKind.
 func toUpstreamFrameKind(kind ctrlbridge.FrameKind) FrameKind {
 	switch kind {
 	case ctrlbridge.FrameCall:
@@ -280,6 +289,7 @@ func toUpstreamFrameKind(kind ctrlbridge.FrameKind) FrameKind {
 	}
 }
 
+// toControllerFrameKind converts an upstream FrameKind into a controller FrameKind.
 func toControllerFrameKind(kind FrameKind) ctrlbridge.FrameKind {
 	switch kind {
 	case FrameCall:
@@ -293,6 +303,7 @@ func toControllerFrameKind(kind FrameKind) ctrlbridge.FrameKind {
 	}
 }
 
+// toUpstreamRPCError converts an optional controller RPCError into an upstream RPCError.
 func toUpstreamRPCError(rpc mo.Option[ctrlbridge.RPCError]) mo.Option[RPCError] {
 	v, ok := rpc.Get()
 	if !ok {
@@ -305,6 +316,7 @@ func toUpstreamRPCError(rpc mo.Option[ctrlbridge.RPCError]) mo.Option[RPCError] 
 	})
 }
 
+// toControllerRPCError converts an optional upstream RPCError into a controller RPCError.
 func toControllerRPCError(rpc mo.Option[RPCError]) mo.Option[ctrlbridge.RPCError] {
 	v, ok := rpc.Get()
 	if !ok {
@@ -317,6 +329,7 @@ func toControllerRPCError(rpc mo.Option[RPCError]) mo.Option[ctrlbridge.RPCError
 	})
 }
 
+// toUpstreamFrame converts a controller Frame into an upstream Frame.
 func toUpstreamFrame(frame ctrlbridge.Frame) Frame {
 	return Frame{
 		Kind:   toUpstreamFrameKind(frame.Kind),
@@ -328,6 +341,7 @@ func toUpstreamFrame(frame ctrlbridge.Frame) Frame {
 	}
 }
 
+// toControllerFrame converts an upstream Frame into a controller Frame.
 func toControllerFrame(frame Frame) ctrlbridge.Frame {
 	return ctrlbridge.Frame{
 		Kind:   toControllerFrameKind(frame.Kind),
@@ -339,6 +353,7 @@ func toControllerFrame(frame Frame) ctrlbridge.Frame {
 	}
 }
 
+// adaptEmit wraps a controller emit callback so it accepts upstream frames.
 func adaptEmit(
 	emit func(context.Context, ctrlbridge.Frame) error,
 ) func(context.Context, Frame) error {

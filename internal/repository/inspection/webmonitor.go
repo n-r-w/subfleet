@@ -14,6 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
+// SQL fragments for canonical root-project lineage, project aggregates, and web monitor session queries.
 const (
 	rootSessionsCTEHead = `lineage(session_id, cur_session_id, cur_orch_id, visited) AS (
     SELECT s.id, s.id, s.orchestrator_id, ',' || s.id || ','
@@ -179,12 +180,14 @@ func (s *Service) GetWebSession(
 	return readWebSession(sessionID, rows, err)
 }
 
+// webSessionQuery loads one session row with its root project identity and launch state.
 const webSessionQuery = `WITH RECURSIVE ` + rootSessionSeededCTE + `
 SELECT ` + webSessionBaseColumns + `, 0, 1` + webSessionLaunchColumns + viewrow.CurrentResult + `
 JOIN roots rt ON rt.session_id = s.id
 JOIN orchestrators so ON so.id = s.orchestrator_id
 WHERE s.id = ?`
 
+// readWebSession closes rows and decodes the first session record if present.
 func readWebSession(sessionID string, rows *sql.Rows, queryErr error) (_ webmonitor.SessionRecord, _ bool, err error) {
 	err = queryErr
 	if err != nil {

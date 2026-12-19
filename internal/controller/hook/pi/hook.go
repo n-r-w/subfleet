@@ -35,27 +35,37 @@ const (
 
 // sessionStartInput decodes Pi's session-start stdin JSON payload.
 type sessionStartInput struct {
+	// SessionID identifies the Pi session.
 	SessionID string `json:"session_id"`
-	CWD       string `json:"cwd"`
-	Reason    string `json:"reason"`
+	// CWD is the session's working directory reported by Pi.
+	CWD string `json:"cwd"`
+	// Reason classifies the session-start trigger (startup, new, fork, resume, or reload).
+	Reason string `json:"reason"`
 }
 
 // compactInput decodes Pi's compact stdin JSON payload.
 type compactInput struct {
+	// SessionID identifies the compacted Pi session.
 	SessionID string `json:"session_id"`
-	CWD       string `json:"cwd"`
+	// CWD is the session's working directory reported by Pi.
+	CWD string `json:"cwd"`
 }
 
 // postToolInput decodes Pi's post-tool stdin JSON payload.
 type postToolInput struct {
-	SessionID    string         `json:"session_id"`
-	ToolName     string         `json:"tool_name"`
-	ToolInput    jsontext.Value `json:"tool_input"`
+	// SessionID identifies the Pi session executing the tool.
+	SessionID string `json:"session_id"`
+	// ToolName is the invoked tool name (for example, mcp__subfleet__init).
+	ToolName string `json:"tool_name"`
+	// ToolInput holds the raw JSON input arguments passed to the tool.
+	ToolInput jsontext.Value `json:"tool_input"`
+	// ToolResponse holds the raw JSON response returned by the tool.
 	ToolResponse jsontext.Value `json:"tool_response"`
 }
 
 // hookReply is Pi's hook response envelope carrying injected context content.
 type hookReply struct {
+	// Content is the text injected into the Pi session context.
 	Content string `json:"content"`
 }
 

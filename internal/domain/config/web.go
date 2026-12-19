@@ -29,17 +29,24 @@ const (
 
 // WebConfig holds optional web monitor listener settings.
 type WebConfig struct {
+	// Host is the normalized IP literal to bind, or empty to default to loopback.
 	Host string
+	// Port is the optional TCP port for the web monitor listener.
 	Port mo.Option[int]
 }
 
 // WebListener describes the effective web monitor listener derived from WebConfig.
 type WebListener struct {
+	// Dedicated reports whether the web monitor binds its own listener instead of reusing the primary one.
 	Dedicated bool
-	Mode      string
-	Host      string
-	Port      int
-	Network   string
+	// Mode classifies the listener as WebModeLocal or WebModeLAN.
+	Mode string
+	// Host is the canonical IP address bound by the listener.
+	Host string
+	// Port is the TCP port bound by the listener.
+	Port int
+	// Network is the Go net.Listen network string ("tcp4", "tcp6", or "tcp").
+	Network string
 }
 
 // ParseWebHost parses an IP literal for server.web.host, rejecting IPv6 zone IDs and unmapping IPv4-mapped addresses.

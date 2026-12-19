@@ -16,14 +16,19 @@ import (
 
 // Plan adds launch-only process state to a copy of the saved settings.
 type Plan struct {
+	// Snapshot carries the immutable launch configuration.
 	Snapshot
-	Proof  string
+	// Proof is the launch-scoped environment proof redacted after thread acquisition.
+	Proof string
+	// Bridge is present only for managed sessions that require the local Subfleet MCP server.
 	Bridge mo.Option[Bridge]
 }
 
 // Bridge identifies the required local server and its bound SDK inventory.
 type Bridge struct {
-	Entry       Registration
+	// Entry is the stdio MCP registration passed to both process and thread overrides.
+	Entry Registration
+	// ListedTools returns the expected tool names exposed by the bound Subfleet SDK server.
 	ListedTools func(context.Context) ([]string, error)
 }
 
@@ -38,14 +43,22 @@ const (
 // Registration is shared by the process override and the thread config. Only the
 // name of the environment variable is ever serialized to either transport.
 type Registration struct {
-	Command     string   `toml:"command"                     json:"command"`
-	Args        []string `toml:"args"                        json:"args"`
-	EnvVars     []string `toml:"env_vars"                    json:"env_vars"`
-	Environment string   `toml:"environment_id"              json:"environment_id"`
-	Enabled     bool     `toml:"enabled"                     json:"enabled"`
-	Required    bool     `toml:"required"                    json:"required"`
-	Approval    string   `toml:"default_tools_approval_mode" json:"default_tools_approval_mode"`
-	Timeout     float64  `toml:"tool_timeout_sec"            json:"tool_timeout_sec"`
+	// Command is the Subfleet bridge executable path.
+	Command string `toml:"command" json:"command"`
+	// Args are the command-line arguments starting the stdio MCP bridge.
+	Args []string `toml:"args" json:"args"`
+	// EnvVars names the environment variables forwarded from the Codex process to the bridge.
+	EnvVars []string `toml:"env_vars" json:"env_vars"`
+	// Environment constrains the registration to local execution.
+	Environment string `toml:"environment_id" json:"environment_id"`
+	// Enabled activates the MCP server entry.
+	Enabled bool `toml:"enabled" json:"enabled"`
+	// Required causes Codex to fail rather than continue without the bridge.
+	Required bool `toml:"required" json:"required"`
+	// Approval sets the default non-interactive tool approval mode.
+	Approval string `toml:"default_tools_approval_mode" json:"default_tools_approval_mode"`
+	// Timeout bounds individual MCP tool calls in seconds.
+	Timeout float64 `toml:"tool_timeout_sec" json:"tool_timeout_sec"`
 }
 
 // Matches checks the effective local transport after project and user config merging.

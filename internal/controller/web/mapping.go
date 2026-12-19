@@ -10,8 +10,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
+// subagentOpInit identifies init calls whose raw JSON payload is omitted from transcript views.
 const subagentOpInit = "init"
 
+// mapProjectSummary converts a domain ProjectSummary into the Web API model.
 func mapProjectSummary(p *ProjectSummary) webapi.ProjectSummary {
 	return webapi.ProjectSummary{
 		Key:              p.Key,
@@ -26,6 +28,7 @@ func mapProjectSummary(p *ProjectSummary) webapi.ProjectSummary {
 	}
 }
 
+// mapWebSessionSummary converts a domain SessionSummary into the Web API model.
 func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
 	var contextOnly *bool
 	if s.ContextOnly {
@@ -58,6 +61,7 @@ func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
 	}
 }
 
+// mapWebSessionDetail converts a domain SessionDetail into the Web API model.
 func mapWebSessionDetail(d *SessionDetail) webapi.WebSessionDetail {
 	s := &d.Summary
 	return webapi.WebSessionDetail{
@@ -95,6 +99,7 @@ func mapWebSessionDetail(d *SessionDetail) webapi.WebSessionDetail {
 	}
 }
 
+// mapFailure converts an optional execution failure into its Web API pointer.
 func mapFailure(failure mo.Option[execution.FailureError]) *webapi.Failure {
 	val, ok := failure.Get()
 	if !ok {
@@ -108,6 +113,7 @@ func mapFailure(failure mo.Option[execution.FailureError]) *webapi.Failure {
 	}
 }
 
+// mapFileLinks converts transcript file links to a slice pointer, returning nil when empty.
 func mapFileLinks(links []TranscriptFileLink) *[]webapi.TranscriptFileLink {
 	if len(links) == 0 {
 		return nil
@@ -124,6 +130,7 @@ func mapFileLinks(links []TranscriptFileLink) *[]webapi.TranscriptFileLink {
 	return &result
 }
 
+// mapTranscriptEntry converts a projected transcript entry into its Web API model.
 func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 	var settlement *webapi.TranscriptSettlement
 	if e.Settlement != "" {
@@ -177,6 +184,7 @@ func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 	}
 }
 
+// mapSubagentCall converts a structured subagent_* or init call into its Web API model.
 func mapSubagentCall(c *TranscriptSubagentCall) webapi.TranscriptSubagentCall {
 	var rawResult *string
 	if c.Op != subagentOpInit {
@@ -241,6 +249,7 @@ func mapSubagentCall(c *TranscriptSubagentCall) webapi.TranscriptSubagentCall {
 	}
 }
 
+// mapSubagentListItems converts subagent catalog entries, returning nil when empty.
 func mapSubagentListItems(items []TranscriptSubagentListItem) *[]webapi.TranscriptSubagentListItem {
 	if len(items) == 0 {
 		return nil
@@ -255,6 +264,7 @@ func mapSubagentListItems(items []TranscriptSubagentListItem) *[]webapi.Transcri
 	return &out
 }
 
+// mapSubagentWorkflowItems converts workflow catalog entries, returning nil when empty.
 func mapSubagentWorkflowItems(items []TranscriptSubagentWorkflowItem) *[]webapi.TranscriptSubagentWorkflowItem {
 	if len(items) == 0 {
 		return nil
@@ -269,6 +279,7 @@ func mapSubagentWorkflowItems(items []TranscriptSubagentWorkflowItem) *[]webapi.
 	return &out
 }
 
+// mapWorkflowEvent converts a workflow lifecycle event into its Web API model.
 func mapWorkflowEvent(event *workflow.Event) webapi.WorkflowEvent {
 	return webapi.WorkflowEvent{
 		RunId:               event.RunID,
@@ -287,6 +298,7 @@ func mapWorkflowEvent(event *workflow.Event) webapi.WorkflowEvent {
 	}
 }
 
+// mapWorkflowStage converts an optional workflow stage reference to its Web API pointer.
 func mapWorkflowStage(stage mo.Option[workflow.StageRef]) *webapi.WorkflowStage {
 	ref, ok := stage.Get()
 	if !ok {
@@ -298,6 +310,7 @@ func mapWorkflowStage(stage mo.Option[workflow.StageRef]) *webapi.WorkflowStage 
 	}
 }
 
+// optionalStringPtr returns nil for an empty string and a pointer otherwise.
 func optionalStringPtr(value string) *string {
 	if value == "" {
 		return nil

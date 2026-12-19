@@ -14,6 +14,7 @@ import (
 	"strings"
 )
 
+// Supported operating systems for inspecting open presence lock descriptors.
 const (
 	linux  = "linux"  // linux selects per-process descriptor inspection through procfs.
 	darwin = "darwin" // darwin selects per-process descriptor inspection through lsof.

@@ -20,29 +20,49 @@ import (
 
 // protocol is the sole owner of ACP JSON-RPC correlation, session state, and ordered DriverEvent emission.
 type protocol struct {
-	handle         *handle
-	snapshot       LaunchSnapshot
-	profile        Profile
-	session        Session
-	timeouts       timeouts
-	clientVersion  string
-	nextID         int64
-	caps           handshake.AgentCapabilities
-	sessionID      string
-	commandActive  bool
-	items          managedItems
-	options        []handshake.ConfigOption
-	thinking       *thinkingCache
-	modelThinking  map[string][]string
-	revision       int64
+	// handle owns the subprocess, channels, and error redaction helpers.
+	handle *handle
+	// snapshot holds the immutable launch configuration for this session.
+	snapshot LaunchSnapshot
+	profile  Profile
+	session  Session
+	// timeouts bounds handshake, session, and cancel RPC waits.
+	timeouts timeouts
+	// clientVersion is the Subfleet build version reported in initialize.
+	clientVersion string
+	// nextID allocates monotonically increasing JSON-RPC request IDs.
+	nextID int64
+	// caps holds negotiated agent capabilities from initialize.
+	caps handshake.AgentCapabilities
+	// sessionID is the active native ACP session identifier once opened or resumed.
+	sessionID string
+	// commandActive suppresses ordinary event emission while a native slash command runs.
+	commandActive bool
+	// items tracks contiguous output block IDs for managed sessions.
+	items managedItems
+	// options stores the latest advertised ACP session configOptions.
+	options  []handshake.ConfigOption
+	thinking *thinkingCache
+	// modelThinking caches profile-probed thinking tiers per model name.
+	modelThinking map[string][]string
+	// revision increments each time chat.Capabilities changes.
+	revision int64
+	// suppressReplay discards replayed history updates during session/load.
 	suppressReplay bool
-	coalescer      *updates.Coalescer
-	sub            submission.State
-	loss           error
-	draining       bool
-	drained        []executionuc.DriverEvent
-	retryTimer     *time.Timer
-	pendingRetry   *submission.TurnRetryDecision
+	// coalescer merges streaming chunks and tool state updates.
+	coalescer *updates.Coalescer
+	// sub tracks active turn, steering, retry, and permission ownership.
+	sub submission.State
+	// loss records the terminal stream or protocol error once detected.
+	loss error
+	// draining diverts emitted events into drained during Interrupt.
+	draining bool
+	// drained collects events captured while draining an interrupted turn.
+	drained []executionuc.DriverEvent
+	// retryTimer wakes the loop when a scheduled in-turn retry delay expires.
+	retryTimer *time.Timer
+	// pendingRetry holds the planned retry decision awaiting retryTimer.
+	pendingRetry *submission.TurnRetryDecision
 }
 
 // run executes the serialized protocol-owner loop until handle context cancellation or stream loss.
@@ -394,6 +414,7 @@ func (p *protocol) call(ctx context.Context, method string, params any) (jsontex
 	return p.rpc(ctx, method, params)
 }
 
+// rpc writes a JSON-RPC request and pumps intervening frames until its correlated response arrives.
 func (p *protocol) rpc(ctx context.Context, method string, params any) (jsontext.Value, error) {
 	id := p.allocID()
 	if err := framing.WriteRequest(ctx, p.handle.process.Input, id, method, params); err != nil {

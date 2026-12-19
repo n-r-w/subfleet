@@ -33,32 +33,47 @@ const (
 
 // ObservedTurn tracks observations across local prompts that share one native turn.
 type ObservedTurn struct {
-	id           string
-	attempt      int64
-	text         answerText
-	segment      int64
-	partitioned  bool
+	// id is the active native turn identifier, or empty when idle.
+	id string
+	// attempt binds observations to the acknowledged ordinary attempt in managed mode.
+	attempt int64
+	// text accumulates eligible assistant answer messages for the current segment.
+	text answerText
+	// segment counts prompt boundaries established by accepted steers within this turn.
+	segment int64
+	// partitioned marks that a steer crossed this turn, disabling terminal snapshot fallback.
+	partitioned bool
+	// terminalOnly suppresses progress output while draining for turn/completed.
 	terminalOnly bool
-	items        map[string]itemObservation
+	// items maps item IDs to the owning segment and whether completion was observed.
+	items map[string]itemObservation
 }
 
 // itemObservation remembers the prompt owning an item and suppresses duplicate completions.
 type itemObservation struct {
-	segment   int64
+	// segment is the prompt segment that first observed this item.
+	segment int64
+	// completed records whether item/completed has already been emitted for this item.
 	completed bool
 }
 
 // asyncMessage records one async agentMessage item for deduplicated chronological settlement.
 type asyncMessage struct {
-	id   string
+	// id is the native item identifier when supplied.
+	id string
+	// text is the async assistant message body.
 	text string
 }
 
 // answerText retains eligible messages without letting fallback text replace an explicit answer.
 type answerText struct {
-	async               []asyncMessage
-	final               string
-	unphased            string
+	// async holds preserved async final-answer messages in chronological order.
+	async []asyncMessage
+	// final holds the latest explicit final_answer message text.
+	final string
+	// unphased holds the latest unphased assistant message text used as a fallback.
+	unphased string
+	// finalID and unphasedID record the native item IDs for final and unphased text.
 	finalID, unphasedID string
 }
 
@@ -314,6 +329,7 @@ func (t ObservedTurn) answer(terminal framing.NativeTurn) string {
 	return t.answers(terminal).response()
 }
 
+// answers merges live answer text with loaded terminal snapshot items on unpartitioned turns.
 func (t ObservedTurn) answers(terminal framing.NativeTurn) answerText {
 	answer := t.text.clone()
 	if !t.partitioned && terminal.ItemsView != itemsUnloaded {
@@ -329,34 +345,58 @@ func (t ObservedTurn) answers(terminal framing.NativeTurn) answerText {
 
 // fileChange pairs the operation on a path with any supplied diff.
 type fileChange struct {
-	Path string            `json:"path"`
-	Kind jsontext.Value    `json:"kind"`
+	// Path is the workspace file path affected by the change.
+	Path string `json:"path"`
+	// Kind holds the raw JSON change operation descriptor.
+	Kind jsontext.Value `json:"kind"`
+	// Diff holds the unified diff text when supplied by Codex.
 	Diff mo.Option[string] `json:"diff"`
 }
 
 // nativeItem contains the observable portion of a Codex thread item.
 type nativeItem struct {
-	Type      string            `json:"type"`
-	ID        string            `json:"id"`
-	Text      string            `json:"text"`
-	Phase     string            `json:"phase"`
-	Delivery  string            `json:"delivery"`
-	Summary   []string          `json:"summary"`
-	Content   []string          `json:"content"`
-	Command   string            `json:"command"`
-	CWD       *string           `json:"cwd"`
-	Output    string            `json:"aggregatedOutput"`
-	Status    string            `json:"status"`
-	ExitCode  int               `json:"exitCode"`
-	Changes   []fileChange      `json:"changes"`
-	Server    string            `json:"server"`
-	Tool      string            `json:"tool"`
-	Arguments jsontext.Value    `json:"arguments"`
-	Result    jsontext.Value    `json:"result"`
-	Query     string            `json:"query"`
-	Action    jsontext.Value    `json:"action"`
-	Results   jsontext.Value    `json:"results"`
-	Error     framing.TurnError `json:"error"`
+	// Type discriminates the native Codex item variant.
+	Type string `json:"type"`
+	// ID is the native item identifier used for deduplication and correlation.
+	ID string `json:"id"`
+	// Text is the assistant message body for agentMessage items.
+	Text string `json:"text"`
+	// Phase identifies commentary, partial_answer, or final_answer agentMessage items.
+	Phase string `json:"phase"`
+	// Delivery marks async assistant messages preserved alongside the regular final answer.
+	Delivery string `json:"delivery"`
+	// Summary holds reasoning summary lines.
+	Summary []string `json:"summary"`
+	// Content holds reasoning detail lines.
+	Content []string `json:"content"`
+	// Command is the shell command string for commandExecution items.
+	Command string `json:"command"`
+	// CWD is the optional working directory reported for commandExecution items.
+	CWD *string `json:"cwd"`
+	// Output holds combined stdout and stderr for commandExecution items.
+	Output string `json:"aggregatedOutput"`
+	// Status reports completion state such as completed, failed, or declined.
+	Status string `json:"status"`
+	// ExitCode is the process exit status for commandExecution items.
+	ExitCode int `json:"exitCode"`
+	// Changes lists file modifications for fileChange items.
+	Changes []fileChange `json:"changes"`
+	// Server names the MCP server for mcpToolCall items.
+	Server string `json:"server"`
+	// Tool names the invoked MCP tool for mcpToolCall items.
+	Tool string `json:"tool"`
+	// Arguments holds the raw JSON arguments for mcpToolCall items.
+	Arguments jsontext.Value `json:"arguments"`
+	// Result holds the raw JSON output payload for mcpToolCall items.
+	Result jsontext.Value `json:"result"`
+	// Query is the display query text for webSearch items.
+	Query string `json:"query"`
+	// Action holds the raw JSON search action for webSearch items.
+	Action jsontext.Value `json:"action"`
+	// Results holds the raw JSON result array for webSearch items.
+	Results jsontext.Value `json:"results"`
+	// Error carries item-level error details when reported.
+	Error framing.TurnError `json:"error"`
 }
 
 // progress translates native items without assigning a turn outcome to tool or assistant progress.

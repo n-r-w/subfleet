@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 )
 
+// HTTP routing, header, media type, and Content-Security-Policy constants for file serving.
 const (
 	filePrefix         = "/api/v1/web/files/"
 	tokenParam         = "token"
@@ -33,22 +34,27 @@ const (
 		"object-src 'self'; frame-ancestors 'none'"
 )
 
+// errMissingToken is returned when a file request omits its grant token.
 var errMissingToken = errors.New("missing file token")
 
 // fileWriter preserves no-store even when ServeContent drops it on range errors,
 // and suppresses generated JSON bodies on HEAD.
 type fileWriter struct {
 	http.ResponseWriter
+	// head suppresses writing response bodies for HEAD requests.
 	head bool
 }
 
+// Compile-time check that fileWriter implements http.ResponseWriter.
 var _ http.ResponseWriter = fileWriter{}
 
+// WriteHeader enforces Cache-Control: no-store before delegating status writing.
 func (w fileWriter) WriteHeader(status int) {
 	w.Header().Set(cacheControlHeader, cacheNoStore)
 	w.ResponseWriter.WriteHeader(status)
 }
 
+// Write discards bytes on HEAD requests and otherwise writes through to the wrapped writer.
 func (w fileWriter) Write(data []byte) (int, error) {
 	if w.head {
 		return len(data), nil
@@ -102,6 +108,7 @@ func (s *Service) GetWebFile(
 	}, nil
 }
 
+// mapFileOrigin converts a file grant origin to its Web API representation.
 func mapFileOrigin(origin FileOrigin) webapi.WebFileOrigin {
 	return webapi.WebFileOrigin{
 		Kind: webapi.WebFileOriginKind(origin.Kind),
@@ -109,6 +116,7 @@ func mapFileOrigin(origin FileOrigin) webapi.WebFileOrigin {
 	}
 }
 
+// fileError maps file inspection and open failures to HTTP status codes and error details.
 func fileError(err error) (int, webapi.WebFileErrorDetail) {
 	if errors.Is(err, ErrFileGrantInvalid) {
 		return http.StatusNotFound, webapi.WebFileErrorDetail{
@@ -140,6 +148,7 @@ func fileError(err error) (int, webapi.WebFileErrorDetail) {
 	return status, detail
 }
 
+// parseDownload parses the optional download query parameter as a boolean flag.
 func parseDownload(r *http.Request) (bool, error) {
 	v, err := singleParam(r.URL.Query()[downloadParam], downloadParam)
 	if err != nil {
@@ -156,6 +165,7 @@ func parseDownload(r *http.Request) (bool, error) {
 	}
 }
 
+// serveWebFileContent streams an authorized file inline when safe or as an attachment.
 func (s *Service) serveWebFileContent(w http.ResponseWriter, r *http.Request) {
 	download, err := parseDownload(r)
 	if err != nil {
@@ -191,6 +201,7 @@ func (s *Service) serveWebFileContent(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Time{}, opened.Content)
 }
 
+// writeFileError writes a JSON file error detail unless the request method is HEAD.
 func writeFileError(w http.ResponseWriter, r *http.Request, err error) {
 	status, detail := fileError(err)
 	w.Header().Set(contentTypeHeader, jsonMedia)
@@ -203,6 +214,7 @@ func writeFileError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// contentDisposition formats a safe Content-Disposition header with sanitized filename characters.
 func contentDisposition(disposition, name string) string {
 	name = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == '/' || r == '\\' {

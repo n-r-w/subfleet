@@ -18,6 +18,7 @@ import (
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// serverName and discoveryTool identify the injected Subfleet MCP server and readiness probe tool.
 const (
 	serverName    = "subfleet"
 	discoveryTool = "init"
@@ -68,6 +69,7 @@ func awaitBridge(ctx context.Context, limit time.Duration, open executionuc.Mana
 	return nil
 }
 
+// openManaged initializes the peer and opens or resumes a managed session with the injected bridge.
 func (p *protocol) openManaged(ctx context.Context, open executionuc.ManagedOpen) error {
 	exe, args, err := proc.ManagedBridge(open.DaemonURL)
 	if err != nil {
@@ -148,6 +150,7 @@ func replaceBridgeProof(open executionuc.ManagedOpen, server *handshake.MCPServe
 	return nil
 }
 
+// applyManagedSession applies saved settings, probes model thinking tiers, and publishes BackendBound.
 func (p *protocol) applyManagedSession(ctx context.Context, result handshake.SessionResult) error {
 	launch, cancel := context.WithTimeout(ctx, p.timeouts.Session)
 	defer cancel()
@@ -172,11 +175,15 @@ func (p *protocol) applyManagedSession(ctx context.Context, result handshake.Ses
 // managedItems identifies contiguous blocks within one attempt, including
 // the last answer that a successful terminal snapshot replaces.
 type managedItems struct {
-	kind   execution.OutputKind
-	block  int
+	// kind is the output kind of the current contiguous block.
+	kind execution.OutputKind
+	// block is the 1-based counter incremented on each output kind transition.
+	block int
+	// answer records the ItemID of the most recent text block for terminal replacement.
 	answer string
 }
 
+// scopeManaged assigns attempt and stable item IDs to managed output and settlement events.
 func (p *protocol) scopeManaged(event *executionuc.DriverEvent) {
 	if event.Kind == executionuc.GuidedInputSent {
 		p.items = managedItems{}
@@ -202,6 +209,7 @@ func (p *protocol) scopeManaged(event *executionuc.DriverEvent) {
 	}
 }
 
+// output assigns a deterministic item ID and delta flag for one managed progress event.
 func (m *managedItems) output(progress execution.Progress) (id string, delta bool) {
 	if m.kind != progress.Kind {
 		m.kind = progress.Kind
@@ -221,6 +229,7 @@ func (m *managedItems) output(progress execution.Progress) (id string, delta boo
 	return id, true
 }
 
+// command validates and runs an advertised native slash command outside ordinary turn delivery.
 func (p *protocol) command(ctx context.Context, action chat.Action) error {
 	if !p.sub.Managed || p.sub.Active() || action.CapabilityRevision != p.revision ||
 		!p.coalescer.IsCommand(p.sessionID, action.Text) || chat.Reserved(action.Text) {
@@ -233,6 +242,7 @@ func (p *protocol) command(ctx context.Context, action chat.Action) error {
 	return p.sub.Command(cmd, p.rpc, p.sessionID, action.Text)
 }
 
+// steer validates capability revision and dispatches concurrent managed mid-turn guidance.
 func (p *protocol) steer(ctx context.Context, action chat.Action, images []chat.ImageInput) error {
 	if !p.sub.Managed || !p.sub.SupportsSteering || action.CapabilityRevision != p.revision {
 		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}

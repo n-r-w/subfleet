@@ -15,6 +15,7 @@ const (
 
 // discoveryInput carries the orchestrator's credential.
 type discoveryInput struct {
+	// Token is the orchestrator token identifying the caller's session scope.
 	Token string `json:"orchestrator_token" jsonschema:"Orchestrator token from init or session context."`
 }
 
@@ -25,12 +26,15 @@ func (in discoveryInput) credentials(ctx context.Context) Caller {
 
 // discoveryOutput contains only permitted and available roles.
 type discoveryOutput struct {
+	// Subagents lists the roles visible to the caller.
 	Subagents []subagentOutput `json:"subagents"`
 }
 
 // subagentOutput describes an available configured role.
 type subagentOutput struct {
-	Name        string `json:"name"`
+	// Name is the identifier accepted by subagent_start.
+	Name string `json:"name"`
+	// Description summarizes the role's purpose for the caller.
 	Description string `json:"description"`
 }
 

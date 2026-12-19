@@ -21,47 +21,69 @@ const (
 
 // hookInput decodes the Antigravity hook stdin payload across supported events.
 type hookInput struct {
-	ConversationID string           `json:"conversationId"`
-	CWD            string           `json:"cwd"`
-	TranscriptPath string           `json:"transcriptPath"`
-	ToolCall       *toolCallPayload `json:"toolCall"`
-	ToolResponse   jsontext.Value   `json:"toolResponse"`
-	ToolResult     jsontext.Value   `json:"toolResult"`
-	Result         jsontext.Value   `json:"result"`
-	Response       jsontext.Value   `json:"response"`
+	// ConversationID identifies the active Antigravity conversation.
+	ConversationID string `json:"conversationId"`
+	// CWD is the conversation's working directory reported by Antigravity.
+	CWD string `json:"cwd"`
+	// TranscriptPath points to the JSONL transcript scanned for checkpoints.
+	TranscriptPath string `json:"transcriptPath"`
+	// ToolCall carries tool invocation metadata and payloads for PostToolUse events.
+	ToolCall *toolCallPayload `json:"toolCall"`
+	// ToolResponse holds an optional top-level tool response JSON value.
+	ToolResponse jsontext.Value `json:"toolResponse"`
+	// ToolResult holds an optional top-level tool result JSON value.
+	ToolResult jsontext.Value `json:"toolResult"`
+	// Result holds an optional top-level generic result JSON value.
+	Result jsontext.Value `json:"result"`
+	// Response holds an optional top-level generic response JSON value.
+	Response jsontext.Value `json:"response"`
 }
 
 // toolCallPayload captures Antigravity's PostToolUse toolCall object.
 type toolCallPayload struct {
-	Name     string         `json:"name"`
-	Args     jsontext.Value `json:"args"`
-	Result   jsontext.Value `json:"result"`
+	// Name is the invoked tool name (eager prefix or lazy wrapper).
+	Name string `json:"name"`
+	// Args holds the raw JSON arguments passed to the tool.
+	Args jsontext.Value `json:"args"`
+	// Result holds the raw JSON tool result when nested under toolCall.
+	Result jsontext.Value `json:"result"`
+	// Response holds the raw JSON tool response when nested under toolCall.
 	Response jsontext.Value `json:"response"`
-	Output   jsontext.Value `json:"output"`
+	// Output holds the raw JSON tool output when nested under toolCall.
+	Output jsontext.Value `json:"output"`
 }
 
 // lazyToolArgs decodes the arguments of Antigravity's call_mcp_tool wrapper.
 type lazyToolArgs struct {
-	ServerName  string         `json:"ServerName"`
-	ServerNameS string         `json:"server_name"`
-	ToolName    string         `json:"ToolName"`
-	ToolNameS   string         `json:"tool_name"`
-	Arguments   jsontext.Value `json:"Arguments"`
-	ArgumentsS  jsontext.Value `json:"arguments"`
+	// ServerName is the CamelCase MCP server identifier.
+	ServerName string `json:"ServerName"`
+	// ServerNameS is the snake_case MCP server identifier.
+	ServerNameS string `json:"server_name"`
+	// ToolName is the CamelCase MCP tool identifier.
+	ToolName string `json:"ToolName"`
+	// ToolNameS is the snake_case MCP tool identifier.
+	ToolNameS string `json:"tool_name"`
+	// Arguments holds the CamelCase raw JSON arguments forwarded to the MCP tool.
+	Arguments jsontext.Value `json:"Arguments"`
+	// ArgumentsS holds the snake_case raw JSON arguments forwarded to the MCP tool.
+	ArgumentsS jsontext.Value `json:"arguments"`
 }
 
 // injectReply is Antigravity's hook response envelope for injecting a system message.
 type injectReply struct {
+	// InjectSteps lists the synthetic steps to inject into the conversation.
 	InjectSteps []injectStep `json:"injectSteps"`
 }
 
 // injectStep wraps one injected step in Antigravity's hook response.
 type injectStep struct {
+	// SystemMessage carries the system message payload for this step.
 	SystemMessage systemMessageStep `json:"systemMessage"`
 }
 
 // systemMessageStep carries the injected system message text.
 type systemMessageStep struct {
+	// SystemMessage is the text injected into the Antigravity conversation.
 	SystemMessage string `json:"systemMessage"`
 }
 

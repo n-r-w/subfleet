@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Synthetic Antigravity status markers and input payload emitted by the peer.
 const (
 	agyWrongResume = ".wrong-resume"
 	agyIdle        = "CASCADE_RUN_STATUS_IDLE"

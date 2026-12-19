@@ -43,6 +43,7 @@ func (s *Service) Restore(ctx context.Context) error {
 	return err
 }
 
+// interrupt cancels each fenced member without propagating the caller's request cancellation.
 func (s *Service) interrupt(ctx context.Context, members []branch.Node) {
 	for _, member := range members {
 		s.execution.InterruptMember(context.WithoutCancel(ctx), member)

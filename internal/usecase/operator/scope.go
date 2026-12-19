@@ -10,9 +10,12 @@ import (
 
 // Scope limits durable data by a physical root, a Git common directory, and the initiating agent.
 type Scope struct {
-	Root         mo.Option[string]
+	// Root filters by resolved physical working directory prefix when set.
+	Root mo.Option[string]
+	// GitCommonDir filters by exact Git common directory path when set.
 	GitCommonDir mo.Option[string]
-	Initiator    mo.Option[string]
+	// Initiator filters by exact initiating agent name when set.
+	Initiator mo.Option[string]
 }
 
 // includes applies exact attribution, Git identity and the physical path boundary together.

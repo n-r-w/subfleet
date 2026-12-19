@@ -159,6 +159,7 @@ func (s *Service) installActor(ctx context.Context, reservation NewSession, star
 	return view.LocalID, nil
 }
 
+// managedNotify wakes subscribers when a managed chat call commits state.
 func (s *Service) managedNotify(id string) {
 	if s.managed.services.Signals != nil {
 		s.managed.services.Signals.CallCommitted(id)

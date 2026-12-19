@@ -218,6 +218,7 @@ func (*Service) ReplaceStandalone(
 	return err
 }
 
+// saveRun applies an optimistic revision update, appends its event, and optionally inserts a successor run.
 func saveRun(
 	ctx context.Context,
 	tx *sql.Tx,

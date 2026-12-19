@@ -49,6 +49,7 @@ const (
 
 // AppServer spawns short-lived `codex app-server --stdio` sessions for Codex setup.
 type AppServer struct {
+	// codexBinary is the executable name or path invoked for `app-server --stdio`.
 	codexBinary string
 }
 
@@ -71,7 +72,9 @@ func (a *AppServer) Start(ctx context.Context, codexHome string) (codexuc.RPCSes
 
 // lockedBuffer is a concurrency-safe byte buffer for capturing subprocess stderr under -race.
 type lockedBuffer struct {
-	mu  sync.Mutex
+	// mu guards concurrent writes and reads of buf.
+	mu sync.Mutex
+	// buf accumulates stderr bytes emitted by the subprocess.
 	buf bytes.Buffer
 }
 
@@ -93,97 +96,138 @@ func (b *lockedBuffer) String() string {
 
 // rpcClient communicates with a short-lived `codex app-server --stdio` subprocess via NDJSON.
 type rpcClient struct {
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	stdout   *bufio.Reader
-	stderr   *lockedBuffer
+	// cmd is the running `codex app-server --stdio` subprocess.
+	cmd *exec.Cmd
+	// stdin carries outbound JSON-RPC frames to the subprocess.
+	stdin io.WriteCloser
+	// stdout reads inbound NDJSON frames from the subprocess.
+	stdout *bufio.Reader
+	// stderr captures subprocess diagnostics for error reporting.
+	stderr *lockedBuffer
+	// waitDone receives the subprocess exit error from cmd.Wait.
 	waitDone chan error
-	nextID   int64
-	closed   bool
+	// nextID allocates monotonically increasing JSON-RPC request IDs.
+	nextID int64
+	// closed tracks whether Close has already terminated the subprocess.
+	closed bool
 }
 
 var _ codexuc.RPCSession = (*rpcClient)(nil)
 
 // rpcRequest is an outbound JSON-RPC 2.0 request frame.
 type rpcRequest struct {
+	// JSONRPC is the protocol version string ("2.0").
 	JSONRPC string `json:"jsonrpc"`
-	ID      int64  `json:"id"`
-	Method  string `json:"method"`
-	Params  any    `json:"params"`
+	// ID correlates the server response with this request.
+	ID int64 `json:"id"`
+	// Method names the remote procedure to invoke.
+	Method string `json:"method"`
+	// Params holds the method-specific request payload.
+	Params any `json:"params"`
 }
 
 // rpcNotification is an outbound JSON-RPC 2.0 notification frame.
 type rpcNotification struct {
+	// JSONRPC is the protocol version string ("2.0").
 	JSONRPC string `json:"jsonrpc"`
-	Method  string `json:"method"`
-	Params  any    `json:"params"`
+	// Method names the notification event.
+	Method string `json:"method"`
+	// Params holds the notification payload.
+	Params any `json:"params"`
 }
 
 // rpcIncomingFrame decodes a server NDJSON frame without requiring a "jsonrpc" field.
 type rpcIncomingFrame struct {
-	ID     jsontext.Value `json:"id"`
-	Method string         `json:"method"`
+	// ID identifies the request a response corresponds to; empty for notifications.
+	ID jsontext.Value `json:"id"`
+	// Method is non-empty for unsolicited notifications or server-initiated requests.
+	Method string `json:"method"`
+	// Result carries the raw JSON result payload on success.
 	Result jsontext.Value `json:"result"`
-	Error  *rpcError      `json:"error"`
+	// Error carries the JSON-RPC error object on failure.
+	Error *rpcError `json:"error"`
 }
 
 // rpcError represents a JSON-RPC error object returned by codex app-server.
 type rpcError struct {
-	Code    int    `json:"code"`
+	// Code is the numeric JSON-RPC error code.
+	Code int `json:"code"`
+	// Message is the human-readable error description.
 	Message string `json:"message"`
 }
 
 // rpcInitializeParams holds parameters for the initialize handshake request.
 type rpcInitializeParams struct {
-	ClientInfo   rpcClientInfo  `json:"clientInfo"`
+	// ClientInfo identifies this setup client to the server.
+	ClientInfo rpcClientInfo `json:"clientInfo"`
+	// Capabilities advertises optional client protocol capabilities.
 	Capabilities map[string]any `json:"capabilities"`
 }
 
 // rpcClientInfo identifies the Subfleet setup client to codex app-server.
 type rpcClientInfo struct {
-	Name    string `json:"name"`
+	// Name is the client identifier reported during initialization.
+	Name string `json:"name"`
+	// Version is the client version label reported during initialization.
 	Version string `json:"version"`
 }
 
 // rpcHooksListParams holds parameters for hooks/list.
 type rpcHooksListParams struct {
+	// CWDs lists working directories whose hooks should be inspected.
 	CWDs []string `json:"cwds"`
 }
 
 // rpcHooksListResponse decodes the result payload of hooks/list.
 type rpcHooksListResponse struct {
+	// Data holds per-cwd hook listings returned by the server.
 	Data []rpcHooksListBucket `json:"data"`
 }
 
 // rpcHooksListBucket holds one cwd's hooks returned by hooks/list.
 type rpcHooksListBucket struct {
-	CWD   string         `json:"cwd"`
+	// CWD is the working directory associated with Hooks.
+	CWD string `json:"cwd"`
+	// Hooks lists all hook entries discovered for CWD.
 	Hooks []rpcHookEntry `json:"hooks"`
 }
 
 // rpcHookEntry represents a single hook entry returned by codex app-server hooks/list.
 type rpcHookEntry struct {
-	Key         string `json:"key"`
-	EventName   string `json:"eventName"`
+	// Key uniquely identifies the hook entry within config.toml [hooks.state].
+	Key string `json:"key"`
+	// EventName is the Codex hook lifecycle event name.
+	EventName string `json:"eventName"`
+	// HandlerType identifies the hook execution kind (for example, "command").
 	HandlerType string `json:"handlerType"`
-	Command     string `json:"command"`
-	SourcePath  string `json:"sourcePath"`
-	Source      string `json:"source"`
-	Enabled     bool   `json:"enabled"`
+	// Command is the shell command string configured for the hook.
+	Command string `json:"command"`
+	// SourcePath is the hooks.json file path that defines the hook.
+	SourcePath string `json:"sourcePath"`
+	// Source indicates hook scope (for example, "user" or "project").
+	Source string `json:"source"`
+	// Enabled reports whether the hook is currently active.
+	Enabled bool `json:"enabled"`
+	// CurrentHash is the server-computed hash of the current hook definition.
 	CurrentHash string `json:"currentHash"`
+	// TrustStatus reports whether the hook hash is currently trusted.
 	TrustStatus string `json:"trustStatus"`
 }
 
 // rpcBatchWriteParams holds parameters for config/batchWrite.
 type rpcBatchWriteParams struct {
+	// Edits lists the atomic config.toml mutations to apply together.
 	Edits []rpcConfigEdit `json:"edits"`
 }
 
 // rpcConfigEdit describes one atomic key replacement or deletion in config.toml.
 type rpcConfigEdit struct {
-	KeyPath       string `json:"keyPath"`
+	// KeyPath is the dotted TOML key path to modify.
+	KeyPath string `json:"keyPath"`
+	// MergeStrategy selects how Value is applied (always "replace").
 	MergeStrategy string `json:"mergeStrategy"`
-	Value         any    `json:"value"`
+	// Value is the JSON-encoded value to set, or nil to delete KeyPath.
+	Value any `json:"value"`
 }
 
 // startRPCClient launches `codex app-server --stdio` isolated to codexHome and completes the handshake.

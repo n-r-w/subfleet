@@ -82,6 +82,7 @@ func (s *Service) loadRunEvents(
 	return byRun, rows.Err()
 }
 
+// splitStageRef extracts nullable ID and summary pointers from an optional StageRef for SQL binding.
 func splitStageRef(stage mo.Option[workflow.StageRef]) (id, summary *string) {
 	ref, ok := stage.Get()
 	if !ok {

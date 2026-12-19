@@ -15,7 +15,7 @@ const sessionDirKey = "session_dir"
 
 // ConfigDecoder validates Pi installation and role settings.
 type ConfigDecoder struct {
-	validateExtraArgs func(args []string) error
+	validateExtraArgs func(args []string) error // Validates backend extra arguments for the default route.
 }
 
 // ConfigDecoder supplies Pi installation and role settings to the loader.
@@ -37,14 +37,14 @@ func newConfigDecoderWithCompatibility(compatibility compat.Compatibility[operat
 
 // backendSettings stores installation-specific Pi options.
 type backendSettings struct {
-	SessionDir string `json:"session_dir"`
+	SessionDir string `json:"session_dir"` // Default native session storage directory.
 }
 
 // agentSettings stores role-specific Pi options.
 type agentSettings struct {
-	SessionDir          string `json:"session_dir"`
-	UseAgent            string `json:"use_agent"`
-	ReplaceSystemPrompt bool   `json:"replace_system_prompt"`
+	SessionDir          string `json:"session_dir"`           // Role-level override for session storage.
+	UseAgent            string `json:"use_agent"`             // Optional named Pi subagent to invoke.
+	ReplaceSystemPrompt bool   `json:"replace_system_prompt"` // Replaces the native system prompt instead of appending.
 }
 
 // DecodeBackend validates a Pi installation and resolves its native session path.

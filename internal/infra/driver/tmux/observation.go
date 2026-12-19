@@ -82,7 +82,9 @@ func (h *handle) lossEvent(ctx context.Context, nativeErr, paneErr error) execut
 type observationSink func(context.Context, []executionuc.DriverEvent) error
 
 // reportedLossError carries an observation failure already included in the observation stream.
-type reportedLossError struct{ cause error }
+type reportedLossError struct {
+	cause error // cause combines the observation error and any sink publication error.
+}
 
 // Error returns the native and process diagnosis.
 func (e reportedLossError) Error() string { return e.cause.Error() }

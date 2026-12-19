@@ -166,6 +166,7 @@ func TestHistoryHeaderThinking(t *testing.T) {
 	}
 }
 
+// renderTestSession builds a baseline running session summary for header rendering tests.
 func renderTestSession(id string, seq int64) viewdata.Session {
 	return viewdata.Session{
 		ID:             id,

@@ -25,7 +25,9 @@ func NewConfigDecoder(profiles map[driver.ProfileKind]ProfileRegistration) *Conf
 
 // agentSettings is the opaque JSON stored in policy.Agent.Settings for ACP roles.
 type agentSettings struct {
-	Mode            string `json:"mode,omitempty"`
+	// Mode is the optional opaque ACP session mode string.
+	Mode string `json:"mode,omitempty"`
+	// ProfileSettings carries profile-specific role configuration bytes.
 	ProfileSettings []byte `json:"profile_settings,omitempty"`
 }
 

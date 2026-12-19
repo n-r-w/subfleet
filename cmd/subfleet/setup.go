@@ -39,12 +39,18 @@ const (
 	setupConfigFlagDescription = "Path to the Subfleet configuration file."
 )
 
+// setupCmd defines the arguments and flags for installing or removing client setup files.
 type setupCmd struct {
-	Client    string `arg:"" help:"Orchestrator client name."`
-	DryRun    bool   `       help:"${dry_run_help}"           short:"n"`
-	Uninstall bool   `       help:"${uninstall_help}"`
-	ConfigDir string `       help:"${config_dir_help}"        short:"c" placeholder:"PATH"`
-	Config    string `       help:"${setup_config_help}"                placeholder:"PATH"`
+	// Client is the target orchestrator client name.
+	Client string `arg:"" help:"Orchestrator client name."`
+	// DryRun reports planned changes without modifying files.
+	DryRun bool `help:"${dry_run_help}" short:"n"`
+	// Uninstall removes Subfleet entries from client configuration.
+	Uninstall bool `help:"${uninstall_help}"`
+	// ConfigDir overrides the client configuration directory when non-empty.
+	ConfigDir string `help:"${config_dir_help}" short:"c" placeholder:"PATH"`
+	// Config overrides the path to the Subfleet configuration file.
+	Config string `help:"${setup_config_help}" placeholder:"PATH"`
 }
 
 // newSetupController wires the host-client setup adapters, use cases, and CLI controller.

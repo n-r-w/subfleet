@@ -43,15 +43,18 @@ func (s *Service) Open(ctx context.Context, cwd string) (watchctrl.Session, erro
 	}, nil
 }
 
+// scopedSession adapts a scoped OperatorClient to the watch controller Session contract.
 type scopedSession struct {
-	physicalCWD string
+	physicalCWD string // Resolved canonical working directory for this watch scope.
 	client      OperatorClient
 }
 
 var _ watchctrl.Session = (*scopedSession)(nil)
 
+// PhysicalCWD returns the canonical working directory resolved for this session.
 func (s *scopedSession) PhysicalCWD() string { return s.physicalCWD }
 
+// ListSessions fetches scoped session snapshots and maps scope denials and DTOs for the controller.
 func (s *scopedSession) ListSessions(ctx context.Context) ([]viewdata.Session, error) {
 	items, err := s.client.ListSessions(ctx)
 	if err != nil {
@@ -60,6 +63,7 @@ func (s *scopedSession) ListSessions(ctx context.Context) ([]viewdata.Session, e
 	return mapSessions(items), nil
 }
 
+// ListRuns fetches scoped workflow run snapshots and maps scope denials and DTOs for the controller.
 func (s *scopedSession) ListRuns(ctx context.Context) ([]viewdata.WorkflowRun, error) {
 	items, err := s.client.ListRuns(ctx)
 	if err != nil {
@@ -68,6 +72,7 @@ func (s *scopedSession) ListRuns(ctx context.Context) ([]viewdata.WorkflowRun, e
 	return mapWorkflowRuns(items), nil
 }
 
+// ListErrors fetches scoped workflow error snapshots and maps scope denials and DTOs for the controller.
 func (s *scopedSession) ListErrors(ctx context.Context) ([]viewdata.WorkflowError, error) {
 	items, err := s.client.ListErrors(ctx)
 	if err != nil {
@@ -76,6 +81,7 @@ func (s *scopedSession) ListErrors(ctx context.Context) ([]viewdata.WorkflowErro
 	return mapWorkflowErrors(items), nil
 }
 
+// OpenJournal creates a cursor-tracked journal projection for one session ID.
 func (s *scopedSession) OpenJournal(sessionID string) watchctrl.Journal {
 	return &sessionJournal{
 		client:    s.client,
@@ -85,19 +91,23 @@ func (s *scopedSession) OpenJournal(sessionID string) watchctrl.Journal {
 	}
 }
 
+// sessionJournal tracks the last applied event sequence and projected transcript for one session.
 type sessionJournal struct {
 	client    OperatorClient
-	sessionID string
-	cursor    int64
-	history   history
+	sessionID string  // Target session identifier for event subscriptions.
+	cursor    int64   // Highest committed event sequence already applied to history.
+	history   history // Projected transcript entries derived from applied events.
 }
 
 var _ watchctrl.Journal = (*sessionJournal)(nil)
 
+// Cursor returns the highest event sequence applied to this journal.
 func (j *sessionJournal) Cursor() int64 { return j.cursor }
 
+// Snapshot returns the current projected transcript snapshot.
 func (j *sessionJournal) Snapshot() viewdata.HistorySnapshot { return j.history.Snapshot() }
 
+// Subscribe opens a live event subscription starting after the current cursor.
 func (j *sessionJournal) Subscribe(ctx context.Context) watchctrl.Subscription {
 	return &journalSubscription{
 		journal: j,
@@ -105,6 +115,7 @@ func (j *sessionJournal) Subscribe(ctx context.Context) watchctrl.Subscription {
 	}
 }
 
+// applyEvents projects events strictly newer than the current cursor and advances the cursor.
 func (j *sessionJournal) applyEvents(events []execution.HistoryEvent) {
 	for i := range events {
 		ev := &events[i]
@@ -116,13 +127,15 @@ func (j *sessionJournal) applyEvents(events []execution.HistoryEvent) {
 	}
 }
 
+// journalSubscription adapts an Operator Subscription to defer journal mutation until Apply runs.
 type journalSubscription struct {
-	journal *sessionJournal
-	sub     Subscription
+	journal *sessionJournal // Parent journal updated when the controller invokes Batch.Apply.
+	sub     Subscription    // Underlying Operator event stream subscription.
 }
 
 var _ watchctrl.Subscription = (*journalSubscription)(nil)
 
+// Receive waits for the next event batch and binds its events to a deferred Apply callback.
 func (s *journalSubscription) Receive() watchctrl.Batch {
 	raw := s.sub.Receive()
 	var apply func()
@@ -141,4 +154,5 @@ func (s *journalSubscription) Receive() watchctrl.Batch {
 	}
 }
 
+// Close terminates the underlying event stream subscription.
 func (s *journalSubscription) Close() { s.sub.Close() }

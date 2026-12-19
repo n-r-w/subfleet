@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
+// toolOps classifies a recorded tool call when native inference is enabled for ev.Seq.
 func (p *Projector) toolOps(ev *execution.HistoryEvent, name, detail string) (agent SubagentOp, workflowOp string) {
 	if seq, ok := p.legacyToolSeq.Get(); ok && ev.Seq > seq {
 		return "", ""
@@ -16,6 +17,7 @@ func (p *Projector) toolOps(ev *execution.HistoryEvent, name, detail string) (ag
 	return subagentToolOp(name, detail, ev.Facts.ToolArgs), workflowToolOp(name, detail)
 }
 
+// appendToolCall records a pending tool or subagent call entry and indexes it for result pairing.
 func (p *Projector) appendToolCall(ev *execution.HistoryEvent, text string) Patch {
 	facts := &ev.Facts
 	prompt := ev.PromptNumber
@@ -139,6 +141,7 @@ func (p *Projector) setToolResult(ev *execution.HistoryEvent, text string) Apply
 	})
 }
 
+// appendOrphanToolResult appends a settled tool or subagent entry when no prior call matched the result.
 func (p *Projector) appendOrphanToolResult(
 	ev *execution.HistoryEvent,
 	text string,

@@ -14,17 +14,22 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 )
 
+// stopReview holds the snapshot encoded in a stop scope token.
 // The review token is a snapshot, not an authorization credential.
 type stopReview struct {
-	Target      branch.Target
+	// Target identifies the task or session scope under review.
+	Target branch.Target
+	// Generations records the expected member generations observed during preview.
 	Generations []branch.Generation
 }
 
+// decode decodes a base64url-encoded JSON stop review token into r.
 func (r *stopReview) decode(token string) bool {
 	data, err := base64.RawURLEncoding.DecodeString(token)
 	return err == nil && json.Unmarshal(data, r) == nil
 }
 
+// scopeResponse encodes a branch.Scope preview and its opaque snapshot token for the Web API.
 func scopeResponse(scope branch.Scope) (webapi.WebStopScope, error) {
 	snapshot := stopReview{
 		Target:      scope.Target,
@@ -114,6 +119,7 @@ func (s *Service) StopWork(
 	}
 }
 
+// mapMembers converts stop execution member results to Web API pointers, returning nil when empty.
 func mapMembers(members []branch.Result) *[]webapi.WebStopMember {
 	if len(members) == 0 {
 		return nil

@@ -31,11 +31,16 @@ const (
 
 // ToolCallPayload holds decoded tool_call fields for optional profile normalization.
 type ToolCallPayload struct {
-	ToolID  string
-	Tool    string
+	// ToolID is the peer-assigned toolCallId correlating updates and results.
+	ToolID string
+	// Tool is the normalized or peer-provided tool name.
+	Tool string
+	// Subject is the brief target summary derived from tool arguments.
 	Subject string
-	Args    map[string]any
-	Raw     jsontext.Value
+	// Args holds decoded tool invocation arguments.
+	Args map[string]any
+	// Raw preserves the raw JSON update body for profile-specific inspection.
+	Raw jsontext.Value
 }
 
 // ToolNormalizer allows a profile to normalize vendor-specific tool payloads.
@@ -52,34 +57,54 @@ type BlockFilterFactory func() BlockFilter
 
 // Event summarizes the outputs and control signals derived from one session/update frame.
 type Event struct {
-	Outputs      []execution.Progress
+	// Outputs lists progress events emitted by this notification in order.
+	Outputs []execution.Progress
+	// StepBoundary reports whether the notification signals a step boundary (usage_update).
 	StepBoundary bool
 }
 
 // toolState tracks merged per-call metadata and whether a terminal ToolResult was already emitted.
 type toolState struct {
-	name          string
-	subject       string
-	updatedArgs   map[string]any
-	rawOutput     string
+	// name is the latest known tool name for this toolCallId.
+	name string
+	// subject is the latest derived summary for this tool invocation.
+	subject string
+	// updatedArgs stores the most recent replacement rawInput object from updates.
+	updatedArgs map[string]any
+	// rawOutput stores the formatted rawOutput value when supplied.
+	rawOutput string
+	// contentOutput stores the extracted content fallback text when supplied.
 	contentOutput string
-	settled       bool
+	// settled reports whether a terminal ToolResult has already been emitted.
+	settled bool
 }
 
 // Coalescer buffers contiguous streaming chunks and tracks active tool metadata for one turn.
 type Coalescer struct {
-	StreamChunks    bool
-	StreamPrefix    func(string) int
-	streamed        int
-	normalize       ToolNormalizer
+	// StreamChunks enables emitting incremental deltas before block flush.
+	StreamChunks bool
+	// StreamPrefix optionally bounds how many leading bytes of buffered text may stream early.
+	StreamPrefix func(string) int
+	// streamed counts how many bytes of the active buffer have already been emitted.
+	streamed int
+	// normalize optionally adapts vendor-specific tool_call payloads.
+	normalize ToolNormalizer
+	// normalizeResult optionally formats structured rawOutput JSON into display text.
 	normalizeResult ToolResultNormalizer
-	newFilter       BlockFilterFactory
-	filter          BlockFilter
-	bufKind         execution.OutputKind
-	buf             strings.Builder
-	answers         []string
-	tools           map[string]*toolState
-	commands        map[string]map[string]bool
+	// newFilter constructs a fresh block filter when starting or retrying a turn.
+	newFilter BlockFilterFactory
+	// filter is the active turn-scoped block filter.
+	filter BlockFilter
+	// bufKind is the output kind currently buffered in buf.
+	bufKind execution.OutputKind
+	// buf accumulates contiguous chunks of bufKind until flushed.
+	buf strings.Builder
+	// answers records completed assistant text blocks emitted during the turn.
+	answers []string
+	// tools maps active turn toolCallId values to merged metadata and settlement state.
+	tools map[string]*toolState
+	// commands caches advertised slash command names keyed by session ID.
+	commands map[string]map[string]bool
 }
 
 // NewCoalescer creates a turn-scoped streaming update coalescer.
@@ -169,6 +194,7 @@ func (c *Coalescer) Flush() []execution.Progress {
 	return chunk(kind, text[streamed:])
 }
 
+// chunk wraps one text or thinking output slice in a single-element progress slice.
 func chunk(kind execution.OutputKind, text string) []execution.Progress {
 	return []execution.Progress{{
 		Kind:    kind,
@@ -183,28 +209,42 @@ func chunk(kind execution.OutputKind, text string) []execution.Progress {
 
 // sessionUpdateParams is the wire envelope of ACP session/update notifications.
 type sessionUpdateParams struct {
-	SessionID string         `json:"sessionId"`
-	Update    jsontext.Value `json:"update"`
+	// SessionID identifies the session that produced the update.
+	SessionID string `json:"sessionId"`
+	// Update holds the raw JSON update variant payload.
+	Update jsontext.Value `json:"update"`
 }
 
 // updateBody extracts the common fields of ACP session/update variants.
 type updateBody struct {
+	// Commands carries the replacement slash command inventory for available_commands_update.
 	Commands []struct {
+		// Name is the slash command name without a leading slash.
 		Name string `json:"name"`
 	} `json:"availableCommands"`
-	SessionUpdate string         `json:"sessionUpdate"`
-	Content       jsontext.Value `json:"content"`
-	ToolCallID    string         `json:"toolCallId"`
-	Title         string         `json:"title"`
-	Kind          string         `json:"kind"`
-	Status        string         `json:"status"`
-	RawInput      jsontext.Value `json:"rawInput"`
-	RawOutput     jsontext.Value `json:"rawOutput"`
+	// SessionUpdate is the ACP update variant discriminator.
+	SessionUpdate string `json:"sessionUpdate"`
+	// Content carries the content block or array for message, thought, or tool updates.
+	Content jsontext.Value `json:"content"`
+	// ToolCallID identifies the tool invocation for tool_call and tool_call_update.
+	ToolCallID string `json:"toolCallId"`
+	// Title is the human-readable tool title when supplied.
+	Title string `json:"title"`
+	// Kind is the coarse tool category fallback when Title is empty.
+	Kind string `json:"kind"`
+	// Status tracks tool invocation lifecycle (for example, in_progress, completed, failed).
+	Status string `json:"status"`
+	// RawInput carries the raw JSON tool arguments.
+	RawInput jsontext.Value `json:"rawInput"`
+	// RawOutput carries the raw JSON tool output.
+	RawOutput jsontext.Value `json:"rawOutput"`
 }
 
 // textContent represents an ACP content block carrying text.
 type textContent struct {
+	// Type is the ACP content block discriminator (empty or "text" for plain text).
 	Type string `json:"type"`
+	// Text holds the block's text payload.
 	Text string `json:"text"`
 }
 

@@ -112,6 +112,7 @@ func (s *Service) change(
 	return receipt, replay, err
 }
 
+// finishReceipts updates disposition and diagnostic on open create/open or input operation receipts.
 func finishReceipts(ctx context.Context, tx *sql.Tx, c uc.ManagedChange) error {
 	v := c.Record.State
 	if c.FinishOpen != "" {

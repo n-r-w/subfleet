@@ -16,35 +16,48 @@ import (
 
 // ToolAccess reports which MCP tool families a hook caller may use.
 type ToolAccess struct {
+	// Subagents reports whether subagent discovery and delegation tools are permitted.
 	Subagents bool
+	// Workflows reports whether workflow tools are permitted.
 	Workflows bool
-	Init      bool
+	// Init reports whether orchestrator initialization is required for the caller.
+	Init bool
 }
 
 // Subagent describes an available role permitted for the hook caller.
 type Subagent struct {
-	Name        string
+	// Name is the configured subagent role identifier.
+	Name string
+	// Description summarizes the role for the caller.
 	Description string
 }
 
 // Initialization holds the orchestrator credential and resolved actor returned at startup.
 type Initialization struct {
+	// Token is the issued orchestrator credential for subsequent hook and MCP calls.
 	Token string
+	// Actor is the resolved caller identity bound to the orchestrator.
 	Actor delegation.Identity
 }
 
 // Candidate identifies one unfinished workflow run owned by a hook caller.
 type Candidate struct {
+	// ID, WorkflowID, StageID, CWD, and Description identify the active workflow run and its location.
 	ID, WorkflowID, StageID, CWD, Description string
-	UpdatedAt                                 time.Time
+	// UpdatedAt records when the workflow run was last updated.
+	UpdatedAt time.Time
 }
 
 // CatalogSnapshot holds a consistent view of a hook caller's tool access, workflow catalog, and available subagents.
 type CatalogSnapshot struct {
+	// OrchestratorInstructions holds optional operator-configured orchestrator guidance.
 	OrchestratorInstructions string
-	Access                   ToolAccess
-	Workflows                config.WorkflowCatalog
-	Subagents                []Subagent
+	// Access reports which MCP tool families the caller may use.
+	Access ToolAccess
+	// Workflows holds the workflow catalog evaluated from the same snapshot.
+	Workflows config.WorkflowCatalog
+	// Subagents lists available permitted subagent roles.
+	Subagents []Subagent
 }
 
 // Catalog supplies permitted subagents and workflows for a resolved caller identity from one configuration snapshot.

@@ -14,7 +14,7 @@ import (
 
 // Service owns active actors and admission.
 type Service struct {
-	managed         managedRuntime
+	managed         managedRuntime // State and ports for managed chat actors.
 	workflows       WorkflowSupport
 	repo            SessionRepository
 	views           ViewReader
@@ -22,15 +22,15 @@ type Service struct {
 	catalog         CatalogPolicy
 	drivers         map[driver.Kind]Driver
 	inFlight        map[*pendingStart]struct{} // Selected launches not yet handed to resident actors.
-	mu              sync.Mutex
-	registryChanged chan struct{}
+	mu              sync.Mutex                 // Guards registry, inFlight, closing, and cleanupErr.
+	registryChanged chan struct{}              // Replaced and closed whenever actor membership changes.
 	live            LivePublisher
-	shutdown        chan struct{}
-	closing         bool
-	actors          sync.WaitGroup
-	resident        map[string]*actor
-	epochs          atomic.Uint64
-	cleanupErr      error
+	shutdown        chan struct{}     // Closed once BeginShutdown starts draining actors.
+	closing         bool              // Rejects new admissions once shutdown begins.
+	actors          sync.WaitGroup    // Tracks live actors, managed chats, and in-flight starts.
+	resident        map[string]*actor // Active delegated session actors keyed by session ID.
+	epochs          atomic.Uint64     // Monotonic fence counter for driver handle generations.
+	cleanupErr      error             // Joined non-stop cleanup errors reported by Close.
 }
 
 // Service provides session execution and lifecycle ports.

@@ -17,8 +17,8 @@ type Service struct {
 	live       LivePublisher
 	dirs       ProjectDirResolver
 	catalog    Catalog
-	mu         sync.Mutex
-	failures   []operator.WorkflowFailure
+	mu         sync.Mutex                 // mu guards concurrent access to failures.
+	failures   []operator.WorkflowFailure // failures retains the most recent runtime failures.
 }
 
 // Service serves the workflow tools, session worker and local operator.

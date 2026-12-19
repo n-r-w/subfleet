@@ -83,6 +83,7 @@ func (s *State) SteerManaged(
 	return nil
 }
 
+// appendImageBlocks converts image inputs into ACP image content blocks appended to blocks.
 func appendImageBlocks(blocks []promptBlock, images []chat.ImageInput) []promptBlock {
 	const image = "image"
 	for _, part := range images {
@@ -140,6 +141,7 @@ func incompleteTurn(stop string) error {
 	}
 }
 
+// refused reports whether a stop reason or JSON-RPC error code represents a prompt refusal.
 func refused(stop string, err error) bool {
 	const invalidParams = -32602
 	rpc, ok := errors.AsType[framing.RPCError](err)

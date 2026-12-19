@@ -19,6 +19,7 @@ const sessionLineage = `WITH RECURSIVE lineage(id,parent) AS (
  JOIN orchestrators o ON o.id=s.orchestrator_id
 )`
 
+// sessionIdentity selects the root task owner, caller orchestrator, session ID, and sequence for an activity row.
 const sessionIdentity = `(SELECT id FROM lineage WHERE parent IS NULL),
  (SELECT orchestrator_id FROM sessions WHERE id=?1),?1,?2`
 

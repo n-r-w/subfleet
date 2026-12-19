@@ -20,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/status"
 )
 
+// Default Antigravity profile metadata, paths, and auto-update opt-out environment entry.
 const (
 	profileLabel           = "Antigravity"                 // profileLabel names Antigravity in operator diagnostics.
 	defaultBin             = "agy"                         // defaultBin names the Antigravity CLI executable.
@@ -42,24 +43,32 @@ func Registration(logsDir string) tmux.ProfileRegistration {
 
 // profile implements tmux.Profile using composable per-version Antigravity operations.
 type profile struct {
-	logsDir             string
-	validateExtraArgs   func(args []string, agentSelected bool) error
-	arguments           func(launch.ArgsInput) ([]string, error)
-	selections          func(agent, model, effort string, extraArgs []string) driver.LaunchSelection
+	logsDir           string                                        // logsDir stores private per-launch logs.
+	validateExtraArgs func(args []string, agentSelected bool) error // validateExtraArgs checks operator CLI flags.
+	arguments         func(launch.ArgsInput) ([]string, error)      // arguments builds interactive CLI argv.
+	// selections extracts saved launch selections from immutable inputs.
+	selections func(string, string, string, []string) driver.LaunchSelection
+	// agentNames extracts referenced native agent names.
 	agentNames          func(agent string, extraArgs []string) []string
-	definitionExtension func() string
-	renderDefinition    func(tmux.DefinitionInput) (string, error)
-	ready               func(screen, logPath string) (tmux.Readiness, error)
-	identity            func(ctx context.Context, dataDir string, pid int) (string, error)
-	idle                func(ctx context.Context, dataDir, id string) (bool, error)
-	begin               func(ctx context.Context, obs observation.Context, previous string) (tmux.Observer, error)
-	restore             func(
+	definitionExtension func() string                              // definitionExtension returns agent file suffix.
+	renderDefinition    func(tmux.DefinitionInput) (string, error) // renderDefinition formats a managed agent file.
+	// ready checks screen readiness and optional startup log evidence.
+	ready func(screen, logPath string) (tmux.Readiness, error)
+	// identity discovers the active conversation ID for a pane PID.
+	identity func(ctx context.Context, dataDir string, pid int) (string, error)
+	// idle reports whether a conversation is idle in SQLite.
+	idle func(ctx context.Context, dataDir, id string) (bool, error)
+	// begin starts turn observation at a baseline before input.
+	begin func(ctx context.Context, obs observation.Context, previous string) (tmux.Observer, error)
+	// restore resumes turn observation from a saved checkpoint.
+	restore func(
 		ctx context.Context, obs observation.Context, saved string, active bool,
 	) (tmux.Observer, error)
-	classifyPrompt func(prompt string) (bool, error)
-	interruptKey   func() string
+	classifyPrompt func(prompt string) (bool, error) // classifyPrompt checks built-in and reserved slash commands.
+	interruptKey   func() string                     // interruptKey returns the tmux key name for interruption.
 }
 
+// profile implements base, protected-paths, and managed-definition tmux profile contracts.
 var (
 	_ tmux.Profile                  = profile{}
 	_ tmux.ProtectedPathsProfile    = profile{}

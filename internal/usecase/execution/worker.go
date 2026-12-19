@@ -7,13 +7,13 @@ import (
 
 // workerResult returns serialized submission or release I/O to the actor.
 type workerResult struct {
-	attemptID int64
-	epoch     uint64
-	handle    AgentHandle
-	released  bool
-	drained   []DriverEvent
-	err       error
-	closeErr  error
+	attemptID int64         // Attempt ID of the completed job.
+	epoch     uint64        // Handle generation epoch when the job was dispatched.
+	handle    AgentHandle   // Newly launched handle, if submission opened one.
+	released  bool          // True for handle release jobs rather than submissions.
+	drained   []DriverEvent // Final events drained during an explicit interrupt.
+	err       error         // Submission or interrupt error.
+	closeErr  error         // Handle or retained-resource close error.
 }
 
 // runWorker executes one I/O job at a time until the actor retires.

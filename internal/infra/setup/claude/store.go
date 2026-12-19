@@ -45,15 +45,21 @@ const (
 
 // mcpServerEntry represents the mcpServers.subfleet entry in Claude Code's .claude.json.
 type mcpServerEntry struct {
-	Type       string   `json:"type"`
-	Command    string   `json:"command"`
-	Args       []string `json:"args"`
-	Timeout    int      `json:"timeout"`
-	AlwaysLoad bool     `json:"alwaysLoad"`
+	// Type identifies the MCP transport (for example, "stdio").
+	Type string `json:"type"`
+	// Command is the executable path used to launch the MCP server.
+	Command string `json:"command"`
+	// Args lists command-line arguments passed to Command.
+	Args []string `json:"args"`
+	// Timeout sets the server request timeout in milliseconds.
+	Timeout int `json:"timeout"`
+	// AlwaysLoad requests eager loading of the server's tools.
+	AlwaysLoad bool `json:"alwaysLoad"`
 }
 
 // Store implements Claude Code filesystem, JSON, and Markdown agent operations for setup.
 type Store struct {
+	// envConfigDir is the captured CLAUDE_CONFIG_DIR value used when no explicit override is passed.
 	envConfigDir string
 }
 

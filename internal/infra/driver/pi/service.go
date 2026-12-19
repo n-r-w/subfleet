@@ -17,24 +17,32 @@ import (
 
 // operations groups the independent Pi CLI lifecycle operations for one version route.
 type operations struct {
+	// validateExtraArgs validates user-supplied extra CLI flags.
 	validateExtraArgs func(args []string) error
-	buildArgs         func(snapshot launch.Snapshot, id string, cold bool) []string
-	launch            func(
+	// buildArgs renders child argv for initial launch or cold resume.
+	buildArgs func(snapshot launch.Snapshot, id string, cold bool) []string
+	// launch spawns the Pi process and returns its protocol handle.
+	launch func(
 		ctx context.Context,
 		snapshot launch.Snapshot,
 		req executionuc.LaunchRequest,
 		events chan<- executionuc.DriverEvent,
 		ops operations,
 	) (*handle, error)
+	// confirmResume verifies cold-resumed native conversation state.
 	confirmResume func(ctx context.Context, t *submission.Transport, req executionuc.LaunchRequest) error
-	submit        func(ctx context.Context, t *submission.Transport, input executionuc.Input, followUp bool) error
-	interrupt     func(ctx context.Context, t *submission.Transport) ([]executionuc.DriverEvent, error)
+	// submit sends a prompt or steering follow-up.
+	submit func(ctx context.Context, t *submission.Transport, input executionuc.Input, followUp bool) error
+	// interrupt aborts and drains the active run.
+	interrupt func(ctx context.Context, t *submission.Transport) ([]executionuc.DriverEvent, error)
+	// observeRecord processes one record during an active turn.
 	observeRecord func(
 		ctx context.Context,
 		s *submission.Stream,
 		t *submission.Transport,
 		record framing.Envelope,
 	) error
+	// newSettlement allocates per-handle settlement state callbacks.
 	newSettlement func() submission.SettlementCallbacks
 }
 

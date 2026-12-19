@@ -22,7 +22,9 @@ const (
 
 // StageRef snapshots one stage's identifier and human-readable summary.
 type StageRef struct {
-	ID      string
+	// ID is the stage identifier.
+	ID string
+	// Summary is the trimmed stage description or goal text.
 	Summary string
 }
 
@@ -41,19 +43,32 @@ func (s Stage) Ref() StageRef {
 
 // Event captures the complete structured facts of one workflow lifecycle change.
 type Event struct {
-	RunID             string
-	WorkflowID        string
-	Revision          int64
-	Kind              EventKind
-	From              mo.Option[StageRef]
-	To                mo.Option[StageRef]
-	Ground            mo.Option[string]
-	Basis             mo.Option[string]
-	Reason            mo.Option[string]
-	SuccessorID       mo.Option[string]
+	// RunID is the identifier of the affected workflow run.
+	RunID string
+	// WorkflowID is the identifier of the run's workflow definition.
+	WorkflowID string
+	// Revision is the run revision produced by this event.
+	Revision int64
+	// Kind classifies the lifecycle change.
+	Kind EventKind
+	// From holds the stage snapshot before the change, when applicable.
+	From mo.Option[StageRef]
+	// To holds the stage snapshot entered by the change, when applicable.
+	To mo.Option[StageRef]
+	// Ground holds the selected transition ground for EventTransition.
+	Ground mo.Option[string]
+	// Basis holds the transition rationale text for EventTransition.
+	Basis mo.Option[string]
+	// Reason holds the exit reason text for EventExit.
+	Reason mo.Option[string]
+	// SuccessorID holds the replacement run ID for EventReplace.
+	SuccessorID mo.Option[string]
+	// SuccessorWorkflow holds the replacement workflow ID for EventReplace.
 	SuccessorWorkflow mo.Option[string]
-	SuccessorStage    mo.Option[StageRef]
-	CreatedAt         time.Time
+	// SuccessorStage holds the replacement run's initial stage snapshot for EventReplace.
+	SuccessorStage mo.Option[StageRef]
+	// CreatedAt is the UTC timestamp of the lifecycle change.
+	CreatedAt time.Time
 }
 
 // NewStartEvent constructs an initial_workflow or activate event for a newly started run.

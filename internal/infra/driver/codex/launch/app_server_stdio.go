@@ -40,23 +40,32 @@ const HomeEnv = "CODEX_HOME"
 
 // BackendSettings stores the native Codex directory selected for this installation.
 type BackendSettings struct {
+	// Home is the resolved CODEX_HOME override path, or empty for Codex's default.
 	Home string `json:"codex_home"`
 }
 
 // AgentSettings stores the Codex sandbox mode selected for a role.
 type AgentSettings struct {
+	// Mode is the validated Codex sandbox mode (workspace-write, read-only, or danger-full-access).
 	Mode string `json:"mode"`
 }
 
 // Snapshot keeps the executable and the immutable settings for native continuation.
 type Snapshot struct {
-	Executable   string            `json:"executable"`
-	ExtraArgs    []string          `json:"extra_args"`
-	Env          map[string]string `json:"env"`
-	Mode         string            `json:"mode"`
-	Model        string            `json:"model"`
-	Effort       string            `json:"effort"`
-	Instructions string            `json:"instructions"`
+	// Executable is the absolute path to the resolved Codex binary.
+	Executable string `json:"executable"`
+	// ExtraArgs holds validated operator-configured CLI arguments.
+	ExtraArgs []string `json:"extra_args"`
+	// Env holds backend environment overrides including any resolved CODEX_HOME.
+	Env map[string]string `json:"env"`
+	// Mode is the sandbox mode applied to thread acquisition and turns.
+	Mode string `json:"mode"`
+	// Model is the optional explicit model selector passed to Codex RPCs.
+	Model string `json:"model"`
+	// Effort is the optional explicit reasoning effort selector passed to Codex RPCs.
+	Effort string `json:"effort"`
+	// Instructions holds the resolved developer instructions text.
+	Instructions string `json:"instructions"`
 }
 
 // Env applies the configured Codex home to both the probe and the app-server.
@@ -94,6 +103,7 @@ func CaptureManaged(settings executionuc.ManagedSettings) (Snapshot, error) {
 	return capture(settings.Backend, WorkspaceWrite, choice.Model, choice.Thinking, choice.Instructions)
 }
 
+// capture resolves backend env and executable path and freezes a launch Snapshot.
 func capture(backend config.Backend, mode, model, effort, instructions string) (Snapshot, error) {
 	env, err := Env(backend)
 	if err != nil {

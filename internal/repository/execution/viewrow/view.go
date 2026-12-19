@@ -33,10 +33,14 @@ const (
 
 // Failure is the stable JSON form of failure facts.
 type Failure struct {
-	Code           string `json:"code"`
-	Message        string `json:"message"`
-	Uncertain      bool   `json:"uncertain"`
-	MayHaveEffects bool   `json:"may_have_effects,omitempty"`
+	// Code is the machine-readable failure classification.
+	Code string `json:"code"`
+	// Message is the human-readable failure text.
+	Message string `json:"message"`
+	// Uncertain reports whether the failure leaves execution state ambiguous.
+	Uncertain bool `json:"uncertain"`
+	// MayHaveEffects reports whether the failed operation might have produced side effects.
+	MayHaveEffects bool `json:"may_have_effects,omitempty"`
 }
 
 // NewFailure captures the original diagnostic at the serialization boundary.

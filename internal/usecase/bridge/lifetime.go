@@ -13,25 +13,36 @@ import (
 
 // pendingCalls keeps exact comparable CallIDs until forwarding has finished or the host has disconnected.
 type pendingCalls struct {
-	mu  sync.Mutex
+	// mu guards ids.
+	mu sync.Mutex
+	// ids tracks in-flight call identifiers awaiting completion.
 	ids map[CallID]struct{}
 }
 
 // sessionState coordinates the active upstream MCP HTTP session and single-flight recovery.
 type sessionState struct {
-	mu                 sync.Mutex
-	state              Session
-	initRequest        mo.Option[Frame]
+	// mu guards all fields below.
+	mu sync.Mutex
+	// state holds the active upstream session ID and protocol version.
+	state Session
+	// initRequest retains the successful initialize frame for session recovery.
+	initRequest mo.Option[Frame]
+	// initializedRequest retains the notifications/initialized frame for recovery replay.
 	initializedRequest mo.Option[Frame]
-	streamCancel       context.CancelCauseFunc
-	recovering         *recoveryFlight
+	// streamCancel cancels the active upstream GET SSE stream if one is open.
+	streamCancel context.CancelCauseFunc
+	// recovering points to the in-flight recovery shared by concurrent callers.
+	recovering *recoveryFlight
 }
 
 // recoveryFlight shares one upstream session reinitialization among concurrent callers.
 type recoveryFlight struct {
-	done  chan struct{}
+	// done is closed when the recovery attempt finishes.
+	done chan struct{}
+	// state holds the replacement session on success.
 	state Session
-	err   error
+	// err holds the recovery failure, if any.
+	err error
 }
 
 // current returns a snapshot of the active upstream session metadata.

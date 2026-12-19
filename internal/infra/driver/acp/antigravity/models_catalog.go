@@ -10,6 +10,7 @@ import (
 	"time"
 )
 
+// Subcommand and timeout for probing the Antigravity model catalog.
 const (
 	modelsSubcommand   = "models"
 	modelsProbeTimeout = 5 * time.Second
@@ -43,6 +44,7 @@ func (*profile) ModelThinkingLevels(
 	return parseModelThinkingCatalog(ids, models)
 }
 
+// mergedModelEnv appends override entries on top of the current process environment.
 func mergedModelEnv(overrides map[string]string) []string {
 	env := os.Environ()
 	for k, v := range overrides {
@@ -51,6 +53,7 @@ func mergedModelEnv(overrides map[string]string) []string {
 	return env
 }
 
+// parseTSVModelIDs extracts trimmed model IDs from the first column of tab-separated output.
 func parseTSVModelIDs(output string) []string {
 	var ids []string
 	for line := range strings.SplitSeq(output, "\n") {
@@ -65,6 +68,7 @@ func parseTSVModelIDs(output string) []string {
 	return ids
 }
 
+// parseModelThinkingCatalog maps each base model to its supported thinking suffixes in canonical order.
 func parseModelThinkingCatalog(catalogIDs, baseModels []string) map[string][]string {
 	if len(catalogIDs) == 0 || len(baseModels) == 0 {
 		return nil

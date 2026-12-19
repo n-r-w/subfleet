@@ -22,10 +22,15 @@ import (
 
 // Clients owns one case's SDK sessions, progress queues, and asynchronous calls.
 type Clients struct {
-	t          *testing.T
-	clients    map[string]*mcp.ClientSession
-	progress   map[string]chan mcp.ProgressNotificationParams
-	pending    map[string]pendingCall
+	// t provides context cancellation and test cleanup hooks for launched probes.
+	t *testing.T
+	// clients maps logical client names to connected MCP SDK sessions.
+	clients map[string]*mcp.ClientSession
+	// progress buffers incoming progress notifications keyed by client name.
+	progress map[string]chan mcp.ProgressNotificationParams
+	// pending tracks in-flight asynchronous tool calls keyed by client name.
+	pending map[string]pendingCall
+	// stdioProbe stores HTTP forwarding probes for clients observing disconnect behavior.
 	stdioProbe map[string]*stdioProbe
 }
 
@@ -103,12 +108,18 @@ func (h *Clients) List(ctx context.Context, in struct {
 
 // toolRequest is a public MCP tool call on a named connection.
 type toolRequest struct {
-	Client        string         `json:"client"`
-	Tool          string         `json:"tool"`
-	Arguments     map[string]any `json:"arguments"`
-	ProgressToken string         `json:"progress_token"`
-	ProtocolError bool           `json:"protocol_error"`
-	Private       []string       `json:"private"` // Fixture data that a tool error must not disclose.
+	// Client names the connected MCP session to invoke.
+	Client string `json:"client"`
+	// Tool is the MCP tool name to call.
+	Tool string `json:"tool"`
+	// Arguments supplies the JSON object passed as tool parameters.
+	Arguments map[string]any `json:"arguments"`
+	// ProgressToken enables progress notifications when non-empty.
+	ProgressToken string `json:"progress_token"`
+	// ProtocolError returns JSON-RPC protocol errors as structured results instead of failing.
+	ProtocolError bool `json:"protocol_error"`
+	// Private lists fixture values that a tool error must not disclose.
+	Private []string `json:"private"`
 }
 
 // Call observes one tool reply without interpreting its application status.
@@ -199,8 +210,11 @@ func invokeTool(ctx context.Context, session *mcp.ClientSession, in toolRequest)
 
 // callResult holds the two ways an asynchronous MCP call can finish.
 type callResult struct {
-	reply      any
-	err        error
+	// reply is the normalized tool response when err is nil.
+	reply any
+	// err is the transport or validation error if the call failed.
+	err error
+	// finishedAt records completion time for shutdown-window assertions.
 	finishedAt time.Time
 }
 
@@ -233,6 +247,7 @@ func (h *Clients) Begin(_ context.Context, in toolRequest) (any, error) {
 
 // JoinRequest names the client whose pending call should finish during shutdown.
 type JoinRequest struct {
+	// Client identifies the logical MCP connection owning the pending call.
 	Client string `json:"client"`
 }
 

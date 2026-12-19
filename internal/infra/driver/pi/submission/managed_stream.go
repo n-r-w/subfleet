@@ -13,6 +13,7 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// UI request methods, notification severities, redaction marker, and delta event names.
 const (
 	uiConfirm     = "confirm"
 	uiSelect      = "select"
@@ -26,11 +27,13 @@ const (
 	thinkingDelta = "thinking_delta"
 )
 
+// managedUI reports whether a record belongs to the managed extension UI or lifecycle error path.
 func managedUI(record framing.Envelope) bool {
 	return record.Type == framing.EventUI ||
 		record.Type == framing.EventExtensionError && record.Event != framing.ExtensionCommandEvent
 }
 
+// record sanitizes, logs, and retains a warning or error notice until startup completes.
 func (d *startupDiagnostics) record(ctx context.Context, severity, message string) {
 	message = d.sanitize(message)
 	d.mu.Lock()
@@ -66,6 +69,7 @@ func (m *managedSession) observeUI(ctx context.Context, record framing.Envelope)
 	return nil
 }
 
+// observeNotice validates readiness reports by nonce and records warning/error notifications.
 func (m *managedSession) observeNotice(ctx context.Context, severity, text string) error {
 	var report readiness
 	isReadiness := json.Unmarshal([]byte(text), &report) == nil && report.Nonce != ""
@@ -86,11 +90,12 @@ func (m *managedSession) observeNotice(ctx context.Context, severity, text strin
 // managedTurn scopes item coordinates to the acknowledged attempt. Multiple
 // blocks of one kind in a message share a final replacement snapshot.
 type managedTurn struct {
-	attempt int64
-	message int
-	answer  string
+	attempt int64  // Attempt ID owning emitted progress and settlement.
+	message int    // Monotonic index incremented after each message_end event.
+	answer  string // Latest text item ID associated with the turn answer.
 }
 
+// managedProgress converts a managed stream record into normalized progress deltas or snapshots.
 func (s *Stream) managedProgress(r framing.Envelope) []execution.Progress {
 	switch r.Type {
 	case framing.EventMessageUpdate:
@@ -117,6 +122,7 @@ func (s *Stream) managedProgress(r framing.Envelope) []execution.Progress {
 	}
 }
 
+// observeManaged emits item-scoped progress updates and advances the message index on message_end.
 func (s *Stream) observeManaged(ctx context.Context, t *Transport, r framing.Envelope) error {
 	var text, thinking []string
 	for _, p := range s.managedProgress(r) {

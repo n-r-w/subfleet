@@ -17,16 +17,16 @@ const replayBatch = 64
 
 // Subscription identifies a cancelable SSE journal reader independent of the selected session ID.
 type Subscription struct {
-	cancel context.CancelFunc
-	queue  chan delivery
+	cancel context.CancelFunc // cancel aborts the SSE HTTP request and background reader.
+	queue  chan delivery      // queue buffers decoded events, admission signals, and terminal errors.
 }
 
 var _ watchuc.Subscription = (*Subscription)(nil)
 
 // delivery carries one SSE frame, a quiet-journal admission signal, or a terminal stream error.
 type delivery struct {
-	event mo.Option[execution.HistoryEvent]
-	err   error
+	event mo.Option[execution.HistoryEvent] // event holds a decoded frame; None with nil err signals admission.
+	err   error                             // err carries a terminal stream error when non-nil.
 }
 
 // Subscribe opens and incrementally reads the SSE history in a background goroutine.

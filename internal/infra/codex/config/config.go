@@ -37,18 +37,18 @@ const (
 
 // clientSettingsWire is the JSON encoding of Codex-specific orchestrator settings.
 type clientSettingsWire struct {
-	SandboxMode    *string `json:"sandbox_mode,omitzero"`
-	ApprovalPolicy *string `json:"approval_policy,omitzero"`
-	WebSearch      *string `json:"web_search,omitzero"`
-	ShellTool      *bool   `json:"shell_tool,omitzero"`
+	SandboxMode    *string `json:"sandbox_mode,omitzero"`    // SandboxMode is the optional Codex sandbox mode.
+	ApprovalPolicy *string `json:"approval_policy,omitzero"` // ApprovalPolicy is the optional approval policy.
+	WebSearch      *string `json:"web_search,omitzero"`      // WebSearch is the optional web search mode.
+	ShellTool      *bool   `json:"shell_tool,omitzero"`      // ShellTool toggles the Codex shell tool.
 }
 
 // Settings holds decoded Codex-specific orchestrator profile settings.
 type Settings struct {
-	SandboxMode    mo.Option[string]
-	ApprovalPolicy mo.Option[string]
-	WebSearch      mo.Option[string]
-	ShellTool      mo.Option[bool]
+	SandboxMode    mo.Option[string] // SandboxMode is the optional Codex sandbox mode.
+	ApprovalPolicy mo.Option[string] // ApprovalPolicy is the optional approval policy.
+	WebSearch      mo.Option[string] // WebSearch is the optional web search mode.
+	ShellTool      mo.Option[bool]   // ShellTool toggles the Codex shell tool.
 }
 
 // Decoder validates Codex settings under orchestrator.clients.codex.

@@ -34,6 +34,7 @@ const (
 	orchestratorID = "orch-%d"
 )
 
+// allocateOwner reserves the next global orchestrator identifier inside tx.
 func allocateOwner(ctx context.Context, tx *sql.Tx) (string, error) {
 	var seq int64
 	if err := tx.QueryRowContext(ctx, allocateOrchestrator).Scan(&seq); err != nil {

@@ -45,29 +45,29 @@ var ErrStaleHandle = errors.New("stale session handle")
 
 // DriverState carries opaque JSON updates; an explicitly empty runtime removes the retained resource.
 type DriverState struct {
-	Runtime     mo.Option[string]
-	Observation string
+	Runtime     mo.Option[string] // Updated retained runtime identifier; empty Some clears it.
+	Observation string            // Opaque driver observation checkpoint cursor.
 }
 
 // DriverEvent carries one variant and an optional durability barrier.
 type DriverEvent struct {
-	Capabilities chat.Capabilities
+	Capabilities chat.Capabilities // Updated session capabilities for CapabilitiesChanged events.
 	// ItemID scopes normalized managed output to an attempt. A full snapshot replaces prior deltas.
 	ItemID        string
-	Delta         bool
-	Kind          DriverEventKind
-	HandleEpoch   uint64
-	AttemptID     int64 // Required for candidate and active instruction barriers, not handle observations.
-	Ack           chan error
-	BackendID     mo.Option[string]
-	Binding       PreparedLaunch
-	Progress      mo.Option[execution.Progress]
-	ProgressBatch []execution.Progress // ProgressBatch shares the checkpoint or outcome of one observation.
-	PriorTurns    int64                // PriorTurns attributes delayed output to an earlier prompt on the same handle.
-	Result        mo.Option[execution.Settlement]
-	Cause         error
-	DriverState   DriverState
-	PaneScreen    string
+	Delta         bool                            // True when Progress carries an incremental chunk.
+	Kind          DriverEventKind                 // Event variant on the actor stream.
+	HandleEpoch   uint64                          // Generation epoch of the publishing handle.
+	AttemptID     int64                           // Required for candidate and active barriers, not observations.
+	Ack           chan error                      // Optional durability barrier channel awaited by Publish.
+	BackendID     mo.Option[string]               // Native backend conversation identifier when bound.
+	Binding       PreparedLaunch                  // Driver binding saved on LaunchBound events.
+	Progress      mo.Option[execution.Progress]   // Single normalized progress item for Output events.
+	ProgressBatch []execution.Progress            // ProgressBatch shares the checkpoint or outcome of one observation.
+	PriorTurns    int64                           // PriorTurns attributes delayed output to an earlier prompt.
+	Result        mo.Option[execution.Settlement] // Terminal outcome payload for TurnSettled events.
+	Cause         error                           // Underlying error for rejections, exits, or lost streams.
+	DriverState   DriverState                     // Opaque runtime or observation update committed with the event.
+	PaneScreen    string                          // Operator-only terminal snapshot captured on failure.
 }
 
 // NewBarrierEvent constructs an ordered authorization or durability barrier.

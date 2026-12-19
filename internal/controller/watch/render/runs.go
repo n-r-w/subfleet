@@ -172,6 +172,7 @@ func runStatusIndicator(status viewdata.WorkflowRunStatus) (icon string, color t
 	}
 }
 
+// runExpandedMeta formats technical identifiers, paths, and UTC timestamps for expanded run details.
 func runExpandedMeta(r *viewdata.WorkflowRun) []string {
 	const (
 		runLabel          = "Run: "

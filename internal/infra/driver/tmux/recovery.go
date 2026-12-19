@@ -162,10 +162,10 @@ func (s *Service) ReleaseResource(ctx context.Context, resource executionuc.Reta
 
 // recoveredTarget holds a decoded retained handle and its persisted runtime metadata.
 type recoveredTarget struct {
-	handle       *handle
-	inputPending bool
-	profileState []byte
-	snapshot     launchSnapshot
+	handle       *handle        // handle wraps the verified tmux target and release hook.
+	inputPending bool           // inputPending reports whether input was sent without a committed ack.
+	profileState []byte         // profileState carries opaque persisted profile runtime state.
+	snapshot     launchSnapshot // snapshot holds the immutable launch configuration for this target.
 }
 
 // savedHandle decodes the original target without using the currently configured terminal socket.

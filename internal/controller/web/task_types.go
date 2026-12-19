@@ -24,17 +24,30 @@ const (
 
 // TasksQuery filters the entire navigation list before slicing it into pages.
 type TasksQuery struct {
-	Grouping                     Grouping
-	Project, Search              mo.Option[string]
-	HideExternal, ActiveWorkflow bool
-	Limit, Offset                int
+	// Grouping selects the feed, activity, or project ordering mode.
+	Grouping Grouping
+	// Project optionally filters tasks by canonical project key.
+	Project mo.Option[string]
+	// Search optionally filters tasks by a text query.
+	Search mo.Option[string]
+	// HideExternal excludes external tasks when true.
+	HideExternal bool
+	// ActiveWorkflow limits results to tasks with an active workflow run.
+	ActiveWorkflow bool
+	// Limit bounds the number of task cards returned per page.
+	Limit int
+	// Offset is the zero-based pagination offset.
+	Offset int
 }
 
 // TaskQuery addresses one task independently of navigation filters.
 type TaskQuery struct {
-	ID     string
+	// ID is the task root identifier.
+	ID string
+	// Before optionally paginates timeline entries older than this cursor.
 	Before mo.Option[int64]
-	Limit  int
+	// Limit bounds the number of timeline entries returned.
+	Limit int
 }
 
 // TaskKind distinguishes a managed registration from observed work.
@@ -48,81 +61,157 @@ const (
 
 // TaskProject is a grouping hint, not a file grant.
 type TaskProject struct {
-	Key, Name string
-	Path      mo.Option[string]
+	// Key is the canonical project grouping key.
+	Key string
+	// Name is the display label for the project.
+	Name string
+	// Path is the representative host path when known.
+	Path mo.Option[string]
 }
 
 // TaskWorkflow describes known progress, not the state of the calling client.
 type TaskWorkflow struct {
-	RunID, WorkflowID, StageID, Status, CWD, PhysicalCWD string
-	Revision                                             int64
-	SessionID, Description, StageSummary, Reason         mo.Option[string]
+	// RunID is the workflow run identifier.
+	RunID string
+	// WorkflowID is the workflow definition identifier.
+	WorkflowID string
+	// StageID is the current or final stage identifier.
+	StageID string
+	// Status is the workflow run lifecycle status.
+	Status string
+	// CWD is the working directory recorded for the run.
+	CWD string
+	// PhysicalCWD is the resolved canonical path for the run.
+	PhysicalCWD string
+	// Revision is the run's optimistic concurrency revision.
+	Revision int64
+	// SessionID identifies the delegated session owning the run when applicable.
+	SessionID mo.Option[string]
+	// Description is the optional task summary supplied at activation.
+	Description mo.Option[string]
+	// StageSummary briefly describes the current stage when authored.
+	StageSummary mo.Option[string]
+	// Reason records why the run ended when closed.
+	Reason mo.Option[string]
 }
 
 // Task is the shared header for navigation and direct selection.
 type Task struct {
-	Waiting                                    bool
-	ID, Title, Status, Origin                  string
-	Kind                                       TaskKind
-	Configuration, Initiator, CWD, PhysicalCWD mo.Option[string]
-	Project                                    TaskProject
-	ActiveCount                                int
-	LatestActivityAt                           time.Time
-	Workflow                                   mo.Option[TaskWorkflow]
+	// Waiting reports whether the task is awaiting operator input or action.
+	Waiting bool
+	// ID is the task root identifier.
+	ID string
+	// Title is the display title of the task.
+	Title string
+	// Status is the aggregated task status string.
+	Status string
+	// Origin describes how the task was created or discovered.
+	Origin string
+	// Kind distinguishes managed tasks from external tasks.
+	Kind TaskKind
+	// Configuration is the agent configuration name for managed tasks.
+	Configuration mo.Option[string]
+	// Initiator is the originating orchestrator/agent label when known.
+	Initiator mo.Option[string]
+	// CWD is the task working directory when known.
+	CWD mo.Option[string]
+	// PhysicalCWD is the resolved canonical working directory when known.
+	PhysicalCWD mo.Option[string]
+	// Project is the grouping metadata for navigation.
+	Project TaskProject
+	// ActiveCount is the number of currently active sessions in the task.
+	ActiveCount int
+	// LatestActivityAt is the timestamp of the most recent recorded activity.
+	LatestActivityAt time.Time
+	// Workflow holds the active or latest workflow summary when present.
+	Workflow mo.Option[TaskWorkflow]
 }
 
 // TaskCard associates a navigation item with its group before pagination.
 type TaskCard struct {
 	Task
+	// GroupKey identifies the navigation group containing this card.
 	GroupKey string
 }
 
 // TaskGroup counts matches across all pages.
 type TaskGroup struct {
-	Key   string
+	// Key is the group identifier.
+	Key string
+	// Count is the total number of matching tasks in this group.
 	Count int
 }
 
 // TasksPage includes unfiltered choices even for an empty search result.
 type TasksPage struct {
-	HomePath        mo.Option[string]
-	Tasks           []TaskCard
-	Groups          []TaskGroup
-	Projects        []TaskProject
-	Total, Matching int
-	HasMore         bool
+	// HomePath is the daemon host's home directory for path shortening.
+	HomePath mo.Option[string]
+	// Tasks holds the paginated task cards.
+	Tasks []TaskCard
+	// Groups holds per-group match counts across all pages.
+	Groups []TaskGroup
+	// Projects lists all available projects for filtering.
+	Projects []TaskProject
+	// Total is the unfiltered task count.
+	Total int
+	// Matching is the count of tasks matching the query filters.
+	Matching int
+	// HasMore reports whether additional pages exist.
+	HasMore bool
 }
 
 // TaskOutcome supplies the two high-water marks compared against local read state.
 type TaskOutcome struct {
-	ID            string
-	Cursor        int64
+	// ID is the task root identifier.
+	ID string
+	// Cursor is the highest observed activity cursor for the task.
+	Cursor int64
+	// FailureCursor is the highest observed failure cursor when any failure occurred.
 	FailureCursor mo.Option[int64]
 }
 
 // TaskActivity identifies one immutable fact and its originating session or workflow.
 type TaskActivity struct {
-	FileLinks    []TranscriptFileLink
-	Action       mo.Option[delegation.Action]
-	Seq          mo.Option[int64]
-	Chat         mo.Option[chat.Item]
-	Cursor       int64
-	CreatedAt    time.Time
-	Kind         execution.EventKind
-	SessionID    mo.Option[string]
+	// FileLinks holds transcript file references extracted from this item.
+	FileLinks []TranscriptFileLink
+	// Action carries delegation action metadata when applicable.
+	Action mo.Option[delegation.Action]
+	// Seq is the durable session event sequence number when session-scoped.
+	Seq mo.Option[int64]
+	// Chat holds the managed chat entry payload when applicable.
+	Chat mo.Option[chat.Item]
+	// Cursor is the global monotonic timeline cursor.
+	Cursor int64
+	// CreatedAt is when the activity occurred.
+	CreatedAt time.Time
+	// Kind classifies the event type.
+	Kind execution.EventKind
+	// SessionID identifies the originating session when session-scoped.
+	SessionID mo.Option[string]
+	// PromptNumber identifies the turn number when prompt-scoped.
 	PromptNumber mo.Option[int64]
-	Outcome      mo.Option[execution.Outcome]
-	StoppedBy    mo.Option[string]
-	Workflow     mo.Option[workflow.Event]
+	// Outcome carries the settled execution outcome when settled.
+	Outcome mo.Option[execution.Outcome]
+	// StoppedBy identifies who stopped the work when stopped.
+	StoppedBy mo.Option[string]
+	// Workflow carries workflow event details when workflow-scoped.
+	Workflow mo.Option[workflow.Event]
 }
 
 // TaskSnapshot combines the current tree with a page from the same committed history.
 type TaskSnapshot struct {
-	Chat      mo.Option[chat.State]
-	Task      Task
-	Cursor    int64
-	Sessions  []SessionSummary
+	// Chat carries the managed chat state when the task is managed.
+	Chat mo.Option[chat.State]
+	// Task holds the shared task header metadata.
+	Task Task
+	// Cursor is the high-water activity cursor at snapshot time.
+	Cursor int64
+	// Sessions lists the task's participating sessions.
+	Sessions []SessionSummary
+	// Workflows lists workflow runs associated with the task.
 	Workflows []TaskWorkflow
-	Timeline  []TaskActivity
-	HasMore   bool
+	// Timeline holds the requested page of task activity entries.
+	Timeline []TaskActivity
+	// HasMore reports whether older timeline entries exist.
+	HasMore bool
 }

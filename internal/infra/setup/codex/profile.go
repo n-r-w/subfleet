@@ -16,20 +16,27 @@ const (
 
 // profileTOML is the TOML layout for a managed $CODEX_HOME/<agent_name>.config.toml profile.
 type profileTOML struct {
-	SandboxMode    string               `toml:"sandbox_mode,omitempty"`
-	ApprovalPolicy string               `toml:"approval_policy,omitempty"`
-	WebSearch      string               `toml:"web_search,omitempty"`
-	Agents         profileAgentsTOML    `toml:"agents"`
-	Features       *profileFeaturesTOML `toml:"features,omitempty"`
+	// SandboxMode sets Codex's sandbox restriction level when configured.
+	SandboxMode string `toml:"sandbox_mode,omitempty"`
+	// ApprovalPolicy sets Codex's command approval mode when configured.
+	ApprovalPolicy string `toml:"approval_policy,omitempty"`
+	// WebSearch sets Codex's web search mode when configured.
+	WebSearch string `toml:"web_search,omitempty"`
+	// Agents holds the built-in multi-agent toggle for the orchestrator profile.
+	Agents profileAgentsTOML `toml:"agents"`
+	// Features holds optional [features] overrides when configured.
+	Features *profileFeaturesTOML `toml:"features,omitempty"`
 }
 
 // profileAgentsTOML disables Codex's built-in multi-agent tools inside the orchestrator profile.
 type profileAgentsTOML struct {
+	// Enabled toggles Codex's built-in multi-agent support.
 	Enabled bool `toml:"enabled"`
 }
 
 // profileFeaturesTOML encodes optional Codex [features] overrides for the orchestrator profile.
 type profileFeaturesTOML struct {
+	// ShellTool toggles Codex's built-in shell execution tool.
 	ShellTool bool `toml:"shell_tool"`
 }
 

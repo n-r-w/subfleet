@@ -57,10 +57,14 @@ type Service struct {
 	server    *mcp.Server
 	transport http.Handler
 
-	mu      sync.Mutex
+	// mu guards closing and calls during admission and shutdown.
+	mu sync.Mutex
+	// closing reports whether shutdown has started rejecting new requests.
 	closing bool
-	calls   map[*context.CancelFunc]struct{}
-	drain   sync.WaitGroup
+	// calls tracks cancel functions for currently admitted tool and prompt requests.
+	calls map[*context.CancelFunc]struct{}
+	// drain waits for all admitted requests to return.
+	drain sync.WaitGroup
 }
 
 // Service is mounted as the daemon's MCP HTTP handler.
@@ -69,8 +73,10 @@ var _ http.Handler = (*Service)(nil)
 // connectionKey addresses the immutable connection settings in the SDK session context.
 type connectionKey struct{}
 
+// managedKey addresses the verified ManagedPrincipal stored in request context.
 type managedKey struct{}
 
+// managedPrincipalKey names the Extra map entry carrying ManagedPrincipal in TokenInfo.
 const managedPrincipalKey = "managed"
 
 // caller extracts only the authenticated handle, never the raw bridge proof.
@@ -90,14 +96,18 @@ type managedByHooksKey struct{}
 
 // initInput carries optional workspace context for standalone orchestrator initialization.
 type initInput struct {
+	// CWD is the optional absolute workspace directory for external standalone sessions.
 	//nolint:lll // Struct tag carries the exact MCP parameter description.
 	CWD string `json:"cwd,omitempty" jsonschema:"Optional absolute workspace directory for external standalone sessions; omit in delegated or managed sessions."`
 }
 
 // initOutput is the public structured result of init.
 type initOutput struct {
-	Token     string             `json:"orchestrator_token"`
-	Subagents []subagentOutput   `json:"subagents"`
+	// Token is the orchestrator credential issued for subsequent tool calls.
+	Token string `json:"orchestrator_token"`
+	// Subagents lists the roles currently available to the caller.
+	Subagents []subagentOutput `json:"subagents"`
+	// Workflows lists the workflow definitions currently available to the caller.
 	Workflows []definitionOutput `json:"workflows"`
 }
 
@@ -196,6 +206,7 @@ func bridgeIdentity(ctx context.Context, _ string, _ *http.Request) (*auth.Token
 	}, nil
 }
 
+// invalidBinding is the HTTP response text for rejected session or proof headers.
 const invalidBinding = "Invalid Subfleet session header."
 
 // ServeHTTP authenticates every request before SDK session lookup, including reconnects.
@@ -245,6 +256,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.serveBound(w, r.WithContext(ctx), managedByHooks)
 }
 
+// serveBound verifies an optional managed bridge proof before delegating to the SDK transport.
 func (s *Service) serveBound(w http.ResponseWriter, r *http.Request, hideDiscovery bool) {
 	ctx := r.Context()
 	if values := r.Header.Values(mcpwire.ManagedProofHeader); len(values) > 0 {

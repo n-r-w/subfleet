@@ -22,98 +22,162 @@ const (
 
 // ProjectSummary aggregates session counts and latest activity for one canonical project.
 type ProjectSummary struct {
-	Key              string
-	Name             string
-	Path             string
-	Kind             ProjectKind
-	TotalCount       int64
-	ActiveCount      int64
-	ErrorCount       int64
-	FaultCount       int64
+	// Key is the canonical project grouping key.
+	Key string
+	// Name is the human-readable project label.
+	Name string
+	// Path is the representative host directory path.
+	Path string
+	// Kind indicates whether the project is a Git repository or plain directory.
+	Kind ProjectKind
+	// TotalCount is the total number of sessions in the project.
+	TotalCount int64
+	// ActiveCount is the number of currently active sessions.
+	ActiveCount int64
+	// ErrorCount is the number of sessions in error state.
+	ErrorCount int64
+	// FaultCount is the number of sessions with write faults.
+	FaultCount int64
+	// LatestActivityAt is the most recent activity timestamp across project sessions.
 	LatestActivityAt time.Time
 }
 
 // ProjectSessionsQuery filters and paginates sessions within one selected project.
 type ProjectSessionsQuery struct {
+	// ProjectKey selects the canonical project to query.
 	ProjectKey string
-	Status     mo.Option[execution.Status]
-	Role       mo.Option[string]
-	Query      mo.Option[string]
-	Limit      int
-	Offset     int
+	// Status optionally filters sessions by execution status.
+	Status mo.Option[execution.Status]
+	// Role optionally filters sessions by configured agent role.
+	Role mo.Option[string]
+	// Query optionally filters sessions by a text search string.
+	Query mo.Option[string]
+	// Limit bounds the number of sessions returned per page.
+	Limit int
+	// Offset is the zero-based pagination offset.
+	Offset int
 }
 
 // ProjectSessionsSummary holds unfiltered session status counts for one selected project.
 type ProjectSessionsSummary struct {
-	Total   int64
-	Active  int64
+	// Total is the unfiltered session count.
+	Total int64
+	// Active is the count of active sessions.
+	Active int64
+	// Errored is the count of errored sessions.
 	Errored int64
+	// Faulted is the count of sessions with write faults.
 	Faulted int64
 }
 
 // SessionSummary holds one session row displayed in the selected project's session list.
 type SessionSummary struct {
-	Waiting            bool
-	ID                 string
-	LocalID            string
-	OrchestratorID     string
+	// Waiting reports whether the session is awaiting input or settlement.
+	Waiting bool
+	// ID is the global durable session identifier.
+	ID string
+	// LocalID is the caller-scoped session identifier.
+	LocalID string
+	// OrchestratorID is the immediate owning orchestrator identifier.
+	OrchestratorID string
+	// RootOrchestratorID is the root orchestrator of the delegation tree.
 	RootOrchestratorID string
-	ParentSessionID    mo.Option[string]
-	Agent              string
-	Initiator          string
-	CWD                string
-	PhysicalCWD        string
-	Status             execution.Status
-	Outcome            mo.Option[execution.Outcome]
-	StoppedBy          mo.Option[string]
-	Description        string
-	HasWriteFault      bool
-	WriteFault         mo.Option[execution.FailureError]
-	Failure            mo.Option[execution.FailureError]
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	LastTurnAt         mo.Option[time.Time]
-	LastActivityAt     mo.Option[time.Time]
-	LatestActivityAt   time.Time
-	ContextOnly        bool
+	// ParentSessionID is the delegating parent session ID when delegated.
+	ParentSessionID mo.Option[string]
+	// Agent names the configured subagent role.
+	Agent string
+	// Initiator identifies who launched the session.
+	Initiator string
+	// CWD is the requested working directory path.
+	CWD string
+	// PhysicalCWD is the resolved canonical working directory path.
+	PhysicalCWD string
+	// Status is the current execution state.
+	Status execution.Status
+	// Outcome records the settled turn outcome when present.
+	Outcome mo.Option[execution.Outcome]
+	// StoppedBy identifies who stopped the session when stopped.
+	StoppedBy mo.Option[string]
+	// Description is the task summary supplied at start.
+	Description string
+	// HasWriteFault reports whether a storage write fault occurred on this session.
+	HasWriteFault bool
+	// WriteFault carries the live write fault detail when present.
+	WriteFault mo.Option[execution.FailureError]
+	// Failure carries the execution failure detail when present.
+	Failure mo.Option[execution.FailureError]
+	// CreatedAt is when the session was created.
+	CreatedAt time.Time
+	// UpdatedAt is when the session record was last updated.
+	UpdatedAt time.Time
+	// LastTurnAt is when the last turn completed or started.
+	LastTurnAt mo.Option[time.Time]
+	// LastActivityAt is the last observed activity timestamp if any.
+	LastActivityAt mo.Option[time.Time]
+	// LatestActivityAt is the effective timestamp used for sorting.
+	LatestActivityAt time.Time
+	// ContextOnly marks ancestor rows included only to preserve tree context.
+	ContextOnly bool
 }
 
 // ProjectSessionsPage contains project metadata, unfiltered roles, and one paginated slice of root-orchestrator trees.
 type ProjectSessionsPage struct {
-	Project        ProjectSummary
-	Summary        ProjectSessionsSummary
+	// Project is the summary for the selected project.
+	Project ProjectSummary
+	// Summary holds unfiltered status counts for the project.
+	Summary ProjectSessionsSummary
+	// AvailableRoles lists distinct agent roles present in the project.
 	AvailableRoles []string
-	Sessions       []SessionSummary
-	TotalMatching  int64
-	TotalGroups    int64
-	HasMore        bool
+	// Sessions holds the paginated slice of session rows.
+	Sessions []SessionSummary
+	// TotalMatching is the number of sessions matching the filters.
+	TotalMatching int64
+	// TotalGroups is the number of root-orchestrator groups matching the filters.
+	TotalGroups int64
+	// HasMore reports whether additional pages exist.
+	HasMore bool
 }
 
 // SessionDetail holds full metadata for a selected session.
 type SessionDetail struct {
-	Summary       SessionSummary
-	Backend       string
-	Driver        string
-	Model         mo.Option[string]
-	Thinking      mo.Option[string]
-	LastEventSeq  int64
-	HasRuntime    bool
-	Response      mo.Option[string]
+	// Summary carries the shared session summary fields.
+	Summary SessionSummary
+	// Backend is the configured backend name.
+	Backend string
+	// Driver is the runtime driver name.
+	Driver string
+	// Model is the active or configured model name when known.
+	Model mo.Option[string]
+	// Thinking is the configured thinking/reasoning setting when known.
+	Thinking mo.Option[string]
+	// LastEventSeq is the highest durable event sequence number observed.
+	LastEventSeq int64
+	// HasRuntime reports whether a live runtime process is attached.
+	HasRuntime bool
+	// Response carries the latest completed response text when available.
+	Response mo.Option[string]
+	// TurnStartedAt is when the current or most recent turn started.
 	TurnStartedAt mo.Option[time.Time]
 }
 
 // TranscriptFileLink associates a transcript or Markdown preview target with its grant.
 type TranscriptFileLink struct {
+	// RawTarget is the original path or link text from the transcript.
 	RawTarget string
-	Token     string
+	// Token is the opaque grant token used to fetch the file.
+	Token string
+	// LineStart is the optional starting line number anchor.
 	LineStart mo.Option[int]
-	LineEnd   mo.Option[int]
+	// LineEnd is the optional ending line number anchor.
+	LineEnd mo.Option[int]
 }
 
 // FileOrigin identifies the conversation that authorized a file and its nested links.
 type FileOrigin struct {
+	// Kind indicates whether ID refers to a task or a session.
 	Kind FileOriginKind
-	ID   string
+	// ID is the task or session identifier that granted access.
+	ID string
 }
 
 // FileOriginKind distinguishes task IDs from delegated session IDs.
@@ -151,154 +215,257 @@ const (
 
 // FileInspectView contains metadata and optionally the bounded text preview.
 type FileInspectView struct {
-	HomePath          mo.Option[string]
-	Token             string
-	Origin            FileOrigin
-	Name              string
-	Path              string
-	Size              int64
-	MediaType         string
-	PreviewKind       FilePreviewKind
-	Language          mo.Option[string]
-	Text              mo.Option[string]
+	// HomePath is the daemon host's home directory for path display.
+	HomePath mo.Option[string]
+	// Token is the opaque file grant token.
+	Token string
+	// Origin identifies the conversation authorizing this file.
+	Origin FileOrigin
+	// Name is the file base name.
+	Name string
+	// Path is the absolute host path.
+	Path string
+	// Size is the file size in bytes.
+	Size int64
+	// MediaType is the detected MIME type.
+	MediaType string
+	// PreviewKind selects how the UI renders the preview.
+	PreviewKind FilePreviewKind
+	// Language is the optional syntax-highlighting hint for text previews.
+	Language mo.Option[string]
+	// Text carries the bounded preview content for text and Markdown files.
+	Text mo.Option[string]
+	// PreviewLimitBytes is the byte truncation limit when preview text was capped.
 	PreviewLimitBytes mo.Option[int64]
-	FileLinks         []TranscriptFileLink
+	// FileLinks holds nested file links resolved from Markdown previews.
+	FileLinks []TranscriptFileLink
 }
 
 // OpenedFile transfers ownership of Content to the streaming handler.
 type OpenedFile struct {
-	Name       string
-	Path       string
-	Size       int64
-	MediaType  string
+	// Name is the file base name used for Content-Disposition.
+	Name string
+	// Path is the absolute host path.
+	Path string
+	// Size is the file size in bytes.
+	Size int64
+	// MediaType is the detected MIME type.
+	MediaType string
+	// InlineKind determines whether the file may be served inline.
 	InlineKind FileInlineKind
-	Content    io.ReadSeekCloser
+	// Content is the seekable file stream owned and closed by the caller.
+	Content io.ReadSeekCloser
 }
 
 // FileGrantError adds host context only for failures of a valid grant.
 type FileGrantError struct {
-	Path   string
+	// Path is the resolved host path of the granted file.
+	Path string
+	// Origin identifies the conversation that authorized the grant.
 	Origin FileOrigin
-	Err    error
+	// Err is the underlying filesystem failure.
+	Err error
 }
 
+// Error returns the underlying filesystem error message.
 func (e *FileGrantError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the underlying filesystem error.
 func (e *FileGrantError) Unwrap() error { return e.Err }
 
 // TranscriptToolArgument holds one formatted tool argument key-value pair.
 type TranscriptToolArgument struct {
+	// FileLinks holds file references parsed from the argument value.
 	FileLinks []TranscriptFileLink
-	Key       string
-	Value     string
+	// Key is the argument name.
+	Key string
+	// Value is the formatted argument value.
+	Value string
 }
 
 // TranscriptSubagentListItem holds one role entry returned by subagent_list or init.
 type TranscriptSubagentListItem struct {
-	Name        string
+	// Name is the subagent role identifier.
+	Name string
+	// Description summarizes the role.
 	Description string
 }
 
 // TranscriptSubagentWorkflowItem holds one workflow entry returned by init.
 type TranscriptSubagentWorkflowItem struct {
-	ID          string
+	// ID is the workflow definition identifier.
+	ID string
+	// Description summarizes the workflow.
 	Description string
 }
 
 // TranscriptSubagentWaitResult holds one settled session entry returned by subagent_wait.
 type TranscriptSubagentWaitResult struct {
-	ID       string
-	Outcome  string
+	// ID is the caller-scoped session identifier.
+	ID string
+	// Outcome is the settled outcome label.
+	Outcome string
+	// Response carries the subagent reply when completed.
 	Response mo.Option[string]
 }
 
 // TranscriptSubagentStatusSession holds one session entry returned by subagent_status.
 type TranscriptSubagentStatusSession struct {
-	ID          string
-	Subagent    string
+	// ID is the caller-scoped session identifier.
+	ID string
+	// Subagent names the configured role.
+	Subagent string
+	// Description is the task summary supplied at start.
 	Description string
-	Status      string
-	Outcome     string
+	// Status is the session execution status string.
+	Status string
+	// Outcome is the settled outcome string when present.
+	Outcome string
 }
 
 // TranscriptSubagentCall holds structured arguments and parsed results for one subagent_* or init call.
 type TranscriptSubagentCall struct {
-	Op                 string
-	State              string
-	TargetRole         string
-	TargetSessionID    string
-	SessionIDs         []string
-	CWD                string
-	Description        string
-	Prompt             string
-	Message            string
-	Mode               string
-	TimeoutSeconds     mo.Option[float64]
-	RawResult          string
-	ErrorText          string
-	ListParsed         bool
-	StartedID          string
-	WaitParsed         bool
-	WaitTimeout        bool
-	StatusParsed       bool
-	StopOutcome        string
-	WaitResults        []TranscriptSubagentWaitResult
-	Sessions           []TranscriptSubagentStatusSession
-	InitSubagents      []TranscriptSubagentListItem
-	ListItems          []TranscriptSubagentListItem
+	// Op is the MCP operation name (init or subagent_*).
+	Op string
+	// State is the projected call lifecycle state.
+	State string
+	// TargetRole is the subagent role requested by subagent_start.
+	TargetRole string
+	// TargetSessionID is the session targeted by send, status, or stop.
+	TargetSessionID string
+	// SessionIDs lists session IDs passed to subagent_wait.
+	SessionIDs []string
+	// CWD is the requested working directory.
+	CWD string
+	// Description is the task summary passed to subagent_start.
+	Description string
+	// Prompt is the initial prompt passed to subagent_start.
+	Prompt string
+	// Message is the follow-up message passed to subagent_send.
+	Message string
+	// Mode is the wait mode passed to subagent_wait.
+	Mode string
+	// TimeoutSeconds is the optional wait timeout.
+	TimeoutSeconds mo.Option[float64]
+	// RawResult is the unparsed tool result payload.
+	RawResult string
+	// ErrorText carries the tool error message when failed.
+	ErrorText string
+	// ListParsed reports whether subagent_list results were parsed.
+	ListParsed bool
+	// StartedID is the session ID returned by subagent_start.
+	StartedID string
+	// WaitParsed reports whether subagent_wait results were parsed.
+	WaitParsed bool
+	// WaitTimeout reports whether subagent_wait timed out.
+	WaitTimeout bool
+	// StatusParsed reports whether subagent_status results were parsed.
+	StatusParsed bool
+	// StopOutcome is the outcome returned by subagent_stop.
+	StopOutcome string
+	// WaitResults holds parsed entries from subagent_wait.
+	WaitResults []TranscriptSubagentWaitResult
+	// Sessions holds parsed entries from subagent_status.
+	Sessions []TranscriptSubagentStatusSession
+	// InitSubagents holds roles returned by init.
+	InitSubagents []TranscriptSubagentListItem
+	// ListItems holds roles returned by subagent_list.
+	ListItems []TranscriptSubagentListItem
+	// AvailableWorkflows holds workflows returned by init.
 	AvailableWorkflows []TranscriptSubagentWorkflowItem
 }
 
 // TranscriptEntry holds one projected semantic transcript entry for the Web API.
 type TranscriptEntry struct {
-	FileLinks  []TranscriptFileLink
-	Index      int
-	Kind       string
-	Hidden     bool
+	// FileLinks holds file references extracted from this entry.
+	FileLinks []TranscriptFileLink
+	// Index is the zero-based position in the session transcript.
+	Index int
+	// Kind classifies the entry type.
+	Kind string
+	// Hidden marks entries suppressed from the default transcript view.
+	Hidden bool
+	// TurnNumber is the one-based turn index containing this entry.
 	TurnNumber int64
-	CreatedAt  time.Time
+	// CreatedAt is when the entry was recorded.
+	CreatedAt time.Time
+	// Settlement describes how a tool call or turn settled.
 	Settlement string
-	EventKind  string
-	Outcome    string
-	ToolName   string
-	ToolState  string
-	Text       string
-	Detail     string
-	Result     string
-	ToolArgs   []TranscriptToolArgument
-	Workflow   mo.Option[workflow.Event]
-	Subagent   mo.Option[TranscriptSubagentCall]
-	Status     string
+	// EventKind is the underlying durable event kind when present.
+	EventKind string
+	// Outcome carries the settled outcome label when present.
+	Outcome string
+	// ToolName is the invoked tool name for tool entries.
+	ToolName string
+	// ToolState is the current lifecycle state for tool entries.
+	ToolState string
+	// Text is the primary display text.
+	Text string
+	// Detail carries secondary detail text.
+	Detail string
+	// Result carries formatted tool result text.
+	Result string
+	// ToolArgs holds structured arguments for tool entries.
+	ToolArgs []TranscriptToolArgument
+	// Workflow carries workflow event metadata when applicable.
+	Workflow mo.Option[workflow.Event]
+	// Subagent carries structured delegation call data when applicable.
+	Subagent mo.Option[TranscriptSubagentCall]
+	// Status is the entry display status.
+	Status string
 }
 
 // SessionActivity refers to an entry, an observed settlement or a verified action.
 // EntryIndex addresses Entries, while Seq identifies the durable session event.
 type SessionActivity struct {
-	Cursor, Seq, PromptNumber int64
-	CreatedAt                 time.Time
-	Kind                      execution.EventKind
-	EntryIndex                mo.Option[int]
-	Action                    mo.Option[delegation.Action]
-	Outcome                   mo.Option[execution.Outcome]
-	StoppedBy                 mo.Option[string]
+	// Cursor is the global timeline cursor.
+	Cursor int64
+	// Seq is the durable session event sequence number.
+	Seq int64
+	// PromptNumber is the turn number containing this activity.
+	PromptNumber int64
+	// CreatedAt is when the activity occurred.
+	CreatedAt time.Time
+	// Kind classifies the execution event type.
+	Kind execution.EventKind
+	// EntryIndex references the corresponding entry in Entries when present.
+	EntryIndex mo.Option[int]
+	// Action carries delegation action metadata when applicable.
+	Action mo.Option[delegation.Action]
+	// Outcome carries the settled execution outcome when present.
+	Outcome mo.Option[execution.Outcome]
+	// StoppedBy identifies who stopped the work when stopped.
+	StoppedBy mo.Option[string]
 }
 
 // SessionDetailView holds a session detail header together with its bounded transcript snapshot.
 type SessionDetailView struct {
-	HomePath      mo.Option[string]
-	Cursor        int64
-	History       []SessionActivity
-	ProjectKey    string
-	Session       SessionDetail
-	LastEventSeq  int64
-	Entries       []TranscriptEntry
+	// HomePath is the daemon host's home directory for path shortening.
+	HomePath mo.Option[string]
+	// Cursor is the high-water timeline cursor at snapshot time.
+	Cursor int64
+	// History holds durable session activity entries.
+	History []SessionActivity
+	// ProjectKey is the canonical project key containing the session.
+	ProjectKey string
+	// Session holds the full session metadata header.
+	Session SessionDetail
+	// LastEventSeq is the highest durable event sequence number included.
+	LastEventSeq int64
+	// Entries holds the projected transcript entries.
+	Entries []TranscriptEntry
+	// SubagentRoles maps local session IDs to their configured role names.
 	SubagentRoles map[string]string
 }
 
 // StreamRequest specifies optional watched session and starting event cursor for an SSE connection.
 type StreamRequest struct {
-	TaskID    mo.Option[string]
+	// TaskID selects a task root stream when set.
+	TaskID mo.Option[string]
+	// SessionID selects a session transcript stream when set.
 	SessionID mo.Option[string]
-	AfterSeq  int64
+	// AfterSeq resumes events strictly after this sequence or cursor.
+	AfterSeq int64
 }
 
 // StreamEventKind identifies one SSE event type emitted on /api/v1/web/stream.
@@ -317,23 +484,34 @@ const (
 
 // TranscriptPatch represents one append or in-place update inside a transcript_patches frame.
 type TranscriptPatch struct {
-	Op    string
+	// Op selects the patch operation (append or replace).
+	Op string
+	// Entry is the transcript entry payload to apply.
 	Entry TranscriptEntry
 }
 
 // TranscriptPatchesEvent carries all atomic patches produced by one committed HistoryEvent.
 type TranscriptPatchesEvent struct {
-	Seq           int64
-	Patches       []TranscriptPatch
+	// Seq is the durable event sequence number for this patch batch.
+	Seq int64
+	// Patches lists the ordered entry mutations.
+	Patches []TranscriptPatch
+	// SubagentRoles maps newly observed local session IDs to role names.
 	SubagentRoles map[string]string
 }
 
 // StreamEvent carries one discriminated SSE update returned by TranscriptStream.ReadNext.
 type StreamEvent struct {
-	Activity          mo.Option[TaskActivity]
-	Kind              StreamEventKind
-	FleetRev          int64
-	Session           mo.Option[SessionDetail]
-	MissingSessionID  string
+	// Activity carries the event payload for task_activity.
+	Activity mo.Option[TaskActivity]
+	// Kind selects which payload field is populated.
+	Kind StreamEventKind
+	// FleetRev carries the revision number for fleet_changed.
+	FleetRev int64
+	// Session carries the updated header for session_updated.
+	Session mo.Option[SessionDetail]
+	// MissingSessionID identifies the absent session for session_missing.
+	MissingSessionID string
+	// TranscriptPatches carries the patch batch for transcript_patches.
 	TranscriptPatches mo.Option[TranscriptPatchesEvent]
 }

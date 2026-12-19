@@ -14,8 +14,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 )
 
-// Read the merged config before opening a thread. In particular, CLI overrides
-// of a table can retain nested tool policies and static environment variables.
+// checkConfig reads the merged config before opening a thread because CLI table overrides
+// can retain nested tool policies and static environment variables.
 func (t *Transport) checkConfig(ctx context.Context, cwd string, want launch.Registration) error {
 	const method = "config/read"
 	raw, err := t.Call(ctx, method, map[string]string{cwdKey: cwd}, ignoreNotification)
@@ -36,6 +36,7 @@ func (t *Transport) checkConfig(ctx context.Context, cwd string, want launch.Reg
 	return t.checkRegistration(reply.Config.Servers[launch.ServerName], want)
 }
 
+// checkOtherBridges rejects enabled MCP servers that launch the same Subfleet bridge under another name.
 func checkOtherBridges(servers map[string]jsontext.Value, want launch.Registration) error {
 	for name, value := range servers {
 		if name == launch.ServerName {
@@ -58,10 +59,13 @@ func checkOtherBridges(servers map[string]jsontext.Value, want launch.Registrati
 	return nil
 }
 
+// toolPolicy holds the effective per-tool approval override read from Codex configuration.
 type toolPolicy struct {
+	// Approval is the configured approval_mode for a specific MCP tool.
 	Approval string `json:"approval_mode"`
 }
 
+// checkRegistration verifies the effective Subfleet MCP entry and stores non-approve tool overrides.
 func (t *Transport) checkRegistration(raw jsontext.Value, want launch.Registration) error {
 	var got struct {
 		launch.Registration
@@ -97,8 +101,10 @@ func (t *Transport) checkRegistration(raw jsontext.Value, want launch.Registrati
 	return nil
 }
 
+// ignoreNotification discards notifications during synchronous RPC calls that do not emit progress.
 func ignoreNotification(framing.Envelope) error { return nil }
 
+// checkThread verifies that the acquired managed thread is idle, persistent, and matches policy.
 func checkThread(raw jsontext.Value, cwd, model, effort string) error {
 	var reply struct {
 		Thread struct {
@@ -152,6 +158,7 @@ func checkThread(raw jsontext.Value, cwd, model, effort string) error {
 	return nil
 }
 
+// checkTools verifies that the live thread exposes the exact bound Subfleet tool inventory.
 func (t *Transport) checkTools(ctx context.Context, id string, bridge launch.Bridge) error {
 	tools, err := t.threadTools(ctx, id)
 	if err != nil {
@@ -185,6 +192,7 @@ func (t *Transport) RecheckToolApprovals(ctx context.Context) error {
 	return t.checkApprovals(tools)
 }
 
+// checkApprovals rejects any exposed tool with a conflicting non-approve policy override.
 func (t *Transport) checkApprovals(tools map[string]jsontext.Value) error {
 	for name, policy := range t.toolPolicies {
 		if _, ok := tools[name]; ok {
@@ -194,8 +202,7 @@ func (t *Transport) checkApprovals(tools map[string]jsontext.Value) error {
 	return nil
 }
 
-// A named, thread-scoped query reuses the thread's live MCP connection, not
-// a separately initialized discovery client or an offline catalog.
+// threadTools queries the thread's live MCP connection rather than a separate discovery client.
 func (t *Transport) threadTools(ctx context.Context, id string) (map[string]jsontext.Value, error) {
 	const method, connected, detail = "mcpServerStatus/list", "connected", "toolsAndAuthOnly"
 	params := map[string]string{framing.NativeThreadKey: id, "serverName": launch.ServerName, "detail": detail}

@@ -36,6 +36,7 @@ const (
 		"Focus the journal to page through a storage error above the transcript."
 )
 
+// agentFilter validates and stores the single optional --agent flag value for watch.
 type agentFilter string
 
 // Decode validates one --agent value and rejects empty or repeated values.
@@ -51,10 +52,14 @@ func (a *agentFilter) Decode(ctx *kong.DecodeContext) error {
 	return nil
 }
 
+// watchCmd defines the flags for the interactive watch monitor subcommand.
 type watchCmd struct {
-	URL        string      `default:"${default_url}" help:"${url_help}"         short:"u"`
-	Agent      agentFilter `                         help:"${agent_help}"       short:"a" placeholder:"NAME"`
-	ListThemes bool        `                         help:"${list_themes_help}" short:"l"`
+	// URL is the running local daemon base URL.
+	URL string `default:"${default_url}" help:"${url_help}" short:"u"`
+	// Agent filters sessions, runs, and errors by exact initiator name.
+	Agent agentFilter `help:"${agent_help}" short:"a" placeholder:"NAME"`
+	// ListThemes prints available watch themes and exits.
+	ListThemes bool `help:"${list_themes_help}" short:"l"`
 }
 
 // Help appends interactive keybindings to the watch command help output.

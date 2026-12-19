@@ -231,6 +231,7 @@ func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply exec
 	return current, reply, cause
 }
 
+// attribute records who stopped a turn when a terminal update ends as Stopped.
 func (a *actor) attribute(u *TurnUpdate) {
 	if u.RecordsResult() && u.View.Outcome.OrEmpty() == execution.Stopped && a.stoppedBy != "" {
 		u.View.StoppedBy = mo.Some(a.stoppedBy)

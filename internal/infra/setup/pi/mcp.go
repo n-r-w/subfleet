@@ -22,10 +22,14 @@ const (
 
 // mcpServerEntry represents the mcpServers.subfleet entry in Pi's mcp.json.
 type mcpServerEntry struct {
-	Command        string   `json:"command"`
-	Args           []string `json:"args"`
-	Exposure       string   `json:"exposure"`
-	TimeoutSeconds int      `json:"timeout"`
+	// Command is the executable path used to launch the MCP server.
+	Command string `json:"command"`
+	// Args lists command-line arguments passed to Command.
+	Args []string `json:"args"`
+	// Exposure controls how Pi exposes the server's tools (for example, "direct").
+	Exposure string `json:"exposure"`
+	// TimeoutSeconds sets Pi's per-call timeout in seconds.
+	TimeoutSeconds int `json:"timeout"`
 }
 
 // PlanMCPInstall reads mcp.json and computes the updated JSON bytes setting mcpServers.<serverKey>.

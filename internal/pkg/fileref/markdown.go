@@ -64,6 +64,7 @@ func MarkdownTargets(markdown string, includeImages bool) []Target {
 	return targets
 }
 
+// appendInline extracts targets from inline Markdown autolinks, code spans, and text runs.
 func appendInline(targets []Target, node ast.Node, source []byte) []Target {
 	switch n := node.(type) {
 	case *ast.AutoLink:
@@ -83,6 +84,7 @@ func appendInline(targets []Target, node ast.Node, source []byte) []Target {
 	return targets
 }
 
+// destination unescapes a Markdown link or image destination into a Target.
 func destination(raw []byte) Target {
 	return Target{
 		Raw:      html.UnescapeString(string(util.UnescapePunctuations(raw))),
@@ -90,6 +92,7 @@ func destination(raw []byte) Target {
 	}
 }
 
+// scanHTML tracks anchor nesting depth and extracts local img src targets from raw HTML.
 func scanHTML(data []byte, targets []Target, depth int, includeImages bool) (updated []Target, linkDepth int) {
 	for _, tag := range htmlTags.FindAllSubmatch(data, -1) {
 		switch strings.ToLower(string(tag[2])) {
@@ -114,10 +117,12 @@ func scanHTML(data []byte, targets []Target, depth int, includeImages bool) (upd
 	return targets, depth
 }
 
+// localImage reports whether src is a file URI or a schemeless relative/local path.
 func localImage(src string) bool {
 	return IsFileURI(src) || !imageScheme.MatchString(src)
 }
 
+// localImageSource returns the first local image src attribute value from an img HTML tag.
 func localImageSource(tag []byte) string {
 	for _, match := range imageSrc.FindAllSubmatch(tag, -1) {
 		if match[1] == nil && match[2] == nil {

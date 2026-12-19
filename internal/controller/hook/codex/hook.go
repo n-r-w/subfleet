@@ -49,44 +49,59 @@ const (
 
 // sessionStartInput decodes Codex's SessionStart stdin JSON payload.
 type sessionStartInput struct {
+	// SessionID identifies the Codex session.
 	SessionID string `json:"session_id"`
-	CWD       string `json:"cwd"`
-	Source    string `json:"source"`
+	// CWD is the session's working directory reported by Codex.
+	CWD string `json:"cwd"`
+	// Source classifies the SessionStart trigger (startup, clear, fork, compact, or resume).
+	Source string `json:"source"`
 }
 
 // postToolInput decodes Codex's PostToolUse stdin JSON payload.
 type postToolInput struct {
-	SessionID    string         `json:"session_id"`
-	ToolName     string         `json:"tool_name"`
-	ToolInput    jsontext.Value `json:"tool_input"`
+	// SessionID identifies the Codex session executing the tool.
+	SessionID string `json:"session_id"`
+	// ToolName is the invoked tool name (for example, mcp__subfleet__init).
+	ToolName string `json:"tool_name"`
+	// ToolInput holds the raw JSON input arguments passed to the tool.
+	ToolInput jsontext.Value `json:"tool_input"`
+	// ToolResponse holds the raw JSON response returned by the tool.
 	ToolResponse jsontext.Value `json:"tool_response"`
 }
 
 // preToolInput decodes Codex's PreToolUse stdin JSON payload.
 type preToolInput struct {
+	// ToolName is the tool Codex is about to invoke.
 	ToolName string `json:"tool_name"`
 }
 
 // sessionStartReply is Codex's SessionStart hook response envelope.
 type sessionStartReply struct {
+	// HookSpecificOutput wraps the event-scoped payload expected by Codex.
 	HookSpecificOutput sessionStartOutput `json:"hookSpecificOutput"`
 }
 
 // sessionStartOutput carries additionalContext injected into Codex's next turn.
 type sessionStartOutput struct {
-	HookEventName     string `json:"hookEventName"`
+	// HookEventName echoes the Codex event name ("SessionStart").
+	HookEventName string `json:"hookEventName"`
+	// AdditionalContext is the context string injected into the next model turn.
 	AdditionalContext string `json:"additionalContext"`
 }
 
 // preToolReply is Codex's PreToolUse hook response envelope.
 type preToolReply struct {
+	// HookSpecificOutput wraps the PreToolUse permission decision payload.
 	HookSpecificOutput preToolOutput `json:"hookSpecificOutput"`
 }
 
 // preToolOutput carries a PreToolUse permission decision and reason.
 type preToolOutput struct {
-	HookEventName            string `json:"hookEventName"`
-	PermissionDecision       string `json:"permissionDecision"`
+	// HookEventName echoes the Codex event name ("PreToolUse").
+	HookEventName string `json:"hookEventName"`
+	// PermissionDecision instructs Codex whether to allow or deny the tool call.
+	PermissionDecision string `json:"permissionDecision"`
+	// PermissionDecisionReason explains the permission decision to the agent.
 	PermissionDecisionReason string `json:"permissionDecisionReason"`
 }
 

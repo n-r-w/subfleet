@@ -8,6 +8,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 )
 
+// taskSignal constructs a StreamEvent carrying only the given event kind.
 func taskSignal(kind web.StreamEventKind) web.StreamEvent {
 	return web.StreamEvent{
 		Kind:              kind,
@@ -19,6 +20,7 @@ func taskSignal(kind web.StreamEventKind) web.StreamEvent {
 	}
 }
 
+// drainActivity reads the next task activity page when draining is active and the queue is empty.
 func (s *transcriptStream) drainActivity(ctx context.Context) error {
 	if !s.drainTask || len(s.pending) != 0 {
 		return nil

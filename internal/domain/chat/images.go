@@ -18,19 +18,26 @@ const (
 
 // Image identifies an immutable part. Projections carry metadata only.
 type Image struct {
-	ID, MediaType       string
+	// ID is the immutable attachment identifier; MediaType is its MIME type.
+	ID, MediaType string
+	// Size is the encoded byte length; Width and Height are image dimensions in pixels.
 	Size, Width, Height int32
 }
 
 // ImageInput carries bytes at upload and delivery only. A retained part has just an ID on input.
 type ImageInput struct {
+	// Image carries the attachment metadata or retained ID reference.
 	Image
+	// Data holds the raw image bytes on upload, or nil when referencing a retained part.
 	Data []byte
 }
 
 // ImageLimits bounds a complete message for a single model and operation.
 type ImageLimits struct {
-	Count, Bytes int32
+	// Count is the maximum number of images allowed in the message.
+	Count int32
+	// Bytes is the maximum combined byte size allowed across all images in the message.
+	Bytes int32
 }
 
 // ImageBudget returns zero without positive evidence for the selected model and operation.

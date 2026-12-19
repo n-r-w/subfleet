@@ -22,6 +22,7 @@ const (
 	// ChildDispatchEnv enables the detached child subprocess entry point inside the test binary.
 	ChildDispatchEnv = "ACP_FIXTURE_CHILD"
 
+	// Observation and scenario filenames stored inside each peer working directory.
 	requestsFile  = "acp-requests"
 	pidsFile      = "acp-pids"
 	childPidsFile = "acp-child-pids"
@@ -31,6 +32,7 @@ const (
 
 // Fixture owns the ACP fixture executable and project directories for one E2E case.
 type Fixture struct {
+	// dir is the physical case directory holding wrappers and peer projects.
 	dir string
 }
 

@@ -37,6 +37,7 @@ func (s *Service) Initialize(
 	return s.initialization(ctx, token, actor)
 }
 
+// initialization loads a single catalog snapshot for actor and assembles the MCP Initialize reply.
 func (s *Service) initialization(
 	ctx context.Context,
 	token string,

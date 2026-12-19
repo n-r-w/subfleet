@@ -11,6 +11,7 @@ import (
 	"time"
 )
 
+// Accepted loopback origin URL schemes and hostname.
 const (
 	schemeHTTP    = "http"
 	schemeHTTPS   = "https"
@@ -19,9 +20,9 @@ const (
 
 // ClientOptions configures timeouts for a loopback HTTP client. Zero values disable the corresponding timeouts.
 type ClientOptions struct {
-	Timeout               time.Duration
-	ResponseHeaderTimeout time.Duration
-	IdleConnTimeout       time.Duration
+	Timeout               time.Duration // Timeout bounds the full request lifecycle.
+	ResponseHeaderTimeout time.Duration // ResponseHeaderTimeout bounds waiting for response headers.
+	IdleConnTimeout       time.Duration // IdleConnTimeout bounds how long idle keep-alive connections remain open.
 }
 
 // ParseEndpoint validates that raw is a loopback HTTP(S) origin without userinfo, path, query, or fragment.

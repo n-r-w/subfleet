@@ -19,19 +19,26 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// Codex thread settings and model discovery RPC method names.
 const (
 	settingsUpdated = "thread/settings/updated"
 	updateSettings  = "thread/settings/update"
 	listModels      = "model/list"
 )
 
+// sessionControls tracks discovered capabilities and effective selection for one thread.
 type sessionControls struct {
+	// thread is the acquired native Codex thread identifier.
 	thread string
-	epoch  uint64
+	// epoch identifies the handle generation attached to emitted capability events.
+	epoch uint64
+	// events is the outbound driver event stream receiving capability updates.
 	events chan<- uc.DriverEvent
-	caps   chat.Capabilities
+	// caps holds the latest discovered models, limits, revision, and effective selection.
+	caps chat.Capabilities
 }
 
+// qualify checks the acquired thread policy, bound MCP tools, and model capabilities.
 func (t *Transport) qualify(
 	ctx context.Context,
 	id string,
@@ -50,6 +57,7 @@ func (t *Transport) qualify(
 	return t.discover(ctx, id, raw, req.Epoch, events, plan)
 }
 
+// discover fetches available models, computes image limits, and publishes initial capabilities.
 func (t *Transport) discover(
 	ctx context.Context,
 	id string,
@@ -108,12 +116,14 @@ func (t *Transport) discover(
 // Catalog failures can echo credentials in the gateway message or JSON error data.
 const credentialName = `(?:authorization|token|secret|password|api[_-]?key)`
 
+// credentialKey and credentialValue redact secret names and values from model discovery errors.
 var (
 	credentialKey   = regexp.MustCompile(`(?i)` + credentialName + `$`)
 	credentialValue = regexp.MustCompile(`(?i)(bearer\s+|` + credentialName + `"?\s*[:=]\s*)` +
 		`(?:"(?:\\.|[^"\\])*"|(?:bearer\s+|basic\s+)?[^"\s,;}]+)`)
 )
 
+// modelDiagnostic scrubs the launch proof and credential values from a model discovery error.
 func modelDiagnostic(err error, plan launch.Plan) string {
 	const redacted = "[redacted]"
 	message := strings.ReplaceAll(err.Error(), plan.Proof, redacted)
@@ -125,6 +135,7 @@ func modelDiagnostic(err error, plan launch.Plan) string {
 	return credentialValue.ReplaceAllString(message, "$1"+redacted)
 }
 
+// models pages through model/list and extracts visible models and image modality limits.
 func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, map[string]int, error) {
 	params := map[string]any{"includeHidden": true}
 	if provider != "" {
@@ -178,12 +189,14 @@ func (t *Transport) models(ctx context.Context, provider string) ([]chat.Model, 
 	}
 }
 
+// publish emits the current thread capabilities as a barrier event.
 func (c sessionControls) publish(ctx context.Context) error {
 	e := uc.NewBarrierEvent(uc.CapabilitiesChanged, c.epoch)
 	e.Capabilities = c.caps
 	return e.Publish(ctx, c.events)
 }
 
+// observeSettings updates the effective selection and revision from a thread/settings/updated notice.
 func (t *Transport) observeSettings(ctx context.Context, f framing.Envelope) error {
 	var n struct {
 		Thread   string `json:"threadId"`

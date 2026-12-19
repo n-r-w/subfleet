@@ -18,13 +18,17 @@ import (
 
 // Streams owns the real SSE response bodies opened by one case.
 type Streams struct {
+	// open maps logical stream names to active SSE readers.
 	open map[string]stream
 }
 
 // stream keeps the connection and cursor parser across fixture steps.
 type stream struct {
+	// reader buffers line-oriented SSE framing over the HTTP body.
 	reader *bufio.Reader
-	body   io.ReadCloser
+	// body is the live HTTP response body closed on disconnect or cleanup.
+	body io.ReadCloser
+	// cancel aborts the underlying HTTP request context.
 	cancel context.CancelFunc
 }
 
@@ -57,16 +61,22 @@ func (s *Streams) Open(ctx context.Context, endpoint string, in OpenRequest) (an
 
 // OpenRequest names one history connection and specifies its raw HTTP settings.
 type OpenRequest struct {
-	Name    string  `json:"name"`
+	// Name is the logical handle used by subsequent Read and Disconnect steps.
+	Name string `json:"name"`
+	// Request configures the HTTP request that opens the SSE stream.
 	Request Request `json:"request"`
 }
 
 // StreamRead selects the next frames from one open stream.
 type StreamRead struct {
-	Name            string `json:"name"`
-	Count           int    `json:"count"`
-	AllowEOF        bool   `json:"allow_eof"`
-	AllowTruncation bool   `json:"allow_truncation"`
+	// Name identifies the open SSE stream handle.
+	Name string `json:"name"`
+	// Count is the number of SSE events to read before returning.
+	Count int `json:"count"`
+	// AllowEOF returns partial frames with eof=true if the server closes cleanly.
+	AllowEOF bool `json:"allow_eof"`
+	// AllowTruncation returns partial frames with truncated=true on unexpected EOF.
+	AllowTruncation bool `json:"allow_truncation"`
 }
 
 // Read reads actual SSE message boundaries rather than waiting for the whole body.

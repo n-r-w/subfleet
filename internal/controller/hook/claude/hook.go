@@ -39,28 +39,39 @@ const (
 
 // sessionStartInput decodes Claude Code's SessionStart stdin JSON payload.
 type sessionStartInput struct {
+	// SessionID identifies the Claude Code session.
 	SessionID string `json:"session_id"`
-	CWD       string `json:"cwd"`
-	Source    string `json:"source"`
+	// CWD is the session's working directory reported by Claude Code.
+	CWD string `json:"cwd"`
+	// Source classifies the SessionStart trigger (startup, clear, fork, compact, or resume).
+	Source string `json:"source"`
 }
 
 // postToolInput decodes Claude Code's PostToolUse stdin JSON payload.
 type postToolInput struct {
-	SessionID    string         `json:"session_id"`
-	AgentID      string         `json:"agent_id"`
-	ToolName     string         `json:"tool_name"`
-	ToolInput    jsontext.Value `json:"tool_input"`
+	// SessionID identifies the Claude Code session executing the tool.
+	SessionID string `json:"session_id"`
+	// AgentID identifies a built-in Claude Code subagent when non-empty.
+	AgentID string `json:"agent_id"`
+	// ToolName is the invoked tool name (for example, mcp__subfleet__init).
+	ToolName string `json:"tool_name"`
+	// ToolInput holds the raw JSON input arguments passed to the tool.
+	ToolInput jsontext.Value `json:"tool_input"`
+	// ToolResponse holds the raw JSON response returned by the tool.
 	ToolResponse jsontext.Value `json:"tool_response"`
 }
 
 // sessionStartReply is Claude Code's SessionStart hook response envelope.
 type sessionStartReply struct {
+	// HookSpecificOutput wraps the event-scoped payload expected by Claude Code.
 	HookSpecificOutput sessionStartOutput `json:"hookSpecificOutput"`
 }
 
 // sessionStartOutput carries additionalContext injected into Claude Code's next turn.
 type sessionStartOutput struct {
-	HookEventName     string `json:"hookEventName"`
+	// HookEventName echoes the Claude Code event name ("SessionStart").
+	HookEventName string `json:"hookEventName"`
+	// AdditionalContext is the context string injected into the next model turn.
 	AdditionalContext string `json:"additionalContext"`
 }
 

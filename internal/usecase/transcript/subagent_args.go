@@ -10,6 +10,7 @@ import (
 	"github.com/samber/mo"
 )
 
+// decodeJSONObject unmarshals raw bytes into a JSON object, reporting false on failure.
 func decodeJSONObject(raw []byte) (map[string]any, bool) {
 	var obj map[string]any
 	if err := json.Unmarshal(raw, &obj); err != nil {
@@ -18,6 +19,7 @@ func decodeJSONObject(raw []byte) (map[string]any, bool) {
 	return obj, true
 }
 
+// stringArg returns the string value at key, or empty string when absent or non-string.
 func stringArg(args map[string]any, key string) string {
 	val, ok := args[key].(string)
 	if !ok {
@@ -26,6 +28,7 @@ func stringArg(args map[string]any, key string) string {
 	return val
 }
 
+// optionalStringArg returns Some(value) when key holds a string, distinguishing absent/null from empty string.
 func optionalStringArg(args map[string]any, key string) mo.Option[string] {
 	raw, exists := args[key]
 	if !exists || raw == nil {
@@ -38,11 +41,13 @@ func optionalStringArg(args map[string]any, key string) mo.Option[string] {
 	return mo.Some(val)
 }
 
+// boolArg returns the boolean value at key, or false when absent or non-boolean.
 func boolArg(args map[string]any, key string) bool {
 	val, ok := args[key].(bool)
 	return ok && val
 }
 
+// objectSliceArg returns the JSON object elements stored in the slice at key.
 func objectSliceArg(args map[string]any, key string) []map[string]any {
 	raw, ok := args[key].([]any)
 	if !ok || len(raw) == 0 {
@@ -57,6 +62,7 @@ func objectSliceArg(args map[string]any, key string) []map[string]any {
 	return out
 }
 
+// stringSliceArg extracts non-empty whitespace-normalized strings from a []string or []any at key.
 func stringSliceArg(args map[string]any, key string) []string {
 	raw, ok := args[key]
 	if !ok || raw == nil {
@@ -86,6 +92,7 @@ func stringSliceArg(args map[string]any, key string) []string {
 	}
 }
 
+// floatArg parses a numeric value or preserved jsontext.Value at key into a finite float64 option.
 func floatArg(args map[string]any, key string) mo.Option[float64] {
 	raw, ok := args[key]
 	if !ok || raw == nil {

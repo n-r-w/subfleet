@@ -14,6 +14,7 @@ import (
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// Lifecycle timing bounds for tmux startup, identity discovery, polling, and cleanup.
 const (
 	startupTimeout  = 30 * time.Second       // startupTimeout bounds native screen initialization.
 	identityTimeout = 10 * time.Second       // identityTimeout bounds lock discovery for a resumed conversation.
@@ -24,25 +25,26 @@ const (
 
 // handle serializes its terminal and native observations across the worker and poller.
 type handle struct {
-	mu             sync.Mutex
-	cancel         context.CancelFunc
-	terminal       terminal
-	session        Session
-	releaseRuntime func() error
-	settings       backendSettings
-	epoch          uint64
-	events         chan<- executionuc.DriverEvent
-	id             string
-	ready          bool
-	active         Observer
-	watchStart     chan struct{}
-	watchDone      chan struct{}
-	uncertain      bool
-	interruptSent  bool
-	draining       bool
-	checkpoint     string
+	mu             sync.Mutex                     // mu guards mutable turn and observation state.
+	cancel         context.CancelFunc             // cancel stops the background observation watcher.
+	terminal       terminal                       // terminal addresses the owned tmux pane and socket.
+	session        Session                        // session owns profile runtime state for this launch.
+	releaseRuntime func() error                   // releaseRuntime cleans up persisted profile state without a session.
+	settings       backendSettings                // settings holds decoded tmux options for this launch.
+	epoch          uint64                         // epoch identifies the actor ownership epoch for emitted events.
+	events         chan<- executionuc.DriverEvent // events receives ordered barrier, progress, and loss events.
+	id             string                         // id holds the confirmed native conversation identifier.
+	ready          bool                           // ready tracks whether startup readiness has been observed.
+	active         Observer                       // active tracks native evidence for the in-flight submission.
+	watchStart     chan struct{}                  // watchStart releases the watcher after first turn acceptance.
+	watchDone      chan struct{}                  // watchDone closes when the background watcher exits.
+	uncertain      bool                           // uncertain marks terminal input awaiting native acknowledgment.
+	interruptSent  bool                           // interruptSent records that an interrupt key may have been sent.
+	draining       bool                           // draining stops background polling during explicit interruption.
+	checkpoint     string                         // checkpoint stores the latest committed observation cursor.
 }
 
+// handle implements the execution handle and attach hint contracts.
 var (
 	_ executionuc.AgentHandle      = (*handle)(nil)
 	_ executionuc.AttachableHandle = (*handle)(nil)
@@ -58,11 +60,11 @@ func (h *handle) AttachHint() execution.AttachHint {
 
 // retainedRuntime names a resource from before spawn through prompt acknowledgment and release.
 type retainedRuntime struct {
-	Target       string `json:"target"`
-	ProfileState []byte `json:"profile_state,omitempty"`
-	PaneIdentity string `json:"pane_identity,omitempty"`
-	SocketPath   string `json:"socket_path,omitempty"`
-	InputPending bool   `json:"input_pending"`
+	Target       string `json:"target"`                  // Target names the owned tmux session target.
+	ProfileState []byte `json:"profile_state,omitempty"` // ProfileState holds opaque serialized profile runtime state.
+	PaneIdentity string `json:"pane_identity,omitempty"` // PaneIdentity records the creation-time pane identity string.
+	SocketPath   string `json:"socket_path,omitempty"`   // SocketPath records the absolute tmux server socket path.
+	InputPending bool   `json:"input_pending"`           // InputPending marks input dispatched without committed ack.
 }
 
 // newHandle constructs the owner before any process or pane is created.

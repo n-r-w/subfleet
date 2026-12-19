@@ -104,7 +104,9 @@ func parseSequence(value, name string) (int64, error) {
 
 // preference is the best applicable Accept range for one representation.
 type preference struct {
-	quality     float64
+	// quality is the negotiated q-value weight in [0, 1].
+	quality float64
+	// specificity ranks exact match (3) over type wildcard (2) and */* (1).
 	specificity int
 }
 

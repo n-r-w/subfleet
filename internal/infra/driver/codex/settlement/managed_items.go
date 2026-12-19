@@ -18,6 +18,7 @@ func (t *ObservedTurn) StartManagedTurn(id string, attempt int64) {
 	t.attempt = attempt
 }
 
+// managedProgress emits streaming deltas, items, and diagnostics attributed to the active attempt.
 func (t *ObservedTurn) managedProgress(
 	ctx context.Context,
 	epoch uint64,
@@ -54,8 +55,7 @@ func (t *ObservedTurn) managedProgress(
 	return emit(ctx, event)
 }
 
-// Managed history already contains separately delivered items. Replace just
-// the final answer, rather than concatenating those messages into it again.
+// managedAnswer returns only the final answer item because managed history already holds prior items.
 func (a answerText) managedAnswer() (id, text string) {
 	if a.final != "" {
 		return a.finalID, a.final

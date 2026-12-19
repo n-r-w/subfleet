@@ -89,6 +89,7 @@ func (s *Service) ListDirectories(
 	}, nil
 }
 
+// listingPath resolves parent-segment traversal physically while keeping ordinary paths lexical.
 func (s *Service) listingPath(target string) (string, error) {
 	// The host must follow links before evaluating parent segments, just as at launch.
 	if slices.Contains(strings.Split(target, string(filepath.Separator)), "..") {
@@ -97,6 +98,7 @@ func (s *Service) listingPath(target string) (string, error) {
 	return filepath.Clean(target), nil
 }
 
+// listingError wraps expected filesystem input errors with workbench.ErrInvalidDirectory.
 func listingError(err error) error {
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.ENOTDIR) ||
 		errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENAMETOOLONG) || errors.Is(err, syscall.EINVAL) {

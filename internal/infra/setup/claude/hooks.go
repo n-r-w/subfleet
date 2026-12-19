@@ -23,20 +23,27 @@ const (
 
 // claudeHookGroup represents one matcher group inside an event array of Claude Code's settings.json.
 type claudeHookGroup struct {
-	Matcher string              `json:"matcher,omitempty"`
-	Hooks   []claudeCommandHook `json:"hooks"`
+	// Matcher is an optional regex pattern selecting which tool calls trigger Hooks.
+	Matcher string `json:"matcher,omitempty"`
+	// Hooks lists the command hook handlers in this group.
+	Hooks []claudeCommandHook `json:"hooks"`
 }
 
 // claudeCommandHook represents one shell command hook handler in Claude Code's settings.json.
 type claudeCommandHook struct {
-	Type    string `json:"type"`
+	// Type identifies the hook handler kind (always "command").
+	Type string `json:"type"`
+	// Command is the shell command string executed for the hook.
 	Command string `json:"command"`
-	Timeout int    `json:"timeout"`
+	// Timeout is the maximum execution time in seconds.
+	Timeout int `json:"timeout"`
 }
 
 // rawHookHandler inspects the type and command of an existing hook handler entry.
 type rawHookHandler struct {
-	Type    string `json:"type"`
+	// Type identifies the existing handler kind.
+	Type string `json:"type"`
+	// Command is the existing handler's shell command string.
 	Command string `json:"command"`
 }
 

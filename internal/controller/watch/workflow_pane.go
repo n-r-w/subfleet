@@ -18,10 +18,14 @@ const (
 
 // workflowPane keeps the selected item and detail page independent of the journal.
 type workflowPane[T any] struct {
-	loaded     bool
-	items      []T
+	// loaded reports whether at least one refresh has completed.
+	loaded bool
+	// items holds the latest fetched collection.
+	items []T
+	// index and top track the selected item and detail scroll offset.
 	index, top int
-	err        error
+	// err stores the most recent refresh error, if any.
+	err error
 }
 
 // apply retains the selected record across reordering and transient failures.

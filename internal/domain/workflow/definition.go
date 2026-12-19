@@ -12,12 +12,18 @@ import (
 
 // Definition keeps the authored order alongside stage and edge lookup.
 type Definition struct {
+	// ID is the workflow identifier; Description summarizes its purpose.
 	ID, Description string
-	Prompt          mo.Option[string]
-	Initial         string
-	Stages          map[string]Stage
-	Order           []string
-	Transitions     []Transition
+	// Prompt holds optional shared instructions applied across all stages.
+	Prompt mo.Option[string]
+	// Initial is the ID of the unique starting stage.
+	Initial string
+	// Stages maps stage IDs to their definitions and indexed outgoing edges.
+	Stages map[string]Stage
+	// Order preserves the authored declaration order of stage IDs.
+	Order []string
+	// Transitions holds all directed edges declared by the workflow.
+	Transitions []Transition
 }
 
 // Start opens a new task at the initial stage.
@@ -40,17 +46,24 @@ func (d Definition) Start() Run {
 
 // Stage describes one goal and the instructions for reaching it.
 type Stage struct {
+	// ID identifies the stage; Goal states its objective; Prompt provides its detailed instructions.
 	ID, Goal, Prompt string
-	Description      mo.Option[string]
-	Initial, Final   bool
-	Outgoing         map[string]int
+	// Description holds an optional short summary preferred over Goal in history references.
+	Description mo.Option[string]
+	// Initial marks the entry stage; Final marks a terminal stage that cannot advance.
+	Initial, Final bool
+	// Outgoing maps destination stage IDs to indices in Definition.Transitions.
+	Outgoing map[string]int
 }
 
 // Transition identifies an allowed move and any reasons for taking it.
 type Transition struct {
+	// From is the source stage ID; To is the destination stage ID.
 	From, To string
-	Type     string
-	Grounds  []Ground
+	// Type is advance or rework.
+	Type string
+	// Grounds lists the valid reasons required when choosing among branches or reworking.
+	Grounds []Ground
 }
 
 // choose resolves an omitted sole ground and rejects inapplicable choices.
@@ -79,6 +92,7 @@ func (e Transition) choose(ground mo.Option[string]) (mo.Option[string], error) 
 
 // Ground distinguishes reasons for a move to one destination.
 type Ground struct {
+	// ID is the machine-readable ground identifier; When explains when this ground applies.
 	ID, When string
 }
 

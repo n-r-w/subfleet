@@ -20,36 +20,58 @@ import (
 
 // TurnCallbacks binds turn-observer state mutations without coupling submission to settlement.
 type TurnCallbacks struct {
-	StartTurn        func(id string)
+	// StartTurn begins observing a newly accepted unmanaged native turn.
+	StartTurn func(id string)
+	// StartManagedTurn begins observing a newly accepted managed turn bound to attempt.
 	StartManagedTurn func(id string, attempt int64)
-	ActiveTurnID     func() string
-	MarkPartitioned  func()
+	// ActiveTurnID returns the currently active native turn ID, if any.
+	ActiveTurnID func() string
+	// MarkPartitioned marks that a steer crossed the active turn.
+	MarkPartitioned func()
+	// MarkTerminalOnly suppresses progress output while draining for turn/completed.
 	MarkTerminalOnly func()
-	AdvanceSegment   func()
-	ClearTurn        func()
-	Observe          func(ctx context.Context, frame framing.Envelope) error
+	// AdvanceSegment moves observation attribution to the next steered prompt segment.
+	AdvanceSegment func()
+	// ClearTurn resets active turn observation state.
+	ClearTurn func()
+	// Observe forwards a frame to the turn observer.
+	Observe func(ctx context.Context, frame framing.Envelope) error
 }
 
 // State holds the submission-owned correlation and steering state for one Codex protocol loop.
 type State struct {
-	Guidance  Guidance
+	// Guidance tracks an in-flight managed steer awaiting its echoed user item.
+	Guidance Guidance
+	// Transport sends correlated JSON-RPC requests and reads responses.
 	Transport *codexsession.Transport
-	Plan      launch.Snapshot
-	Request   executionuc.LaunchRequest
-	Events    chan<- executionuc.DriverEvent
-	Thread    *string
-	Seen      map[string]struct{}
+	// Plan carries the immutable launch snapshot used to build turn parameters.
+	Plan launch.Snapshot
+	// Request holds the launch identity and epoch bound to this session.
+	Request executionuc.LaunchRequest
+	// Events is the outbound driver event stream owned by the caller.
+	Events chan<- executionuc.DriverEvent
+	// Thread points to the protocol loop's acquired native thread ID.
+	Thread *string
+	// Seen records accepted native turn IDs to reject duplicate turn identities.
+	Seen map[string]struct{}
+	// Uncertain points to the protocol loop's ambiguous-submission fence error.
 	Uncertain *error
-	Loss      *error
-	Drained   *[]executionuc.DriverEvent
-	Acquire   func(ctx context.Context, saved string) error
+	// Loss points to the protocol loop's terminal transport or process failure.
+	Loss *error
+	// Drained points to the event slice collected during an explicit interrupt.
+	Drained *[]executionuc.DriverEvent
+	// Acquire starts or resumes the native thread when not yet bound.
+	Acquire func(ctx context.Context, saved string) error
+	// Callbacks invokes turn-observer state transitions owned by settlement.
 	Callbacks TurnCallbacks
 }
 
 // earlyNotifications retains a bounded window until the reply identifies its owner.
 type earlyNotifications struct {
+	// frames holds buffered notification envelopes in arrival order.
 	frames []framing.Envelope
-	bytes  int
+	// bytes tracks cumulative Params byte size against framing.MaxRPCFrame.
+	bytes int
 }
 
 // collect holds only turn observations that might be attributed after acknowledgment.
@@ -62,6 +84,7 @@ func (p *earlyNotifications) collect(frame framing.Envelope) error {
 	return p.appendFrame(frame)
 }
 
+// collectManaged buffers streaming agent deltas in addition to standard turn notifications.
 func (p *earlyNotifications) collectManaged(frame framing.Envelope) error {
 	if frame.Method == framing.AgentDelta {
 		return p.appendFrame(frame)
@@ -69,6 +92,7 @@ func (p *earlyNotifications) collectManaged(frame framing.Envelope) error {
 	return p.collect(frame)
 }
 
+// appendFrame adds frame to the early buffer while enforcing count and byte limits.
 func (p *earlyNotifications) appendFrame(frame framing.Envelope) error {
 	const maxEarlyCount = 4096
 	p.bytes += len(frame.Params)
@@ -290,9 +314,12 @@ func (s *State) flush(ctx context.Context, frames []framing.Envelope) error {
 
 // userDelivery identifies the actual user item, not just the native turn accepting it.
 type userDelivery struct {
+	// AttemptID is the local attempt owning this submitted user message.
 	AttemptID int64
-	ClientID  string
-	Content   []inputPart
+	// ClientID is the unique clientUserMessageId sent with the turn request.
+	ClientID string
+	// Content holds the encoded text and image parts matched against the echoed user item.
+	Content []inputPart
 }
 
 // matches detects the live user item that Codex records before sampling with the new input.

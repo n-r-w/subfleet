@@ -13,8 +13,10 @@ import (
 
 // ClientExecutable describes the shared client binary and any coverage setting for its child processes.
 type ClientExecutable struct {
+	// Path is the filesystem path to the subfleet executable.
 	Path string
-	Env  []string
+	// Env holds extra environment variables, such as GOCOVERDIR, passed to child processes.
+	Env []string
 }
 
 // ClientBinary builds the client executable once when no shared race binary was provided.

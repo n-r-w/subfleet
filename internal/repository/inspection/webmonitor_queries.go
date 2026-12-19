@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
+// queryProjectSummaryTx loads aggregate session counters for one canonical project identity.
 func queryProjectSummaryTx(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -56,6 +57,7 @@ WHERE rt.project_git_dir = ? AND rt.project_dir = ?`
 	return row, true, nil
 }
 
+// queryProjectRolesTx lists the distinct agent roles present in the given project.
 func queryProjectRolesTx(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -85,6 +87,7 @@ ORDER BY s.agent ASC`
 	return roles, rows.Err()
 }
 
+// queryProjectMatchingStatsTx counts matching sessions and root orchestrator groups under query filters.
 func queryProjectMatchingStatsTx(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -106,6 +109,7 @@ WHERE ` + whereSQL
 	return totalMatching, totalGroups, nil
 }
 
+// queryProjectGroupIDsPageTx returns one ordered page of root orchestrator IDs matching query filters.
 func queryProjectGroupIDsPageTx(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -157,6 +161,7 @@ LIMIT ? OFFSET ?`
 	return groupIDs, hasMore, nil
 }
 
+// queryProjectSessionPageTx loads sessions for one page of root orchestrator groups, preserving matching ancestors.
 func queryProjectSessionPageTx(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -229,6 +234,7 @@ ORDER BY (` + sessionActive + `) DESC,
 	return records, hasMore, nil
 }
 
+// pruneUnmatchedAncestors retains only matching sessions and their ancestor chain, marking ancestors as context-only.
 func pruneUnmatchedAncestors(
 	records []webmonitor.SessionRecord,
 	matchedByID map[string]bool,
@@ -268,6 +274,7 @@ func pruneUnmatchedAncestors(
 	return kept
 }
 
+// buildOptionalFilterPredicates translates status, role, and search query filters into SQL predicates and args.
 func buildOptionalFilterPredicates(query *webmonitor.ProjectSessionsQuery) (predicates []string, args []any) {
 	if status, ok := query.Status.Get(); ok {
 		predicates = append(predicates, sessionStatus+" = ?")
@@ -287,6 +294,7 @@ func buildOptionalFilterPredicates(query *webmonitor.ProjectSessionsQuery) (pred
 	return predicates, args
 }
 
+// buildProjectFilterWhere combines project identity predicates with optional session filters.
 func buildProjectFilterWhere(query *webmonitor.ProjectSessionsQuery) (where string, args []any) {
 	const baseProjectPredicateCount = 2
 	filterPreds, filterArgs := buildOptionalFilterPredicates(query)
@@ -300,6 +308,7 @@ func buildProjectFilterWhere(query *webmonitor.ProjectSessionsQuery) (where stri
 	return strings.Join(predicates, " AND "), args
 }
 
+// escapeLikePattern lowercases raw text and escapes SQL LIKE wildcards for substring matching.
 func escapeLikePattern(raw string) string {
 	escaped := strings.ToLower(raw)
 	escaped = strings.ReplaceAll(escaped, `\`, `\\`)
@@ -308,6 +317,7 @@ func escapeLikePattern(raw string) string {
 	return "%" + escaped + "%"
 }
 
+// scanWebSession decodes a web monitor session row together with its filter-match flag.
 func scanWebSession(rows *sql.Rows) (webmonitor.SessionRecord, bool, error) {
 	var record webmonitor.SessionRecord
 	var parentSessionID sql.NullString

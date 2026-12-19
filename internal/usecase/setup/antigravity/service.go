@@ -56,17 +56,17 @@ const (
 
 // plannedAgentInstall holds pre-validated install state for an orchestrator agent file.
 type plannedAgentInstall struct {
-	path     string
-	original []byte
-	rendered []byte
-	existed  bool
+	path     string // path is the target agent Markdown file path.
+	original []byte // original holds the prior file bytes when the target existed.
+	rendered []byte // rendered holds the newly rendered agent file bytes.
+	existed  bool   // existed reports whether path was already present before install.
 }
 
 // plannedAgentUninstall holds pre-validated uninstall state for managed orchestrator agent files.
 type plannedAgentUninstall struct {
-	managedPaths []string
-	targetPath   string
-	configured   bool
+	managedPaths []string // managedPaths lists discovered agent files carrying Subfleet's ownership marker.
+	targetPath   string   // targetPath is the configured agent path validated for foreign-file conflicts.
+	configured   bool     // configured reports whether current settings materialize an orchestrator agent file.
 }
 
 // Service orchestrates Antigravity MCP, hooks, and orchestrator agent setup and uninstall.

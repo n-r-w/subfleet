@@ -27,15 +27,25 @@ const configFile = "subfleet.yaml"
 
 // Daemon owns one case's private state and server lifecycle.
 type Daemon struct {
-	dir        string
-	t          *testing.T
-	binary     string
-	baseURL    string
-	tmuxDir    string
-	cancel     context.CancelFunc
-	force      context.CancelFunc
-	served     chan error
-	unowned    *os.Process
+	// dir is the physical case directory containing config and state.
+	dir string
+	// t registers cleanup callbacks and skips cases requiring a built binary.
+	t *testing.T
+	// binary is the optional absolute path to a built subfleet executable.
+	binary string
+	// baseURL is the active loopback HTTP URL of the running daemon.
+	baseURL string
+	// tmuxDir overrides TMUX_TMPDIR for the next built daemon launch.
+	tmuxDir string
+	// cancel initiates graceful shutdown of the active daemon run.
+	cancel context.CancelFunc
+	// force terminates a built daemon process with SIGKILL on crash or drain timeout.
+	force context.CancelFunc
+	// served receives the daemon's terminal error when Serve or the process exits.
+	served chan error
+	// unowned tracks a separate process group started to verify cleanup isolation.
+	unowned *os.Process
+	// shutdownAt records when explicit stop or crash began.
 	shutdownAt time.Time
 }
 

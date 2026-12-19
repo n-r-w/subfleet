@@ -20,22 +20,22 @@ var ErrInvalidDirectory = errors.New("invalid directory")
 
 // DirectoryEntry describes a child folder and its direct Git marker.
 type DirectoryEntry struct {
-	Name, Path string
-	IsGit      bool
+	Name, Path string // Child directory basename and absolute host path.
+	IsGit      bool   // Reports whether the directory contains a direct Git marker.
 }
 
 // DirectoryListing contains one level of host navigation.
 type DirectoryListing struct {
-	Path, HomePath string
-	ParentPath     mo.Option[string]
-	IsRoot         bool
-	Entries        []DirectoryEntry
+	Path, HomePath string            // Listed canonical directory path and user home directory.
+	ParentPath     mo.Option[string] // Parent directory path, absent at the filesystem root.
+	IsRoot         bool              // Reports whether Path is the filesystem root.
+	Entries        []DirectoryEntry  // Direct child directories visible in this listing.
 }
 
 // LaunchOptions lists names and workflow IDs from one publication.
 type LaunchOptions struct {
-	Names, Workflows []string
-	Revision         string
+	Names, Workflows []string // Permitted configuration names and workflow identifiers.
+	Revision         string   // Publication revision pinning the returned choices.
 }
 type (
 
@@ -59,9 +59,9 @@ type Inspection interface {
 
 // ReviewOrigin never substitutes an inferred grouping hint for a physical directory.
 type ReviewOrigin struct {
-	SessionID       mo.Option[string]
-	PhysicalCWD     string
-	InitialGitError mo.Option[string]
+	SessionID       mo.Option[string] // Session identifier owning this workspace, none for the task root.
+	PhysicalCWD     string            // Canonical physical working directory of the session or task.
+	InitialGitError mo.Option[string] // Git discovery error recorded at task creation, if any.
 }
 
 // ReviewOrigins returns the task root and its entire verified delegation tree.
@@ -79,8 +79,8 @@ type ReviewFiles interface {
 
 // Create pins the reviewed host workspace for admission.
 type Create struct {
-	Origin                                      delegation.Origin
-	Configuration, Revision, Workflow, GitError string
+	Origin                                      delegation.Origin // Verified host origin and Git common directory.
+	Configuration, Revision, Workflow, GitError string            // Launch config, revision, workflow, Git diagnostic.
 }
 
 // Fleet owns preview, confirmation and independent cancellation.

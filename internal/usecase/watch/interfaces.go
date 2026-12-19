@@ -17,8 +17,8 @@ var ErrScopeDenied = errors.New("watch scope denied")
 
 // Scope holds the resolved physical working directory and optional Git common directory for watch.
 type Scope struct {
-	PhysicalCWD  string
-	GitCommonDir mo.Option[string]
+	PhysicalCWD  string            // Canonical filesystem path for the watched working directory.
+	GitCommonDir mo.Option[string] // Resolved Git common directory when the working directory is inside a repository.
 }
 
 // ScopeResolver resolves the physical working directory and Git repository identity for watch.
@@ -47,8 +47,8 @@ type Subscription interface {
 
 // Batch collects ready events, quiet-journal admission, or terminal error from one Subscription.
 type Batch struct {
-	Events   []execution.HistoryEvent
-	Admitted bool
-	Err      error
-	Closed   bool
+	Events   []execution.HistoryEvent // Committed history events delivered in this batch.
+	Admitted bool                     // Reports whether a quiet journal finished initial admission.
+	Err      error                    // Stream or admission error encountered while receiving.
+	Closed   bool                     // Reports whether the underlying subscription stream has closed.
 }

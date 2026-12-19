@@ -18,6 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
+// Git ls-files flags, VCS metadata directory names, and mention candidate cap.
 const (
 	listFiles         = "ls-files"
 	zeroTerminated    = "-z"
@@ -31,18 +32,20 @@ const (
 	maxScanCandidates = 50_000
 )
 
+// errTruncated signals that candidate enumeration stopped at maxScanCandidates.
 var errTruncated = errors.New("more file suggestions available")
 
+// search holds per-query state for enumerating and scoring mention candidates within root.
 type search struct {
-	adapter      *Review
-	root         *os.Root
-	query        string
-	limit        int
-	matched      []mentionScore
-	seen         map[string]bool
-	verifiedDirs map[string]bool
-	seenDirs     map[string]bool
-	capped       bool
+	adapter      *Review         // adapter applies hostfile denial checks to candidate paths.
+	root         *os.Root        // root confines metadata probes and fallback walks to the checkout.
+	query        string          // query is the user-supplied mention filter.
+	limit        int             // limit caps the number of returned suggestions.
+	matched      []mentionScore  // matched accumulates scored files and parent directories.
+	seen         map[string]bool // seen deduplicates file paths across Git stages and walk visits.
+	verifiedDirs map[string]bool // verifiedDirs caches Lstat directory checks for tracked parent paths.
+	seenDirs     map[string]bool // seenDirs deduplicates emitted parent directory suggestions.
+	capped       bool            // capped records whether enumeration hit maxScanCandidates.
 }
 
 // Search scores matching files and parent directories before truncating to limit.
@@ -89,6 +92,7 @@ func (s *Review) Search(ctx context.Context, cwd, query string, limit int) (_ []
 	return paths, truncated, nil
 }
 
+// scan reads NUL-delimited Git ls-files output and records admissible regular files.
 func (m *search) scan(r io.Reader) error {
 	return scanPaths(r, func(path string) error {
 		if m.seen[path] || m.adapter.blocked(m.root.Name(), path) {
@@ -102,6 +106,7 @@ func (m *search) scan(r io.Reader) error {
 	})
 }
 
+// verifyParents checks that every parent segment of path is a real directory under root.
 func (m *search) verifyParents(path string) bool {
 	for i := range path {
 		if path[i] != '/' {
@@ -124,6 +129,7 @@ func (m *search) verifyParents(path string) bool {
 	return true
 }
 
+// scanPaths streams NUL-terminated paths from r up to maxList bytes.
 func scanPaths(r io.Reader, visit func(string) error) error {
 	const maxList = 64 << 20
 	in := &io.LimitedReader{
@@ -149,12 +155,14 @@ func scanPaths(r io.Reader, visit func(string) error) error {
 	}
 }
 
+// recordCandidate appends path to matched when it matches query.
 func (m *search) recordCandidate(path string) {
 	if score, ok := scoreMention(path, m.query); ok {
 		m.matched = append(m.matched, score)
 	}
 }
 
+// recordParents emits each unblocked ancestor directory of path once.
 func (m *search) recordParents(path string) {
 	for i := range path {
 		if path[i] != '/' {
@@ -172,6 +180,7 @@ func (m *search) recordParents(path string) {
 	}
 }
 
+// add verifies path is a regular file and records it along with its parent directories.
 func (m *search) add(path string) error {
 	if m.seen[path] {
 		return nil
@@ -195,6 +204,7 @@ func (m *search) add(path string) error {
 	return nil
 }
 
+// walk recursively enumerates dir when Git is unavailable or dir is not a repository.
 func (m *search) walk(ctx context.Context, dir string, patterns []gitignore.Pattern) (err error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
@@ -238,12 +248,14 @@ func (m *search) walk(ctx context.Context, dir string, patterns []gitignore.Patt
 	}
 }
 
+// skip reports whether a walked entry should be excluded as VCS metadata, symlink, denied, or ignored.
 func (m *search) skip(path string, entry fs.DirEntry, matcher gitignore.Matcher) bool {
 	name := entry.Name()
 	return name == gitDir || name == hgDir || name == svnDir || entry.Type()&os.ModeSymlink != 0 ||
 		m.adapter.blocked(m.root.Name(), path) || matcher.Match(strings.Split(path, "/"), entry.IsDir())
 }
 
+// patterns loads and appends gitignore rules from dir/.gitignore when present and allowed.
 func (m *search) patterns(dir string, patterns []gitignore.Pattern) ([]gitignore.Pattern, error) {
 	path := filepath.Join(dir, ignoreFile)
 	if m.adapter.blocked(m.root.Name(), path) {

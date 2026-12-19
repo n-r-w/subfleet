@@ -32,36 +32,50 @@ const (
 
 // Lines counts changes relative to one baseline, never a sum across layers.
 type Lines struct {
+	// Added is the number of added lines; Removed is the number of deleted lines.
 	Added, Removed int
 }
 
 // Layer pairs a Git status flag with its optional line counts.
 type Layer struct {
+	// Status is the Git status code for this layer (index or worktree).
 	Status string
-	Lines  mo.Option[Lines]
+	// Lines holds line delta counts when available for a text diff.
+	Lines mo.Option[Lines]
 }
 
 // Change describes one destination, including both sides of a mixed edit.
 type Change struct {
-	Path            string
-	Original        mo.Option[string]
+	// Path is the workspace-relative destination path of the changed entry.
+	Path string
+	// Original holds the source path for renames or copies.
+	Original mo.Option[string]
+	// Index holds staged changes; Worktree holds unstaged working-tree changes.
 	Index, Worktree Layer
-	Preview         Preview
-	Diagnostic      string
+	// Preview classifies whether a textual diff can be displayed.
+	Preview Preview
+	// Diagnostic explains why a preview is unavailable or restricted.
+	Diagnostic string
 }
 
 // Status identifies the physical checkout. An absent branch means detached HEAD.
 type Status struct {
-	Root   string
+	// Root is the canonical filesystem path of the repository root.
+	Root string
+	// Branch holds the active branch name, or None when HEAD is detached.
 	Branch mo.Option[string]
+	// Unborn reports that the repository has no initial commit yet.
 	Unborn bool
-	Files  []Change
+	// Files lists changed entries relative to HEAD and the index.
+	Files []Change
 	// Restricted means protected paths were omitted; an empty set does not establish a clean checkout.
 	Restricted bool
 }
 
 // Diff contains separate HEAD-to-index and index-to-worktree patches.
 type Diff struct {
-	File            Change
+	// File describes the entry metadata and preview classification.
+	File Change
+	// Index holds the staged HEAD-to-index unified diff; Worktree holds the index-to-worktree diff.
 	Index, Worktree string
 }

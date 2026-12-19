@@ -7,6 +7,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// Default runtime limits applied when omitted from the server block.
 const (
 	defaultMaxDepth       = 3      // defaultMaxDepth permits three nested levels.
 	defaultIdleTTL        = 1800   // defaultIdleTTL is the default session lifetime in seconds when idle.
@@ -17,9 +18,13 @@ const (
 
 // runtimeSettings holds validated numeric runtime limits decoded from the server block.
 type runtimeSettings struct {
-	maxDepth       uint64
+	// maxDepth limits nested delegation depth from the root session.
+	maxDepth uint64
+	// idleTTLSeconds is the default idle session lifetime in seconds.
 	idleTTLSeconds int
-	logMaxSizeMiB  int
+	// logMaxSizeMiB bounds the size of a single log file in MiB.
+	logMaxSizeMiB int
+	// logMaxArchives bounds the number of rotated log archives retained.
 	logMaxArchives int
 }
 

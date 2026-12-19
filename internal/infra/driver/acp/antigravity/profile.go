@@ -21,6 +21,7 @@ const (
 	// HandlerID identifies the Antigravity ACP compatibility handler for saved continuations.
 	HandlerID = "antigravity-acp"
 
+	// Environment defaults, profile metadata, and CLI compatibility bounds.
 	disableAutoUpdateEnv     = "AGY_CLI_DISABLE_AUTO_UPDATE"
 	disableAutoUpdateDefault = "true"
 	profileLabel             = "ACP Antigravity"
@@ -71,6 +72,7 @@ func Registration(logsDir string) acp.ProfileRegistration {
 
 // profile implements Antigravity-specific ACP configuration, probing, launch, and protocol policies.
 type profile struct {
+	// logsDir holds per-launch private diagnostic log files.
 	logsDir string
 }
 
@@ -161,8 +163,11 @@ func (*profile) ClientCapabilities() handshake.ClientCapabilities {
 
 // antigravityCapsMeta decodes agentCapabilities._meta.antigravity.systemPrompt.append.
 type antigravityCapsMeta struct {
+	// Antigravity groups Antigravity-specific agent capability flags.
 	Antigravity struct {
+		// SystemPrompt configures system prompt delivery extensions.
 		SystemPrompt struct {
+			// Append reports whether the peer accepts appended system prompt text.
 			Append bool `json:"append"`
 		} `json:"systemPrompt"`
 	} `json:"antigravity"`

@@ -9,11 +9,15 @@ import (
 )
 
 const (
-	toolSend        = "subagent_send" // toolSend submits a follow-up to an owned conversation.
-	toolStop        = "subagent_stop" // toolStop releases an owned conversation.
+	// toolSend submits a follow-up to an owned conversation.
+	toolSend = "subagent_send"
+	// toolStop releases an owned conversation.
+	toolStop = "subagent_stop"
+	// sendDescription summarizes subagent_send usage and lost-response recovery.
 	sendDescription = "Send a follow-up message to an idle, suspended, or running session in the background; " +
 		"use subagent_wait for the new result. " +
 		"If this call's response is lost, repeat only if you can confirm the message was not processed."
+	// stopDescription summarizes subagent_stop behavior and session reuse after stopping.
 	stopDescription = "Stop work in a subagent session and return its outcome without response text. " +
 		"If this call's response is lost, check subagent_status. " +
 		"Stopped sessions remain available for follow-ups with subagent_send " +
@@ -23,17 +27,20 @@ const (
 // controlInput selects an owned conversation.
 type controlInput struct {
 	discoveryInput
+	// ID is the local session identifier under the caller's orchestrator token.
 	ID string `json:"session_id" jsonschema:"ID of a subagent session under this orchestrator_token."`
 }
 
 // sendInput supplies a follow-up to the selected conversation.
 type sendInput struct {
 	controlInput
+	// Message is the follow-up prompt delivered to the target session.
 	Message string `json:"message" jsonschema:"Follow-up prompt."`
 }
 
 // stopOutput returns the outcome after releasing work.
 type stopOutput struct {
+	// Outcome is the session outcome preserved or settled by stopping.
 	Outcome execution.Outcome `json:"outcome"`
 }
 

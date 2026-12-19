@@ -21,6 +21,7 @@ import (
 	domainconfig "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
+// YAML keys, separator, and tag constants used when decoding the orchestrator section.
 const (
 	orchestratorAgentNameKey          = "agent_name"
 	orchestratorManagedKey            = "managed"
@@ -33,9 +34,13 @@ const (
 
 // OrchestratorAgent holds the optional orchestrator agent definition settings from config.yaml.
 type OrchestratorAgent struct {
-	AgentName        string
-	Clients          map[string][]byte
-	instructions     mo.Option[string]
+	// AgentName is the filename stem used when installing the orchestrator definition.
+	AgentName string
+	// Clients maps registered orchestrator client names to their encoded settings payloads.
+	Clients map[string][]byte
+	// instructions holds optional inline orchestrator instructions when non-blank.
+	instructions mo.Option[string]
+	// instructionsFile holds the resolved path to an optional instructions file.
 	instructionsFile mo.Option[string]
 }
 
@@ -55,6 +60,7 @@ func (a OrchestratorAgent) ResolvedBody() (string, error) {
 	return resolveInstructions(a.instructions.OrEmpty(), a.instructionsFile)
 }
 
+// resolveInstructions reads file when present and joins trimmed inline and file bodies.
 func resolveInstructions(inline string, file mo.Option[string]) (string, error) {
 	fileBody := ""
 	if path, ok := file.Get(); ok {
@@ -67,6 +73,7 @@ func resolveInstructions(inline string, file mo.Option[string]) (string, error) 
 	return joinInstructions(strings.TrimSpace(inline), fileBody), nil
 }
 
+// joinInstructions concatenates two non-empty instruction blocks with a blank line separator.
 func joinInstructions(first, second string) string {
 	if first == "" {
 		return second

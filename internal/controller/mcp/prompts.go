@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
+// Shared workflow preview error message and log label.
 const (
 	previewUnavailable = "Could not access workflow previews."
 	admitPreviewFailed = "admit workflow preview"

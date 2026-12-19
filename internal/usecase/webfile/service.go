@@ -13,13 +13,14 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
+// maxDocumentFileLinks caps the number of grants issued from links inside one Markdown preview.
 const maxDocumentFileLinks = 500
 
 // Service owns the bounded grant set for this daemon.
 type Service struct {
 	reader  HostFileReader
-	grants  *grantStore
-	homeDir string
+	grants  *grantStore // Bounded LRU cache of active origin-scoped file grants.
+	homeDir string      // User home directory used to resolve tilde-prefixed file links.
 }
 
 var (
@@ -101,6 +102,7 @@ func (s *Service) InspectFile(ctx context.Context, token string) (web.FileInspec
 	return view, nil
 }
 
+// documentLinks resolves local Markdown file references and issues bounded grants for allowed targets.
 func (s *Service) documentLinks(origin web.FileOrigin, dir, markdown string) []web.TranscriptFileLink {
 	var links []web.TranscriptFileLink
 	for raw, ref := range fileref.Resolve(fileref.MarkdownTargets(markdown, true), dir, s.homeDir) {
@@ -138,6 +140,7 @@ func (s *Service) OpenFile(ctx context.Context, token string) (web.OpenedFile, e
 	}, nil
 }
 
+// open validates the grant token and opens the underlying host file.
 func (s *Service) open(ctx context.Context, token string) (grantKey, HostFile, error) {
 	key, ok := s.grants.lookup(token)
 	if !ok {
@@ -150,11 +153,13 @@ func (s *Service) open(ctx context.Context, token string) (grantKey, HostFile, e
 	return key, file, nil
 }
 
+// mappedHostError pairs a controller-level sentinel error with the original host cause.
 type mappedHostError struct {
-	kind  error
-	cause error
+	kind  error // Controller sentinel error classifying the failure.
+	cause error // Original error returned by the host file reader.
 }
 
+// Error returns the underlying host error detail when joined, or the sentinel message otherwise.
 func (e mappedHostError) Error() string {
 	if joined, ok := e.cause.(interface{ Unwrap() []error }); ok {
 		if parts := joined.Unwrap(); len(parts) > 1 {
@@ -164,8 +169,10 @@ func (e mappedHostError) Error() string {
 	return e.kind.Error()
 }
 
+// Unwrap exposes both the controller sentinel error and the original host cause.
 func (e mappedHostError) Unwrap() []error { return []error{e.kind, e.cause} }
 
+// hostError maps host reader failures into controller errors while hiding denied grant context.
 func (k grantKey) hostError(err error) error {
 	switch {
 	case errors.Is(err, ErrDenied):

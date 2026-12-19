@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/launch"
 )
 
+// Configuration field keys decoded from Antigravity backend and agent YAML.
 const (
 	dataDirKey   = "data_dir"
 	agentsDirKey = "agents_dir"
@@ -22,14 +23,14 @@ const (
 
 // backendSettings stores decoded Antigravity terminal backend paths in LaunchContext.BackendSettings.
 type backendSettings struct {
-	DataDir   string `json:"data_dir"`
-	AgentsDir string `json:"agents_dir"`
+	DataDir   string `json:"data_dir"`   // DataDir is the absolute path to Antigravity's data directory.
+	AgentsDir string `json:"agents_dir"` // AgentsDir is the absolute directory for managed agent definitions.
 }
 
 // roleSettings stores decoded Antigravity terminal role selections in LaunchContext.RoleSettings.
 type roleSettings struct {
-	UseAgent string `json:"use_agent,omitempty"`
-	Mode     string `json:"mode,omitempty"`
+	UseAgent string `json:"use_agent,omitempty"` // UseAgent names a pre-existing native agent definition.
+	Mode     string `json:"mode,omitempty"`      // Mode selects the interactive Antigravity CLI mode.
 }
 
 // DecodeBackend validates Antigravity backend settings, resolves defaults, and checks extra_args.

@@ -19,23 +19,40 @@ const (
 
 // eventRecord holds the optional facts of one normalized history event.
 type eventRecord struct {
-	StoppedBy        *string              `json:"stopped_by,omitempty"`
-	BackendID        string               `json:"backend_session_id,omitempty"`
-	Prompt           string               `json:"prompt,omitempty"`
-	Kind             execution.OutputKind `json:"kind,omitempty"`
-	Text             string               `json:"text,omitempty"`
-	Tool             string               `json:"tool,omitempty"`
-	ToolID           string               `json:"tool_id,omitempty"`
-	ToolSubject      string               `json:"tool_subject,omitempty"`
-	ToolArgs         map[string]any       `json:"tool_args,omitzero"`
-	Failed           bool                 `json:"is_error,omitempty"`
-	Outcome          execution.Outcome    `json:"outcome,omitempty"`
-	Response         *string              `json:"response,omitempty"`
-	Failure          *viewrow.Failure     `json:"failure,omitempty"`
-	Detail           string               `json:"detail,omitempty"`
-	PaneScreen       string               `json:"pane_screen,omitempty"`
-	HandlerID        string               `json:"handler_id,omitempty"`
-	InstalledVersion string               `json:"installed_version,omitempty"`
+	// StoppedBy identifies the actor or mechanism that terminated the turn or session.
+	StoppedBy *string `json:"stopped_by,omitempty"`
+	// BackendID stores the backend-native session identifier when bound or accepted.
+	BackendID string `json:"backend_session_id,omitempty"`
+	// Prompt stores the submitted user or turn prompt text.
+	Prompt string `json:"prompt,omitempty"`
+	// Kind classifies an assistant or tool output event.
+	Kind execution.OutputKind `json:"kind,omitempty"`
+	// Text stores output or status message content.
+	Text string `json:"text,omitempty"`
+	// Tool stores the invoked tool name.
+	Tool string `json:"tool,omitempty"`
+	// ToolID stores the backend call identifier for a tool event.
+	ToolID string `json:"tool_id,omitempty"`
+	// ToolSubject stores the human-readable target summary of a tool call.
+	ToolSubject string `json:"tool_subject,omitempty"`
+	// ToolArgs stores decoded JSON arguments passed to the tool.
+	ToolArgs map[string]any `json:"tool_args,omitzero"`
+	// Failed reports whether the event or tool call ended in error.
+	Failed bool `json:"is_error,omitempty"`
+	// Outcome records the terminal outcome of a turn or session.
+	Outcome execution.Outcome `json:"outcome,omitempty"`
+	// Response stores the final assistant response captured on completion.
+	Response *string `json:"response,omitempty"`
+	// Failure stores structured diagnostic details for a failed event.
+	Failure *viewrow.Failure `json:"failure,omitempty"`
+	// Detail stores auxiliary diagnostic or state-transition context.
+	Detail string `json:"detail,omitempty"`
+	// PaneScreen stores a captured terminal screen snapshot when available.
+	PaneScreen string `json:"pane_screen,omitempty"`
+	// HandlerID identifies the driver handler that executed the session.
+	HandlerID string `json:"handler_id,omitempty"`
+	// InstalledVersion records the detected backend CLI version.
+	InstalledVersion string `json:"installed_version,omitempty"`
 }
 
 // encodeEvent stores only the facts of the event, not the whole session view.

@@ -60,6 +60,7 @@ const (
 
 // workflowAuth carries the orchestrator credential required for non-delegated workflow operations.
 type workflowAuth struct {
+	// Token is the orchestrator credential for non-delegated sessions.
 	//nolint:lll // Struct tag carries the exact MCP parameter description.
 	Token string `json:"orchestrator_token,omitempty" jsonschema:"Orchestrator token from init or session context. Required for non-delegated sessions; omit when running as a delegated subagent."`
 }
@@ -72,16 +73,22 @@ func (a workflowAuth) credentials(ctx context.Context) Caller {
 // activateInput distinguishes a fresh start from replacement.
 type activateInput struct {
 	workflowAuth
-	WorkflowID  string  `json:"workflow_id"`
-	CWD         *string `json:"cwd,omitempty"`
+	// WorkflowID names the workflow definition to activate.
+	WorkflowID string `json:"workflow_id"`
+	// CWD is the task directory for a new non-delegated run.
+	CWD *string `json:"cwd,omitempty"`
+	// Description optionally summarizes the task.
 	Description *string `json:"description,omitempty"`
-	RunID       *string `json:"run_id,omitempty"`
-	Revision    *int64  `json:"revision,omitempty"`
+	// RunID identifies the active run to replace.
+	RunID *string `json:"run_id,omitempty"`
+	// Revision is the observed revision of the run being replaced.
+	Revision *int64 `json:"revision,omitempty"`
 }
 
 // findInput selects the non-delegated orchestrator (optionally filtered by directory) or the delegated session.
 type findInput struct {
 	workflowAuth
+	// CWD optionally filters non-delegated runs to an exact absolute directory.
 	//nolint:lll // Struct tag carries the exact MCP parameter description.
 	CWD string `json:"cwd,omitempty" jsonschema:"Optional exact absolute directory filter for non-delegated runs. Omit to search all directories or when running as a delegated subagent."`
 }
@@ -89,6 +96,7 @@ type findInput struct {
 // inspectInput identifies one run under the verified owner.
 type inspectInput struct {
 	workflowAuth
+	// RunID is the target workflow run identifier.
 	//nolint:lll // Struct tag carries the exact MCP parameter description.
 	RunID string `json:"run_id" jsonschema:"ID of the target workflow run (for example, from workflow_activate, workflow_find, or session context)."`
 }
@@ -96,42 +104,58 @@ type inspectInput struct {
 // transitionInput selects a destination and records the agent's basis.
 type transitionInput struct {
 	inspectInput
-	Revision int64   `json:"revision"`
-	To       string  `json:"to"`
-	Ground   *string `json:"ground,omitempty"`
-	Basis    string  `json:"basis"`
+	// Revision is the latest observed revision for the run.
+	Revision int64 `json:"revision"`
+	// To is the destination stage ID.
+	To string `json:"to"`
+	// Ground optionally selects one ground ID when the transition defines multiple.
+	Ground *string `json:"ground,omitempty"`
+	// Basis explains why the transition is being taken.
+	Basis string `json:"basis"`
 }
 
 // exitInput requests an explicit end at the selected revision.
 type exitInput struct {
 	inspectInput
-	Revision int64  `json:"revision" jsonschema:"Use the latest revision returned for this run."`
-	Reason   string `json:"reason"   jsonschema:"Why the workflow is ending."`
+	// Revision is the latest observed revision for the run.
+	Revision int64 `json:"revision" jsonschema:"Use the latest revision returned for this run."`
+	// Reason explains why the workflow run is ending.
+	Reason string `json:"reason" jsonschema:"Why the workflow is ending."`
 }
 
 // definitionOutput describes a permitted workflow.
 type definitionOutput struct {
-	ID          string `json:"id"`
+	// ID is the workflow definition identifier.
+	ID string `json:"id"`
+	// Description summarizes the workflow for discovery output.
 	Description string `json:"description"`
 }
 
 // workflowListOutput lists current choices independently of delegation rights.
 type workflowListOutput struct {
+	// Workflows lists the definitions currently available to the caller.
 	Workflows []definitionOutput `json:"workflows"`
 }
 
 // candidateOutput identifies an unfinished task for explicit selection.
 type candidateOutput struct {
-	RunID       string `json:"run_id"`
-	WorkflowID  string `json:"workflow_id"`
-	StageID     string `json:"stage_id"`
-	CWD         string `json:"cwd"`
+	// RunID is the workflow run identifier.
+	RunID string `json:"run_id"`
+	// WorkflowID is the workflow definition identifier.
+	WorkflowID string `json:"workflow_id"`
+	// StageID is the run's current stage identifier.
+	StageID string `json:"stage_id"`
+	// CWD is the task working directory.
+	CWD string `json:"cwd"`
+	// Description is the optional task summary.
 	Description string `json:"description,omitempty"`
-	UpdatedAt   string `json:"updated_at"`
+	// UpdatedAt is the RFC3339Nano timestamp of the last update.
+	UpdatedAt string `json:"updated_at"`
 }
 
 // findOutput keeps independent tasks distinct even in the same directory.
 type findOutput struct {
+	// Runs lists the active workflow runs visible to the caller.
 	Runs []candidateOutput `json:"runs"`
 }
 
@@ -195,6 +219,7 @@ func (s *Service) listWorkflows(ctx context.Context, _ struct{}) (workflowListOu
 	return workflowListOutput{Workflows: toWorkflowOutputs(defs)}, nil
 }
 
+// toWorkflowOutputs converts workflow definitions into public MCP list entries.
 func toWorkflowOutputs(defs []workflow.Definition) []definitionOutput {
 	out := make([]definitionOutput, 0, len(defs))
 	for i := range defs {

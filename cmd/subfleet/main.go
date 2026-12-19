@@ -27,12 +27,17 @@ const (
 	appDescription = "Local MCP daemon and CLI tools for heterogeneous coding subagents."
 )
 
+// cliRuntime carries the I/O streams bound to a single CLI invocation.
 type cliRuntime struct {
-	stdin  io.Reader
+	// stdin supplies input for commands such as hook.
+	stdin io.Reader
+	// stdout receives normal command output.
 	stdout io.Writer
+	// stderr receives help text and diagnostic output.
 	stderr io.Writer
 }
 
+// earlyExitError signals a clean, non-failing exit such as --help or --version.
 type earlyExitError struct{}
 
 // Error implements error for clean non-failing exits such as --help and --version.
@@ -40,6 +45,7 @@ func (earlyExitError) Error() string {
 	return ""
 }
 
+// helpFlag triggers context-sensitive usage output without calling os.Exit.
 type helpFlag bool
 
 // BeforeReset prints context-sensitive usage to stderr and exits cleanly without calling os.Exit.
@@ -50,6 +56,7 @@ func (helpFlag) BeforeReset(ctx *kong.Context) error {
 	return earlyExitError{}
 }
 
+// versionFlag prints the resolved application version and exits cleanly.
 type versionFlag bool
 
 // BeforeReset prints the resolved application version to stdout and exits cleanly.
@@ -60,15 +67,23 @@ func (versionFlag) BeforeReset(rt *cliRuntime) error {
 	return earlyExitError{}
 }
 
+// rootCLI defines the top-level flags and subcommands of the subfleet binary.
 type rootCLI struct {
-	Help    helpFlag    `help:"Show context-sensitive help."            name:"help"    short:"h"`
+	// Help prints context-sensitive usage text and exits cleanly.
+	Help helpFlag `help:"Show context-sensitive help." name:"help" short:"h"`
+	// Version prints the application version and exits cleanly.
 	Version versionFlag `help:"Print the application version and exit." name:"version" short:"v"`
 
+	// Serve starts the local Subfleet daemon.
 	Serve serveCmd `cmd:"" help:"Start the local Subfleet daemon."`
-	MCP   mcpCmd   `cmd:"" help:"Run the MCP stdio bridge to a running daemon."`
+	// MCP runs the MCP stdio bridge to a running daemon.
+	MCP mcpCmd `cmd:"" help:"Run the MCP stdio bridge to a running daemon."`
+	// Watch monitors project sessions and workflow runs.
 	Watch watchCmd `cmd:"" help:"Monitor project sessions and workflow runs."`
+	// Setup configures an orchestrator client's MCP and hook files.
 	Setup setupCmd `cmd:"" help:"Configure an orchestrator client's MCP and hook files."`
-	Hook  hookCmd  `cmd:"" help:"Process one orchestrator client lifecycle hook event."`
+	// Hook processes one orchestrator client lifecycle hook event.
+	Hook hookCmd `cmd:"" help:"Process one orchestrator client lifecycle hook event."`
 }
 
 // main ties the selected mode to process signals and reports startup or runtime errors.

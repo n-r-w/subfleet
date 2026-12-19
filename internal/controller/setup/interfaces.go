@@ -27,22 +27,30 @@ const (
 
 // Action describes a single planned or completed host configuration change.
 type Action struct {
+	// Kind classifies whether the target was created, updated, removed, or unchanged.
 	Kind ActionKind
+	// Path is the affected host configuration file path.
 	Path string
 }
 
 // OrchestratorAgent describes a Subfleet-managed orchestrator agent definition for client setup.
 type OrchestratorAgent struct {
-	Name            string
+	// Name is the managed orchestrator agent identifier.
+	Name string
+	// HasInstructions reports whether Body contains explicit agent instructions.
 	HasInstructions bool
-	Body            string
-	ClientSettings  mo.Option[[]byte]
+	// Body holds the instruction text written into the client configuration.
+	Body string
+	// ClientSettings carries optional raw client-specific JSON settings.
+	ClientSettings mo.Option[[]byte]
 }
 
 // Client retains the original argument for diagnostics and its lookup key for dispatch.
 type Client struct {
+	// Original is the raw client name supplied on the command line.
 	Original string
-	Key      string
+	// Key is the trimmed, lowercased client identifier used for dispatch.
+	Key string
 }
 
 // NewClient normalizes a client name for setup.
@@ -55,11 +63,17 @@ func NewClient(name string) Client {
 
 // Request carries prepared CLI inputs for one host-client setup invocation.
 type Request struct {
-	Client            Client
-	BinaryPath        string
-	ConfigDir         string
-	DryRun            bool
-	Uninstall         bool
+	// Client identifies the target host CLI to configure or uninstall.
+	Client Client
+	// BinaryPath is the path to the subfleet executable written into client config.
+	BinaryPath string
+	// ConfigDir overrides the host client's configuration directory when non-empty.
+	ConfigDir string
+	// DryRun plans and reports actions without modifying files.
+	DryRun bool
+	// Uninstall removes Subfleet-managed configuration instead of installing it.
+	Uninstall bool
+	// OrchestratorAgent optionally installs a managed orchestrator agent definition.
 	OrchestratorAgent mo.Option[OrchestratorAgent]
 }
 

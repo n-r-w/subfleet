@@ -19,6 +19,7 @@ import (
 
 // errorOutput is the entire public payload of a failed tool call.
 type errorOutput struct {
+	// Error carries the agent-facing failure message.
 	Error string `json:"error"`
 }
 
@@ -28,6 +29,7 @@ const (
 	// toolFailureLogged logs failed MCP tool calls with selected request context.
 	toolFailureLogged = "MCP tool call failed"
 
+	// Structured log attribute keys emitted for MCP tool calls and failures.
 	logKeyTool      = "tool"
 	logKeySessionID = "session_id"
 

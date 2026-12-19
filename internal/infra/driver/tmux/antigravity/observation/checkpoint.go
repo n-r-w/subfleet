@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/status"
 )
 
+// Transcript record discriminators and fallback error messages.
 const (
 	recordSourceModel  = "MODEL"            // recordSourceModel marks model-emitted transcript records.
 	recordSourceSystem = "SYSTEM"           // recordSourceSystem marks runtime-emitted transcript records.
@@ -30,22 +31,26 @@ const (
 
 // checkpoint is the durable native evidence belonging to the accepted turn.
 type checkpoint struct {
-	ID                      string                    `json:"conversation_id"`
-	Transcript              string                    `json:"transcript_identity"`
-	Offset                  int64                     `json:"offset"`
-	Size                    int64                     `json:"size"`
-	LogOffset               int64                     `json:"log_offset,omitempty"`
-	Summary                 mo.Option[status.Summary] `json:"summary"`
-	LastStep                *int64                    `json:"last_step_index,omitempty"`
-	ErrorStep               *int64                    `json:"error_step_index,omitempty"`
-	Progressed              bool                      `json:"progressed"`
-	Killed                  bool                      `json:"killed"`
-	Interrupted             bool                      `json:"interrupted"`
-	TerminalBeforeInterrupt bool                      `json:"terminal_before_interrupt,omitempty"`
-	Answer                  string                    `json:"answer,omitempty"`
-	Error                   string                    `json:"error,omitempty"`
-	PendingCalls            []pendingCall             `json:"pending_calls,omitempty"`
-	BackgroundTasks         []backgroundTask          `json:"background_tasks,omitempty"`
+	ID         string                    `json:"conversation_id"`      // ID identifies the native conversation.
+	Transcript string                    `json:"transcript_identity"`  // Transcript identifies dev:ino of the journal.
+	Offset     int64                     `json:"offset"`               // Offset is the last scanned byte offset.
+	Size       int64                     `json:"size"`                 // Size is the last verified journal size.
+	LogOffset  int64                     `json:"log_offset,omitempty"` // LogOffset bounds turn-scoped log reads.
+	Summary    mo.Option[status.Summary] `json:"summary"`              // Summary holds the latest SQLite summary row.
+	// LastStep tracks the highest attributed native step index.
+	LastStep *int64 `json:"last_step_index,omitempty"`
+	// ErrorStep tracks the step index of the latest JSONL error record.
+	ErrorStep  *int64 `json:"error_step_index,omitempty"`
+	Progressed bool   `json:"progressed"` // Progressed marks observed step or busy advancement.
+	Killed     bool   `json:"killed"`     // Killed records a native killed transition.
+	// Interrupted marks that an interrupt key may have been delivered.
+	Interrupted bool `json:"interrupted"`
+	// TerminalBeforeInterrupt preserves a terminal record observed prior to interruption.
+	TerminalBeforeInterrupt bool             `json:"terminal_before_interrupt,omitempty"`
+	Answer                  string           `json:"answer,omitempty"`           // Answer holds candidate final text.
+	Error                   string           `json:"error,omitempty"`            // Error holds terminal error text.
+	PendingCalls            []pendingCall    `json:"pending_calls,omitempty"`    // PendingCalls awaits GENERIC records.
+	BackgroundTasks         []backgroundTask `json:"background_tasks,omitempty"` // BackgroundTasks tracks open tasks.
 }
 
 // recordStep advances the highest attributed native step index observed for this turn.

@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
+// Display labels used across collapsed and expanded subagent tool call cards.
 const (
 	subagentUnverified     = "Unverified "
 	subagentFailedSuffix   = "failed"
@@ -71,6 +72,7 @@ func subagentCallTone(call *viewdata.SubagentCall) theme.Tone {
 	}
 }
 
+// subagentHeading builds the card heading marking native subagent calls as unverified observations.
 func subagentHeading(call *viewdata.SubagentCall, roles map[string]string) string {
 	// Watch sees native tool observations, not the daemon's verified action records.
 	heading := subagentUnverified + workflowIcon + string(call.Op)
@@ -83,6 +85,7 @@ func subagentHeading(call *viewdata.SubagentCall, roles map[string]string) strin
 	return heading
 }
 
+// subagentSummary returns the compact operation-specific summary appended to a card heading.
 func subagentSummary(call *viewdata.SubagentCall, roles map[string]string) string {
 	switch call.Op {
 	case viewdata.SubagentOpInit:
@@ -102,6 +105,7 @@ func subagentSummary(call *viewdata.SubagentCall, roles map[string]string) strin
 	}
 }
 
+// subagentInitSummary summarizes an init MCP call's pending or ready state.
 func subagentInitSummary(call *viewdata.SubagentCall) string {
 	switch call.State {
 	case viewdata.SubagentPending:
@@ -115,6 +119,7 @@ func subagentInitSummary(call *viewdata.SubagentCall) string {
 	}
 }
 
+// subagentListSummary summarizes the role names returned by a parsed subagent_list call.
 func subagentListSummary(call *viewdata.SubagentCall) string {
 	if call.State != viewdata.SubagentSucceeded || !call.ListParsed {
 		return ""
@@ -134,6 +139,7 @@ func subagentListSummary(call *viewdata.SubagentCall) string {
 	return strings.Join(names, ", ")
 }
 
+// subagentStartSummary formats the started subagent role and session ID when known.
 func subagentStartSummary(call *viewdata.SubagentCall) string {
 	subagent := theme.SingleLine(call.Subagent)
 	startedID := theme.SingleLine(call.StartedID)
@@ -149,6 +155,7 @@ func subagentStartSummary(call *viewdata.SubagentCall) string {
 	}
 }
 
+// subagentWaitSummary summarizes waited sessions, timeout status, and settled outcomes.
 func subagentWaitSummary(call *viewdata.SubagentCall, roles map[string]string) string {
 	if call.State == viewdata.SubagentPending {
 		if len(call.SessionIDs) == 0 {
@@ -188,6 +195,7 @@ func subagentWaitSummary(call *viewdata.SubagentCall, roles map[string]string) s
 	return formatSessionList(call.SessionIDs, roles)
 }
 
+// subagentStatusSummary summarizes a single session status or aggregate counts across sessions.
 func subagentStatusSummary(call *viewdata.SubagentCall, roles map[string]string) string {
 	if call.State != viewdata.SubagentSucceeded || !call.StatusParsed {
 		return formatSessionRef(theme.SingleLine(call.SessionID), roles)
@@ -204,6 +212,7 @@ func subagentStatusSummary(call *viewdata.SubagentCall, roles map[string]string)
 	}
 }
 
+// renderSubagentCollapsedBody returns the single-line preview and any failure text for a collapsed card.
 func renderSubagentCollapsedBody(p *theme.Theme, call *viewdata.SubagentCall, width int) []string {
 	var rows []string
 	switch call.Op {
@@ -227,10 +236,12 @@ func renderSubagentCollapsedBody(p *theme.Theme, call *viewdata.SubagentCall, wi
 	return rows
 }
 
+// formatSessionRef formats a session ID annotated with its learned role when available.
 func formatSessionRef(id string, roles map[string]string) string {
 	return formatSessionRefWithRole(id, "", roles)
 }
 
+// formatSessionRefWithRole formats a session ID using explicitRole before falling back to roles.
 func formatSessionRefWithRole(id, explicitRole string, roles map[string]string) string {
 	if id == "" {
 		return ""
@@ -242,11 +253,13 @@ func formatSessionRefWithRole(id, explicitRole string, roles map[string]string) 
 	return fmt.Sprintf("%s (%s)", id, role)
 }
 
+// formatSessionList formats multiple session IDs with learned role annotations.
 func formatSessionList(ids []string, roles map[string]string) string {
 	list, _ := formatSessionListWithFlag(ids, roles)
 	return list
 }
 
+// formatSessionListWithFlag formats session IDs and reports whether any ID matched a learned role.
 func formatSessionListWithFlag(ids []string, roles map[string]string) (string, bool) {
 	if len(ids) == 0 {
 		return "", false
@@ -266,6 +279,7 @@ func formatSessionListWithFlag(ids []string, roles map[string]string) (string, b
 	return strings.Join(parts, ", "), hasRole
 }
 
+// effectiveSessionStatus prefers running, then outcome, status, or done for display summaries.
 func effectiveSessionStatus(s viewdata.SubagentStatusSession) string {
 	status := theme.SingleLine(s.Status)
 	outcome := theme.SingleLine(s.Outcome)
@@ -275,6 +289,7 @@ func effectiveSessionStatus(s viewdata.SubagentStatusSession) string {
 	return cmp.Or(outcome, status, subagentOutcomeDone)
 }
 
+// summarizeSessionCounts groups sessions by effective status in priority then alphabetical order.
 func summarizeSessionCounts(sessions []viewdata.SubagentStatusSession) string {
 	counts := make(map[string]int, len(sessions))
 	for _, s := range sessions {
@@ -302,6 +317,7 @@ func summarizeSessionCounts(sessions []viewdata.SubagentStatusSession) string {
 	return strings.Join(parts, ", ")
 }
 
+// subagentOutcomeTone maps a settled or active subagent outcome string to its palette tone.
 func subagentOutcomeTone(outcome string) theme.Tone {
 	switch outcome {
 	case subagentOutcomeOK:
@@ -315,6 +331,7 @@ func subagentOutcomeTone(outcome string) theme.Tone {
 	}
 }
 
+// firstNonEmptyLine returns the first non-blank sanitized line from text.
 func firstNonEmptyLine(text string) string {
 	for line := range strings.SplitSeq(theme.Clean(text), "\n") {
 		if s := theme.SingleLine(line); s != "" {

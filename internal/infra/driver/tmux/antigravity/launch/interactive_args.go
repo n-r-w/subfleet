@@ -12,11 +12,17 @@ import (
 
 // ArgsInput holds Antigravity-specific selections and paths for building interactive CLI arguments.
 type ArgsInput struct {
-	CWD, LogPath, BackendID    string
-	Model, Effort, Mode, Agent string
-	ExtraArgs                  []string
+	CWD       string   // CWD is the trusted workspace directory passed to --settings.
+	LogPath   string   // LogPath selects the private startup log file for readiness detection.
+	BackendID string   // BackendID identifies the conversation to resume, if any.
+	Model     string   // Model selects the configured model flag value.
+	Effort    string   // Effort selects the configured reasoning effort flag value.
+	Mode      string   // Mode selects the native interactive mode flag value.
+	Agent     string   // Agent selects the managed or native agent definition name.
+	ExtraArgs []string // ExtraArgs appends operator-configured CLI arguments verbatim.
 }
 
+// Antigravity CLI flags used for launch construction and validation.
 const (
 	logFlag      = "--log-file" // logFlag selects the driver's private readiness log.
 	agentFlag    = "--agent"    // agentFlag selects the immutable role definition.

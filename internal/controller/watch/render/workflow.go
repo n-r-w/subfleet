@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
+// Formatting tokens shared across workflow lifecycle and run chronology cards.
 const (
 	workflowIcon         = "◆  "
 	workflowTimeLayout   = "15:04:05"
@@ -101,6 +102,7 @@ func workflowEvent(
 	return rows
 }
 
+// renderWorkflowStageLines formats the stage transition lines specific to ev.Kind.
 func renderWorkflowStageLines(p *theme.Theme, ev *viewdata.WorkflowEvent, width int, showRationale bool) []string {
 	const (
 		stagePrefix  = "Stage: "
@@ -134,6 +136,7 @@ func renderWorkflowStageLines(p *theme.Theme, ev *viewdata.WorkflowEvent, width 
 	return rows
 }
 
+// renderReplaceLines formats the source and successor workflow/stage pairs for a replace event.
 func renderReplaceLines(p *theme.Theme, ev *viewdata.WorkflowEvent, width int) []string {
 	const (
 		fromPrefix = "From: "
@@ -157,6 +160,7 @@ func renderReplaceLines(p *theme.Theme, ev *viewdata.WorkflowEvent, width int) [
 	return rows
 }
 
+// renderWorkflowExtraLines formats optional rationale, run metadata, and successor ID lines.
 func renderWorkflowExtraLines(
 	p *theme.Theme,
 	ev *viewdata.WorkflowEvent,

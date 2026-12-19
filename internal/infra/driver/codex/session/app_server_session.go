@@ -23,14 +23,22 @@ const DenyApproval = "never"
 
 // Transport owns correlated JSON-RPC request/response framing over the Codex app-server pipes.
 type Transport struct {
-	Process       *proc.Process
-	Frames        <-chan framing.Envelope
-	ReadScanErr   func() error
+	// Process owns the running Codex app-server subprocess and stdio pipes.
+	Process *proc.Process
+	// Frames delivers decoded inbound JSON-RPC envelopes in wire order.
+	Frames <-chan framing.Envelope
+	// ReadScanErr returns any terminal stdout scanner error after Frames closes.
+	ReadScanErr func() error
+	// AnswerRequest builds the reply payload for a server-initiated JSON-RPC request.
 	AnswerRequest func(method string) map[string]any
-	OnLoss        func(error)
-	nextID        uint64
-	controls      sessionControls
-	toolPolicies  map[string]toolPolicy
+	// OnLoss records a terminal transport or process failure observed during Receive.
+	OnLoss func(error)
+	// nextID allocates monotonically increasing JSON-RPC request identifiers.
+	nextID uint64
+	// controls stores the thread-scoped capabilities and readback state.
+	controls sessionControls
+	// toolPolicies retains non-approve per-tool overrides discovered from config/read.
+	toolPolicies map[string]toolPolicy
 }
 
 // Call sends one native request and consumes frames in wire order until its matching response.
@@ -161,6 +169,7 @@ func (t *Transport) Dispatch(
 	return nil
 }
 
+// cwdKey names the working directory field in Codex RPC requests.
 const cwdKey = "cwd"
 
 // Acquire negotiates stdio and verifies the new or resumed native thread.
@@ -239,6 +248,7 @@ func Acquire(
 	return id, nil
 }
 
+// threadIdentity extracts and validates the thread ID from a thread/start or thread/resume result.
 func threadIdentity(raw jsontext.Value, method, saved string) (string, error) {
 	var reply struct {
 		Thread framing.NativeIdentity `json:"thread"`

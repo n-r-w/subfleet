@@ -23,6 +23,7 @@ func (s *Service) InspectBranch(ctx context.Context, target branch.Target) (bran
 	return scope, err
 }
 
+// review loads the task's current tree and stop exclusions to build a stop scope for target.
 func review(ctx context.Context, tx *sql.Tx, target branch.Target) (branch.Scope, chat.State, error) {
 	r, err := readChat(ctx, tx, target.Task)
 	if err != nil {
@@ -63,6 +64,7 @@ func review(ctx context.Context, tx *sql.Tx, target branch.Target) (branch.Scope
 	return scope, state, rows.Err()
 }
 
+// lineage walks sessions and launch reservations rooted at root in breadth-first order.
 func lineage(ctx context.Context, tx *sql.Tx, root branch.Node) ([]branch.Node, error) {
 	const query = `WITH RECURSIVE tree(id,parent,depth) AS (
  SELECT ?, '',0
@@ -221,6 +223,7 @@ func (s *Service) FinishMember(ctx context.Context, n branch.Node, result branch
 	})
 }
 
+// releaseExclusions removes stop fences for operations with no remaining stopping or retained members.
 func releaseExclusions(ctx context.Context, tx *sql.Tx) error {
 	const release = `DELETE FROM stop_exclusions WHERE NOT EXISTS(
  SELECT 1 FROM stop_members WHERE operation=stop_exclusions.operation AND (disposition=? OR retained=1))`
@@ -277,8 +280,10 @@ func (s *Service) Outstanding(ctx context.Context) ([]branch.Node, error) {
 	return nodes, err
 }
 
+// excluded reports whether an entity ID is currently fenced by an active stop exclusion.
 const excluded = `SELECT EXISTS(SELECT 1 FROM stop_exclusions WHERE id=?)`
 
+// checkFence returns branch.ErrFenced when the queried stop-exclusion existence flag is true.
 func checkFence(row *sql.Row) error {
 	var fenced bool
 	if err := row.Scan(&fenced); err != nil {
@@ -295,6 +300,7 @@ func (s *Service) Fenced(ctx context.Context, id string) error {
 	return checkFence(s.db.Reader.QueryRowContext(ctx, excluded, id))
 }
 
+// ownerFence checks whether the orchestrator's root task or parent session is fenced by a stop exclusion.
 func ownerFence(ctx context.Context, tx *sql.Tx, owner string) error {
 	const query = `SELECT EXISTS(SELECT 1 FROM stop_exclusions x JOIN orchestrators o
  ON x.id=coalesce(o.parent_session_id,o.id) WHERE o.id=?)`

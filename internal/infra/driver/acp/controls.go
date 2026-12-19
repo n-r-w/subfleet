@@ -17,10 +17,12 @@ import (
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// option resolves the active ConfigOption for an ACP category using profile fallback IDs.
 func (p *protocol) option(category string) handshake.ConfigOption {
 	return handshake.SelectOption(p.options, category, p.optionFallbacks())
 }
 
+// capabilities builds the current chat.Capabilities snapshot from live options, cache, and commands.
 func (p *protocol) capabilities() chat.Capabilities {
 	model := p.option(handshake.CategoryModel)
 	thinking := p.option(handshake.CategoryThoughtLevel)
@@ -76,12 +78,14 @@ func (p *protocol) capabilities() chat.Capabilities {
 	return caps
 }
 
+// recordObservedThinking stores the active model's advertised thinking tiers in the shared cache.
 func (p *protocol) recordObservedThinking() {
 	model := p.option(handshake.CategoryModel)
 	thinking := p.option(handshake.CategoryThoughtLevel)
 	p.thinking.recordObserved(p.snapshot, model.CurrentValue, thinking.Values())
 }
 
+// refreshModelThinking probes per-model thinking tiers when the profile implements ModelThinkingProfile.
 func (p *protocol) refreshModelThinking(ctx context.Context) {
 	mtp, ok := p.profile.(ModelThinkingProfile)
 	if !ok {
@@ -94,6 +98,7 @@ func (p *protocol) refreshModelThinking(ctx context.Context) {
 	p.modelThinking = p.thinking.probe(ctx, p.snapshot, models, mtp)
 }
 
+// publishCapabilities increments the capability revision and emits CapabilitiesChanged.
 func (p *protocol) publishCapabilities(ctx context.Context) error {
 	p.revision++
 	event := executionuc.NewBarrierEvent(executionuc.CapabilitiesChanged, p.handle.request.Epoch)
@@ -133,6 +138,7 @@ func (p *protocol) controlUpdate(ctx context.Context, raw jsontext.Value) bool {
 	return true
 }
 
+// selectSettings applies requested model and thinking settings and republishes capabilities.
 func (p *protocol) selectSettings(ctx context.Context, choice chat.Selection) error {
 	caps := p.capabilities()
 	if !p.sub.Managed || p.sub.Active() || !caps.CanApplySaved(choice) {

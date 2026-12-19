@@ -18,12 +18,13 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
+// managedRuntime owns managed chat actors, drivers, and deferred startup recovery entries.
 type managedRuntime struct {
-	services ManagedServices
-	drivers  map[driver.Kind]ManagedDriver
-	mu       sync.Mutex
-	handles  map[string]*chatActor
-	pending  []branch.Generation
+	services ManagedServices               // Ports wired during daemon composition.
+	drivers  map[driver.Kind]ManagedDriver // Registered managed-capable drivers by kind.
+	mu       sync.Mutex                    // Guards handles and output-barrier snapshots.
+	handles  map[string]*chatActor         // Active managed chat actors keyed by task ID.
+	pending  []branch.Generation           // Recoverable chats deferred until the MCP listener starts.
 }
 
 // ConfigureManaged installs the daemon's managed execution ports before restore.
@@ -90,6 +91,7 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 	return receipt, nil
 }
 
+// change constructs a no-op ManagedChange initialized with the current record snapshot.
 func change(r ManagedRecord) ManagedChange {
 	return ManagedChange{
 		Record:       r,
@@ -179,12 +181,14 @@ func (m *managedRuntime) openChat(r ManagedRecord) (ManagedChange, ManagedProof)
 	return c, proof
 }
 
+// wakeChat nudges a live chat actor when a receipt requires immediate dispatch.
 func wakeChat(a *chatActor, r chat.Receipt) {
 	if a != nil && needsDispatch(r) {
 		a.wake()
 	}
 }
 
+// needsDispatch reports whether a committed receipt requires the actor to wake and execute work.
 func needsDispatch(r chat.Receipt) bool {
 	if r.Kind == chat.Settings {
 		return true
@@ -247,6 +251,7 @@ func (r ManagedRecord) Generation() branch.Generation {
 	}
 }
 
+// canRecover reports whether a conversation may resume automatically after a daemon restart.
 func (r ManagedRecord) canRecover() bool {
 	v := r.State
 	return !v.Stopping && (v.Status == chat.Starting || v.InFlight() && v.Delivery == execution.Preparing)
@@ -323,6 +328,7 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 	return nil
 }
 
+// releaseChat marks a conversation released and revokes its active bridge binding.
 func releaseChat(r ManagedRecord) ManagedChange {
 	c := change(r)
 	c.Record.State.Status = chat.Released
@@ -332,6 +338,7 @@ func releaseChat(r ManagedRecord) ManagedChange {
 	return c
 }
 
+// storageFault pins a persistence failure onto the actor and notifies fault observers.
 func (a *chatActor) storageFault(ctx context.Context, err error) {
 	a.fault = err
 	v := a.record.State

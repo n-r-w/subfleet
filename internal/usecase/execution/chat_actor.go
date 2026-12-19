@@ -13,33 +13,35 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// chatActor owns the live handle, event pump, and command serialization for one managed conversation.
 type chatActor struct {
-	stop            chan chan error
-	cancelWork      context.CancelFunc
-	stopErr         error
+	stop            chan chan error    // Receives explicit stop requests with a reply channel.
+	cancelWork      context.CancelFunc // Cancels the active background submission, action, or setting job.
+	stopErr         error              // Joined error accumulated during stop drain or close.
 	manager         *Service
-	id              string
-	epoch           int64
-	proof           ManagedProof
-	events          chan DriverEvent
-	deltas          chatDeltas
-	barriers        chan (<-chan error)
-	input, done     chan struct{}
-	record          ManagedRecord
-	handle          AgentHandle
-	fault           error
-	jobs            chan chatJob
-	busy            bool
-	discovered      bool  // The stored capabilities came from this handle, not a prior epoch.
-	appliedSettings int64 // Settings revision already applied or skipped for this handle generation.
+	id              string              // Durable managed conversation ID.
+	epoch           int64               // Generation epoch matching the active bridge binding.
+	proof           ManagedProof        // Launch-scoped bridge proof retired when the actor exits.
+	events          chan DriverEvent    // Ordered event stream from the managed driver.
+	deltas          chatDeltas          // Buffered text or thinking delta chunks awaiting flush.
+	barriers        chan (<-chan error) // Output flush rendezvous offered while pumping.
+	input, done     chan struct{}       // Dispatch wake signal and actor-exit completion channel.
+	record          ManagedRecord       // Latest durable record snapshot observed by the actor.
+	handle          AgentHandle         // Live managed driver handle owned exclusively by this actor.
+	fault           error               // Pinned storage fault terminating the actor pump.
+	jobs            chan chatJob        // Completion channel for the single background worker job.
+	busy            bool                // True while a background open, submit, action, or setting job runs.
+	discovered      bool                // The stored capabilities came from this handle, not a prior epoch.
+	appliedSettings int64               // Settings revision already applied or skipped for this handle generation.
 }
 
+// chatJob reports the outcome of one background managed actor operation.
 type chatJob struct {
-	action   string
-	attempt  int64
-	settings int64
-	handle   AgentHandle
-	err      error
+	action   string      // Action ID for steer or native command jobs.
+	attempt  int64       // Attempt ID for prompt submission jobs.
+	settings int64       // Settings revision for idle selection updates.
+	handle   AgentHandle // Opened handle returned by open jobs.
+	err      error       // Operation error, if any.
 }
 
 // apply reads current tool evidence in the same writer decision as the
@@ -76,8 +78,10 @@ func (a *chatActor) apply(ctx context.Context, decide ChatDecision) error {
 	return err
 }
 
+// observeChat refreshes the actor's record snapshot without mutating durable state.
 func observeChat(ManagedRecord) (ManagedChange, error) { return ManagedChange{}, nil }
 
+// run loads the initial snapshot, opens the managed handle, and services the event pump until exit.
 func (a *chatActor) run(ctx context.Context) {
 	if err := a.apply(ctx, observeChat); err != nil {
 		a.proof.Retire()
@@ -126,6 +130,7 @@ func (a *chatActor) pump(ctx, lifetime context.Context, wake <-chan struct{}) {
 	}
 }
 
+// pumpStep handles one readiness, command, barrier, job, or driver-event select iteration.
 func (a *chatActor) pumpStep(
 	ctx, lifetime context.Context,
 	wake <-chan struct{},
@@ -159,6 +164,7 @@ func (a *chatActor) pumpStep(
 	return listing, true
 }
 
+// handleStop flushes buffered output before interrupting the active turn or closing the handle.
 func (a *chatActor) handleStop(ctx context.Context, reply chan error) bool {
 	if err := a.flush(ctx); err != nil {
 		reply <- err
@@ -167,6 +173,7 @@ func (a *chatActor) handleStop(ctx context.Context, reply chan error) bool {
 	return a.interrupt(ctx, reply)
 }
 
+// checkReady transitions a starting chat to Ready or Working once open and tool listing complete.
 func (a *chatActor) checkReady(ctx context.Context, listing <-chan struct{}) error {
 	if a.busy || listing != nil || a.record.State.Status != chat.Starting {
 		return nil
@@ -181,12 +188,14 @@ func (a *chatActor) checkReady(ctx context.Context, listing <-chan struct{}) err
 	return nil
 }
 
+// observeEvidence checks whether a committed tool effect promoted a dispatching turn.
 func (a *chatActor) observeEvidence(ctx context.Context) {
 	if a.record.State.Status == chat.Working && a.record.State.Delivery == execution.Dispatching {
 		_ = a.apply(ctx, evidenceChat)
 	}
 }
 
+// respond processes one driver event and replies to its durability barrier when requested.
 func (a *chatActor) respond(ctx context.Context, event DriverEvent) {
 	err := a.observe(ctx, event)
 	if event.Ack != nil {
@@ -194,6 +203,7 @@ func (a *chatActor) respond(ctx context.Context, event DriverEvent) {
 	}
 }
 
+// nextInput enables command dispatch only while no background job is in flight.
 func (a *chatActor) nextInput() <-chan struct{} {
 	if a.busy {
 		return nil
@@ -201,6 +211,7 @@ func (a *chatActor) nextInput() <-chan struct{} {
 	return a.input
 }
 
+// dispatch starts the highest-priority pending action, submission, or idle settings update.
 func (a *chatActor) dispatch(ctx context.Context) {
 	if a.flush(ctx) != nil {
 		return
@@ -241,6 +252,7 @@ func (a *chatActor) dispatch(ctx context.Context) {
 	}(a.record, a.handle)
 }
 
+// dispatchIdleSettings applies an unapplied settings override while the handle is ready and idle.
 func (a *chatActor) dispatchIdleSettings(ctx context.Context) {
 	if !a.record.State.ReadyIdle() || a.handle == nil {
 		return
@@ -269,6 +281,7 @@ func (a *chatActor) dispatchIdleSettings(ctx context.Context) {
 	}(setter, choice, rev)
 }
 
+// finishJob installs completed job results and settles any action, open, or submission failure.
 func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 	a.busy = false
 	if a.cancelWork != nil {
@@ -305,6 +318,7 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 	_ = a.apply(ctx, job.failedSubmission)
 }
 
+// failedSubmission records a submission failure while retaining healthy handles on refusal or preflight errors.
 func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
 	if r.State.Version.AttemptID != job.attempt || !r.State.InFlight() {
 		return ManagedChange{}, nil
@@ -317,6 +331,7 @@ func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
 	return c, nil
 }
 
+// release retires the bridge proof, waits for active work, and closes the live handle.
 func (a *chatActor) release(ctx context.Context) {
 	a.proof.Retire()
 	if a.cancelWork != nil {
@@ -339,12 +354,14 @@ func (a *chatActor) release(ctx context.Context) {
 	}
 }
 
+// shutdown flushes pending deltas and persists the shutdown transition for this conversation.
 func (a *chatActor) shutdown(ctx context.Context) {
 	if a.flush(ctx) == nil {
 		_ = a.apply(ctx, shutdownChat)
 	}
 }
 
+// shutdownChat releases idle chats, revokes preparing opens, and fails in-flight turns on shutdown.
 func shutdownChat(r ManagedRecord) (ManagedChange, error) {
 	if r.State.Status == chat.Ready {
 		return releaseChat(r), nil
@@ -357,6 +374,7 @@ func shutdownChat(r ManagedRecord) (ManagedChange, error) {
 	return failChat(r, errClosing), nil
 }
 
+// deadline arms timer for startup readiness or idle TTL expiration and returns its channel.
 func (a *chatActor) deadline(timer *time.Timer) <-chan time.Time {
 	if a.record.State.Status == chat.Starting {
 		return timer.C
@@ -369,6 +387,7 @@ func (a *chatActor) deadline(timer *time.Timer) <-chan time.Time {
 	return timer.C
 }
 
+// expire fails a stalled startup or releases an idle conversation whose TTL elapsed.
 func (a *chatActor) expire(ctx context.Context) bool {
 	if a.record.State.Status == chat.Starting {
 		a.fail(ctx, errors.New("managed session or bound tool listing did not become ready"))
@@ -382,6 +401,7 @@ func (a *chatActor) expire(ctx context.Context) bool {
 	}) == nil
 }
 
+// readyChat finalizes the open receipt and moves the conversation to Ready or Working.
 func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 	if r.State.Stopping {
 		return ManagedChange{}, nil
@@ -403,14 +423,17 @@ func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 	return c, nil
 }
 
+// fail persists a terminal failure state for the conversation.
 func (a *chatActor) fail(ctx context.Context, cause error) {
 	_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) { return failChat(r, cause), nil })
 }
 
+// managedInstructions prefixes active workflow guidance for managed orchestrator launches.
 const managedInstructions = "Use the bound Subfleet tools for permitted work. " +
 	"Use init to discover grants and the managed token; " +
 	"use workflow_find and workflow_inspect to restore active guidance.\n"
 
+// guidance loads active workflow guidance and prepends the managed tool instructions.
 func (a *chatActor) guidance(ctx context.Context) (string, error) {
 	guidance, err := a.manager.managed.services.Workflows.ManagedGuidance(ctx, a.id)
 	if err != nil {
@@ -419,6 +442,7 @@ func (a *chatActor) guidance(ctx context.Context) (string, error) {
 	return managedInstructions + guidance, nil
 }
 
+// open resolves the workspace and guidance and opens a fresh, provisional, or resumed managed handle.
 func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, error) {
 	d := a.manager.managed.drivers[r.Settings.Backend.Driver]
 	if d == nil {
@@ -448,6 +472,7 @@ func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, err
 	return a.openAttempt(ctx, d, r, epoch, physical, guidance, "", a.proof.Proof)
 }
 
+// openWithProvisional probes a provisional native session ID and falls back to a fresh open on failure.
 func (a *chatActor) openWithProvisional(
 	ctx context.Context,
 	d ManagedDriver,
@@ -482,6 +507,7 @@ func (a *chatActor) openWithProvisional(
 	return a.openAttempt(ctx, d, r, epoch, physical, guidance, "", proof)
 }
 
+// openAttempt prepares, binds, opens, and confirms resume for one managed launch attempt.
 func (a *chatActor) openAttempt(
 	ctx context.Context,
 	d ManagedDriver,
@@ -539,6 +565,7 @@ func (a *chatActor) openAttempt(
 	return h, err
 }
 
+// openGuidance prepends configured orchestrator instructions ahead of workflow guidance.
 func openGuidance(settings ManagedSettings, guidance string) string {
 	if instructions := settings.Choice.Instructions; instructions != "" {
 		return instructions + "\n\n" + guidance
@@ -546,6 +573,7 @@ func openGuidance(settings ManagedSettings, guidance string) string {
 	return guidance
 }
 
+// loadImages reads persisted attachment bytes referenced by a managed prompt or steer.
 func (a *chatActor) loadImages(ctx context.Context, parts []chat.Image) ([]chat.ImageInput, error) {
 	var images []chat.ImageInput
 	for _, part := range parts {
@@ -561,6 +589,7 @@ func (a *chatActor) loadImages(ctx context.Context, parts []chat.Image) ([]chat.
 	return images, nil
 }
 
+// submit validates image budgets, reloads guidance, applies settings overrides, and sends input.
 func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle) error {
 	caps := r.State.Controls.Capabilities
 	choice := r.Selection.Choice.OrElse(caps.Effective.OrEmpty())

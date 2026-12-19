@@ -115,7 +115,7 @@ func TestSelectOwnedTargets(t *testing.T) {
 	}
 	deadPGIDs, deadPIDs := selectOwnedTargets(exitedProcs, 0, 50, []int{100})
 
-	// Assert detached marker-matched descendant and its child are discovered without touching server or unrelated process.
+	// Assert detached marker descendant and child are found without touching server or unrelated PIDs.
 	require.Equal(t, []int{300}, deadPGIDs)
 	require.Empty(t, deadPIDs)
 

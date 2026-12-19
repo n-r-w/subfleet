@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// mapOutcome converts an optional domain outcome into its Web API pointer representation.
 func mapOutcome(value mo.Option[execution.Outcome]) *webapi.WebSessionOutcome {
 	outcome, ok := value.Get()
 	if !ok {
@@ -17,6 +18,7 @@ func mapOutcome(value mo.Option[execution.Outcome]) *webapi.WebSessionOutcome {
 	return new(webapi.WebSessionOutcome(outcome))
 }
 
+// mapAction converts an optional delegation action into the Web API payload.
 func mapAction(value mo.Option[delegation.Action]) *webapi.WebAction {
 	a, ok := value.Get()
 	if !ok {
@@ -55,6 +57,7 @@ func mapAction(value mo.Option[delegation.Action]) *webapi.WebAction {
 	}
 }
 
+// mapSessionHistory maps durable session activity items into Web API responses.
 func mapSessionHistory(items []SessionActivity) []webapi.WebSessionActivity {
 	return lo.Map(items, func(item SessionActivity, _ int) webapi.WebSessionActivity {
 		return webapi.WebSessionActivity{

@@ -27,12 +27,19 @@ type CatalogUsecase interface {
 
 // Agent describes a configured role and the outcome of checking its backend.
 type Agent struct {
-	Name         string
-	Description  string
-	Backend      string
-	Driver       driver.Kind
-	Model        string
-	Tags         []string
+	// Name is the configured role identifier.
+	Name string
+	// Description summarizes the role's purpose.
+	Description string
+	// Backend is the configured backend profile name.
+	Backend string
+	// Driver identifies the underlying CLI driver implementation.
+	Driver driver.Kind
+	// Model names the optional model override configured for this role.
+	Model string
+	// Tags lists operator classification labels attached to the role.
+	Tags []string
+	// Availability records the latest prerequisite check outcome and warnings.
 	Availability catalog.Availability
 }
 
@@ -46,39 +53,57 @@ type HookUsecase interface {
 
 // HookSessionStartResult holds startup credentials and permitted catalogs for a client hook.
 type HookSessionStartResult struct {
+	// OrchestratorInstructions carries optional global orchestrator instructions.
 	OrchestratorInstructions string
-	OrchestratorToken        string
-	Subagents                []HookSubagent
-	Workflows                []HookWorkflow
+	// OrchestratorToken is the issued bearer token for the caller's session.
+	OrchestratorToken string
+	// Subagents lists subagent roles the caller is permitted to launch.
+	Subagents []HookSubagent
+	// Workflows lists workflow definitions the caller is permitted to run.
+	Workflows []HookWorkflow
 }
 
 // HookSubagent describes one launchable subagent role for a client hook.
 type HookSubagent struct {
-	Name        string
+	// Name is the subagent role identifier.
+	Name string
+	// Description summarizes what the subagent does.
 	Description string
 }
 
 // HookWorkflow describes one permitted workflow definition for a client hook.
 type HookWorkflow struct {
-	ID          string
+	// ID is the workflow definition identifier.
+	ID string
+	// Description summarizes the workflow's purpose.
 	Description string
 }
 
 // HookRestoreResult holds live workflow, child session state, and permitted catalogs restored after compaction.
 type HookRestoreResult struct {
+	// OrchestratorInstructions carries optional global orchestrator instructions.
 	OrchestratorInstructions string
-	OrchestratorToken        string
-	Workflows                []HookWorkflow
-	Subagents                []HookSubagent
-	WorkflowRun              mo.Option[workflow.Run]
-	Sessions                 []HookSubagentStatus
+	// OrchestratorToken is the active bearer token for the caller's session.
+	OrchestratorToken string
+	// Workflows lists workflow definitions the caller is permitted to run.
+	Workflows []HookWorkflow
+	// Subagents lists subagent roles the caller is permitted to launch.
+	Subagents []HookSubagent
+	// WorkflowRun holds the caller's active workflow run, if any.
+	WorkflowRun mo.Option[workflow.Run]
+	// Sessions lists live or suspended child sessions owned by the caller.
+	Sessions []HookSubagentStatus
 }
 
 // HookSubagentStatus summarizes one live or suspended child session owned by an orchestrator.
 type HookSubagentStatus struct {
-	SessionID   string
-	Agent       string
-	Status      string
+	// SessionID identifies the child session.
+	SessionID string
+	// Agent names the child session's role.
+	Agent string
+	// Status is the child session's current lifecycle state.
+	Status string
+	// Description is the task summary assigned to the child session.
 	Description string
 }
 
@@ -92,55 +117,84 @@ type OperatorUsecase interface {
 
 // RunSummary identifies a run and its last committed stage for the local operator.
 type RunSummary struct {
-	RunID, WorkflowID, StageID, Status            string
-	StageSummary, Description                     mo.Option[string]
-	Initiator, CWD, PhysicalCWD                   string
+	// RunID, WorkflowID, StageID, and Status identify the run and its current committed state.
+	RunID, WorkflowID, StageID, Status string
+	// StageSummary and Description carry optional human-readable stage and task summaries.
+	StageSummary, Description mo.Option[string]
+	// Initiator, CWD, and PhysicalCWD identify the originating agent and workspace paths.
+	Initiator, CWD, PhysicalCWD string
+	// OrchestratorID, Agent, SessionID, and SuccessorID record optional ownership and handoff links.
 	OrchestratorID, Agent, SessionID, SuccessorID mo.Option[string]
-	GitCommonDir                                  mo.Option[string]
-	Revision                                      int64
-	CreatedAt, UpdatedAt                          time.Time
-	Events                                        []workflow.Event
+	// GitCommonDir holds the resolved Git common directory when inside a repository.
+	GitCommonDir mo.Option[string]
+	// Revision is the monotonic optimistic-concurrency counter for the run.
+	Revision int64
+	// CreatedAt and UpdatedAt record run creation and last mutation timestamps.
+	CreatedAt, UpdatedAt time.Time
+	// Events holds the committed workflow mutation history for this run.
+	Events []workflow.Event
 }
 
 // WorkflowError includes only known ownership and the complete operational failure.
 type WorkflowError struct {
-	OccurredAt                               time.Time
-	Operation, Message                       string
+	// OccurredAt records when the operational failure happened.
+	OccurredAt time.Time
+	// Operation and Message identify the failing action and its full diagnostic text.
+	Operation, Message string
+	// Initiator, PhysicalCWD, SessionID, and RunID hold known ownership context when available.
 	Initiator, PhysicalCWD, SessionID, RunID mo.Option[string]
 }
 
 // SessionSelection is the optional project and initiator scope of an inspection.
 type SessionSelection struct {
-	Initiator    mo.Option[string]
-	Project      mo.Option[string]
+	// Initiator filters results to a specific initiating agent name.
+	Initiator mo.Option[string]
+	// Project filters results to a workspace path.
+	Project mo.Option[string]
+	// GitCommonDir filters results to sessions sharing a Git common directory.
 	GitCommonDir mo.Option[string]
 }
 
 // SessionListing contains the sessions matching the supplied filters.
 type SessionListing struct {
+	// Initiator echoes the resolved initiator filter when applied.
 	Initiator mo.Option[string]
-	Sessions  []SessionSummary
+	// Sessions lists the matching session summaries.
+	Sessions []SessionSummary
 }
 
 // SessionSummary contains the fields needed to present an inspected session in the Operator list.
 type SessionSummary struct {
-	View                                                delegation.View
+	// View holds the core persisted delegation view for the session.
+	View delegation.View
+	// Owner, Initiator, Backend, Driver, CWD, and PhysicalCWD identify ownership, backend, and workspace.
 	Owner, Initiator, Backend, Driver, CWD, PhysicalCWD string
-	BackendID, HandlerID, InstalledVersion              string
-	PromptNumber                                        int64
-	CreatedAt, UpdatedAt                                time.Time
-	LastTurnAt                                          mo.Option[time.Time]
-	BackendAgent, Model, Thinking                       mo.Option[string]
-	WriteFault                                          mo.Option[execution.FailureError]
-	AttachHint                                          execution.AttachHint
+	// BackendID, HandlerID, and InstalledVersion identify the backend session and handler metadata.
+	BackendID, HandlerID, InstalledVersion string
+	// PromptNumber is the latest turn sequence number for the session.
+	PromptNumber int64
+	// CreatedAt and UpdatedAt record session creation and last update timestamps.
+	CreatedAt, UpdatedAt time.Time
+	// LastTurnAt records when the most recent turn occurred, if any.
+	LastTurnAt mo.Option[time.Time]
+	// BackendAgent, Model, and Thinking record optional backend runtime parameters.
+	BackendAgent, Model, Thinking mo.Option[string]
+	// WriteFault holds any live persistence write fault independent of View.Failure.
+	WriteFault mo.Option[execution.FailureError]
+	// AttachHint carries terminal attach coordinates when supported by the backend.
+	AttachHint execution.AttachHint
 }
 
 // HistoryRequest identifies a session by its global ID and opens an exclusive replay cursor.
 type HistoryRequest struct {
+	// Selection scopes authorization and lookup by optional project and initiator filters.
 	Selection SessionSelection
-	ID        string
-	After     int64
-	Live      bool
+	// ID is the global session identifier to inspect.
+	ID string
+	// After is the exclusive event sequence cursor to resume after.
+	After int64
+	// Live requests SSE tailing past the current snapshot when true.
+	Live bool
 }
 
 // HistoryStream reads committed events until snapshot EOF or cancellation.

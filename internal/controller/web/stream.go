@@ -20,6 +20,7 @@ import (
 	"github.com/n-r-w/subfleet/api/operator/webapi"
 )
 
+// HTTP headers, frame delimiters, and log message constants for SSE streaming.
 const (
 	acceptHeader       = "Accept"
 	varyHeader         = "Vary"
@@ -35,6 +36,7 @@ const (
 	webStreamFailedMsg = "Web Monitor SSE stream ended"
 )
 
+// serveStream negotiates and streams unified SSE updates until the client disconnects or errors.
 func (s *Service) serveStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(varyHeader, acceptHeader)
 	if !acceptsEventStream(r.Header.Values(acceptHeader)) {
@@ -77,13 +79,17 @@ func (s *Service) serveStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// sseWriter writes deadline-bounded SSE frames and periodic keepalive comments.
 type sseWriter struct {
-	writer       http.ResponseWriter
-	controller   *http.ResponseController
-	keepAlive    time.Duration
+	writer     http.ResponseWriter
+	controller *http.ResponseController
+	// keepAlive is the idle wait before emitting a keepalive comment.
+	keepAlive time.Duration
+	// writeTimeout bounds each individual write and flush operation.
 	writeTimeout time.Duration
 }
 
+// serve sends the initial connected comment and loops forwarding stream events until cancellation or error.
 func (w sseWriter) serve(ctx context.Context, stream TranscriptStream) error {
 	canceled := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
@@ -112,6 +118,7 @@ func (w sseWriter) serve(ctx context.Context, stream TranscriptStream) error {
 	}
 }
 
+// nextFrame waits for the next stream event or returns a keepalive frame on idle timeout.
 func (w sseWriter) nextFrame(ctx context.Context, stream TranscriptStream) ([]byte, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, w.keepAlive)
 	defer cancel()
@@ -126,6 +133,7 @@ func (w sseWriter) nextFrame(ctx context.Context, stream TranscriptStream) ([]by
 	return encodeStreamEvent(&event)
 }
 
+// flush writes one SSE frame under writeTimeout and clears the deadline afterward.
 func (w sseWriter) flush(ctx context.Context, data []byte) error {
 	if err := w.controller.SetWriteDeadline(time.Now().Add(w.writeTimeout)); err != nil &&
 		!errors.Is(err, http.ErrNotSupported) {
@@ -149,6 +157,7 @@ func (w sseWriter) flush(ctx context.Context, data []byte) error {
 	return nil
 }
 
+// encodeStreamEvent encodes a StreamEvent into its SSE wire frame.
 func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 	switch event.Kind {
 	case StreamEventTaskActivity:
@@ -200,6 +209,7 @@ func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 	}
 }
 
+// formatSSEFrame serializes body as JSON inside an SSE event frame with optional id.
 func formatSSEFrame(id, eventName string, body any) ([]byte, error) {
 	data, err := json.Marshal(body)
 	if err != nil {
@@ -218,6 +228,7 @@ func formatSSEFrame(id, eventName string, body any) ([]byte, error) {
 	return append(frame, sseFrameEnd...), nil
 }
 
+// parseStreamRequest extracts and validates session, task, and cursor parameters for SSE streaming.
 func parseStreamRequest(r *http.Request) (StreamRequest, error) {
 	const sessionKey, afterKey = "session", "after_seq"
 	query, err := url.ParseQuery(r.URL.RawQuery)
@@ -271,6 +282,7 @@ func parseStreamRequest(r *http.Request) (StreamRequest, error) {
 	}, nil
 }
 
+// singleParam returns the sole value of values, none if empty, or an error if repeated.
 func singleParam(values []string, name string) (mo.Option[string], error) {
 	switch len(values) {
 	case 0:
@@ -282,6 +294,7 @@ func singleParam(values []string, name string) (mo.Option[string], error) {
 	}
 }
 
+// parseNonNegativeSeq parses a base-10 non-negative event sequence number.
 func parseNonNegativeSeq(raw, name string) (int64, error) {
 	const seqErr = "%s must be a non-negative event sequence"
 	seq, err := strconv.ParseInt(raw, 10, 64)
@@ -294,11 +307,15 @@ func parseNonNegativeSeq(raw, name string) (int64, error) {
 	return seq, nil
 }
 
+// acceptPreference tracks the highest-specificity media range matched in an Accept header.
 type acceptPreference struct {
-	quality     float64
+	// quality is the effective q-value in [0, 1].
+	quality float64
+	// specificity ranks exact (3), category (2), and wildcard (1) media ranges.
 	specificity int
 }
 
+// acceptsEventStream reports whether the HTTP Accept headers permit text/event-stream.
 func acceptsEventStream(values []string) bool {
 	if len(values) == 0 || strings.TrimSpace(strings.Join(values, "")) == "" {
 		return true
@@ -313,6 +330,7 @@ func acceptsEventStream(values []string) bool {
 	return best.quality > 0
 }
 
+// parseAcceptRange extracts the media type and q-value from one Accept header entry.
 func parseAcceptRange(raw string) (media string, weight float64) {
 	const qualityKey = "q"
 	media, params, err := mime.ParseMediaType(raw)
@@ -329,6 +347,7 @@ func parseAcceptRange(raw string) (media string, weight float64) {
 	return media, 1
 }
 
+// consider updates p when media matches SSE with higher specificity or quality.
 func (p *acceptPreference) consider(media string, quality float64) {
 	const (
 		exactSpec    = 3

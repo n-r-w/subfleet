@@ -7,6 +7,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
+// Prompt formatting templates shared by workflow activation and follow-up messages.
 const (
 	activationInstruction = "This workflow is active. Follow stage.prompt and any shared_prompt: %s | "
 	followUpInstruction   = "Before acting, use workflow_inspect with run_id=%s. | "
@@ -29,52 +30,79 @@ func FormatFollowUp(runID string) string {
 
 // runOutput presents explicit selection and any authorized instructions.
 type runOutput struct {
-	RunID        string       `json:"run_id"`
-	WorkflowID   string       `json:"workflow_id"`
-	Revision     int64        `json:"revision"`
-	Status       string       `json:"status"`
-	Stage        stageOutput  `json:"stage"`
-	SharedPrompt string       `json:"shared_prompt,omitempty"`
-	Map          *graphOutput `json:"map,omitempty"`
-	Guidance     string       `json:"guidance,omitempty"`
-	SuccessorID  string       `json:"successor_id,omitempty"`
-	Reason       string       `json:"reason,omitempty"`
+	// RunID is the workflow run identifier.
+	RunID string `json:"run_id"`
+	// WorkflowID is the workflow definition identifier.
+	WorkflowID string `json:"workflow_id"`
+	// Revision is the run's optimistic concurrency revision.
+	Revision int64 `json:"revision"`
+	// Status is the run lifecycle state.
+	Status string `json:"status"`
+	// Stage describes the current (or final closed) stage.
+	Stage stageOutput `json:"stage"`
+	// SharedPrompt carries workflow-wide instructions when authorized.
+	SharedPrompt string `json:"shared_prompt,omitempty"`
+	// Map carries the full authored graph at activation.
+	Map *graphOutput `json:"map,omitempty"`
+	// Guidance gives the next action hint for the caller.
+	Guidance string `json:"guidance,omitempty"`
+	// SuccessorID identifies the replacement run after replacement.
+	SuccessorID string `json:"successor_id,omitempty"`
+	// Reason records why the run ended.
+	Reason string `json:"reason,omitempty"`
 }
 
 // stageOutput describes the current stage and only the eligible moves.
 type stageOutput struct {
-	ID          string       `json:"id"`
-	Goal        string       `json:"goal,omitempty"`
-	Prompt      string       `json:"prompt,omitempty"`
-	Final       bool         `json:"final"`
+	// ID is the stage identifier.
+	ID string `json:"id"`
+	// Goal states the stage objective when included.
+	Goal string `json:"goal,omitempty"`
+	// Prompt carries the stage instructions when included.
+	Prompt string `json:"prompt,omitempty"`
+	// Final reports whether the stage is terminal.
+	Final bool `json:"final"`
+	// Transitions lists the moves available from this stage.
 	Transitions []edgeOutput `json:"transitions"`
 }
 
 // graphOutput gives the complete authored map at activation.
 type graphOutput struct {
-	Stages      []stageLabel `json:"stages"`
+	// Stages lists the workflow stages in definition order.
+	Stages []stageLabel `json:"stages"`
+	// Transitions lists all authored transitions between stages.
 	Transitions []edgeOutput `json:"transitions"`
 }
 
 // stageLabel identifies a stage on the map independently of its instructions.
 type stageLabel struct {
-	ID          string `json:"id"`
+	// ID is the stage identifier.
+	ID string `json:"id"`
+	// Description summarizes the stage when authored.
 	Description string `json:"description,omitempty"`
-	Initial     bool   `json:"initial"`
-	Final       bool   `json:"final"`
+	// Initial reports whether the stage is the entry point.
+	Initial bool `json:"initial"`
+	// Final reports whether the stage is terminal.
+	Final bool `json:"final"`
 }
 
 // edgeOutput lists the alternatives for one move.
 type edgeOutput struct {
-	From    string         `json:"from,omitempty"`
-	To      string         `json:"to"`
-	Type    string         `json:"type"`
+	// From is the origin stage ID when presenting the full graph.
+	From string `json:"from,omitempty"`
+	// To is the destination stage ID.
+	To string `json:"to"`
+	// Type classifies the transition kind.
+	Type string `json:"type"`
+	// Grounds lists the authored reasons for taking this transition.
 	Grounds []groundOutput `json:"grounds"`
 }
 
 // groundOutput pairs a local ID with its selection criterion.
 type groundOutput struct {
-	ID   string `json:"id"`
+	// ID is the transition ground identifier.
+	ID string `json:"id"`
+	// When describes the condition for choosing this ground.
 	When string `json:"when"`
 }
 

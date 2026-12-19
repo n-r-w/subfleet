@@ -355,9 +355,11 @@ func TestHooksPlanInstallAndUninstall(t *testing.T) {
 	t.Run("null JSON document and null hooks object return error without panicking", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange literal null root and null hooks object inputs.
 		topNull := []byte("null\n")
 		hooksNull := []byte(`{"hooks": null}`)
 
+		// Act: attempt install and uninstall against null JSON values.
 		_, errTopInstall := planHooksInstall(
 			"hooks.json",
 			topNull,
@@ -373,6 +375,7 @@ func TestHooksPlanInstallAndUninstall(t *testing.T) {
 		_, errTopUninstall := planHooksUninstall("hooks.json", topNull, true, testHooksUninstallSpec())
 		_, errHooksUninstall := planHooksUninstall("hooks.json", hooksNull, true, testHooksUninstallSpec())
 
+		// Assert all four operations reject null values without panicking.
 		require.ErrorContains(t, errTopInstall, "expected object, got null")
 		require.ErrorContains(t, errHooksInstall, "expected object, got null")
 		require.ErrorContains(t, errTopUninstall, "expected object, got null")
@@ -382,6 +385,7 @@ func TestHooksPlanInstallAndUninstall(t *testing.T) {
 	t.Run("rejects malformed JSON and handles missing hooks key cleanly", func(t *testing.T) {
 		t.Parallel()
 
+		// Act & Assert malformed JSON and wrong types fail on install and uninstall.
 		_, err := planHooksInstall("hooks.json", []byte("{invalid"), true, testHooksInstallSpec("/bin/subfleet"))
 		require.Error(t, err)
 		_, err = planHooksInstall(
@@ -401,6 +405,7 @@ func TestHooksPlanInstallAndUninstall(t *testing.T) {
 		_, err = planHooksUninstall("hooks.json", []byte("{invalid"), true, testHooksUninstallSpec())
 		require.Error(t, err)
 
+		// Act & Assert uninstall with no hooks key or an absent file reports unchanged.
 		planNoHooks, err := planHooksUninstall("hooks.json", []byte(`{"extra": 1}`), true, testHooksUninstallSpec())
 		require.NoError(t, err)
 		require.False(t, planNoHooks.Changed)
@@ -415,6 +420,7 @@ func TestHooksPlanInstallAndUninstall(t *testing.T) {
 func TestConfigSnapshotAndRPCHelpers(t *testing.T) {
 	t.Parallel()
 
+	// Arrange the desired MCP server spec for comparison checks.
 	desired := codexuc.MCPServerSpec{
 		Command:        "/bin/subfleet",
 		Args:           []string{"mcp", "--managed-by-hooks"},

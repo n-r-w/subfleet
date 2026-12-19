@@ -8,6 +8,7 @@ import (
 	"strings"
 )
 
+// Tmux format and sentinel strings used to verify original pane identity.
 const (
 	paneIdentityFormat = "#{pid}|#{session_name}|#{session_id}|#{window_id}|#{pane_id}|#{pane_pid}|#{pane_tty}"
 	paneIdentityFields = 7
@@ -19,10 +20,10 @@ var errOwnedPaneChanged = errors.New("owned tmux pane is missing or has changed"
 
 // paneIdentity binds the original tmux server, session, window, pane and process returned at launch.
 type paneIdentity struct {
-	match  string
-	id     string
-	pid    int
-	server int
+	match  string // match is the exact expanded identity tuple checked on subsequent commands.
+	id     string // id is the tmux pane identifier (e.g. %0).
+	pid    int    // pid is the pane root process ID recorded at creation.
+	server int    // server is the tmux server process ID excluded from descendant reaping.
 }
 
 // parsePaneIdentity validates creation-time format expansion before it can address or signal a resource.
@@ -56,16 +57,16 @@ func validTmuxID(id string, prefix byte) bool {
 
 // pane is the checked exit state of one original launch pane.
 type pane struct {
-	pid    int
-	dead   bool
-	status string
-	signal string
+	pid    int    // pid is the pane root process ID.
+	dead   bool   // dead reports whether tmux considers the pane exited.
+	status string // status is the tmux-reported exit code when dead.
+	signal string // signal is the tmux-reported terminating signal when dead.
 }
 
 // paneExitError preserves a confirmed exit independently of an observation failure.
 type paneExitError struct {
-	label string
-	pane  pane
+	label string // label names the profile in the formatted exit message.
+	pane  pane   // pane holds the observed dead pane state.
 }
 
 // Error returns the native pane's exit status and signal where available.

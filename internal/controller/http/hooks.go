@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
+// Hook endpoint error messages and final-stage transition guidance.
 const (
 	errHooksNotConfigured = "hook service is not configured"
 	finalStageGuidance    = "Call workflow_exit with a reason when finished."

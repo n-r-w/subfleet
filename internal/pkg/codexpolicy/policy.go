@@ -6,11 +6,13 @@ import (
 	"strings"
 )
 
+// Codex host tool names forbidden inside delegated sessions.
 const (
 	sendMessageToUserAsync = "send_message_to_user_async"
 	requestUserInputAsync  = "request_user_input_async"
 )
 
+// blockedTools returns the list of Codex host tools blocked for delegated sessions.
 func blockedTools() []string {
 	return []string{sendMessageToUserAsync, requestUserInputAsync}
 }

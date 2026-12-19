@@ -15,6 +15,7 @@ import (
 	"github.com/samber/mo"
 )
 
+// URI, host, home-prefix, and length constants for file reference parsing.
 const (
 	fileScheme    = "file://"
 	localFileHost = "localhost"
@@ -23,6 +24,7 @@ const (
 	MaxPathBytes = 4096
 )
 
+// Regular expressions matching plain-text file URIs, excluded schemes, and line locators.
 var (
 	plainURI     = regexp.MustCompile(`(?:^|[^A-Za-z0-9+.-])((?i:file://).+)`)
 	otherScheme  = regexp.MustCompile(`(?i)^(?:[a-z][a-z0-9+.\-]*://|mailto:|javascript:|data:|tel:|about:)`)
@@ -32,14 +34,19 @@ var (
 
 // Ref is a resolved local path and optional line range.
 type Ref struct {
-	Path  string
+	// Path is the cleaned absolute local filesystem path.
+	Path string
+	// Start holds the optional 1-based starting line number.
 	Start mo.Option[int]
-	End   mo.Option[int]
+	// End holds the optional 1-based inclusive ending line number when >= Start.
+	End mo.Option[int]
 }
 
 // Target distinguishes Markdown destinations from literal paths.
 type Target struct {
-	Raw      string
+	// Raw is the unparsed target string extracted from text or Markdown.
+	Raw string
+	// Markdown reports whether Raw should be decoded using Markdown URI rules.
 	Markdown bool
 }
 
@@ -69,6 +76,7 @@ func IsFileURI(raw string) bool {
 	return len(raw) >= len(fileScheme) && strings.EqualFold(raw[:len(fileScheme)], fileScheme)
 }
 
+// parseMarkdownFileRef parses a Markdown link destination or file URI into a local Ref.
 func parseMarkdownFileRef(raw, cwd, homeDir string) Ref {
 	if IsFileURI(raw) {
 		u, err := url.Parse(raw)
@@ -83,6 +91,7 @@ func parseMarkdownFileRef(raw, cwd, homeDir string) Ref {
 	return resolveRef(path, fragment, cwd, homeDir, true)
 }
 
+// parseRawFileRef parses a plain-text path or file URI without percent-decoding literal paths.
 func parseRawFileRef(raw, cwd, homeDir string) Ref {
 	if IsFileURI(raw) {
 		return parseMarkdownFileRef(raw, cwd, homeDir)
@@ -91,6 +100,7 @@ func parseRawFileRef(raw, cwd, homeDir string) Ref {
 	return resolveRef(path, fragment, cwd, homeDir, false)
 }
 
+// rawPathParts splits off a #L... fragment when present, preserving literal '#' in filenames.
 func rawPathParts(raw string) (path, lineFragment string) {
 	if name, fragment, ok := strings.Cut(raw, "#"); ok && fragmentLine.MatchString(fragment) {
 		return name, fragment
@@ -98,6 +108,7 @@ func rawPathParts(raw string) (path, lineFragment string) {
 	return raw, ""
 }
 
+// splitLocator extracts a line locator from fragment or a trailing :line suffix on path.
 func splitLocator(path, fragment string) (basePath string, locator []string) {
 	match := fragmentLine.FindStringSubmatch(fragment)
 	if match == nil {
@@ -109,6 +120,7 @@ func splitLocator(path, fragment string) (basePath string, locator []string) {
 	return path, match
 }
 
+// resolveRef validates schemes, decodes optional escapes, resolves paths, and populates line bounds.
 func resolveRef(path, fragment, cwd, homeDir string, decode bool) Ref {
 	if strings.HasPrefix(path, "//") || otherScheme.MatchString(path) {
 		return Ref{}
@@ -142,10 +154,12 @@ func resolveRef(path, fragment, cwd, homeDir string, decode bool) Ref {
 	return ref
 }
 
+// endFromMatch records End only when the parsed end line is valid and not before Start.
 func (r *Ref) endFromMatch(end int, valid bool) {
 	r.End = mo.TupleToOption(end, valid)
 }
 
+// resolvePath resolves home-relative, absolute, or cwd-relative paths without filesystem access.
 func resolvePath(path, cwd, homeDir string) string {
 	if rel, ok := strings.CutPrefix(path, homePrefix); ok {
 		if !filepath.IsAbs(homeDir) {
@@ -186,6 +200,7 @@ func PlainTargets(prompt string) []Target {
 	return targets
 }
 
+// appendPlainTargets appends extracted plain-text file references as non-Markdown targets.
 func appendPlainTargets(targets []Target, input string) []Target {
 	for _, raw := range extractPlainFileRefs(input) {
 		targets = append(targets, Target{
@@ -196,6 +211,7 @@ func appendPlainTargets(targets []Target, input string) []Target {
 	return targets
 }
 
+// extractPlainFileRefs tokenizes input and returns candidate file URIs and recognized local paths.
 func extractPlainFileRefs(input string) []string {
 	var targets []string
 	for field := range strings.FieldsFuncSeq(input, func(r rune) bool {
@@ -214,6 +230,7 @@ func extractPlainFileRefs(input string) []string {
 	return targets
 }
 
+// trimFileToken strips surrounding sentence punctuation and unmatched parentheses from a candidate token.
 func trimFileToken(token string) string {
 	token = strings.TrimLeft(token, "(")
 	const punctuation = ".,;!?:"
@@ -228,6 +245,7 @@ func trimFileToken(token string) string {
 	return token
 }
 
+// plainFilePath reports whether candidate passes structural filters for a local file reference.
 func plainFilePath(candidate string) bool {
 	if candidate == "" || len(candidate) > MaxPathBytes || strings.ContainsAny(candidate, "\x00*?{}") ||
 		strings.Contains(candidate, "...") || strings.HasPrefix(candidate, "//") || strings.HasPrefix(candidate, "#") ||
@@ -238,6 +256,7 @@ func plainFilePath(candidate string) bool {
 	return eligibleFilePath(basePath, locator != nil)
 }
 
+// eligibleFilePath rejects directories, dot segments, and domain-like prefixes before checking file names.
 func eligibleFilePath(basePath string, hasLocator bool) bool {
 	if basePath == "" || strings.HasSuffix(basePath, "/") {
 		return false
@@ -258,6 +277,7 @@ func eligibleFilePath(basePath string, hasLocator bool) bool {
 	return knownFileName(base)
 }
 
+// imageExtension reports whether ext is a supported local image file extension.
 func imageExtension(ext string) bool {
 	switch ext {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg":
@@ -266,6 +286,7 @@ func imageExtension(ext string) bool {
 	return false
 }
 
+// knownFileName reports whether base matches a recognized filename or file extension.
 func knownFileName(base string) bool {
 	switch base {
 	case "Makefile", "Dockerfile", "go.mod", "go.sum":

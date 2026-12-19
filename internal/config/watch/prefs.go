@@ -15,8 +15,10 @@ import (
 
 // ThemePreferences contains the monitor's theme preference and the path it came from.
 type ThemePreferences struct {
+	// Theme holds the configured theme name when set in terminal_monitor.theme.
 	Theme mo.Option[string]
-	Path  string
+	// Path is the resolved configuration file path inspected for preferences.
+	Path string
 }
 
 // LoadThemePreference reads only the watch theme preference from the selected Subfleet configuration.

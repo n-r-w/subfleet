@@ -12,12 +12,13 @@ import (
 
 // handle owns the native process and the ordered reader for one conversation.
 type handle struct {
-	process    *proc.Process
-	readerDone chan struct{}
-	transport  *submission.Transport
-	ops        operations
+	process    *proc.Process         // Spawned Pi RPC child process.
+	readerDone chan struct{}         // Closed when readProtocol exits.
+	transport  *submission.Transport // Correlated RPC command transport for the process.
+	ops        operations            // Version-routed lifecycle operations for this handle.
 }
 
+// handle satisfies the execution AgentHandle contract.
 var _ executionuc.AgentHandle = (*handle)(nil)
 
 // launchHandle starts the Pi CLI and its protocol reader.

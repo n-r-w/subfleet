@@ -13,6 +13,7 @@ import (
 	_ "modernc.org/sqlite" // Register the SQLite driver for read-only native status queries.
 )
 
+// Native conversation_summaries.status values for idle and running detection.
 const (
 	idleStatus    = "CASCADE_RUN_STATUS_IDLE"    // idleStatus identifies an idle native run.
 	runningStatus = "CASCADE_RUN_STATUS_RUNNING" // runningStatus identifies foreground native work.
@@ -20,10 +21,10 @@ const (
 
 // Summary contains the native SQLite evidence needed for attribution and idle detection.
 type Summary struct {
-	Status       string `json:"status"`
-	NotFullyIdle int    `json:"not_fully_idle"`
-	StepCount    int64  `json:"step_count"`
-	Killed       int    `json:"killed"`
+	Status       string `json:"status"`         // Status is the native run status string.
+	NotFullyIdle int    `json:"not_fully_idle"` // NotFullyIdle counts active background work preventing idle.
+	StepCount    int64  `json:"step_count"`     // StepCount tracks the total recorded conversation steps.
+	Killed       int    `json:"killed"`         // Killed is nonzero once the conversation has been killed.
 }
 
 // Idle reports that both the foreground and background are idle.

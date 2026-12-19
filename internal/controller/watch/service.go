@@ -25,7 +25,9 @@ const (
 
 // ThemePreference holds raw theme selection inputs loaded from configuration.
 type ThemePreference struct {
-	Theme      mo.Option[string]
+	// Theme holds the optional configured theme name.
+	Theme mo.Option[string]
+	// ConfigPath identifies the configuration file shown in invalid-theme errors.
 	ConfigPath string
 }
 

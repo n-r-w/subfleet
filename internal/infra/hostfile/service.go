@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
 )
 
+// maxSymlinkHops bounds symlink redirection depth during path resolution.
 const maxSymlinkHops = 40
 
 // PathDenier evaluates a clean absolute path without filesystem access.
@@ -111,6 +112,7 @@ func (s *Service) resolve(path string, hops int) (string, error) {
 	}
 }
 
+// hostError wraps OS filesystem errors with domain sentinel causes while preserving the original error.
 func hostError(err error) error {
 	var kind error
 	switch {

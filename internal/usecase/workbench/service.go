@@ -56,12 +56,14 @@ func New(c Catalog, d Directories, r Inspection, e Execution, f Fleet) *Service 
 	}
 }
 
+// Operator recovery guidance messages returned in CommandError responses.
 const (
 	review   = "Review the current selection and try again."
 	invalid  = "Correct this field and try again."
 	conflict = "Refresh this task and check the previous submission."
 )
 
+// reject wraps a cause in a web.CommandError carrying the offending field and recovery action.
 func reject(field string, cause error, action string) error {
 	return web.CommandError{
 		Cause:    cause,
@@ -157,6 +159,7 @@ func (s *Service) MessageImage(ctx context.Context, id, part string) ([]byte, er
 	return image, err
 }
 
+// intent computes the idempotency digest and chat.Intent for a workbench command.
 func intent(c web.Command) chat.Intent {
 	h := sha256.New()
 	for _, v := range []string{
@@ -237,6 +240,7 @@ func (s *Service) Execute(ctx context.Context, c web.Command) (chat.Receipt, err
 	return r, err
 }
 
+// create revalidates workspace resolution, optional workflow, and Git scope before creating a chat.
 func (s *Service) create(ctx context.Context, i chat.Intent, c web.Command) (chat.Receipt, error) {
 	w, err := s.ResolveWorkspace(ctx, c.Workspace)
 	if err != nil {
@@ -269,10 +273,13 @@ func (s *Service) create(ctx context.Context, i chat.Intent, c web.Command) (cha
 
 // ConflictError reports the admission state against which a command was declined.
 type ConflictError struct {
-	Cause   error
-	Field   string
-	Current mo.Option[chat.State]
+	Cause   error                 // Underlying error explaining why the command was declined.
+	Field   string                // Command field implicated in the conflict.
+	Current mo.Option[chat.State] // Current chat state observed during admission, when available.
 }
 
+// Error returns the underlying conflict cause message.
 func (e ConflictError) Error() string { return e.Cause.Error() }
+
+// Unwrap exposes the underlying conflict cause error.
 func (e ConflictError) Unwrap() error { return e.Cause }

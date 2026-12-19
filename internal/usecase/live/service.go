@@ -22,12 +22,18 @@ import (
 
 // Service owns observation snapshots, never execution eligibility.
 type Service struct {
-	mu         sync.Mutex
-	wake       chan struct{}
+	// mu guards all fields below.
+	mu sync.Mutex
+	// wake is closed and replaced whenever committed state or faults change.
+	wake chan struct{}
+	// chatFaults tracks active chat durability failures keyed by session ID.
 	chatFaults map[string]chat.State
-	faults     map[string]delegation.View
-	hints      map[string]execution.AttachHint
-	history    map[string]map[chan struct{}]struct{}
+	// faults tracks active execution write faults keyed by session ID.
+	faults map[string]delegation.View
+	// hints tracks live attach hints keyed by session ID.
+	hints map[string]execution.AttachHint
+	// history maps session IDs to coalescing wakeup channels for history subscribers.
+	history map[string]map[chan struct{}]struct{}
 }
 
 var (

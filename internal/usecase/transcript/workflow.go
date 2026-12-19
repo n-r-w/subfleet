@@ -17,6 +17,7 @@ const (
 	// workflowOpExit identifies the workflow_exit MCP tool.
 	workflowOpExit = "workflow_exit"
 
+	// Backend title prefixes stripped when canonicalizing recorded MCP tool names.
 	workflowMCPTitlePrefix  = "MCP Tool "
 	workflowRunTitlePrefix  = "Run "
 	workflowExecuteToolName = "execute"
@@ -66,6 +67,7 @@ func matchMCPToolOp(tool, subject string, ops []string) string {
 	return ""
 }
 
+// matchesToolOp reports whether name equals op or ends with a separator followed by op.
 func matchesToolOp(name, op string) bool {
 	if name == op {
 		return true
@@ -159,6 +161,7 @@ func (p *Projector) suppressMatchingTool(index int) {
 	}
 }
 
+// workflowEntryStatus maps workflow exits to StatusSuccess and all other transitions to StatusInfo.
 func workflowEntryStatus(kind workflow.EventKind) EntryStatus {
 	if kind == workflow.EventExit {
 		return StatusSuccess

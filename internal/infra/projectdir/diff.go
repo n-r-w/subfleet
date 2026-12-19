@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
+// Git diff arguments and numstat markers.
 const (
 	diffCommand       = "diff"
 	sourcePrefix      = "--src-prefix=a/"
@@ -28,6 +29,7 @@ const (
 	binaryMarker      = "-"
 )
 
+// inspectFile classifies worktree previewability and counts lines for untracked text files.
 func inspectFile(dir *os.Root, file *review.Change) {
 	if file.Preview != review.Text || file.Worktree.Status == "" || file.Worktree.Status == deleted {
 		return
@@ -53,8 +55,10 @@ func inspectFile(dir *os.Root, file *review.Change) {
 	}
 }
 
+// binaryData reports whether data contains a NUL byte or invalid UTF-8.
 func binaryData(data []byte) bool { return bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) }
 
+// diffArgs builds standard Git diff flags for index or worktree inspection.
 func diffArgs(index, counts bool) []string {
 	args := []string{
 		diffCommand,
@@ -75,6 +79,7 @@ func diffArgs(index, counts bool) []string {
 	return append(args, endOptions)
 }
 
+// layerPaths returns the literal Git paths required to diff file in the selected layer.
 func layerPaths(file *review.Change, index bool) []string {
 	if file.Preview != review.Text {
 		return nil
@@ -125,6 +130,7 @@ func countLines(ctx context.Context, root string, files []review.Change, index b
 	return readCounts(ctx, root, args, batch, index)
 }
 
+// readCounts runs git diff --numstat and attaches line counts to matching batch entries.
 func readCounts(ctx context.Context, root string, args []string, batch map[string]*review.Change, index bool) error {
 	out, err := gitOutput(ctx, root, nil, maxGitOutput, args...)
 	if err != nil {
@@ -208,6 +214,7 @@ func (s *Review) Patch(ctx context.Context, root, path string) (review.Diff, err
 	return result, nil
 }
 
+// layerPatch reads the unified diff for file in the index or worktree layer.
 func layerPatch(ctx context.Context, root string, file *review.Change, index bool) ([]byte, error) {
 	if !index && file.Worktree.Status == untracked {
 		return addition(ctx, root, file.Path)

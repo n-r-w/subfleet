@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 )
 
+// reviewDir returns a symlink-resolved temporary directory for review integration tests.
 func reviewDir(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -26,6 +27,7 @@ func reviewDir(t *testing.T) string {
 	return dir
 }
 
+// writeReviewFile creates parent directories and writes content to path inside dir.
 func writeReviewFile(t *testing.T, dir, path, content string) {
 	t.Helper()
 	file := filepath.Join(dir, path)

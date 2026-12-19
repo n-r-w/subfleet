@@ -30,28 +30,46 @@ var (
 
 // Run binds progress to an immutable expanded definition.
 type Run struct {
-	ID                    string
-	TaskDescription       string
-	Definition            Definition
-	Revision              int64
-	Status                string
-	Route                 []string
-	Visited               map[string]bool
+	// ID is the unique identifier for this workflow run.
+	ID string
+	// TaskDescription describes the task assigned to this run.
+	TaskDescription string
+	// Definition is the compiled immutable workflow graph executed by this run.
+	Definition Definition
+	// Revision increments on every state change for optimistic concurrency.
+	Revision int64
+	// Status is the current lifecycle status (active, failed, exited, or replaced).
+	Status string
+	// Route records the active stage path from the initial stage to the current stage.
+	Route []string
+	// Visited tracks every stage ID entered at least once during this run.
+	Visited map[string]bool
+	// LastGround and LastBasis record the ground and rationale of the most recent transition.
 	LastGround, LastBasis mo.Option[string]
-	Reason, Successor     mo.Option[string]
-	UpdatedAt             time.Time
+	// Reason holds the exit rationale; Successor holds the replacement run ID when replaced.
+	Reason, Successor mo.Option[string]
+	// UpdatedAt is the UTC timestamp of the latest state change.
+	UpdatedAt time.Time
 }
 
 // StageProjection is the transport-agnostic view of a run's current stage and eligible moves.
 type StageProjection struct {
-	ID           string
-	Goal         string
-	Prompt       string
+	// ID is the current stage identifier.
+	ID string
+	// Goal is the current stage objective when the run is active.
+	Goal string
+	// Prompt holds the stage instructions when full projection is requested on an active run.
+	Prompt string
+	// SharedPrompt holds the workflow-level shared instructions when full projection is requested.
 	SharedPrompt string
-	Final        bool
-	FinalActive  bool
-	Active       bool
-	Transitions  []Transition
+	// Final reports whether the current stage is marked final in the definition.
+	Final bool
+	// FinalActive reports whether the run is both active and currently on a final stage.
+	FinalActive bool
+	// Active reports whether the run is still active.
+	Active bool
+	// Transitions lists the moves currently permitted from the current stage.
+	Transitions []Transition
 }
 
 // Stage returns the stage at the tip of the retained route.

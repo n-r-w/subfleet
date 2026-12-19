@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/requests"
 )
 
+// Tool prefix, permission kind, metadata key, and diagnostic templates for permission decisions.
 const (
 	interactionToolPrefix = "interaction_"
 	permissionAllowOnce   = "allow_once"

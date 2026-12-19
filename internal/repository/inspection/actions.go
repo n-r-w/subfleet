@@ -17,8 +17,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
+// verifiedTools lists the delegation MCP tools projected into task action history.
 const verifiedTools = `('` + delegation.Start + `','` + delegation.Send + `','` + delegation.Wait + `')`
 
+// outstandingWait matches a wait tool invocation that does not yet have a recorded tool_result row.
 const outstandingWait = `w.tool='` + delegation.Wait + `' AND NOT EXISTS (
  SELECT 1 FROM session_activity r WHERE r.call_id=w.id AND r.phase='tool_result')`
 

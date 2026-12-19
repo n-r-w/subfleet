@@ -6,6 +6,7 @@ import (
 	"strings"
 )
 
+// Pseudo-XML tags, format templates, rule sentences, and capacity hints for client hook messages.
 const (
 	subfleetOpenTag             = "<subfleet>"
 	subfleetCloseTag            = "</subfleet>"
@@ -83,8 +84,10 @@ const (
 
 // formatOptions controls how hook rules adapt to caller token semantics and tool visibility.
 type formatOptions struct {
+	// WorkflowTakesToken reports whether workflow_* calls accept orchestrator_token.
 	WorkflowTakesToken bool
-	ManagedByHooks     bool
+	// ManagedByHooks reports whether discovery tools are hidden because hooks supply catalogs.
+	ManagedByHooks bool
 }
 
 // formatSessionStart builds a structured pseudo-XML system message for SessionStart hooks.

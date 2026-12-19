@@ -24,7 +24,7 @@ const (
 // Client calls the local Subfleet daemon's generated hook HTTP endpoints.
 type Client struct {
 	client   *operator.ClientWithResponses
-	setupErr error
+	setupErr error // setupErr stores a lazy endpoint or client construction failure.
 }
 
 var _ clienthook.DaemonClient = (*Client)(nil)
@@ -136,6 +136,7 @@ func (c *Client) Restore(
 	return mapRestoreResponse(*resp.JSON200), nil
 }
 
+// mapSessionStartResponse converts the generated session-start DTO to the usecase response type.
 func mapSessionStartResponse(resp operator.HookSessionStartResponse) clienthook.SessionStartResponse {
 	return clienthook.SessionStartResponse{
 		OrchestratorInstructions: lo.FromPtr(resp.OrchestratorInstructions),
@@ -145,6 +146,7 @@ func mapSessionStartResponse(resp operator.HookSessionStartResponse) clienthook.
 	}
 }
 
+// mapRestoreResponse converts the generated restore DTO to the usecase response type.
 func mapRestoreResponse(resp operator.HookRestoreResponse) clienthook.RestoreResponse {
 	run := mo.None[clienthook.WorkflowRun]()
 	if resp.WorkflowRun != nil {
@@ -160,6 +162,7 @@ func mapRestoreResponse(resp operator.HookRestoreResponse) clienthook.RestoreRes
 	}
 }
 
+// mapSubagents converts generated hook subagent entries to usecase values.
 func mapSubagents(in []operator.HookSubagent) []clienthook.Subagent {
 	if len(in) == 0 {
 		return nil
@@ -174,6 +177,7 @@ func mapSubagents(in []operator.HookSubagent) []clienthook.Subagent {
 	return out
 }
 
+// mapWorkflows converts generated hook workflow entries to usecase values.
 func mapWorkflows(in []operator.HookWorkflow) []clienthook.Workflow {
 	if len(in) == 0 {
 		return nil
@@ -188,6 +192,7 @@ func mapWorkflows(in []operator.HookWorkflow) []clienthook.Workflow {
 	return out
 }
 
+// mapSessions converts generated hook session statuses to usecase values.
 func mapSessions(in []operator.HookSubagentStatus) []clienthook.SubagentStatus {
 	if len(in) == 0 {
 		return nil
@@ -204,6 +209,7 @@ func mapSessions(in []operator.HookSubagentStatus) []clienthook.SubagentStatus {
 	return out
 }
 
+// mapWorkflowRun converts a generated hook workflow run to the usecase type.
 func mapWorkflowRun(in operator.HookWorkflowRun) clienthook.WorkflowRun {
 	return clienthook.WorkflowRun{
 		RunID:        in.RunId,
@@ -216,6 +222,7 @@ func mapWorkflowRun(in operator.HookWorkflowRun) clienthook.WorkflowRun {
 	}
 }
 
+// mapWorkflowStage converts a generated hook workflow stage and its edges to the usecase type.
 func mapWorkflowStage(in operator.HookWorkflowStage) clienthook.WorkflowStage {
 	var transitions []clienthook.WorkflowEdge
 	if len(in.Transitions) > 0 {

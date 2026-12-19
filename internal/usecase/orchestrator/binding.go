@@ -9,14 +9,19 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
-// The live map key identifies one open attempt. Only the handle verifier is durable.
+// bridgeListing maps a live attempt key to its durable verifier and one-shot discovery callback.
 type bridgeListing struct {
+	// verifier is the durable hash stored for the managed handle.
 	verifier string
-	publish  func([]string)
+	// publish records the discovered tool inventory once and is cleared afterward.
+	publish func([]string)
 }
 
+// attemptDiscovery holds the readiness signal and discovered tool names for one launch attempt.
 type attemptDiscovery struct {
+	// ready is closed when this attempt publishes its tool list.
 	ready chan struct{}
+	// tools stores the tool names reported by the attempt's tools/list call.
 	tools []string
 }
 

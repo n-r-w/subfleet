@@ -14,11 +14,16 @@ import (
 
 // httpRuntime keeps reload replies on the HTTP listener while other transports drain.
 type httpRuntime struct {
-	serving chan struct{} // Closed once net/http owns the bound listener.
-	server  *http.Server
-	mu      sync.Mutex
-	conns   map[net.Conn]chan struct{} // A nonnil channel tracks an HTTP/1.x reload until flush or connection teardown.
-	forced  bool
+	// serving is closed once net/http owns the bound listener.
+	serving chan struct{}
+	// server is the underlying net/http server managed by this runtime.
+	server *http.Server
+	// mu guards conns and forced.
+	mu sync.Mutex
+	// conns tracks active connections; a non-nil channel marks an in-flight HTTP/1.x reload.
+	conns map[net.Conn]chan struct{}
+	// forced reports whether ordinary connections are being force-closed during shutdown.
+	forced bool
 }
 
 // httpConnKey identifies the net/http connection behind one request.
@@ -95,6 +100,7 @@ func (h *httpRuntime) trackConnection(conn net.Conn, state http.ConnState) {
 // reloadWriter bounds socket writes when the generated response visitor starts writing its encoded reply.
 type reloadWriter struct {
 	http.ResponseWriter
+	// timeout bounds the socket write deadline applied when headers are written.
 	timeout time.Duration
 }
 

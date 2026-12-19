@@ -17,8 +17,10 @@ type runsDue struct{}
 
 // runCollection carries one completed workflow query.
 type runCollection struct {
+	// runs holds the fetched workflow runs when err is nil.
 	runs []viewdata.WorkflowRun
-	err  error
+	// err reports a failed workflow runs query.
+	err error
 }
 
 // runPane shows the runs list on the left and the selected run's chronology on the right.

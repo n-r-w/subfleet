@@ -15,6 +15,7 @@ import (
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// Initial prompt numbering and SQL statements for session creation, updates, events, and turn results.
 const (
 	firstTurn     = 1 // firstTurn is the prompt number for initial submission.
 	insertSession = `INSERT INTO sessions(
@@ -45,16 +46,26 @@ const (
 
 // launchRecord is the common immutable portion of a saved launch.
 type launchRecord struct {
-	Agent            string   `json:"agent"`
-	Backend          string   `json:"backend"`
-	Depth            uint64   `json:"depth"`
-	IdleTTLSeconds   int      `json:"idle_ttl_seconds"`
-	Model            string   `json:"model"`
-	Thinking         string   `json:"thinking"`
-	Instructions     string   `json:"instructions"`
-	InstructionsFile string   `json:"instructions_file"`
-	Tools            []string `json:"tools"`
-	ExcludeTools     []string `json:"exclude_tools"`
+	// Agent identifies the configured agent role name.
+	Agent string `json:"agent"`
+	// Backend identifies the execution backend backing the agent role.
+	Backend string `json:"backend"`
+	// Depth records the delegation depth of the session.
+	Depth uint64 `json:"depth"`
+	// IdleTTLSeconds is the idle timeout in seconds before releasing the runtime.
+	IdleTTLSeconds int `json:"idle_ttl_seconds"`
+	// Model is the configured model override, if any.
+	Model string `json:"model"`
+	// Thinking is the configured thinking/reasoning setting, if any.
+	Thinking string `json:"thinking"`
+	// Instructions holds inline role instructions captured at launch.
+	Instructions string `json:"instructions"`
+	// InstructionsFile holds the path to role instructions file captured at launch.
+	InstructionsFile string `json:"instructions_file"`
+	// Tools lists tools explicitly allowed for the session.
+	Tools []string `json:"tools"`
+	// ExcludeTools lists tools explicitly excluded from the session.
+	ExcludeTools []string `json:"exclude_tools"`
 }
 
 // CreateSession atomically reserves owner-local and global identities and the first history entry.

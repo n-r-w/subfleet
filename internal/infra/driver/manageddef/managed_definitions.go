@@ -29,10 +29,14 @@ var managedSuffix = regexp.MustCompile(`^[a-z0-9-]+-[a-f0-9]{8}$`)
 
 // ManagedDefinition is the immutable file content, extension, and generated name for one role.
 type ManagedDefinition struct {
-	Name      string `json:"name"`
+	// Name is the deterministic filename stem without its extension.
+	Name string `json:"name"`
+	// Extension is the validated filename suffix including its leading dot.
 	Extension string `json:"extension"`
-	Dir       string `json:"dir"`
-	Content   string `json:"content"`
+	// Dir is the absolute directory where the definition file resides.
+	Dir string `json:"dir"`
+	// Content is the exact file body materialized at Path.
+	Content string `json:"content"`
 }
 
 // ValidDefinitionExtension checks that a definition suffix is a safe local filename suffix.
@@ -145,13 +149,17 @@ func (d ManagedDefinition) checkExisting(path string) error {
 
 // installedDefinition proves the daemon installed this file with exactly these bytes.
 type installedDefinition struct {
-	file   os.FileInfo
+	// file records the inode, size, and mtime returned when the daemon created the file.
+	file os.FileInfo
+	// digest is the SHA-256 hash of the materialized content.
 	digest [sha256.Size]byte
 }
 
 // ManagedDefinitionStore tracks exclusively created managed definitions for safe pruning.
 type ManagedDefinitionStore struct {
-	mu        sync.Mutex
+	// mu guards installed across concurrent Record, Empty, and Prune calls.
+	mu sync.Mutex
+	// installed maps canonicalized file paths to daemon-created file identities and digests.
 	installed map[string]installedDefinition
 }
 

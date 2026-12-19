@@ -130,6 +130,7 @@ func TestBuildUninstallHooksStateEdits(t *testing.T) {
 	t.Run("deletes subfleet slot when untrusted third-party shifts into it", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange a before/after shift where an untrusted hook moves into Subfleet's trusted slot.
 		const (
 			k0 = "/codex/hooks.json:session_start:0:0"
 			k1 = "/codex/hooks.json:session_start:1:0"
@@ -163,6 +164,7 @@ func TestBuildUninstallHooksStateEdits(t *testing.T) {
 	t.Run("rejects mismatched non-Subfleet hook counts and checks helper rules", func(t *testing.T) {
 		t.Parallel()
 
+		// Act & Assert mismatched non-Subfleet hook counts fail with a descriptive error.
 		svc := New(nil, nil, testSessionIDEnv)
 		_, err := svc.buildUninstallHooksStateEdits(
 			[]HookEntry{makeTestHookEntry("k0", "sessionStart", "echo a", "")},
@@ -182,6 +184,7 @@ func TestBuildUninstallHooksStateEdits(t *testing.T) {
 		require.True(t, svc.isSubfleetCommand("/bin/subfleet hook codex pre-tool"))
 		require.Equal(t, "unmatched:key", extractHookKeySuffix("unmatched:key", "/other/path"))
 
+		// Act & Assert stale Subfleet hook state keys are deleted during install.
 		staleEdits, staleErr := svc.buildInstallHooksStateEdits(
 			ConfigSnapshot{
 				Existed:           true,
@@ -374,6 +377,7 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 	t.Run("live install writes hooks, calls batchWrite, writes profile, and returns actions", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange mocked store, app-server, and RPC session for a fresh live install.
 		ctrl := gomock.NewController(t)
 		store := NewMockStore(ctrl)
 		appServer := NewMockAppServer(ctrl)
@@ -494,6 +498,7 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 	t.Run("uninstall restores original hooks.json when config/batchWrite fails", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange mocked store and RPC session where config/batchWrite fails after writing hooks.json.
 		ctrl := gomock.NewController(t)
 		store := NewMockStore(ctrl)
 		appServer := NewMockAppServer(ctrl)
@@ -549,6 +554,7 @@ func TestServiceInstallAndUninstall(t *testing.T) {
 	t.Run("uninstall short-circuits without spawning app-server when directory is absent", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange mocked store reporting a missing CODEX_HOME directory.
 		ctrl := gomock.NewController(t)
 		store := NewMockStore(ctrl)
 		appServer := NewMockAppServer(ctrl)

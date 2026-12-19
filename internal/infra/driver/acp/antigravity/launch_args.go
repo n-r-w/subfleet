@@ -6,6 +6,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp"
 )
 
+// CLI subcommand, flags, and slice capacity used when launching agy acp.
 const (
 	acpSubcommand      = "acp"
 	skipPermsFlag      = "--dangerously-skip-permissions"

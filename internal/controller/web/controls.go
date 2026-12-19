@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 )
 
+// mapSelection converts an optional model/thinking selection to its Web API pointer.
 func mapSelection(value mo.Option[chat.Selection]) *webapi.WebSelection {
 	v, ok := value.Get()
 	if !ok {
@@ -22,6 +23,7 @@ func mapSelection(value mo.Option[chat.Selection]) *webapi.WebSelection {
 	}
 }
 
+// mapControls projects chat capabilities, revisions, and queued messages for the UI.
 func mapControls(s chat.State) *webapi.WebControls {
 	c := s.Controls
 	caps := c.Capabilities
@@ -94,6 +96,7 @@ func (s *Service) QueueMessage(
 	}
 }
 
+// queueItemCommand builds a versioned Command targeting a single queued message.
 func queueItemCommand(kind, operation, task, text string, item, revision int64) Command {
 	cmd := taskCommand(kind, operation, task, text)
 	cmd.ItemID = item

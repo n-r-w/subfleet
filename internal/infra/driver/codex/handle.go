@@ -18,16 +18,24 @@ import (
 
 // handle owns the native process and its serialized protocol loop.
 type handle struct {
-	process  *proc.Process
+	// process owns the spawned Codex app-server subprocess and stdio pipes.
+	process *proc.Process
+	// commands serializes caller operations into the protocol loop goroutine.
 	commands chan command
-	frames   chan framing.Envelope
+	// frames delivers decoded JSON-RPC envelopes from scan to the protocol loop.
+	frames chan framing.Envelope
+	// scanDone closes after scan finishes reading stdout and stores scanErr.
 	scanDone chan struct{}
-	done     chan struct{}
-	cancel   context.CancelFunc
-	request  executionuc.LaunchRequest
-	events   chan<- executionuc.DriverEvent
-	scanErr  error // scanErr is published by closing frames.
-	endErr   error // endErr is published by closing done.
+	// done closes after the protocol loop exits and stores endErr.
+	done chan struct{}
+	// cancel terminates scan and the protocol loop on Close.
+	cancel context.CancelFunc
+	// request holds the launch identity and epoch bound to this handle.
+	request executionuc.LaunchRequest
+	// events is the outbound driver event stream owned by the caller.
+	events  chan<- executionuc.DriverEvent
+	scanErr error // scanErr is published by closing frames.
+	endErr  error // endErr is published by closing done.
 }
 
 var (
@@ -38,46 +46,67 @@ var (
 
 // command holds one worker operation and an ordered reply after its observations.
 type command struct {
-	ctx       context.Context
-	kind      commandKind
+	// ctx bounds the caller's RPC wait for this operation.
+	ctx context.Context
+	// kind selects which protocol loop branch executes this command.
+	kind commandKind
+	// backendID carries the saved native thread ID for resumeCommand.
 	backendID string
-	input     executionuc.Input
-	action    chat.Action
+	// input carries text and image payloads for submitCommand or steerCommand.
+	input executionuc.Input
+	// action carries the steering text and attempt identity for steerCommand.
+	action chat.Action
+	// selection carries the requested model and thinking effort for settingsCommand.
 	selection chat.Selection
-	result    chan commandResult
+	// result receives the command's ordered reply and any drained events.
+	result chan commandResult
 }
 
 // commandKind identifies which operation the protocol loop owns.
 type commandKind uint8
 
 const (
-	resumeCommand commandKind = iota // resumeCommand negotiates and verifies a saved thread.
-	submitCommand                    // submitCommand acquires as needed and submits the prompt.
-	steerCommand
-	settingsCommand
-	interruptCommand // interruptCommand drains an identified active turn.
+	resumeCommand    commandKind = iota // resumeCommand negotiates and verifies a saved thread.
+	submitCommand                       // submitCommand acquires as needed and submits the prompt.
+	steerCommand                        // steerCommand submits guidance into the active turn.
+	settingsCommand                     // settingsCommand updates model and thinking on an idle thread.
+	interruptCommand                    // interruptCommand drains an identified active turn.
 )
 
 // commandResult carries the final drain and original cause back to the worker.
 type commandResult struct {
+	// drained holds events collected during an explicit interrupt drain.
 	drained []executionuc.DriverEvent
-	err     error
+	// err is the command outcome, if any.
+	err error
 }
 
 // protocol is the sole owner of RPC correlation, native identity and emitted event order.
 type protocol struct {
-	handle     *handle
-	plan       launch.Plan
-	ops        operations
-	transport  codexsession.Transport
+	// handle owns the underlying subprocess, channels, and outbound event stream.
+	handle *handle
+	// plan holds the resolved launch settings and optional managed bridge configuration.
+	plan launch.Plan
+	// ops holds the version-routed lifecycle callbacks for this session.
+	ops operations
+	// transport manages correlated JSON-RPC framing over the app-server pipes.
+	transport codexsession.Transport
+	// submission tracks turn submission, steering, and interruption state.
 	submission submission.State
-	active     settlement.ObservedTurn
-	thread     string
-	seen       map[string]struct{}
-	uncertain  error
-	loss       error
-	draining   bool
-	drained    []executionuc.DriverEvent
+	// active tracks observations for the currently executing native turn.
+	active settlement.ObservedTurn
+	// thread is the acquired native Codex thread identifier.
+	thread string
+	// seen records native turn IDs already accepted to reject duplicates.
+	seen map[string]struct{}
+	// uncertain retains an ambiguous submission error that fences further turns.
+	uncertain error
+	// loss retains the terminal transport or process failure, if observed.
+	loss error
+	// draining routes emitted events into drained during an explicit interrupt.
+	draining bool
+	// drained accumulates events emitted while draining is true.
+	drained []executionuc.DriverEvent
 }
 
 // startHandle starts the stdout decoder and the protocol owner for one process.
@@ -174,6 +203,7 @@ func (h *handle) execute(
 	})
 }
 
+// runCommand dispatches cmd to the protocol loop with an RPC timeout and returns its result.
 func (h *handle) runCommand(ctx context.Context, cmd command) commandResult {
 	ctx, cancel := context.WithTimeout(ctx, framing.RPCTimeout)
 	defer cancel()
@@ -306,6 +336,7 @@ func (h *handle) run(ctx context.Context, plan launch.Plan, ops operations) {
 	h.endErr = errors.Join(s.loss, ctx.Err())
 }
 
+// selectSettings applies a model and effort change only while no native turn is active.
 func (s *protocol) selectSettings(ctx context.Context, choice chat.Selection) error {
 	if s.active.ActiveTurnID() != "" {
 		return executionuc.ErrStaleHandle

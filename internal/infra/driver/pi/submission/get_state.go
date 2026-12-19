@@ -16,22 +16,22 @@ import (
 
 // nativeState identifies the transcript Pi loaded, rather than the ID requested at startup.
 type nativeState struct {
-	ID         string      `json:"sessionId"`
-	File       string      `json:"sessionFile"`
-	Messages   int         `json:"messageCount"`
-	Streaming  bool        `json:"isStreaming"`
-	Pending    int         `json:"pendingMessageCount"`
-	Compacting bool        `json:"isCompacting"`
-	Model      nativeModel `json:"model"`
-	Thinking   string      `json:"thinkingLevel"`
+	ID         string      `json:"sessionId"`           // Active native conversation ID.
+	File       string      `json:"sessionFile"`         // Absolute path to the persisted transcript file.
+	Messages   int         `json:"messageCount"`        // Number of messages currently loaded in memory.
+	Streaming  bool        `json:"isStreaming"`         // Whether Pi is currently generating a turn.
+	Pending    int         `json:"pendingMessageCount"` // Number of queued pending messages.
+	Compacting bool        `json:"isCompacting"`        // Whether Pi is compacting conversation history.
+	Model      nativeModel `json:"model"`               // Currently selected model metadata.
+	Thinking   string      `json:"thinkingLevel"`       // Currently active thinking level.
 }
 
 // nativeHeader is the first record of a persisted Pi conversation.
 type nativeHeader struct {
-	Type    string    `json:"type"`
-	ID      string    `json:"id"`
-	CWD     string    `json:"cwd"`
-	Created time.Time `json:"timestamp"`
+	Type    string    `json:"type"`      // Record type discriminator ("session").
+	ID      string    `json:"id"`        // Persisted conversation UUID.
+	CWD     string    `json:"cwd"`       // Project working directory recorded at creation.
+	Created time.Time `json:"timestamp"` // Creation timestamp of the session file.
 }
 
 // ConfirmResume implements Pi's get_state resume verification.

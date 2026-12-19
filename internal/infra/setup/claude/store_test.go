@@ -133,6 +133,7 @@ func TestPlanMCPInstallAndUninstall(t *testing.T) {
 	t.Run("rejects null and non-object JSON without panicking", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange malformed, null, and non-object JSON inputs.
 		badInputs := []struct {
 			name string
 			raw  string
@@ -142,6 +143,7 @@ func TestPlanMCPInstallAndUninstall(t *testing.T) {
 			{name: "null mcpServers", raw: `{"mcpServers": null}`},
 			{name: "array mcpServers", raw: `{"mcpServers": []}`},
 		}
+		// Act & Assert both install and uninstall reject each invalid input.
 		for _, tc := range badInputs {
 			t.Run("install/"+tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -297,6 +299,7 @@ func TestPlanHooksInstallAndUninstall(t *testing.T) {
 	t.Run("rejects null and malformed JSON without panicking", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange malformed, null, and non-object JSON inputs.
 		badInputs := []struct {
 			name string
 			raw  string
@@ -308,6 +311,7 @@ func TestPlanHooksInstallAndUninstall(t *testing.T) {
 			{name: "non-array event", raw: `{"hooks": {"SessionStart": {}}}`},
 			{name: "null group in event", raw: `{"hooks": {"SessionStart": [null]}}`},
 		}
+		// Act & Assert both install and uninstall reject each invalid input.
 		for _, tc := range badInputs {
 			t.Run("install/"+tc.name, func(t *testing.T) {
 				t.Parallel()

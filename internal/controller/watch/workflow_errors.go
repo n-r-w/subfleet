@@ -14,8 +14,10 @@ type errorsDue struct{}
 
 // errorCollection carries one result from the scoped workflow error window.
 type errorCollection struct {
+	// failures holds the fetched workflow errors when err is nil.
 	failures []viewdata.WorkflowError
-	err      error
+	// err reports a failed workflow errors query.
+	err error
 }
 
 // errorPane shows one recent failure with its own operation and attribution.

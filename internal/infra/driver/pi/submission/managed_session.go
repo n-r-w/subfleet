@@ -20,6 +20,7 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// Managed Pi RPC method names, tool prefixes, and content delimiters.
 const (
 	getModels       = "get_available_models"
 	getLevels       = "get_available_thinking_levels"
@@ -33,25 +34,28 @@ const (
 	modelSeparator  = "/"
 )
 
+// readiness carries the extension bootstrap handshake report echoed with the launch nonce.
 type readiness struct {
-	Nonce     string                 `json:"nonce"`
-	Tools     []string               `json:"tools"`
-	Selection mo.Option[nativeState] `json:"selection"`
+	Nonce     string                 `json:"nonce"`     // Launch-scoped nonce authenticating the report.
+	Tools     []string               `json:"tools"`     // Active Subfleet tool names exposed by Pi.
+	Selection mo.Option[nativeState] `json:"selection"` // Saved branch selection for inline-key restores.
 }
 
+// startupDiagnostics collects redacted startup notices and terminal failure evidence.
 // The ordered reader can report a terminal failure to the actor before Qualify
 // sees readerDone. Both paths need the same startup evidence.
 type startupDiagnostics struct {
-	mu       sync.Mutex
-	proof    string
-	finished bool
-	notices  []string
-	failure  error
+	mu       sync.Mutex // Guards finished, notices, and failure.
+	proof    string     // Session proof token redacted from logged diagnostics.
+	finished bool       // True after Qualify finishes and consumes startup evidence.
+	notices  []string   // Redacted warning/error notices observed during startup.
+	failure  error      // First reader failure recorded before startup finished.
 }
 
 // Pi may truncate an HTTP error body inside a quoted header or its array.
 const quotedHeaderPattern = `"(?:\\.|[^"\\])*(?:"|$)`
 
+// Redaction patterns for HTTP error bodies and credential headers in startup notices.
 var (
 	noticeHTTPBody   = regexp.MustCompile(`(?m)(MCP HTTP request failed with status \d+):[^\r\n]*`)
 	noticeCredential = regexp.MustCompile(`(?i)\b((?:authorization|(?:x-)?api-key)"?\s*:\s*|bearer[ \t]+)` +
@@ -59,6 +63,7 @@ var (
 		`|(?:(?:bearer|basic|token|apikey)[ \t]+)?[^"\s,;}]+)`)
 )
 
+// sanitize strips the launch proof, HTTP error bodies, and credential values from diagnostic text.
 func (d *startupDiagnostics) sanitize(message string) string {
 	if d.proof != "" {
 		message = strings.ReplaceAll(message, d.proof, redactedProof)
@@ -67,6 +72,7 @@ func (d *startupDiagnostics) sanitize(message string) string {
 	return noticeCredential.ReplaceAllString(message, "${1}"+redactedProof)
 }
 
+// readerFailure records a pre-qualification reader error and attaches collected startup notices.
 func (d *startupDiagnostics) readerFailure(err error) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -80,6 +86,7 @@ func (d *startupDiagnostics) readerFailure(err error) error {
 	return joinDiagnostic(err, strings.Join(d.notices, "\n"))
 }
 
+// finish merges any reader failure and startup notices once, then marks diagnostics complete.
 func (d *startupDiagnostics) finish(err error) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -91,12 +98,13 @@ func (d *startupDiagnostics) finish(err error) error {
 	return err
 }
 
+// managedSession holds per-handle readiness, diagnostics, and live capabilities.
 // Only the serialized command worker updates capabilities.
 type managedSession struct {
-	extension launch.Extension
-	ready     chan readiness
-	startup   startupDiagnostics
-	caps      chat.Capabilities
+	extension launch.Extension   // Private bootstrap files and launch nonce.
+	ready     chan readiness     // Receives the validated startup readiness report once.
+	startup   startupDiagnostics // Redacted startup notices shared with the reader path.
+	caps      chat.Capabilities  // Latest published model, image, and command capabilities.
 }
 
 // Attach installs the extension rendezvous before starting the stdout reader.
@@ -120,6 +128,7 @@ func (t *Transport) Qualify(ctx context.Context, snapshot launch.Snapshot, open 
 	return t.managed.startup.finish(t.qualify(ctx, snapshot, open))
 }
 
+// qualify waits for extension readiness, verifies tools and session state, and discovers capabilities.
 func (t *Transport) qualify(ctx context.Context, snapshot launch.Snapshot, open uc.ManagedOpen) error {
 	ctx, cancel := context.WithTimeout(ctx, framing.AckTimeout)
 	defer cancel()
@@ -155,6 +164,7 @@ func (t *Transport) qualify(ctx context.Context, snapshot launch.Snapshot, open 
 	return t.discover(ctx, state)
 }
 
+// checkTools confirms the extension exposed the exact Subfleet tool inventory listed by the bridge.
 func (r readiness) checkTools(ctx context.Context, open uc.ManagedOpen) error {
 	tools := r.Tools
 	listed, err := open.ListedTools(ctx)
@@ -172,6 +182,7 @@ func (r readiness) checkTools(ctx context.Context, open uc.ManagedOpen) error {
 	return nil
 }
 
+// selection extracts the qualified model and thinking pair from native state.
 func (state nativeState) selection() chat.Selection {
 	return chat.Selection{
 		Model:    state.Model.name(),
@@ -179,6 +190,7 @@ func (state nativeState) selection() chat.Selection {
 	}
 }
 
+// validateFresh confirms a new managed session has no history and matches configured overrides.
 func (state nativeState) validateFresh(snapshot launch.Snapshot) error {
 	if state.Messages != 0 {
 		return errors.New("new Pi session already has history")
@@ -214,6 +226,7 @@ func (t *Transport) query(ctx context.Context, kind string, data any) error {
 	return nil
 }
 
+// idle queries get_state and verifies the session is persistent, idle, and matches the handle ID.
 func (t *Transport) idle(ctx context.Context) (nativeState, error) {
 	var state nativeState
 	if err := t.query(ctx, framing.CommandGetState, &state); err != nil {
@@ -232,23 +245,26 @@ func (t *Transport) idle(ctx context.Context) (nativeState, error) {
 	return state, nil
 }
 
+// nativeModel describes a model entry and its input constraints as reported by Pi RPC.
 type nativeModel struct {
-	Provider  string                    `json:"provider"`
-	ID        string                    `json:"id"`
-	Input     []string                  `json:"input"`
-	Reasoning bool                      `json:"reasoning"`
-	Levels    map[string]jsontext.Value `json:"thinkingLevelMap"`
-	Limits    struct {
-		RequestBytes int `json:"maxRequestBytes"`
-		Images       struct {
-			Message int `json:"maxPerMessage"`
-			Request int `json:"maxPerRequest"`
+	Provider  string                    `json:"provider"`         // Provider name prefix.
+	ID        string                    `json:"id"`               // Model identifier within the provider.
+	Input     []string                  `json:"input"`            // Supported input modalities.
+	Reasoning bool                      `json:"reasoning"`        // Whether the model supports thinking levels.
+	Levels    map[string]jsontext.Value `json:"thinkingLevelMap"` // Per-level availability overrides.
+	Limits    struct {                  // Optional provider-reported input limits.
+		RequestBytes int      `json:"maxRequestBytes"` // Maximum serialized RPC request size in bytes.
+		Images       struct { // Maximum image attachment counts.
+			Message int `json:"maxPerMessage"` // Per-message image limit.
+			Request int `json:"maxPerRequest"` // Per-request image limit.
 		} `json:"images"`
 	} `json:"inputLimits"`
 }
 
+// name returns the provider-qualified model identifier.
 func (m nativeModel) name() string { return m.Provider + modelSeparator + m.ID }
 
+// thinking computes supported thinking levels for this model from its reasoning flag and level map.
 // Pi reports the live levels only for the current model. Other models follow the
 // native thinkingLevelMap: null disables a level; extended levels require explicit support.
 func (m nativeModel) thinking() []string {
@@ -269,6 +285,7 @@ func (m nativeModel) thinking() []string {
 	return levels
 }
 
+// imageCount returns the maximum allowed images for this model, or zero if unsupported.
 func (m nativeModel) imageCount() int {
 	if !slices.Contains(m.Input, imageBlock) {
 		return 0
@@ -282,6 +299,7 @@ func (m nativeModel) imageCount() int {
 	return count
 }
 
+// discover queries available models, thinking levels, and commands and publishes changes.
 func (t *Transport) discover(ctx context.Context, state nativeState) error {
 	var registry nativeRegistry
 	// The three replies populate distinct fields of one live inventory.
@@ -300,15 +318,17 @@ func (t *Transport) discover(ctx context.Context, state nativeState) error {
 	return t.replace(ctx, registry.capabilities(state, t.managed.caps.Revision+1))
 }
 
+// nativeRegistry aggregates live model, thinking-level, and command discovery replies.
 type nativeRegistry struct {
-	Models   []nativeModel `json:"models"`
-	Levels   []string      `json:"levels"`
-	Commands []struct {
-		Name   string `json:"name"`
-		Source string `json:"source"`
+	Models   []nativeModel `json:"models"` // Available model descriptors.
+	Levels   []string      `json:"levels"` // Live thinking levels for the active model.
+	Commands []struct {    // Advertised slash commands and their origin.
+		Name   string `json:"name"`   // Command name without a leading slash.
+		Source string `json:"source"` // Command source discriminator (e.g., "extension").
 	} `json:"commands"`
 }
 
+// capabilities converts the discovered native inventory into a versioned chat capability snapshot.
 func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Capabilities {
 	// Pi echoes the user message, including base64 blocks, in its bounded output stream.
 	const reservedBytes = 2 << 20
@@ -360,6 +380,7 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Cap
 	return caps
 }
 
+// replace publishes a CapabilitiesChanged event only when effective capabilities differ.
 func (t *Transport) replace(ctx context.Context, caps chat.Capabilities) error {
 	previous := t.managed.caps
 	if previous.Effective == caps.Effective && maps.Equal(previous.ImageCounts, caps.ImageCounts) &&
@@ -395,6 +416,7 @@ func (t *Transport) SelectSettings(ctx context.Context, choice chat.Selection) e
 	return t.applySelection(ctx, before, choice)
 }
 
+// applySelection updates model and thinking over RPC, then re-reads and publishes effective state.
 func (t *Transport) applySelection(ctx context.Context, before nativeState, choice chat.Selection) error {
 	var err error
 	if before.Model.name() != choice.Model {

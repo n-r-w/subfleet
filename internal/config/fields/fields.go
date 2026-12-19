@@ -24,7 +24,9 @@ const (
 
 // Fields owns the remaining YAML fields while a record's settings are decoded.
 type Fields struct {
-	base  string
+	// base is the directory used to resolve relative paths within this mapping.
+	base string
+	// nodes holds unconsumed YAML mapping entries keyed by field name.
 	nodes map[string]yaml.Node
 }
 

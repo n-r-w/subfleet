@@ -14,6 +14,7 @@ import (
 func TestExpandHomePath(t *testing.T) {
 	t.Parallel()
 
+	// Arrange the current user's home directory.
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 

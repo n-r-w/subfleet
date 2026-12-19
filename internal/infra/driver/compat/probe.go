@@ -29,17 +29,24 @@ const (
 
 // Route binds a lower semantic version boundary to its handler identifier and operations.
 type Route[T any] struct {
-	Since      string
-	HandlerID  string
-	Verified   []string
+	// Since is the minimum semantic version (without leading v) covered by this route.
+	Since string
+	// HandlerID uniquely identifies this route within a compatibility table.
+	HandlerID string
+	// Verified lists exact CLI versions verified against this route's operations.
+	Verified []string
+	// Operations holds the version-specific handler implementation for this route.
 	Operations T
 }
 
 // Compatibility is an immutable semantic-version routing table for one backend CLI.
 type Compatibility[T any] struct {
-	minimum  string
+	// minimum is the lowest supported semantic version, or empty when unbounded.
+	minimum string
+	// prefixes are optional leading product tokens stripped before parsing version output.
 	prefixes []string
-	routes   []Route[T]
+	// routes are the validated routes sorted in ascending Since order.
+	routes []Route[T]
 }
 
 // NewCompatibility validates and normalizes a version-routing table.

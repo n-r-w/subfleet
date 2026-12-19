@@ -16,35 +16,49 @@ import (
 )
 
 const (
-	toolStart        = "subagent_start"  // toolStart submits the first turn.
-	toolStatus       = "subagent_status" // toolStatus reads owner-scoped session state.
-	toolWait         = "subagent_wait"   // toolWait observes owner-scoped results.
+	// toolStart submits the first turn.
+	toolStart = "subagent_start"
+	// toolStatus reads owner-scoped session state.
+	toolStatus = "subagent_status"
+	// toolWait observes owner-scoped results.
+	toolWait = "subagent_wait"
+	// startDescription summarizes subagent_start behavior and lost-response recovery.
 	startDescription = "Start a subagent on a task in the background and return its session_id. " +
 		"If this call's response is lost, call subagent_status without session_id before retrying " +
 		"to avoid duplicate sessions."
+	// statusDescription clarifies that subagent_status returns metadata rather than responses.
 	statusDescription = "Show summary status and outcome for one session or all your sessions. " +
 		"Does not return subagent responses; use subagent_wait to wait for and read results."
+	// waitDescription explains subagent_wait modes, stop handling, and retry guidance.
 	waitDescription = "Wait for results from one or more subagents. " +
 		"Do not retry work with stopped_by=user unless the operator asks. " +
 		"Already-finished sessions return immediately, so after a timeout or a mode=any return, " +
 		"pass only the remaining session_ids. Do not poll subagent_status or other tools."
+	// defaultWaitSeconds is the default wait timeout when timeout_seconds is omitted.
 	defaultWaitSeconds = 1800
-	waitAll            = "all"
-	waitAny            = "any"
+	// waitAll waits for every requested session to settle.
+	waitAll = "all"
+	// waitAny returns as soon as at least one requested session settles.
+	waitAny = "any"
 )
 
 // startInput is the public first-turn request.
 type startInput struct {
 	discoveryInput
-	Agent  string `json:"subagent" jsonschema:"Name of an available subagent."`
-	Prompt string `json:"prompt"   jsonschema:"Task for the subagent."`
-	CWD    string `json:"cwd"      jsonschema:"Absolute path to an existing directory where the subagent should work."`
+	// Agent names the subagent role to start.
+	Agent string `json:"subagent" jsonschema:"Name of an available subagent."`
+	// Prompt is the initial task sent to the subagent.
+	Prompt string `json:"prompt" jsonschema:"Task for the subagent."`
+	// CWD is the absolute directory in which the subagent works.
+	CWD string `json:"cwd" jsonschema:"Absolute path to an existing directory where the subagent should work."`
+	// Description is the short task summary displayed in subagent_status.
 	//nolint:lll // Struct tags carry the exact MCP parameter descriptions.
 	Description string `json:"description" jsonschema:"Short task summary shown in subagent_status (not sent to the subagent)."`
 }
 
 // startOutput identifies the accepted session within its orchestrator.
 type startOutput struct {
+	// ID is the caller-scoped identifier of the started session.
 	ID string `json:"session_id"`
 }
 
@@ -62,22 +76,30 @@ const statusInputSchema = `{
 // statusInput selects one owned session or all sessions of the bearer.
 type statusInput struct {
 	discoveryInput
+	// ID optionally selects a single session; nil lists all owned sessions.
 	ID *string `json:"session_id,omitempty"`
 }
 
 // statusOutput contains owned session summaries.
 type statusOutput struct {
+	// Sessions holds the caller-visible status summaries.
 	Sessions []sessionOutput `json:"sessions"`
 }
 
 // sessionOutput exposes status without returning backend identifiers or settings.
 type sessionOutput struct {
-	ID          string            `json:"session_id"`
-	Agent       string            `json:"subagent"`
-	Description string            `json:"description"`
-	Status      execution.Status  `json:"status"`
-	StoppedBy   string            `json:"stopped_by,omitempty"`
-	Outcome     execution.Outcome `json:"outcome,omitempty"`
+	// ID is the caller-scoped session identifier.
+	ID string `json:"session_id"`
+	// Agent names the configured subagent role.
+	Agent string `json:"subagent"`
+	// Description is the task summary supplied at start.
+	Description string `json:"description"`
+	// Status is the current execution state.
+	Status execution.Status `json:"status"`
+	// StoppedBy identifies who stopped the session when stopped.
+	StoppedBy string `json:"stopped_by,omitempty"`
+	// Outcome records the settled result when available.
+	Outcome execution.Outcome `json:"outcome,omitempty"`
 }
 
 // waitInputSchema excludes null for the session list and for optional arguments when present.
@@ -96,23 +118,32 @@ const waitInputSchema = `{
 // waitInput selects a batch and its observation deadline.
 type waitInput struct {
 	discoveryInput
-	IDs     []string `json:"session_ids"`
-	Mode    *string  `json:"mode,omitempty"`
+	// IDs lists the caller-scoped session identifiers to wait on.
+	IDs []string `json:"session_ids"`
+	// Mode optionally selects "all" or "any".
+	Mode *string `json:"mode,omitempty"`
+	// Seconds optionally overrides the default wait timeout.
 	Seconds *float64 `json:"timeout_seconds,omitempty"`
 }
 
 // waitOutput contains the results observable before the wait ended.
 type waitOutput struct {
-	TimedOut bool         `json:"timed_out,omitempty"`
-	Results  []turnOutput `json:"results"`
+	// TimedOut reports whether waiting stopped at the deadline.
+	TimedOut bool `json:"timed_out,omitempty"`
+	// Results holds the finished session outputs observed so far.
+	Results []turnOutput `json:"results"`
 }
 
 // turnOutput includes the unmodified answer only for completed tasks, even when it is empty.
 type turnOutput struct {
-	ID        string            `json:"session_id"`
-	StoppedBy string            `json:"stopped_by,omitempty"`
-	Outcome   execution.Outcome `json:"outcome"`
-	Response  *string           `json:"response,omitempty"`
+	// ID is the caller-scoped session identifier.
+	ID string `json:"session_id"`
+	// StoppedBy identifies who stopped the turn when applicable.
+	StoppedBy string `json:"stopped_by,omitempty"`
+	// Outcome is the settled execution outcome.
+	Outcome execution.Outcome `json:"outcome"`
+	// Response carries the subagent reply for completed turns.
+	Response *string `json:"response,omitempty"`
 }
 
 // registerTurns exposes only operations supported by the current runtime.

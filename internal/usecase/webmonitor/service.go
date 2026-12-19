@@ -39,11 +39,11 @@ const (
 // Service orchestrates project-scoped monitoring queries and live SSE streams.
 type Service struct {
 	grants           FileGrantIssuer
-	homeDir          string
+	homeDir          string // User home directory used when resolving tilde-prefixed file references.
 	repo             SessionQueryRepository
 	source           SessionSource
 	launches         map[driver.Kind]LaunchReader
-	throttleInterval time.Duration
+	throttleInterval time.Duration // Coalescing delay before emitting throttled fleet updates on SSE streams.
 }
 
 var _ webcontroller.MonitorUsecase = (*Service)(nil)
@@ -205,6 +205,7 @@ func (s *Service) GetSessionDetail(
 	}, nil
 }
 
+// loadSessionDetail fetches one session record and builds its detail view and project key.
 func (s *Service) loadSessionDetail(
 	ctx context.Context,
 	sessionID string,
@@ -220,6 +221,7 @@ func (s *Service) loadSessionDetail(
 	return detail, key, true, nil
 }
 
+// sessionDetail overlays live faults and saved launch metadata onto a session record.
 func (s *Service) sessionDetail(
 	ctx context.Context,
 	record *SessionRecord,
@@ -242,6 +244,7 @@ func (s *Service) sessionDetail(
 	}, key
 }
 
+// inspectLaunch reads saved model and thinking selections, logging and degrading on reader failure.
 func (s *Service) inspectLaunch(ctx context.Context, record *SessionRecord) driver.LaunchSelection {
 	read, ok := s.launches[driver.Kind(record.Driver)]
 	if !ok {
@@ -255,6 +258,7 @@ func (s *Service) inspectLaunch(ctx context.Context, record *SessionRecord) driv
 	return launch
 }
 
+// buildFaultOverrides converts live fault snapshots into deterministically sorted repository overrides.
 func buildFaultOverrides(faults map[string]delegation.View) []FaultOverride {
 	if len(faults) == 0 {
 		return nil
@@ -273,6 +277,7 @@ func buildFaultOverrides(faults map[string]delegation.View) []FaultOverride {
 	return overrides
 }
 
+// buildSessionSummary applies live write-fault overlay onto a session record summary.
 func buildSessionSummary(record *SessionRecord, faults map[string]delegation.View) webcontroller.SessionSummary {
 	view, writeFault, matched := sessionprojection.OverlayWriteFault(record.View, faults)
 
@@ -308,6 +313,7 @@ func buildSessionSummary(record *SessionRecord, faults map[string]delegation.Vie
 	}
 }
 
+// projectSummaryFromRow derives display identity and opaque key for an aggregated project row.
 func projectSummaryFromRow(row *ProjectRow) webcontroller.ProjectSummary {
 	kind, name, path := projectIdentity(row.ProjectGitDir, row.ProjectDir)
 	return webcontroller.ProjectSummary{
@@ -323,6 +329,7 @@ func projectSummaryFromRow(row *ProjectRow) webcontroller.ProjectSummary {
 	}
 }
 
+// projectIdentity resolves the project kind, display name, and canonical path from Git or directory scope.
 func projectIdentity(projectGitDir, projectDir string) (kind webcontroller.ProjectKind, name, path string) {
 	if projectGitDir != "" {
 		if filepath.Base(projectGitDir) == gitDirSuffix {
@@ -334,6 +341,7 @@ func projectIdentity(projectGitDir, projectDir string) (kind webcontroller.Proje
 	return webcontroller.ProjectKindDir, filepath.Base(projectDir), projectDir
 }
 
+// projectKey computes a stable opaque identifier for a canonical Git or directory project scope.
 func projectKey(projectGitDir, projectDir string) string {
 	var raw string
 	if projectGitDir != "" {
@@ -345,6 +353,7 @@ func projectKey(projectGitDir, projectDir string) string {
 	return projectKeyPrefix + hex.EncodeToString(sum[:])[:projectKeyHexLen]
 }
 
+// findProjectByKey locates the project row whose derived opaque key matches key.
 func findProjectByKey(rows []ProjectRow, key string) (ProjectRow, bool) {
 	for i := range rows {
 		if projectKey(rows[i].ProjectGitDir, rows[i].ProjectDir) == key {
@@ -354,6 +363,7 @@ func findProjectByKey(rows []ProjectRow, key string) (ProjectRow, bool) {
 	return ProjectRow{}, false
 }
 
+// compareProjectSummaries orders active projects first, then newest activity, then key ascending.
 func compareProjectSummaries(a, b webcontroller.ProjectSummary) int {
 	aActive := a.ActiveCount > 0
 	bActive := b.ActiveCount > 0

@@ -16,6 +16,7 @@ import (
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 )
 
+// Log event messages and attribute keys for backend availability probes.
 const (
 	backendUnavailable = "backend unavailable" // backendUnavailable logs a failed availability probe.
 	backendWarning     = "backend warning"     // backendWarning logs a nonblocking prerequisite issue.
@@ -44,13 +45,20 @@ func (s *Service) ListSubagents(ctx context.Context, actor delegation.Identity) 
 	return available, nil
 }
 
+// discoverySnapshot holds tool access, workflow catalog, and available roles evaluated from one config snapshot.
 type discoverySnapshot struct {
+	// subagentsAccess reports whether the actor may discover subagent tools.
 	subagentsAccess bool
+	// workflowsAccess reports whether the actor may discover workflow tools.
 	workflowsAccess bool
-	initNeeded      bool
-	workflows       config.WorkflowCatalog
-	cfg             *config.Config
-	names           []string
+	// initNeeded reports whether the actor should call the init tool.
+	initNeeded bool
+	// workflows is the workflow catalog view for the snapshot.
+	workflows config.WorkflowCatalog
+	// cfg is the configuration snapshot used for this discovery evaluation.
+	cfg *config.Config
+	// names holds sorted available subagent role names when subagentsAccess is true.
+	names []string
 }
 
 // loadDiscoverySnapshot evaluates tool access, workflow catalog, and available subagents from one active snapshot.
@@ -76,6 +84,7 @@ func (s *Service) loadDiscoverySnapshot(ctx context.Context, actor delegation.Id
 	return snapshot, nil
 }
 
+// mapDiscoverySubagents projects available subagent names from snap into caller-specific items.
 func mapDiscoverySubagents[T any](snap discoverySnapshot, build func(name, description string) T) []T {
 	if !snap.subagentsAccess {
 		return nil
@@ -241,7 +250,9 @@ func (s *Service) check(ctx context.Context, backends map[string]config.Backend)
 
 // checkedBackend associates an availability result with its configured instance.
 type checkedBackend struct {
-	name         string
+	// name is the configured backend instance name.
+	name string
+	// availability is the probe result for that backend.
 	availability catalog.Availability
 }
 

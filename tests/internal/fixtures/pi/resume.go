@@ -11,6 +11,7 @@ import (
 	"modernc.org/sqlite"
 )
 
+// SQLite function and FIFO names synchronizing the cold-resume interleaving test.
 const (
 	resumeSQLFunction = "fixture_wait_for_resume"
 	workflowReading   = "workflow-reading"

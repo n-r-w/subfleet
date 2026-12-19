@@ -37,26 +37,27 @@ var (
 
 // rpcCall shares one outstanding command with the ordered reader.
 type rpcCall struct {
-	attemptID        int64
-	command          framing.Command
-	reply            chan error
-	source           string
-	mu               sync.Mutex
-	drained          []executionuc.DriverEvent
-	unconfirmedAbort *executionuc.DriverEvent
-	body             jsontext.Value
+	attemptID        int64                     // Caller attempt associated with the command.
+	command          framing.Command           // Wire command sent to Pi.
+	reply            chan error                // Buffered reply channel signaled once on completion.
+	source           string                    // Extension command scope when invoking a slash command.
+	mu               sync.Mutex                // Guards drained and unconfirmedAbort during abort drains.
+	drained          []executionuc.DriverEvent // Events buffered while an abort is in flight.
+	unconfirmedAbort *executionuc.DriverEvent  // Deferred settlement if abort finishes unconfirmed.
+	body             jsontext.Value            // Raw JSON acknowledgment frame for non-prompt RPCs.
 }
 
 // Transport owns correlated RPC command writes and loss classification for one Pi process.
 type Transport struct {
 	process    *proc.Process
-	readerDone <-chan struct{}
-	pending    atomic.Pointer[rpcCall]
-	epoch      uint64
+	readerDone <-chan struct{}         // Closed when the protocol reader goroutine exits.
+	pending    atomic.Pointer[rpcCall] // Currently outstanding RPC command, if any.
+	epoch      uint64                  // Handle epoch attached to emitted driver events.
 	events     chan<- executionuc.DriverEvent
-	managed    *managedSession
+	managed    *managedSession // Managed session state when opened via OpenManaged.
 }
 
+// Transport satisfies the managed selector and command contracts.
 var (
 	_ executionuc.ManagedSelector  = (*Transport)(nil)
 	_ executionuc.ManagedCommander = (*Transport)(nil)
@@ -181,8 +182,8 @@ func InterruptTurn(ctx context.Context, t *Transport) ([]executionuc.DriverEvent
 
 // turnAttributionError reports acknowledged input whose wire events cannot be attributed.
 type turnAttributionError struct {
-	kind  executionuc.DriverEventKind
-	cause error
+	kind  executionuc.DriverEventKind // Barrier event kind emitted for the conflict.
+	cause error                       // Original attribution failure cause.
 }
 
 // Error returns the preserved explanation of the attribution failure.
@@ -192,7 +193,9 @@ func (e turnAttributionError) Error() string { return e.cause.Error() }
 func (e turnAttributionError) Unwrap() error { return e.cause }
 
 // readerLossError carries a classified stream failure through the pending abort reply channel.
-type readerLossError struct{ event executionuc.DriverEvent }
+type readerLossError struct {
+	event executionuc.DriverEvent // Classified exit or observation-loss event.
+}
 
 // Error returns the original stream diagnostic.
 func (r *readerLossError) Error() string { return r.event.Cause.Error() }

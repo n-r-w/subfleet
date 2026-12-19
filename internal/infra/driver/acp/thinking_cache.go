@@ -9,25 +9,34 @@ import (
 	"time"
 )
 
+// Cache TTLs for positive and empty ModelThinkingProfile probe results.
 const (
 	thinkingProbeCacheTTL = 5 * time.Minute
 	thinkingProbeMissTTL  = 30 * time.Second
 )
 
+// probedThinkingEntry stores cached per-model thinking tiers with an expiration timestamp.
 type probedThinkingEntry struct {
-	levels    map[string][]string
+	// levels maps model names to their probed thinking tier values.
+	levels map[string][]string
+	// expiresAt marks when the cached probe entry must be refreshed.
 	expiresAt time.Time
 }
 
 // thinkingCache remembers observed per-model thinking tiers across sessions and caches
 // ModelThinkingProfile probe results per backend identity.
 type thinkingCache struct {
-	mu       sync.Mutex
-	now      func() time.Time
+	// mu guards concurrent access to observed and probed maps.
+	mu sync.Mutex
+	// now returns the current time for TTL evaluation.
+	now func() time.Time
+	// observed maps backend keys to model names and live-observed thinking tiers.
 	observed map[string]map[string][]string
-	probed   map[string]probedThinkingEntry
+	// probed maps backend+model probe keys to cached probe results.
+	probed map[string]probedThinkingEntry
 }
 
+// newThinkingCache constructs a thinkingCache using now (defaulting to time.Now).
 func newThinkingCache(now func() time.Time) *thinkingCache {
 	if now == nil {
 		now = time.Now
@@ -40,6 +49,7 @@ func newThinkingCache(now func() time.Time) *thinkingCache {
 	}
 }
 
+// recordObserved saves live-observed thinking tiers for one model under its backend key.
 func (c *thinkingCache) recordObserved(snapshot LaunchSnapshot, model string, levels []string) {
 	if c == nil || snapshot.Executable == "" || model == "" || len(levels) == 0 {
 		return
@@ -58,6 +68,7 @@ func (c *thinkingCache) recordObserved(snapshot LaunchSnapshot, model string, le
 	entries[model] = slices.Clone(levels)
 }
 
+// observedFor returns a defensive clone of live-observed thinking tiers for the snapshot's backend.
 func (c *thinkingCache) observedFor(snapshot LaunchSnapshot) map[string][]string {
 	if c == nil || snapshot.Executable == "" {
 		return nil
@@ -68,6 +79,7 @@ func (c *thinkingCache) observedFor(snapshot LaunchSnapshot) map[string][]string
 	return cloneThinkingMap(c.observed[key])
 }
 
+// probe returns cached ModelThinkingProfile tiers or runs the provider probe and caches the result.
 func (c *thinkingCache) probe(
 	ctx context.Context,
 	snapshot LaunchSnapshot,
@@ -106,6 +118,7 @@ func (c *thinkingCache) probe(
 	return cloneThinkingMap(levels)
 }
 
+// thinkingBackendKey encodes profile, executable, and sorted env pairs into a unique cache key.
 func thinkingBackendKey(snapshot LaunchSnapshot) string {
 	var b strings.Builder
 	b.WriteString(string(snapshot.Profile))
@@ -120,6 +133,7 @@ func thinkingBackendKey(snapshot LaunchSnapshot) string {
 	return b.String()
 }
 
+// thinkingProbeKey extends thinkingBackendKey with the sorted model list for probe caching.
 func thinkingProbeKey(snapshot LaunchSnapshot, models []string) string {
 	sorted := slices.Clone(models)
 	slices.Sort(sorted)
@@ -133,6 +147,7 @@ func thinkingProbeKey(snapshot LaunchSnapshot, models []string) string {
 	return b.String()
 }
 
+// cloneThinkingMap returns a deep copy of a model-to-thinking-levels map.
 func cloneThinkingMap(src map[string][]string) map[string][]string {
 	if len(src) == 0 {
 		return nil

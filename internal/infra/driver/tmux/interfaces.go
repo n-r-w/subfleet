@@ -22,15 +22,15 @@ type ProtectedPathsProfile interface {
 
 // ProfileRegistration binds a terminal profile's diagnostic label, default env, and compatibility routes.
 type ProfileRegistration struct {
-	Label         string
-	DefaultEnv    map[string]string
-	Compatibility compat.Compatibility[Profile]
+	Label         string                        // Label names the profile in user-facing diagnostics.
+	DefaultEnv    map[string]string             // DefaultEnv supplies baseline env vars merged under operator config.
+	Compatibility compat.Compatibility[Profile] // Compatibility maps CLI versions to profile handlers.
 }
 
 // BackendConfig carries profile-decoded backend executable and opaque backend settings.
 type BackendConfig struct {
-	Bin      string
-	Settings []byte
+	Bin      string // Bin names the resolved profile CLI executable.
+	Settings []byte // Settings holds opaque profile-specific backend JSON.
 }
 
 // Profile adapts one terminal CLI's configuration, launch validation, selections, and runtime sessions.
@@ -71,29 +71,29 @@ type Session interface {
 
 // DefinitionInput carries profile-agnostic role fields for rendering a native managed agent file.
 type DefinitionInput struct {
-	Name         string
-	Description  string
-	Body         string
-	Tools        []string
-	ExcludeTools []string
+	Name         string   // Name is the agent identifier written into the definition.
+	Description  string   // Description summarizes the role purpose for the native CLI.
+	Body         string   // Body holds the resolved instruction text.
+	Tools        []string // Tools lists explicitly allowed tool names.
+	ExcludeTools []string // ExcludeTools lists tool names removed from the role.
 }
 
 // Readiness describes whether the editor can accept input and why it may still be waiting.
 type Readiness struct {
-	Ready      bool
-	WaitingFor string
+	Ready      bool   // Ready reports whether the terminal editor can accept input.
+	WaitingFor string // WaitingFor explains the pending startup or UI state when not ready.
 }
 
 // LaunchContext contains immutable launch selections and opaque profile settings for a terminal launch.
 type LaunchContext struct {
-	CWD             string
-	BackendID       string
-	Model           string
-	Effort          string
-	ManagedAgent    string
-	ExtraArgs       []string
-	BackendSettings []byte
-	RoleSettings    []byte
+	CWD             string   // CWD is the absolute working directory for the CLI process.
+	BackendID       string   // BackendID identifies the native conversation when resuming.
+	Model           string   // Model selects the configured model identifier.
+	Effort          string   // Effort selects the configured thinking or effort level.
+	ManagedAgent    string   // ManagedAgent names the materialized managed definition, if any.
+	ExtraArgs       []string // ExtraArgs carries additional operator-configured CLI arguments.
+	BackendSettings []byte   // BackendSettings holds opaque profile backend JSON.
+	RoleSettings    []byte   // RoleSettings holds opaque profile agent-role JSON.
 }
 
 // Observer tracks native evidence for one submission, from baseline through settlement.
@@ -104,17 +104,17 @@ type Observer interface {
 
 // Observation carries attributable native progress and an optional result with its checkpoint.
 type Observation struct {
-	Progress   []execution.Progress
-	Result     mo.Option[Result]
-	Checkpoint string
-	Idle       bool
+	Progress   []execution.Progress // Progress holds incremental events observed since the previous checkpoint.
+	Result     mo.Option[Result]    // Result is present once the active turn reaches a terminal state.
+	Checkpoint string               // Checkpoint is the updated opaque observation cursor.
+	Idle       bool                 // Idle reports whether the native conversation is no longer running a turn.
 }
 
 // Result is the profile's interpretation of native terminal evidence.
 type Result struct {
-	Response     string
-	Failure      error
-	Stopped      bool
-	NonResumable bool
+	Response     string               // Response contains the final assistant output text.
+	Failure      error                // Failure holds the native error when the turn failed.
+	Stopped      bool                 // Stopped reports whether the turn ended due to interruption.
+	NonResumable bool                 // NonResumable marks conversations that cannot be resumed later.
 	Progress     []execution.Progress // Progress carries settlement-only entries committed once settlement is confirmed.
 }

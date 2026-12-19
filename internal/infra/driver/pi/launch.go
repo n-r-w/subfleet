@@ -53,6 +53,7 @@ func (s *Service) PrepareManaged(
 	return s.prepare(ctx, snapshot, cwd)
 }
 
+// prepare encodes the launch snapshot, probes the executable, and validates extra arguments.
 func (s *Service) prepare(
 	ctx context.Context, snapshot launch.Snapshot, physicalCWD string,
 ) (executionuc.PreparedLaunch, error) {

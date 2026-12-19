@@ -18,7 +18,9 @@ import (
 
 // Fixture owns the Codex executable and project paths for a case.
 type Fixture struct {
-	t   *testing.T
+	// t allows skipping cases when the test volume lacks required case semantics.
+	t *testing.T
+	// dir is the physical case directory holding native state and project folders.
 	dir string
 }
 

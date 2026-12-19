@@ -60,16 +60,25 @@ func reservedCLIFlagList() []string {
 
 // extensionConfigWire is the JSON configuration object embedded into extensions/subfleet.ts.
 type extensionConfigWire struct {
-	Binary              string   `json:"binary"`
-	ClientName          string   `json:"clientName"`
-	FlagName            string   `json:"flagName"`
-	Instructions        string   `json:"instructions"`
-	ReplaceSystemPrompt bool     `json:"replaceSystemPrompt"`
-	HasTools            bool     `json:"hasTools"`
-	Tools               []string `json:"tools"`
-	ExcludeTools        []string `json:"excludeTools"`
+	// Binary is the Subfleet executable path invoked by extension hooks.
+	Binary string `json:"binary"`
+	// ClientName is the client identifier passed to `subfleet hook <client>`.
+	ClientName string `json:"clientName"`
+	// FlagName is the Pi CLI boolean flag enabling orchestrator mode.
+	FlagName string `json:"flagName"`
+	// Instructions is the orchestrator prompt text injected in orchestrator mode.
+	Instructions string `json:"instructions"`
+	// ReplaceSystemPrompt replaces Pi's custom system prompt instead of adding a section.
+	ReplaceSystemPrompt bool `json:"replaceSystemPrompt"`
+	// HasTools reports whether Tools defines an explicit allowlist.
+	HasTools bool `json:"hasTools"`
+	// Tools lists allowed tool names or glob patterns when HasTools is true.
+	Tools []string `json:"tools"`
+	// ExcludeTools lists tool names or glob patterns blocked in orchestrator mode.
+	ExcludeTools []string `json:"excludeTools"`
 }
 
+// extensionTemplate is the TypeScript source template rendered into extensions/subfleet.ts.
 const extensionTemplate = `%s
 import { spawn } from "node:child_process";
 

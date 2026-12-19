@@ -12,6 +12,7 @@ import (
 	"strings"
 )
 
+// Protobuf wire constants, step field numbers, and verification error markers.
 const (
 	conversationsDir = "conversations" // conversationsDir holds per-conversation Antigravity SQLite databases.
 
@@ -45,6 +46,7 @@ const (
 	validationURLKey        = "validation_url"      // validationURLKey identifies the JSON verification URL field.
 )
 
+// Regular expressions extracting verification URLs from JSON and free-form error text.
 var (
 	// jsonValidationURLPattern matches validation_url values in JSON payloads.
 	jsonValidationURLPattern = regexp.MustCompile(`"validation_url"\s*:\s*"((?:[^"\\]|\\.)+)"`)
@@ -56,11 +58,11 @@ var (
 
 // TerminalError holds a decoded native conversation error step and its supplementary diagnostic fields.
 type TerminalError struct {
-	StepIndex       int64
-	Message         string
-	ValidationURL   string
-	Details         string
-	RPCErrorDetails string
+	StepIndex       int64  // StepIndex is the native SQLite step index of the error row.
+	Message         string // Message is the combined primary error text and structured parts.
+	ValidationURL   string // ValidationURL holds an extracted account verification URL, if any.
+	Details         string // Details holds the raw CortexErrorDetails.details field.
+	RPCErrorDetails string // RPCErrorDetails holds the raw CortexErrorDetails.rpc_error_details field.
 }
 
 // ReadTerminalError inspects the latest conversation step when a terminal error was omitted from the JSONL journal.
@@ -196,14 +198,14 @@ func decodeErrorStep(payload []byte, requireTerminal bool) (TerminalError, bool)
 
 // rawErrorDetails holds decoded wire fields from one CortexErrorDetails message.
 type rawErrorDetails struct {
-	userErr    string
-	shortErr   string
-	fullErr    string
-	details    string
-	modelErr   string
-	rpcDetails string
-	partTexts  []string
-	partURL    string
+	userErr    string   // userErr is CortexErrorDetails.user_error_message.
+	shortErr   string   // shortErr is CortexErrorDetails.short_error.
+	fullErr    string   // fullErr is CortexErrorDetails.full_error.
+	details    string   // details is CortexErrorDetails.details.
+	modelErr   string   // modelErr is CortexErrorDetails.model_error_message.
+	rpcDetails string   // rpcDetails is CortexErrorDetails.rpc_error_details.
+	partTexts  []string // partTexts accumulates non-empty StructuredErrorPart.text entries.
+	partURL    string   // partURL holds the first non-empty StructuredErrorPart.url entry.
 }
 
 // parseErrorBody walks the protobuf wire fields of CortexErrorDetails.

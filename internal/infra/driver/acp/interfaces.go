@@ -27,59 +27,88 @@ type ProtectedPathsProfile interface {
 
 // ProfileRegistration binds an ACP profile's metadata, default environment, and strategy implementation.
 type ProfileRegistration struct {
-	Label      string
+	// Label is the human-readable profile name used in subprocess diagnostics.
+	Label string
+	// DefaultEnv supplies default environment variables layered beneath backend.Env.
 	DefaultEnv map[string]string
-	Profile    Profile
+	// Profile is the registered strategy implementation.
+	Profile Profile
 }
 
 // BackendConfig carries profile-decoded backend executable and opaque backend settings.
 type BackendConfig struct {
-	Bin      string
+	// Bin is the resolved or configured executable name/path.
+	Bin string
+	// Settings holds opaque profile-encoded backend configuration bytes.
 	Settings []byte
 }
 
 // Binding carries the resolved handler identity and installed version for one ACP executable.
 type Binding struct {
-	HandlerID        string
+	// HandlerID identifies the continuation handler compatible with the bound executable.
+	HandlerID string
+	// InstalledVersion records the detected CLI version string when applicable.
 	InstalledVersion string
 }
 
 // LaunchSnapshot is the immutable ACP launch configuration persisted in session history.
 type LaunchSnapshot struct {
-	Profile         driver.ProfileKind `json:"profile"`
-	Executable      string             `json:"executable"`
-	ExtraArgs       []string           `json:"extra_args,omitempty"`
-	Env             map[string]string  `json:"env,omitempty"`
-	Model           string             `json:"model,omitempty"`
-	Thinking        string             `json:"thinking,omitempty"`
-	Mode            string             `json:"mode,omitempty"`
-	Instructions    string             `json:"instructions,omitempty"`
-	ManagedAgent    string             `json:"managed_agent,omitempty"`
-	BackendSettings []byte             `json:"backend_settings,omitempty"`
-	RoleSettings    []byte             `json:"role_settings,omitempty"`
+	// Profile identifies which registered ACP profile owns this launch.
+	Profile driver.ProfileKind `json:"profile"`
+	// Executable is the configured CLI executable name or path.
+	Executable string `json:"executable"`
+	// ExtraArgs holds additional command-line flags appended on launch.
+	ExtraArgs []string `json:"extra_args,omitempty"`
+	// Env holds the merged environment overrides for the subprocess.
+	Env map[string]string `json:"env,omitempty"`
+	// Model is the saved model selection.
+	Model string `json:"model,omitempty"`
+	// Thinking is the saved thinking/reasoning tier selection.
+	Thinking string `json:"thinking,omitempty"`
+	// Mode is the optional opaque ACP session mode.
+	Mode string `json:"mode,omitempty"`
+	// Instructions holds the resolved standing instructions text.
+	Instructions string `json:"instructions,omitempty"`
+	// ManagedAgent records the materialized managed definition name when used.
+	ManagedAgent string `json:"managed_agent,omitempty"`
+	// BackendSettings holds opaque profile-encoded backend configuration bytes.
+	BackendSettings []byte `json:"backend_settings,omitempty"`
+	// RoleSettings holds opaque profile-encoded role configuration bytes.
+	RoleSettings []byte `json:"role_settings,omitempty"`
 }
 
 // LaunchContext provides immutable launch parameters to a profile during launch preparation.
 type LaunchContext struct {
-	Snapshot  LaunchSnapshot
+	// Snapshot is the persisted launch configuration being started.
+	Snapshot LaunchSnapshot
+	// SessionID is the Subfleet session identifier.
 	SessionID string
-	CWD       string
+	// CWD is the physical working directory for the subprocess.
+	CWD string
 }
 
 // DefinitionInput carries role metadata for profiles that render managed agent definition files.
 type DefinitionInput struct {
-	Name         string
-	Description  string
-	Body         string
-	Tools        []string
+	// Name is the role or hashed managed definition name.
+	Name string
+	// Description is the role description written into the definition.
+	Description string
+	// Body is the resolved instructions text body.
+	Body string
+	// Tools lists allowed tool names when restricted.
+	Tools []string
+	// ExcludeTools lists excluded tool names when restricted.
 	ExcludeTools []string
 }
 
 // timeouts bounds ACP handshake, session open/resume, and cancellation waits.
 type timeouts struct {
+	// Handshake bounds the initialize RPC exchange.
 	Handshake time.Duration
-	Session   time.Duration
-	Cancel    time.Duration
+	// Session bounds session open, resume, option selection, and prompt writes.
+	Session time.Duration
+	// Cancel bounds session/cancel notification and drain waits.
+	Cancel time.Duration
 }
 
 // defaultTimeouts returns the standard production deadlines for ACP operations.

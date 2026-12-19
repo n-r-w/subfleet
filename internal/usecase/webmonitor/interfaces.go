@@ -20,152 +20,152 @@ import (
 
 // FaultOverride injects an in-memory live write fault into SQLite project and session queries.
 type FaultOverride struct {
-	SessionID string
-	Expected  execution.Version
-	Status    execution.Status
+	SessionID string            // Session identifier affected by the live write fault.
+	Expected  execution.Version // Persisted version required for the fault overlay to apply.
+	Status    execution.Status  // Effective session status substituted when the version matches.
 }
 
 // ProjectRow aggregates durable session counts for one canonical root project.
 type ProjectRow struct {
-	ProjectGitDir    string
-	ProjectDir       string
-	TotalCount       int64
-	ActiveCount      int64
-	ErrorCount       int64
-	FaultCount       int64
-	LatestActivityAt time.Time
+	ProjectGitDir    string    // Canonical Git common directory when scoped to a repository.
+	ProjectDir       string    // Canonical directory path when not inside a Git repository.
+	TotalCount       int64     // Total number of sessions belonging to the project.
+	ActiveCount      int64     // Number of currently active sessions in the project.
+	ErrorCount       int64     // Number of sessions currently in an error state.
+	FaultCount       int64     // Number of sessions carrying a write fault.
+	LatestActivityAt time.Time // Timestamp of the newest activity across the project.
 }
 
 // ProjectSessionsQuery filters and paginates sessions belonging to one canonical project.
 type ProjectSessionsQuery struct {
-	ProjectGitDir string
-	ProjectDir    string
-	Status        mo.Option[execution.Status]
-	Role          mo.Option[string]
-	Query         mo.Option[string]
-	Limit         int
-	Offset        int
-	Faults        []FaultOverride
+	ProjectGitDir string                      // Canonical Git common directory filter.
+	ProjectDir    string                      // Canonical working directory filter for non-Git projects.
+	Status        mo.Option[execution.Status] // Optional session status filter.
+	Role          mo.Option[string]           // Optional subagent role filter.
+	Query         mo.Option[string]           // Optional free-text search query.
+	Limit         int                         // Maximum number of sessions to return.
+	Offset        int                         // Pagination offset within matching sessions.
+	Faults        []FaultOverride             // Live write-fault overrides applied during querying.
 }
 
 // SessionRecord holds durable session metadata together with its resolved root project and hierarchy identity.
 type SessionRecord struct {
-	LegacyToolSeq      int64
-	Waiting            bool
-	View               delegation.View
-	Owner              string
-	RootOrchestratorID string
-	ParentSessionID    mo.Option[string]
-	Initiator          string
-	Backend            string
-	Driver             string
-	CWD                string
-	PhysicalCWD        string
-	ProjectGitDir      string
-	ProjectDir         string
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	LastActivityAt     time.Time
-	TurnStartedAt      mo.Option[time.Time]
-	LastTurnAt         mo.Option[time.Time]
-	LatestActivityAt   time.Time
-	HasWriteFault      bool
-	ContextOnly        bool
-	Launch             driver.SavedLaunch
+	LegacyToolSeq      int64                // Sequence threshold after which tool calls are verified.
+	Waiting            bool                 // Reports whether the session is waiting on external input or tools.
+	View               delegation.View      // Durable execution and delegation view snapshot.
+	Owner              string               // Direct owning orchestrator identifier.
+	RootOrchestratorID string               // Root orchestrator identifier at the top of the tree.
+	ParentSessionID    mo.Option[string]    // Parent session identifier for nested delegations.
+	Initiator          string               // Identity that initiated the session.
+	Backend            string               // Configured backend identifier.
+	Driver             string               // Driver kind string managing the session runtime.
+	CWD                string               // Requested working directory path.
+	PhysicalCWD        string               // Resolved canonical working directory path.
+	ProjectGitDir      string               // Canonical Git common directory for project grouping.
+	ProjectDir         string               // Canonical non-Git directory for project grouping.
+	CreatedAt          time.Time            // Session creation timestamp.
+	UpdatedAt          time.Time            // Timestamp of the latest session update.
+	LastActivityAt     time.Time            // Timestamp of the latest recorded session activity.
+	TurnStartedAt      mo.Option[time.Time] // Start timestamp of the active turn, if running.
+	LastTurnAt         mo.Option[time.Time] // Timestamp of the most recent turn.
+	LatestActivityAt   time.Time            // Combined latest activity timestamp across session and turns.
+	HasWriteFault      bool                 // Reports whether a durable write fault is recorded.
+	ContextOnly        bool                 // Reports whether the session is retained only as tree context.
+	Launch             driver.SavedLaunch   // Persisted launch payload used to inspect model and thinking.
 }
 
 // ProjectSessionsResult holds one consistent transaction snapshot of project counters, roles, and session trees.
 type ProjectSessionsResult struct {
-	Found          bool
-	Project        ProjectRow
-	AvailableRoles []string
-	Sessions       []SessionRecord
-	TotalMatching  int64
-	TotalGroups    int64
-	HasMore        bool
+	Found          bool            // Reports whether the requested project existed in the snapshot.
+	Project        ProjectRow      // Aggregated project summary counters.
+	AvailableRoles []string        // Distinct subagent roles present in the project.
+	Sessions       []SessionRecord // Paginated session records matching the query.
+	TotalMatching  int64           // Total number of sessions matching the filter.
+	TotalGroups    int64           // Total number of root session groups matching the filter.
+	HasMore        bool            // Reports whether additional sessions exist past this page.
 }
 
 // WebEventQuery selects one bounded page of durable session history events.
 type WebEventQuery struct {
-	ID    string
-	After int64
-	Upper int64
-	Limit int
+	ID    string // Target session identifier.
+	After int64  // Exclusive lower sequence bound.
+	Upper int64  // Inclusive upper sequence bound.
+	Limit int    // Maximum number of events to return.
 }
 
 // TaskRow contains navigation facts, not transcript bodies or launch credentials.
 type TaskRow struct {
-	Waiting                                                bool
-	Chat                                                   mo.Option[chat.State]
-	ID                                                     string
-	Configuration, Title                                   mo.Option[string]
-	Registered                                             bool
-	CWD, PhysicalCWD, GitCommonDir, Initiator, Description string
-	ActiveCount                                            int
-	CreatedAt, LatestActivityAt                            time.Time
-	Cursor                                                 int64
-	Workflow                                               mo.Option[RunRow]
+	Waiting                                                bool                  // Active wait flag on the task.
+	Chat                                                   mo.Option[chat.State] // Optional managed chat state.
+	ID                                                     string                // Unique task identifier.
+	Configuration, Title                                   mo.Option[string]     // Managed config name and title.
+	Registered                                             bool                  // Whether task is registered.
+	CWD, PhysicalCWD, GitCommonDir, Initiator, Description string                // Scope paths, initiator, summary.
+	ActiveCount                                            int                   // Active child session count.
+	CreatedAt, LatestActivityAt                            time.Time             // Creation and latest activity times.
+	Cursor                                                 int64                 // Latest committed task cursor.
+	Workflow                                               mo.Option[RunRow]     // Current workflow run, if any.
 }
 
 // RunRow identifies a saved standalone or delegated workflow and its current progress.
 type RunRow struct {
-	ID, WorkflowID, StageID, Status, Description, CWD, PhysicalCWD string
-	StageSummary, SessionID, Reason                                mo.Option[string]
-	Revision                                                       int64
+	ID, WorkflowID, StageID, Status, Description, CWD, PhysicalCWD string            // Run identity, state, scope.
+	StageSummary, SessionID, Reason                                mo.Option[string] // Stage summary, session, reason.
+	Revision                                                       int64             // Latest workflow revision.
 }
 
 // ActivityRow describes one observed task event at its committed position.
 type ActivityRow struct {
-	ManagedCWD   string
-	Action       mo.Option[delegation.Action]
-	Seq          mo.Option[int64]
-	Chat         mo.Option[chat.Item]
-	Cursor       int64
-	CreatedAt    time.Time
-	Kind         execution.EventKind
-	SessionID    mo.Option[string]
-	PromptNumber mo.Option[int64]
-	Outcome      mo.Option[execution.Outcome]
-	StoppedBy    mo.Option[string]
-	Workflow     mo.Option[workflow.Event]
+	ManagedCWD   string                       // Canonical working directory of the managed task.
+	Action       mo.Option[delegation.Action] // Optional delegation action recorded at this position.
+	Seq          mo.Option[int64]             // Optional underlying session history sequence number.
+	Chat         mo.Option[chat.Item]         // Optional managed chat item payload.
+	Cursor       int64                        // Monotonic task timeline cursor for this event.
+	CreatedAt    time.Time                    // Timestamp when the activity was recorded.
+	Kind         execution.EventKind          // Execution event kind for the activity.
+	SessionID    mo.Option[string]            // Associated session identifier, when present.
+	PromptNumber mo.Option[int64]             // Prompt turn number associated with the event.
+	Outcome      mo.Option[execution.Outcome] // Settlement outcome, when the event closes a turn.
+	StoppedBy    mo.Option[string]            // Identity that stopped the turn, when stopped.
+	Workflow     mo.Option[workflow.Event]    // Workflow lifecycle event payload, when present.
 }
 
 // TaskRead selects the latest or a preceding timeline page.
 type TaskRead struct {
-	ID     string
-	Before mo.Option[int64]
-	Limit  int
-	Faults []FaultOverride
+	ID     string           // Target task identifier.
+	Before mo.Option[int64] // Optional exclusive upper cursor for older timeline pages.
+	Limit  int              // Maximum number of timeline rows to return.
+	Faults []FaultOverride  // Live write-fault overrides applied during reading.
 }
 
 // TaskRecord is a single committed snapshot including the timeline boundary.
 type TaskRecord struct {
-	Task      TaskRow
-	Sessions  []SessionRecord
-	Workflows []RunRow
-	Timeline  []ActivityRow
-	HasMore   bool
+	Task      TaskRow         // Task navigation metadata row.
+	Sessions  []SessionRecord // Sessions associated with the task.
+	Workflows []RunRow        // Workflow runs associated with the task.
+	Timeline  []ActivityRow   // Page of task timeline events.
+	HasMore   bool            // Reports whether older timeline events exist before this page.
 }
 
 // OutcomeRow keeps the latest failure noticeable even when another child finishes later.
 type OutcomeRow struct {
-	ID            string
-	Cursor        int64
-	FailureCursor mo.Option[int64]
+	ID            string           // Task identifier.
+	Cursor        int64            // Latest committed cursor for the task.
+	FailureCursor mo.Option[int64] // Cursor of the latest failure event, if any.
 }
 
 // SessionPosition associates a transcript event with its task cursor and any committed settlement.
 type SessionPosition struct {
-	Cursor     int64
-	Settlement mo.Option[execution.Outcome]
+	Cursor     int64                        // Task timeline cursor corresponding to the session event.
+	Settlement mo.Option[execution.Outcome] // Turn settlement outcome committed at this position.
 }
 
 // SessionHistory pins the immutable event range and action updates to one task cursor.
 type SessionHistory struct {
-	Record    SessionRecord
-	Cursor    int64
-	Positions map[int64]SessionPosition
-	Actions   []delegation.Action
+	Record    SessionRecord             // Durable session metadata snapshot.
+	Cursor    int64                     // Task cursor pinning this history snapshot.
+	Positions map[int64]SessionPosition // Mapping from session event sequence to task position.
+	Actions   []delegation.Action       // Delegation actions merged into the session timeline.
 }
 
 // SessionQueryRepository queries canonical project summaries, paginated sessions, session detail, and history pages.

@@ -20,12 +20,18 @@ import (
 
 // StdioRequest supplies the subprocess identity and the observations selected by the case.
 type StdioRequest struct {
-	Client            string `json:"client"`
-	SessionID         string `json:"session_id"`
-	Suffix            string `json:"suffix"`
-	ObserveProgress   bool   `json:"observe_progress"`
-	ObserveDisconnect bool   `json:"observe_disconnect"`
-	EmptyListener     bool   `json:"empty_listener"`
+	// Client names the logical MCP connection being opened.
+	Client string `json:"client"`
+	// SessionID injects SUBFLEET_SESSION_ID into the bridge environment when non-empty.
+	SessionID string `json:"session_id"`
+	// Suffix is appended to the daemon URL before launching the bridge.
+	Suffix string `json:"suffix"`
+	// ObserveProgress attaches a progress notification handler to the client.
+	ObserveProgress bool `json:"observe_progress"`
+	// ObserveDisconnect interposes an HTTP proxy to track session teardown on EOF.
+	ObserveDisconnect bool `json:"observe_disconnect"`
+	// EmptyListener passes an empty --url flag to test bridge validation.
+	EmptyListener bool `json:"empty_listener"`
 }
 
 // ConnectStdio negotiates with the real executable over its stdin and stdout.
@@ -116,7 +122,9 @@ func (h *Clients) CloseClient(_ context.Context, in JoinRequest) (any, error) {
 
 // pendingCall is an asynchronous tool call whose client can cancel it explicitly.
 type pendingCall struct {
-	done   <-chan callResult
+	// done receives the terminal outcome of the asynchronous invocation.
+	done <-chan callResult
+	// cancel aborts the invocation context.
 	cancel context.CancelFunc
 }
 

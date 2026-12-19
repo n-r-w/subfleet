@@ -43,12 +43,18 @@ var ErrWriteFrame = errors.New("write ACP JSON-RPC frame")
 
 // Envelope represents an incoming JSON-RPC 2.0 message on stdout.
 type Envelope struct {
-	Version string         `json:"jsonrpc"`
-	ID      jsontext.Value `json:"id"`
-	Method  string         `json:"method"`
-	Params  jsontext.Value `json:"params"`
-	Result  jsontext.Value `json:"result"`
-	Error   jsontext.Value `json:"error"`
+	// Version carries the JSON-RPC protocol version ("2.0").
+	Version string `json:"jsonrpc"`
+	// ID correlates requests and responses; absent or null for notifications.
+	ID jsontext.Value `json:"id"`
+	// Method names the RPC operation for requests and notifications.
+	Method string `json:"method"`
+	// Params carries raw JSON parameters for requests and notifications.
+	Params jsontext.Value `json:"params"`
+	// Result carries the raw JSON result object on success responses.
+	Result jsontext.Value `json:"result"`
+	// Error carries the raw JSON error object on failure responses.
+	Error jsontext.Value `json:"error"`
 }
 
 // IsRequest reports whether the envelope is an incoming server-to-client RPC request.
@@ -68,9 +74,12 @@ func (e Envelope) IsResponse() bool {
 
 // RPCError preserves the native JSON-RPC error code, message, and optional data.
 type RPCError struct {
-	Code    *int           `json:"code"`
-	Message string         `json:"message"`
-	Data    jsontext.Value `json:"data"`
+	// Code is the numeric JSON-RPC error code.
+	Code *int `json:"code"`
+	// Message is the peer-provided error summary.
+	Message string `json:"message"`
+	// Data carries optional structured error details.
+	Data jsontext.Value `json:"data"`
 }
 
 // Error returns the original JSON-RPC error diagnosis and its structured details.
@@ -122,36 +131,51 @@ func IDMatches(raw jsontext.Value, expected int64) bool {
 
 // Request is an outgoing JSON-RPC 2.0 request frame.
 type Request struct {
+	// Version carries the JSON-RPC protocol version ("2.0").
 	Version string `json:"jsonrpc"`
-	ID      int64  `json:"id"`
-	Method  string `json:"method"`
-	Params  any    `json:"params"`
+	// ID uniquely identifies the outgoing client request for response matching.
+	ID int64 `json:"id"`
+	// Method names the ACP RPC operation being invoked.
+	Method string `json:"method"`
+	// Params holds the request payload to marshal.
+	Params any `json:"params"`
 }
 
 // Notification is an outgoing JSON-RPC 2.0 notification frame.
 type Notification struct {
+	// Version carries the JSON-RPC protocol version ("2.0").
 	Version string `json:"jsonrpc"`
-	Method  string `json:"method"`
-	Params  any    `json:"params"`
+	// Method names the ACP notification being sent.
+	Method string `json:"method"`
+	// Params holds the notification payload to marshal.
+	Params any `json:"params"`
 }
 
 // ResultResponse is an outgoing JSON-RPC 2.0 success reply to a server request.
 type ResultResponse struct {
-	Version string         `json:"jsonrpc"`
-	ID      jsontext.Value `json:"id"`
-	Result  any            `json:"result"`
+	// Version carries the JSON-RPC protocol version ("2.0").
+	Version string `json:"jsonrpc"`
+	// ID echoes the incoming server request ID verbatim.
+	ID jsontext.Value `json:"id"`
+	// Result holds the success reply payload to marshal.
+	Result any `json:"result"`
 }
 
 // ErrorResponse is an outgoing JSON-RPC 2.0 error reply to a server request.
 type ErrorResponse struct {
-	Version string         `json:"jsonrpc"`
-	ID      jsontext.Value `json:"id"`
-	Error   ErrorBody      `json:"error"`
+	// Version carries the JSON-RPC protocol version ("2.0").
+	Version string `json:"jsonrpc"`
+	// ID echoes the incoming server request ID verbatim.
+	ID jsontext.Value `json:"id"`
+	// Error carries the standard JSON-RPC error code and message.
+	Error ErrorBody `json:"error"`
 }
 
 // ErrorBody carries the standard JSON-RPC 2.0 error object fields.
 type ErrorBody struct {
-	Code    int    `json:"code"`
+	// Code is the numeric JSON-RPC error code.
+	Code int `json:"code"`
+	// Message describes the error condition.
 	Message string `json:"message"`
 }
 

@@ -10,34 +10,38 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 )
 
+// Grant cache capacity, expiration, and opaque token sizing constants.
 const (
 	defaultMaxGrants = 10_000
 	defaultGrantTTL  = 24 * time.Hour
 	tokenBytes       = 16
 )
 
+// grantKey uniquely identifies a file grant within one transcript or task origin.
 type grantKey struct {
-	origin web.FileOrigin
-	path   string
+	origin web.FileOrigin // Source session or task that referenced the file.
+	path   string         // Resolved host path authorized by the grant.
 }
 
+// grant binds an opaque token and expiration timestamp to one grantKey.
 type grant struct {
-	key       grantKey
-	token     string
-	expiresAt time.Time
+	key       grantKey  // Origin and host path covered by this grant.
+	token     string    // Opaque URL-safe token handed to web clients.
+	expiresAt time.Time // Expiration deadline after which the token is rejected.
 }
 
 // Both indexes and the recency list change under a single lock.
 // Only transcript projection can extend a grant's lifetime.
 type grantStore struct {
-	mu        sync.Mutex
-	order     list.List
-	byToken   map[string]*list.Element
-	byKey     map[grantKey]*list.Element
-	maxGrants int
-	now       func() time.Time
+	mu        sync.Mutex                 // Guards order, byToken, and byKey mutations.
+	order     list.List                  // Recency list ordered from most to least recently used.
+	byToken   map[string]*list.Element   // Lookup index from opaque token to list element.
+	byKey     map[grantKey]*list.Element // Lookup index from origin/path key to list element.
+	maxGrants int                        // Upper bound on retained grants before evicting the oldest.
+	now       func() time.Time           // Clock source used for issuing and checking expiration.
 }
 
+// newGrantStore constructs an empty bounded grant store using the supplied clock.
 func newGrantStore(now func() time.Time) *grantStore {
 	return &grantStore{
 		mu:        sync.Mutex{},
@@ -49,6 +53,7 @@ func newGrantStore(now func() time.Time) *grantStore {
 	}
 }
 
+// issue returns an existing live token with an extended deadline or allocates a new grant token.
 func (s *grantStore) issue(key grantKey) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -78,6 +83,7 @@ func (s *grantStore) issue(key grantKey) string {
 	return token
 }
 
+// lookup resolves a live token to its grantKey and refreshes recency without extending expiration.
 func (s *grantStore) lookup(token string) (grantKey, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -94,6 +100,7 @@ func (s *grantStore) lookup(token string) (grantKey, bool) {
 	return g.key, true
 }
 
+// remove deletes one grant element from the recency list and both lookup indexes.
 func (s *grantStore) remove(el *list.Element) {
 	g := s.order.Remove(el).(*grant)
 	delete(s.byToken, g.token)

@@ -27,6 +27,7 @@ const (
 )`
 )
 
+// buildFaultOverridesCTE renders a fault_overrides CTE from live write-fault overrides and returns its bind args.
 func buildFaultOverridesCTE(faults []webmonitor.FaultOverride) (cte string, args []any) {
 	if len(faults) == 0 {
 		return emptyFaultOverridesCTE, nil

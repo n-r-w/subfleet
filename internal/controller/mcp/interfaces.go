@@ -47,93 +47,142 @@ type Usecase interface {
 
 // Caller combines the admitted connection with the tool's optional owner token.
 type Caller struct {
+	// Credentials carries the session ID and optional orchestrator token.
 	Credentials delegation.Credentials
-	Binding     mo.Option[delegation.ManagedBinding]
+	// Binding carries the verified managed bridge binding when present.
+	Binding mo.Option[delegation.ManagedBinding]
 }
 
 // ManagedPrincipal is the immutable principal attached to a verified SDK request.
 type ManagedPrincipal struct {
-	Binding              delegation.ManagedBinding
-	HasSessions, HasRuns bool
-	ToolsListed          func([]string)
+	// Binding identifies the managed owner and epoch verified at admission.
+	Binding delegation.ManagedBinding
+	// HasSessions reports whether the owner has existing delegated sessions.
+	HasSessions bool
+	// HasRuns reports whether the owner has existing workflow runs.
+	HasRuns bool
+	// ToolsListed records the tool names advertised to this managed caller.
+	ToolsListed func([]string)
 }
 
 // ToolAccess reports which MCP tool families a caller may discover.
 type ToolAccess struct {
+	// Subagents enables discovery of subagent delegation tools.
 	Subagents bool
+	// Workflows enables discovery of workflow tools.
 	Workflows bool
-	Init      bool
+	// Init enables discovery of the init tool.
+	Init bool
 }
 
 // WorkflowPreview carries a permitted workflow definition and whether the caller is delegated.
 type WorkflowPreview struct {
+	// Definition is the workflow metadata exposed as an MCP prompt preview.
 	Definition workflow.Definition
-	Delegated  bool
+	// Delegated reports whether the preview targets a delegated subagent session.
+	Delegated bool
 }
 
 // Activation selects either a fresh task or one specific run to replace.
 type Activation struct {
-	WorkflowID  string
-	CWD         mo.Option[string]
+	// WorkflowID names the workflow definition to start.
+	WorkflowID string
+	// CWD specifies the task directory for a new non-delegated run.
+	CWD mo.Option[string]
+	// Description optionally summarizes the task for discovery output.
 	Description mo.Option[string]
-	Replace     mo.Option[Selection]
+	// Replace identifies an active run to replace instead of starting fresh.
+	Replace mo.Option[Selection]
 }
 
 // Selection names the observed revision for a requested change.
 type Selection struct {
-	ID       string
+	// ID is the target workflow run identifier.
+	ID string
+	// Revision is the last revision observed by the caller.
 	Revision int64
 }
 
 // Move requests a directed change on a selected run.
 type Move struct {
-	Run       Selection
-	To, Basis string
-	Ground    mo.Option[string]
+	// Run selects the target run and its expected revision.
+	Run Selection
+	// To is the destination stage ID.
+	To string
+	// Basis explains why the transition is being taken.
+	Basis string
+	// Ground identifies the chosen transition ground when multiple exist.
+	Ground mo.Option[string]
 }
 
 // Candidate identifies one unfinished task without disclosing its definition.
 type Candidate struct {
-	ID, WorkflowID, StageID, CWD, Description string
-	UpdatedAt                                 time.Time
+	// ID is the workflow run identifier.
+	ID string
+	// WorkflowID is the workflow definition identifier.
+	WorkflowID string
+	// StageID is the run's current stage identifier.
+	StageID string
+	// CWD is the task working directory.
+	CWD string
+	// Description is the optional task summary.
+	Description string
+	// UpdatedAt is when the run was last modified.
+	UpdatedAt time.Time
 }
 
 // StartRequest selects the first task under a verified identity.
 type StartRequest struct {
-	Agent       string
-	CWD         string
+	// Agent names the subagent role to launch.
+	Agent string
+	// CWD is the absolute directory in which the subagent works.
+	CWD string
+	// Description summarizes the task for status output.
 	Description string
-	Prompt      string
+	// Prompt is the initial instruction sent to the subagent.
+	Prompt string
 }
 
 // WaitRequest selects an owned batch and its observation deadline.
 type WaitRequest struct {
+	// LocalIDs lists the caller-scoped session IDs to observe.
 	LocalIDs []string
-	Any      bool
-	Timeout  time.Duration
+	// Any returns as soon as at least one session finishes when true.
+	Any bool
+	// Timeout caps how long the call waits before returning partial results.
+	Timeout time.Duration
 }
 
 // WaitProgress describes committed changes observed in an owned batch.
 type WaitProgress struct {
+	// Settled is the count of requested sessions that have finished.
 	Settled int
-	Total   int
+	// Total is the total number of requested sessions.
+	Total int
 }
 
 // WaitResult returns committed results and any live write-fault outcomes.
 type WaitResult struct {
+	// TimedOut reports whether waiting ended at the deadline before completion.
 	TimedOut bool
-	Results  []delegation.View
+	// Results holds the observable session views at return time.
+	Results []delegation.View
 }
 
 // Initialization is the credential and embedded catalogs returned to an initializing caller.
 type Initialization struct {
-	Token     string
+	// Token is the orchestrator credential issued for this session.
+	Token string
+	// Subagents lists the roles currently available to the caller.
 	Subagents []Subagent
+	// Workflows lists the workflow definitions currently available to the caller.
 	Workflows []workflow.Definition
 }
 
 // Subagent describes an available role permitted by the acting agent.
 type Subagent struct {
-	Name        string
+	// Name is the role identifier used when starting a subagent.
+	Name string
+	// Description summarizes what the role does.
 	Description string
 }

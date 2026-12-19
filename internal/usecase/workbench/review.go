@@ -11,11 +11,13 @@ import (
 	checkout "github.com/n-r-w/subfleet/internal/domain/review"
 )
 
+// Bounds and timeout for read-only review queries.
 const (
 	maxMentions   = 100
 	reviewTimeout = 10 * time.Second
 )
 
+// resolve loads review origins for the task and locates the index matching target.SessionID.
 func (s *Reviewer) resolve(ctx context.Context, target web.ReviewTarget) ([]ReviewOrigin, int, error) {
 	origins, err := s.origins.ReviewDirectories(ctx, target.TaskID)
 	if err != nil {

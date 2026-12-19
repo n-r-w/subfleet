@@ -7,6 +7,7 @@ import (
 	"github.com/samber/mo"
 )
 
+// Tool argument and MCP response payload field names inspected when projecting subagent calls.
 const (
 	subagentArgServerName     = "ServerName"
 	subagentServerName        = "subfleet"
@@ -82,6 +83,7 @@ func matchesInitTool(tool, subject string, args map[string]any) bool {
 	return matchesInitName(name)
 }
 
+// matchesInitName reports whether name is Subfleet's init tool name with an optional server prefix.
 func matchesInitName(name string) bool {
 	const initName = string(SubagentOpInit)
 	if name == initName {
@@ -182,6 +184,7 @@ func applySubagentResult(c *SubagentCall, text string, failed bool) {
 	applySubagentPayload(c, obj)
 }
 
+// applySubagentPayload populates operation-specific structured fields from an unwrapped JSON payload.
 func applySubagentPayload(c *SubagentCall, obj map[string]any) {
 	switch c.Op {
 	case SubagentOpInit:
@@ -249,6 +252,7 @@ func unwrapSubagentPayload(obj map[string]any, op SubagentOp) map[string]any {
 	return obj
 }
 
+// hasExpectedSubagentPayloadKey reports whether obj contains a payload key expected for op.
 func hasExpectedSubagentPayloadKey(obj map[string]any, op SubagentOp) bool {
 	switch op {
 	case SubagentOpInit:
@@ -277,6 +281,7 @@ func hasExpectedSubagentPayloadKey(obj map[string]any, op SubagentOp) bool {
 	}
 }
 
+// parseSubagentListItems extracts subagent role entries from the object array stored at key.
 func parseSubagentListItems(obj map[string]any, key string) []SubagentListItem {
 	rawItems := objectSliceArg(obj, key)
 	if len(rawItems) == 0 {
@@ -292,6 +297,7 @@ func parseSubagentListItems(obj map[string]any, key string) []SubagentListItem {
 	return items
 }
 
+// parseSubagentWorkflowItems extracts workflow summary entries from the object array stored at key.
 func parseSubagentWorkflowItems(obj map[string]any, key string) []SubagentWorkflowItem {
 	rawItems := objectSliceArg(obj, key)
 	if len(rawItems) == 0 {
@@ -307,6 +313,7 @@ func parseSubagentWorkflowItems(obj map[string]any, key string) []SubagentWorkfl
 	return items
 }
 
+// parseSubagentWaitResults extracts settled session results from the object array stored at key.
 func parseSubagentWaitResults(obj map[string]any, key string) []SubagentWaitResult {
 	rawItems := objectSliceArg(obj, key)
 	if len(rawItems) == 0 {
@@ -323,6 +330,7 @@ func parseSubagentWaitResults(obj map[string]any, key string) []SubagentWaitResu
 	return items
 }
 
+// parseSubagentStatusSessions extracts session status rows from the object array stored at key.
 func parseSubagentStatusSessions(obj map[string]any, key string) []SubagentStatusSession {
 	rawItems := objectSliceArg(obj, key)
 	if len(rawItems) == 0 {
@@ -370,6 +378,7 @@ func extractSubagentError(text string) string {
 	return normalizeNewlines(text)
 }
 
+// extractErrorFieldFromEnvelope searches common MCP error envelopes and text blocks for an error message.
 func extractErrorFieldFromEnvelope(obj map[string]any) string {
 	if errText := stringArg(obj, subagentFieldError); strings.TrimSpace(errText) != "" {
 		return errText
@@ -425,6 +434,7 @@ func (p *Projector) recordSubagentRoles(call *SubagentCall) bool {
 	return changed
 }
 
+// subagentEntryStatus maps a subagent call state and wait-timeout flag to its semantic EntryStatus.
 func subagentEntryStatus(call *SubagentCall) EntryStatus {
 	switch call.State {
 	case SubagentFailed:

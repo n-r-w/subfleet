@@ -9,6 +9,7 @@ import (
 	"time"
 )
 
+// Embedded asset paths and caching headers for the Web Monitor SPA.
 const (
 	distDirName    = "dist"
 	indexFileName  = "index.html"
@@ -27,6 +28,7 @@ const (
 //go:embed dist
 var embeddedDist embed.FS
 
+// serveStaticOrSPA serves embedded assets, rejects missing /assets/ paths, and falls back to index.html.
 func (s *Service) serveStaticOrSPA(w http.ResponseWriter, r *http.Request, cleanPath string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set(allowHeader, allowGetHead)
@@ -59,11 +61,13 @@ func (s *Service) serveStaticOrSPA(w http.ResponseWriter, r *http.Request, clean
 	s.serveIndex(w, r)
 }
 
+// serveIndex serves the cached SPA index.html with revalidation required.
 func (s *Service) serveIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(cacheControlHeader, cacheNoCache)
 	http.ServeContent(w, r, indexFileName, time.Time{}, bytes.NewReader(s.indexHTML))
 }
 
+// serveFileContent streams an embedded file via http.ServeContent, buffering when not seekable.
 func (s *Service) serveFileContent(
 	w http.ResponseWriter,
 	r *http.Request,

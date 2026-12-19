@@ -17,9 +17,12 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// extensionSource holds the embedded JavaScript bridge loaded into managed Pi sessions.
+//
 //go:embed managed_extension.js
 var extensionSource string
 
+// Managed Pi CLI flags, builtin extension names, and private bootstrap file names.
 const (
 	argNoExtensions   = "--no-extensions"
 	builtinCodemode   = "builtin:codemode"
@@ -39,8 +42,10 @@ const (
 
 // Extension owns the private, per-handle bootstrap files. Its native ID is provisional until acceptance.
 type Extension struct {
-	ID, Nonce         string
-	dir, instructions string
+	ID           string // Provisional native session UUID until accepted.
+	Nonce        string // Per-launch readiness nonce echoed by the extension.
+	dir          string // Temporary directory containing bootstrap and guidance files.
+	instructions string // Frozen role instructions prepended during guidance refreshes.
 }
 
 // Close removes launch-only artifacts after the peer exits.
@@ -54,6 +59,7 @@ func (e Extension) Refresh(guidance string) error {
 	return os.WriteFile(filepath.Join(e.dir, guidanceFile), []byte(guidance), privateFileMode)
 }
 
+// validateManaged validates the open request and rejects flags that conflict with managed startup.
 func validateManaged(open uc.ManagedOpen, args []string) error {
 	if err := open.Validate(); err != nil {
 		return err
@@ -121,6 +127,7 @@ func StartManaged(ctx context.Context, snapshot Snapshot, open uc.ManagedOpen, e
 	return process, ext, err
 }
 
+// restoreSelection strips thinking and conditionally model/provider flags on cold resume.
 // Pi normally restores its own selection. An inline key requires the original
 // CLI model/provider pair; restore the branch selection over RPC in that case.
 func restoreSelection(args []string) ([]string, bool) {
@@ -147,6 +154,7 @@ func restoreSelection(args []string) ([]string, bool) {
 	return append(kept, args[start:]...), inline
 }
 
+// install writes the initial guidance file and configured extension module into the temp directory.
 func (e Extension) install(open uc.ManagedOpen, restoreBranch bool) error {
 	exe, args, err := proc.ManagedBridge(open.DaemonURL)
 	if err != nil {

@@ -8,17 +8,17 @@ import (
 
 // SavedLaunch restores immutable launch data and the latest committed turn number.
 type SavedLaunch struct {
-	GitCommonDir   mo.Option[string]
-	Accepted       bool // At least one turn was durably accepted.
-	Request        LaunchRequest
-	Prepared       PreparedLaunch
-	Backend        string
-	Initiator      string
-	Model          string
-	Thinking       string
-	IdleTTLSeconds int
-	PromptNumber   int64
-	CleanupBlocked bool
+	GitCommonDir   mo.Option[string] // Shared Git common directory recorded at start, if inside a repository.
+	Accepted       bool              // At least one turn was durably accepted.
+	Request        LaunchRequest     // Base launch request fields reused across continuations.
+	Prepared       PreparedLaunch    // Immutable driver binding selected for the session.
+	Backend        string            // Configured backend name used for launch.
+	Initiator      string            // Operator or parent agent identity that started the session.
+	Model          string            // Configured model name at launch time.
+	Thinking       string            // Configured thinking level at launch time.
+	IdleTTLSeconds int               // Idle handle lifetime in seconds; zero disables eviction.
+	PromptNumber   int64             // Latest committed prompt sequence number.
+	CleanupBlocked bool              // Previous runtime cleanup failed while the conversation remained resumable.
 }
 
 // origin recovers the recorded operator scope for session workflow failures.

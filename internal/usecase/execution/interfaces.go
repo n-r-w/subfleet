@@ -57,11 +57,11 @@ type BindingIssuer interface {
 
 // ManagedProof stays with the handle. Persist only Verifier; retire on every exit path.
 type ManagedProof struct {
-	Proof, Verifier string
-	RetryProof      func() (string, bool)
-	Ready           <-chan struct{}
-	ListedTools     func(context.Context) ([]string, error)
-	Retire          func()
+	Proof, Verifier string                                  // Raw bridge proof and persisted verifier.
+	RetryProof      func() (string, bool)                   // Rotates the bridge proof for a retry open.
+	Ready           <-chan struct{}                         // Closed after the first bound tool listing.
+	ListedTools     func(context.Context) ([]string, error) // Lists tools on the bound MCP connection.
+	Retire          func()                                  // Invalidates the proof on open error or exit.
 }
 
 // LivePublisher receives observations after execution decisions and journal writes.
@@ -113,12 +113,12 @@ type CatalogPolicy interface {
 
 // RecoveryRecord combines the last committed turn with the facts needed for startup disposition.
 type RecoveryRecord struct {
-	PendingRunID mo.Option[string]
-	View         delegation.View
-	Saved        SavedLaunch
-	Runtime      string
-	Interrupted  bool
-	StartedAt    time.Time
-	IdleSince    time.Time
-	LaunchError  error
+	PendingRunID mo.Option[string] // Workflow run ID awaiting settlement, if any.
+	View         delegation.View   // Last committed session view.
+	Saved        SavedLaunch       // Immutable launch record saved for continuation.
+	Runtime      string            // Persisted driver runtime identifier when a resource is retained.
+	Interrupted  bool              // True when startup must drain an interrupted turn instead of observing.
+	StartedAt    time.Time         // Timestamp when the active turn started.
+	IdleSince    time.Time         // Timestamp when the session last became idle.
+	LaunchError  error             // Earlier validation or load error carried into recovery disposition.
 }

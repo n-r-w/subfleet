@@ -15,9 +15,9 @@ import (
 // chatDeltas belongs to the event pump. The first chunk sets the deadline so
 // even continuous output becomes visible without waiting for a quiet period.
 type chatDeltas struct {
-	first    DriverEvent
-	text     strings.Builder
-	deadline <-chan time.Time
+	first    DriverEvent      // First buffered chunk providing metadata for the coalesced event.
+	text     strings.Builder  // Concatenated delta text waiting to flush.
+	deadline <-chan time.Time // Flush deadline armed when the first chunk arrives.
 }
 
 // FlushManagedOutput commits prior observations before a bound tool invocation.
@@ -69,6 +69,7 @@ func (m *managedRuntime) flushLocked(ctx context.Context, barriers <-chan (<-cha
 	}
 }
 
+// observe coalesces contiguous text or thinking deltas until the flush deadline or a non-matching event.
 func (a *chatActor) observe(ctx context.Context, e DriverEvent) error {
 	p, ok := e.Progress.Get()
 	delta := e.Kind == Output && e.Delta && e.Ack == nil && ok &&
@@ -91,11 +92,13 @@ func (a *chatActor) observe(ctx context.Context, e DriverEvent) error {
 	return nil
 }
 
+// matches reports whether an incoming delta belongs to the currently buffered output item.
 func (b *chatDeltas) matches(e DriverEvent, kind execution.OutputKind) bool {
 	return b.first.HandleEpoch == e.HandleEpoch && b.first.AttemptID == e.AttemptID &&
 		b.first.ItemID == e.ItemID && b.first.Progress.OrEmpty().Kind == kind
 }
 
+// flush commits buffered delta text and ignores stale-handle rejections so barriers proceed.
 func (a *chatActor) flush(ctx context.Context) error {
 	b := &a.deltas
 	if b.deadline == nil {

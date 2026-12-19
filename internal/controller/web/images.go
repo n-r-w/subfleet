@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 )
 
+// mapImages converts domain chat image attachments to Web API payloads.
 func mapImages(parts []chat.Image) []webapi.WebImage {
 	return lo.Map(parts, func(v chat.Image, _ int) webapi.WebImage {
 		return webapi.WebImage{
@@ -24,6 +25,7 @@ func mapImages(parts []chat.Image) []webapi.WebImage {
 	})
 }
 
+// optionalImages converts chat images to a slice pointer, returning nil when empty.
 func optionalImages(parts []chat.Image) *[]webapi.WebImage {
 	if len(parts) == 0 {
 		return nil
@@ -31,6 +33,7 @@ func optionalImages(parts []chat.Image) *[]webapi.WebImage {
 	return new(mapImages(parts))
 }
 
+// imageLimits converts an image budget to Web API limits, returning nil when images are disallowed.
 func imageLimits(budget chat.ImageLimits) *webapi.WebImageLimits {
 	if budget.Count == 0 {
 		return nil

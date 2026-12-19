@@ -52,20 +52,20 @@ const (
 
 // Options configures the daemon MCP endpoint and bridge identity headers.
 type Options struct {
-	Endpoint       string
-	SessionID      mo.Option[string]
-	ManagedProof   mo.Option[string]
-	ManagedByHooks bool
+	Endpoint       string            // Endpoint is the daemon loopback origin URL.
+	SessionID      mo.Option[string] // SessionID is the optional delegated global session identifier.
+	ManagedProof   mo.Option[string] // ManagedProof authenticates a managed bridge handle.
+	ManagedByHooks bool              // ManagedByHooks reports whether lifecycle hooks manage discovery.
 }
 
 // Client sends JSON-RPC frames over the daemon's Streamable HTTP MCP transport.
 type Client struct {
 	client         *http.Client
-	endpoint       *url.URL
-	setupErr       error
-	sessionID      mo.Option[string]
-	managedProof   mo.Option[string]
-	managedByHooks bool
+	endpoint       *url.URL          // endpoint is the validated daemon MCP URL.
+	setupErr       error             // setupErr stores any lazy endpoint validation failure.
+	sessionID      mo.Option[string] // sessionID is the optional delegated global session identifier.
+	managedProof   mo.Option[string] // managedProof authenticates a managed bridge handle.
+	managedByHooks bool              // managedByHooks marks hook-managed discovery headers.
 }
 
 var _ bridgeuc.Upstream = (*Client)(nil)
@@ -385,7 +385,7 @@ func emptyPostResult(sessionID string) bridgeuc.PostResult {
 
 // unknownSessionError preserves the HTTP failure text while marking a confirmed unknown transport session.
 type unknownSessionError struct {
-	cause error
+	cause error // cause is the underlying HTTP failure description.
 }
 
 // Error returns the underlying HTTP failure description.

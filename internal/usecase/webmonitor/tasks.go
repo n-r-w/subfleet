@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
+// Fallback display labels, origin tags, and task status names for task cards.
 const (
 	unknownProject   = "Unknown project"
 	externalTitle    = "External activity"
@@ -86,6 +87,7 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	}, nil
 }
 
+// groupTasks organizes matched task cards into ordered sections according to the requested grouping mode.
 func groupTasks(
 	matches []web.Task,
 	grouping web.Grouping,
@@ -129,6 +131,7 @@ func groupTasks(
 	return ordered, groups
 }
 
+// matchesTask reports whether any searchable field on the task card contains the lowercased query.
 func matchesTask(card *web.Task, search string) bool {
 	run := card.Workflow.OrEmpty()
 	for _, value := range []string{
@@ -143,12 +146,14 @@ func matchesTask(card *web.Task, search string) bool {
 	return false
 }
 
+// applyChatFault overlays a live chat fault when its version matches the persisted task chat state.
 func applyChatFault(row *TaskRow, faults map[string]chat.State) {
 	if f, ok := faults[row.ID]; ok && f.Version == row.Chat.OrEmpty().Version {
 		row.Chat = mo.Some(f)
 	}
 }
 
+// taskCard converts a TaskRow into its navigation card with derived project, origin, and status.
 func taskCard(row *TaskRow) web.Task {
 	_, name, path := projectIdentity(row.GitCommonDir, row.PhysicalCWD)
 	origin := observedOrigin
@@ -197,6 +202,7 @@ func taskCard(row *TaskRow) web.Task {
 	}
 }
 
+// taskWorkflow converts a durable RunRow into controller workflow summary format.
 func taskWorkflow(row *RunRow) web.TaskWorkflow {
 	return web.TaskWorkflow{
 		RunID:        row.ID,

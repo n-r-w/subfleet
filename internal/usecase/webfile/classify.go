@@ -15,6 +15,7 @@ import (
 	web "github.com/n-r-w/subfleet/internal/controller/web"
 )
 
+// Preview limits and canonical media type constants.
 const (
 	maxTextPreviewBytes = 2 * 1024 * 1024
 	sniffSampleBytes    = 8 * 1024
@@ -25,13 +26,15 @@ const (
 	pdfMedia            = "application/pdf"
 )
 
+// formatInfo describes how a host file should be previewed and served.
 type formatInfo struct {
-	kind     web.FilePreviewKind
-	inline   web.FileInlineKind
-	media    string
-	language string
+	kind     web.FilePreviewKind // Preview rendering mode selected for the file.
+	inline   web.FileInlineKind  // Inline browser display capability for raw file responses.
+	media    string              // Canonical MIME media type for HTTP responses.
+	language string              // Optional syntax-highlighting language identifier.
 }
 
+// classify determines preview mode, inline serving mode, media type, and language from path metadata.
 func classify(path, resolved string) formatInfo {
 	name := strings.ToLower(filepath.Base(path))
 	ext := filepath.Ext(name)
@@ -77,6 +80,7 @@ func classify(path, resolved string) formatInfo {
 	return info
 }
 
+// rasterMedia returns the image MIME type for supported raster extensions, or empty string otherwise.
 func rasterMedia(ext string) string {
 	const (
 		png  = "image/png"
@@ -101,6 +105,7 @@ func rasterMedia(ext string) string {
 	}
 }
 
+// Syntax-highlighting language identifiers mapped from filenames and extensions.
 const (
 	dockerLanguage     = "dockerfile"
 	makeLanguage       = "makefile"
@@ -129,6 +134,7 @@ const (
 	plaintextLanguage  = "plaintext"
 )
 
+// specialLanguage maps extensionless or compound filenames to syntax-highlighting languages.
 func specialLanguage(name string) string {
 	switch name {
 	case dockerLanguage:
@@ -142,6 +148,7 @@ func specialLanguage(name string) string {
 	}
 }
 
+// extensionLanguage maps common source and markup file extensions to syntax-highlighting languages.
 func extensionLanguage(ext string) string {
 	switch ext {
 	case ".html", ".htm", ".xml", ".xhtml":
@@ -175,6 +182,7 @@ func extensionLanguage(ext string) string {
 	}
 }
 
+// dataLanguage maps scripting, config, schema, and plain-text extensions to language identifiers.
 func dataLanguage(ext string) string {
 	switch ext {
 	case ".php":
@@ -202,6 +210,7 @@ func dataLanguage(ext string) string {
 	}
 }
 
+// preview populates bounded text content or downgrades the view to binary or oversized preview mode.
 func preview(file HostFile, view *web.FileInspectView) error {
 	if view.PreviewKind != web.PreviewText && view.PreviewKind != web.PreviewMarkdown {
 		return nil
@@ -244,12 +253,14 @@ func preview(file HostFile, view *web.FileInspectView) error {
 	return nil
 }
 
+// oversizedPreview marks the view as exceeding the inline text preview byte limit.
 func oversizedPreview(view *web.FileInspectView) {
 	view.PreviewKind = web.PreviewOversized
 	view.Language = mo.None[string]()
 	view.PreviewLimitBytes = mo.Some(int64(maxTextPreviewBytes))
 }
 
+// binaryPreview marks the view as binary and detects its MIME type from the sampled bytes.
 func binaryPreview(view *web.FileInspectView, data []byte) {
 	view.PreviewKind = web.PreviewBinary
 	view.MediaType = http.DetectContentType(data)

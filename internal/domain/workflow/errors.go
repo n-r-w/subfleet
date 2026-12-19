@@ -23,8 +23,11 @@ var (
 
 // OperationError carries a refusal or failure reason, any runtime cause and authorized state.
 type OperationError struct {
-	Reason  error
-	Cause   error
+	// Reason is the workflow sentinel error classifying the refusal or failure.
+	Reason error
+	// Cause preserves the underlying runtime error when present.
+	Cause error
+	// Current holds the authorized run snapshot available when the error occurred.
 	Current mo.Option[Run]
 }
 

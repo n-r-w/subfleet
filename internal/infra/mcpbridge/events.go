@@ -28,9 +28,9 @@ const (
 
 // sseStream adapts an admitted HTTP SSE response body to usecase/bridge.Stream.
 type sseStream struct {
-	body io.ReadCloser
-	next func() (jsonrpc.Message, error, bool)
-	stop func()
+	body io.ReadCloser                         // body is the open HTTP SSE response stream.
+	next func() (jsonrpc.Message, error, bool) // next pulls the next decoded JSON-RPC message.
+	stop func()                                // stop terminates the pull iterator.
 }
 
 var _ bridgeuc.Stream = (*sseStream)(nil)

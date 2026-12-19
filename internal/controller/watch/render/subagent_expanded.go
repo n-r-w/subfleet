@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 )
 
+// Field labels and fallback messages used in expanded subagent tool call cards.
 const (
 	subagentLabelStatus      = "Status"
 	subagentLabelSubagent    = "Subagent"
@@ -31,6 +32,7 @@ const (
 	subagentInitPendingState = "initializing"
 )
 
+// renderSubagentExpandedBody formats operation-specific details and any error text for an expanded card.
 func renderSubagentExpandedBody(
 	p *theme.Theme,
 	call *viewdata.SubagentCall,
@@ -60,6 +62,7 @@ func renderSubagentExpandedBody(
 	return rows
 }
 
+// renderSubagentInitExpanded formats status, roles, and workflows for an expanded init call.
 func renderSubagentInitExpanded(p *theme.Theme, call *viewdata.SubagentCall, width int) []string {
 	switch call.State {
 	case viewdata.SubagentPending:
@@ -94,6 +97,7 @@ func renderSubagentInitExpanded(p *theme.Theme, call *viewdata.SubagentCall, wid
 	}
 }
 
+// formatInitSubagents joins non-empty role names returned by init.
 func formatInitSubagents(items []viewdata.SubagentListItem) string {
 	names := make([]string, 0, len(items))
 	for _, item := range items {
@@ -104,6 +108,7 @@ func formatInitSubagents(items []viewdata.SubagentListItem) string {
 	return strings.Join(names, ", ")
 }
 
+// formatInitWorkflows joins non-empty workflow IDs returned by init.
 func formatInitWorkflows(items []viewdata.SubagentWorkflowItem) string {
 	ids := make([]string, 0, len(items))
 	for _, item := range items {
@@ -114,6 +119,7 @@ func formatInitWorkflows(items []viewdata.SubagentWorkflowItem) string {
 	return strings.Join(ids, ", ")
 }
 
+// renderSubagentListExpanded formats parsed role descriptions or falls back to the raw result text.
 func renderSubagentListExpanded(p *theme.Theme, call *viewdata.SubagentCall, width int) []string {
 	if call.ListParsed {
 		if len(call.ListItems) == 0 {
@@ -139,6 +145,7 @@ func renderSubagentListExpanded(p *theme.Theme, call *viewdata.SubagentCall, wid
 	return nil
 }
 
+// renderSubagentStartExpanded formats all arguments and the started session ID for subagent_start.
 func renderSubagentStartExpanded(p *theme.Theme, call *viewdata.SubagentCall, width int) []string {
 	rows := renderSubagentField(p, subagentLabelSubagent, theme.SingleLine(call.Subagent), width, theme.ToneText)
 	rows = append(
@@ -160,6 +167,7 @@ func renderSubagentStartExpanded(p *theme.Theme, call *viewdata.SubagentCall, wi
 	return rows
 }
 
+// renderSubagentSendExpanded formats the target session and message body for subagent_send.
 func renderSubagentSendExpanded(
 	p *theme.Theme,
 	call *viewdata.SubagentCall,
@@ -177,6 +185,7 @@ func renderSubagentSendExpanded(
 	return rows
 }
 
+// renderSubagentWaitExpanded formats wait parameters and per-session results or raw output.
 func renderSubagentWaitExpanded(
 	p *theme.Theme,
 	call *viewdata.SubagentCall,
@@ -225,6 +234,7 @@ func renderSubagentWaitExpanded(
 	return rows
 }
 
+// renderSubagentWaitResult formats one settled session outcome and its indented response text.
 func renderSubagentWaitResult(
 	p *theme.Theme,
 	item viewdata.SubagentWaitResult,
@@ -248,6 +258,7 @@ func renderSubagentWaitResult(
 	return rows
 }
 
+// renderSubagentStatusExpanded formats parsed session statuses or falls back to the raw result text.
 func renderSubagentStatusExpanded(
 	p *theme.Theme,
 	call *viewdata.SubagentCall,
@@ -287,6 +298,7 @@ func renderSubagentStatusExpanded(
 	return rows
 }
 
+// renderSubagentStopExpanded formats the target session and stop outcome for subagent_stop.
 func renderSubagentStopExpanded(
 	p *theme.Theme,
 	call *viewdata.SubagentCall,
@@ -307,6 +319,7 @@ func renderSubagentStopExpanded(
 	return rows
 }
 
+// renderSubagentField formats a labeled single-line or indented multiline value, omitting empty values.
 func renderSubagentField(
 	p *theme.Theme,
 	label, value string,

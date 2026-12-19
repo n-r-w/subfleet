@@ -47,6 +47,7 @@ func (m *model) key(key string) tea.Cmd {
 	return nil
 }
 
+// toggleView switches the left discovery pane to target or returns to sessions when already selected.
 func (m *model) toggleView(target listView) {
 	if m.view == target {
 		target = sessionsView
@@ -55,6 +56,7 @@ func (m *model) toggleView(target listView) {
 	m.focus = listPane
 }
 
+// toggleFocus alternates keyboard focus between the list pane and the history pane.
 func (m *model) toggleFocus() {
 	if m.focus == listPane {
 		m.focus = historyPane
@@ -63,10 +65,12 @@ func (m *model) toggleFocus() {
 	}
 }
 
+// toggleFold switches between collapsed previews and expanded detail rendering.
 func (m *model) toggleFold() {
 	m.expanded = !m.expanded
 }
 
+// pageFocused scrolls the focused pane by delta pages when the terminal can fit a layout.
 func (m *model) pageFocused(delta int) {
 	if l, ok := m.layout(); ok {
 		m.page(delta, l)
@@ -140,6 +144,7 @@ func (m *model) click(mouse tea.Mouse) tea.Cmd {
 	return m.clickListItem(l, mouse.Y)
 }
 
+// clickListItem selects the visible session or run row located at terminal coordinate y.
 func (m *model) clickListItem(l layout, y int) tea.Cmd {
 	row := y - l.list.y - 1 - l.list.headers
 	switch m.view {

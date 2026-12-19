@@ -12,8 +12,12 @@ import (
 
 // Guidance belongs only to the targeted turn and never replaces its ordinary input.
 type Guidance struct {
-	delivery        userDelivery
-	operation, turn string
+	// delivery identifies the expected echoed user item proving steer delivery.
+	delivery userDelivery
+	// operation is the caller's steering action identifier.
+	operation string
+	// turn is the active native turn targeted by this steer.
+	turn string
 }
 
 // Steer requires both an active local attempt and the matching native turn.

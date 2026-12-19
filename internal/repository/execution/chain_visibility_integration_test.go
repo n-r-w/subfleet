@@ -308,7 +308,7 @@ func TestOperatorChainVisibilityCycleSafety(t *testing.T) {
 	_, err := writer.ExecContext(t.Context(), `UPDATE orchestrators SET parent_session_id='sf-2' WHERE id='orch-1'`)
 	require.NoError(t, err)
 
-	// Act by querying ListOperatorSessions and FindHistoryBoundary against the cyclic data.
+	// Act by querying ListOperatorSessions against the cyclic data.
 	got, err := repo.ListOperatorSessions(t.Context(), operator.ListQuery{
 		Scope: operator.Scope{
 			Root:         mo.Some("/repo-a"),
@@ -319,14 +319,17 @@ func TestOperatorChainVisibilityCycleSafety(t *testing.T) {
 		InactiveLimit: 0,
 		Faults:        nil,
 	})
+	// Assert ListOperatorSessions terminates and returns both sessions.
 	require.NoError(t, err)
 	require.Equal(t, []string{"sf-2", "sf-1"}, sessionIDs(got))
 
+	// Act by querying FindHistoryBoundary against the cyclic data.
 	boundary, err := repo.FindHistoryBoundary(t.Context(), "sf-2", operator.Scope{
 		Root:         mo.Some("/repo-a"),
 		GitCommonDir: mo.None[string](),
 		Initiator:    mo.None[string](),
 	})
+	// Assert FindHistoryBoundary terminates and returns the expected sequence.
 	require.NoError(t, err)
 	require.Equal(t, mo.Some[int64](3), boundary)
 }

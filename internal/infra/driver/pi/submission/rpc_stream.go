@@ -13,30 +13,30 @@ import (
 
 // SettlementResult carries the calculated turn outcome from the selected settlement algorithm.
 type SettlementResult struct {
-	Settlement execution.Settlement
-	Aborted    bool
-	HasFailure bool
+	Settlement execution.Settlement // Normalized terminal settlement payload.
+	Aborted    bool                 // Whether the turn ended via an explicit abort.
+	HasFailure bool                 // Whether an assistant error occurred independent of abort.
 }
 
 // SettlementCallbacks decouples RPC stream dispatch from the selected settlement implementation.
 type SettlementCallbacks struct {
-	Reset   func()
-	Observe func(record framing.Envelope) []execution.Progress
-	Settle  func(aborted *bool) SettlementResult
+	Reset   func()                                             // Clears per-turn state on acceptance.
+	Observe func(record framing.Envelope) []execution.Progress // Extracts progress from a record.
+	Settle  func(aborted *bool) SettlementResult               // Computes final turn outcome.
 }
 
 // Stream owns observation state and orders acknowledgments before progress.
 type Stream struct {
-	turn          managedTurn
-	active        bool
-	lastAck       string
-	diagnosticID  string
-	diagnostic    string
-	abort         *rpcCall
-	abortAcked    bool
-	steering      steeringDelivery
-	queueOccupied bool
-	settlement    SettlementCallbacks
+	turn          managedTurn         // Item coordinate state for the active managed turn.
+	active        bool                // True while an accepted turn is in progress.
+	lastAck       string              // Most recently processed command acknowledgment ID.
+	diagnosticID  string              // Command ID matching diagnostic.
+	diagnostic    string              // Latest extension error text for the pending command.
+	abort         *rpcCall            // In-flight abort call receiving drained events.
+	abortAcked    bool                // True once Pi acknowledged the abort command.
+	steering      steeringDelivery    // Correlation state for a pending steering insertion.
+	queueOccupied bool                // Whether the last queue_update reported pending items.
+	settlement    SettlementCallbacks // Per-handle settlement observation callbacks.
 }
 
 // NewStream constructs an RPC stream dispatcher wired to the selected settlement callbacks.
@@ -91,11 +91,13 @@ func (s *Stream) Consume(
 	return s.observeActive(ctx, record, observeRecord)
 }
 
+// failedCommand reports whether a record is an extension error attributable to this command call.
 func (c *rpcCall) failedCommand(record framing.Envelope) bool {
 	return c.source != "" && record.Type == framing.EventExtensionError &&
 		record.Event == framing.ExtensionCommandEvent && record.ExtensionPath == c.source && record.Error != ""
 }
 
+// observeActive dispatches active-turn records or settles an ambiguous steering turn without attribution.
 func (s *Stream) observeActive(
 	ctx context.Context,
 	record framing.Envelope,
@@ -145,23 +147,23 @@ const (
 
 // steeringDelivery tracks the native-expanded text from the queue, not the original RPC prompt.
 type steeringDelivery struct {
-	attemptID    int64
-	id           string
-	text         string
-	phase        queuePhase
-	acknowledged bool
+	attemptID    int64      // Attempt ID of the queued steering input.
+	id           string     // RPC command ID associated with the steer.
+	text         string     // Native-expanded text observed when inserted into the queue.
+	phase        queuePhase // Current correlation phase for queue insertion and delivery.
+	acknowledged bool       // True once Pi acknowledged the steering command.
 }
 
 // userMessage decodes only the role and text blocks needed for steering correlation.
 type userMessage struct {
-	Role    string      `json:"role"`
-	Content []userBlock `json:"content"`
+	Role    string      `json:"role"`    // Sender role expected to be "user".
+	Content []userBlock `json:"content"` // Message content blocks checked for expanded text.
 }
 
 // userBlock decodes one content element of a steering user message.
 type userBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+	Type string `json:"type"` // Content block kind ("text").
+	Text string `json:"text"` // Block text compared against the queued steering entry.
 }
 
 // acknowledge handles only the first matching response to the active command.

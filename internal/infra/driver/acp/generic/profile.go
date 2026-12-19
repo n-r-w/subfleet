@@ -26,6 +26,7 @@ const (
 	// HandlerID is the fixed continuation handler identifier for the generic ACP profile.
 	HandlerID = "standard-acp"
 
+	// Profile label, config key, and ACP permission option kinds for generic peers.
 	profileLabel        = "ACP generic"
 	modeKey             = "mode"
 	permissionAllowOnce = "allow_once"
@@ -139,7 +140,9 @@ func (*profile) ClientCapabilities() handshake.ClientCapabilities {
 
 // nativeSystemPromptMeta decodes optional advertised native systemPrompt capability in agentCapabilities._meta.
 type nativeSystemPromptMeta struct {
+	// SystemPrompt holds vendor-advertised system prompt capabilities.
 	SystemPrompt struct {
+		// Append reports whether appending instructions via _meta.systemPrompt.append is supported.
 		Append bool `json:"append"`
 	} `json:"systemPrompt"`
 }
@@ -220,6 +223,7 @@ func (*profile) NormalizeToolResult(_ jsontext.Value) string {
 
 // launchSession implements stateless standard ACP launch arguments and turn hooks.
 type launchSession struct {
+	// extraArgs are forwarded verbatim to the subprocess command line.
 	extraArgs []string
 }
 

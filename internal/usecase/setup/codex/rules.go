@@ -28,23 +28,23 @@ const (
 
 // plannedProfileInstall holds pre-validated install state for a managed Codex profile file.
 type plannedProfileInstall struct {
-	path     string
-	original []byte
-	rendered []byte
-	existed  bool
-	changed  bool
+	path     string // path is the target *.config.toml profile path.
+	original []byte // original holds the prior file bytes when the target existed.
+	rendered []byte // rendered holds the newly rendered profile bytes.
+	existed  bool   // existed reports whether path was already present before install.
+	changed  bool   // changed reports whether rendered differs from the existing file state.
 }
 
 // plannedProfileUninstall holds pre-validated uninstall state for managed Codex profile files.
 type plannedProfileUninstall struct {
-	managedPaths []string
-	targetPath   string
+	managedPaths []string // managedPaths lists discovered profiles carrying Subfleet's ownership marker.
+	targetPath   string   // targetPath is the configured profile path validated for foreign-file conflicts.
 }
 
 // hookKeyShift records one surviving non-Subfleet hook whose key changed after removing Subfleet hooks.
 type hookKeyShift struct {
-	oldKey string
-	newKey string
+	oldKey string // oldKey is the hook's key before Subfleet hooks changed.
+	newKey string // newKey is the hook's key after Subfleet hooks changed.
 }
 
 // buildDesiredMCPConfig returns the desired [mcp_servers.subfleet] specification for Codex.

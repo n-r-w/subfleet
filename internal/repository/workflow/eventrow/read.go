@@ -69,6 +69,7 @@ func Scan(rows *sql.Rows, prefix ...any) (mo.Option[workflow.Event], error) {
 	}), nil
 }
 
+// combineStageRef constructs an optional StageRef from nullable ID and summary columns.
 func combineStageRef(id, summary *string) mo.Option[workflow.StageRef] {
 	if id == nil {
 		return mo.None[workflow.StageRef]()

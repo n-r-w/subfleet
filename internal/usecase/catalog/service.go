@@ -19,13 +19,17 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
+// publication pairs an immutable configuration snapshot with a unique revision token.
 type publication struct {
-	cfg      *config.Config
+	// cfg is the validated immutable configuration snapshot.
+	cfg *config.Config
+	// revision uniquely identifies this publication for stale-selection checks.
 	revision string
 }
 
 // Service owns the active validated snapshot and checks availability by driver.
 type Service struct {
+	// active holds the currently published immutable configuration snapshot.
 	active   atomic.Pointer[publication]
 	checkers map[driver.Kind]AvailabilityChecker
 }

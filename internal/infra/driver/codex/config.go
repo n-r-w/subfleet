@@ -14,6 +14,7 @@ import (
 
 // ConfigDecoder validates Codex installation and role settings.
 type ConfigDecoder struct {
+	// validateExtraArgs enforces route-specific extra_args rules for the default compatibility route.
 	validateExtraArgs func(args []string) error
 }
 

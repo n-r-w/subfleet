@@ -20,8 +20,11 @@ import (
 
 // Fixture keeps the blocking probe's private descriptors for the case.
 type Fixture struct {
-	dir   string
-	t     *testing.T
+	// dir is the physical case directory where probe executables and FIFOs live.
+	dir string
+	// t registers cleanup callbacks for opened FIFO descriptors.
+	t *testing.T
+	// probe holds the active blocking probe pipes once installed.
 	probe *probePipe
 }
 
@@ -86,8 +89,12 @@ wait
 
 // probePipe observes the descendant independently of the daemon and MCP connection.
 type probePipe struct {
-	reader           *bufio.Reader
-	signal, keepOpen *os.File
+	// reader reads line-delimited startup markers from the probe FIFO.
+	reader *bufio.Reader
+	// signal is the read end of the started FIFO.
+	signal *os.File
+	// keepOpen prevents EOF until the fixture releases its writer handle.
+	keepOpen *os.File
 }
 
 // InstallBlockingProbe installs the executable and opens its test-owned gates before any request can start it.

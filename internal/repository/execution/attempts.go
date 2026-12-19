@@ -59,6 +59,7 @@ func (s *Service) AdmitAttempt(
 	})
 }
 
+// insertAttempt creates the durable row for a newly admitted execution attempt.
 func insertAttempt(ctx context.Context, tx *sql.Tx, state execution.State, promptNumber int64) error {
 	const insert = `INSERT INTO execution_attempts(session_id,attempt_id,prompt_number,phase) VALUES (?,?,?,?)`
 	if _, err := tx.ExecContext(

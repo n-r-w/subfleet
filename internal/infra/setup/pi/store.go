@@ -25,6 +25,7 @@ const (
 
 // Store implements Pi filesystem, settings decoding, mcp.json planning, and extension rendering for setup.
 type Store struct {
+	// envConfigDir is the captured PI_CODING_AGENT_DIR value used when no explicit override is passed.
 	envConfigDir string
 }
 

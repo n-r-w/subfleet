@@ -15,6 +15,7 @@ import (
 	"syscall"
 )
 
+// Transcript directory name, user-input discriminators, and record size limit.
 const (
 	// brainDir holds the conversation directories under Antigravity's data directory.
 	brainDir = "brain"
@@ -31,25 +32,25 @@ var nativeID = regexp.MustCompile(`^[0-9a-f-]+$`)
 
 // transcript keeps the byte cursor and file identity for one observed native journal.
 type transcript struct {
-	path   string
-	file   os.FileInfo
-	offset int64
-	size   int64
+	path   string      // path is the absolute transcript_full.jsonl file path.
+	file   os.FileInfo // file records the opened file identity for replacement checks.
+	offset int64       // offset is the byte cursor past the last scanned record.
+	size   int64       // size is the latest verified file size in bytes.
 }
 
 // recordBody retains untyped diagnostic values without converting their contents.
 type recordBody struct {
-	StepIndex *int64         `json:"step_index"`
-	Type      string         `json:"type"`
-	Source    string         `json:"source"`
-	Thinking  string         `json:"thinking"`
-	Content   jsontext.Value `json:"content"`
-	Error     jsontext.Value `json:"error"`
-	Status    string         `json:"status"`
+	StepIndex *int64         `json:"step_index"` // StepIndex is the optional native step number.
+	Type      string         `json:"type"`       // Type discriminates the transcript record kind.
+	Source    string         `json:"source"`     // Source identifies the emitter (e.g. MODEL, SYSTEM).
+	Thinking  string         `json:"thinking"`   // Thinking holds model reasoning text when present.
+	Content   jsontext.Value `json:"content"`    // Content preserves raw JSON text or structured payload.
+	Error     jsontext.Value `json:"error"`      // Error preserves raw JSON error text or object.
+	Status    string         `json:"status"`     // Status reports the tool execution state on GENERIC records.
 	Calls     []struct {
 		Name string         `json:"name"`
 		Args jsontext.Value `json:"args"`
-	} `json:"tool_calls"`
+	} `json:"tool_calls"` // Calls lists tool invocations requested in a planner step.
 }
 
 // diagnosticText preserves native strings or the original encoding of structured errors.

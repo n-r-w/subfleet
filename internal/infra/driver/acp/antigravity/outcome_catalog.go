@@ -7,6 +7,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
+// Log markers and diagnostic message for model catalog startup timeouts.
 const (
 	loadCodeAssistMarker      = ":loadCodeAssist"
 	tlsHandshakeTimeoutMarker = "TLS handshake timeout"

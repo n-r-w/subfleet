@@ -129,6 +129,7 @@ func TestPlanMCPInstallAndUninstall(t *testing.T) {
 	t.Run("rejects malformed JSON, null root, non-object root, and null or non-object mcpServers", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange malformed, null, and non-object JSON files.
 		cases := []struct {
 			name string
 			body string
@@ -140,6 +141,7 @@ func TestPlanMCPInstallAndUninstall(t *testing.T) {
 			{name: "array mcpServers", body: `{"mcpServers":[]}`},
 		}
 
+		// Act & Assert both install and uninstall reject each invalid file.
 		for _, tc := range cases {
 			path := filepath.Join(t.TempDir(), tc.name+".json")
 			require.NoError(t, os.WriteFile(path, []byte(tc.body), 0o600))

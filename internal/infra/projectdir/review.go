@@ -18,6 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
+// Git execution limits, environment overrides, and common command flags.
 const (
 	maxGitOutput    = 8 << 20
 	maxGitError     = 64 << 10
@@ -35,6 +36,7 @@ const (
 	noIndex         = "--no-index"
 )
 
+// errOutputLimit indicates that Git output exceeded the configured byte cap.
 var errOutputLimit = errors.New("exceeded Git output limit")
 
 // Review applies the same host policy as the transcript viewer.
@@ -83,11 +85,13 @@ func (s *Review) Worktree(ctx context.Context, cwd string) (string, error) {
 	return root, nil
 }
 
+// limitedOutput buffers stderr or stdout up to limit bytes before failing with errOutputLimit.
 type limitedOutput struct {
-	buf   bytes.Buffer
-	limit int
+	buf   bytes.Buffer // buf accumulates written bytes within limit.
+	limit int          // limit is the maximum number of bytes accepted.
 }
 
+// Write appends p to buf or returns errOutputLimit if doing so would exceed limit.
 func (b *limitedOutput) Write(p []byte) (int, error) {
 	if len(p) > b.limit-b.buf.Len() {
 		return 0, errOutputLimit
@@ -95,6 +99,7 @@ func (b *limitedOutput) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
+// gitOutput runs a Git command in dir and returns up to limit bytes of stdout.
 func gitOutput(ctx context.Context, dir string, in io.Reader, limit int, args ...string) ([]byte, error) {
 	var out []byte
 	err := readGit(ctx, dir, in, func(r io.Reader) error {
@@ -160,6 +165,7 @@ func readGit(ctx context.Context, dir string, in io.Reader, consume func(io.Read
 	return gitResult(args, in, diagnostic.buf.Bytes(), err)
 }
 
+// gitResult normalizes Git exit errors and unreadable-directory warnings into domain errors.
 func gitResult(args []string, in io.Reader, diagnostic []byte, err error) error {
 	if err == nil {
 		// Git exits successfully even when directory traversal skips unreadable files.

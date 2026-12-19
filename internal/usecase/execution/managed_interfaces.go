@@ -28,12 +28,12 @@ type ManagedDriver interface {
 // ManagedOpen supplies the proof only to the scoped bridge, never to the prompt.
 // Guidance includes the frozen instructions and current workflow, ready for native setup.
 type ManagedOpen struct {
-	DaemonURL   string // Current loopback origin for subfleet mcp --url, including on cold resume.
-	Request     LaunchRequest
-	Proof       string
+	DaemonURL   string                                  // Current loopback origin for subfleet mcp --url.
+	Request     LaunchRequest                           // Session and handle identity for this open attempt.
+	Proof       string                                  // Launch-scoped bridge proof passed to the MCP shim.
 	RetryProof  func() (string, bool)                   // Rotate the attempt bridge proof before another native open.
 	ListedTools func(context.Context) ([]string, error) // First SDK inventory for this binding.
-	Guidance    string
+	Guidance    string                                  // Combined instructions and active workflow guidance.
 }
 
 // Validate checks the binding and guidance required before any managed launch.
@@ -46,10 +46,10 @@ func (o ManagedOpen) Validate() error {
 
 // ManagedSettings freezes the role-independent launch intent before any process work.
 type ManagedSettings struct {
-	Choice         config.ManagedOrchestrator
-	Backend        config.Backend
-	ServerSettings []byte
-	IdleTTLSeconds int
+	Choice         config.ManagedOrchestrator // Selected orchestrator preset and optional instructions.
+	Backend        config.Backend             // Backend configuration resolved for the choice.
+	ServerSettings []byte                     // Encoded driver-specific server settings snapshot.
+	IdleTTLSeconds int                        // Idle handle lifetime in seconds; zero disables eviction.
 }
 
 // ManagedCatalog selects one reviewed launch and optional permitted definition.
@@ -71,48 +71,48 @@ type ManagedRetainable interface {
 
 // ManagedRecord is read on the writer at decision time, including tool effects.
 type ManagedRecord struct {
-	State         chat.State
-	CWD, NativeID string
-	ProvisionalID mo.Option[string] // Input target, not a resume target until execution is proven.
-	Message       chat.Message
-	Queued        bool
-	Selection     NextSettings
-	Run           mo.Option[workflow.Run]
-	GitCommonDir  mo.Option[string]
-	Settings      ManagedSettings
-	Prepared      PreparedLaunch
-	Evidence      bool
+	State         chat.State              // Current durable chat state snapshot.
+	CWD, NativeID string                  // Canonical workspace directory and bound native conversation ID.
+	ProvisionalID mo.Option[string]       // Input target, not a resume target until execution is proven.
+	Message       chat.Message            // Active or claimed user message for this attempt.
+	Queued        bool                    // True when Message was claimed from the pending queue.
+	Selection     NextSettings            // Settings override frozen when the attempt began.
+	Run           mo.Option[workflow.Run] // Active workflow run attached to the conversation.
+	GitCommonDir  mo.Option[string]       // Shared Git common directory, if inside a repository.
+	Settings      ManagedSettings         // Frozen managed launch settings.
+	Prepared      PreparedLaunch          // Saved driver preparation binding.
+	Evidence      bool                    // True when a committed tool effect proves input execution.
 }
 
 // NextSettings freezes the desired pair at the claim boundary.
 type NextSettings struct {
-	Revision int64
-	Choice   mo.Option[chat.Selection]
+	Revision int64                     // Settings revision frozen with Choice.
+	Choice   mo.Option[chat.Selection] // Desired model and thinking override, if any.
 }
 
 // Reservation combines everything required by the creation commit.
 type Reservation struct {
-	Configuration, GitError string
-	Origin                  delegation.Origin
-	Settings                ManagedSettings
-	Run                     mo.Option[workflow.Run]
+	Configuration, GitError string                  // Selected configuration name and optional Git resolution error.
+	Origin                  delegation.Origin       // Initiator and workspace recorded for the conversation.
+	Settings                ManagedSettings         // Frozen managed launch settings.
+	Run                     mo.Option[workflow.Run] // Initial workflow run assigned at creation.
 }
 
 // ManagedChange describes one ordered execution commit. Mutating a borrowed
 // record without returning a successful change cannot advance durable state.
 type ManagedChange struct {
-	Uploads                   []chat.ImageInput
-	Record                    ManagedRecord
-	Bind, Title               string
-	Revoke                    bool
-	Event                     execution.EventKind
-	Item                      chat.Item
-	FinishOpen, FinishInput   string
-	Following                 mo.Option[ManagedRecord]
-	Pending                   mo.Option[chat.Message]
-	Remove                    bool
-	ActionResult, ActionError string
-	Workflow                  mo.Option[workflow.Run]
+	Uploads                   []chat.ImageInput        // New image bytes persisted alongside the change.
+	Record                    ManagedRecord            // Updated conversation record to commit.
+	Bind, Title               string                   // New proof verifier to bind, or updated conversation title.
+	Revoke                    bool                     // True to revoke the active bridge binding on release.
+	Event                     execution.EventKind      // Journal event kind recorded by this change.
+	Item                      chat.Item                // History item payload emitted with Event.
+	FinishOpen, FinishInput   string                   // Terminal dispositions for pending open or input receipts.
+	Following                 mo.Option[ManagedRecord] // Immediately claimed queued record committed in order.
+	Pending                   mo.Option[chat.Message]  // Queued message inserted, updated, held, or removed.
+	Remove                    bool                     // True to delete Pending from the queue.
+	ActionResult, ActionError string                   // Disposition and diagnostic for the active steer/command.
+	Workflow                  mo.Option[workflow.Run]  // Workflow run replacement committed with the change.
 }
 type (
 
@@ -131,7 +131,7 @@ type (
 // ManagedServices groups the ports needed for managed admission and recovery.
 type ManagedServices struct {
 	Stops     StopRepository
-	DaemonURL string
+	DaemonURL string // Current loopback origin passed to subfleet mcp --url on managed launches.
 	Signals   ChatSignals
 	Bindings  BindingIssuer
 	Store     ManagedRepository

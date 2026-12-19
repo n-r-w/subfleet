@@ -28,6 +28,7 @@ const (
 
 // Store implements filesystem, config decoding, and TOML/JSON codecs for Codex setup.
 type Store struct {
+	// codexHome is the captured CODEX_HOME fallback used when no explicit override is passed.
 	codexHome string
 }
 

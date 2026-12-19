@@ -57,19 +57,28 @@ const (
 
 // Envelope distinguishes notifications, responses and server requests without losing their JSON data.
 type Envelope struct {
-	Version string         `json:"jsonrpc"`
-	ID      jsontext.Value `json:"id"`
-	Method  string         `json:"method"`
-	Params  jsontext.Value `json:"params"`
-	Result  jsontext.Value `json:"result"`
-	Error   jsontext.Value `json:"error"`
+	// Version is the JSON-RPC version field when present on the wire.
+	Version string `json:"jsonrpc"`
+	// ID is the raw correlation identifier for requests and responses.
+	ID jsontext.Value `json:"id"`
+	// Method names the notification or server-initiated request method.
+	Method string `json:"method"`
+	// Params holds the raw JSON parameters of a notification or request.
+	Params jsontext.Value `json:"params"`
+	// Result holds the raw JSON result object of a successful response.
+	Result jsontext.Value `json:"result"`
+	// Error holds the raw JSON error object of a failed response.
+	Error jsontext.Value `json:"error"`
 }
 
 // RPCError preserves the native message, code and optional error data.
 type RPCError struct {
-	Code    *int           `json:"code"`
-	Message string         `json:"message"`
-	Data    jsontext.Value `json:"data"`
+	// Code is the JSON-RPC error code reported by the peer.
+	Code *int `json:"code"`
+	// Message is the peer's human-readable error message.
+	Message string `json:"message"`
+	// Data holds optional structured error details from the peer.
+	Data jsontext.Value `json:"data"`
 }
 
 // Error returns the original RPC diagnosis and its structured details.
@@ -102,33 +111,48 @@ func (e Envelope) Response(method string) (jsontext.Value, error) {
 
 // NativeIdentity represents the thread or turn in an acquisition or start response.
 type NativeIdentity struct {
+	// ID is the native identifier assigned by Codex.
 	ID string `json:"id"`
 }
 
 // Notification includes the fields used for turn attribution and normalization.
 type Notification struct {
-	ThreadID  string         `json:"threadId"`
-	TurnID    string         `json:"turnId"`
-	Item      jsontext.Value `json:"item"`
-	Turn      NativeTurn     `json:"turn"`
-	Error     TurnError      `json:"error"`
-	WillRetry bool           `json:"willRetry"`
+	// ThreadID identifies the thread emitting the notification.
+	ThreadID string `json:"threadId"`
+	// TurnID identifies the turn associated with item or error notifications.
+	TurnID string `json:"turnId"`
+	// Item holds the raw JSON payload for item lifecycle notifications.
+	Item jsontext.Value `json:"item"`
+	// Turn carries the terminal snapshot for turn/completed notifications.
+	Turn NativeTurn `json:"turn"`
+	// Error carries diagnostic details for error notifications.
+	Error TurnError `json:"error"`
+	// WillRetry reports whether Codex intends to retry after a diagnostic error.
+	WillRetry bool `json:"willRetry"`
 }
 
 // NativeTurn describes the relevant fields of a terminal turn snapshot.
 type NativeTurn struct {
-	ID        string           `json:"id"`
-	Status    string           `json:"status"`
-	Error     TurnError        `json:"error"`
-	Items     []jsontext.Value `json:"items"`
-	ItemsView string           `json:"itemsView"`
+	// ID is the native turn identifier.
+	ID string `json:"id"`
+	// Status is the terminal turn outcome such as completed, interrupted, or failed.
+	Status string `json:"status"`
+	// Error holds any terminal failure or interruption details.
+	Error TurnError `json:"error"`
+	// Items holds raw JSON items included in the terminal snapshot.
+	Items []jsontext.Value `json:"items"`
+	// ItemsView reports whether Items were loaded in this snapshot.
+	ItemsView string `json:"itemsView"`
 }
 
 // TurnError preserves Codex's original terminal or diagnostic text.
 type TurnError struct {
-	Message string         `json:"message"`
-	Details string         `json:"additionalDetails"`
-	Info    jsontext.Value `json:"codexErrorInfo"`
+	// Message is the primary native error summary.
+	Message string `json:"message"`
+	// Details holds supplemental native error text when supplied.
+	Details string `json:"additionalDetails"`
+	// Info holds the raw structured codexErrorInfo value when supplied.
+	Info jsontext.Value `json:"codexErrorInfo"`
 }
 
 // Text returns the original nonempty text fields and the optional native error variant.

@@ -28,7 +28,7 @@ func NewForegroundHandler(w io.Writer, options *slog.HandlerOptions) *slog.TextH
 // foregroundWriter formats each complete line under the TextHandler's write lock.
 type foregroundWriter struct {
 	output    io.Writer
-	printable *strings.Replacer
+	printable *strings.Replacer // printable unescapes quotes and backslashes inside error fields.
 }
 
 var _ io.Writer = foregroundWriter{}

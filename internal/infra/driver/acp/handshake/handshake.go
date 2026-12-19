@@ -24,13 +24,17 @@ const (
 
 // ClientCapabilities configures the capabilities Subfleet advertises in initialize.
 type ClientCapabilities struct {
-	FS       FSCapabilities `json:"fs"`
-	Terminal bool           `json:"terminal"`
+	// FS declares headless filesystem access capabilities.
+	FS FSCapabilities `json:"fs"`
+	// Terminal declares whether the client exposes terminal execution.
+	Terminal bool `json:"terminal"`
 }
 
 // FSCapabilities advertises headless filesystem capabilities (disabled for Subfleet).
 type FSCapabilities struct {
-	ReadTextFile  bool `json:"readTextFile"`
+	// ReadTextFile declares whether the client serves fs/read_text_file requests.
+	ReadTextFile bool `json:"readTextFile"`
+	// WriteTextFile declares whether the client serves fs/write_text_file requests.
 	WriteTextFile bool `json:"writeTextFile"`
 }
 
@@ -47,37 +51,53 @@ func HeadlessCapabilities() ClientCapabilities {
 
 // AgentCapabilities captures the negotiated agent capabilities returned by initialize.
 type AgentCapabilities struct {
-	Images             bool
-	LoadSession        bool
-	SupportsResume     bool
+	// Images reports whether prompt requests accept image content blocks.
+	Images bool
+	// LoadSession reports whether session/load is supported.
+	LoadSession bool
+	// SupportsResume reports whether session/resume is advertised.
+	SupportsResume bool
+	// NativeSystemPrompt reports whether top-level systemPrompt is advertised.
 	NativeSystemPrompt bool
-	Meta               jsontext.Value
+	// Meta preserves vendor-extended agentCapabilities._meta JSON.
+	Meta jsontext.Value
 }
 
 // ConfigOption describes one advertised ACP session configuration option.
 type ConfigOption struct {
-	Type         string   `json:"type"`
-	Options      []Choice `json:"options"`
-	ID           string   `json:"id"`
-	Category     string   `json:"category"`
-	CurrentValue string   `json:"currentValue"`
+	// Type identifies the option control kind (for example, "select").
+	Type string `json:"type"`
+	// Options lists allowed choices or choice groups for select options.
+	Options []Choice `json:"options"`
+	// ID is the peer-defined option identifier passed to session/set_config_option.
+	ID string `json:"id"`
+	// Category is the standard ACP option category such as model or thought_level.
+	Category string `json:"category"`
+	// CurrentValue is the option value currently active in the session.
+	CurrentValue string `json:"currentValue"`
 }
 
 // Choice represents a select value or a group of select values.
 type Choice struct {
-	Value   string   `json:"value"`
+	// Value is the selectable option value, empty for group headers.
+	Value string `json:"value"`
+	// Options holds nested choices when this entry represents a group.
 	Options []Choice `json:"options"`
 }
 
 // SystemPromptAppend encodes the standard ACP v1 top-level systemPrompt append payload.
 type SystemPromptAppend struct {
-	Mode    string              `json:"mode"`
+	// Mode selects the system prompt merge mode ("append").
+	Mode string `json:"mode"`
+	// Content carries the text blocks appended to the agent's system prompt.
 	Content []SystemPromptBlock `json:"content"`
 }
 
 // SystemPromptBlock represents one text block in a standard ACP systemPrompt payload.
 type SystemPromptBlock struct {
+	// Type is the ACP content block discriminator ("text").
 	Type string `json:"type"`
+	// Text is the instruction text content.
 	Text string `json:"text"`
 }
 
@@ -97,8 +117,11 @@ func NewSystemPromptAppend(instructions string) *SystemPromptAppend {
 
 // SessionResult holds the session identifier and advertised options returned on open or resume.
 type SessionResult struct {
-	SessionID        string
-	ConfigOptions    []ConfigOption
+	// SessionID is the active ACP session identifier.
+	SessionID string
+	// ConfigOptions lists the session configuration options returned by the peer.
+	ConfigOptions []ConfigOption
+	// HasConfigOptions reports whether the peer returned at least one config option.
 	HasConfigOptions bool
 }
 
@@ -107,36 +130,50 @@ type CallFunc func(ctx context.Context, method string, params any) (jsontext.Val
 
 // initializeParams is the wire payload for ACP initialize.
 type initializeParams struct {
-	ProtocolVersion    int                `json:"protocolVersion"`
-	ClientInfo         clientInfo         `json:"clientInfo"`
+	// ProtocolVersion is the ACP protocol version requested by Subfleet.
+	ProtocolVersion int `json:"protocolVersion"`
+	// ClientInfo identifies Subfleet name and build version.
+	ClientInfo clientInfo `json:"clientInfo"`
+	// ClientCapabilities declares Subfleet's supported client features.
 	ClientCapabilities ClientCapabilities `json:"clientCapabilities"`
 }
 
 // clientInfo identifies Subfleet during ACP initialize.
 type clientInfo struct {
-	Name    string `json:"name"`
+	// Name is the client application identifier.
+	Name string `json:"name"`
+	// Version is the running client build version string.
 	Version string `json:"version"`
 }
 
 // initializeResult decodes the ACP initialize response.
 type initializeResult struct {
-	ProtocolVersion   int                `json:"protocolVersion"`
+	// ProtocolVersion is the ACP protocol version negotiated by the agent.
+	ProtocolVersion int `json:"protocolVersion"`
+	// AgentCapabilities carries the agent's advertised capabilities.
 	AgentCapabilities rawAgentCapability `json:"agentCapabilities"`
 }
 
 // rawAgentCapability decodes standard and vendor-extended agentCapabilities.
 type rawAgentCapability struct {
+	// Prompt holds prompt input capability flags.
 	Prompt struct {
+		// Image reports whether image blocks are accepted in prompts.
 		Image bool `json:"image"`
 	} `json:"promptCapabilities"`
-	LoadSession         bool           `json:"loadSession"`
+	// LoadSession reports whether session/load is supported.
+	LoadSession bool `json:"loadSession"`
+	// SessionCapabilities holds raw JSON session capability descriptors.
 	SessionCapabilities jsontext.Value `json:"sessionCapabilities"`
-	Meta                jsontext.Value `json:"_meta"`
+	// Meta holds raw vendor-extended capability metadata.
+	Meta jsontext.Value `json:"_meta"`
 }
 
 // sessionCapabilitiesBody decodes standard sessionCapabilities fields.
 type sessionCapabilitiesBody struct {
-	Resume       jsontext.Value `json:"resume"`
+	// Resume holds the session/resume capability descriptor if advertised.
+	Resume jsontext.Value `json:"resume"`
+	// SystemPrompt holds the systemPrompt capability descriptor if advertised.
 	SystemPrompt jsontext.Value `json:"systemPrompt"`
 }
 
@@ -191,38 +228,55 @@ func capabilityAdvertised(raw jsontext.Value) bool {
 
 // MCPServer is the ACP stdio server registration for a single session.
 type MCPServer struct {
-	Name    string     `json:"name"`
-	Command string     `json:"command"`
-	Args    []string   `json:"args"`
-	Env     []Variable `json:"env"`
+	// Name identifies the MCP server within the ACP session.
+	Name string `json:"name"`
+	// Command is the executable path used to launch the stdio bridge.
+	Command string `json:"command"`
+	// Args are command-line arguments passed to Command.
+	Args []string `json:"args"`
+	// Env lists environment overrides injected into the bridge process.
+	Env []Variable `json:"env"`
 }
 
 // Variable sets a process-local environment override for the stdio bridge.
 type Variable struct {
-	Name  string `json:"name"`
+	// Name is the environment variable name.
+	Name string `json:"name"`
+	// Value is the environment variable value.
 	Value string `json:"value"`
 }
 
 // sessionNewParams is the wire payload for ACP session/new.
 type sessionNewParams struct {
-	CWD          string              `json:"cwd"`
-	MCPServers   []MCPServer         `json:"mcpServers"`
+	// CWD is the physical working directory for the new session.
+	CWD string `json:"cwd"`
+	// MCPServers registers session-scoped stdio MCP servers.
+	MCPServers []MCPServer `json:"mcpServers"`
+	// SystemPrompt carries optional standard ACP systemPrompt append blocks.
 	SystemPrompt *SystemPromptAppend `json:"systemPrompt,omitempty"`
-	Meta         any                 `json:"_meta,omitempty"`
+	// Meta carries optional profile-supplied session metadata.
+	Meta any `json:"_meta,omitempty"`
 }
 
 // sessionResumeParams is the wire payload for ACP session/resume and session/load.
 type sessionResumeParams struct {
-	SessionID    string              `json:"sessionId"`
-	CWD          string              `json:"cwd"`
-	MCPServers   []MCPServer         `json:"mcpServers"`
+	// SessionID is the saved ACP session identifier to reopen.
+	SessionID string `json:"sessionId"`
+	// CWD is the physical working directory for the reopened session.
+	CWD string `json:"cwd"`
+	// MCPServers registers session-scoped stdio MCP servers.
+	MCPServers []MCPServer `json:"mcpServers"`
+	// SystemPrompt carries optional standard ACP systemPrompt append blocks.
 	SystemPrompt *SystemPromptAppend `json:"systemPrompt,omitempty"`
-	Meta         any                 `json:"_meta,omitempty"`
+	// Meta carries optional profile-supplied session metadata.
+	Meta any `json:"_meta,omitempty"`
 }
 
 // rawSessionResult decodes session/new, session/resume, session/load, and set_config_option responses.
 type rawSessionResult struct {
-	SessionID     string         `json:"sessionId"`
+	// SessionID is the session identifier returned by the peer.
+	SessionID string `json:"sessionId"`
+	// ConfigOptions holds the raw JSON array of returned configuration options.
 	ConfigOptions jsontext.Value `json:"configOptions"`
 }
 
@@ -341,21 +395,28 @@ func isMethodNotFound(err error) bool {
 
 // setConfigOptionParams is the wire payload for ACP session/set_config_option.
 type setConfigOptionParams struct {
+	// SessionID targets the active ACP session.
 	SessionID string `json:"sessionId"`
-	ConfigID  string `json:"configId"`
-	Value     string `json:"value"`
+	// ConfigID identifies the configOption to update.
+	ConfigID string `json:"configId"`
+	// Value is the desired option value.
+	Value string `json:"value"`
 }
 
 // setModelParams is the legacy wire payload for ACP session/set_model.
 type setModelParams struct {
+	// SessionID targets the active ACP session.
 	SessionID string `json:"sessionId"`
-	ModelID   string `json:"modelId"`
+	// ModelID identifies the model to select.
+	ModelID string `json:"modelId"`
 }
 
 // setModeParams is the legacy wire payload for ACP session/set_mode.
 type setModeParams struct {
+	// SessionID targets the active ACP session.
 	SessionID string `json:"sessionId"`
-	ModeID    string `json:"modeId"`
+	// ModeID identifies the mode to select.
+	ModeID string `json:"modeId"`
 }
 
 // ApplyOptions applies model, thinking, and mode selections while refreshing configOptions after each update.

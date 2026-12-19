@@ -11,7 +11,9 @@ const ModelFlag = "--model"
 
 // Operand is the saved value of a recognized CLI option.
 type Operand struct {
-	Value    string
+	// Value is the option's parsed operand string, possibly empty.
+	Value string
+	// Attached reports whether the operand was supplied using --flag=value syntax.
 	Attached bool
 }
 
@@ -62,7 +64,9 @@ func Operands(args []string, mode func(string) OperandMode) iter.Seq2[string, Op
 
 // Selector retains an explicit value only if every occurrence establishes the same nonempty value.
 type Selector struct {
-	value     string
+	// value holds the single agreed nonempty selection seen so far.
+	value string
+	// uncertain is set after an empty or conflicting occurrence invalidates the selection.
 	uncertain bool
 }
 

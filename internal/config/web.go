@@ -15,8 +15,11 @@ import (
 
 // webServer holds the optional server.web YAML mapping at the configuration boundary.
 type webServer struct {
-	Host  yaml.Node            `yaml:"host"`
-	Port  yaml.Node            `yaml:"port"`
+	// Host is the raw YAML node for server.web.host.
+	Host yaml.Node `yaml:"host"`
+	// Port is the raw YAML node for server.web.port.
+	Port yaml.Node `yaml:"port"`
+	// Extra captures unrecognized keys under server.web.
 	Extra map[string]yaml.Node `yaml:",inline"`
 }
 

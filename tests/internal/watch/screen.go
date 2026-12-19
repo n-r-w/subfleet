@@ -25,7 +25,9 @@ const (
 
 // Screen captures the current frame of a real watch process in a private terminal.
 type Screen struct {
+	// bin is the resolved tmux executable path used for this screen.
 	bin string
+	// dir is the private temporary directory containing the tmux socket.
 	dir string
 }
 
@@ -129,7 +131,9 @@ func (w *Screen) Close(ctx context.Context) error {
 
 // PaneExit describes whether the pane process exited and, if so, its exit status.
 type PaneExit struct {
+	// Exited reports whether tmux marked the pane as dead.
 	Exited bool
+	// Status is the process exit code recorded by tmux when Exited is true.
 	Status int
 }
 

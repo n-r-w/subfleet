@@ -27,18 +27,18 @@ const (
 
 // command holds one invocation and a reply that never blocks the actor.
 type command struct {
-	stoppedBy  string
-	call       mcp.SessionCall
-	assignment mo.Option[workflow.Run]
-	kind       commandKind
-	prompt     string
-	reply      chan commandResult
+	stoppedBy  string                  // Attribution recorded when stopCommand ends a turn.
+	call       mcp.SessionCall         // Initiating MCP call metadata for send admissions.
+	assignment mo.Option[workflow.Run] // Workflow run attached to an initial start command.
+	kind       commandKind             // Operation requested from the actor.
+	prompt     string                  // Prompt text for start or send commands.
+	reply      chan commandResult      // Buffered result channel delivered once by the actor.
 }
 
 // commandResult reports a committed acknowledgment or stop outcome.
 type commandResult struct {
-	outcome execution.Outcome
-	err     error
+	outcome execution.Outcome // Terminal outcome returned for stop commands.
+	err     error             // Command failure or acknowledgment error.
 }
 
 // newCommand constructs a command that can complete after its caller disconnects.

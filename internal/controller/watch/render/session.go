@@ -28,9 +28,13 @@ const (
 
 // ListColumns aligns public identifiers, role names, status and descriptions across visible rows.
 type ListColumns struct {
-	pair        int
-	agent       int
-	status      int
+	// pair is the width allocated for orchestrator/local session identifiers.
+	pair int
+	// agent is the width allocated for the role name.
+	agent int
+	// status is the width allocated for the session status label.
+	status int
+	// description is the remaining width allocated for the task description.
 	description int
 }
 

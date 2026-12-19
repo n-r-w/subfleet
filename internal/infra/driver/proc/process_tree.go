@@ -24,20 +24,30 @@ const (
 
 // ReapOptions configures launch-marker process-tree discovery and termination.
 type ReapOptions struct {
-	EnvName      string
-	EnvValue     string
-	LiveLeader   int
+	// EnvName is the environment variable name carrying the launch marker.
+	EnvName string
+	// EnvValue is the exact marker value identifying processes from this launch.
+	EnvValue string
+	// LiveLeader is the optional leader PID whose descendants are included as owned.
+	LiveLeader int
+	// ExcludedPIDs lists additional PIDs that must not be signaled.
 	ExcludedPIDs []int
-	Grace        time.Duration
+	// Grace bounds the SIGTERM wait before escalating surviving targets to SIGKILL.
+	Grace time.Duration
 }
 
 // processInfo holds same-UID process metadata and launch-marker ownership for teardown discovery.
 type processInfo struct {
-	pid     int
-	ppid    int
-	pgid    int
+	// pid is the process identifier.
+	pid int
+	// ppid is the parent process identifier.
+	ppid int
+	// pgid is the process group identifier.
+	pgid int
+	// matched reports whether the process environment carried the exact launch marker.
 	matched bool
-	zombie  bool
+	// zombie reports whether the process is defunct and awaiting reaping.
+	zombie bool
 }
 
 // ReapLaunchDescendants discovers and terminates owned descendants across detached PTYs and process groups.

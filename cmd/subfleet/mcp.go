@@ -24,9 +24,12 @@ const (
 	managedByHooksFlagDescription = "Hide discovery tools (init, subagent_list, workflow_list) from tools/list."
 )
 
+// mcpCmd defines the flags for the MCP stdio bridge subcommand.
 type mcpCmd struct {
-	URL            string `default:"${default_url}" help:"${url_help}"              short:"u"`
-	ManagedByHooks bool   `                         help:"${managed_by_hooks_help}"`
+	// URL is the running local daemon base URL.
+	URL string `default:"${default_url}" help:"${url_help}" short:"u"`
+	// ManagedByHooks hides discovery tools from tools/list when hooks manage them.
+	ManagedByHooks bool `help:"${managed_by_hooks_help}"`
 }
 
 // Run serves protocol frames on stdout and leaves daemon state untouched.

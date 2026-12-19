@@ -77,6 +77,7 @@ func encodeWorkflowEvent(event *workflow.Event) operator.WorkflowEvent {
 	}
 }
 
+// encodeWorkflowStage projects an optional workflow stage reference into the Operator schema.
 func encodeWorkflowStage(stage mo.Option[workflow.StageRef]) *operator.WorkflowStage {
 	ref, ok := stage.Get()
 	if !ok {

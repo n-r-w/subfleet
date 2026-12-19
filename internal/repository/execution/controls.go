@@ -18,6 +18,7 @@ func (s *Service) ReadImage(ctx context.Context, owner, part string) ([]byte, er
 	return viewrow.ReadImage(ctx, s.db.Reader, owner, part)
 }
 
+// storeImages inserts uploaded image blobs and deletes blobs orphaned by pending message edits or removals.
 func storeImages(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev chat.State) error {
 	const insert = "INSERT INTO managed_image_blobs(owner,part_id,content) VALUES(?,?,?)"
 	for _, input := range c.Uploads {
@@ -48,6 +49,7 @@ func storeImages(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev chat.
 	return nil
 }
 
+// writeMessage upserts a managed chat message and its image manifest.
 func writeMessage(ctx context.Context, tx *sql.Tx, id string, m chat.Message, pending bool) error {
 	images, err := json.Marshal(m.Images)
 	if err != nil {
@@ -60,6 +62,7 @@ func writeMessage(ctx context.Context, tx *sql.Tx, id string, m chat.Message, pe
 	return err
 }
 
+// storeControls persists image changes, queue mutations, action completions, and updated chat controls.
 func storeControls(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev, v chat.State) error {
 	if err := storeImages(ctx, tx, c, prev); err != nil {
 		return err

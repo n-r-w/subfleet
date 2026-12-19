@@ -6,6 +6,7 @@ import (
 	"slices"
 )
 
+// selectType identifies ACP ConfigOption entries that enumerate discrete choices.
 const selectType = "select"
 
 // SelectOption resolves standard and provider-specific IDs in current readback.

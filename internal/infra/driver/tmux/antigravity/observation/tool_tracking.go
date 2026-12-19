@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// Tool statuses, background task control keys, and system message envelope markers.
 const (
 	statusDone        = "DONE"        // statusDone marks a completed tool step.
 	statusRunning     = "RUNNING"     // statusRunning marks a tool step that moved to a background task.
@@ -31,6 +32,7 @@ const (
 	backgroundSettledNote = "Tool remained in background when the turn settled."
 )
 
+// Regular expressions matching background task lifecycle payloads in transcript records.
 var (
 	// backgroundTaskIDPattern extracts the task_id from a GENERIC RUNNING content payload.
 	backgroundTaskIDPattern = regexp.MustCompile(`background task with task id:\s*(\S+)`)
@@ -44,16 +46,16 @@ var (
 
 // pendingCall tracks one foreground tool call awaiting its matching GENERIC record.
 type pendingCall struct {
-	ToolID     string `json:"tool_id"`
-	Tool       string `json:"tool"`
-	StepIndex  *int64 `json:"step_index,omitempty"`
-	KillTaskID string `json:"kill_task_id,omitempty"`
+	ToolID     string `json:"tool_id"`                // ToolID is the synthetic identifier emitted on ToolCall.
+	Tool       string `json:"tool"`                   // Tool is the invoked tool name.
+	StepIndex  *int64 `json:"step_index,omitempty"`   // StepIndex is the expected matching GENERIC step index.
+	KillTaskID string `json:"kill_task_id,omitempty"` // KillTaskID names the background task targeted by kill.
 }
 
 // backgroundTask links an active Antigravity background task_id to its emitted synthetic tool_id.
 type backgroundTask struct {
-	TaskID string `json:"task_id"`
-	ToolID string `json:"tool_id"`
+	TaskID string `json:"task_id"` // TaskID is the native background task identifier.
+	ToolID string `json:"tool_id"` // ToolID is the synthetic ToolCall identifier awaiting closure.
 }
 
 // closingBackgroundProgress builds settlement-only ToolResult entries for still-open backgrounded calls.

@@ -12,8 +12,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// errRetryDenied rejects managed input replay when prior non-execution is unproven.
 var errRetryDenied = errors.New("managed input replay requires proof of non-execution")
 
+// Default history item identifiers for managed prompts and responses.
 const (
 	instructionItem = "instruction"
 	responseItem    = "response"
@@ -52,6 +54,7 @@ func (a *chatActor) event(ctx context.Context, e DriverEvent) error {
 	return nil
 }
 
+// handleEvent reports whether an event targets the handle lifecycle rather than a specific attempt.
 func (e DriverEvent) handleEvent() bool {
 	return e.Kind == ProcessExit || e.Kind == ObservationLost || e.Kind == BackendSessionBound ||
 		e.Kind == PrepareEffect || e.Kind == LaunchBound
@@ -62,6 +65,7 @@ func (e DriverEvent) drainable() bool {
 	return e.Kind == TurnSettled || e.Kind == Output || e.Kind == TurnAccepted || e.Kind == SteeringDelivered
 }
 
+// handleEvent applies handle-scoped loss, identity binding, and launch preparation events.
 func handleEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	c := change(r)
 	switch {
@@ -96,6 +100,7 @@ func handleEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	return c, nil
 }
 
+// inputEvent applies attempt-scoped barriers, output, delivery, and settlement events.
 func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	if e.Kind == InputSent || e.Kind == GuidedInputSent {
 		return inputBarrier(r, e.BackendID)
@@ -146,6 +151,7 @@ func inputEvent(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	return ManagedChange{}, ErrStaleHandle
 }
 
+// outputChange maps normalized progress output onto a durable chat history item.
 func outputChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	c := change(r)
 	id := r.State.Version.AttemptID
@@ -173,6 +179,7 @@ func outputChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	return c, nil
 }
 
+// settlementChange finalizes a turn outcome and immediately claims the next queued message when ready.
 func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	id := r.State.Version.AttemptID
 	result, ok := e.Result.Get()
@@ -223,6 +230,7 @@ func (r *ManagedRecord) acknowledge() {
 	r.ProvisionalID = mo.None[string]()
 }
 
+// acceptedChat promotes the record to acknowledged delivery without modifying other fields.
 func acceptedChat(r ManagedRecord) ManagedChange {
 	c := change(r)
 	c.Record.acknowledge()
@@ -250,6 +258,7 @@ func (r ManagedRecord) Instruction() chat.Item {
 	}
 }
 
+// evidenceChat promotes a dispatching turn when a committed tool effect proves execution.
 func evidenceChat(r ManagedRecord) (ManagedChange, error) {
 	if r.State.Delivery == execution.Dispatching && r.Evidence {
 		return acceptedChat(r), nil
@@ -257,6 +266,7 @@ func evidenceChat(r ManagedRecord) (ManagedChange, error) {
 	return ManagedChange{}, nil
 }
 
+// errSelectionChanged reports that effective session settings no longer match the frozen request.
 var errSelectionChanged = errors.New("requested settings do not match the confirmed session settings")
 
 // retainHandle keeps a healthy handle available after resolving a failed turn or a rejected preflight.
@@ -281,6 +291,7 @@ func (r *ManagedRecord) resolveTerminalInput() bool {
 	return true
 }
 
+// holdQueue returns an unsubmitted queued claim to the pending queue and pauses dispatch.
 func (c *ManagedChange) holdQueue() {
 	r := &c.Record
 	if r.Queued && r.State.Delivery == execution.Preparing {
@@ -289,6 +300,7 @@ func (c *ManagedChange) holdQueue() {
 	c.Pending = r.State.Hold(c.Pending)
 }
 
+// failChat marks the conversation failed, revokes its binding, and classifies any unfinished turn.
 func failChat(r ManagedRecord, cause error) ManagedChange {
 	input := r.resolveTerminalInput()
 	c := change(r)
@@ -322,6 +334,7 @@ func failChat(r ManagedRecord, cause error) ManagedChange {
 	return c
 }
 
+// available filters advertised capabilities to those implemented by the live handle.
 func (a *chatActor) available(caps chat.Capabilities) chat.Capabilities {
 	if _, ok := a.handle.(ManagedSteerer); !ok {
 		caps.Steer = false
@@ -335,6 +348,7 @@ func (a *chatActor) available(caps chat.Capabilities) chat.Capabilities {
 	return caps
 }
 
+// replaceCapabilities updates discovered capabilities while stripping reserved command names.
 func (a *chatActor) replaceCapabilities(r ManagedRecord, caps chat.Capabilities) (ManagedChange, error) {
 	if caps.Revision <= 0 || a.discovered && caps.Revision <= r.State.Controls.Capabilities.Revision {
 		return ManagedChange{}, nil
@@ -352,6 +366,7 @@ func (a *chatActor) replaceCapabilities(r ManagedRecord, caps chat.Capabilities)
 	return c, nil
 }
 
+// inputBarrier validates settings, image budgets, and native identity before marking input Dispatching.
 func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, error) {
 	c := change(r)
 	if r.State.Delivery != execution.Preparing {
@@ -376,6 +391,7 @@ func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, err
 	return c, nil
 }
 
+// delivered completes an active steer action after native confirmation.
 func delivered(r ManagedRecord, item string) (ManagedChange, error) {
 	action, ok := r.State.Active.Get()
 	if !ok || action.ID != item || action.Kind != chat.Steer {
@@ -384,6 +400,7 @@ func delivered(r ManagedRecord, item string) (ManagedChange, error) {
 	return finishAction(r, chat.Done, ""), nil
 }
 
+// checkEffect verifies that an active turn effect still matches the current action and capabilities.
 func checkEffect(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	if e.Kind == TurnEffect && e.ItemID != "" {
 		a, ok := r.State.Active.Get()

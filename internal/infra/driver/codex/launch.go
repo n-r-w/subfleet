@@ -40,6 +40,7 @@ func (s *Service) PrepareManaged(
 	return s.prepare(ctx, snapshot, cwd)
 }
 
+// prepare encodes snapshot into a PreparedLaunch and binds it to a probed compatibility route.
 func (s *Service) prepare(
 	ctx context.Context,
 	snapshot launch.Snapshot,
@@ -134,6 +135,7 @@ func (s *Service) OpenManaged(
 	return h, nil
 }
 
+// start resolves the saved compatibility route, decodes the snapshot, builds a plan, and spawns the handle.
 func (s *Service) start(
 	ctx context.Context,
 	prepared executionuc.PreparedLaunch,

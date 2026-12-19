@@ -52,6 +52,7 @@ func (s *State) SubmitManaged(handleCtx, ctx context.Context, input executionuc.
 	return s.startManaged(handleCtx, ctx, method, params, delivery)
 }
 
+// startManaged issues turn/start and waits until the submitted user item appears in that turn.
 func (s *State) startManaged(
 	handleCtx, ctx context.Context,
 	method string,
@@ -103,6 +104,7 @@ func (s *State) startManaged(
 	return s.acceptManaged(handleCtx, delivery, id, pending)
 }
 
+// ended reports whether pending already observed turn/completed for thread and turn id.
 func (p *earlyNotifications) ended(thread, id string) bool {
 	for i := range p.frames {
 		frame := &p.frames[i]
@@ -115,6 +117,7 @@ func (p *earlyNotifications) ended(thread, id string) bool {
 	return false
 }
 
+// acceptManaged commits TurnAccepted, records the active managed turn, and flushes pending frames.
 func (s *State) acceptManaged(ctx context.Context, d userDelivery, id string, pending earlyNotifications) error {
 	if _, seen := s.Seen[id]; seen {
 		return fmt.Errorf("managed Codex reused turn %q", id)

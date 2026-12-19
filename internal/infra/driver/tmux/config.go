@@ -35,16 +35,18 @@ const defaultSocket = "subfleet"
 
 // serverSettings stores the daemon-wide named tmux socket.
 type serverSettings struct {
-	Socket string `json:"tmux_socket"`
+	Socket string `json:"tmux_socket"` // Socket names the dedicated tmux server socket.
 }
 
 // backendSettings stores shared tmux options alongside opaque profile backend settings.
 type backendSettings struct {
-	Columns               int     `json:"tmux_cols"`
-	Rows                  int     `json:"tmux_rows"`
+	Columns int `json:"tmux_cols"` // Columns sets the initial pane width.
+	Rows    int `json:"tmux_rows"` // Rows sets the initial pane height.
+	// AcknowledgmentTimeout bounds how long input dispatch waits for native ack.
 	AcknowledgmentTimeout float64 `json:"acknowledgment_timeout_seconds"`
-	PromptJitter          float64 `json:"prompt_jitter_seconds"`
-	ProfileSettings       []byte  `json:"profile_settings,omitempty"`
+	// PromptJitter caps the random delay before the first prompt.
+	PromptJitter    float64 `json:"prompt_jitter_seconds"`
+	ProfileSettings []byte  `json:"profile_settings,omitempty"` // ProfileSettings holds opaque profile JSON.
 }
 
 // DecodeServer validates the tmux socket name without accessing any socket.

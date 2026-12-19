@@ -32,19 +32,25 @@ const (
 
 // conversationRecord is the on-disk JSON representation of one client conversation's hook state.
 type conversationRecord struct {
-	InstructionDigest  string    `json:"instruction_digest,omitempty"`
-	OrchestratorToken  string    `json:"orchestrator_token,omitempty"`
-	LastCheckpointStep int64     `json:"last_checkpoint_step"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	// InstructionDigest records the digest of instructions already injected for the conversation.
+	InstructionDigest string `json:"instruction_digest,omitempty"`
+	// OrchestratorToken holds the bearer token bound to the conversation.
+	OrchestratorToken string `json:"orchestrator_token,omitempty"`
+	// LastCheckpointStep tracks the highest conversation step already processed by hooks.
+	LastCheckpointStep int64 `json:"last_checkpoint_step"`
+	// UpdatedAt records the UTC timestamp of the last modification to this entry.
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // stateDocument is the on-disk JSON schema of hook-state.json.
 type stateDocument struct {
+	// Conversations maps client conversation IDs to their persisted hook records.
 	Conversations map[string]conversationRecord `json:"conversations"`
 }
 
 // Store persists local conversation bindings with file locking and atomic replacement.
 type Store struct {
+	// dir is the filesystem directory holding the lock file and hook-state.json.
 	dir string
 }
 

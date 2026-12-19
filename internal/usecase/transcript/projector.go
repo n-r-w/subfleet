@@ -21,31 +21,31 @@ const (
 
 // entryMeta holds internal projection bookkeeping paired by index with Projector.entries.
 type entryMeta struct {
-	prompt     int64
-	workflowOp string
-	matched    bool
+	prompt     int64  // prompt is the turn number used for matching workflow events and tool calls.
+	workflowOp string // workflowOp records the mutating workflow MCP operation name, if any.
+	matched    bool   // matched reports whether a tool call and workflow event were already paired.
 }
 
 // toolCallKey identifies a pending tool entry by the recorded prompt and native call ID.
 type toolCallKey struct {
-	prompt int64
-	id     string
+	prompt int64  // prompt is the turn number where the tool call was emitted.
+	id     string // id is the backend-provided native tool call identifier.
 }
 
 // Projector projects committed session history events into semantic entries and incremental patches.
 // The zero value is ready for use.
 type Projector struct {
-	legacyToolSeq  mo.Option[int64]
-	entries        []Entry
-	meta           []entryMeta
-	revision       uint64
-	reflowRevision uint64
-	answerPrompt   int64
-	answer         []string
-	promptRows     map[int64]int
-	queued         map[int64]string
-	calls          map[toolCallKey]int
-	subagentRoles  map[string]string
+	legacyToolSeq  mo.Option[int64]    // legacyToolSeq caps native tool inference to history up to this sequence number.
+	entries        []Entry             // entries stores projected transcript entries in arrival order.
+	meta           []entryMeta         // meta stores per-entry bookkeeping aligned by index with entries.
+	revision       uint64              // revision increments on every append, in-place entry update, or role change.
+	reflowRevision uint64              // reflowRevision increments on in-place mutations or learned role changes.
+	answerPrompt   int64               // answerPrompt is the prompt number currently accumulating streamed answer text.
+	answer         []string            // answer holds streamed text chunks observed for answerPrompt.
+	promptRows     map[int64]int       // promptRows maps accepted prompt numbers to their index in entries.
+	queued         map[int64]string    // queued holds prompt text waiting for acceptance or cancellation.
+	calls          map[toolCallKey]int // calls maps pending tool calls to their index in entries.
+	subagentRoles  map[string]string   // subagentRoles maps learned child session IDs to their subagent role names.
 }
 
 // VerifiedAfter limits native tool inference to history preceding verified actions.
@@ -247,6 +247,7 @@ func diagnostic(facts *execution.HistoryFacts) string {
 	return facts.Detail.OrEmpty()
 }
 
+// newEntry builds an Entry with normalized line endings and zero-valued optional fields.
 func newEntry(
 	kind EntryKind,
 	turnNumber int64,
@@ -276,6 +277,7 @@ func newEntry(
 	}
 }
 
+// appendEntry assigns the next entry index, stores entry and meta, and returns an append patch.
 func (p *Projector) appendEntry(entry Entry, meta entryMeta) Patch {
 	entry.Index = len(p.entries)
 	p.entries = append(p.entries, entry)
@@ -293,6 +295,7 @@ func (p *Projector) markMutated() {
 	p.reflowRevision++
 }
 
+// singlePatch wraps one patch in an ApplyResult with no subagent role changes.
 func singlePatch(patch Patch) ApplyResult {
 	return ApplyResult{
 		Patches:      []Patch{patch},
@@ -300,10 +303,12 @@ func singlePatch(patch Patch) ApplyResult {
 	}
 }
 
+// normalizeNewlines converts CRLF sequences to LF.
 func normalizeNewlines(text string) string {
 	return strings.ReplaceAll(text, "\r\n", "\n")
 }
 
+// collapseWhitespace normalizes line endings and joins whitespace-separated tokens with single spaces.
 func collapseWhitespace(text string) string {
 	return strings.Join(strings.Fields(normalizeNewlines(text)), " ")
 }

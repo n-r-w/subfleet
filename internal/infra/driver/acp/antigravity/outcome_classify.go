@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
+// Notice text, poisoned-session markers, and Markdown fence bounds for turn classification.
 const (
 	retryNoticeText = "⚠ Model produced invalid output."
 
@@ -58,7 +59,9 @@ func failurePrefixes() []string {
 
 // fenceTracker tracks open Markdown fenced code blocks (backtick or tilde) across lines and flushes.
 type fenceTracker struct {
-	char   byte
+	// char is the active fence delimiter ('`' or '~'), or 0 outside a fence.
+	char byte
+	// length is the delimiter count of the active opening fence.
 	length int
 }
 
@@ -150,7 +153,9 @@ func newBlockFilter() updates.BlockFilter {
 
 // classifiedTurn pairs a classified TurnOutcome with profile-internal transient verification metadata.
 type classifiedTurn struct {
-	outcome               submission.TurnOutcome
+	// outcome is the normalized turn result returned to the ACP runtime.
+	outcome submission.TurnOutcome
+	// transientVerification marks retryable Verification Required failures without a URL.
 	transientVerification bool
 }
 

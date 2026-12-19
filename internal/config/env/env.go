@@ -41,6 +41,7 @@ const (
 
 // Environment holds the process configuration path override.
 type Environment struct {
+	// ConfigPath overrides the default Subfleet YAML configuration file path.
 	ConfigPath string `env:"SUBFLEET_CONFIG"`
 }
 

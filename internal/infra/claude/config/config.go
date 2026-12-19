@@ -43,22 +43,22 @@ const (
 
 // clientSettingsWire is the JSON encoding of Claude-specific orchestrator settings.
 type clientSettingsWire struct {
-	Description     string    `json:"description"`
-	Tools           *[]string `json:"tools,omitzero"`
-	DisallowedTools *[]string `json:"disallowed_tools,omitzero"`
-	Model           *string   `json:"model,omitzero"`
-	Effort          *string   `json:"effort,omitzero"`
-	PermissionMode  *string   `json:"permission_mode,omitzero"`
+	Description     string    `json:"description"`               // Description is the orchestrator agent description.
+	Tools           *[]string `json:"tools,omitzero"`            // Tools is the optional tools allowlist.
+	DisallowedTools *[]string `json:"disallowed_tools,omitzero"` // DisallowedTools is the optional denylist.
+	Model           *string   `json:"model,omitzero"`            // Model is the optional Claude model name.
+	Effort          *string   `json:"effort,omitzero"`           // Effort is the optional reasoning effort level.
+	PermissionMode  *string   `json:"permission_mode,omitzero"`  // PermissionMode is the optional permission mode.
 }
 
 // Settings holds Claude-specific orchestrator settings after decoding.
 type Settings struct {
-	Description     string
-	Tools           mo.Option[[]string]
-	DisallowedTools mo.Option[[]string]
-	Model           mo.Option[string]
-	Effort          mo.Option[string]
-	PermissionMode  mo.Option[string]
+	Description     string              // Description is the resolved orchestrator agent description.
+	Tools           mo.Option[[]string] // Tools is the optional tools allowlist.
+	DisallowedTools mo.Option[[]string] // DisallowedTools is the optional tools denylist.
+	Model           mo.Option[string]   // Model is the optional Claude model name.
+	Effort          mo.Option[string]   // Effort is the optional reasoning effort level.
+	PermissionMode  mo.Option[string]   // PermissionMode is the optional permission mode.
 }
 
 // Decoder validates Claude settings under orchestrator.clients.claude.

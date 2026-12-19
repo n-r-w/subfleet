@@ -23,14 +23,14 @@ const (
 
 // clientSettingsWire is the JSON encoding of Antigravity-specific orchestrator settings.
 type clientSettingsWire struct {
-	Description string    `json:"description"`
-	Tools       *[]string `json:"tools,omitzero"`
+	Description string    `json:"description"`    // Description is the orchestrator agent description.
+	Tools       *[]string `json:"tools,omitzero"` // Tools is the optional explicit tools allowlist.
 }
 
 // Settings holds Antigravity-specific orchestrator settings after decoding.
 type Settings struct {
-	Description string
-	Tools       mo.Option[[]string]
+	Description string              // Description is the resolved orchestrator agent description.
+	Tools       mo.Option[[]string] // Tools is the optional explicit tools allowlist.
 }
 
 // Decoder validates Antigravity settings under orchestrator.clients.antigravity.

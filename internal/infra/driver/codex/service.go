@@ -17,23 +17,31 @@ import (
 
 // operations groups the independent Codex app-server lifecycle stages for one version route.
 type operations struct {
+	// validateExtraArgs rejects operator extra_args that conflict with driver-owned flags or policy.
 	validateExtraArgs func(args []string) error
-	launch            func(
+	// launch spawns the Codex app-server subprocess and starts its protocol loop.
+	launch func(
 		ctx context.Context,
 		snapshot launch.Plan,
 		req executionuc.LaunchRequest,
 		events chan<- executionuc.DriverEvent,
 		ops operations,
 	) (*handle, error)
-	acquire       func(s *protocol, ctx context.Context, saved string) error
-	submit        func(s *protocol, handleCtx, ctx context.Context, input executionuc.Input) error
-	observe       func(s *protocol, ctx context.Context) func(framing.Envelope) error
+	// acquire negotiates JSON-RPC and starts or resumes the native thread.
+	acquire func(s *protocol, ctx context.Context, saved string) error
+	// submit sends a managed or unmanaged input on the active protocol state.
+	submit func(s *protocol, handleCtx, ctx context.Context, input executionuc.Input) error
+	// observe handles incoming notifications for guidance delivery and turn settlement.
+	observe func(s *protocol, ctx context.Context) func(framing.Envelope) error
+	// answerRequest builds the non-interactive reply payload for a server-initiated request.
 	answerRequest func(method string) map[string]any
-	interrupt     func(s *protocol, ctx context.Context) error
+	// interrupt cancels the active native turn and drains its terminal events.
+	interrupt func(s *protocol, ctx context.Context) error
 }
 
 // Service prepares, launches and continues Codex conversations.
 type Service struct {
+	// compatibility selects version-specific operations for installed Codex CLIs.
 	compatibility compat.Compatibility[operations]
 }
 

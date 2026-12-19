@@ -12,6 +12,7 @@ import (
 	"strings"
 )
 
+// Fixture artifact filenames used to observe launch attempts and cleanup isolation.
 const (
 	agyLaunchAttempts  = "tmux-spawn-attempts"
 	agyPasteBuffers    = "tmux-paste-buffers"

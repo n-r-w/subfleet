@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/config/fields"
 )
 
+// fieldsFromYAML parses raw YAML into a fields.Fields wrapper for decoder tests.
 func fieldsFromYAML(t *testing.T, raw string) fields.Fields {
 	t.Helper()
 	var doc map[string]yaml.Node

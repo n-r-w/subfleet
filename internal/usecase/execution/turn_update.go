@@ -25,22 +25,22 @@ const (
 
 // TurnUpdate commits one ordered event, the resulting view, and any terminal result together.
 type TurnUpdate struct {
-	FailedAssignment  mo.Option[string]
-	View              delegation.View
-	Event             execution.EventKind
-	BackendID         string
-	Prompt            string
-	Assignment        AssignmentDisposition
-	Progress          execution.Progress
-	Detail            error
-	SubmissionFailure mo.Option[execution.FailureError]
-	Binding           PreparedLaunch
-	DriverState       DriverState
-	PaneScreen        string
-	PromptNumber      int64
-	EventPromptNumber int64
-	At                time.Time
-	StartedAt         time.Time
+	FailedAssignment  mo.Option[string]                 // Workflow run ID to mark failed when this turn ends.
+	View              delegation.View                   // Resulting session view after applying this event.
+	Event             execution.EventKind               // Ordered journal event kind being committed.
+	BackendID         string                            // Native backend conversation ID bound by this event.
+	Prompt            string                            // Prompt text recorded for accepted or queued turns.
+	Assignment        AssignmentDisposition             // Effect of this event on pending workflow guidance.
+	Progress          execution.Progress                // Normalized progress item for Output events.
+	Detail            error                             // Additional diagnostic preserved for operators.
+	SubmissionFailure mo.Option[execution.FailureError] // Candidate failure when rejecting an uncommitted turn.
+	Binding           PreparedLaunch                    // Updated driver binding saved on LaunchBound events.
+	DriverState       DriverState                       // Opaque driver runtime or checkpoint update.
+	PaneScreen        string                            // Operator-only terminal snapshot captured on failure.
+	PromptNumber      int64                             // Latest accepted prompt number after this update.
+	EventPromptNumber int64                             // Prompt number to which this event is attributed.
+	At                time.Time                         // Timestamp when the update was created.
+	StartedAt         time.Time                         // Timestamp when the active turn started.
 }
 
 // RecordsResult reports whether this update closes a prompt with a terminal result.

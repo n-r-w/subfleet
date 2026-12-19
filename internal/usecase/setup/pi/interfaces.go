@@ -9,43 +9,43 @@ import (
 
 // Settings holds decoded Pi-specific orchestrator settings.
 type Settings struct {
-	Tools               mo.Option[[]string]
-	ExcludeTools        mo.Option[[]string]
-	ReplaceSystemPrompt bool
+	Tools               mo.Option[[]string] // Tools holds an explicit allowlist of Pi tools when set.
+	ExcludeTools        mo.Option[[]string] // ExcludeTools holds an explicit denylist of Pi tools when set.
+	ReplaceSystemPrompt bool                // ReplaceSystemPrompt replaces Pi's system prompt when true.
 }
 
 // MCPServerSpec describes the desired Subfleet MCP server registration in Pi's mcp.json.
 type MCPServerSpec struct {
-	ServerKey      string
-	Command        string
-	Args           []string
-	Exposure       string
-	TimeoutSeconds int
+	ServerKey      string   // ServerKey is the map key under mcpServers.
+	Command        string   // Command is the executable path invoked for the MCP bridge.
+	Args           []string // Args are command-line arguments passed to Command.
+	Exposure       string   // Exposure selects how Pi exposes the server's tools.
+	TimeoutSeconds int      // TimeoutSeconds configures Pi's MCP call timeout.
 }
 
 // ExtensionSpec describes the managed Pi TypeScript extension to render.
 type ExtensionSpec struct {
-	BinaryPath          string
-	ClientName          string
-	FlagName            string
-	OwnershipMarker     string
-	Instructions        string
-	ReplaceSystemPrompt bool
-	Tools               mo.Option[[]string]
-	ExcludeTools        mo.Option[[]string]
+	BinaryPath          string              // BinaryPath is the path to the subfleet executable.
+	ClientName          string              // ClientName is the hook client identifier passed to subfleet.
+	FlagName            string              // FlagName is the long CLI flag registered by the extension.
+	OwnershipMarker     string              // OwnershipMarker marks the rendered file as managed by Subfleet.
+	Instructions        string              // Instructions is the trimmed orchestrator instruction text.
+	ReplaceSystemPrompt bool                // ReplaceSystemPrompt replaces Pi's system prompt when true.
+	Tools               mo.Option[[]string] // Tools holds an explicit allowlist of Pi tools when set.
+	ExcludeTools        mo.Option[[]string] // ExcludeTools holds an explicit denylist of Pi tools when set.
 }
 
 // FileState describes the lstat and content inspection result for one target path.
 type FileState struct {
-	Exists  bool
-	Regular bool
-	Content []byte
+	Exists  bool   // Exists reports whether the target path is present on disk.
+	Regular bool   // Regular reports whether the existing path is a regular file.
+	Content []byte // Content holds file bytes when Exists and Regular are true.
 }
 
 // PlannedWrite holds the pre-computed install or uninstall mutation plan for a config file.
 type PlannedWrite struct {
-	Action  setupuc.ActionKind
-	Content []byte
+	Action  setupuc.ActionKind // Action classifies the planned file change.
+	Content []byte             // Content holds the serialized file bytes to write when changed.
 }
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=pi -build_constraint=!integration Store

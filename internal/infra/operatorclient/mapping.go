@@ -9,6 +9,7 @@ import (
 	watchuc "github.com/n-r-w/subfleet/internal/usecase/watch"
 )
 
+// mapSessions converts Operator API session DTOs to watch usecase values.
 func mapSessions(items []operator.Session) []watchuc.Session {
 	if items == nil {
 		return nil
@@ -40,6 +41,7 @@ func mapSessions(items []operator.Session) []watchuc.Session {
 	return out
 }
 
+// mapFailure converts an optional Operator API failure DTO to a watch failure.
 func mapFailure(src *operator.Failure) mo.Option[watchuc.Failure] {
 	if src == nil {
 		return mo.None[watchuc.Failure]()
@@ -52,6 +54,7 @@ func mapFailure(src *operator.Failure) mo.Option[watchuc.Failure] {
 	})
 }
 
+// mapWorkflowRuns converts Operator API workflow run DTOs to watch usecase values.
 func mapWorkflowRuns(items []operator.WorkflowRun) []watchuc.WorkflowRun {
 	if items == nil {
 		return nil
@@ -83,6 +86,7 @@ func mapWorkflowRuns(items []operator.WorkflowRun) []watchuc.WorkflowRun {
 	return out
 }
 
+// mapWorkflowEvents converts Operator API workflow event DTOs to watch usecase values.
 func mapWorkflowEvents(items []operator.WorkflowEvent) []watchuc.WorkflowEvent {
 	if items == nil {
 		return nil
@@ -94,6 +98,7 @@ func mapWorkflowEvents(items []operator.WorkflowEvent) []watchuc.WorkflowEvent {
 	return out
 }
 
+// mapWorkflowEvent converts an Operator API workflow event DTO to a watch workflow event.
 func mapWorkflowEvent(ev *operator.WorkflowEvent) watchuc.WorkflowEvent {
 	return watchuc.WorkflowEvent{
 		RunID:               ev.RunId,
@@ -112,6 +117,7 @@ func mapWorkflowEvent(ev *operator.WorkflowEvent) watchuc.WorkflowEvent {
 	}
 }
 
+// mapWorkflowStage converts an optional Operator API stage DTO to a watch stage reference.
 func mapWorkflowStage(src *operator.WorkflowStage) mo.Option[watchuc.WorkflowStage] {
 	if src == nil {
 		return mo.None[watchuc.WorkflowStage]()
@@ -122,6 +128,7 @@ func mapWorkflowStage(src *operator.WorkflowStage) mo.Option[watchuc.WorkflowSta
 	})
 }
 
+// mapWorkflowErrors converts Operator API workflow error DTOs to watch usecase values.
 func mapWorkflowErrors(items []operator.WorkflowError) []watchuc.WorkflowError {
 	if items == nil {
 		return nil
@@ -142,6 +149,7 @@ func mapWorkflowErrors(items []operator.WorkflowError) []watchuc.WorkflowError {
 	return out
 }
 
+// mapHistoryEvent converts an Operator API SSE history frame into a domain HistoryEvent.
 func mapHistoryEvent(ev *operator.HistoryEvent) execution.HistoryEvent {
 	p := &ev.Payload
 	var outputKind mo.Option[execution.OutputKind]
@@ -182,6 +190,7 @@ func mapHistoryEvent(ev *operator.HistoryEvent) execution.HistoryEvent {
 	}
 }
 
+// mapHistoryFailure converts an optional Operator API failure DTO into a domain HistoryFailure.
 func mapHistoryFailure(src *operator.Failure) mo.Option[execution.HistoryFailure] {
 	if src == nil {
 		return mo.None[execution.HistoryFailure]()
@@ -194,6 +203,7 @@ func mapHistoryFailure(src *operator.Failure) mo.Option[execution.HistoryFailure
 	})
 }
 
+// mapHistoryWorkflow converts an optional Operator API workflow event DTO into a domain workflow.Event.
 func mapHistoryWorkflow(ev *operator.WorkflowEvent) mo.Option[workflow.Event] {
 	if ev == nil {
 		return mo.None[workflow.Event]()
@@ -215,6 +225,7 @@ func mapHistoryWorkflow(ev *operator.WorkflowEvent) mo.Option[workflow.Event] {
 	})
 }
 
+// mapHistoryStage converts an optional Operator API stage DTO into a domain workflow.StageRef.
 func mapHistoryStage(src *operator.WorkflowStage) mo.Option[workflow.StageRef] {
 	if src == nil {
 		return mo.None[workflow.StageRef]()

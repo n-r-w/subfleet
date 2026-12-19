@@ -33,8 +33,8 @@ const (
 
 // Opener creates scoped loopback Operator clients for resolved watch project scopes.
 type Opener struct {
-	endpoint string
-	agent    string
+	endpoint string // endpoint is the configured daemon loopback URL.
+	agent    string // agent is the optional agent scope filter.
 }
 
 var _ watchuc.ClientOpener = (*Opener)(nil)
@@ -55,9 +55,9 @@ func (o *Opener) Open(physicalCWD string, gitCommonDir mo.Option[string]) (watch
 // Client applies one explicit scope to the collection and every selected history request.
 type Client struct {
 	api          *operator.ClientWithResponses
-	project      mo.Option[string]
-	gitCommonDir mo.Option[string]
-	agent        mo.Option[string]
+	project      mo.Option[string] // project is the physical directory filter used outside a Git repository.
+	gitCommonDir mo.Option[string] // gitCommonDir is the Git repository scope filter when available.
+	agent        mo.Option[string] // agent is the optional initiating agent filter.
 }
 
 var _ watchuc.OperatorClient = (*Client)(nil)
@@ -146,6 +146,7 @@ func (c *Client) ListErrors(ctx context.Context) ([]watchuc.WorkflowError, error
 	return nil, readRejection(res.StatusCode(), res.ContentType(), res.Body)
 }
 
+// scopePointers converts optional scope filters into nullable query-parameter pointers.
 func (c *Client) scopePointers() (agent, project, gitCommonDir *string) {
 	return c.agent.ToPointer(), c.project.ToPointer(), c.gitCommonDir.ToPointer()
 }
@@ -203,24 +204,27 @@ func readRejection(status int, contentType string, body []byte) error {
 	}
 }
 
+// rejectionError carries an HTTP rejection status and operator-readable detail from the Operator API.
 type rejectionError struct {
-	status int
-	detail string
+	status int    // status is the HTTP response status code.
+	detail string // detail is the extracted error message or status text.
 }
 
+// Error formats the HTTP status code and rejection detail.
 func (e *rejectionError) Error() string {
 	const diagnosticFormat = "HTTP %d: %s"
 	return fmt.Sprintf(diagnosticFormat, e.status, e.detail)
 }
 
+// Is classifies HTTP 403 and 404 rejections as watchuc.ErrScopeDenied.
 func (e *rejectionError) Is(target error) bool {
 	return target == watchuc.ErrScopeDenied && (e.status == http.StatusForbidden || e.status == http.StatusNotFound)
 }
 
 // transportError places the underlying transport cause ahead of a long request URL while preserving unwrapping.
 type transportError struct {
-	cause string
-	err   error
+	cause string // cause is the unwrapped underlying transport error message.
+	err   error  // err is the original *url.Error preserved for unwrapping.
 }
 
 // Error puts the transport cause first so a long request URL cannot hide it.

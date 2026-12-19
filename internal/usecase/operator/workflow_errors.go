@@ -46,6 +46,8 @@ func (s *Service) WorkflowErrors(
 	return failures, nil
 }
 
+// workflowFailureVisible checks whether a workflow failure matches the initiator and location scope,
+// falling back to session history visibility for cross-repo delegated sessions.
 func (s *Service) workflowFailureVisible(
 	ctx context.Context,
 	scope Scope,

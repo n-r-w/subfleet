@@ -12,12 +12,12 @@ import (
 // pendingStart owns one selected launch until reservation fails or storage takes over.
 // Closing ready publishes its opaque reference, or None if preparation failed.
 type pendingStart struct {
-	id     string
-	done   chan struct{}
-	kind   driver.Kind
-	cancel context.CancelFunc
-	ready  chan struct{}
-	ref    mo.Option[driver.AgentReference]
+	id     string                           // Pre-launch reservation ID for cancellation lookup.
+	done   chan struct{}                    // Closed after the reservation leaves inFlight.
+	kind   driver.Kind                      // Driver kind whose managed agents this launch protects.
+	cancel context.CancelFunc               // Cancels preparation on shutdown or branch stop.
+	ready  chan struct{}                    // Closed once ref is finalized.
+	ref    mo.Option[driver.AgentReference] // Prepared agent reference protected from pruning.
 }
 
 // agentReference captures the opaque binding from the launch reserved for this session.

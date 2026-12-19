@@ -26,7 +26,7 @@ type HostFileReader interface {
 
 // HostFile contains a verified regular file and its resolved host path.
 type HostFile struct {
-	Path    string
-	Size    int64
-	Content io.ReadSeekCloser
+	Path    string            // Resolved canonical filesystem path of the opened file.
+	Size    int64             // Reported file size in bytes at open time.
+	Content io.ReadSeekCloser // Open seekable reader positioned at offset zero.
 }

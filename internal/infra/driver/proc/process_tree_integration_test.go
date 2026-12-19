@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Environment keys and mode selectors for the re-executed helper subprocesses.
 const (
 	helperModeEnv    = "SUBFLEET_COMMON_TEST_HELPER"
 	helperSockEnv    = "SUBFLEET_COMMON_TEST_SOCK"
@@ -44,6 +45,7 @@ func TestMain(m *testing.M) {
 	}
 }
 
+// runLeaderWithDetachedChild spawns a setsid child holding stderr, prints its PID, and waits for stdin EOF.
 func runLeaderWithDetachedChild() {
 	exe, err := os.Executable()
 	if err != nil {
@@ -64,6 +66,7 @@ func runLeaderWithDetachedChild() {
 	os.Exit(0)
 }
 
+// runDetachedChild signals readiness over the test Unix socket when configured and then blocks indefinitely.
 func runDetachedChild() {
 	sockPath := os.Getenv(helperSockEnv)
 	if sockPath != "" {
@@ -82,6 +85,7 @@ func runDetachedChild() {
 	select {}
 }
 
+// runTrapSIGTERM announces readiness and prints each received SIGTERM without exiting.
 func runTrapSIGTERM() {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGTERM)

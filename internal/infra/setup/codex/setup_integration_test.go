@@ -467,10 +467,12 @@ func TestCodexSetupPreflightProtection(t *testing.T) {
 	t.Run("foreign profile without ownership marker fails install and uninstall", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange a foreign profile file without the Subfleet ownership marker.
 		cfgDir := t.TempDir()
 		foreignPath := filepath.Join(cfgDir, "subfleet.config.toml")
 		require.NoError(t, os.WriteFile(foreignPath, []byte("model = \"gpt-5\"\n"), 0o600))
 
+		// Act & Assert install and uninstall reject the foreign profile in both dry-run and real mode.
 		for _, dryRun := range []bool{true, false} {
 			err := deadCtrl.Run(t.Context(), setupctrl.Request{
 				Client:            setupctrl.NewClient(client.Codex),
@@ -503,6 +505,7 @@ func TestCodexSetupPreflightProtection(t *testing.T) {
 	t.Run("symlink profile target fails pre-flight", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange a symlink at subfleet.config.toml pointing to a marked file outside configDir.
 		cfgDir := t.TempDir()
 		target := filepath.Join(t.TempDir(), "real.toml")
 		require.NoError(
@@ -512,6 +515,7 @@ func TestCodexSetupPreflightProtection(t *testing.T) {
 		linkPath := filepath.Join(cfgDir, "subfleet.config.toml")
 		require.NoError(t, os.Symlink(target, linkPath))
 
+		// Act & Assert install rejects the symlink before spawning codex.
 		err := deadCtrl.Run(t.Context(), setupctrl.Request{
 			Client:            setupctrl.NewClient(client.Codex),
 			BinaryPath:        binPath,
@@ -526,7 +530,9 @@ func TestCodexSetupPreflightProtection(t *testing.T) {
 	t.Run("invalid codex profile name fails pre-flight in dry-run and real mode", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange an empty configDir and an invalid Codex profile name containing a dot.
 		cfgDir := t.TempDir()
+		// Act & Assert install rejects the invalid profile name in both dry-run and real mode.
 		for _, dryRun := range []bool{true, false} {
 			err := deadCtrl.Run(t.Context(), setupctrl.Request{
 				Client:     setupctrl.NewClient(client.Codex),
@@ -891,6 +897,7 @@ trusted_hash = %q
 		cfgTOML := fmt.Sprintf("[hooks.state.%q]\nenabled = true\ntrusted_hash = \"sha256:abc\"\n", k0)
 		require.NoError(t, os.WriteFile(filepath.Join(cfgDir, configFileName), []byte(cfgTOML), 0o600))
 
+		// Act: run --uninstall --dry-run without accessing configDir.
 		dryShim := makeFakeCodexShim(t, fakeCodexOpts{
 			rpcLogPath:    "",
 			forbiddenHome: cfgDir,
@@ -948,7 +955,9 @@ trusted_hash = %q
 	t.Run("rejects empty binary path, invalid TOML, and invalid hooks JSON before spawning codex", func(t *testing.T) {
 		t.Parallel()
 
+		// Arrange a controller pointing to a nonexistent codex binary.
 		deadCtrl := newTestCodexController("/nonexistent/codex")
+		// Act & Assert empty binary path fails before spawning codex.
 		require.ErrorContains(t, deadCtrl.Run(t.Context(), setupctrl.Request{
 			Client:            setupctrl.NewClient(client.Codex),
 			BinaryPath:        "",
@@ -958,8 +967,10 @@ trusted_hash = %q
 			OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
 		}, &bytes.Buffer{}), "binary path")
 
+		// Arrange a configDir with invalid config.toml syntax.
 		badTOMLDir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(badTOMLDir, configFileName), []byte("[[[broken toml"), 0o600))
+		// Act & Assert install fails with a TOML parse error before spawning codex.
 		require.ErrorContains(t, deadCtrl.Run(t.Context(), setupctrl.Request{
 			Client:            setupctrl.NewClient(client.Codex),
 			BinaryPath:        "/bin/subfleet",
@@ -969,11 +980,13 @@ trusted_hash = %q
 			OrchestratorAgent: mo.None[setupctrl.OrchestratorAgent](),
 		}, &bytes.Buffer{}), "parse TOML")
 
+		// Arrange a configDir with invalid hooks.json syntax.
 		badJSONDir := t.TempDir()
 		require.NoError(
 			t,
 			os.WriteFile(filepath.Join(badJSONDir, testHooksConfigFileName), []byte("{broken json"), 0o600),
 		)
+		// Act & Assert install fails with a JSON parse error before spawning codex.
 		require.ErrorContains(t, deadCtrl.Run(t.Context(), setupctrl.Request{
 			Client:            setupctrl.NewClient(client.Codex),
 			BinaryPath:        "/bin/subfleet",

@@ -41,29 +41,29 @@ const (
 
 // RetainedResource carries the saved driver data needed to identify the original resource.
 type RetainedResource struct {
-	Launch  PreparedLaunch
-	Runtime string
+	Launch  PreparedLaunch // Saved driver binding owning the resource.
+	Runtime string         // Opaque persisted resource identifier.
 }
 
 // RecoveryRequest carries the authorized operation and the native evidence needed to perform it.
 type RecoveryRequest struct {
-	Resource   RetainedResource
-	Operation  RecoveryOperation
-	Epoch      uint64
-	BackendID  string
-	Checkpoint string
+	Resource   RetainedResource  // Persisted driver binding and runtime identity to inspect.
+	Operation  RecoveryOperation // Authorized recovery mode for this resource.
+	Epoch      uint64            // Fresh actor fence epoch stamped onto emitted events.
+	BackendID  string            // Native conversation identifier recorded before restart.
+	Checkpoint string            // Last persisted observation cursor.
 }
 
 // RecoveredHandle identifies a verified resource even when startup can only release it.
 type RecoveredHandle struct {
-	Handle           AgentHandle
+	Handle           AgentHandle           // Live handle returned for reattachment or cleanup.
 	Activate         func(context.Context) // Activate starts local observations only after successful startup.
 	Observations     []DriverEvent         // Observations are the read-only drain of an interrupted turn.
 	LossProgress     []execution.Progress  // LossProgress precedes the disposition without advancing the cursor.
 	InspectionFailed bool                  // InspectionFailed distinguishes an I/O failure from missing identity.
-	Gone             bool
-	PaneScreen       string
-	Exited           bool
+	Gone             bool                  // True when the driver verified the retained resource no longer exists.
+	PaneScreen       string                // Operator-only terminal snapshot captured during recovery.
+	Exited           bool                  // True when the retained process exited before recovery.
 }
 
 // AgentHandle submits input, drains explicit interruption and releases its owned process.
@@ -81,43 +81,43 @@ type AttachableHandle interface {
 
 // LaunchSettings contains the authorized role and installation settings.
 type LaunchSettings struct {
-	Initiator      string
-	Agent          string
-	Depth          uint64
-	IdleTTLSeconds int
-	Role           config.Agent
-	Backend        config.Backend
-	ServerSettings []byte
-	ManagedAgent   string
+	Initiator      string         // Operator or parent agent identity authorizing the launch.
+	Agent          string         // Configured delegated agent name.
+	Depth          uint64         // Delegation nesting depth of the new session.
+	IdleTTLSeconds int            // Idle handle lifetime in seconds; zero disables eviction.
+	Role           config.Agent   // Agent role configuration frozen for launch.
+	Backend        config.Backend // Backend configuration selected for the role.
+	ServerSettings []byte         // Encoded driver-specific server settings snapshot.
+	ManagedAgent   string         // Managed agent identifier referenced by this launch, if any.
 }
 
 // PreparedLaunch identifies the selected executable and its immutable driver configuration.
 type PreparedLaunch struct {
-	Driver           driver.Kind
-	HandlerID        string
-	InstalledVersion string
-	Snapshot         []byte
-	ManagedAgent     string
+	Driver           driver.Kind // Driver implementation owning this launch binding.
+	HandlerID        string      // Selected driver handler identifier.
+	InstalledVersion string      // Detected CLI version recorded at preparation time.
+	Snapshot         []byte      // Opaque immutable driver configuration payload.
+	ManagedAgent     string      // Managed agent definition bound by the launch, if any.
 }
 
 // LaunchRequest identifies the handle and the candidate acquiring it. Warm input has its own attempt.
 type LaunchRequest struct {
-	ID          string
-	PhysicalCWD string
-	Agent       string
-	Depth       uint64
-	Epoch       uint64
-	AttemptID   int64
-	BackendID   string
-	Observation string
+	ID          string // Durable session or managed task ID.
+	PhysicalCWD string // Canonical working directory path for the process.
+	Agent       string // Configured delegated agent name.
+	Depth       uint64 // Delegation nesting depth.
+	Epoch       uint64 // Handle generation epoch fencing driver events.
+	AttemptID   int64  // Attempt identifier acquiring or launching the handle.
+	BackendID   string // Native conversation ID when resuming an existing session.
+	Observation string // Last persisted observation cursor for continuation.
 }
 
 // Input keeps task context separate until the backend recognizes native commands.
 type Input struct {
-	Images    []chat.ImageInput
-	AttemptID int64
-	Text      string
-	Context   string
+	Images    []chat.ImageInput // Image attachments resolved for managed inputs.
+	AttemptID int64             // Attempt identifier for correlating driver barriers.
+	Text      string            // User or caller prompt body.
+	Context   string            // Workflow guidance prepended for non-command prompts.
 }
 
 // Message pairs the wire text with the input barrier that records whether it includes task context.

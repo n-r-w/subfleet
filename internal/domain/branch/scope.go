@@ -27,7 +27,12 @@ var (
 )
 
 // Target uses global identities, never a caller-local session number.
-type Target struct{ Task, Session string }
+type Target struct {
+	// Task is the global ID of the managed root task.
+	Task string
+	// Session is the global ID of a child session, or empty when targeting the root task.
+	Session string
+}
 
 // ID identifies the selected node.
 func (t Target) ID() string {
@@ -39,25 +44,38 @@ func (t Target) ID() string {
 
 // Generation identifies the actual work, independently of output revisions.
 type Generation struct {
-	ID             string
-	Epoch, Attempt int64
-	Action         string
+	// ID is the global session or task ID executing the work.
+	ID string
+	// Epoch is the handle generation number for the session.
+	Epoch int64
+	// Attempt is the conversation-local attempt number.
+	Attempt int64
+	// Action identifies the in-flight native action when applicable.
+	Action string
 }
 
 // Node is a lineage fact in a single consistent snapshot.
 type Node struct {
+	// Generation identifies this node's active or last-known work generation.
 	Generation
+	// Name, Parent, Owner, and Local record the node's role, parent ID, owning task ID, and local session ID.
 	Name, Parent, Owner, Local string
-	Active, Preparing          bool
+	// Active reports running work; Preparing reports a reserved session not yet ready to target.
+	Active, Preparing bool
 }
 
 // Scope separates the interruption set from all identities excluded from admission.
 type Scope struct {
-	Target               Target
-	Name                 string
-	Members              []Node
+	// Target is the root or child node whose subtree is being stopped.
+	Target Target
+	// Name is the display or role name of Target.
+	Name string
+	// Members lists active nodes that must be interrupted.
+	Members []Node
+	// Excluded lists all node IDs in the subtree fenced from new admissions; Operations lists their active op IDs.
 	Excluded, Operations []string
-	Stopping             bool
+	// Stopping reports whether a stop fence is already active on this scope.
+	Stopping bool
 }
 
 // Review follows the actual parent chain even across idle sessions.
@@ -115,8 +133,12 @@ func (s Scope) Covers(current Scope) bool {
 
 // Result retains per-member progress independently of subsequent instructions.
 type Result struct {
+	// ID, Name, and Disposition record the member's global ID, name, and stop outcome.
 	ID, Name, Disposition string
-	Attempt               int64
+	// Attempt is the attempt number covered by this stop result.
+	Attempt int64
+	// StoppedBy identifies the requester; Diagnostic preserves any failure or stop detail.
 	StoppedBy, Diagnostic mo.Option[string]
-	Retained              bool
+	// Retained reports whether the member handle remained reusable after stopping.
+	Retained bool
 }

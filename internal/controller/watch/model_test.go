@@ -260,8 +260,10 @@ func testWatchTheme(t *testing.T) *theme.Theme {
 	return p
 }
 
+// journalApplyFn appends one entry to a mock journal when seq advances past its cursor.
 type journalApplyFn func(seq int64, entry viewdata.Entry)
 
+// newTestModel builds a watch model wired to a mock Session and returns per-journal entry appenders.
 func newTestModel(t *testing.T, ctrl *gomock.Controller, project string) (*model, map[Journal]journalApplyFn) {
 	t.Helper()
 	session := NewMockSession(ctrl)
@@ -275,6 +277,7 @@ func newTestModel(t *testing.T, ctrl *gomock.Controller, project string) (*model
 	return newModel(t.Context(), session, testWatchTheme(t)), appliers
 }
 
+// newTestJournal creates a mock Journal with an in-memory cursor and snapshot appender.
 func newTestJournal(t *testing.T, ctrl *gomock.Controller) (*MockJournal, journalApplyFn) {
 	t.Helper()
 	var cursor int64

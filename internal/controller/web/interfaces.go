@@ -27,55 +27,95 @@ type WorkbenchUsecase interface {
 
 // DirectoryEntry describes a child folder and its direct Git marker.
 type DirectoryEntry struct {
-	Name, Path string
-	IsGit      bool
+	// Name is the directory base name.
+	Name string
+	// Path is the absolute host path of the directory.
+	Path string
+	// IsGit reports whether the directory directly contains a Git marker.
+	IsGit bool
 }
 
 // DirectoryListing contains one level of host navigation.
 type DirectoryListing struct {
-	Path, HomePath string
-	ParentPath     mo.Option[string]
-	IsRoot         bool
-	Entries        []DirectoryEntry
+	// Path is the listed absolute directory path.
+	Path string
+	// HomePath is the daemon host's home directory.
+	HomePath string
+	// ParentPath is the parent directory when Path is not the filesystem root.
+	ParentPath mo.Option[string]
+	// IsRoot reports whether Path is a filesystem root.
+	IsRoot bool
+	// Entries lists the child directories within Path.
+	Entries []DirectoryEntry
 }
 
 // LaunchOptions combines the current catalog and known host locations.
 type LaunchOptions struct {
-	Configurations, Directories, Workflows []string
-	Revision                               string
+	// Configurations lists selectable agent configuration names.
+	Configurations []string
+	// Directories lists known host workspace directories.
+	Directories []string
+	// Workflows lists selectable workflow identifiers.
+	Workflows []string
+	// Revision identifies the catalog revision for optimistic concurrency.
+	Revision string
 }
-type (
 
+type (
 	// Workspace identifies the selection under review.
-	Workspace struct{ CWD, Configuration, Revision string }
+	Workspace struct {
+		// CWD is the selected working directory path.
+		CWD string
+		// Configuration is the selected configuration name.
+		Configuration string
+		// Revision is the launch-options catalog revision.
+		Revision string
+	}
 
 	// Resolution is a reviewed physical target and its permitted workflows.
 	Resolution struct {
 		Workspace
+		// PhysicalCWD is the resolved canonical path on the host.
 		PhysicalCWD string
-		Workflows   []string
+		// Workflows lists the workflow identifiers permitted for this target.
+		Workflows []string
 	}
 )
 
 // Command carries one operator intent, never arbitrary launch arguments.
 type Command struct {
-	ID, Kind, Target string
+	// ID is the caller-supplied operation identifier for deduplication and reconciliation.
+	ID string
+	// Kind identifies the chat operation to perform.
+	Kind string
+	// Target identifies the task root for task-scoped commands.
+	Target string
 
 	// Workspace identifies the selection under review.
-	Workspace   Workspace
+	Workspace Workspace
+	// PhysicalCWD is the resolved canonical directory for task creation.
 	PhysicalCWD string
 	chat.Request
 }
 
 // CommandError describes a rejected request, not a post-admission failure.
 type CommandError struct {
-	Cause           error
-	Field, Recovery string
-	Conflict        bool
-	Current         mo.Option[chat.State]
+	// Cause is the underlying rejection error.
+	Cause error
+	// Field names the offending request field when applicable.
+	Field string
+	// Recovery provides actionable guidance to the operator.
+	Recovery string
+	// Conflict marks the rejection as an HTTP 409 state conflict.
+	Conflict bool
+	// Current carries the latest chat state when available.
+	Current mo.Option[chat.State]
 }
 
+// Error returns the underlying cause message.
 func (e CommandError) Error() string { return e.Cause.Error() }
+
+// Unwrap returns the underlying cause error.
 func (e CommandError) Unwrap() error { return e.Cause }
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=web -build_constraint=!integration

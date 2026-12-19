@@ -22,13 +22,20 @@ import (
 
 // Request describes a raw loopback request, including intentionally malformed queries and authority.
 type Request struct {
-	Method   string            `json:"method"`
-	Path     string            `json:"path"`
-	RawQuery string            `json:"raw_query"`
-	Query    url.Values        `json:"query"`
-	Host     string            `json:"host"`
-	Headers  map[string]string `json:"headers"`
-	Body     jsontext.Value    `json:"body"`
+	// Method is the HTTP verb sent on the wire.
+	Method string `json:"method"`
+	// Path is the request path appended to the daemon endpoint.
+	Path string `json:"path"`
+	// RawQuery supplies an unencoded query string when Query is nil.
+	RawQuery string `json:"raw_query"`
+	// Query supplies structured query parameters encoded over RawQuery when non-nil.
+	Query url.Values `json:"query"`
+	// Host overrides the HTTP Host header sent to the server.
+	Host string `json:"host"`
+	// Headers contains additional request headers applied verbatim.
+	Headers map[string]string `json:"headers"`
+	// Body is the raw JSON request body bytes.
+	Body jsontext.Value `json:"body"`
 }
 
 // Call returns the public status, media type, body and optional MCP session header.

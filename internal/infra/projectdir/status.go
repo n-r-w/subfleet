@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
+// Git status porcelain v2 flags, headers, markers, and blob-inspection arguments.
 const (
 	statusCommand = "status"
 	porcelain     = "--porcelain=v2"
@@ -75,6 +76,7 @@ func (s *Review) changes(ctx context.Context, root string, only mo.Option[string
 	return status, nil
 }
 
+// readStatus runs git status with protected-path exclusions and parses porcelain v2 output.
 func (s *Review) readStatus(
 	ctx context.Context,
 	root string,
@@ -113,6 +115,7 @@ func (s *Review) exclusions(ctx context.Context, root string) ([]string, error) 
 	return paths, err
 }
 
+// parseHeader updates branch and unborn metadata from a porcelain v2 header line.
 func parseHeader(status *review.Status, record string) {
 	if name, ok := strings.CutPrefix(record, branchHeader); ok {
 		status.Branch = mo.TupleToOption(name, name != detached)
@@ -168,10 +171,12 @@ func (s *Review) parseStatus(root, raw string, only mo.Option[string]) (review.S
 	return status, blobs, nil
 }
 
+// blocked reports whether path is invalid, the checkout root, or denied by hostfile policy.
 func (s *Review) blocked(root, path string) bool {
 	return !fs.ValidPath(path) || path == "." || s.files.IsDenied(filepath.Join(root, path))
 }
 
+// parseEntry decodes one porcelain v2 status record and any following rename source path.
 func parseEntry(record string, remaining *string) (review.Change, []string, error) {
 	var file review.Change
 	file.Preview = review.Text

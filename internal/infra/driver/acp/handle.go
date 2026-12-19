@@ -20,24 +20,41 @@ import (
 
 // handle owns the ACP subprocess and its serialized two-goroutine protocol loop.
 type handle struct {
-	process       *proc.Process
-	proof         mo.Option[string]
-	commands      chan command
-	frames        chan framing.Envelope
-	scanDone      chan struct{}
-	done          chan struct{}
-	handleCtx     context.Context
-	cancel        context.CancelFunc
-	effectsMu     sync.Mutex
-	effectsCtx    context.Context
+	// process manages the running ACP subprocess and its stdio pipes.
+	process *proc.Process
+	// proof holds the session-scoped managed bridge proof token when managed.
+	proof mo.Option[string]
+	// commands serializes caller operations onto the protocol-owner goroutine.
+	commands chan command
+	// frames delivers decoded JSON-RPC envelopes from the stdout scanner goroutine.
+	frames chan framing.Envelope
+	// scanDone is closed after the stdout scanner goroutine exits.
+	scanDone chan struct{}
+	// done is closed after the protocol-owner goroutine exits.
+	done chan struct{}
+	// handleCtx governs the lifetime of the subprocess and its goroutines.
+	handleCtx context.Context
+	// cancel terminates handleCtx during Close.
+	cancel context.CancelFunc
+	// effectsMu guards replacement of effectsCtx and cancelEffects across Interrupt.
+	effectsMu sync.Mutex
+	// effectsCtx bounds in-flight permission grants and retries for the current turn.
+	effectsCtx context.Context
+	// cancelEffects revokes the current turn's effectsCtx on Interrupt.
 	cancelEffects context.CancelFunc
-	request       executionuc.LaunchRequest
-	events        chan<- executionuc.DriverEvent
-	session       Session
-	closeOnce     sync.Once
-	closeErr      error
-	scanErr       error // scanErr is published by closing frames.
-	endErr        error // endErr is published by closing done.
+	// request holds the immutable launch metadata for this handle.
+	request executionuc.LaunchRequest
+	// events receives ordered DriverEvents published to the owning actor.
+	events chan<- executionuc.DriverEvent
+	// closeOnce ensures subprocess and session teardown executes exactly once.
+	closeOnce sync.Once
+	// closeErr stores the combined teardown error returned by Close.
+	closeErr error
+	// scanErr is published by closing frames.
+	scanErr error
+	// endErr is published by closing done.
+	endErr  error
+	session Session
 }
 
 var (
@@ -52,31 +69,48 @@ var (
 type commandKind uint8
 
 const (
-	resumeCommand    commandKind = iota // resumeCommand initializes and reopens a saved ACP session.
-	submitCommand                       // submitCommand initializes/opens lazily and submits or steers a prompt.
-	interruptCommand                    // interruptCommand sends session/cancel and drains up to deadline.
+	// resumeCommand initializes and reopens a saved ACP session.
+	resumeCommand commandKind = iota
+	// submitCommand initializes/opens lazily and submits or steers a prompt.
+	submitCommand
+	// interruptCommand sends session/cancel and drains up to deadline.
+	interruptCommand
+	// openCommand opens a managed session with its injected stdio bridge.
 	openCommand
+	// nativeCommand dispatches an advertised native slash command.
 	nativeCommand
+	// selectCommand updates managed model or thinking selection and republishes capabilities.
 	selectCommand
+	// steerCommand sends concurrent mid-turn guidance with optional images.
 	steerCommand
 )
 
 // command delivers one AgentHandle method call to the protocol-owner goroutine.
 type command struct {
-	ctx       context.Context
-	kind      commandKind
+	// ctx bounds the caller's wait and command-side protocol operations.
+	ctx context.Context
+	// kind selects which protocol handler executes the command.
+	kind commandKind
+	// backendID carries the saved native session ID for resumeCommand.
 	backendID string
-	input     executionuc.Input
-	open      executionuc.ManagedOpen
-	action    chat.Action
-	choice    chat.Selection
-	result    chan commandResult
+	// input carries prompt text, context, attempt ID, and images for submit/steer.
+	input executionuc.Input
+	// open carries managed session bridge parameters for openCommand.
+	open executionuc.ManagedOpen
+	// action carries managed command or steering metadata.
+	action chat.Action
+	// choice carries target model and thinking selections for selectCommand.
+	choice chat.Selection
+	// result delivers the drained events and error back to execute.
+	result chan commandResult
 }
 
 // commandResult carries drained events and any error back to the caller.
 type commandResult struct {
+	// drained collects events captured during interrupt draining.
 	drained []executionuc.DriverEvent
-	err     error
+	// err holds any error returned by the executed command.
+	err error
 }
 
 // startHandle starts the stdout scanner and protocol-owner goroutines for one ACP subprocess.
@@ -172,12 +206,14 @@ func (h *handle) RetainAfterStop() bool {
 	return h.proof.IsSome() && h.handleCtx.Err() == nil
 }
 
+// currentEffectsCtx returns the effects context for the currently active turn.
 func (h *handle) currentEffectsCtx() context.Context {
 	h.effectsMu.Lock()
 	defer h.effectsMu.Unlock()
 	return h.effectsCtx
 }
 
+// cancelCurrentEffects cancels the active turn's effects context without stopping the handle.
 func (h *handle) cancelCurrentEffects() {
 	h.effectsMu.Lock()
 	cancel := h.cancelEffects
@@ -185,6 +221,7 @@ func (h *handle) cancelCurrentEffects() {
 	cancel()
 }
 
+// resetEffects installs a fresh effects context after a clean interrupt.
 func (h *handle) resetEffects() {
 	next, cancel := context.WithCancel(h.handleCtx)
 	h.effectsMu.Lock()
@@ -205,6 +242,7 @@ func (h *handle) Close() error {
 	return h.closeErr
 }
 
+// newCommand creates a command envelope with a buffered single-reply channel.
 func newCommand(ctx context.Context, kind commandKind) command {
 	return command{
 		ctx:       ctx,
@@ -237,6 +275,7 @@ func (h *handle) execute(cmd command) commandResult {
 	}
 }
 
+// redactedProof replaces leaked managed bridge proof values in peer output and errors.
 const redactedProof = "[redacted]"
 
 // safeError also covers stderr attached to timeouts and process exits.

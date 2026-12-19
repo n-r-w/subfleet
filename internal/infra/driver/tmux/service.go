@@ -21,6 +21,7 @@ type Service struct {
 	installed *manageddef.ManagedDefinitionStore // Only the serialized configuration lifecycle changes this set.
 }
 
+// Service implements discovery, execution, recovery, and managed-agent lifecycle contracts.
 var (
 	_ discovery.AvailabilityChecker = (*Service)(nil)
 	_ executionuc.Driver            = (*Service)(nil)
@@ -28,6 +29,7 @@ var (
 	_ daemon.ManagedAgentManager    = (*Service)(nil)
 )
 
+// Shared tmux executable, environment key, and fallback diagnostic label.
 const (
 	executable          = "tmux"     // executable is the tmux client used for all terminal operations.
 	pathEnv             = "PATH"     // pathEnv records the effective executable search path for a launch.

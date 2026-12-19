@@ -28,21 +28,29 @@ const (
 
 // codexHookGroup represents one matcher group inside an event array of Codex's hooks.json.
 type codexHookGroup struct {
-	Matcher string             `json:"matcher,omitempty"`
-	Hooks   []codexCommandHook `json:"hooks"`
+	// Matcher is an optional regex pattern selecting which tool calls trigger Hooks.
+	Matcher string `json:"matcher,omitempty"`
+	// Hooks lists the command hook handlers in this group.
+	Hooks []codexCommandHook `json:"hooks"`
 }
 
 // codexCommandHook represents one command hook handler in Codex's hooks.json.
 type codexCommandHook struct {
-	Type                   string `json:"type"`
-	Command                string `json:"command"`
-	Timeout                int    `json:"timeout"`
-	AdditionalContextLimit *int   `json:"additionalContextLimit,omitempty"`
+	// Type identifies the hook handler kind (always "command").
+	Type string `json:"type"`
+	// Command is the shell command string executed for the hook.
+	Command string `json:"command"`
+	// Timeout is the maximum execution time in seconds.
+	Timeout int `json:"timeout"`
+	// AdditionalContextLimit optionally caps extra context bytes returned by the hook.
+	AdditionalContextLimit *int `json:"additionalContextLimit,omitempty"`
 }
 
 // rawHookHandler inspects the type and command of an existing hook handler entry.
 type rawHookHandler struct {
-	Type    string `json:"type"`
+	// Type identifies the existing handler kind.
+	Type string `json:"type"`
+	// Command is the existing handler's shell command string.
 	Command string `json:"command"`
 }
 

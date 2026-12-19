@@ -24,7 +24,9 @@ func ValidAgentName(name string) bool {
 
 // Grants allows either a finite set of names or every eligible name.
 type Grants struct {
-	All   bool
+	// All permits every eligible name regardless of Names.
+	All bool
+	// Names lists individually permitted target names when All is false.
 	Names map[string]struct{}
 }
 
@@ -47,7 +49,9 @@ const DefaultOrchestratorAgentName = "subfleet"
 
 // Permissions selects delegation targets and workflows independently.
 type Permissions struct {
-	Agents    Grants
+	// Agents controls which subagent roles may be delegated to.
+	Agents Grants
+	// Workflows controls which workflows may be started or assigned.
 	Workflows Grants
 }
 
@@ -74,22 +78,36 @@ var ErrReloadClosed = errors.New("configuration reload admission is closed")
 
 // Config contains validated startup settings and the active catalog.
 type Config struct {
+	// OrchestratorInstructions holds the resolved shared instructions for the orchestrator.
 	OrchestratorInstructions string
-	Port                     int
-	Web                      WebConfig
-	MaxDepth                 uint64
-	IdleTTLSeconds           int
-	LogLevel                 string
-	LogMaxSizeMiB            int
-	LogMaxArchives           int
-	StateDir                 string
+	// Port is the primary daemon loopback TCP port.
+	Port int
+	// Web holds the optional web monitor listener configuration.
+	Web WebConfig
+	// MaxDepth limits nested delegation depth from a root session.
+	MaxDepth uint64
+	// IdleTTLSeconds is the default idle session lifetime in seconds.
+	IdleTTLSeconds int
+	// LogLevel is the configured slog level name.
+	LogLevel string
+	// LogMaxSizeMiB bounds the size of each log file in MiB.
+	LogMaxSizeMiB int
+	// LogMaxArchives bounds the number of rotated log archives retained.
+	LogMaxArchives int
+	// StateDir is the resolved directory holding daemon state and database files.
+	StateDir string
 
-	Orchestrator         Permissions
-	Workflows            map[string]workflow.Definition // Nil disables workflow operations.
-	Backends             map[string]Backend
-	Agents               map[string]Agent
+	// Orchestrator holds grants applied to the external orchestrator caller.
+	Orchestrator Permissions
+	Workflows    map[string]workflow.Definition // Nil disables workflow operations.
+	// Backends maps installation names to validated backend definitions.
+	Backends map[string]Backend
+	// Agents maps role names to validated agent definitions.
+	Agents map[string]Agent
+	// ManagedOrchestrators maps named root launch profiles to their launch settings.
 	ManagedOrchestrators map[string]ManagedOrchestrator
 	ManagedAgents        map[string]string // Materialized driver definitions by role, opaque to the catalog.
+	// ServerDriverSettings maps driver kinds to opaque driver-owned server settings payloads.
 	ServerDriverSettings map[driver.Kind][]byte
 }
 
@@ -104,37 +122,60 @@ func (c Config) Catalog() WorkflowCatalog {
 
 // ManagedOrchestrator is a named root launch, independent of delegated roles and client setup.
 type ManagedOrchestrator struct {
-	Backend      string
-	Model        string
-	Thinking     string
+	// Backend names the configured backend installation for this launch.
+	Backend string
+	// Model is the optional model override.
+	Model string
+	// Thinking is the optional thinking level override.
+	Thinking string
+	// Instructions holds the combined shared and launch-specific instructions.
 	Instructions string
 }
 
 // Backend describes a configured installation and its driver-owned settings.
 type Backend struct {
-	Driver    driver.Kind
-	Profile   driver.ProfileKind
-	Bin       string
+	// Driver identifies the protocol adapter backing this installation.
+	Driver driver.Kind
+	// Profile selects CLI-specific behavior within Driver.
+	Profile driver.ProfileKind
+	// Bin is the executable name or resolved path to launch.
+	Bin string
+	// ExtraArgs lists additional command-line arguments passed to Bin.
 	ExtraArgs []string
-	Env       map[string]string
-	Settings  []byte
+	// Env holds extra environment variables applied when launching Bin.
+	Env map[string]string
+	// Settings holds opaque driver-owned backend configuration.
+	Settings []byte
 }
 
 // Agent describes a launchable role and its own grants.
 type Agent struct {
+	// Permissions holds this role's delegation and workflow grants.
 	Permissions
-	InitialWorkflow  mo.Option[string]
-	Backend          string
-	Description      string
-	Model            string
-	Thinking         string
-	Instructions     string
+	// InitialWorkflow optionally assigns a workflow automatically at session start.
+	InitialWorkflow mo.Option[string]
+	// Backend names the configured backend installation used for this role.
+	Backend string
+	// Description summarizes the role for delegation callers.
+	Description string
+	// Model is the optional model override for this role.
+	Model string
+	// Thinking is the optional thinking level override for this role.
+	Thinking string
+	// Instructions holds inline role instructions.
+	Instructions string
+	// InstructionsFile is the resolved path to an optional instructions file.
 	InstructionsFile string
-	Tools            []string
-	ExcludeTools     []string
-	Tags             []string
-	IdleTTLSeconds   int
-	Settings         []byte
+	// Tools lists explicitly allowed tool names when configured.
+	Tools []string
+	// ExcludeTools lists tool names excluded for this role.
+	ExcludeTools []string
+	// Tags holds optional categorization labels for this role.
+	Tags []string
+	// IdleTTLSeconds overrides the server default idle session lifetime when positive.
+	IdleTTLSeconds int
+	// Settings holds opaque driver-owned role configuration.
+	Settings []byte
 }
 
 // ValidateInitialWorkflow checks the optional assignment against the role's own selection.

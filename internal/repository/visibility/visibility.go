@@ -46,6 +46,7 @@ func RunVisibilityFilter(scope operator.Scope) (predicate string, args []any) {
 	return visibilityFilter(scope, runOrchestratorExpr)
 }
 
+// visibilityFilter builds a SQL predicate matching initiator and workspace-chain visibility for scope.
 func visibilityFilter(scope operator.Scope, orchestratorExpr string) (predicate string, args []any) {
 	var filters []string
 	if initiator, ok := scope.Initiator.Get(); ok {
@@ -76,6 +77,7 @@ func visibilityFilter(scope operator.Scope, orchestratorExpr string) (predicate 
 	return strings.Join(filters, " AND "), args
 }
 
+// locationFilter builds a SQL predicate constraining the aliased row to scope's git repository and root directory.
 func locationFilter(alias string, scope operator.Scope) (predicate string, args []any) {
 	var filters []string
 	if dir, ok := scope.GitCommonDir.Get(); ok {

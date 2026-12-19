@@ -19,30 +19,43 @@ const (
 
 // PermissionOption describes one choice offered by an ACP permission request.
 type PermissionOption struct {
-	OptionID string         `json:"optionId"`
-	Name     string         `json:"name"`
-	Kind     string         `json:"kind"`
-	Meta     jsontext.Value `json:"_meta"`
+	// OptionID is the identifier echoed back when selecting this choice.
+	OptionID string `json:"optionId"`
+	// Name is the human-readable option label supplied by the peer.
+	Name string `json:"name"`
+	// Kind classifies the option (for example, allow_once or allow_always).
+	Kind string `json:"kind"`
+	// Meta holds vendor-specific option metadata.
+	Meta jsontext.Value `json:"_meta"`
 }
 
 // PermissionToolCall summarizes the tool invocation requesting permission.
 type PermissionToolCall struct {
-	ToolCallID string         `json:"toolCallId"`
-	Title      string         `json:"title"`
-	Kind       string         `json:"kind"`
-	RawInput   jsontext.Value `json:"rawInput"`
+	// ToolCallID identifies the pending tool invocation in the session.
+	ToolCallID string `json:"toolCallId"`
+	// Title is the peer-provided tool display name.
+	Title string `json:"title"`
+	// Kind categorizes the tool invocation.
+	Kind string `json:"kind"`
+	// RawInput carries the raw JSON tool arguments.
+	RawInput jsontext.Value `json:"rawInput"`
 }
 
 // PermissionRequest is the decoded payload of a session/request_permission RPC.
 type PermissionRequest struct {
-	SessionID string             `json:"sessionId"`
-	ToolCall  PermissionToolCall `json:"toolCall"`
-	Options   []PermissionOption `json:"options"`
+	// SessionID identifies the ACP session requesting permission.
+	SessionID string `json:"sessionId"`
+	// ToolCall describes the tool invocation awaiting approval.
+	ToolCall PermissionToolCall `json:"toolCall"`
+	// Options lists the choices offered by the peer.
+	Options []PermissionOption `json:"options"`
 }
 
 // PermissionDecision is the profile's chosen response to a permission request.
 type PermissionDecision struct {
-	OptionID   string
+	// OptionID is the selected option identifier, or empty to cancel.
+	OptionID string
+	// Diagnostic is an optional user-facing message explaining the decision.
 	Diagnostic string
 }
 
@@ -51,12 +64,15 @@ type PermissionResolver func(PermissionRequest) PermissionDecision
 
 // permissionReply is the ACP JSON-RPC result object for session/request_permission.
 type permissionReply struct {
+	// Outcome carries the selected option or cancellation result.
 	Outcome permissionOutcome `json:"outcome"`
 }
 
 // permissionOutcome encodes either a selected option or cancellation.
 type permissionOutcome struct {
-	Outcome  string `json:"outcome"`
+	// Outcome is either OutcomeSelected or OutcomeCancelled.
+	Outcome string `json:"outcome"`
+	// OptionID is set only when Outcome is OutcomeSelected.
 	OptionID string `json:"optionId,omitempty"`
 }
 

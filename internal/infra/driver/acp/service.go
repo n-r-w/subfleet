@@ -22,10 +22,12 @@ const managedDefinitionPrefix = "subfleet-acp-"
 
 // Service owns ACP probing, session launching, saved selection decoding, and managed-agent lifecycle.
 type Service struct {
-	profiles      map[driver.ProfileKind]ProfileRegistration
-	installed     *manageddef.ManagedDefinitionStore
-	thinking      *thinkingCache
-	timeouts      timeouts
+	profiles  map[driver.ProfileKind]ProfileRegistration
+	installed *manageddef.ManagedDefinitionStore
+	thinking  *thinkingCache
+	// timeouts bounds ACP handshake, session, and cancel RPC waits.
+	timeouts timeouts
+	// clientVersion is the Subfleet build version reported during ACP initialize.
 	clientVersion string
 }
 

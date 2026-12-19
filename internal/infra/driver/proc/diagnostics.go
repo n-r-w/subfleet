@@ -30,7 +30,9 @@ func stderrText(tail *circbuf.Buffer) string {
 
 // versionPrefix preserves the leading version line rather than the tail of stdout.
 type versionPrefix struct {
-	data    []byte
+	// data holds at most diagnosticLimit bytes from the start of stdout.
+	data []byte
+	// written counts all bytes observed, including those discarded past diagnosticLimit.
 	written int
 }
 

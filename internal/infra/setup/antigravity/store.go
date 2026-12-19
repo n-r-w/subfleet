@@ -35,36 +35,50 @@ const (
 
 // mcpServerEntry represents the mcpServers.subfleet entry in Antigravity's mcp_config.json.
 type mcpServerEntry struct {
-	Command        string                    `json:"command"`
-	Args           []string                  `json:"args"`
-	TimeoutSeconds int                       `json:"timeoutSeconds"`
-	Tools          map[string]toolAnnotation `json:"tools"`
+	// Command is the executable path used to launch the MCP server.
+	Command string `json:"command"`
+	// Args lists command-line arguments passed to Command.
+	Args []string `json:"args"`
+	// TimeoutSeconds sets Antigravity's per-call timeout (-1 disables it).
+	TimeoutSeconds int `json:"timeoutSeconds"`
+	// Tools maps MCP tool names to their eager/background annotations.
+	Tools map[string]toolAnnotation `json:"tools"`
 }
 
 // toolAnnotation configures Antigravity's eager/background behavior for one MCP tool.
 type toolAnnotation struct {
-	Eager      bool   `json:"eager"`
+	// Eager requests immediate tool loading instead of deferred discovery.
+	Eager bool `json:"eager"`
+	// Background configures background execution mode (for example, "always").
 	Background string `json:"background,omitempty"`
 }
 
 // hookGroupEntry represents the top-level "subfleet" group in Antigravity's hooks.json.
 type hookGroupEntry struct {
-	SessionStart  []commandHookEntry `json:"SessionStart"`
-	PostToolUse   []matcherHookEntry `json:"PostToolUse"`
+	// SessionStart lists command hooks invoked when a session begins.
+	SessionStart []commandHookEntry `json:"SessionStart"`
+	// PostToolUse lists matcher-scoped hooks invoked after tool calls.
+	PostToolUse []matcherHookEntry `json:"PostToolUse"`
+	// PreInvocation lists command hooks invoked before model invocations.
 	PreInvocation []commandHookEntry `json:"PreInvocation"`
 }
 
 // matcherHookEntry binds a tool matcher to one or more command hooks.
 type matcherHookEntry struct {
-	Matcher string             `json:"matcher"`
-	Hooks   []commandHookEntry `json:"hooks"`
+	// Matcher is the regex pattern selecting which tool calls trigger Hooks.
+	Matcher string `json:"matcher"`
+	// Hooks lists the command hook handlers executed on a matcher hit.
+	Hooks []commandHookEntry `json:"hooks"`
 }
 
 // commandHookEntry represents one shell command hook in Antigravity's hooks.json.
 type commandHookEntry struct {
-	Type    string `json:"type"`
+	// Type identifies the hook handler kind (always "command").
+	Type string `json:"type"`
+	// Command is the shell command string executed for the hook.
 	Command string `json:"command"`
-	Timeout int    `json:"timeout"`
+	// Timeout is the maximum execution time in seconds.
+	Timeout int `json:"timeout"`
 }
 
 // Store implements Antigravity filesystem, JSON, and frontmatter operations for setup.

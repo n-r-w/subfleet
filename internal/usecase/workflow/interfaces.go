@@ -13,8 +13,8 @@ import (
 
 // ActivationText formats MCP-facing workflow activation and follow-up guidance for task prompts.
 type ActivationText struct {
-	Activation func(workflow.Run) (string, error)
-	FollowUp   func(runID string) string
+	Activation func(workflow.Run) (string, error) // Activation renders the full workflow map and current stage.
+	FollowUp   func(runID string) string          // FollowUp renders a compact reminder referencing an active run.
 }
 
 // Catalog supplies current workflow availability for an ordinary follow-up.
@@ -30,8 +30,8 @@ type ProjectDirResolver interface {
 
 // Owner identifies either a delegated session or a standalone orchestrator.
 type Owner struct {
-	SessionID      mo.Option[string]
-	OrchestratorID mo.Option[string]
+	SessionID      mo.Option[string] // SessionID scopes ownership to a delegated subagent session.
+	OrchestratorID mo.Option[string] // OrchestratorID scopes ownership to a standalone orchestrator.
 }
 
 // LivePublisher signals committed workflow activity without retiring execution faults.
@@ -41,9 +41,9 @@ type LivePublisher interface {
 
 // Change selects a canonical event and whether it counts as resident activity.
 type Change struct {
-	CallID   mo.Option[string]
-	Event    workflow.Event
-	Resident bool
+	CallID   mo.Option[string] // CallID identifies the originating MCP call, if any.
+	Event    workflow.Event    // Event is the canonical workflow lifecycle event to persist.
+	Resident bool              // Resident marks whether the change counts as resident activity.
 }
 
 // Repository scopes access by owner and commits starts and revision changes atomically.
@@ -57,12 +57,16 @@ type Repository interface {
 
 // Record binds a saved run to its original initiating agent and workspace.
 type Record struct {
-	Origin delegation.Origin
-	Run    workflow.Run
+	Origin delegation.Origin // Origin records the agent and workspace that started the run.
+	Run    workflow.Run      // Run holds the persisted workflow run state.
 }
 
 // Candidate identifies a task awaiting explicit selection.
 type Candidate struct {
-	ID, WorkflowID, StageID, CWD, Description string
-	UpdatedAt                                 time.Time
+	ID          string    // ID is the workflow run identifier.
+	WorkflowID  string    // WorkflowID is the workflow definition identifier.
+	StageID     string    // StageID is the run's current stage identifier.
+	CWD         string    // CWD is the recorded working directory for the run.
+	Description string    // Description is the task summary recorded on activation.
+	UpdatedAt   time.Time // UpdatedAt is the timestamp of the run's latest update.
 }

@@ -19,30 +19,49 @@ const (
 // Action links an invocation to its own committed effect and observation.
 // The three positions are independent: an observer can leave before an effect commits.
 type Action struct {
-	ID, Owner, Tool             string
-	CallerSessionID             mo.Option[string]
+	// ID, Owner, and Tool identify the action, its owning task or session, and the delegation tool name.
+	ID, Owner, Tool string
+	// CallerSessionID holds the invoking child session ID, or None for the external orchestrator.
+	CallerSessionID mo.Option[string]
+	// CallerAttempt and CallerPrompt identify the caller's active attempt and prompt number when present.
 	CallerAttempt, CallerPrompt mo.Option[int64]
-	Invoked                     int64
-	InvokedAt                   time.Time
-	Effect, Returned            mo.Option[int64]
-	TargetID                    mo.Option[string]
-	TargetAttempt               mo.Option[int64]
+	// Invoked is the history sequence position recorded when the call started.
+	Invoked int64
+	// InvokedAt is the timestamp when the call was invoked.
+	InvokedAt time.Time
+	// Effect and Returned record the history sequence positions for the committed effect and tool return.
+	Effect, Returned mo.Option[int64]
+	// TargetID holds the global ID of the targeted session for start or send actions.
+	TargetID mo.Option[string]
+	// TargetAttempt holds the attempt number assigned to the target operation.
+	TargetAttempt mo.Option[int64]
+	// TargetPrompt, TargetSeq, and TargetCursor bind an accepted attempt to its transcript position.
 	// Only acceptance can bind an attempt to a transcript position. A refused
 	// candidate's prompt number can be reused by an unrelated later attempt.
 	TargetPrompt, TargetSeq, TargetCursor mo.Option[int64]
-	Targets                               []Target
-	Any                                   bool
-	Timeout                               time.Duration
-	TimedOut                              mo.Option[bool]
-	Diagnostic                            mo.Option[string]
+	// Targets lists the resolved sessions monitored by a wait action.
+	Targets []Target
+	// Any reports whether a wait action returns as soon as any single target settles.
+	Any bool
+	// Timeout bounds how long a wait action blocks before returning.
+	Timeout time.Duration
+	// TimedOut reports whether the wait action expired before its condition was met.
+	TimedOut mo.Option[bool]
+	// Diagnostic preserves any failure or rejection message recorded for the action.
+	Diagnostic mo.Option[string]
 }
 
 // Target is resolved in the verified registration at invocation. Only targets
 // actually returned by a wait have an outcome, even if others later finish.
 type Target struct {
-	LocalID               string
-	SessionID             mo.Option[string]
-	Attempt               mo.Option[int64]
-	Outcome               mo.Option[execution.Outcome]
+	// LocalID is the caller-local session identifier resolved at invocation.
+	LocalID string
+	// SessionID holds the global session identifier when resolved.
+	SessionID mo.Option[string]
+	// Attempt holds the targeted attempt number when bound.
+	Attempt mo.Option[int64]
+	// Outcome holds the terminal outcome returned by the wait for this target.
+	Outcome mo.Option[execution.Outcome]
+	// StoppedBy identifies the requester that stopped the target; Diagnostic preserves failure detail.
 	StoppedBy, Diagnostic mo.Option[string]
 }

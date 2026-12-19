@@ -24,11 +24,16 @@ type Service struct {
 	managed      map[driver.Kind]ManagedAgentManager
 	level        *slog.LevelVar
 	toolsChanged func()
-	fixed        startupSettings
+	// fixed retains startup-only settings that reloads must preserve.
+	fixed startupSettings
 
-	serial  sync.Mutex
-	admit   sync.Mutex
+	// serial ensures only one reload executes load, apply, and sweep at a time.
+	serial sync.Mutex
+	// admit guards closing and reloads wait-group registration.
+	admit sync.Mutex
+	// closing rejects new reload requests once shutdown begins.
 	closing bool
+	// reloads tracks admitted reload operations that must finish before session drain.
 	reloads sync.WaitGroup
 }
 
@@ -39,9 +44,12 @@ var (
 
 // startupSettings are bound to resources the daemon does not recreate on reload.
 type startupSettings struct {
+	// port, logSize, and logArchives store immutable HTTP port and log rotation limits.
 	port, logSize, logArchives int
-	web                        config.WebConfig
-	stateDir                   string
+	// web stores the immutable web listener binding.
+	web config.WebConfig
+	// stateDir stores the immutable daemon state directory path.
+	stateDir string
 }
 
 // New prepares the initial configuration before the caller starts serving requests.

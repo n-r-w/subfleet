@@ -26,25 +26,25 @@ const (
 
 // Action describes a single planned or completed host configuration change.
 type Action struct {
-	Kind ActionKind
-	Path string
+	Kind ActionKind // Kind classifies the change performed or previewed.
+	Path string     // Path is the target configuration or agent file path.
 }
 
 // OrchestratorAgent describes a Subfleet-managed orchestrator agent definition for client setup.
 type OrchestratorAgent struct {
-	Name            string
-	HasInstructions bool
-	Body            string
-	ClientSettings  mo.Option[[]byte]
+	Name            string            // Name is the configured orchestrator agent or profile identifier.
+	HasInstructions bool              // HasInstructions reports whether non-empty agent instructions were supplied.
+	Body            string            // Body is the rendered Markdown instruction body for the agent definition.
+	ClientSettings  mo.Option[[]byte] // ClientSettings holds raw client-specific JSON settings when configured.
 }
 
 // Options controls how a client installer updates local host configuration.
 type Options struct {
-	BinaryPath        string
-	ConfigDir         string
-	DryRun            bool
-	Uninstall         bool
-	OrchestratorAgent mo.Option[OrchestratorAgent]
+	BinaryPath        string                       // BinaryPath is the path to the subfleet executable to register.
+	ConfigDir         string                       // ConfigDir overrides the client's default configuration directory.
+	DryRun            bool                         // DryRun previews actions without modifying the filesystem.
+	Uninstall         bool                         // Uninstall removes Subfleet-managed configuration and files.
+	OrchestratorAgent mo.Option[OrchestratorAgent] // OrchestratorAgent holds optional agent settings to manage.
 }
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=setup -build_constraint=!integration
