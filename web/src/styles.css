@@ -1212,39 +1212,14 @@ details[open] > summary > .sf-chevron,
   position: relative;
   margin-left: auto;
 }
-.sf-entry-time > time {
-  transition: opacity 0.12s ease;
-}
 .sf-entry-time .sf-message-copy.ant-btn {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  opacity: 0;
-  pointer-events: none;
-  background: var(--sf-surface-hover);
+  color: var(--sf-text-muted);
+  opacity: 0.7;
   transition: opacity 0.12s ease;
 }
-.sf-entry-time:has(.sf-message-copy:is(:focus-visible, :has(.anticon-check))) > time,
-.sf-entry-panel:hover .sf-entry-time:has(.sf-message-copy) > time {
-  opacity: 0;
-}
-.sf-entry-time .sf-message-copy:is(:focus-visible, :has(.anticon-check)),
+.sf-entry-time .sf-message-copy:is(:hover, :focus-visible, :has(.anticon-check)),
 .sf-entry-panel:hover .sf-entry-time .sf-message-copy {
   opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: none) {
-  .sf-entry-panel.ant-collapse-item-active .sf-entry-time .sf-message-copy.ant-btn {
-    position: static;
-    transform: none;
-    opacity: 1;
-    pointer-events: auto;
-    background: transparent;
-  }
-  .sf-entry-panel.ant-collapse-item-active .sf-entry-time:has(.sf-message-copy) > time {
-    opacity: 1;
-  }
 }
 /* Keep native browser text selection unobstructed across all transcript bodies. */
 .sf-entry-body,

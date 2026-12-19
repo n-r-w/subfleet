@@ -228,8 +228,8 @@ export function TranscriptView({
               ) : null}
             </div>
             <span className="sf-entry-time">
-              <time>{formatShortTime(entry.created_at)}</time>
               {copy && <CopyButton message={message} text={copy} />}
+              <time>{formatShortTime(entry.created_at)}</time>
             </span>
           </div>
         ),

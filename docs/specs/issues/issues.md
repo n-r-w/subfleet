@@ -13,7 +13,7 @@
 | ISS.09 | Fixed | [Antigravity ACP sessions in the web UI ignore the Steer sending mode and remain locked to Queue while working](acp-antigravity-web-steering/problem.md) |
 | ISS.10 | Fixed | [Web Workbench keeps submitted text in the composer and duplicates "Sending" status while an admitted message awaits delivery acknowledgement](web-composer-admitted-sending-duplication/problem.md) |
 | ISS.11 | Fixed | [Web Workbench opens attached images in a new tab/page instead of an in-page preview, risking loss of composer draft](web-image-attachment-lightbox/problem.md) |
-| ISS.12 | Open | [Copy button placement and visibility are inconsistent between main chat history and subagent transcripts](web-copy-button-inconsistency/problem.md) |
+| ISS.12 | Fixed | [Copy button placement and visibility are inconsistent between main chat history and subagent transcripts](web-copy-button-inconsistency/problem.md) |
 | ISS.13 | Fixed | [Antigravity ACP resume and default-model launch skip model-catalog readiness checks, causing resumed turns to fail with `MODEL_PLACEHOLDER_*` and be misclassified as poisoned](acp-antigravity-resume-empty-model-catalog/problem.md) |
 | ISS.14 | Fixed | [Managed chats become permanently blocked and unresumable after recoverable failures, handle-cleanup errors, or unacknowledged stops, with misleading diagnostics and UI](managed-chat-permanent-block-resumability/problem.md) |
 | ISS.15 | Fixed | [Newly opened Pi managed chat times out waiting for Pi extension and Subfleet tools](pi-managed-chat-readiness-timeout/problem.md) |

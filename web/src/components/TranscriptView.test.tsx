@@ -298,6 +298,15 @@ describe('TranscriptView folding and auto-follow', () => {
       // Copy directly from a collapsed message without changing its reading state.
       fireEvent.click(screen.getByText('Collapse all'));
       const copyButton = screen.getByRole('button', { name: 'Copy message' });
+      const timeBox = copyButton.closest('.sf-entry-time');
+      expect(timeBox).not.toBeNull();
+      const timeEl = timeBox?.querySelector('time');
+      expect(timeEl).not.toBeNull();
+      expect(
+        copyButton.compareDocumentPosition(timeEl as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(copyButton).toBeVisible();
+      expect(timeEl).toBeVisible();
 
       // Act click Copy, advance 1000ms, then click again so the reset timer must extend.
       await act(async () => {
