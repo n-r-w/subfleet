@@ -1,9 +1,11 @@
+import { LoadingOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { Activity } from '../api/types';
 import { itemKey, type TaskState } from '../state/taskHistory';
 import { useTaskFiles } from '../state/useTask';
+import type { Attachment } from '../state/useWorkbench';
 import {
   activityLabel,
   attributed,
@@ -260,13 +262,56 @@ export type HistoryPositions = Map<
   { key: string; offset: number; state?: StateSnapshot; index?: number }
 >;
 
+export type PendingMessage = { text: string; images: Attachment[] };
+
 interface Paging {
   hasMore: boolean;
   loadingOlder: boolean;
   loadOlder: () => void;
 }
 
-function EarlierActivity({ context }: { context: Paging }) {
+interface TimelineContext extends Paging {
+  taskId: string;
+  pendingMessage?: PendingMessage;
+  liveProgress?: string;
+}
+
+export function LiveActivityFooter({
+  taskId,
+  pendingMessage,
+  liveProgress,
+}: {
+  taskId: string;
+  pendingMessage?: PendingMessage;
+  liveProgress?: string;
+}) {
+  if (!pendingMessage && !liveProgress) return null;
+  return (
+    <>
+      {pendingMessage && (
+        <article className="sf-message sf-message-prompt" data-speaker="You">
+          <div className="sf-prompt-main">
+            {pendingMessage.images.length > 0 && (
+              <Attachments task={taskId} images={pendingMessage.images} />
+            )}
+            {pendingMessage.text && <pre className="sf-plain-text">{pendingMessage.text}</pre>}
+          </div>
+          <div className="sf-message-meta">
+            <span className="sf-pill">Sending</span>
+          </div>
+        </article>
+      )}
+      {liveProgress && (
+        <div className="sf-chat-progress" role="status">
+          <LoadingOutlined spin />
+          <span>{liveProgress}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
+function EarlierActivity({ context }: { context: TimelineContext }) {
   return context.hasMore ? (
     <div className="sf-earlier">
       <Button
@@ -281,6 +326,16 @@ function EarlierActivity({ context }: { context: Paging }) {
   ) : null;
 }
 
+function TimelineFooter({ context }: { context: TimelineContext }) {
+  return (
+    <LiveActivityFooter
+      taskId={context.taskId}
+      pendingMessage={context.pendingMessage}
+      liveProgress={context.liveProgress}
+    />
+  );
+}
+
 export function History({
   snapshot,
   onSelect,
@@ -291,11 +346,15 @@ export function History({
   hasMore,
   loadingOlder,
   loadOlder,
+  pendingMessage,
+  liveProgress,
 }: Props &
   Paging & {
     positions: HistoryPositions;
     list: RefObject<VirtuosoHandle | null>;
     setFollowing: (value: boolean) => void;
+    pendingMessage?: PendingMessage;
+    liveProgress?: string;
   }) {
   const id = snapshot.task.id;
   const { rows, indices } = snapshot.history;
@@ -361,8 +420,8 @@ export function History({
     <div className="sf-history">
       <Virtuoso
         ref={list}
-        components={{ Header: EarlierActivity }}
-        context={{ hasMore, loadingOlder, loadOlder }}
+        components={{ Header: EarlierActivity, Footer: TimelineFooter }}
+        context={{ hasMore, loadingOlder, loadOlder, taskId: id, pendingMessage, liveProgress }}
         startReached={() => {
           if (hasMore && !loadingOlder) loadOlder();
         }}

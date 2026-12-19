@@ -1445,4 +1445,115 @@ describe('Managed composer', () => {
     expect(field).toHaveAttribute('aria-disabled', 'true');
     expect(field.textContent).toBe(expected);
   });
+
+  it('shows pending message and startup progress during a cold send without duplicating durable input', async () => {
+    // Arrange a cold released chat with no history yet.
+    let phase: 'released' | 'starting' | 'dispatching' | 'ready' = 'released';
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') {
+        const taskInfo = { ...managedTask, configuration: 'antigravity' };
+        if (phase === 'released') {
+          return Response.json({
+            ...managed,
+            task: taskInfo,
+            timeline: [],
+            chat: { ...ready, status: 'released', attempt_id: 0, delivery: undefined },
+          });
+        }
+        if (phase === 'starting') {
+          return Response.json({
+            ...managed,
+            task: taskInfo,
+            timeline: [],
+            chat: {
+              ...ready,
+              status: 'starting',
+              attempt_id: 1,
+              delivery: 'preparing',
+              can_send: false,
+            },
+          });
+        }
+        if (phase === 'dispatching') {
+          return Response.json({
+            ...managed,
+            cursor: 10,
+            task: taskInfo,
+            timeline: [
+              {
+                cursor: 10,
+                kind: 'input_sent',
+                created_at: PRIOR_DAY_ISO,
+                chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'dispatching' },
+              },
+            ],
+            chat: {
+              ...ready,
+              status: 'working',
+              attempt_id: 1,
+              delivery: 'dispatching',
+              can_send: false,
+            },
+          });
+        }
+        return Response.json({
+          ...managed,
+          cursor: 11,
+          task: taskInfo,
+          timeline: [
+            {
+              cursor: 10,
+              kind: 'input_sent',
+              created_at: PRIOR_DAY_ISO,
+              chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'acknowledged' },
+            },
+          ],
+          chat: { ...ready, status: 'ready', attempt_id: 1, delivery: 'acknowledged' },
+        });
+      }
+      if (path === 'tasks/orch-alpha/messages' && body.operation_id) {
+        phase = 'starting';
+        return Response.json(
+          {
+            task_id: task.id,
+            operation_id: body.operation_id,
+            disposition: 'admitted',
+            attempt_id: 1,
+            delivery: 'preparing',
+          },
+          { status: 202 },
+        );
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+
+    // Act: send a message while the chat is released.
+    typeText(field, 'Ping cold chat');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Send ↵' }));
+
+    // Assert the pending message bubble and startup progress appear before input_sent arrives.
+    await waitFor(() => expect(screen.getByText('Preparing antigravity…')).toBeVisible());
+    expect(screen.getAllByText('Ping cold chat')).toHaveLength(1);
+
+    // Act: transition to working/dispatching with the durable input_sent row.
+    phase = 'dispatching';
+    changed();
+
+    // Assert the message is not duplicated and progress updates to Sending to antigravity….
+    await waitFor(() => {
+      expect(screen.getByText('Sending to antigravity…')).toBeVisible();
+      expect(screen.getAllByText('Ping cold chat')).toHaveLength(1);
+    });
+
+    // Act: settle back to ready.
+    phase = 'ready';
+    changed();
+
+    // Assert the progress indicator disappears once settled.
+    await waitFor(() => expect(screen.queryByText('Sending to antigravity…')).toBeNull());
+    expect(screen.queryByText('Preparing antigravity…')).toBeNull();
+  });
 });

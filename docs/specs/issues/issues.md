@@ -20,3 +20,4 @@
 | ISS.16 | Fixed | [Web Workbench `@` file-mention autocomplete lacks relevance ranking, directory support, and clear result presentation](web-at-mention-search-ranking/problem.md) |
 | ISS.17 | Fixed | [Web Workbench slash-command autocomplete exposes internal source labels (`ACP`, `Subfleet`) and uses loose fuzzy ranking](web-slash-command-autocomplete/problem.md) |
 | ISS.18 | Fixed | [Model switching hides ACP thinking levels while idle and fails to restore previous thinking levels](web-model-thinking-selection/problem.md) |
+| ISS.19 | Fixed | [Sending a message to a cold or starting chat shows no message or progress in the chat stream until backend launch completes](web-cold-send-progress/problem.md) |

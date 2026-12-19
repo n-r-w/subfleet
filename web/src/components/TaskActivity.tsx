@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import type { VirtuosoHandle } from 'react-virtuoso';
 import type { TaskState } from '../state/taskHistory';
+import { useDelayedValue } from '../state/useDelayedValue';
 import type { Workbench } from '../state/useWorkbench';
 import { Composer } from './Composer';
 import type { FileRequest } from './fileviewer/linkText';
-import { History, type HistoryPositions } from './History';
+import { History, type HistoryPositions, LiveActivityFooter, type PendingMessage } from './History';
 import { SessionsPane } from './SessionsPane';
 import { useStop } from './Stop';
 import { ChatNotice, TaskHeader } from './TaskHeader';
@@ -42,6 +43,56 @@ export function Inspector({
   );
 }
 
+function pendingSend(work: Workbench, snapshot: TaskState): PendingMessage | undefined {
+  const chat = snapshot.chat;
+  if (
+    !chat ||
+    (chat.status !== 'starting' && chat.status !== 'working') ||
+    (chat.delivery !== 'preparing' && chat.delivery !== 'dispatching')
+  ) {
+    return undefined;
+  }
+  const op = Object.values(work.local.pending).find(
+    (item) =>
+      item.intent.kind === 'send' &&
+      item.intent.task === snapshot.task.id &&
+      item.receipt?.disposition === 'admitted' &&
+      item.source &&
+      (item.receipt.attempt_id === undefined ||
+        chat.attempt_id === undefined ||
+        item.receipt.attempt_id === chat.attempt_id),
+  );
+  if (!op?.source) return undefined;
+  const attemptId = op.receipt?.attempt_id ?? chat.attempt_id;
+  const rows = snapshot.history.rows;
+  const start = Math.max(0, rows.size - 20);
+  for (let i = rows.size - 1; i >= start; i--) {
+    const row = rows.get(i);
+    if (
+      row?.kind === 'input_sent' &&
+      (attemptId === undefined || row.chat?.attempt_id === attemptId)
+    ) {
+      return undefined;
+    }
+  }
+  return op.source;
+}
+
+function chatProgress(snapshot: TaskState): string | undefined {
+  const chat = snapshot.chat;
+  if (!chat || (chat.status !== 'starting' && chat.status !== 'working')) {
+    return undefined;
+  }
+  const target = snapshot.task.configuration?.trim();
+  if (chat.status === 'starting') {
+    return target ? `Preparing ${target}…` : 'Preparing chat…';
+  }
+  if (chat.delivery === 'preparing' || chat.delivery === 'dispatching') {
+    return target ? `Sending to ${target}…` : 'Sending…';
+  }
+  return 'Working…';
+}
+
 export function Timeline({
   homePath,
   snapshot,
@@ -65,6 +116,13 @@ export function Timeline({
   const stop = useStop(work, task.id, onSelect, chat);
   const writable = current && !stop.stopping;
   const hasEvents = snapshot.history.rows.size > 0;
+  const pendingMessage = chat ? pendingSend(work, snapshot) : undefined;
+  const rawProgress = chat ? chatProgress(snapshot) : undefined;
+  const liveProgress = useDelayedValue(rawProgress, {
+    resetKey: task.id,
+    immediateHide: chat?.status === 'failed' || Boolean(chat?.error),
+  });
+  const hasLive = !!(pendingMessage || liveProgress);
   const list = useRef<VirtuosoHandle>(null);
   const [following, setFollowing] = useState(() => !positions.has(task.id));
   const jumpToLatest = () => list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
@@ -79,7 +137,7 @@ export function Timeline({
         jumpToLatest={hasEvents && !following ? jumpToLatest : undefined}
       />
       {chat && stop.status}
-      {hasEvents && (
+      {hasEvents ? (
         <History
           hasMore={snapshot.has_more}
           loadOlder={loadOlder}
@@ -90,9 +148,21 @@ export function Timeline({
           onSelect={onSelect}
           positions={positions}
           onFile={onFile}
+          pendingMessage={pendingMessage}
+          liveProgress={liveProgress}
         />
+      ) : (
+        hasLive && (
+          <div className="sf-history sf-timeline sf-timeline-empty-live">
+            <LiveActivityFooter
+              taskId={task.id}
+              pendingMessage={pendingMessage}
+              liveProgress={liveProgress}
+            />
+          </div>
+        )
       )}
-      <ChatNotice chat={chat} empty={!hasEvents} />
+      <ChatNotice chat={chat} empty={!hasEvents && !hasLive} />
       {chat && (
         <Composer snapshot={snapshot} work={work} chat={chat} current={writable} stop={stop} />
       )}

@@ -2,6 +2,7 @@ import { EditOutlined } from '@ant-design/icons';
 import { Button, Input } from 'antd';
 import { useState } from 'react';
 import type { Chat } from '../api/types';
+import { useDelayedValue } from '../state/useDelayedValue';
 import type { Operation, Workbench } from '../state/useWorkbench';
 import { Attachments } from './Attachments';
 import { DisclosureSummary } from './Disclosure';
@@ -96,7 +97,12 @@ export function OperationStatus({
 }) {
   const op = work.pending(id);
   const error = work.errors[id];
-  const intent = op?.intent;
+  const shownOp = useDelayedValue(op, {
+    resetKey: id,
+    immediateShow: Boolean(op?.error || !work.live),
+    immediateHide: Boolean(error),
+  });
+  const intent = shownOp?.intent;
   const retryAllowed =
     current &&
     work.enabled &&
@@ -129,29 +135,33 @@ export function OperationStatus({
         />
       ))}
       {op && <Recovery work={work} id={id} operation={op} pending />}
-      {op && (
+      {shownOp && (
         <div role="status">
-          {progress[op.intent.kind]}…{' '}
-          {op.error && (
+          {progress[shownOp.intent.kind]}…{' '}
+          {shownOp.error && (
             <details>
               <DisclosureSummary>Technical details</DisclosureSummary>
-              {op.error}
+              {shownOp.error}
             </details>
           )}
-          {(op.error || !work.live) && <span> Do not submit a second request.</span>}
-          {op.intent.kind === 'create' && (
+          {(shownOp.error || !work.live) && <span> Do not submit a second request.</span>}
+          {shownOp.intent.kind === 'create' && (
             <p>
-              {[op.intent.body.configuration, op.intent.body.physical_cwd, op.intent.body.workflow]
+              {[
+                shownOp.intent.body.configuration,
+                shownOp.intent.body.physical_cwd,
+                shownOp.intent.body.workflow,
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </p>
           )}
-          {op.intent.kind === 'rename' && <p>{op.intent.body.title}</p>}
-          {op.error && (
+          {shownOp.intent.kind === 'rename' && <p>{shownOp.intent.body.title}</p>}
+          {shownOp.error && (
             <Button
               size="small"
               disabled={!retryAllowed}
-              onClick={() => void work.run(op.intent, op)}
+              onClick={() => void work.run(shownOp.intent, shownOp)}
             >
               Retry original request
             </Button>
