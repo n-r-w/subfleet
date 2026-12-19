@@ -32,18 +32,9 @@ export function Settings({
       body: { epoch, capability_revision, revision: settings_revision, model, thinking },
     });
   }
+  const current = effective ? `${effective.model} ${effective.thinking}`.trim() : '';
   return (
     <div className="sf-settings">
-      {(controls.can_queue || pending || choosing) && (
-        <small>
-          {effective && (
-            <>
-              Now: {effective.model} {effective.thinking} ·{' '}
-            </>
-          )}
-          {pending ? 'Pending · ' : ''}Next turn
-        </small>
-      )}
       <select
         aria-label="Model"
         title="Model for next turn"
@@ -84,6 +75,11 @@ export function Settings({
             <option key={level}>{level}</option>
           ))}
         </select>
+      )}
+      {(pending || choosing) && (
+        <span className="sf-pill" title={current ? `Current turn: ${current}` : undefined}>
+          Next turn
+        </span>
       )}
     </div>
   );
