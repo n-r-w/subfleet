@@ -59,3 +59,17 @@ Add reversible archiving into a dedicated read-only `Archive` sidebar mode (ente
 ## RM16[planned]: End-to-end integration test coverage for Web Workbench and MCP/ACP gaps
 
 Add end-to-end `itestkit` coverage in `tests/` for Web Workbench and managed chats (`/api/v1/web/...` endpoints, chat lifecycle, resume and provisional-session recovery, retained-handle `Stop`, steering, controls, and attachments across managed drivers), and close remaining end-to-end fixture gaps in `tests/cases/mcp/` (`ToolAnnotations` in `initialization.jsonc`) and `tests/cases/drivers/acp/` (Antigravity empty model-catalog retries on default-model launch and `session/resume`, and non-poisoning `MODEL_PLACEHOLDER_*` recovery).
+
+## RM17[planned]: Web frontend structural and test refactoring
+
+**Problem:** While the web SPA foundation (strict TypeScript, generated OpenAPI client, TanStack Query + SSE state) is sound, the codebase (~20k handwritten lines) has outgrown its initial flat layout:
+- `web/src/components/` holds 45 root files mixing the top-level shell (`MonitorShell.tsx`), reusable UI primitives, multiple domain features, pure non-UI helpers (`commands.ts`), and data-fetching/UI hooks (`useChatList`, `useBranches`, `useCheckout`, `useStop`, `useCopyText`), creating an inconsistent boundary with `web/src/state/` and the already-grouped `components/fileviewer/`.
+- Three full-shell UI integration test files have grown far beyond comfortable file sizes (`Composer.test.tsx` 1,275 lines, `Workbench.test.tsx` 1,447 lines, `MonitorShell.test.tsx` 1,715 lines) and are colocated as if they were narrow component unit tests.
+- Styling relies on two monolithic global stylesheets (`styles.css` 1,648 lines and `workbench.css` 709 lines) with global Ant Design overrides, increasing the risk of selector collisions and dead CSS.
+- Coordination logic is concentrating in `MonitorShell.tsx` (501 lines) and `state/useWorkbench.ts` (512 lines), and `state/useReview.ts` has a reverse type dependency on `components/fileviewer/linkText.tsx`.
+
+**Recommended actions (preserving external behavior and API contracts):**
+1. Reorganize `web/src/components/` into feature-based directories (for example `composer`, `chats`, `changes`, `transcript`, `fileviewer`) plus a dedicated shared UI primitives folder (`ui/`), and establish a clear rule for where feature hooks vs. shared state hooks live.
+2. Split `Composer.test.tsx`, `Workbench.test.tsx`, and `MonitorShell.test.tsx` into focused domain/scenario test files and separate full-shell integration suites from component unit tests.
+3. Move shared file-link target types out of `components/fileviewer/linkText.tsx` so `state/useReview.ts` does not import from `components/`.
+4. Incrementally migrate feature styles from monolithic `styles.css`/`workbench.css` to scoped CSS Modules (`*.module.css`) or per-feature stylesheets, and decompose `useWorkbench.ts` (persistence/tab isolation vs. submission/reconciliation) and `MonitorShell.tsx` as these areas are touched.
