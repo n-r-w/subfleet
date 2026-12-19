@@ -911,7 +911,8 @@ describe('Managed workbench', () => {
     await connect();
     typeText(field, 'first draft');
     fireEvent.click(screen.getByRole('button', { name: /Send/ }));
-    await screen.findByText(/Sending message/);
+    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
+    expect(screen.queryByText(/Sending message/i)).toBeNull();
     typeText(field, 'revised draft');
     act(() => StubEventSource.instances.at(-1)?.emitError());
     refused = true;

@@ -319,7 +319,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
           );
       // References survive a structured clone of the journal. Never erase
       // later typing, even a cancel/reopen of the same item with identical text.
-      if (accepted || receipt.disposition === 'completed') {
+      if (accepted || receipt.disposition === 'completed' || waiting) {
         if (intent.kind === 'pause' && receipt.disposition === 'completed') {
           edits[key] = queueEdit(intent.item);
         } else if (intent.kind === 'edit' && edits[key] === op.source) delete edits[key];
@@ -495,8 +495,6 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
     pending: (id: string) => blocking(local, id),
     blocksOpen: (id: string) => blocksOpen(blocking(local, id)),
     consume,
-    awaiting: (id: string) =>
-      Object.values(local.pending).filter((op) => op.receipt && keyOf(op.intent) === id),
     ready,
     enabled,
     live,

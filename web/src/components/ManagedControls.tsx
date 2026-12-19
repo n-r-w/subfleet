@@ -129,9 +129,6 @@ export function OperationStatus({
         />
       ))}
       {op && <Recovery work={work} id={id} operation={op} pending />}
-      {work.awaiting(id).map((delivery) => (
-        <small key={delivery.id}>{progress[delivery.intent.kind]}…</small>
-      ))}
       {op && (
         <div role="status">
           {progress[op.intent.kind]}…{' '}

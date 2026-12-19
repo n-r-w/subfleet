@@ -51,7 +51,6 @@ export function Composer({
   const working = !!controls?.can_queue;
   const disabled = !current || !work.enabled || !!work.pending(id);
   const failed = chat.status === 'failed' && !can_send && !working;
-  const submitted = work.awaiting(id).some((op) => op.source === draft);
   const blank = !text.trim() && !draft.images.length;
   const limits =
     controls?.images ?? (working && controls?.steer ? controls.steer_images : undefined);
@@ -103,7 +102,7 @@ export function Composer({
         label: 'Run command',
         intent: `command:${version}`,
         issue,
-        disabled: disabled || submitted || !can_send || chat.status !== 'ready' || !!issue,
+        disabled: disabled || !can_send || chat.status !== 'ready' || !!issue,
         run: () => submit('command', { text, ...command }),
       };
     }
@@ -113,7 +112,7 @@ export function Composer({
         label: 'Steer',
         intent: `steer:${version}:${attempt_id}`,
         issue,
-        disabled: disabled || submitted || blank || !!issue || !controls.can_steer || !attempt_id,
+        disabled: disabled || blank || !!issue || !controls.can_steer || !attempt_id,
         run: () =>
           submit('steer', {
             text,
@@ -131,7 +130,7 @@ export function Composer({
       label: working ? 'Queue' : 'Send',
       intent: `${kind}:${version}:${attempt_id}`,
       issue,
-      disabled: disabled || submitted || blank || !!issue || (!working && !can_send),
+      disabled: disabled || blank || !!issue || (!working && !can_send),
       run: () => submit(kind, { text }),
     };
   }

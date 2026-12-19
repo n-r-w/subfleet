@@ -467,6 +467,8 @@ describe('Managed composer', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled());
     fireEvent.keyDown(field, { key: 'Enter' });
     const queue = await screen.findByRole('button', { name: 'Queue ↵' });
+    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
+    expect(screen.queryByText(/Sending message/i)).toBeNull();
     expect(queue).toBeDisabled();
     typeText(field, 'Second');
     await waitFor(() => expect(queue).toBeEnabled());
@@ -478,6 +480,50 @@ describe('Managed composer', () => {
     fireEvent.click(await screen.findByText('Technical details'));
     expect(await screen.findByText(/Native refusal/)).toBeVisible();
     expect(screen.getByText('First')).toBeInTheDocument();
+  });
+
+  it('keeps the empty composer untouched when an admitted message later fails delivery', async () => {
+    let refused = false;
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha' && refused)
+        return Response.json({
+          ...managed,
+          chat: { ...ready, delivery: 'refused', attempt_id: 12 },
+        });
+      if (path.startsWith('operations/'))
+        return Response.json({
+          task_id: task.id,
+          disposition: refused ? 'failed' : 'admitted',
+          delivery: refused ? 'refused' : 'dispatching',
+          error: refused ? 'Late refusal' : undefined,
+          attempt_id: 12,
+        });
+      if (body.operation_id)
+        return Response.json({
+          task_id: task.id,
+          operation_id: body.operation_id,
+          attempt_id: 12,
+          disposition: 'admitted',
+          delivery: 'dispatching',
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    typeText(field, 'First');
+    await waitFor(() => expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled());
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
+    expect(screen.queryByText(/Sending message/i)).toBeNull();
+    act(() => StubEventSource.instances.at(-1)?.emitError());
+    refused = true;
+    await connect();
+    expect(await screen.findByText('Message not delivered.')).toBeVisible();
+    expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('');
+    expect(screen.getByText('Original message')).toBeVisible();
+    fireEvent.click(screen.getByText('Original message'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore draft' }));
+    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('First'));
   });
 
   it('allows direct correction during pause, queues during admitted Send and resumes by queue revision', async () => {
