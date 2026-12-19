@@ -680,12 +680,32 @@ details[open] > summary > .sf-chevron,
   background: color-mix(in srgb, var(--sf-accent) 16%, var(--sf-surface));
   color: var(--sf-text);
 }
-.cm-tooltip.cm-tooltip-autocomplete > ul > li:has(.sf-mention-item) .cm-completionLabel {
+.cm-tooltip.cm-tooltip-autocomplete > ul > li:has(.sf-mention-item) .cm-completionLabel,
+.cm-tooltip.cm-tooltip-autocomplete > ul > li:has(.sf-command-item) .cm-completionLabel {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sf-command-item {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.sf-command-name {
+  font-family: var(--sf-font-mono);
+  font-weight: 500;
+  color: var(--sf-text);
+  white-space: nowrap;
+}
+.sf-command-hint {
+  font-size: 12px;
+  color: var(--sf-text-muted);
+  margin-left: auto;
   white-space: nowrap;
 }
 .sf-mention-icon {

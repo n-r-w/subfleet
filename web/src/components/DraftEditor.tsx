@@ -15,13 +15,21 @@ import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { fetchMentions } from '../api/client';
 import type { Controls } from '../api/types';
 import { matchRanges, splitMentionPath } from '../utils/mentions';
+import { commandHint, rankCommands } from './commands';
 
 interface MentionMeta {
   path: string;
   query: string;
 }
 
+interface CommandMeta {
+  name: string;
+  query: string;
+  hint?: string;
+}
+
 const mentionMeta = new WeakMap<Completion, MentionMeta>();
+const commandMeta = new WeakMap<Completion, CommandMeta>();
 
 function renderHighlighted(text: string, query: string): DocumentFragment {
   const frag = document.createDocumentFragment();
@@ -83,6 +91,24 @@ function renderMentionBody(meta: MentionMeta): HTMLElement {
       renderHighlighted(parent, query.includes('/') ? query.replace(/\/$/, '') : query),
     );
     row.append(parentEl);
+  }
+  return row;
+}
+
+function renderCommandBody(meta: CommandMeta): HTMLElement {
+  const row = document.createElement('span');
+  row.className = 'sf-command-item';
+  const nameEl = document.createElement('span');
+  nameEl.className = 'sf-command-name';
+  const clean = meta.name.replace(/^\/+/, '');
+  nameEl.append('/');
+  nameEl.append(renderHighlighted(clean, meta.query));
+  row.append(nameEl);
+  if (meta.hint) {
+    const hintEl = document.createElement('span');
+    hintEl.className = 'sf-command-hint';
+    hintEl.textContent = meta.hint;
+    row.append(hintEl);
   }
   return row;
 }
@@ -164,9 +190,16 @@ export function DraftEditor(props: Props) {
           };
         }
       }
+      const query = word.text.slice(1);
+      const ranked = rankCommands(latest.current.commands ?? [], query);
       return {
         from: word.from,
-        options: latest.current.commands?.map((c) => ({ label: c.name, detail: c.source })) ?? [],
+        filter: false,
+        options: ranked.map((c) => {
+          const option: Completion = { label: c.name };
+          commandMeta.set(option, { name: c.name, query, hint: commandHint(c.name) });
+          return option;
+        }),
       };
     }
     const cm = new EditorView({
@@ -209,9 +242,11 @@ export function DraftEditor(props: Props) {
                   {
                     position: 45,
                     render(completion) {
-                      const meta = mentionMeta.get(completion);
-                      if (!meta) return null;
-                      return renderMentionBody(meta);
+                      const mention = mentionMeta.get(completion);
+                      if (mention) return renderMentionBody(mention);
+                      const cmd = commandMeta.get(completion);
+                      if (cmd) return renderCommandBody(cmd);
+                      return null;
                     },
                   },
                 ],

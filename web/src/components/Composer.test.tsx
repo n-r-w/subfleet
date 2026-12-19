@@ -1060,14 +1060,66 @@ describe('Managed composer', () => {
     fireEvent.click(await screen.findByText('Commands'));
     await waitFor(() => expect(field.textContent).toBe('/'));
     expect(field).toHaveFocus();
-    expect(await screen.findByText('reviewer')).toBeVisible();
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll('.cm-tooltip-autocomplete .sf-command-name')).map(
+          (el) => el.textContent?.trim(),
+        ),
+      ).toContain('/explain'),
+    );
+    const popup = document.querySelector('.cm-tooltip-autocomplete') as HTMLElement;
+    expect(popup.textContent).not.toContain('reviewer');
+    expect(popup.textContent).not.toContain('Subfleet');
     typeText(field, '/ne');
-    await waitFor(() => expect(screen.queryByText('reviewer')).toBeNull());
-    expect(screen.queryByText('bad')).toBeNull();
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll('.cm-tooltip-autocomplete .sf-command-name')).map(
+          (el) => el.textContent?.trim(),
+        ),
+      ).not.toContain('/explain'),
+    );
+    expect(document.querySelector('.cm-tooltip-autocomplete')?.textContent ?? '').not.toContain(
+      'bad',
+    );
     fireEvent.keyDown(field, { key: 'Enter' });
     await waitFor(() => expect(field.textContent).toBe('/new'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(sent).toHaveLength(0);
+  });
+
+  it('ranks slash commands by relevance and hides internal ACP source labels', async () => {
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...ready,
+            controls: {
+              ...controls,
+              commands: [
+                { name: '/llm-instructions', source: 'ACP' },
+                { name: '/antigravity-guide', source: 'ACP' },
+                { name: '/squirrel', source: 'ACP' },
+                { name: '/ui-ux', source: 'ACP' },
+              ],
+            },
+          },
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    typeText(field, '/ui');
+
+    await waitFor(() => {
+      const names = Array.from(document.querySelectorAll('.sf-command-name')).map((el) =>
+        el.textContent?.trim(),
+      );
+      expect(names).toEqual(['/ui-ux', '/squirrel', '/antigravity-guide', '/llm-instructions']);
+    });
+    const tooltip = document.querySelector('.cm-tooltip-autocomplete') as HTMLElement;
+    expect(tooltip.textContent).not.toContain('ACP');
+    expect(tooltip.textContent).not.toContain('Subfleet');
   });
 
   it.each(['ordinary', 'edited', 'stale command'])(
@@ -1105,9 +1157,13 @@ describe('Managed composer', () => {
       const field = await screen.findByLabelText('Instruction');
       typeText(field, '/explain');
       if (initial === 'stale command') {
-        await screen.findByText('reviewer');
+        await waitFor(() =>
+          expect(
+            document.querySelector('.cm-tooltip-autocomplete .sf-command-name')?.textContent,
+          ).toBe('/explain'),
+        );
         fireEvent.keyDown(field, { key: 'Escape' });
-        expect(screen.queryByText('reviewer')).toBeNull();
+        await waitFor(() => expect(document.querySelector('.cm-tooltip-autocomplete')).toBeNull());
       }
 
       // Act: replace the advertisement without retyping the name.
@@ -1129,7 +1185,11 @@ describe('Managed composer', () => {
 
       // Act: explicitly pick the same text from the current palette.
       fireEvent.keyDown(field, { key: ' ', code: 'Space', ctrlKey: true });
-      await screen.findByText('reviewer');
+      await waitFor(() =>
+        expect(
+          document.querySelector('.cm-tooltip-autocomplete .sf-command-name')?.textContent,
+        ).toBe('/explain'),
+      );
       fireEvent.keyDown(field, { key: 'Enter' });
 
       // Assert selection only binds the command; submission carries the new revision.

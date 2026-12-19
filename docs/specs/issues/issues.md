@@ -18,3 +18,4 @@
 | ISS.14 | Fixed | [Managed chats become permanently blocked and unresumable after recoverable failures, handle-cleanup errors, or unacknowledged stops, with misleading diagnostics and UI](managed-chat-permanent-block-resumability/problem.md) |
 | ISS.15 | Fixed | [Newly opened Pi managed chat times out waiting for Pi extension and Subfleet tools](pi-managed-chat-readiness-timeout/problem.md) |
 | ISS.16 | Fixed | [Web Workbench `@` file-mention autocomplete lacks relevance ranking, directory support, and clear result presentation](web-at-mention-search-ranking/problem.md) |
+| ISS.17 | Fixed | [Web Workbench slash-command autocomplete exposes internal source labels (`ACP`, `Subfleet`) and uses loose fuzzy ranking](web-slash-command-autocomplete/problem.md) |
