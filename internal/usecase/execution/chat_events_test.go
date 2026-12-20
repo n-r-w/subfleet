@@ -194,6 +194,22 @@ func TestStopChatRetained(t *testing.T) {
 	require.Empty(t, noop.Event)
 }
 
+// TestShutdownAfterStopAdmission preserves the user outcome if shutdown reaches the actor before the stop request.
+func TestShutdownAfterStopAdmission(t *testing.T) {
+	t.Parallel()
+	// Arrange a dispatched turn with a durable stop fence.
+	r := begin(ManagedRecord{}, []chat.Message{{}}, false)
+	sent, err := inputBarrier(r, mo.Some("native-1"))
+	require.NoError(t, err)
+	sent.Record.acknowledge()
+	sent.Record.State.Stopping = true
+	// Act
+	settled, err := shutdownChat(sent.Record)
+	// Assert the daemon did not classify an admitted intentional stop as a provider failure.
+	require.NoError(t, err)
+	require.Equal(t, mo.Some(execution.Stopped), settled.Record.State.Outcome)
+}
+
 // TestNativeEditRelease completes a command after the owning editor canceled while it ran.
 func TestNativeEditRelease(t *testing.T) {
 	t.Parallel()

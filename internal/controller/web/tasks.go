@@ -26,6 +26,7 @@ func (s *Service) GetTasks(
 		return webapi.GetTasks400JSONResponse{Error: "expected limit between 1 and 200 and non-negative offset"}, nil
 	}
 	page, err := s.monitor.ListTasks(ctx, TasksQuery{
+		Archived:       lo.FromPtr(p.Archived),
 		Grouping:       Grouping(grouping),
 		Project:        mo.EmptyableToOption(lo.FromPtr(p.Project)),
 		Search:         mo.EmptyableToOption(lo.FromPtr(p.Q)),
@@ -39,7 +40,9 @@ func (s *Service) GetTasks(
 		return webapi.GetTasks500JSONResponse{Error: err.Error()}, nil
 	}
 	return webapi.GetTasks200JSONResponse{
-		HomePath: page.HomePath.ToPointer(),
+		ArchivedCount:  page.ArchivedCount,
+		ArchiveMatches: page.ArchiveMatches.ToPointer(),
+		HomePath:       page.HomePath.ToPointer(),
 		Tasks: lo.Map(page.Tasks, func(card TaskCard, _ int) webapi.WebTaskCard {
 			return webapi.WebTaskCard{
 				GroupKey: card.GroupKey,
@@ -138,6 +141,8 @@ func mapTask(task *Task) webapi.WebTask {
 		run = new(mapTaskWorkflow(&w))
 	}
 	return webapi.WebTask{
+		Archived:         task.ArchivedAt.IsSome(),
+		ArchivedAt:       task.ArchivedAt.ToPointer(),
 		Waiting:          task.Waiting,
 		Id:               task.ID,
 		Kind:             webapi.WebTaskKind(task.Kind),

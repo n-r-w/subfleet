@@ -6,12 +6,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/n-r-w/subfleet/internal/domain/branch"
-
 	"github.com/samber/lo"
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
@@ -70,6 +69,14 @@ func commandError(err error) (message webapi.WebCommandError, code int) {
 		Field:    nil,
 		Recovery: retry,
 		Current:  nil,
+	}
+	if errors.Is(err, branch.ErrFenced) {
+		return detail, http.StatusConflict
+	}
+	if errors.Is(err, chat.ErrArchived) {
+		const restore = "Restore the chat before sending commands."
+		detail.Recovery = restore
+		return detail, http.StatusConflict
 	}
 	if e, ok := errors.AsType[CommandError](err); ok {
 		detail.Field = mo.EmptyableToOption(e.Field).ToPointer()

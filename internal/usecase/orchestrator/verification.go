@@ -96,14 +96,17 @@ func (s *Service) owner(ctx context.Context, credentials delegation.Credentials)
 	if credentials.Token == "" {
 		return "", delegation.Identity{}, delegation.InvalidOrchestratorToken.WithDiagnostic(invalid)
 	}
-	id, err := s.repo.OrchestratorID(ctx, tokenVerifier(credentials.Token), actor.SessionID)
+	registered, err := s.repo.VerifyRegistration(ctx, tokenVerifier(credentials.Token), actor.SessionID)
 	if err != nil {
 		return "", delegation.Identity{}, fmt.Errorf("verify orchestrator: %w", err)
 	}
-	if id == "" {
+	if registered.Owner == "" {
 		return "", delegation.Identity{}, delegation.InvalidOrchestratorToken.WithDiagnostic(invalid)
 	}
-	return id, actor, nil
+	if id, restored := registered.RestoredRoot.Get(); restored && s.faults != nil {
+		s.faults.NotifyTasksChanged([]string{id})
+	}
+	return registered.Owner, actor, nil
 }
 
 // tokenVerifier derives the hash stored instead of the bearer token.

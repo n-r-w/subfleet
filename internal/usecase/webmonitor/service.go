@@ -3,12 +3,9 @@ package webmonitor
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"maps"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -18,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	sessionprojection "github.com/n-r-w/subfleet/internal/pkg/projection/session"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
@@ -28,12 +26,6 @@ const (
 
 	// defaultThrottleInterval coalesces rapid fleet-change broadcasts on the unified SSE stream.
 	defaultThrottleInterval = 150 * time.Millisecond
-
-	projectKeyPrefix = "p_"
-	projectKeyHexLen = 16
-	gitDirSuffix     = ".git"
-	gitHashPrefix    = "git:"
-	dirHashPrefix    = "dir:"
 )
 
 // Service orchestrates project-scoped monitoring queries and live SSE streams.
@@ -229,7 +221,7 @@ func (s *Service) sessionDetail(
 	faults := s.source.InspectLiveFaults()
 	summary := buildSessionSummary(record, faults)
 	launch := s.inspectLaunch(ctx, record)
-	key = projectKey(record.ProjectGitDir, record.ProjectDir)
+	key = projectid.Key(record.ProjectGitDir, record.ProjectDir)
 
 	return webcontroller.SessionDetail{
 		Summary:       summary,
@@ -315,11 +307,15 @@ func buildSessionSummary(record *SessionRecord, faults map[string]delegation.Vie
 
 // projectSummaryFromRow derives display identity and opaque key for an aggregated project row.
 func projectSummaryFromRow(row *ProjectRow) webcontroller.ProjectSummary {
-	kind, name, path := projectIdentity(row.ProjectGitDir, row.ProjectDir)
+	identity := projectid.Identity(row.ProjectGitDir, row.ProjectDir)
+	kind := webcontroller.ProjectKindDir
+	if identity.IsGit {
+		kind = webcontroller.ProjectKindGit
+	}
 	return webcontroller.ProjectSummary{
-		Key:              projectKey(row.ProjectGitDir, row.ProjectDir),
-		Name:             name,
-		Path:             path,
+		Key:              projectid.Key(row.ProjectGitDir, row.ProjectDir),
+		Name:             identity.Name,
+		Path:             identity.Path,
 		Kind:             kind,
 		TotalCount:       row.TotalCount,
 		ActiveCount:      row.ActiveCount,
@@ -329,34 +325,10 @@ func projectSummaryFromRow(row *ProjectRow) webcontroller.ProjectSummary {
 	}
 }
 
-// projectIdentity resolves the project kind, display name, and canonical path from Git or directory scope.
-func projectIdentity(projectGitDir, projectDir string) (kind webcontroller.ProjectKind, name, path string) {
-	if projectGitDir != "" {
-		if filepath.Base(projectGitDir) == gitDirSuffix {
-			repoPath := filepath.Dir(projectGitDir)
-			return webcontroller.ProjectKindGit, filepath.Base(repoPath), repoPath
-		}
-		return webcontroller.ProjectKindGit, filepath.Base(projectGitDir), projectGitDir
-	}
-	return webcontroller.ProjectKindDir, filepath.Base(projectDir), projectDir
-}
-
-// projectKey computes a stable opaque identifier for a canonical Git or directory project scope.
-func projectKey(projectGitDir, projectDir string) string {
-	var raw string
-	if projectGitDir != "" {
-		raw = gitHashPrefix + projectGitDir
-	} else {
-		raw = dirHashPrefix + projectDir
-	}
-	sum := sha256.Sum256([]byte(raw))
-	return projectKeyPrefix + hex.EncodeToString(sum[:])[:projectKeyHexLen]
-}
-
 // findProjectByKey locates the project row whose derived opaque key matches key.
 func findProjectByKey(rows []ProjectRow, key string) (ProjectRow, bool) {
 	for i := range rows {
-		if projectKey(rows[i].ProjectGitDir, rows[i].ProjectDir) == key {
+		if projectid.Key(rows[i].ProjectGitDir, rows[i].ProjectDir) == key {
 			return rows[i], true
 		}
 	}

@@ -22,10 +22,27 @@ func (s *Service) change(
 	intent mo.Option[chat.Intent],
 	apply func(*sql.Tx, *chat.Receipt) (chat.State, error),
 ) (chat.Receipt, bool, error) {
-	i, web := intent.Get()
 	var receipt chat.Receipt
 	var replay bool
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
+		var err error
+		receipt, replay, err = changeTx(ctx, tx, intent, apply)
+		return err
+	})
+	return receipt, replay, err
+}
+
+// changeTx admits an operation using its caller's writer transaction.
+func changeTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	intent mo.Option[chat.Intent],
+	apply func(*sql.Tx, *chat.Receipt) (chat.State, error),
+) (chat.Receipt, bool, error) {
+	i, web := intent.Get()
+	var receipt chat.Receipt
+	var replay bool
+	admit := func() error {
 		if web {
 			prior, current, readErr := viewrow.Receipt(tx.QueryRowContext(ctx, viewrow.ReceiptQuery, i.ID), i.ID)
 			if readErr != nil {
@@ -110,7 +127,8 @@ func (s *Service) change(
 			string(images), string(raw),
 		)
 		return err
-	})
+	}
+	err := admit()
 	return receipt, replay, err
 }
 

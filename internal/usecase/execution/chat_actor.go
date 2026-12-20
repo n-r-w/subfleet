@@ -13,11 +13,20 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
+// stopRequest asks the actor to settle a stop and optionally close a retainable handle.
+type stopRequest struct {
+	// reply receives the outcome if the actor can answer before exiting.
+	reply chan error
+	// forceClose disables retention even if the driver can reuse the handle.
+	forceClose bool
+}
+
 // chatActor owns the live handle, event pump, and command serialization for one managed conversation.
 type chatActor struct {
-	stop            chan chan error    // Receives explicit stop requests with a reply channel.
+	stop            chan stopRequest   // Receives explicit stop requests.
 	cancelWork      context.CancelFunc // Cancels the active background submission, action, or setting job.
 	stopErr         error              // Joined error accumulated during stop drain or close.
+	forceClosing    bool               // Lifecycle stop settles durable release only after a successful close.
 	manager         *Service
 	id              string              // Durable managed conversation ID.
 	epoch           int64               // Generation epoch matching the active bridge binding.
@@ -120,7 +129,15 @@ func (a *chatActor) run(ctx context.Context) {
 			err:      err,
 		}
 	}(a.record)
-	defer func() { cancel(); a.release(ctx) }()
+	defer func() {
+		cancel()
+		a.release(ctx)
+		if a.forceClosing && a.stopErr == nil && a.fault == nil {
+			a.stopErr = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
+				return stopChat(r, nil, mo.None[string]()), nil
+			})
+		}
+	}()
 	a.pump(ctx, lifetime, wake)
 }
 
@@ -158,8 +175,8 @@ func (a *chatActor) pumpStep(
 	flushed chan error,
 ) (<-chan struct{}, bool) {
 	select {
-	case reply := <-a.stop:
-		return listing, a.handleStop(ctx, reply)
+	case request := <-a.stop:
+		return listing, a.handleStop(ctx, request)
 	case <-a.manager.shutdown:
 		a.shutdown(ctx)
 		return listing, false
@@ -184,12 +201,14 @@ func (a *chatActor) pumpStep(
 }
 
 // handleStop flushes buffered output before interrupting the active turn or closing the handle.
-func (a *chatActor) handleStop(ctx context.Context, reply chan error) bool {
+func (a *chatActor) handleStop(ctx context.Context, request stopRequest) bool {
+	a.forceClosing = request.forceClose
 	if err := a.flush(ctx); err != nil {
-		reply <- err
+		a.stopErr = err
+		request.reply <- err
 		return false
 	}
-	return a.interrupt(ctx, reply)
+	return a.interrupt(ctx, request)
 }
 
 // checkReady transitions a starting chat to Ready or Working once open and tool listing complete.
@@ -358,7 +377,7 @@ func (a *chatActor) release(ctx context.Context) {
 	if err := a.handle.Close(); err != nil {
 		a.stopErr = errors.Join(a.stopErr, err)
 		slog.ErrorContext(ctx, "close managed handle", "task", a.id, "error", err)
-		if a.fault == nil {
+		if a.fault == nil && !a.forceClosing {
 			a.fail(ctx, err)
 		}
 	}
@@ -371,8 +390,11 @@ func (a *chatActor) shutdown(ctx context.Context) {
 	}
 }
 
-// shutdownChat releases idle chats, revokes preparing opens, and fails in-flight turns on shutdown.
+// shutdownChat releases idle chats, settles admitted stops, and reconciles other in-flight turns.
 func shutdownChat(r ManagedRecord) (ManagedChange, error) {
+	if r.State.Stopping && r.State.HasWork() {
+		return stopChat(r, nil, mo.None[string]()), nil
+	}
 	if r.State.Status == chat.Ready {
 		return releaseChat(r), nil
 	}

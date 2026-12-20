@@ -9,6 +9,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -64,8 +65,30 @@ func review(ctx context.Context, tx *sql.Tx, target branch.Target) (branch.Scope
 	return scope, state, rows.Err()
 }
 
-// lineage walks sessions and launch reservations rooted at root in breadth-first order.
+// stopNode distinguishes active work from handles retained without a running turn.
+type stopNode struct {
+	branch.Node
+	// work reports a pending or running session or reservation.
+	work bool
+	// runtime reports a saved runtime that must be released before archive.
+	runtime bool
+}
+
+// lineage projects the membership used by the regular Stop flow.
 func lineage(ctx context.Context, tx *sql.Tx, root branch.Node) ([]branch.Node, error) {
+	facts, err := lineageFacts(ctx, tx, root)
+	if err != nil {
+		return nil, err
+	}
+	nodes := make([]branch.Node, 0, len(facts))
+	for i := range facts {
+		nodes = append(nodes, facts[i].Node)
+	}
+	return nodes, nil
+}
+
+// lineageFacts walks sessions and launch reservations rooted at root in breadth-first order.
+func lineageFacts(ctx context.Context, tx *sql.Tx, root branch.Node) ([]stopNode, error) {
 	const query = `WITH RECURSIVE tree(id,parent,depth) AS (
  SELECT ?, '',0
  UNION ALL SELECT s.id,t.id,t.depth+1 FROM tree t JOIN orchestrators o
@@ -73,9 +96,10 @@ func lineage(ctx context.Context, tx *sql.Tx, root branch.Node) ([]branch.Node, 
  )
  SELECT t.id,t.parent,s.orchestrator_id,s.local_session_id,s.description,s.attempt_id,s.status,
  a.phase,(s.runtime_json IS NOT NULL AND s.status=?) OR EXISTS(
- SELECT 1 FROM stop_members m WHERE m.id=s.id AND m.attempt=s.attempt_id AND m.retained=1),0,t.depth
+ SELECT 1 FROM stop_members m WHERE m.id=s.id AND m.attempt=s.attempt_id AND m.retained=1),
+ 0,t.depth,s.runtime_json IS NOT NULL
  FROM tree t JOIN sessions s ON s.id=t.id JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id
- UNION ALL SELECT l.id,t.id,l.owner,'',l.name,0,?,'',0,1,t.depth+1 FROM tree t
+ UNION ALL SELECT l.id,t.id,l.owner,'',l.name,0,?,'',0,1,t.depth+1,0 FROM tree t
  JOIN orchestrators o ON coalesce(o.parent_session_id,o.id)=t.id
  JOIN launch_reservations l ON l.owner=o.id
  ORDER BY 11,1`
@@ -84,9 +108,9 @@ func lineage(ctx context.Context, tx *sql.Tx, root branch.Node) ([]branch.Node, 
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	nodes := []branch.Node{root}
+	nodes := []stopNode{{Node: root, work: root.Active, runtime: false}}
 	for rows.Next() {
-		var n branch.Node
+		var n stopNode
 		var status execution.Status
 		var phase execution.Attempt
 		var depth int
@@ -103,10 +127,12 @@ func lineage(ctx context.Context, tx *sql.Tx, root branch.Node) ([]branch.Node, 
 			&retained,
 			&n.Preparing,
 			&depth,
+			&n.runtime,
 		); readErr != nil {
 			return nil, readErr
 		}
-		n.Active = status == execution.Starting || status == execution.Running || phase.Pending() || retained
+		n.work = status == execution.Starting || status == execution.Running || phase.Pending()
+		n.Active = n.work || retained
 		nodes = append(nodes, n)
 	}
 	return nodes, rows.Err()
@@ -121,58 +147,77 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 		if e != nil {
 			return state, e
 		}
+		if guardErr := taskroot.CheckGuard(ctx, tx, reviewed.Target.Task); guardErr != nil {
+			return state, guardErr
+		}
 		if !reviewed.Covers(scope) || len(scope.Members) == 0 {
 			return state, branch.ErrChanged
 		}
-		if scope.Target.Session == "" {
-			prev := state
-			state.Hold(nil)
-			if writeErr := storeControls(ctx, tx, uc.ManagedChange{}, prev, state); writeErr != nil {
-				return state, writeErr
-			}
-		}
-		for _, id := range scope.Excluded {
-			const exclude = "INSERT INTO stop_exclusions(operation,id) VALUES(?,?)"
-			if _, e = tx.ExecContext(ctx, exclude, i.ID, id); e != nil {
-				return state, e
-			}
-		}
-		current.Members = nil
-		for _, n := range scope.Members {
-			var stopping bool
-			const exists = "SELECT EXISTS(SELECT 1 FROM stop_members WHERE id=? AND disposition=?)"
-			if readErr := tx.QueryRowContext(ctx, exists, n.ID, branch.Stopping).Scan(&stopping); readErr != nil {
-				return state, readErr
-			}
-			const insert = `INSERT INTO stop_members(operation,id,name,epoch,attempt,action_id,
- owner,local_id,preparing,disposition)
- VALUES(?,?,?,?,?,?,?,?,?,?)`
-			if _, e = tx.ExecContext(
-				ctx,
-				insert,
-				i.ID,
-				n.ID,
-				n.Name,
-				n.Epoch,
-				n.Attempt,
-				n.Action,
-				n.Owner,
-				n.Local,
-				n.Preparing,
-				branch.Stopping,
-			); e != nil {
-				return state, e
-			}
-			if !stopping {
-				current.Members = append(current.Members, n)
-			}
-			var member branch.Result
-			member.ID, member.Name, member.Attempt, member.Disposition = n.ID, n.Name, n.Attempt, branch.Stopping
-			r.Members = append(r.Members, member)
-		}
-		return state, nil
+		var admitted chat.State
+		current, admitted, e = fenceScope(ctx, tx, i.ID, scope, state, scope.Target.Session == "", r)
+		return admitted, e
 	})
 	return receipt, current, err
+}
+
+// fenceScope writes the common stop admission records and holds the managed queue if requested.
+func fenceScope(
+	ctx context.Context,
+	tx *sql.Tx,
+	operation string,
+	scope branch.Scope,
+	state chat.State,
+	holdQueue bool,
+	r *chat.Receipt,
+) (branch.Scope, chat.State, error) {
+	if holdQueue {
+		prev := state
+		state.Hold(nil)
+		if writeErr := storeControls(ctx, tx, uc.ManagedChange{}, prev, state); writeErr != nil {
+			return branch.Scope{}, chat.State{}, writeErr
+		}
+	}
+	for _, id := range scope.Excluded {
+		const exclude = "INSERT INTO stop_exclusions(operation,id) VALUES(?,?)"
+		if _, e := tx.ExecContext(ctx, exclude, operation, id); e != nil {
+			return branch.Scope{}, chat.State{}, e
+		}
+	}
+	current := scope
+	current.Members = nil
+	for _, n := range scope.Members {
+		var stopping bool
+		const exists = "SELECT EXISTS(SELECT 1 FROM stop_members WHERE id=? AND disposition=?)"
+		if readErr := tx.QueryRowContext(ctx, exists, n.ID, branch.Stopping).Scan(&stopping); readErr != nil {
+			return branch.Scope{}, chat.State{}, readErr
+		}
+		const insert = `INSERT INTO stop_members(operation,id,name,epoch,attempt,action_id,
+ owner,local_id,preparing,disposition)
+ VALUES(?,?,?,?,?,?,?,?,?,?)`
+		if _, e := tx.ExecContext(
+			ctx,
+			insert,
+			operation,
+			n.ID,
+			n.Name,
+			n.Epoch,
+			n.Attempt,
+			n.Action,
+			n.Owner,
+			n.Local,
+			n.Preparing,
+			branch.Stopping,
+		); e != nil {
+			return branch.Scope{}, chat.State{}, e
+		}
+		if !stopping {
+			current.Members = append(current.Members, n)
+		}
+		var member branch.Result
+		member.ID, member.Name, member.Attempt, member.Disposition = n.ID, n.Name, n.Attempt, branch.Stopping
+		r.Members = append(r.Members, member)
+	}
+	return current, state, nil
 }
 
 // FinishMember publishes a single drain to every overlapping operation. Only
@@ -302,9 +347,25 @@ func (s *Service) Fenced(ctx context.Context, id string) error {
 
 // ownerFence checks whether the orchestrator's root task or parent session is fenced by a stop exclusion.
 func ownerFence(ctx context.Context, tx *sql.Tx, owner string) error {
+	if err := taskroot.CheckOwnerGuard(ctx, tx, owner); err != nil {
+		return err
+	}
 	const query = `SELECT EXISTS(SELECT 1 FROM stop_exclusions x JOIN orchestrators o
  ON x.id=coalesce(o.parent_session_id,o.id) WHERE o.id=?)`
 	return checkFence(tx.QueryRowContext(ctx, query, owner))
+}
+
+// sessionFence checks delegated admission against both branch and root lifecycle exclusions.
+func sessionFence(ctx context.Context, tx *sql.Tx, id string) error {
+	if err := checkFence(tx.QueryRowContext(ctx, excluded, id)); err != nil {
+		return err
+	}
+	const query = `SELECT orchestrator_id FROM sessions WHERE id=?`
+	var owner string
+	if err := tx.QueryRowContext(ctx, query, id).Scan(&owner); err != nil {
+		return err
+	}
+	return taskroot.CheckOwnerGuard(ctx, tx, owner)
 }
 
 // ReserveLaunch registers a cancellable eligibility probe before external work.

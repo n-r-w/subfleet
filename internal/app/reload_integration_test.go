@@ -163,7 +163,8 @@ func createReloadHistory(t *testing.T, ctx context.Context, service *Service, di
 			GitCommonDir:    mo.None[string](),
 		}),
 	)
-	owner, err := owners.OrchestratorID(ctx, hash, mo.None[string]())
+	registered, err := owners.VerifyRegistration(ctx, hash, mo.None[string]())
+	owner := registered.Owner
 	require.NoError(t, err)
 	launch, err := repo.CreateSession(ctx, executionuc.NewSession{
 		CallID:      mo.None[string](),

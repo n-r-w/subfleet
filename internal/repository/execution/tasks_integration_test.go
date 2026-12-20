@@ -91,6 +91,7 @@ func TestTaskBrowsing(t *testing.T) {
 	observations := live.New()
 	monitor := webmonitor.New(queries, observations, nil, nil, "")
 	query := web.TasksQuery{
+		Archived:       false,
 		Grouping:       web.GroupFeed,
 		Project:        mo.None[string](),
 		Search:         mo.None[string](),
@@ -331,6 +332,22 @@ func TestTaskBrowsing(t *testing.T) {
 	_, err = monitor.GetTask(ctx, selected)
 	// Assert it has no independent task card.
 	require.ErrorIs(t, err, web.ErrUnknownTask)
+
+	// Arrange an archived external root and standalone workflow.
+	_, err = db.ExecContext(ctx, `UPDATE orchestrators SET archived_at_ms=200 WHERE id='orch-1';
+ UPDATE workflow_runs SET archived_at_ms=200 WHERE id='old'`)
+	require.NoError(t, err)
+	// Act through the default Workbench task and outcome views.
+	query.Search, query.Project, query.Offset = mo.None[string](), mo.None[string](), 0
+	query.HideExternal, query.ActiveWorkflow = false, false
+	afterArchive, err := monitor.ListTasks(ctx, query)
+	require.NoError(t, err)
+	marks, err = monitor.ListTaskOutcomes(ctx)
+	// Assert neither archived task nor its outcome contributes to the active list.
+	require.NoError(t, err)
+	require.Equal(t, 2, afterArchive.Total)
+	require.Empty(t, marks)
+	verifyArchivedReaders(t, ctx, state, queries, monitor)
 }
 
 // TestNestedWaitHistory exercises real credential verification, a partial wait and a timeout
@@ -376,7 +393,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.NoError(t, err)
 	reader := inspection.New(db.Reader)
 	monitor := webmonitor.New(reader, source, nil, nil, "")
-	server := httptest.NewServer(web.New("local", "", monitor, nil, nil, nil, nil))
+	server := httptest.NewServer(web.New("local", "", monitor, nil, nil, nil, nil, nil))
 	defer server.Close()
 	client, err := operator.NewClientWithResponses(server.URL)
 	require.NoError(t, err)

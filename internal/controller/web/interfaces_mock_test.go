@@ -18,8 +18,108 @@ import (
 	branch "github.com/n-r-w/subfleet/internal/domain/branch"
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
 	review "github.com/n-r-w/subfleet/internal/domain/review"
+	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
+
+// MockLifecycleUsecase is a mock of LifecycleUsecase interface.
+type MockLifecycleUsecase struct {
+	ctrl     *gomock.Controller
+	recorder *MockLifecycleUsecaseMockRecorder
+	isgomock struct{}
+}
+
+// MockLifecycleUsecaseMockRecorder is the mock recorder for MockLifecycleUsecase.
+type MockLifecycleUsecaseMockRecorder struct {
+	mock *MockLifecycleUsecase
+}
+
+// NewMockLifecycleUsecase creates a new mock instance.
+func NewMockLifecycleUsecase(ctrl *gomock.Controller) *MockLifecycleUsecase {
+	mock := &MockLifecycleUsecase{ctrl: ctrl}
+	mock.recorder = &MockLifecycleUsecaseMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockLifecycleUsecase) EXPECT() *MockLifecycleUsecaseMockRecorder {
+	return m.recorder
+}
+
+// ArchiveProject mocks base method.
+func (m *MockLifecycleUsecase) ArchiveProject(arg0 context.Context, arg1 string, arg2 bool) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ArchiveProject", arg0, arg1, arg2)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ArchiveProject indicates an expected call of ArchiveProject.
+func (mr *MockLifecycleUsecaseMockRecorder) ArchiveProject(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ArchiveProject", reflect.TypeOf((*MockLifecycleUsecase)(nil).ArchiveProject), arg0, arg1, arg2)
+}
+
+// ArchiveTask mocks base method.
+func (m *MockLifecycleUsecase) ArchiveTask(arg0 context.Context, arg1 string, arg2 bool) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ArchiveTask", arg0, arg1, arg2)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ArchiveTask indicates an expected call of ArchiveTask.
+func (mr *MockLifecycleUsecaseMockRecorder) ArchiveTask(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ArchiveTask", reflect.TypeOf((*MockLifecycleUsecase)(nil).ArchiveTask), arg0, arg1, arg2)
+}
+
+// ProjectSummary mocks base method.
+func (m *MockLifecycleUsecase) ProjectSummary(arg0 context.Context, arg1 string) (LifecycleSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ProjectSummary", arg0, arg1)
+	ret0, _ := ret[0].(LifecycleSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ProjectSummary indicates an expected call of ProjectSummary.
+func (mr *MockLifecycleUsecaseMockRecorder) ProjectSummary(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProjectSummary", reflect.TypeOf((*MockLifecycleUsecase)(nil).ProjectSummary), arg0, arg1)
+}
+
+// RestoreProject mocks base method.
+func (m *MockLifecycleUsecase) RestoreProject(arg0 context.Context, arg1 string, arg2 mo.Option[[]string]) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RestoreProject", arg0, arg1, arg2)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RestoreProject indicates an expected call of RestoreProject.
+func (mr *MockLifecycleUsecaseMockRecorder) RestoreProject(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestoreProject", reflect.TypeOf((*MockLifecycleUsecase)(nil).RestoreProject), arg0, arg1, arg2)
+}
+
+// RestoreTask mocks base method.
+func (m *MockLifecycleUsecase) RestoreTask(arg0 context.Context, arg1 string) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RestoreTask", arg0, arg1)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RestoreTask indicates an expected call of RestoreTask.
+func (mr *MockLifecycleUsecaseMockRecorder) RestoreTask(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestoreTask", reflect.TypeOf((*MockLifecycleUsecase)(nil).RestoreTask), arg0, arg1)
+}
 
 // MockWorkbenchUsecase is a mock of WorkbenchUsecase interface.
 type MockWorkbenchUsecase struct {

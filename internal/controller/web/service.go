@@ -49,6 +49,7 @@ type Service struct {
 	apiMux    *http.ServeMux
 	monitor   MonitorUsecase
 	workbench WorkbenchUsecase
+	lifecycle LifecycleUsecase
 	reviewer  ReviewUsecase
 	files     FileUsecase
 	reloader  ReloadUsecase
@@ -75,13 +76,14 @@ func New(
 	reloader ReloadUsecase,
 	workbench WorkbenchUsecase,
 	reviewer ReviewUsecase,
+	lifecycle LifecycleUsecase,
 ) *Service {
 	sub, err := fs.Sub(embeddedDist, distDirName)
 	if err != nil {
 		// Embedded dist/ directory is verified at compile time via //go:embed dist.
 		panic(err)
 	}
-	return newWithAssets(webMode, webAddr, monitor, files, reloader, workbench, reviewer, sub)
+	return newWithAssets(webMode, webAddr, monitor, files, reloader, workbench, reviewer, lifecycle, sub)
 }
 
 // newWithAssets constructs a Service backed by the supplied SPA filesystem.
@@ -92,6 +94,7 @@ func newWithAssets(
 	reloader ReloadUsecase,
 	workbench WorkbenchUsecase,
 	reviewer ReviewUsecase,
+	lifecycle LifecycleUsecase,
 	assets fs.FS,
 ) *Service {
 	indexHTML, err := fs.ReadFile(assets, indexFileName)
@@ -105,6 +108,7 @@ func newWithAssets(
 		apiMux:            apiMux,
 		monitor:           monitor,
 		workbench:         workbench,
+		lifecycle:         lifecycle,
 		reviewer:          reviewer,
 		files:             files,
 		reloader:          reloader,

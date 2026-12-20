@@ -261,6 +261,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/projects/{projectKey}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ArchiveProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RestoreProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/projects/{projectKey}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetProjectSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/stops": {
         parameters: {
             query?: never;
@@ -341,6 +389,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["RenameTask"];
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ArchiveTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/web/tasks/{id}/changes": {
@@ -517,6 +581,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["EditQueuedMessage"];
+        trace?: never;
+    };
+    "/api/v1/web/tasks/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RestoreTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/web/tasks/{id}/settings": {
@@ -1117,6 +1197,15 @@ export interface components {
             stopped_by?: string;
             diagnostic?: string;
         };
+        WebActiveWorkConflict: {
+            error: string;
+            running_chats: number;
+            active_subagents: number;
+            external_active_sessions: number;
+        };
+        WebArchiveRequest: {
+            stop_active?: boolean;
+        };
         WebChange: {
             path: string;
             original?: string;
@@ -1390,6 +1479,18 @@ export interface components {
             revision: number;
             text: string;
         };
+        WebProjectRestoreRequest: {
+            /** @description When set, restore only these archived tasks in the project. Omit to restore all. */
+            task_ids?: string[];
+        };
+        WebProjectSummary: {
+            project: components["schemas"]["WebTaskProject"];
+            active_count: number;
+            archived_count: number;
+            running_chats: number;
+            active_subagents: number;
+            external_active_sessions: number;
+        };
         /** @description Selection of a prompt-bound entry in one session snapshot. */
         WebPromptBinding: {
             token: string;
@@ -1613,6 +1714,9 @@ export interface components {
         };
         /** @description External means observation only, never a claim about the external client's availability or completion. */
         WebTask: {
+            archived: boolean;
+            /** Format: date-time */
+            archived_at?: string;
             /** @description An outstanding wait by this task's current turn, independent of active_count. */
             waiting: boolean;
             id: string;
@@ -1661,6 +1765,10 @@ export interface components {
         };
         /** @enum {string} */
         WebTaskKind: "external" | "managed";
+        WebTaskLifecycleResult: {
+            task_ids: string[];
+            archived: boolean;
+        };
         /** @description Compare both cursors to the last viewed snapshot cursor for this task. */
         WebTaskOutcome: {
             id: string;
@@ -1707,6 +1815,10 @@ export interface components {
             reason?: string;
         };
         WebTasksResponse: {
+            /** Format: int32 */
+            archived_count: number;
+            /** Format: int32 */
+            archive_matches?: number;
             home_path?: string;
             tasks: components["schemas"]["WebTaskCard"][];
             /** @description Counts after filtering but before pagination, in page traversal order. */
@@ -2551,6 +2663,152 @@ export interface operations {
             };
         };
     };
+    ArchiveProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebArchiveRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskLifecycleResult"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebActiveWorkConflict"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    RestoreProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebProjectRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskLifecycleResult"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    GetProjectSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebProjectSummary"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
     StopWork: {
         parameters: {
             query?: never;
@@ -2658,6 +2916,7 @@ export interface operations {
     GetTasks: {
         parameters: {
             query?: {
+                archived?: boolean;
                 grouping?: components["schemas"]["WebGrouping"];
                 project?: string;
                 q?: string;
@@ -2873,6 +3132,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    ArchiveTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebArchiveRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskLifecycleResult"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebActiveWorkConflict"];
                 };
             };
             /** @description Server error */
@@ -3600,6 +3912,55 @@ export interface operations {
             };
         };
     };
+    RestoreTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskLifecycleResult"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
     ChangeSettings: {
         parameters: {
             query?: never;
@@ -3677,6 +4038,15 @@ export interface operations {
             };
             /** @description The server cannot find the requested resource. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

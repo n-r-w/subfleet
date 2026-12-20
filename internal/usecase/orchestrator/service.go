@@ -20,7 +20,7 @@ import (
 type Service struct {
 	repo   Repository
 	dirs   ProjectDirResolver
-	faults WriteFaultReader
+	faults Observations
 	now    func() time.Time
 	// mu guards listings.
 	mu sync.Mutex
@@ -38,7 +38,7 @@ var (
 func New(
 	repo Repository,
 	dirs ProjectDirResolver,
-	faults WriteFaultReader,
+	faults Observations,
 	now func() time.Time,
 ) *Service {
 	return &Service{

@@ -95,6 +95,7 @@ type WebEventQuery struct {
 
 // TaskRow contains navigation facts, not transcript bodies or launch credentials.
 type TaskRow struct {
+	ArchivedAt                                             mo.Option[time.Time]  // Archive timestamp, if archived.
 	Waiting                                                bool                  // Active wait flag on the task.
 	Chat                                                   mo.Option[chat.State] // Optional managed chat state.
 	ID                                                     string                // Unique task identifier.

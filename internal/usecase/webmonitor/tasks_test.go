@@ -58,6 +58,7 @@ func TestTaskOrdering(t *testing.T) {
 		source.EXPECT().ChatFaults().Return(nil)
 		// Act before pagination so both section and row order are observable.
 		page, err := svc.ListTasks(t.Context(), web.TasksQuery{
+			Archived:       false,
 			Grouping:       tc.grouping,
 			Project:        mo.None[string](),
 			Search:         mo.None[string](),
@@ -88,6 +89,43 @@ func TestTaskOrdering(t *testing.T) {
 	}
 }
 
+// TestArchiveSearchHint counts matching archived cards even when no active cards match.
+func TestArchiveSearchHint(t *testing.T) {
+	t.Parallel()
+	// Arrange different active and archived projects with one archived search match.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
+	rows := []TaskRow{
+		navigationRow("a", "/active", chat.Ready, 3, 5),
+		navigationRow("b", "/archive", chat.Ready, 2, 4),
+		navigationRow("c", "/older", chat.Ready, 1, 3),
+	}
+	rows[1].ArchivedAt, rows[2].ArchivedAt = mo.Some(time.UnixMilli(7)), mo.Some(time.UnixMilli(6))
+	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(slices.Clone(rows), nil)
+	source.EXPECT().InspectLiveFaults().Return(nil)
+	source.EXPECT().ChatFaults().Return(nil)
+	// Act through the default active search with a term only found in Archive.
+	page, err := svc.ListTasks(t.Context(), web.TasksQuery{
+		Archived:       false,
+		Grouping:       web.GroupProject,
+		Project:        mo.None[string](),
+		Search:         mo.Some("ARCHIVE"),
+		HideExternal:   false,
+		ActiveWorkflow: false,
+		Limit:          1,
+		Offset:         0,
+	})
+	// Assert the hint and global count do not depend on active matches or page size.
+	require.NoError(t, err)
+	require.Empty(t, page.Tasks)
+	require.Equal(t, mo.Some(int32(1)), page.ArchiveMatches)
+	require.EqualValues(t, 2, page.ArchivedCount)
+	require.Len(t, page.Projects, 1)
+}
+
+// navigationRow supplies a minimal task record with independently controlled ordering timestamps.
 func navigationRow(id, path, status string, created, latest int64) TaskRow {
 	managed := status != "external"
 	state := chat.State{
@@ -105,6 +143,7 @@ func navigationRow(id, path, status string, created, latest int64) TaskRow {
 		Active:     mo.None[chat.Action](),
 	}
 	return TaskRow{
+		ArchivedAt:       mo.None[time.Time](),
 		Waiting:          false,
 		Chat:             mo.TupleToOption(state, managed),
 		ID:               id,

@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"modernc.org/sqlite"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	dbstate "github.com/n-r-w/subfleet/internal/repository/sqlite"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -62,7 +63,7 @@ func readHistory(t *testing.T, db *sql.DB) []schemaVersion {
 
 func requireAppliedMigrations(t *testing.T, history []schemaVersion) {
 	t.Helper()
-	const latest = 19
+	const latest = 20
 	require.Len(t, history, latest+1)
 	for id, version := range history {
 		require.Equal(t, schemaVersion{
@@ -132,6 +133,82 @@ func TestOpenAppliesMigrationsOnce(t *testing.T) {
 	var unusedVersion int
 	require.NoError(t, db.QueryRowContext(t.Context(), `PRAGMA user_version`).Scan(&unusedVersion))
 	require.Zero(t, unusedVersion, "do not maintain a second schema version store")
+
+	// Arrange a previously archived external registration after restart.
+	ctx := t.Context()
+	_, err = db.ExecContext(ctx, `UPDATE orchestrators SET archived_at_ms=200 WHERE id='orch-1'`)
+	require.NoError(t, err)
+	auth := orchestrator.New(registration.New(reopened), nil, nil, time.Now)
+	// Act by verifying the existing external credential.
+	actor, err := auth.VerifyOrchestrator(ctx, delegation.Credentials{
+		SessionID: mo.None[string](),
+		Token:     first,
+	})
+	// Assert verification restored the archived root durably.
+	require.NoError(t, err)
+	require.Equal(t, mo.Some("orch-1"), actor.OrchestratorID)
+	var restored bool
+	require.NoError(
+		t,
+		db.QueryRowContext(ctx, `SELECT archived_at_ms IS NULL FROM orchestrators WHERE id='orch-1'`).Scan(&restored),
+	)
+	require.True(t, restored)
+	verifyDelegatedAutoRestore(t, reopened, db)
+}
+
+// verifyDelegatedAutoRestore checks that a verified child's activity restores its external root only after commit.
+func verifyDelegatedAutoRestore(t *testing.T, dbState *dbstate.Service, db *sql.DB) {
+	t.Helper()
+	ctx := t.Context()
+	// Arrange an accepted delegated session under the external root and issue its exact binding.
+	const sessionID = "archive-delegated"
+	seedOperatorSession(t, db, sessionID, "orchestrator", "/main", execution.Idle, time.UnixMilli(1))
+	_, err := db.ExecContext(ctx, `UPDATE sessions SET turn_started_at_ms=1,
+ launch_settings_json='{"depth":1}' WHERE id=?`, sessionID)
+	require.NoError(t, err)
+	signals := live.New()
+	auth := orchestrator.New(registration.New(dbState), nil, signals, time.Now)
+	issued, _, err := auth.Initialize(ctx, mo.Some(sessionID), mo.None[string]())
+	require.NoError(t, err)
+	creds := delegation.Credentials{
+		SessionID: mo.Some(sessionID),
+		Token:     issued,
+	}
+	_, err = db.ExecContext(ctx, `UPDATE orchestrators SET archived_at_ms=201 WHERE id='orch-1';
+ CREATE TRIGGER reject_auto_restore BEFORE UPDATE OF archived_at_ms ON orchestrators
+ BEGIN SELECT RAISE(ABORT,'restore write failed'); END`)
+	require.NoError(t, err)
+	wake := signals.SubscribeChanges()
+	// Act while the restore write fails.
+	_, err = auth.VerifyOrchestrator(ctx, creds)
+	// Assert the credential was not rejected and no uncommitted notification was sent.
+	require.ErrorContains(t, err, "restore write failed")
+	var rejection delegation.RejectionError
+	require.NotErrorAs(t, err, &rejection)
+	select {
+	case <-wake:
+		t.Fatal("restore notified before commit")
+	default:
+	}
+
+	// Act by verifying the same credential after storage recovers.
+	_, err = db.ExecContext(ctx, `DROP TRIGGER reject_auto_restore`)
+	require.NoError(t, err)
+	actor, err := auth.VerifyOrchestrator(ctx, creds)
+	// Assert notification and durable restoration of the root, without changing the authenticating owner.
+	require.NoError(t, err)
+	require.NotEqual(t, mo.Some("orch-1"), actor.OrchestratorID)
+	var restored bool
+	require.NoError(
+		t,
+		db.QueryRowContext(ctx, `SELECT archived_at_ms IS NULL FROM orchestrators WHERE id='orch-1'`).Scan(&restored),
+	)
+	require.True(t, restored)
+	select {
+	case <-wake:
+	default:
+		t.Fatal("restore commit did not notify")
+	}
 }
 
 // issueCredential invokes the initialization use case with the migrated repository.

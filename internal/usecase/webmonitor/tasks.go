@@ -15,11 +15,11 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
 
 // Fallback display labels, origin tags, and task status names for task cards.
 const (
-	unknownProject   = "Unknown project"
 	externalTitle    = "External activity"
 	registeredOrigin = "registered"
 	observedOrigin   = "observed"
@@ -46,21 +46,30 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	projects := make(map[string]web.TaskProject)
 	matches := make([]web.Task, 0, len(rows))
 	search := strings.ToLower(strings.TrimSpace(query.Search.OrEmpty()))
+	var total int
+	var archivedCount, archiveMatches int32
 	for i := range rows {
 		applyChatFault(&rows[i], chatFaults)
 		card := taskCard(&rows[i])
-		projects[card.Project.Key] = card.Project
-		if query.HideExternal && card.Kind == web.TaskExternal ||
-			query.Project.IsSome() && query.Project.OrEmpty() != card.Project.Key {
+		isArchived := card.ArchivedAt.IsSome()
+		if isArchived {
+			archivedCount++
+		}
+		inView := query.Archived == isArchived
+		if inView {
+			total++
+			projects[card.Project.Key] = card.Project
+		} else if query.Archived || search == "" {
 			continue
 		}
-		if query.ActiveWorkflow && card.Workflow.OrEmpty().Status != workflow.Active {
+		if !matchesTaskQuery(&card, query, search) {
 			continue
 		}
-		if search != "" && !matchesTask(&card, search) {
-			continue
+		if inView {
+			matches = append(matches, card)
+		} else {
+			archiveMatches++
 		}
-		matches = append(matches, card)
 	}
 	choices := lo.Values(projects)
 	slices.SortFunc(choices, func(a, b web.TaskProject) int {
@@ -77,13 +86,15 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 	start := min(query.Offset, len(ordered))
 	end := start + min(query.Limit, len(ordered)-start)
 	return web.TasksPage{
-		HomePath: mo.EmptyableToOption(s.homeDir),
-		Tasks:    ordered[start:end],
-		Groups:   groups,
-		Projects: choices,
-		Total:    len(rows),
-		Matching: len(ordered),
-		HasMore:  end < len(ordered),
+		HomePath:       mo.EmptyableToOption(s.homeDir),
+		Tasks:          ordered[start:end],
+		Groups:         groups,
+		Projects:       choices,
+		Total:          total,
+		ArchivedCount:  archivedCount,
+		ArchiveMatches: mo.TupleToOption(archiveMatches, !query.Archived && search != ""),
+		Matching:       len(ordered),
+		HasMore:        end < len(ordered),
 	}, nil
 }
 
@@ -131,6 +142,18 @@ func groupTasks(
 	return ordered, groups
 }
 
+// matchesTaskQuery applies the same filters to navigation cards and Archive search hints.
+func matchesTaskQuery(card *web.Task, query web.TasksQuery, search string) bool {
+	if query.HideExternal && card.Kind == web.TaskExternal ||
+		query.Project.IsSome() && query.Project.OrEmpty() != card.Project.Key {
+		return false
+	}
+	if query.ActiveWorkflow && card.Workflow.OrEmpty().Status != workflow.Active {
+		return false
+	}
+	return search == "" || matchesTask(card, search)
+}
+
 // matchesTask reports whether any searchable field on the task card contains the lowercased query.
 func matchesTask(card *web.Task, search string) bool {
 	run := card.Workflow.OrEmpty()
@@ -155,18 +178,17 @@ func applyChatFault(row *TaskRow, faults map[string]chat.State) {
 
 // taskCard converts a TaskRow into its navigation card with derived project, origin, and status.
 func taskCard(row *TaskRow) web.Task {
-	_, name, path := projectIdentity(row.GitCommonDir, row.PhysicalCWD)
+	identity := projectid.Identity(row.GitCommonDir, row.PhysicalCWD)
 	origin := observedOrigin
 	if row.Registered {
 		origin = registeredOrigin
-	} else if path == "" {
+	} else if identity.Path == "" {
 		origin = unknownOrigin
-		name = unknownProject
 	}
 	project := web.TaskProject{
-		Key:  projectKey(row.GitCommonDir, row.PhysicalCWD),
-		Name: name,
-		Path: mo.EmptyableToOption(path),
+		Key:  projectid.Key(row.GitCommonDir, row.PhysicalCWD),
+		Name: identity.Name,
+		Path: mo.EmptyableToOption(identity.Path),
 	}
 	current, ok := row.Workflow.Get()
 	kind, status := web.TaskExternal, string(web.TaskExternal)
@@ -185,6 +207,7 @@ func taskCard(row *TaskRow) web.Task {
 		}
 	}
 	return web.Task{
+		ArchivedAt:       row.ArchivedAt,
 		Waiting:          row.Waiting && row.Chat.OrEmpty().Status == chat.Working,
 		ID:               row.ID,
 		Title:            title,

@@ -49,7 +49,12 @@ func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRo
  SELECT a.task_id,a.cursor,m.outcome FROM managed_events m JOIN session_activity a ON a.managed_event=m.id
  WHERE m.outcome IS NOT NULL
  ) SELECT task_id,max(cursor),max(cursor) FILTER (WHERE outcome='` + string(execution.Failed) + `')
- FROM outcomes GROUP BY task_id ORDER BY max(cursor) DESC`
+ FROM outcomes
+ LEFT JOIN orchestrators root ON root.id=task_id
+ LEFT JOIN workflow_runs standalone ON standalone.id=task_id
+   AND standalone.orchestrator_id IS NULL AND standalone.session_id IS NULL
+ WHERE root.archived_at_ms IS NULL AND standalone.archived_at_ms IS NULL
+ GROUP BY task_id ORDER BY max(cursor) DESC`
 	rows, err := s.reader.QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("query task outcomes: %w", err)

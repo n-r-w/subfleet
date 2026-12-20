@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 
 	_ "modernc.org/sqlite" // Register the SQLite database/sql driver.
+
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 )
 
 const (
@@ -62,6 +64,9 @@ func New(ctx context.Context, stateDir string) (*Service, error) {
 	}
 	if migrationErr := s.migrate(ctx); migrationErr != nil {
 		return nil, errors.Join(migrationErr, writer.Close())
+	}
+	if _, guardErr := writer.ExecContext(ctx, taskroot.InitGuardSQL); guardErr != nil {
+		return nil, errors.Join(fmt.Errorf("initialize task lifecycle guard: %w", guardErr), writer.Close())
 	}
 	dsn.RawQuery = readerOptions
 	reader, err := sql.Open(driverName, dsn.String())

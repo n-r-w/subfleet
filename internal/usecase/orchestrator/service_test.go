@@ -24,7 +24,7 @@ func TestIdentifyReservation(t *testing.T) {
 	// Arrange a starting reservation with no committed input.
 	ctrl := gomock.NewController(t)
 	repo := NewMockRepository(ctrl)
-	faults := NewMockWriteFaultReader(ctrl)
+	faults := NewMockObservations(ctrl)
 	svc := New(repo, nil, faults, time.Now)
 	const id = "sf-7"
 	actor := testActor()
@@ -93,7 +93,7 @@ func TestIdentifyForDiscoveryReservation(t *testing.T) {
 	// Arrange a starting reservation that has not accepted its first prompt yet.
 	ctrl := gomock.NewController(t)
 	repo := NewMockRepository(ctrl)
-	faults := NewMockWriteFaultReader(ctrl)
+	faults := NewMockObservations(ctrl)
 	svc := New(repo, nil, faults, time.Now)
 	const id = "sf-9"
 	actor := testActor()
@@ -165,7 +165,8 @@ func TestShortOrchestratorToken(t *testing.T) {
 	// Arrange an orchestrator repository that stores only the token hash.
 	ctrl := gomock.NewController(t)
 	repo := NewMockRepository(ctrl)
-	svc := New(repo, nil, nil, time.Now)
+	observations := NewMockObservations(ctrl)
+	svc := New(repo, nil, observations, time.Now)
 	var savedHash string
 	repo.EXPECT().CreateOrchestrator(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, record NewOrchestrator) error {
@@ -189,8 +190,14 @@ func TestShortOrchestratorToken(t *testing.T) {
 	require.NotEqual(t, token, newBearer())
 
 	// Act by verifying the issued token, an invalid token, and an empty token.
-	repo.EXPECT().OrchestratorID(gomock.Any(), savedHash, mo.None[string]()).Return("orch-1", nil)
-	repo.EXPECT().OrchestratorID(gomock.Any(), tokenVerifier("sfo_0000000000000000"), mo.None[string]()).Return("", nil)
+	repo.EXPECT().VerifyRegistration(t.Context(), savedHash, mo.None[string]()).Return(Registration{
+		Owner:        "orch-1",
+		RestoredRoot: mo.Some("orch-1"),
+	}, nil)
+	observations.EXPECT().NotifyTasksChanged([]string{"orch-1"})
+	repo.EXPECT().
+		VerifyRegistration(gomock.Any(), tokenVerifier("sfo_0000000000000000"), mo.None[string]()).
+		Return(Registration{}, nil)
 	actor, err := svc.VerifyOrchestrator(t.Context(), testCredentials(token))
 	// Assert the valid short token authorizes the caller and attaches its orchestrator ID.
 	require.NoError(t, err)

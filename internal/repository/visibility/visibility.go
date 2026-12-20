@@ -46,6 +46,12 @@ func RunVisibilityFilter(scope operator.Scope) (predicate string, args []any) {
 	return visibilityFilter(scope, runOrchestratorExpr)
 }
 
+// UnarchivedOwner excludes work owned by an archived root. The expression must be static SQL.
+func UnarchivedOwner(ownerExpression string) string {
+	return `NOT EXISTS (SELECT 1 FROM task_owners own JOIN orchestrators root ON root.id=own.task_id
+ WHERE own.owner_id=` + ownerExpression + ` AND root.archived_at_ms IS NOT NULL)`
+}
+
 // visibilityFilter builds a SQL predicate matching initiator and workspace-chain visibility for scope.
 func visibilityFilter(scope operator.Scope, orchestratorExpr string) (predicate string, args []any) {
 	var filters []string

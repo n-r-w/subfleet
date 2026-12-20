@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
@@ -163,7 +164,7 @@ func TestListProjectsDerivesIdentityAndSortsDeterministically(t *testing.T) {
 	require.Equal(t, webcontroller.ProjectKindGit, projects[0].Kind)
 	require.Equal(t, "alpha", projects[0].Name)
 	require.Equal(t, "/repos/alpha", projects[0].Path)
-	require.Equal(t, projectKey("/repos/alpha/.git", ""), projects[0].Key)
+	require.Equal(t, projectid.Key("/repos/alpha/.git", ""), projects[0].Key)
 
 	require.Equal(t, webcontroller.ProjectKindGit, projects[1].Kind)
 	require.Equal(t, "bare.git", projects[1].Name)
@@ -184,7 +185,7 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 
 	now := time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)
 	gitDir := "/repos/demo/.git"
-	key := projectKey(gitDir, "")
+	key := projectid.Key(gitDir, "")
 
 	committedErr := execution.FailureError{
 		Code:           "turn_failed",
@@ -486,7 +487,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	// Assert unknown error, bounded snapshot projection, subagent role learning, and preserved empty response.
 	require.ErrorIs(t, missingErr, webcontroller.ErrUnknownSession)
 	require.NoError(t, err)
-	require.Equal(t, projectKey(gitDir, ""), detail.ProjectKey)
+	require.Equal(t, projectid.Key(gitDir, ""), detail.ProjectKey)
 	require.Equal(t, int64(3), detail.LastEventSeq)
 	require.Equal(t, mo.Some("claude-sonnet"), detail.Session.Model)
 	require.Equal(t, mo.Some("high"), detail.Session.Thinking)

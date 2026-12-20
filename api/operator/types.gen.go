@@ -1401,6 +1401,19 @@ type WebActionTarget struct {
 	StoppedBy *string            `json:"stopped_by,omitempty"`
 }
 
+// WebActiveWorkConflict defines model for WebActiveWorkConflict.
+type WebActiveWorkConflict struct {
+	ActiveSubagents        int    `json:"active_subagents"`
+	Error                  string `json:"error"`
+	ExternalActiveSessions int    `json:"external_active_sessions"`
+	RunningChats           int    `json:"running_chats"`
+}
+
+// WebArchiveRequest defines model for WebArchiveRequest.
+type WebArchiveRequest struct {
+	StopActive *bool `json:"stop_active,omitempty"`
+}
+
 // WebChange defines model for WebChange.
 type WebChange struct {
 	Diagnostic *string          `json:"diagnostic,omitempty"`
@@ -1722,6 +1735,22 @@ type WebPendingMessage struct {
 	Text     string            `json:"text"`
 }
 
+// WebProjectRestoreRequest defines model for WebProjectRestoreRequest.
+type WebProjectRestoreRequest struct {
+	// TaskIds When set, restore only these archived tasks in the project. Omit to restore all.
+	TaskIds *[]string `json:"task_ids,omitempty"`
+}
+
+// WebProjectSummary defines model for WebProjectSummary.
+type WebProjectSummary struct {
+	ActiveCount            int            `json:"active_count"`
+	ActiveSubagents        int            `json:"active_subagents"`
+	ArchivedCount          int            `json:"archived_count"`
+	ExternalActiveSessions int            `json:"external_active_sessions"`
+	Project                WebTaskProject `json:"project"`
+	RunningChats           int            `json:"running_chats"`
+}
+
 // WebPromptBinding Selection of a prompt-bound entry in one session snapshot.
 type WebPromptBinding struct {
 	CapabilityRevision int64                `json:"capability_revision"`
@@ -1985,6 +2014,8 @@ type WebStreamTranscriptPatches struct {
 // WebTask External means observation only, never a claim about the external client's availability or completion.
 type WebTask struct {
 	ActiveCount      int            `json:"active_count"`
+	Archived         bool           `json:"archived"`
+	ArchivedAt       *time.Time     `json:"archived_at,omitempty"`
 	Configuration    *string        `json:"configuration,omitempty"`
 	Cwd              *string        `json:"cwd,omitempty"`
 	Id               string         `json:"id"`
@@ -2050,6 +2081,12 @@ type WebTaskGroup struct {
 // WebTaskKind defines model for WebTaskKind.
 type WebTaskKind string
 
+// WebTaskLifecycleResult defines model for WebTaskLifecycleResult.
+type WebTaskLifecycleResult struct {
+	Archived bool     `json:"archived"`
+	TaskIds  []string `json:"task_ids"`
+}
+
 // WebTaskOutcome Compare both cursors to the last viewed snapshot cursor for this task.
 type WebTaskOutcome struct {
 	Cursor        int64  `json:"cursor"`
@@ -2106,6 +2143,9 @@ type WebTaskWorkflowStatus string
 
 // WebTasksResponse defines model for WebTasksResponse.
 type WebTasksResponse struct {
+	ArchiveMatches *int32 `json:"archive_matches,omitempty"`
+	ArchivedCount  int32  `json:"archived_count"`
+
 	// Groups Counts after filtering but before pagination, in page traversal order.
 	Groups   []WebTaskGroup `json:"groups"`
 	HasMore  bool           `json:"has_more"`
@@ -2322,6 +2362,7 @@ type GetWebStreamParams struct {
 
 // GetTasksParams defines parameters for GetTasks.
 type GetTasksParams struct {
+	Archived       *bool        `form:"archived,omitempty" json:"archived,omitempty"`
 	Grouping       *WebGrouping `form:"grouping,omitempty" json:"grouping,omitempty"`
 	Project        *string      `form:"project,omitempty" json:"project,omitempty"`
 	Q              *string      `form:"q,omitempty" json:"q,omitempty"`
@@ -2389,6 +2430,12 @@ type PostHookRestoreJSONRequestBody = HookRestoreRequest
 // PostHookSessionStartJSONRequestBody defines body for PostHookSessionStart for application/json ContentType.
 type PostHookSessionStartJSONRequestBody = HookSessionStartRequest
 
+// ArchiveProjectJSONRequestBody defines body for ArchiveProject for application/json ContentType.
+type ArchiveProjectJSONRequestBody = WebArchiveRequest
+
+// RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
+type RestoreProjectJSONRequestBody = WebProjectRestoreRequest
+
 // StopWorkJSONRequestBody defines body for StopWork for application/json ContentType.
 type StopWorkJSONRequestBody = WebStop
 
@@ -2397,6 +2444,9 @@ type CreateTaskJSONRequestBody = WebCreateTask
 
 // RenameTaskJSONRequestBody defines body for RenameTask for application/json ContentType.
 type RenameTaskJSONRequestBody = WebTitle
+
+// ArchiveTaskJSONRequestBody defines body for ArchiveTask for application/json ContentType.
+type ArchiveTaskJSONRequestBody = WebArchiveRequest
 
 // SendMessageMultipartRequestBody defines body for SendMessage for multipart/form-data ContentType.
 type SendMessageMultipartRequestBody = WebUploadWebMessage

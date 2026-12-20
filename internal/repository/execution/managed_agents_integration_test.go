@@ -38,7 +38,8 @@ func TestSavedAgentReferences(t *testing.T) {
 		PhysicalCWD:     mo.None[string](),
 		GitCommonDir:    mo.None[string](),
 	}))
-	owner, err := owners.OrchestratorID(ctx, tokenHash, mo.None[string]())
+	registered, err := owners.VerifyRegistration(ctx, tokenHash, mo.None[string]())
+	owner := registered.Owner
 	require.NoError(t, err)
 	generated := driver.AgentReference{
 		Driver:     driver.TmuxSession,

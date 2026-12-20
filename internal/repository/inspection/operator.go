@@ -53,6 +53,7 @@ func (s *Service) ListOperatorSessions(
 	query operator.ListQuery,
 ) (_ []operator.SessionRecord, err error) {
 	filter, args := visibility.SessionVisibilityFilter(query.Scope)
+	filter += ` AND ` + visibility.UnarchivedOwner(`s.orchestrator_id`)
 	//nolint:gosec // G202: SessionVisibilityFilter builds SQL only from fixed predicates; inputs are parameters.
 	statement := `SELECT ` + operatorColumns + viewrow.CurrentResult + `WHERE ` + filter + listOrder
 	if query.InactiveLimit > 0 {

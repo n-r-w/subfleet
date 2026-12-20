@@ -93,6 +93,17 @@ func managedPeer(
 	peer = NewMockManagedDriver(ctrl)
 	handle := NewMockAgentHandle(ctrl)
 	var live uc.AgentHandle = handle
+	if strings.HasPrefix(scenario, "archive-") {
+		retention := NewMockManagedRetainable(ctrl)
+		retention.EXPECT().RetainAfterStop().Return(true).AnyTimes()
+		live = struct {
+			*MockAgentHandle
+			*MockManagedRetainable
+		}{
+			MockAgentHandle:       handle,
+			MockManagedRetainable: retention,
+		}
+	}
 	if scenario == "stop-images" || scenario == "auto-resume" {
 		selector := NewMockManagedSelector(ctrl)
 		if scenario == "auto-resume" {
@@ -188,11 +199,23 @@ func managedPeer(
 			return live, nil
 		}).
 		AnyTimes()
-	handle.EXPECT().Close().Return(nil).AnyTimes()
+	if strings.HasPrefix(scenario, "archive-") {
+		handle.EXPECT().Close().Return(nil).Times(1)
+	} else {
+		handle.EXPECT().Close().Return(nil).AnyTimes()
+	}
 	switch scenario {
 	case "stop", "stop-images":
 		handle.EXPECT().Interrupt(gomock.Any()).Return(nil, nil)
-	case "drain":
+	case "archive-stopped":
+		event := uc.NewSettlementEvent(1, execution.Settlement{
+			Response:     "",
+			Failure:      context.Canceled,
+			Stopped:      true,
+			NonResumable: false,
+		}).ForAttempt(1)
+		handle.EXPECT().Interrupt(gomock.Any()).Return([]uc.DriverEvent{event}, nil)
+	case "drain", "archive-drain":
 		event := uc.NewSettlementEvent(1, execution.Settlement{
 			Response:     "natural",
 			Failure:      nil,

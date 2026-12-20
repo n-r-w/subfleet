@@ -197,6 +197,7 @@ func TestManagedFirstTurn(t *testing.T) {
 		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting", "stop-images",
 		"stop-followup", "stop-fault", "stop-retained", "stop-tool", "stop-tool-observed",
 		"stop-unproven", "provisional-ok", "non-resumable",
+		"archive-stopped", "archive-drain", "archive-idle", "archive-restart",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario, empty) })
 	}
@@ -767,6 +768,28 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		awaitStop(t, ctx, client, "child-stop", 1, false)
 		require.Equal(t, "user", *snapshot().Chat.StoppedBy)
 		require.Equal(t, "user", *snapshot().Sessions[0].StoppedBy)
+		return
+	case "archive-stopped", "archive-drain", "archive-idle", "archive-restart":
+		require.NoError(t, barrier(uc.TurnAccepted))
+		if scenario == "archive-idle" {
+			// Arrange a completed turn whose open provider handle is still available.
+			submittedDone <- nil
+			require.NoError(t, uc.NewSettlementEvent(open.request.Request.Epoch, execution.Settlement{}).
+				ForAttempt(input.AttemptID).Publish(ctx, open.events))
+			watch(0, "ready")
+		}
+		if scenario == "archive-restart" {
+			// Arrange a crash between admission and drain, leaving the durable stop fence intact.
+			admitCrashArchive(t, ctx, daemon, id)
+			crashDir := t.TempDir()
+			saveCrashImage(t, ctx, cfg.StateDir, crashDir)
+			stop()
+			cfg.StateDir = crashDir
+			daemon, client, stop = start()
+			require.Equal(t, new(operator.WebSessionOutcomeStopped), snapshot().Chat.Outcome)
+			require.False(t, snapshot().Task.Archived)
+		}
+		checkArchive(t, ctx, client, id, scenario, snapshot)
 		return
 	case "stop", "branch", "drain", "stop-error", "idle-branch":
 		require.NoError(t, barrier(uc.TurnAccepted))

@@ -33,6 +33,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
+	lifecyclerepo "github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
@@ -40,6 +41,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
+	lifecycleuc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
@@ -72,7 +74,7 @@ const (
 
 // Service owns the listener, optional dedicated web listener, MCP server and SQLite state for one daemon run.
 //
-//go:generate go tool mockgen -destination=managed_mock_test.go -package=app -build_constraint=integration github.com/n-r-w/subfleet/internal/usecase/execution ManagedDriver,AgentHandle,ManagedCommander,ManagedSelector
+//go:generate go tool mockgen -destination=managed_mock_test.go -package=app -build_constraint=integration github.com/n-r-w/subfleet/internal/usecase/execution ManagedDriver,AgentHandle,ManagedCommander,ManagedSelector,ManagedRetainable
 type Service struct {
 	executor *executionuc.Service
 	// listener is the bound primary IPv4 loopback TCP listener.
@@ -215,6 +217,7 @@ func New(
 		lifecycle,
 		workbench.New(agents, dirs, queries, executor, branches),
 		workbench.NewReviewer(queries, projectdir.NewReview(hostFiles)),
+		lifecycleuc.New(lifecyclerepo.New(db, executionStore), executor, observations),
 	)
 	var webHandler http.Handler
 	if webListener != nil {

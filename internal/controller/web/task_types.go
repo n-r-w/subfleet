@@ -24,6 +24,8 @@ const (
 
 // TasksQuery filters the entire navigation list before slicing it into pages.
 type TasksQuery struct {
+	// Archived selects archived instead of active tasks.
+	Archived bool
 	// Grouping selects the feed, activity, or project ordering mode.
 	Grouping Grouping
 	// Project optionally filters tasks by canonical project key.
@@ -97,6 +99,8 @@ type TaskWorkflow struct {
 
 // Task is the shared header for navigation and direct selection.
 type Task struct {
+	// ArchivedAt is set only when the task is archived.
+	ArchivedAt mo.Option[time.Time]
 	// Waiting reports whether the task is awaiting operator input or action.
 	Waiting bool
 	// ID is the task root identifier.
@@ -144,6 +148,10 @@ type TaskGroup struct {
 
 // TasksPage includes unfiltered choices even for an empty search result.
 type TasksPage struct {
+	// ArchivedCount is independent of page and query filters.
+	ArchivedCount int32
+	// ArchiveMatches counts archived task matches for an active-list search.
+	ArchiveMatches mo.Option[int32]
 	// HomePath is the daemon host's home directory for path shortening.
 	HomePath mo.Option[string]
 	// Tasks holds the paginated task cards.

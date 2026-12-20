@@ -1411,6 +1411,19 @@ type WebActionTarget struct {
 	StoppedBy *string            `json:"stopped_by,omitempty"`
 }
 
+// WebActiveWorkConflict defines model for WebActiveWorkConflict.
+type WebActiveWorkConflict struct {
+	ActiveSubagents        int    `json:"active_subagents"`
+	Error                  string `json:"error"`
+	ExternalActiveSessions int    `json:"external_active_sessions"`
+	RunningChats           int    `json:"running_chats"`
+}
+
+// WebArchiveRequest defines model for WebArchiveRequest.
+type WebArchiveRequest struct {
+	StopActive *bool `json:"stop_active,omitempty"`
+}
+
 // WebChange defines model for WebChange.
 type WebChange struct {
 	Diagnostic *string          `json:"diagnostic,omitempty"`
@@ -1732,6 +1745,22 @@ type WebPendingMessage struct {
 	Text     string            `json:"text"`
 }
 
+// WebProjectRestoreRequest defines model for WebProjectRestoreRequest.
+type WebProjectRestoreRequest struct {
+	// TaskIds When set, restore only these archived tasks in the project. Omit to restore all.
+	TaskIds *[]string `json:"task_ids,omitempty"`
+}
+
+// WebProjectSummary defines model for WebProjectSummary.
+type WebProjectSummary struct {
+	ActiveCount            int            `json:"active_count"`
+	ActiveSubagents        int            `json:"active_subagents"`
+	ArchivedCount          int            `json:"archived_count"`
+	ExternalActiveSessions int            `json:"external_active_sessions"`
+	Project                WebTaskProject `json:"project"`
+	RunningChats           int            `json:"running_chats"`
+}
+
 // WebPromptBinding Selection of a prompt-bound entry in one session snapshot.
 type WebPromptBinding struct {
 	CapabilityRevision int64                `json:"capability_revision"`
@@ -1995,6 +2024,8 @@ type WebStreamTranscriptPatches struct {
 // WebTask External means observation only, never a claim about the external client's availability or completion.
 type WebTask struct {
 	ActiveCount      int            `json:"active_count"`
+	Archived         bool           `json:"archived"`
+	ArchivedAt       *time.Time     `json:"archived_at,omitempty"`
 	Configuration    *string        `json:"configuration,omitempty"`
 	Cwd              *string        `json:"cwd,omitempty"`
 	Id               string         `json:"id"`
@@ -2060,6 +2091,12 @@ type WebTaskGroup struct {
 // WebTaskKind defines model for WebTaskKind.
 type WebTaskKind string
 
+// WebTaskLifecycleResult defines model for WebTaskLifecycleResult.
+type WebTaskLifecycleResult struct {
+	Archived bool     `json:"archived"`
+	TaskIds  []string `json:"task_ids"`
+}
+
 // WebTaskOutcome Compare both cursors to the last viewed snapshot cursor for this task.
 type WebTaskOutcome struct {
 	Cursor        int64  `json:"cursor"`
@@ -2116,6 +2153,9 @@ type WebTaskWorkflowStatus string
 
 // WebTasksResponse defines model for WebTasksResponse.
 type WebTasksResponse struct {
+	ArchiveMatches *int32 `json:"archive_matches,omitempty"`
+	ArchivedCount  int32  `json:"archived_count"`
+
 	// Groups Counts after filtering but before pagination, in page traversal order.
 	Groups   []WebTaskGroup `json:"groups"`
 	HasMore  bool           `json:"has_more"`
@@ -2297,6 +2337,7 @@ type GetWebFileAvailabilityParams struct {
 
 // GetTasksParams defines parameters for GetTasks.
 type GetTasksParams struct {
+	Archived       *bool        `form:"archived,omitempty" json:"archived,omitempty"`
 	Grouping       *WebGrouping `form:"grouping,omitempty" json:"grouping,omitempty"`
 	Project        *string      `form:"project,omitempty" json:"project,omitempty"`
 	Q              *string      `form:"q,omitempty" json:"q,omitempty"`
@@ -2342,6 +2383,12 @@ type GetStopScopeParams struct {
 	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
+// ArchiveProjectJSONRequestBody defines body for ArchiveProject for application/json ContentType.
+type ArchiveProjectJSONRequestBody = WebArchiveRequest
+
+// RestoreProjectJSONRequestBody defines body for RestoreProject for application/json ContentType.
+type RestoreProjectJSONRequestBody = WebProjectRestoreRequest
+
 // StopWorkJSONRequestBody defines body for StopWork for application/json ContentType.
 type StopWorkJSONRequestBody = WebStop
 
@@ -2350,6 +2397,9 @@ type CreateTaskJSONRequestBody = WebCreateTask
 
 // RenameTaskJSONRequestBody defines body for RenameTask for application/json ContentType.
 type RenameTaskJSONRequestBody = WebTitle
+
+// ArchiveTaskJSONRequestBody defines body for ArchiveTask for application/json ContentType.
+type ArchiveTaskJSONRequestBody = WebArchiveRequest
 
 // SendMessageMultipartRequestBody defines body for SendMessage for multipart/form-data ContentType.
 type SendMessageMultipartRequestBody = WebUploadWebMessage
@@ -2411,6 +2461,15 @@ type ServerInterface interface {
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(w http.ResponseWriter, r *http.Request, operationId string)
 
+	// (POST /api/v1/web/projects/{projectKey}/archive)
+	ArchiveProject(w http.ResponseWriter, r *http.Request, projectKey string)
+
+	// (POST /api/v1/web/projects/{projectKey}/restore)
+	RestoreProject(w http.ResponseWriter, r *http.Request, projectKey string)
+
+	// (GET /api/v1/web/projects/{projectKey}/summary)
+	GetProjectSummary(w http.ResponseWriter, r *http.Request, projectKey string)
+
 	// (POST /api/v1/web/stops)
 	StopWork(w http.ResponseWriter, r *http.Request)
 
@@ -2428,6 +2487,9 @@ type ServerInterface interface {
 
 	// (PATCH /api/v1/web/tasks/{id})
 	RenameTask(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/archive)
+	ArchiveTask(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /api/v1/web/tasks/{id}/changes)
 	GetChanges(w http.ResponseWriter, r *http.Request, id string, params GetChangesParams)
@@ -2464,6 +2526,9 @@ type ServerInterface interface {
 
 	// (PATCH /api/v1/web/tasks/{id}/queue/{item})
 	EditQueuedMessage(w http.ResponseWriter, r *http.Request, id string, item int64)
+
+	// (POST /api/v1/web/tasks/{id}/restore)
+	RestoreTask(w http.ResponseWriter, r *http.Request, id string)
 
 	// (PATCH /api/v1/web/tasks/{id}/settings)
 	ChangeSettings(w http.ResponseWriter, r *http.Request, id string)
@@ -2780,6 +2845,84 @@ func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ArchiveProject operation middleware
+func (siw *ServerInterfaceWrapper) ArchiveProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ArchiveProject(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreProject operation middleware
+func (siw *ServerInterfaceWrapper) RestoreProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreProject(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjectSummary operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectSummary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectSummary(w, r, projectKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // StopWork operation middleware
 func (siw *ServerInterfaceWrapper) StopWork(w http.ResponseWriter, r *http.Request) {
 
@@ -2802,6 +2945,19 @@ func (siw *ServerInterfaceWrapper) GetTasks(w http.ResponseWriter, r *http.Reque
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetTasksParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "grouping" -------------
 
@@ -3005,6 +3161,32 @@ func (siw *ServerInterfaceWrapper) RenameTask(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RenameTask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ArchiveTask operation middleware
+func (siw *ServerInterfaceWrapper) ArchiveTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ArchiveTask(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3469,6 +3651,32 @@ func (siw *ServerInterfaceWrapper) EditQueuedMessage(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// RestoreTask operation middleware
+func (siw *ServerInterfaceWrapper) RestoreTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreTask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ChangeSettings operation middleware
 func (siw *ServerInterfaceWrapper) ChangeSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -3706,12 +3914,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/launch-options", wrapper.GetLaunchOptions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/operations/{operationId}", wrapper.GetOperation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/archive", wrapper.ArchiveProject)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/restore", wrapper.RestoreProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/summary", wrapper.GetProjectSummary)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/stops", wrapper.StopWork)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.GetTasks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.CreateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/outcomes", wrapper.GetTaskOutcomes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.RenameTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/archive", wrapper.ArchiveTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/changes", wrapper.GetChanges)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/diff", wrapper.GetDiff)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/images/{part}", wrapper.GetMessageImage)
@@ -3724,6 +3936,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/resume", wrapper.ResumeQueue)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/{item}", wrapper.WithdrawMessage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/{item}", wrapper.EditQueuedMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/restore", wrapper.RestoreTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}/settings", wrapper.ChangeSettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}/stop-scope", wrapper.GetStopScope)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/workflow", wrapper.SelectWorkflow)
@@ -4222,6 +4435,186 @@ func (response GetOperation500JSONResponse) VisitGetOperationResponse(w http.Res
 	return err
 }
 
+type ArchiveProjectRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Body       *ArchiveProjectJSONRequestBody
+}
+
+type ArchiveProjectResponseObject interface {
+	VisitArchiveProjectResponse(w http.ResponseWriter) error
+}
+
+type ArchiveProject200JSONResponse WebTaskLifecycleResult
+
+func (response ArchiveProject200JSONResponse) VisitArchiveProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveProject404JSONResponse WebCommandError
+
+func (response ArchiveProject404JSONResponse) VisitArchiveProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveProject409JSONResponse WebActiveWorkConflict
+
+func (response ArchiveProject409JSONResponse) VisitArchiveProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveProject500JSONResponse WebCommandError
+
+func (response ArchiveProject500JSONResponse) VisitArchiveProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProjectRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Body       *RestoreProjectJSONRequestBody
+}
+
+type RestoreProjectResponseObject interface {
+	VisitRestoreProjectResponse(w http.ResponseWriter) error
+}
+
+type RestoreProject200JSONResponse WebTaskLifecycleResult
+
+func (response RestoreProject200JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject404JSONResponse WebCommandError
+
+func (response RestoreProject404JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject409JSONResponse WebCommandError
+
+func (response RestoreProject409JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProject500JSONResponse WebCommandError
+
+func (response RestoreProject500JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectSummaryRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+}
+
+type GetProjectSummaryResponseObject interface {
+	VisitGetProjectSummaryResponse(w http.ResponseWriter) error
+}
+
+type GetProjectSummary200JSONResponse WebProjectSummary
+
+func (response GetProjectSummary200JSONResponse) VisitGetProjectSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectSummary404JSONResponse WebCommandError
+
+func (response GetProjectSummary404JSONResponse) VisitGetProjectSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectSummary500JSONResponse WebCommandError
+
+func (response GetProjectSummary500JSONResponse) VisitGetProjectSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StopWorkRequestObject struct {
 	Body *StopWorkJSONRequestBody
 }
@@ -4554,6 +4947,71 @@ func (response RenameTask409JSONResponse) VisitRenameTaskResponse(w http.Respons
 type RenameTask500JSONResponse WebCommandError
 
 func (response RenameTask500JSONResponse) VisitRenameTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveTaskRequestObject struct {
+	Id   string `json:"id"`
+	Body *ArchiveTaskJSONRequestBody
+}
+
+type ArchiveTaskResponseObject interface {
+	VisitArchiveTaskResponse(w http.ResponseWriter) error
+}
+
+type ArchiveTask200JSONResponse WebTaskLifecycleResult
+
+func (response ArchiveTask200JSONResponse) VisitArchiveTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveTask404JSONResponse WebCommandError
+
+func (response ArchiveTask404JSONResponse) VisitArchiveTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveTask409JSONResponse WebActiveWorkConflict
+
+func (response ArchiveTask409JSONResponse) VisitArchiveTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveTask500JSONResponse WebCommandError
+
+func (response ArchiveTask500JSONResponse) VisitArchiveTaskResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -5499,6 +5957,70 @@ func (response EditQueuedMessage500JSONResponse) VisitEditQueuedMessageResponse(
 	return err
 }
 
+type RestoreTaskRequestObject struct {
+	Id string `json:"id"`
+}
+
+type RestoreTaskResponseObject interface {
+	VisitRestoreTaskResponse(w http.ResponseWriter) error
+}
+
+type RestoreTask200JSONResponse WebTaskLifecycleResult
+
+func (response RestoreTask200JSONResponse) VisitRestoreTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreTask404JSONResponse WebCommandError
+
+func (response RestoreTask404JSONResponse) VisitRestoreTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreTask409JSONResponse WebCommandError
+
+func (response RestoreTask409JSONResponse) VisitRestoreTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreTask500JSONResponse WebCommandError
+
+func (response RestoreTask500JSONResponse) VisitRestoreTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ChangeSettingsRequestObject struct {
 	Id   string `json:"id"`
 	Body *ChangeSettingsJSONRequestBody
@@ -5597,6 +6119,20 @@ func (response GetStopScope404JSONResponse) VisitGetStopScopeResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStopScope409JSONResponse WebCommandError
+
+func (response GetStopScope409JSONResponse) VisitGetStopScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5774,6 +6310,15 @@ type StrictServerInterface interface {
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(ctx context.Context, request GetOperationRequestObject) (GetOperationResponseObject, error)
 
+	// (POST /api/v1/web/projects/{projectKey}/archive)
+	ArchiveProject(ctx context.Context, request ArchiveProjectRequestObject) (ArchiveProjectResponseObject, error)
+
+	// (POST /api/v1/web/projects/{projectKey}/restore)
+	RestoreProject(ctx context.Context, request RestoreProjectRequestObject) (RestoreProjectResponseObject, error)
+
+	// (GET /api/v1/web/projects/{projectKey}/summary)
+	GetProjectSummary(ctx context.Context, request GetProjectSummaryRequestObject) (GetProjectSummaryResponseObject, error)
+
 	// (POST /api/v1/web/stops)
 	StopWork(ctx context.Context, request StopWorkRequestObject) (StopWorkResponseObject, error)
 
@@ -5791,6 +6336,9 @@ type StrictServerInterface interface {
 
 	// (PATCH /api/v1/web/tasks/{id})
 	RenameTask(ctx context.Context, request RenameTaskRequestObject) (RenameTaskResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/archive)
+	ArchiveTask(ctx context.Context, request ArchiveTaskRequestObject) (ArchiveTaskResponseObject, error)
 
 	// (GET /api/v1/web/tasks/{id}/changes)
 	GetChanges(ctx context.Context, request GetChangesRequestObject) (GetChangesResponseObject, error)
@@ -5827,6 +6375,9 @@ type StrictServerInterface interface {
 
 	// (PATCH /api/v1/web/tasks/{id}/queue/{item})
 	EditQueuedMessage(ctx context.Context, request EditQueuedMessageRequestObject) (EditQueuedMessageResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/restore)
+	RestoreTask(ctx context.Context, request RestoreTaskRequestObject) (RestoreTaskResponseObject, error)
 
 	// (PATCH /api/v1/web/tasks/{id}/settings)
 	ChangeSettings(ctx context.Context, request ChangeSettingsRequestObject) (ChangeSettingsResponseObject, error)
@@ -6112,6 +6663,98 @@ func (sh *strictHandler) GetOperation(w http.ResponseWriter, r *http.Request, op
 	}
 }
 
+// ArchiveProject operation middleware
+func (sh *strictHandler) ArchiveProject(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request ArchiveProjectRequestObject
+
+	request.ProjectKey = projectKey
+
+	var body ArchiveProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ArchiveProject(ctx, request.(ArchiveProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ArchiveProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ArchiveProjectResponseObject); ok {
+		if err := validResponse.VisitArchiveProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreProject operation middleware
+func (sh *strictHandler) RestoreProject(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request RestoreProjectRequestObject
+
+	request.ProjectKey = projectKey
+
+	var body RestoreProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreProject(ctx, request.(RestoreProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreProjectResponseObject); ok {
+		if err := validResponse.VisitRestoreProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProjectSummary operation middleware
+func (sh *strictHandler) GetProjectSummary(w http.ResponseWriter, r *http.Request, projectKey string) {
+	var request GetProjectSummaryRequestObject
+
+	request.ProjectKey = projectKey
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProjectSummary(ctx, request.(GetProjectSummaryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjectSummary")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectSummaryResponseObject); ok {
+		if err := validResponse.VisitGetProjectSummaryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // StopWork operation middleware
 func (sh *strictHandler) StopWork(w http.ResponseWriter, r *http.Request) {
 	var request StopWorkRequestObject
@@ -6277,6 +6920,39 @@ func (sh *strictHandler) RenameTask(w http.ResponseWriter, r *http.Request, id s
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RenameTaskResponseObject); ok {
 		if err := validResponse.VisitRenameTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ArchiveTask operation middleware
+func (sh *strictHandler) ArchiveTask(w http.ResponseWriter, r *http.Request, id string) {
+	var request ArchiveTaskRequestObject
+
+	request.Id = id
+
+	var body ArchiveTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ArchiveTask(ctx, request.(ArchiveTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ArchiveTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ArchiveTaskResponseObject); ok {
+		if err := validResponse.VisitArchiveTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6645,6 +7321,32 @@ func (sh *strictHandler) EditQueuedMessage(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(EditQueuedMessageResponseObject); ok {
 		if err := validResponse.VisitEditQueuedMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreTask operation middleware
+func (sh *strictHandler) RestoreTask(w http.ResponseWriter, r *http.Request, id string) {
+	var request RestoreTaskRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreTask(ctx, request.(RestoreTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreTaskResponseObject); ok {
+		if err := validResponse.VisitRestoreTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

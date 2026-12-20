@@ -10,7 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=orchestrator -build_constraint=!integration . Repository,ProjectDirResolver,WriteFaultReader
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=orchestrator -build_constraint=!integration . Repository,ProjectDirResolver,Observations
 
 // Repository persists orchestrator verifiers and reads durable delegated session identities.
 type Repository interface {
@@ -20,7 +20,7 @@ type Repository interface {
 		id string,
 	) (identity delegation.Identity, accepted bool, version execution.Version, err error)
 	CreateOrchestrator(ctx context.Context, data NewOrchestrator) error
-	OrchestratorID(ctx context.Context, tokenHash string, parentSessionID mo.Option[string]) (string, error)
+	VerifyRegistration(ctx context.Context, tokenHash string, parentSessionID mo.Option[string]) (Registration, error)
 }
 
 // BoundOwner includes the ownership facts needed for continuation discovery.
@@ -37,9 +37,18 @@ type ProjectDirResolver interface {
 	ResolveGitCommonDir(ctx context.Context, cwd string) (mo.Option[string], error)
 }
 
-// WriteFaultReader exposes live write-fault snapshots for unaccepted sessions.
-type WriteFaultReader interface {
+// Registration reports a verified external owner and any committed archive transition.
+type Registration struct {
+	// Owner is empty if the credential does not match.
+	Owner string
+	// RestoredRoot identifies the root only when verification restored it.
+	RestoredRoot mo.Option[string]
+}
+
+// Observations exposes live fault snapshots and broadcasts committed external activity.
+type Observations interface {
 	WriteFault(sessionID string) (delegation.View, bool)
+	NotifyTasksChanged(taskIDs []string)
 }
 
 // NewOrchestrator holds the durable credential verifier and optional workspace origin of an owner.

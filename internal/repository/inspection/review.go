@@ -5,13 +5,14 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // ReviewDirectories scopes reads to real task members. Ownerless runs and
 // unregistered origins have no root directory, regardless of navigation hints.
 func (s *Service) ReviewDirectories(ctx context.Context, id string) (_ []workbench.ReviewOrigin, err error) {
-	const query = `WITH ` + visibleRoots + `, members AS (
+	const query = `WITH ` + taskroot.VisibleRootsCTE + `, members AS (
  SELECT s.id,s.physical_cwd FROM task_owners o JOIN sessions s ON s.orchestrator_id=o.owner_id WHERE o.task_id=?1
  )
  SELECT NULL,coalesce(o.physical_cwd,''),c.git_error FROM roots o

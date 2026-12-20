@@ -76,6 +76,7 @@ export const ALPHA_PROJECT = {
 };
 
 export const task = {
+  archived: false,
   id: 'orch-alpha',
   title: 'Plan migration',
   status: 'external',
@@ -87,6 +88,7 @@ export const task = {
   latest_activity_at: PRIOR_DAY_ISO,
 };
 export const page = {
+  archived_count: 0,
   tasks: [{ group_key: 'feed', task }],
   projects: [ALPHA_PROJECT],
   groups: [{ key: 'feed', count: 1 }],

@@ -21,7 +21,7 @@ func TestDirectoryResponses(t *testing.T) {
 	t.Parallel()
 	// Arrange the strict router with a workbench that rejects a path and reports an unexpected failure.
 	wb := NewMockWorkbenchUsecase(gomock.NewController(t))
-	svc := New(config.WebModeLocal, "127.0.0.1:7337", nil, nil, nil, wb, nil)
+	svc := New(config.WebModeLocal, "127.0.0.1:7337", nil, nil, nil, wb, nil, nil)
 	const route = "/api/v1/web/directories"
 	wb.EXPECT().ListDirectories(gomock.Any(), "", false).Return(DirectoryListing{
 		Path:       "/",

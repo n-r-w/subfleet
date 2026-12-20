@@ -2,6 +2,7 @@ package hook
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/samber/mo"
@@ -111,7 +112,12 @@ func (s *Service) restoreDelegated(
 			SessionID: sessionID,
 			Token:     token,
 		}
-		if verified, verifyErr := s.orchestrators.VerifyOrchestrator(ctx, creds); verifyErr == nil {
+		verified, verifyErr := s.orchestrators.VerifyOrchestrator(ctx, creds)
+		if verifyErr != nil {
+			if _, rejected := errors.AsType[delegation.RejectionError](verifyErr); !rejected {
+				return httpcontroller.HookRestoreResult{}, verifyErr
+			}
+		} else {
 			res.OrchestratorToken = token
 			res.Sessions = s.activeSubagents(ctx, verified.OrchestratorID.OrEmpty())
 		}
@@ -130,8 +136,11 @@ func (s *Service) restoreMain(ctx context.Context, token string) (httpcontroller
 	}
 	actor, err := s.orchestrators.VerifyOrchestrator(ctx, creds)
 	if err != nil {
-		//nolint:nilerr // Invalid or stale orchestrator tokens restore no state.
-		return httpcontroller.HookRestoreResult{}, nil
+		if rejection, ok := errors.AsType[delegation.RejectionError](err); ok &&
+			rejection.Reason() == delegation.InvalidOrchestratorToken {
+			return httpcontroller.HookRestoreResult{}, nil
+		}
+		return httpcontroller.HookRestoreResult{}, err
 	}
 	snapshot, err := s.catalog.StartupCatalog(ctx, actor)
 	if err != nil {

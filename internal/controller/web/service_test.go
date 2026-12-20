@@ -131,7 +131,7 @@ func TestGetProjectsReturnsListenerMetadataAndNonNilArray(t *testing.T) {
 		monitor.EXPECT().ListProjects(gomock.Any()).Return(nil, errors.New("db offline")),
 	)
 
-	svc := New(policy.WebModeLAN, "0.0.0.0:7338", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil)
+	svc := New(policy.WebModeLAN, "0.0.0.0:7338", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
 
 	// Act & Assert 200 JSON with empty array, no-store, and CSP headers.
 	recEmpty := httptest.NewRecorder()
@@ -242,7 +242,7 @@ func TestGetProjectSessionsValidationAndErrors(t *testing.T) {
 		HasMore:        false,
 	}, nil)
 
-	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil)
+	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
 
 	// Act & Assert 400 on invalid bounds, invalid status, binding error, and malformed raw query.
 	for _, target := range []string{
@@ -398,7 +398,7 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 		SubagentRoles: nil,
 	}, nil)
 
-	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil)
+	svc := New(policy.WebModeLocal, "127.0.0.1:7337", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
 
 	// Act for missing, failing, and present sessions.
 	rec404 := httptest.NewRecorder()
@@ -468,7 +468,7 @@ func TestPostReloadStatusesAndCrossOriginProtection(t *testing.T) {
 		reloader.EXPECT().Reload(gomock.Any()).Return(nil, nil),
 	)
 
-	svc := New(policy.WebModeLAN, "0.0.0.0:7338", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil)
+	svc := New(policy.WebModeLAN, "0.0.0.0:7338", monitor, NewMockFileUsecase(ctrl), reloader, nil, nil, nil)
 	protected := http.NewCrossOriginProtection().Handler(svc)
 
 	// Act & Assert 200 with warning, 400 on error, 503 on ErrReloadClosed.
@@ -540,6 +540,7 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 		monitor,
 		NewMockFileUsecase(ctrl),
 		reloader,
+		nil,
 		nil,
 		nil,
 		assets,
@@ -634,6 +635,7 @@ func TestNewWithAssetsPanicsWhenIndexMissing(t *testing.T) {
 			monitor,
 			NewMockFileUsecase(ctrl),
 			reloader,
+			nil,
 			nil,
 			nil,
 			assets,

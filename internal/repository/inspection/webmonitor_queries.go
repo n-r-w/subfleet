@@ -66,7 +66,7 @@ func queryProjectRolesTx(
 	const statement = `WITH RECURSIVE ` + rootSessionsAllCTE + `
 SELECT DISTINCT s.agent
 FROM sessions s
-JOIN roots rt ON rt.session_id = s.id
+` + activeProjectRoots + `
 WHERE rt.project_git_dir = ? AND rt.project_dir = ?
 ORDER BY s.agent ASC`
 
@@ -100,7 +100,7 @@ func queryProjectMatchingStatsTx(
 	statement := `WITH RECURSIVE ` + rootSessionsAllCTE + `, ` + faultCTE + `
 SELECT COUNT(*), COUNT(DISTINCT rt.root_orchestrator_id)
 ` + statusSource + `
-JOIN roots rt ON rt.session_id = s.id
+` + activeProjectRoots + `
 WHERE ` + whereSQL
 
 	if scanErr := tx.QueryRowContext(ctx, statement, args...).Scan(&totalMatching, &totalGroups); scanErr != nil {
@@ -124,7 +124,7 @@ func queryProjectGroupIDsPageTx(
 	statement := `WITH RECURSIVE ` + rootSessionsAllCTE + `, ` + faultCTE + `
 SELECT rt.root_orchestrator_id
 ` + statusSource + `
-JOIN roots rt ON rt.session_id = s.id
+` + activeProjectRoots + `
 WHERE ` + whereSQL + `
 GROUP BY rt.root_orchestrator_id
 ORDER BY
@@ -194,8 +194,7 @@ func queryProjectSessionPageTx(
 	//nolint:gosec // G202: SQL is assembled solely from fixed predicates and parameterized placeholders.
 	statement := `WITH RECURSIVE ` + rootSessionsAllCTE + `, ` + faultCTE + `
 SELECT ` + webSessionBaseColumns + `, (fo.session_id IS NOT NULL), ` + matchedExpr +
-		webSessionLaunchColumns + viewrow.CurrentResult + `
-JOIN roots rt ON rt.session_id = s.id
+		webSessionLaunchColumns + viewrow.CurrentResult + activeProjectRoots + `
 JOIN orchestrators so ON so.id = s.orchestrator_id
 ` + faultOverrideJoin + `
 WHERE rt.project_git_dir = ? AND rt.project_dir = ?

@@ -441,12 +441,23 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 		orchs.EXPECT().VerifyOrchestrator(gomock.Any(), delegation.Credentials{
 			SessionID: mo.None[string](),
 			Token:     "sfo_stale",
-		}).Return(delegation.Identity{}, errors.New("invalid token"))
+		}).Return(delegation.Identity{}, delegation.InvalidOrchestratorToken.WithDiagnostic("invalid token"))
 
 		// Act & Assert stale token returns empty without error.
 		got, err = svc2.Restore(t.Context(), mo.None[string](), "sfo_stale")
 		require.NoError(t, err)
 		require.Equal(t, httpcontroller.HookRestoreResult{}, got)
+
+		// Arrange a storage error during verification.
+		storageErr := errors.New("restore write failed")
+		orchs.EXPECT().VerifyOrchestrator(t.Context(), delegation.Credentials{
+			SessionID: mo.None[string](),
+			Token:     "sfo_valid",
+		}).Return(delegation.Identity{}, storageErr)
+		// Act
+		_, err = svc2.Restore(t.Context(), mo.None[string](), "sfo_valid")
+		// Assert the write error is not silently treated as a stale credential.
+		require.ErrorIs(t, err, storageErr)
 	})
 
 	t.Run("main chat restores active run, catalogs, and filters error subagents", func(t *testing.T) {
@@ -688,7 +699,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			orchs.EXPECT().VerifyOrchestrator(gomock.Any(), delegation.Credentials{
 				SessionID: sid,
 				Token:     "sfo_bad",
-			}).Return(delegation.Identity{}, errors.New("stale"))
+			}).Return(delegation.Identity{}, delegation.InvalidOrchestratorToken.WithDiagnostic("stale"))
 
 			// Act: restore delegated state.
 			got, err := svc.Restore(t.Context(), sid, "sfo_bad")

@@ -28,6 +28,8 @@ const (
 
 // Admission failures preserve the distinction between conflicts and unavailable work.
 var (
+	// ErrArchived blocks managed commands while the conversation is in Archive.
+	ErrArchived    = errors.New("managed conversation is archived")
 	ErrUnknown     = errors.New("not a managed conversation")
 	ErrConflict    = errors.New("operation ID was used for another intent")
 	ErrUnavailable = errors.New("conversation is not available for this operation")

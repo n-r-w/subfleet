@@ -708,6 +708,8 @@ model WebTaskWorkflow {
 
 /** External means observation only, never a claim about the external client's availability or completion. */
 model WebTask {
+  archived: boolean;
+  archived_at?: utcDateTime;
   /** An outstanding wait by this task's current turn, independent of active_count. */
   waiting: boolean;
   id: string;
@@ -738,6 +740,8 @@ model WebTaskCard {
 }
 
 model WebTasksResponse {
+  archived_count: int32;
+  archive_matches?: int32;
   home_path?: string;
   tasks: WebTaskCard[];
   /** Counts after filtering but before pagination, in page traversal order. */
@@ -748,6 +752,90 @@ model WebTasksResponse {
   matching: integer;
   has_more: boolean;
 }
+
+model WebTaskLifecycleResult {
+  task_ids: string[];
+  archived: boolean;
+}
+
+model WebActiveWorkConflict {
+  error: string;
+  running_chats: integer;
+  active_subagents: integer;
+  external_active_sessions: integer;
+}
+
+model WebProjectSummary {
+  project: WebTaskProject;
+  active_count: integer;
+  archived_count: integer;
+  running_chats: integer;
+  active_subagents: integer;
+  external_active_sessions: integer;
+}
+
+model WebArchiveRequest {
+  stop_active?: boolean;
+}
+
+model WebProjectRestoreRequest {
+  /** When set, restore only these archived tasks in the project. Omit to restore all. */
+  task_ids?: string[];
+}
+
+model WebLifecycleNotFound {
+  @statusCode status: 404;
+  @body detail: WebCommandError;
+}
+
+model WebLifecycleFailure {
+  @statusCode status: 500;
+  @body detail: WebCommandError;
+}
+
+model WebArchiveConflict {
+  @statusCode status: 409;
+  @body detail: WebActiveWorkConflict;
+}
+
+model WebRestoreConflict {
+  @statusCode status: 409;
+  @body detail: WebCommandError;
+}
+
+@post
+@route("/api/v1/web/tasks/{id}/archive")
+@operationId("ArchiveTask")
+@tag("web")
+op archiveTask(@path id: string, @body input: WebArchiveRequest):
+  WebTaskLifecycleResult | WebLifecycleNotFound | WebArchiveConflict | WebLifecycleFailure;
+
+@post
+@route("/api/v1/web/tasks/{id}/restore")
+@operationId("RestoreTask")
+@tag("web")
+op restoreTask(@path id: string):
+  WebTaskLifecycleResult | WebLifecycleNotFound | WebRestoreConflict | WebLifecycleFailure;
+
+@get
+@route("/api/v1/web/projects/{projectKey}/summary")
+@operationId("GetProjectSummary")
+@tag("web")
+op getProjectSummary(@path projectKey: string): WebProjectSummary | WebLifecycleNotFound | WebLifecycleFailure;
+
+@post
+@route("/api/v1/web/projects/{projectKey}/archive")
+@operationId("ArchiveProject")
+@tag("web")
+op archiveProject(@path projectKey: string, @body input: WebArchiveRequest):
+  WebTaskLifecycleResult | WebLifecycleNotFound | WebArchiveConflict | WebLifecycleFailure;
+
+@post
+@route("/api/v1/web/projects/{projectKey}/restore")
+@operationId("RestoreProject")
+@tag("web")
+op restoreProject(@path projectKey: string, @body input: WebProjectRestoreRequest):
+  WebTaskLifecycleResult | WebLifecycleNotFound | WebRestoreConflict | WebLifecycleFailure;
 
 /** Compare both cursors to the last viewed snapshot cursor for this task. */
 model WebTaskOutcome {
@@ -979,6 +1067,7 @@ model WebStop extends WebIntent {
 @tag("web")
 op getStopScope(@path id: string, @query session_id?: string): WebStopScope
   | { @statusCode status: 404; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };
 
 @post
@@ -1266,6 +1355,7 @@ model WebTaskResponse {
 @operationId("GetTasks")
 @tag("web")
 op getTasks(
+  @query archived?: boolean,
   @query grouping?: WebGrouping,
   @query project?: string,
   @query q?: string,

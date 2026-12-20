@@ -12,22 +12,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
-
-// A standalone run without a registration predates owner tracking. Its own
-// ID remains addressable, even when there was no workflow event journal yet.
-const taskRuns = `runs AS (
- SELECT coalesce(o.task_id,r.id) AS task_id,r.id,r.workflow_id,r.session_id,r.stage_id,r.status,
-        r.description,r.cwd,r.physical_cwd,r.git_common_dir,r.initiator,r.reason,r.revision,r.updated_at_ms,
-        a.cursor,coalesce(e.to_stage_summary,e.from_stage_summary) AS stage_summary
- FROM workflow_runs r
- LEFT JOIN sessions s ON s.id=r.session_id
- LEFT JOIN task_owners o ON o.owner_id=coalesce(s.orchestrator_id,r.orchestrator_id)
- LEFT JOIN session_activity a ON a.run_id=r.id AND a.revision=r.revision
- LEFT JOIN workflow_events e ON e.run_id=r.id AND e.revision=r.revision
- WHERE o.task_id IS NOT NULL OR (r.session_id IS NULL AND r.orchestrator_id IS NULL)
-)`
 
 // runOrder sorts active and standalone workflow runs ahead of older or delegated runs.
 const runOrder = `(status='` + workflow.Active + `') DESC, (session_id IS NULL) DESC,
@@ -35,34 +22,20 @@ const runOrder = `(status='` + workflow.Active + `') DESC, (session_id IS NULL) 
 
 // The first observable direct origin is only a grouping hint. Do not mix the
 // registration's directory with a child's Git metadata or use nested worktrees.
-const taskNavigation = `, ` + taskRuns + `,
+const taskNavigation = `, ` + taskroot.NavigationCTE + `,
  members AS (
  SELECT o.task_id, count(*) FILTER (WHERE ` + sessionActive + `) AS active,
         max(s.updated_at_ms) AS updated
  ` + statusSource + `
  JOIN task_owners o ON s.orchestrator_id=o.owner_id
  GROUP BY o.task_id
- ), origins AS (
- SELECT s.orchestrator_id AS task_id,s.cwd,s.physical_cwd,s.git_common_dir,s.description,s.initiator,a.cursor,s.id
- FROM sessions s JOIN orchestrators o ON o.id=s.orchestrator_id AND o.parent_session_id IS NULL
- LEFT JOIN session_activity a ON a.session_id=s.id AND a.seq=1
- UNION ALL
- SELECT r.task_id,r.cwd,r.physical_cwd,r.git_common_dir,r.description,r.initiator,a.cursor,r.id
- FROM runs r LEFT JOIN session_activity a ON a.run_id=r.id AND a.revision=1 WHERE r.session_id IS NULL
- ), first_origin AS (
- SELECT *,row_number() OVER (PARTITION BY task_id ORDER BY cursor NULLS LAST,id) AS pos
- FROM origins WHERE physical_cwd<>''
  ), progress AS (
  SELECT *,row_number() OVER (PARTITION BY task_id ORDER BY ` + runOrder + `) AS pos,
         max(updated_at_ms) OVER (PARTITION BY task_id) AS updated
  FROM runs
- ), ` + visibleRoots + `
- SELECT t.id,t.configuration,t.title,coalesce(t.physical_cwd,'')<>'',
-        CASE WHEN coalesce(t.physical_cwd,'')<>'' THEN coalesce(t.cwd,'') ELSE coalesce(f.cwd,'') END,
-        coalesce(nullif(t.physical_cwd,''),f.physical_cwd,''),
-        CASE WHEN coalesce(t.physical_cwd,'')<>'' THEN coalesce(t.git_common_dir,'')
-            ELSE coalesce(f.git_common_dir,'') END,
-        coalesce(f.initiator,''),coalesce(f.description,''),coalesce(m.active,0),t.initialized_at_ms,
+ )
+ SELECT t.id,t.configuration,t.title,t.registered,t.origin_cwd,t.origin_physical_cwd,t.origin_git_common_dir,
+        t.origin_initiator,t.origin_description,coalesce(m.active,0),t.initialized_at_ms,t.archived_at_ms,
         coalesce(x.created_at_ms,a.created_at_ms,
                  max(t.initialized_at_ms,coalesce(m.updated,0),coalesce(p.updated,0))) AS latest,
         coalesce(a.cursor,0) AS boundary,
@@ -72,28 +45,13 @@ const taskNavigation = `, ` + taskRuns + `,
  coalesce(c.diagnostic,''),coalesce(a1.delivery,''),a1.outcome,
  coalesce(o.managed_epoch,0),EXISTS(SELECT 1 FROM managed_calls w
  WHERE w.owner=t.id AND w.attempt_id=c.attempt_id AND ` + outstandingWait + `)
- FROM roots t LEFT JOIN members m ON m.task_id=t.id
+ FROM navigation_roots t LEFT JOIN members m ON m.task_id=t.id
  LEFT JOIN orchestrators o ON o.id=t.id
  LEFT JOIN managed_conversations c ON c.owner=t.id
  LEFT JOIN managed_attempts a1 ON a1.owner=t.id AND a1.id=c.attempt_id
  LEFT JOIN session_activity a ON a.cursor=(SELECT max(cursor) FROM session_activity WHERE task_id=t.id)
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
- LEFT JOIN first_origin f ON f.task_id=t.id AND f.pos=1
  LEFT JOIN progress p ON p.task_id=t.id AND p.pos=1`
-
-// Every nested registration already has a direct session under its root.
-// A verified call alone is work even if launch selection rejected the first Start.
-const visibleRoots = `roots AS (
- SELECT o.id,o.initialized_at_ms,o.cwd,o.physical_cwd,o.git_common_dir,m.configuration,m.title
- FROM orchestrators o LEFT JOIN managed_chats m ON m.orchestrator_id=o.id WHERE o.parent_session_id IS NULL
- AND (m.orchestrator_id IS NOT NULL
-   OR EXISTS (SELECT 1 FROM sessions WHERE orchestrator_id=o.id)
-   OR EXISTS (SELECT 1 FROM workflow_runs WHERE orchestrator_id=o.id)
-   OR EXISTS (SELECT 1 FROM session_activity WHERE task_id=o.id AND call_id IS NOT NULL))
- UNION ALL
- SELECT id,created_at_ms,NULL,NULL,NULL,NULL,NULL FROM workflow_runs
- WHERE session_id IS NULL AND orchestrator_id IS NULL
- )`
 
 // ListTaskRows reads only the metadata needed to search, group and slice the navigation list.
 func (s *Service) ListTaskRows(ctx context.Context, faults []webmonitor.FaultOverride) ([]webmonitor.TaskRow, error) {
@@ -115,6 +73,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 	for rows.Next() {
 		var row webmonitor.TaskRow
 		var created, latest int64
+		var archived sql.NullInt64
 		var state chat.State
 
 		var run webmonitor.RunRow
@@ -130,6 +89,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			&row.Description,
 			&row.ActiveCount,
 			&created,
+			&archived,
 			&latest,
 			&row.Cursor,
 			&run.ID,
@@ -157,6 +117,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			state.ID = row.ID
 			row.Chat = mo.Some(state)
 		}
+		row.ArchivedAt = mo.TupleToOption(time.UnixMilli(archived.Int64).UTC(), archived.Valid)
 		row.CreatedAt = time.UnixMilli(created).UTC()
 		row.LatestActivityAt = time.UnixMilli(latest).UTC()
 		row.Workflow = mo.TupleToOption(run, run.ID != "")
@@ -220,7 +181,7 @@ func (s *Service) ReadTask(
 
 // taskWorkflows lists all workflow runs associated with task id in runOrder.
 func taskWorkflows(ctx context.Context, tx *sql.Tx, id string) (_ []webmonitor.RunRow, err error) {
-	const query = `WITH ` + taskRuns + ` SELECT id,workflow_id,stage_id,status,description,cwd,physical_cwd,
+	const query = `WITH ` + taskroot.RunsCTE + ` SELECT id,workflow_id,stage_id,status,description,cwd,physical_cwd,
  stage_summary,session_id,reason,revision FROM runs WHERE task_id=? ORDER BY ` + runOrder
 	rows, err := tx.QueryContext(ctx, query, id)
 	if err != nil {

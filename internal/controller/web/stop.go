@@ -56,7 +56,10 @@ func (s *Service) GetStopScope(
 		Session: lo.FromPtr(req.Params.SessionId),
 	})
 	if err != nil {
-		d, _ := commandError(err)
+		d, status := commandError(err)
+		if status == http.StatusConflict {
+			return webapi.GetStopScope409JSONResponse(d), nil
+		}
 		if errors.Is(err, branch.ErrUnknown) || errors.Is(err, chat.ErrUnknown) {
 			return webapi.GetStopScope404JSONResponse(d), nil
 		}

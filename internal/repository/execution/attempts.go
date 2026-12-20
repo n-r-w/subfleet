@@ -18,7 +18,7 @@ func (s *Service) AdmitAttempt(
 	const admit = `UPDATE sessions SET execution_revision=?, attempt_id=?
  WHERE id=? AND execution_revision=? AND attempt_id=?`
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
-		if err := checkFence(tx.QueryRowContext(ctx, excluded, state.ID)); err != nil {
+		if err := sessionFence(ctx, tx, state.ID); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(

@@ -51,13 +51,17 @@ roots AS (
 	// rootSessionSeededCTE resolves one target session by primary key to its canonical root project identity.
 	rootSessionSeededCTE = rootSessionsCTEHead + "\n    WHERE s.id = ?" + rootSessionsCTETail
 
+	// activeProjectRoots filters project-list queries without hiding direct archived history.
+	activeProjectRoots = `JOIN roots rt ON rt.session_id = s.id
+ JOIN orchestrators ro ON ro.id=rt.root_orchestrator_id AND ro.archived_at_ms IS NULL`
+
 	projectCounts = `COUNT(*),
     COUNT(*) FILTER (WHERE ` + sessionActive + `),
     COUNT(*) FILTER (WHERE ` + sessionStatus + ` = '` + string(execution.Error) + `'),
     COUNT(fo.session_id),
     COALESCE(MAX(COALESCE(s.last_turn_at_ms, s.updated_at_ms)), 0)
 ` + statusSource + `
-JOIN roots rt ON rt.session_id = s.id`
+` + activeProjectRoots
 
 	webSessionBaseColumns = viewrow.Columns + `, s.orchestrator_id, rt.root_orchestrator_id, so.parent_session_id,
  s.initiator, s.backend, s.driver,

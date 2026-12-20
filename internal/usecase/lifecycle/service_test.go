@@ -1,0 +1,84 @@
+//go:build !integration
+
+package lifecycle
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/branch"
+)
+
+// TestArchiveProject preserves live conflicts and aborts a failed release without committing archive.
+func TestArchiveProject(t *testing.T) {
+	t.Parallel()
+	// Arrange an active project and a drain failure after confirming the stop.
+	ctrl := gomock.NewController(t)
+	store := NewMockStore(ctrl)
+	execution := NewMockExecution(ctrl)
+	live := NewMockLive(ctrl)
+	svc := New(store, execution, live)
+	ctx := t.Context()
+	selection := Selection{
+		Task:         "",
+		Project:      "p_fixture",
+		RestoringIDs: mo.None[[]string](),
+	}
+	conflict := web.ActiveWorkConflictError{
+		RunningChats:           1,
+		ActiveSubagents:        2,
+		ExternalActiveSessions: 1,
+	}
+	var node branch.Node
+	node.ID = "orch-1"
+	admitted := Admission{
+		IDs:     []string{"orch-1"},
+		Members: []branch.Node{node},
+	}
+	failed := errors.New("handle close failed")
+	gomock.InOrder(
+		store.EXPECT().AdmitArchive(ctx, selection, false).Return(Admission{}, conflict),
+		store.EXPECT().AdmitArchive(ctx, selection, true).Return(admitted, nil),
+		execution.EXPECT().ReleaseTasks(gomock.Any(), admitted.Members).Return(failed),
+		store.EXPECT().AbortArchive(gomock.Any(), admitted).Return(nil),
+	)
+	// Act without and then with stop confirmation.
+	_, first := svc.ArchiveProject(ctx, selection.Project, false)
+	ids, err := svc.ArchiveProject(ctx, selection.Project, true)
+	// Assert the current counts and original release error reach the caller, without a commit or notification.
+	require.ErrorIs(t, first, conflict)
+	require.ErrorIs(t, err, failed)
+	require.Empty(t, ids)
+}
+
+// TestRestoreProject notifies only for roots actually restored from an earlier batch.
+func TestRestoreProject(t *testing.T) {
+	t.Parallel()
+	// Arrange an exact batch where only one root is still archived.
+	ctrl := gomock.NewController(t)
+	store := NewMockStore(ctrl)
+	live := NewMockLive(ctrl)
+	svc := New(store, NewMockExecution(ctrl), live)
+	ctx := t.Context()
+	batch := mo.Some([]string{"orch-1", "orch-2"})
+	selection := Selection{
+		Task:         "",
+		Project:      "p_fixture",
+		RestoringIDs: batch,
+	}
+	changed := []string{"orch-2"}
+	gomock.InOrder(
+		store.EXPECT().Restore(ctx, selection).Return(changed, nil),
+		live.EXPECT().NotifyTasksChanged(changed),
+	)
+	// Act
+	ids, err := svc.RestoreProject(ctx, selection.Project, batch)
+	// Assert
+	require.NoError(t, err)
+	require.Equal(t, changed, ids)
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/repository/activity"
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -88,6 +89,11 @@ func (s *Service) ChangeChat(
 		if err != nil {
 			return chat.State{}, err
 		}
+		if i.IsSome() {
+			if guardErr := taskroot.CheckGuard(ctx, tx, id); guardErr != nil {
+				return chat.State{}, guardErr
+			}
+		}
 		if i.OrEmpty().Kind == chat.Workflow {
 			r.Run, err = s.assignments.ActiveStandalone(ctx, tx, id)
 			if err != nil {
@@ -132,7 +138,7 @@ func (s *Service) ChangeChat(
 
 // readChat loads the current managed conversation state, active attempt, and pending controls inside tx.
 func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, error) {
-	const query = `SELECT o.physical_cwd,o.managed_epoch,c.settings,coalesce(c.prepared,''),
+	const query = `SELECT o.archived_at_ms IS NOT NULL,o.physical_cwd,o.managed_epoch,c.settings,coalesce(c.prepared,''),
  coalesce(c.native_id,''),c.provisional_id,
  c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),o.git_common_dir,
  coalesce(a.queued,0),coalesce(a.selection,'{}'),
@@ -144,16 +150,21 @@ func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, err
  WHERE c.owner=?`
 	var r uc.ManagedRecord
 	var settings, prepared, selection []byte
+	var archived bool
 	v := &r.State
 	v.ID = id
 	err := tx.QueryRowContext(ctx, query, id).
-		Scan(&r.CWD, &v.Epoch, &settings, &prepared, &r.NativeID, &r.ProvisionalID, &v.Version.Revision, &v.Version.AttemptID,
-			&v.Status, &v.Diagnostic, &r.GitCommonDir, &r.Queued, &selection, &v.Delivery, &v.Outcome, &r.Evidence)
+		Scan(&archived, &r.CWD, &v.Epoch, &settings, &prepared, &r.NativeID, &r.ProvisionalID,
+			&v.Version.Revision, &v.Version.AttemptID, &v.Status, &v.Diagnostic, &r.GitCommonDir,
+			&r.Queued, &selection, &v.Delivery, &v.Outcome, &r.Evidence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, chat.ErrUnknown
 	}
 	if err != nil {
 		return r, err
+	}
+	if archived {
+		return r, chat.ErrArchived
 	}
 	if v.Delivery == execution.Preparing || v.InFlight() || v.Delivery == execution.Dispatching {
 		const members = `SELECT m.id,m.revision,m.body,m.images,m.binding FROM managed_members g

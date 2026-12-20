@@ -202,7 +202,7 @@ func (s *Service) CommitTurn(
 func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update executionuc.TurnUpdate) (int64, error) {
 	view := update.View
 	if update.Event == execution.InputSent || update.Event == execution.LaunchBound {
-		if err := checkFence(tx.QueryRowContext(ctx, excluded, view.ID)); err != nil {
+		if err := sessionFence(ctx, tx, view.ID); err != nil {
 			return 0, err
 		}
 	}

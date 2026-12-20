@@ -52,7 +52,7 @@ func (s *Service) InterruptMember(ctx context.Context, n branch.Node) {
 		var err error
 		switch {
 		case n.Owner == "":
-			err = s.stopManaged(ctx, n, &r)
+			err = s.stopManaged(ctx, n, &r, false)
 		case n.Preparing:
 			s.cancelPreparation(n.ID)
 			r.Disposition = branch.Stopped
@@ -108,14 +108,14 @@ func (s *Service) stopDelegated(ctx context.Context, n branch.Node, r *branch.Re
 }
 
 // stopManaged signals a live managed chat actor to stop and settles any unfinished durable work.
-func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Result) error {
+func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Result, forceClose bool) error {
 	m := &s.managed
 	m.mu.Lock()
 	a := m.handles[n.ID]
 	m.mu.Unlock()
 	var cause error
 	if a != nil && a.epoch == n.Epoch {
-		cause = signalStop(a)
+		cause = signalStop(a, forceClose)
 	}
 	r.Disposition = branch.Stopped
 	_, _, err := m.services.Store.ChangeChat(
@@ -123,24 +123,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 		n.ID,
 		mo.None[chat.Intent](),
 		func(record ManagedRecord) (ManagedChange, error) {
-			state := record.State
-			if state.Epoch != n.Epoch || state.Version.AttemptID != n.Attempt {
-				return ManagedChange{}, ErrStaleHandle
-			}
-			// A failed actor may have retired before the operator requested Stop.
-			// Settle its durable admission too; otherwise restart could replay unsent work.
-			if state.HasWork() {
-				if cause != nil {
-					r.Retained = true
-					return ManagedChange{}, cause
-				}
-				return stopChat(record, nil, mo.None[string]()), nil
-			}
-			// A content-free open preserves the previous instruction's outcome.
-			if !n.Preparing {
-				r.Disposition = string(state.Outcome.OrElse(execution.Stopped))
-			}
-			return ManagedChange{}, nil
+			return settleManagedStop(record, n, r, forceClose, cause)
 		},
 	)
 	if err != nil {
@@ -160,6 +143,41 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 	return nil
 }
 
+// settleManagedStop closes durable state only for the admitted generation, including actorless stops.
+func settleManagedStop(
+	record ManagedRecord,
+	n branch.Node,
+	r *branch.Result,
+	forceClose bool,
+	cause error,
+) (ManagedChange, error) {
+	state := record.State
+	if state.Epoch != n.Epoch || state.Version.AttemptID != n.Attempt {
+		return ManagedChange{}, ErrStaleHandle
+	}
+	if forceClose && cause != nil {
+		r.Retained = true
+		return ManagedChange{}, cause
+	}
+	// A failed actor may have retired before the operator requested Stop.
+	// Settle its durable admission too; otherwise restart could replay unsent work.
+	if state.HasWork() {
+		if cause != nil {
+			r.Retained = true
+			return ManagedChange{}, cause
+		}
+		return stopChat(record, nil, mo.None[string]()), nil
+	}
+	if forceClose && state.Status == chat.Ready {
+		return releaseChat(record), nil
+	}
+	// A content-free open preserves the previous instruction's outcome.
+	if !n.Preparing {
+		r.Disposition = string(state.Outcome.OrElse(execution.Stopped))
+	}
+	return ManagedChange{}, nil
+}
+
 // A steer belongs to its turn. A standalone command has its own receipt;
 // stopping its handle leaves unconfirmed delivery uncertain on that receipt.
 func (s *Service) actionDisposition(ctx context.Context, id string, r *branch.Result) error {
@@ -176,10 +194,17 @@ func (s *Service) actionDisposition(ctx context.Context, id string, r *branch.Re
 }
 
 // signalStop sends a stop request to a chat actor and waits for its reply or exit.
-func signalStop(a *chatActor) error {
+func signalStop(a *chatActor, forceClose bool) error {
 	reply := make(chan error, 1)
 	select {
-	case a.stop <- reply:
+	case a.stop <- (stopRequest{
+		reply:      reply,
+		forceClose: forceClose,
+	}):
+		if forceClose {
+			<-a.done
+			return errors.Join(a.stopErr, a.fault)
+		}
 		select {
 		case err := <-reply:
 			return err
@@ -193,7 +218,7 @@ func signalStop(a *chatActor) error {
 
 // interrupt keeps the event pump available while native cancellation drains.
 // It returns true when a healthy retainable handle stays alive for follow-up turns.
-func (a *chatActor) interrupt(ctx context.Context, reply chan error) bool {
+func (a *chatActor) interrupt(ctx context.Context, request stopRequest) bool {
 	// Stop may win the pump select even though the command already replied.
 	// Settle that reply normally, but never wait for an outstanding command.
 	if a.record.State.Active.OrEmpty().Kind == chat.Native {
@@ -206,7 +231,7 @@ func (a *chatActor) interrupt(ctx context.Context, reply chan error) bool {
 		default:
 		}
 	}
-	canRetain := a.canRetainAfterStop()
+	canRetain := !request.forceClose && a.canRetainAfterStop()
 	if a.cancelWork != nil {
 		a.cancelWork()
 		a.cancelWork = nil
@@ -217,8 +242,11 @@ func (a *chatActor) interrupt(ctx context.Context, reply chan error) bool {
 	if a.handle != nil && a.record.State.InFlight() && a.record.State.Delivery != execution.Preparing {
 		a.stopErr = a.drain(ctx)
 	}
-	if canRetain && a.retainAfterStop(ctx, reply) {
+	if canRetain && a.retainAfterStop(ctx, request.reply) {
 		return true
+	}
+	if request.forceClose {
+		return false
 	}
 	if a.fault == nil {
 		_ = a.apply(

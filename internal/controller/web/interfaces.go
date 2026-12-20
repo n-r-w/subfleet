@@ -12,6 +12,45 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
+// LifecycleUsecase mutates archive state at task or canonical project scope.
+type LifecycleUsecase interface {
+	ArchiveTask(context.Context, string, bool) ([]string, error)
+	RestoreTask(context.Context, string) ([]string, error)
+	ProjectSummary(context.Context, string) (LifecycleSummary, error)
+	ArchiveProject(context.Context, string, bool) ([]string, error)
+	RestoreProject(context.Context, string, mo.Option[[]string]) ([]string, error)
+}
+
+// ActiveWork counts work that requires explicit stop confirmation.
+type ActiveWork struct {
+	// RunningChats counts managed roots with an outstanding turn or action.
+	RunningChats int
+	// ActiveSubagents counts running, starting or reserved delegated sessions.
+	ActiveSubagents int
+	// ExternalActiveSessions counts external roots with active delegated work.
+	ExternalActiveSessions int
+}
+
+// ActiveWorkConflictError reports live work rather than interrupting it without confirmation.
+type ActiveWorkConflictError ActiveWork
+
+// Error describes the lifecycle failure for operators.
+func (ActiveWorkConflictError) Error() string {
+	const message = "active work requires stop confirmation"
+	return message
+}
+
+// LifecycleSummary reports unpaginated counts for a project's active and archived tasks.
+type LifecycleSummary struct {
+	ActiveWork
+	// Project is the same grouping identity used in Workbench navigation.
+	Project TaskProject
+	// ActiveCount counts tasks outside Archive.
+	ActiveCount int
+	// ArchivedCount counts tasks in Archive.
+	ArchivedCount int
+}
+
 // WorkbenchUsecase provides managed-only commands and receipt reconciliation.
 type WorkbenchUsecase interface {
 	Preview(context.Context, branch.Target) (branch.Scope, error)

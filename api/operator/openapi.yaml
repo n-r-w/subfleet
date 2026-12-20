@@ -621,6 +621,120 @@ paths:
                 $ref: '#/components/schemas/WebCommandError'
       tags:
         - web
+  /api/v1/web/projects/{projectKey}/archive:
+    post:
+      operationId: ArchiveProject
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTaskLifecycleResult'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebActiveWorkConflict'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebArchiveRequest'
+  /api/v1/web/projects/{projectKey}/restore:
+    post:
+      operationId: RestoreProject
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTaskLifecycleResult'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebProjectRestoreRequest'
+  /api/v1/web/projects/{projectKey}/summary:
+    get:
+      operationId: GetProjectSummary
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebProjectSummary'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
   /api/v1/web/stops:
     post:
       operationId: StopWork
@@ -757,6 +871,12 @@ paths:
     get:
       operationId: GetTasks
       parameters:
+        - name: archived
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
         - name: grouping
           in: query
           required: false
@@ -936,6 +1056,48 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - web
+  /api/v1/web/tasks/{id}/archive:
+    post:
+      operationId: ArchiveTask
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTaskLifecycleResult'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebActiveWorkConflict'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebArchiveRequest'
   /api/v1/web/tasks/{id}/changes:
     get:
       operationId: GetChanges
@@ -1544,6 +1706,42 @@ paths:
                 $ref: '#/components/schemas/WebCommandError'
       tags:
         - web
+  /api/v1/web/tasks/{id}/restore:
+    post:
+      operationId: RestoreTask
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTaskLifecycleResult'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
   /api/v1/web/tasks/{id}/settings:
     patch:
       operationId: ChangeSettings
@@ -1610,6 +1808,12 @@ paths:
                 $ref: '#/components/schemas/WebStopScope'
         '404':
           description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
           content:
             application/json:
               schema:
@@ -2928,6 +3132,27 @@ components:
         diagnostic:
           type: string
       description: One requested target. Only returned results have an outcome.
+    WebActiveWorkConflict:
+      type: object
+      required:
+        - error
+        - running_chats
+        - active_subagents
+        - external_active_sessions
+      properties:
+        error:
+          type: string
+        running_chats:
+          type: integer
+        active_subagents:
+          type: integer
+        external_active_sessions:
+          type: integer
+    WebArchiveRequest:
+      type: object
+      properties:
+        stop_active:
+          type: boolean
     WebChange:
       type: object
       required:
@@ -3573,6 +3798,36 @@ components:
           format: int64
         text:
           type: string
+    WebProjectRestoreRequest:
+      type: object
+      properties:
+        task_ids:
+          type: array
+          items:
+            type: string
+          description: When set, restore only these archived tasks in the project. Omit to restore all.
+    WebProjectSummary:
+      type: object
+      required:
+        - project
+        - active_count
+        - archived_count
+        - running_chats
+        - active_subagents
+        - external_active_sessions
+      properties:
+        project:
+          $ref: '#/components/schemas/WebTaskProject'
+        active_count:
+          type: integer
+        archived_count:
+          type: integer
+        running_chats:
+          type: integer
+        active_subagents:
+          type: integer
+        external_active_sessions:
+          type: integer
     WebPromptBinding:
       type: object
       required:
@@ -4091,6 +4346,7 @@ components:
     WebTask:
       type: object
       required:
+        - archived
         - waiting
         - id
         - kind
@@ -4101,6 +4357,11 @@ components:
         - active_count
         - latest_activity_at
       properties:
+        archived:
+          type: boolean
+        archived_at:
+          type: string
+          format: date-time
         waiting:
           type: boolean
           description: An outstanding wait by this task's current turn, independent of active_count.
@@ -4205,6 +4466,18 @@ components:
       x-enum-varnames:
         - WebTaskKindExternal
         - WebTaskKindManaged
+    WebTaskLifecycleResult:
+      type: object
+      required:
+        - task_ids
+        - archived
+      properties:
+        task_ids:
+          type: array
+          items:
+            type: string
+        archived:
+          type: boolean
     WebTaskOutcome:
       type: object
       required:
@@ -4316,6 +4589,7 @@ components:
     WebTasksResponse:
       type: object
       required:
+        - archived_count
         - tasks
         - groups
         - projects
@@ -4323,6 +4597,12 @@ components:
         - matching
         - has_more
       properties:
+        archived_count:
+          type: integer
+          format: int32
+        archive_matches:
+          type: integer
+          format: int32
         home_path:
           type: string
         tasks:

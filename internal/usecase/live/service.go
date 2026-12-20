@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
+	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
@@ -37,14 +38,15 @@ type Service struct {
 }
 
 var (
-	_ mcp.CallSignals               = (*Service)(nil)
-	_ executionuc.ChatSignals       = (*Service)(nil)
-	_ workflow.LivePublisher        = (*Service)(nil)
-	_ executionuc.LivePublisher     = (*Service)(nil)
-	_ operator.SessionSource        = (*Service)(nil)
-	_ orchestrator.WriteFaultReader = (*Service)(nil)
-	_ status.LiveObserver           = (*Service)(nil)
-	_ webmonitor.SessionSource      = (*Service)(nil)
+	_ mcp.CallSignals           = (*Service)(nil)
+	_ executionuc.ChatSignals   = (*Service)(nil)
+	_ workflow.LivePublisher    = (*Service)(nil)
+	_ executionuc.LivePublisher = (*Service)(nil)
+	_ operator.SessionSource    = (*Service)(nil)
+	_ orchestrator.Observations = (*Service)(nil)
+	_ lifecycle.Live            = (*Service)(nil)
+	_ status.LiveObserver       = (*Service)(nil)
+	_ webmonitor.SessionSource  = (*Service)(nil)
 )
 
 // New creates a shared observation source for the daemon.
@@ -104,6 +106,19 @@ func (s *Service) ExecutionCommitted(id string) {
 	delete(s.faults, id)
 	s.broadcastLocked()
 	s.signalHistoryLocked(id)
+}
+
+// NotifyTasksChanged wakes task history and fleet subscribers after a lifecycle commit.
+func (s *Service) NotifyTasksChanged(taskIDs []string) {
+	if len(taskIDs) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range taskIDs {
+		s.signalHistoryLocked(id)
+	}
+	s.broadcastLocked()
 }
 
 // WorkflowCommitted wakes readers without changing execution observations.

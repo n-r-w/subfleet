@@ -24,9 +24,11 @@ func (s *Service) ListOperatorRuns(
  executor.agent,s.session_id,s.successor_id,
  s.initiator,s.cwd,s.physical_cwd,s.git_common_dir,s.created_at_ms,s.updated_at_ms
  FROM workflow_runs s LEFT JOIN sessions executor ON executor.id=s.session_id
- WHERE %s AND (` + active + ` OR s.updated_at_ms>=?)
+ WHERE %s AND (coalesce(s.session_id,s.orchestrator_id) IS NOT NULL OR s.archived_at_ms IS NULL)
+ AND (` + active + ` OR s.updated_at_ms>=?)
  ORDER BY (` + active + `) DESC,s.updated_at_ms DESC,s.id`
 	filter, args := visibility.RunVisibilityFilter(scope)
+	filter += ` AND ` + visibility.UnarchivedOwner(`coalesce(executor.orchestrator_id,s.orchestrator_id)`)
 	rows, err := s.db.Reader.QueryContext(ctx, fmt.Sprintf(query, filter), append(args, closedSince.UnixMilli())...)
 	if err != nil {
 		return nil, fmt.Errorf("query Operator runs: %w", err)

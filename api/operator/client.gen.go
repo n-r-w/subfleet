@@ -173,6 +173,25 @@ type ClientInterface interface {
 	// GetOperation performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 	GetOperation(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ArchiveProjectWithBody performs a POST /api/v1/web/projects/{projectKey}/archive (the `ArchiveProject` operationId) request,
+	// with any type of body and a specified content type.
+	ArchiveProjectWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ArchiveProject performs a POST /api/v1/web/projects/{projectKey}/archive (the `ArchiveProject` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ArchiveProject(ctx context.Context, projectKey string, body ArchiveProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RestoreProjectWithBody performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request,
+	// with any type of body and a specified content type.
+	RestoreProjectWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RestoreProject performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request.
+	// Takes a body of the `application/json` content type.
+	RestoreProject(ctx context.Context, projectKey string, body RestoreProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetProjectSummary performs a GET /api/v1/web/projects/{projectKey}/summary (the `GetProjectSummary` operationId) request.
+	GetProjectSummary(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// StopWorkWithBody performs a POST /api/v1/web/stops (the `StopWork` operationId) request,
 	// with any type of body and a specified content type.
 	StopWorkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -212,6 +231,14 @@ type ClientInterface interface {
 	// RenameTask performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request.
 	// Takes a body of the `application/json` content type.
 	RenameTask(ctx context.Context, id string, body RenameTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ArchiveTaskWithBody performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request,
+	// with any type of body and a specified content type.
+	ArchiveTaskWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ArchiveTask performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ArchiveTask(ctx context.Context, id string, body ArchiveTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetChanges performs a GET /api/v1/web/tasks/{id}/changes (the `GetChanges` operationId) request.
 	GetChanges(ctx context.Context, id string, params *GetChangesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -271,6 +298,9 @@ type ClientInterface interface {
 	// EditQueuedMessageWithBody performs a PATCH /api/v1/web/tasks/{id}/queue/{item} (the `EditQueuedMessage` operationId) request,
 	// with any type of body and a specified content type.
 	EditQueuedMessageWithBody(ctx context.Context, id string, item int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RestoreTask performs a POST /api/v1/web/tasks/{id}/restore (the `RestoreTask` operationId) request.
+	RestoreTask(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ChangeSettingsWithBody performs a PATCH /api/v1/web/tasks/{id}/settings (the `ChangeSettings` operationId) request,
 	// with any type of body and a specified content type.
@@ -568,6 +598,75 @@ func (c *Client) GetOperation(ctx context.Context, operationId string, reqEditor
 	return c.Client.Do(req)
 }
 
+// ArchiveProjectWithBody performs a POST /api/v1/web/projects/{projectKey}/archive (the `ArchiveProject` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ArchiveProjectWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewArchiveProjectRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ArchiveProject performs a POST /api/v1/web/projects/{projectKey}/archive (the `ArchiveProject` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ArchiveProject(ctx context.Context, projectKey string, body ArchiveProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewArchiveProjectRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RestoreProjectWithBody performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) RestoreProjectWithBody(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRestoreProjectRequestWithBody(c.Server, projectKey, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RestoreProject performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) RestoreProject(ctx context.Context, projectKey string, body RestoreProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRestoreProjectRequest(c.Server, projectKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetProjectSummary performs a GET /api/v1/web/projects/{projectKey}/summary (the `GetProjectSummary` operationId) request.
+func (c *Client) GetProjectSummary(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProjectSummaryRequest(c.Server, projectKey)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // StopWorkWithBody performs a POST /api/v1/web/stops (the `StopWork` operationId) request,
 // with any type of body and a specified content type.
 func (c *Client) StopWorkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -698,6 +797,34 @@ func (c *Client) RenameTaskWithBody(ctx context.Context, id string, contentType 
 // Takes a body of the `application/json` content type.
 func (c *Client) RenameTask(ctx context.Context, id string, body RenameTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRenameTaskRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ArchiveTaskWithBody performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ArchiveTaskWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewArchiveTaskRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ArchiveTask performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ArchiveTask(ctx context.Context, id string, body ArchiveTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewArchiveTaskRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -917,6 +1044,19 @@ func (c *Client) WithdrawMessage(ctx context.Context, id string, item int64, par
 // with any type of body and a specified content type.
 func (c *Client) EditQueuedMessageWithBody(ctx context.Context, id string, item int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewEditQueuedMessageRequestWithBody(c.Server, id, item, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RestoreTask performs a POST /api/v1/web/tasks/{id}/restore (the `RestoreTask` operationId) request.
+func (c *Client) RestoreTask(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRestoreTaskRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1837,6 +1977,134 @@ func NewGetOperationRequest(server string, operationId string) (*http.Request, e
 	return req, nil
 }
 
+// NewArchiveProjectRequest calls the generic ArchiveProject builder with application/json body
+func NewArchiveProjectRequest(server string, projectKey string, body ArchiveProjectJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewArchiveProjectRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewArchiveProjectRequestWithBody constructs an http.Request for the ArchiveProject method, with any body, and a specified content type
+func NewArchiveProjectRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/archive"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRestoreProjectRequest calls the generic RestoreProject builder with application/json body
+func NewRestoreProjectRequest(server string, projectKey string, body RestoreProjectJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRestoreProjectRequestWithBody(server, projectKey, "application/json", bodyReader)
+}
+
+// NewRestoreProjectRequestWithBody constructs an http.Request for the RestoreProject method, with any body, and a specified content type
+func NewRestoreProjectRequestWithBody(server string, projectKey string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/restore"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetProjectSummaryRequest constructs an http.Request for the GetProjectSummary method
+func NewGetProjectSummaryRequest(server string, projectKey string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0 + "/summary"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewStopWorkRequest calls the generic StopWork builder with application/json body
 func NewStopWorkRequest(server string, body StopWorkJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -1997,6 +2265,18 @@ func NewGetTasksRequest(server string, params *GetTasksParams) (*http.Request, e
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.Archived != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "archived", *params.Archived, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.Grouping != nil {
 
@@ -2274,6 +2554,53 @@ func NewRenameTaskRequestWithBody(server string, id string, contentType string, 
 	}
 
 	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewArchiveTaskRequest calls the generic ArchiveTask builder with application/json body
+func NewArchiveTaskRequest(server string, id string, body ArchiveTaskJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewArchiveTaskRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewArchiveTaskRequestWithBody constructs an http.Request for the ArchiveTask method, with any body, and a specified content type
+func NewArchiveTaskRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/archive"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -2910,6 +3237,40 @@ func NewEditQueuedMessageRequestWithBody(server string, id string, item int64, c
 	return req, nil
 }
 
+// NewRestoreTaskRequest constructs an http.Request for the RestoreTask method
+func NewRestoreTaskRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/restore"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewChangeSettingsRequest calls the generic ChangeSettings builder with application/json body
 func NewChangeSettingsRequest(server string, id string, body ChangeSettingsJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -3447,6 +3808,31 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetOperationWithResponse(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*GetOperationResponse, error)
 
+	// ArchiveProjectWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/archive (the `ArchiveProject` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ArchiveProjectWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ArchiveProjectResponse, error)
+
+	// ArchiveProjectWithResponse performs a POST /api/v1/web/projects/{projectKey}/archive (the `ArchiveProject` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ArchiveProjectWithResponse(ctx context.Context, projectKey string, body ArchiveProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*ArchiveProjectResponse, error)
+
+	// RestoreProjectWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RestoreProjectWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RestoreProjectResponse, error)
+
+	// RestoreProjectWithResponse performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	RestoreProjectWithResponse(ctx context.Context, projectKey string, body RestoreProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*RestoreProjectResponse, error)
+
+	// GetProjectSummaryWithResponse performs a GET /api/v1/web/projects/{projectKey}/summary (the `GetProjectSummary` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetProjectSummaryWithResponse(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*GetProjectSummaryResponse, error)
+
 	// StopWorkWithBodyWithResponse performs a POST /api/v1/web/stops (the `StopWork` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -3500,6 +3886,16 @@ type ClientWithResponsesInterface interface {
 	// RenameTaskWithResponse performs a PATCH /api/v1/web/tasks/{id} (the `RenameTask` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	RenameTaskWithResponse(ctx context.Context, id string, body RenameTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*RenameTaskResponse, error)
+
+	// ArchiveTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ArchiveTaskWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ArchiveTaskResponse, error)
+
+	// ArchiveTaskWithResponse performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ArchiveTaskWithResponse(ctx context.Context, id string, body ArchiveTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*ArchiveTaskResponse, error)
 
 	// GetChangesWithResponse performs a GET /api/v1/web/tasks/{id}/changes (the `GetChanges` operationId) request.
 	//
@@ -3583,6 +3979,11 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	EditQueuedMessageWithBodyWithResponse(ctx context.Context, id string, item int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EditQueuedMessageResponse, error)
+
+	// RestoreTaskWithResponse performs a POST /api/v1/web/tasks/{id}/restore (the `RestoreTask` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RestoreTaskWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*RestoreTaskResponse, error)
 
 	// ChangeSettingsWithBodyWithResponse performs a PATCH /api/v1/web/tasks/{id}/settings (the `ChangeSettings` operationId) request,
 	// with any type of body and a specified content type.
@@ -4520,6 +4921,185 @@ func (r GetOperationResponse) ContentType() string {
 	return ""
 }
 
+type ArchiveProjectResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTaskLifecycleResult
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebActiveWorkConflict
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ArchiveProjectResponse) GetJSON200() *WebTaskLifecycleResult {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ArchiveProjectResponse) GetJSON404() *WebCommandError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ArchiveProjectResponse) GetJSON409() *WebActiveWorkConflict {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ArchiveProjectResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ArchiveProjectResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ArchiveProjectResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ArchiveProjectResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ArchiveProjectResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RestoreProjectResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTaskLifecycleResult
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RestoreProjectResponse) GetJSON200() *WebTaskLifecycleResult {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r RestoreProjectResponse) GetJSON404() *WebCommandError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RestoreProjectResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r RestoreProjectResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r RestoreProjectResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RestoreProjectResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RestoreProjectResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RestoreProjectResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetProjectSummaryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebProjectSummary
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetProjectSummaryResponse) GetJSON200() *WebProjectSummary {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetProjectSummaryResponse) GetJSON404() *WebCommandError {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetProjectSummaryResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetProjectSummaryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetProjectSummaryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetProjectSummaryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetProjectSummaryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type StopWorkResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4920,6 +5500,68 @@ func (r RenameTaskResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RenameTaskResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ArchiveTaskResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTaskLifecycleResult
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebActiveWorkConflict
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ArchiveTaskResponse) GetJSON200() *WebTaskLifecycleResult {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ArchiveTaskResponse) GetJSON404() *WebCommandError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ArchiveTaskResponse) GetJSON409() *WebActiveWorkConflict {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ArchiveTaskResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r ArchiveTaskResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ArchiveTaskResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ArchiveTaskResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ArchiveTaskResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -5726,6 +6368,68 @@ func (r EditQueuedMessageResponse) ContentType() string {
 	return ""
 }
 
+type RestoreTaskResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTaskLifecycleResult
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RestoreTaskResponse) GetJSON200() *WebTaskLifecycleResult {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r RestoreTaskResponse) GetJSON404() *WebCommandError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RestoreTaskResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r RestoreTaskResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r RestoreTaskResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RestoreTaskResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RestoreTaskResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RestoreTaskResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ChangeSettingsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5795,6 +6499,8 @@ type GetStopScopeResponse struct {
 	JSON200 *WebStopScope
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *WebCommandError
 }
@@ -5807,6 +6513,11 @@ func (r GetStopScopeResponse) GetJSON200() *WebStopScope {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r GetStopScopeResponse) GetJSON404() *WebCommandError {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetStopScopeResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -6342,6 +7053,61 @@ func (c *ClientWithResponses) GetOperationWithResponse(ctx context.Context, oper
 	return ParseGetOperationResponse(rsp)
 }
 
+// ArchiveProjectWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/archive (the `ArchiveProject` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ArchiveProjectWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ArchiveProjectResponse, error) {
+	rsp, err := c.ArchiveProjectWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseArchiveProjectResponse(rsp)
+}
+
+// ArchiveProjectWithResponse performs a POST /api/v1/web/projects/{projectKey}/archive (the `ArchiveProject` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ArchiveProjectWithResponse(ctx context.Context, projectKey string, body ArchiveProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*ArchiveProjectResponse, error) {
+	rsp, err := c.ArchiveProject(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseArchiveProjectResponse(rsp)
+}
+
+// RestoreProjectWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RestoreProjectWithBodyWithResponse(ctx context.Context, projectKey string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RestoreProjectResponse, error) {
+	rsp, err := c.RestoreProjectWithBody(ctx, projectKey, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRestoreProjectResponse(rsp)
+}
+
+// RestoreProjectWithResponse performs a POST /api/v1/web/projects/{projectKey}/restore (the `RestoreProject` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RestoreProjectWithResponse(ctx context.Context, projectKey string, body RestoreProjectJSONRequestBody, reqEditors ...RequestEditorFn) (*RestoreProjectResponse, error) {
+	rsp, err := c.RestoreProject(ctx, projectKey, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRestoreProjectResponse(rsp)
+}
+
+// GetProjectSummaryWithResponse performs a GET /api/v1/web/projects/{projectKey}/summary (the `GetProjectSummary` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetProjectSummaryWithResponse(ctx context.Context, projectKey string, reqEditors ...RequestEditorFn) (*GetProjectSummaryResponse, error) {
+	rsp, err := c.GetProjectSummary(ctx, projectKey, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProjectSummaryResponse(rsp)
+}
+
 // StopWorkWithBodyWithResponse performs a POST /api/v1/web/stops (the `StopWork` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -6454,6 +7220,28 @@ func (c *ClientWithResponses) RenameTaskWithResponse(ctx context.Context, id str
 		return nil, err
 	}
 	return ParseRenameTaskResponse(rsp)
+}
+
+// ArchiveTaskWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ArchiveTaskWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ArchiveTaskResponse, error) {
+	rsp, err := c.ArchiveTaskWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseArchiveTaskResponse(rsp)
+}
+
+// ArchiveTaskWithResponse performs a POST /api/v1/web/tasks/{id}/archive (the `ArchiveTask` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ArchiveTaskWithResponse(ctx context.Context, id string, body ArchiveTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*ArchiveTaskResponse, error) {
+	rsp, err := c.ArchiveTask(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseArchiveTaskResponse(rsp)
 }
 
 // GetChangesWithResponse performs a GET /api/v1/web/tasks/{id}/changes (the `GetChanges` operationId) request.
@@ -6633,6 +7421,17 @@ func (c *ClientWithResponses) EditQueuedMessageWithBodyWithResponse(ctx context.
 		return nil, err
 	}
 	return ParseEditQueuedMessageResponse(rsp)
+}
+
+// RestoreTaskWithResponse performs a POST /api/v1/web/tasks/{id}/restore (the `RestoreTask` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RestoreTaskWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*RestoreTaskResponse, error) {
+	rsp, err := c.RestoreTask(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRestoreTaskResponse(rsp)
 }
 
 // ChangeSettingsWithBodyWithResponse performs a PATCH /api/v1/web/tasks/{id}/settings (the `ChangeSettings` operationId) request,
@@ -7405,6 +8204,140 @@ func ParseGetOperationResponse(rsp *http.Response) (*GetOperationResponse, error
 	return response, nil
 }
 
+// ParseArchiveProjectResponse parses an HTTP response from a ArchiveProjectWithResponse call
+func ParseArchiveProjectResponse(rsp *http.Response) (*ArchiveProjectResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ArchiveProjectResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTaskLifecycleResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebActiveWorkConflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRestoreProjectResponse parses an HTTP response from a RestoreProjectWithResponse call
+func ParseRestoreProjectResponse(rsp *http.Response) (*RestoreProjectResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RestoreProjectResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTaskLifecycleResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetProjectSummaryResponse parses an HTTP response from a GetProjectSummaryWithResponse call
+func ParseGetProjectSummaryResponse(rsp *http.Response) (*GetProjectSummaryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetProjectSummaryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebProjectSummary
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseStopWorkResponse parses an HTTP response from a StopWorkWithResponse call
 func ParseStopWorkResponse(rsp *http.Response) (*StopWorkResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -7689,6 +8622,53 @@ func ParseRenameTaskResponse(rsp *http.Response) (*RenameTaskResponse, error) {
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseArchiveTaskResponse parses an HTTP response from a ArchiveTaskWithResponse call
+func ParseArchiveTaskResponse(rsp *http.Response) (*ArchiveTaskResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ArchiveTaskResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTaskLifecycleResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebActiveWorkConflict
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -8326,6 +9306,53 @@ func ParseEditQueuedMessageResponse(rsp *http.Response) (*EditQueuedMessageRespo
 	return response, nil
 }
 
+// ParseRestoreTaskResponse parses an HTTP response from a RestoreTaskWithResponse call
+func ParseRestoreTaskResponse(rsp *http.Response) (*RestoreTaskResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RestoreTaskResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTaskLifecycleResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseChangeSettingsResponse parses an HTTP response from a ChangeSettingsWithResponse call
 func ParseChangeSettingsResponse(rsp *http.Response) (*ChangeSettingsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -8400,6 +9427,13 @@ func ParseGetStopScopeResponse(rsp *http.Response) (*GetStopScopeResponse, error
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest WebCommandError
