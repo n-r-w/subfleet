@@ -1,5 +1,5 @@
 import { Button, Popover } from 'antd';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { Chat } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { Workbench } from '../state/useWorkbench';
@@ -7,6 +7,8 @@ import { abbreviateHomePath, attributed, stoppedChat } from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import { RenameChat } from './ManagedControls';
+import { TaskLifecycleMenu } from './TaskLifecycleMenu';
+import type { TaskLifecycle } from './useTaskLifecycle';
 
 function status({ chat, task }: TaskState) {
   if (!chat) return undefined;
@@ -45,6 +47,8 @@ export function TaskHeader({
   work,
   current,
   stop,
+  lifecycle,
+  recovery,
   jumpToLatest,
 }: {
   homePath?: string;
@@ -52,10 +56,12 @@ export function TaskHeader({
   work: Workbench;
   current: boolean;
   stop: ReactNode;
+  lifecycle: TaskLifecycle;
+  recovery: RefObject<HTMLButtonElement | null>;
   jumpToLatest?: () => void;
 }) {
   const { task, chat } = snapshot;
-  const label = status(snapshot);
+  const label = task.archived ? 'Archived' : status(snapshot);
   const state = iconState(snapshot);
   const name = title(snapshot);
   const untitled = task.kind === 'managed' && task.title === task.configuration;
@@ -70,16 +76,17 @@ export function TaskHeader({
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}
-        {chat ? (
+        {chat && !task.archived ? (
           <RenameChat
             id={task.id}
             title={task.title}
             untitled={untitled}
+            requestRename={lifecycle.rename}
             work={work}
             current={current}
           />
         ) : (
-          <strong title={name}>{name}</strong>
+          <strong title={name}>{untitled ? 'New chat' : name}</strong>
         )}
         <span className="sf-task-head-actions">
           {label && (
@@ -87,8 +94,9 @@ export function TaskHeader({
               {label}
             </span>
           )}
-          {chat?.status === 'failed' && chat.can_open && !chat.can_send && (
+          {!task.archived && chat?.status === 'failed' && chat.can_open && !chat.can_send && (
             <Button
+              ref={recovery}
               size="small"
               type="primary"
               disabled={!current || !work.enabled || work.blocksOpen(task.id)}
@@ -97,7 +105,8 @@ export function TaskHeader({
               {chat.attempt_id ? 'Resume chat' : 'Retry launch'}
             </Button>
           )}
-          {chat && stop}
+          {!task.archived && chat && stop}
+          {!task.archived && <TaskLifecycleMenu task={task} lifecycle={lifecycle} />}
           {jumpToLatest && (
             <Button
               className="sf-latest"
@@ -144,7 +153,7 @@ export function TaskHeader({
               value && value !== (untitled ? 'New chat' : name) && values.indexOf(value) === i,
           )
           .join(' · ')}
-        {task.active_count > 0 && (
+        {!task.archived && task.active_count > 0 && (
           <span className="sf-running" data-state="active">
             {task.active_count} active
           </span>
@@ -164,7 +173,16 @@ function failureSummary(chat: Chat) {
   return 'The chat could not continue.';
 }
 
-export function ChatNotice({ chat, empty }: { chat?: Chat; empty: boolean }) {
+// Display history and failures without inviting input in a read-only chat.
+export function ChatNotice({
+  chat,
+  empty,
+  archived,
+}: {
+  chat?: Chat;
+  empty: boolean;
+  archived: boolean;
+}) {
   // A reopened handle can retain the previous turn's outcome without its diagnostic.
   const failed = chat?.status === 'failed' || !!chat?.error;
   if (!empty && !failed) return null;
@@ -173,7 +191,11 @@ export function ChatNotice({ chat, empty }: { chat?: Chat; empty: boolean }) {
       {chat && failed ? (
         <div role="alert" className="sf-failure">
           <strong>{failureSummary(chat)}</strong>
-          {!chat.can_send && !chat.can_open && !chat.stopping && ' Start a new chat to continue.'}
+          {!archived &&
+            !chat.can_send &&
+            !chat.can_open &&
+            !chat.stopping &&
+            ' Start a new chat to continue.'}
           {chat.error && (
             <details>
               <DisclosureSummary>Technical details</DisclosureSummary>
@@ -181,6 +203,8 @@ export function ChatNotice({ chat, empty }: { chat?: Chat; empty: boolean }) {
             </details>
           )}
         </div>
+      ) : archived ? (
+        'No recorded events'
       ) : chat?.status === 'starting' ? (
         <div className="sf-preparing">Preparing chat…</div>
       ) : (chat?.status === 'released' || chat?.status === 'ready') &&

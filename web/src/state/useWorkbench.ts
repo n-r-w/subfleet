@@ -2,9 +2,33 @@ import { useQueryClient } from '@tanstack/react-query';
 import { get, set } from 'idb-keyval';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, fetchReceipt, submit } from '../api/client';
-import type { ImagePart, Intent, PendingMessage, Receipt } from '../api/types';
+import type { Intent, Receipt } from '../api/types';
 import type { TaskState } from './taskHistory';
 import { usePreference } from './usePreference';
+import {
+  blocking,
+  blocksOpen,
+  type Draft,
+  type Edit,
+  failures,
+  keyOf,
+  type Local,
+  matchesTaskKey,
+  type Operation,
+  orphanedJournal,
+  queueEdit,
+  type Typing,
+  withoutTasks,
+} from './workbenchJournal';
+
+export {
+  type Attachment,
+  type Draft,
+  type Edit,
+  type Operation,
+  queueEdit,
+  stopKey,
+} from './workbenchJournal';
 
 function randomId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
@@ -12,115 +36,10 @@ function randomId() {
   ).join('');
 }
 
-export type Attachment = ImagePart | { id: string; file: File };
-export type Draft = {
-  text: string;
-  images: Attachment[];
-  // Prompt entries retain their kind across local persistence and retry.
-  command?: { command: string; epoch: number; capability_revision: number; kind?: 'prompt_bound' };
-};
-// Local draft bound to a single saved revision under a queue-wide hold.
-export type Edit = Draft & {
-  // Pending message ID.
-  item: number;
-  // Version displayed when selecting the row.
-  revision: number;
-  // Successful pause operation, retained across local row switches.
-  owner: string;
-  // Queue snapshot at acquisition, before the pause advanced the queue revision.
-  beforePause: number;
-};
-// Start from saved content, never from another row's unsaved draft.
-export function queueEdit(
-  { id, text, images, revision, binding }: PendingMessage,
-  owner: string,
-  beforePause: number,
-): Edit {
-  const command = binding
-    ? {
-        command: binding.token,
-        kind: binding.kind,
-        epoch: binding.epoch,
-        capability_revision: binding.capability_revision,
-      }
-    : undefined;
-  return { item: id, text, images, revision, owner, beforePause, command };
-}
-type Typing = {
-  id: string;
-  text: string;
-  command?: Draft['command'];
-  parts: string[];
-  item?: number;
-  revision?: number;
-};
-export type Operation = {
-  id: string;
-  intent: Intent;
-  receipt?: Receipt;
-  error?: string;
-  source?: Draft;
-};
-type Local = {
-  drafts: Record<string, Draft>;
-  edits: Record<string, Edit>;
-  pending: Record<string, Operation>;
-  created?: string;
-  stops?: Record<string, { id: string; generation: string }>;
-  failed?: Record<string, Operation[]>;
-};
-// Interruptions must remain available even while a submission is unanswered.
-export function stopKey(task: string, session?: string) {
-  return JSON.stringify(['stop', task, session]);
-}
-function keyOf(intent: Intent) {
-  if (intent.kind === 'stop') return stopKey(intent.task, intent.body.session_id);
-  return intent.kind === 'create' ? 'create' : intent.task;
-}
-
-// Only an unresolved HTTP intent locks mutations. Once admitted, a turn
-// may still be awaiting native delivery while the operator appends work.
-function blocking(state: Local, key: string) {
-  const unresolved = Object.values(state.pending).filter(
-    (op) => !op.receipt && keyOf(op.intent) === key,
-  );
-  // A content-free reopen may be needed before retrying the original Send.
-  return unresolved.find((op) => op.intent.kind === 'open') ?? unresolved[0];
-}
-
-function blocksOpen(op?: Operation) {
-  return !!op && !(op.intent.kind === 'send' && op.error);
-}
-
-function failures(state: Local, key: string, op: Operation, failed: boolean) {
-  // A different draft or a content-free mutation never consumes recoverable input.
-  const keep = (state.failed?.[key] ?? []).filter(
-    (old) => old.source && old.source !== op.source && old.receipt?.delivery !== 'acknowledged',
-  );
-  if (failed) keep.push(op);
-  return { ...state.failed, [key]: keep };
-}
-
 const tabKey = 'subfleet:tab';
 const liveKey = 'subfleet:live-tab';
 
-// A copied tab and a reload after a renderer crash both lack a clean handoff.
-// Silence permits reading a snapshot, never taking ownership of its journal.
-async function orphanedJournal(tab: string) {
-  const probe = new BroadcastChannel(`workbench:${tab}`);
-  const alive = await new Promise<boolean>((resolve) => {
-    const timeout = setTimeout(() => resolve(false), 200);
-    probe.onmessage = ({ data }) => {
-      if (data !== 'owned') return;
-      clearTimeout(timeout);
-      resolve(true);
-    };
-    probe.postMessage('probe');
-  });
-  probe.close();
-  if (!alive) return get<Local>(`workbench:${tab}`);
-}
-
+// Tab-local recovery state and managed mutations used by Workbench views.
 export type Workbench = ReturnType<typeof useWorkbench>;
 
 export function useWorkbench(live: boolean, snapshot?: TaskState) {
@@ -135,6 +54,8 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
   const key = useRef('');
   const sending = useRef(new Set<string>());
   const typing = useRef<Typing | undefined>(undefined);
+  // Deletion can arrive before the asynchronous journal handoff has completed.
+  const restoringDeletes = useRef<Set<string> | null>(new Set());
 
   const unavailable = useCallback((error: unknown) => {
     setStorageError(
@@ -217,8 +138,13 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
         sessionStorage.removeItem(key.current);
       }
       if (!active) return;
-      current.current = saved;
-      setLocal(saved);
+      const deleted = restoringDeletes.current;
+      restoringDeletes.current = null;
+      const recovered = deleted?.size ? withoutTasks(saved, deleted) : saved;
+      current.current = recovered;
+      setLocal(recovered);
+      if (recovered !== saved) await set(key.current, recovered);
+      if (!active) return;
       setReady(true);
     }
     // Reload can abort IndexedDB writes queued behind large image blobs.
@@ -261,6 +187,24 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
     },
     [unavailable],
   );
+
+  // Clear a confirmed deletion synchronously so late receipts cannot settle it.
+  function purgeTasks(taskIds: string[]) {
+    const ids = new Set(taskIds);
+    if (typing.current && ids.has(typing.current.id)) typing.current = undefined;
+    if (restoringDeletes.current) {
+      for (const id of ids) restoringDeletes.current.add(id);
+      return;
+    }
+    const state = current.current;
+    for (const [key, stop] of Object.entries(state.stops ?? {})) {
+      if (matchesTaskKey(key, ids)) client.removeQueries({ queryKey: ['stopReceipt', stop.id] });
+    }
+    setErrors((previous) =>
+      Object.fromEntries(Object.entries(previous).filter(([key]) => !matchesTaskKey(key, ids))),
+    );
+    void save(withoutTasks(state, ids));
+  }
 
   const draft = useCallback(
     (id: string, value: Draft) => {
@@ -461,6 +405,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
       if (!(await save({ ...state, pending: { ...state.pending, [op.id]: op } }))) {
         // This request never left the browser. Preserve newer edits and, for
         // an explicit retry, the original unresolved operation.
+        if (current.current.pending[op.id] !== op) return;
         const pending = { ...current.current.pending };
         if (retry) pending[op.id] = retry;
         else delete pending[op.id];
@@ -468,6 +413,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
         setLocal(current.current);
         return;
       }
+      if (current.current.pending[op.id] !== op) return;
       const receipt = await submit(intent, op.id);
       if (current.current.pending[op.id] !== op) return;
       reconcile(op, receipt);
@@ -543,6 +489,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
     sending: sendingMode,
     run,
     acknowledgeCreation,
+    purgeTasks,
     report,
   };
 }

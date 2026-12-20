@@ -1,34 +1,37 @@
 import { ArrowLeftOutlined } from '@ant-design/icons';
-import { replaceEqualDeep, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router';
-import { ApiError, fetchSessionDetail, postReload } from '../api/client';
-import type { SessionDetailCache } from '../api/types';
-import { mergeSessionDetailSnapshot, visibleTranscriptEntries } from '../state/sessionCache';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useParams } from 'react-router';
+import { ApiError, postReload } from '../api/client';
+import type { SessionDetailCache, TasksDeleted } from '../api/types';
+import { visibleTranscriptEntries } from '../state/sessionCache';
+import type { TaskState } from '../state/taskHistory';
 import type { ThemeMode } from '../state/theme';
 import { useLinkedEntries } from '../state/useAvailableFiles';
 import { useOutcomes } from '../state/useOutcomes';
 import { usePanels } from '../state/usePanels';
 import { useReview } from '../state/useReview';
+import { useRefreshSessionDetail, useSessionDetail } from '../state/useSessionDetail';
 import { useTask } from '../state/useTask';
-import { sessionDetailQueryKey, useWebStream } from '../state/useWebStream';
+import { useWebStream } from '../state/useWebStream';
 import { useWorkbench } from '../state/useWorkbench';
 import { stoppedChat } from '../utils/format';
 import { ChangeList, DiffView, useBranches, useCheckout } from './Changes';
-import { Chats, useChatList } from './Chats';
+import { Chats } from './Chats';
 import { sessionLabel } from './Delegation';
 import { FileViewerDrawer } from './fileviewer/FileViewerDrawer';
-
 import type { HistoryPositions } from './History';
 import { Launch } from './Launch';
 import { Panel } from './Panel';
 import { SessionHeader } from './SessionHeader';
 import { BranchStop } from './Stop';
 import { Inspector, Timeline } from './TaskActivity';
-
+import { LifecycleModal } from './TaskLifecycleMenu';
 import { TopBar } from './TopBar';
 import { type TranscriptPosition, TranscriptView } from './TranscriptView';
+import { useChatList } from './useChatList';
+import { type SidebarView, useTaskLifecycle } from './useTaskLifecycle';
 
 export interface MonitorShellProps {
   themeMode: ThemeMode;
@@ -37,60 +40,21 @@ export interface MonitorShellProps {
 
 export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { taskId, sessionId } = useParams();
+  const locationKey = useLocation().key;
+  const [leavingDeleted, setLeavingDeleted] = useState<string>();
 
   const panels = usePanels();
-  const chatList = useChatList();
-  const { homePath } = chatList;
   const [positions] = useState(() => new Map<string, TranscriptPosition>());
   const review = useRef<HTMLElement>(null);
   const inspectorButton = useRef<HTMLButtonElement>(null);
 
   const queryClient = useQueryClient();
-  const sessionDetailQuery = useQuery({
-    queryKey: sessionId ? sessionDetailQueryKey(sessionId) : (['sessionDetail', null] as const),
-    enabled: Boolean(sessionId),
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retry: (failureCount, error) => {
-      if (error instanceof ApiError && (error.status === 404 || error.status === 400)) {
-        return false;
-      }
-      return failureCount < 1;
-    },
-    queryFn: async ({ signal }) => {
-      if (!sessionId) {
-        throw new Error('session id is required');
-      }
-      const raw = await fetchSessionDetail(sessionId, signal);
-      const existing = queryClient.getQueryData<SessionDetailCache>(
-        sessionDetailQueryKey(sessionId),
-      );
-      return mergeSessionDetailSnapshot(existing, raw);
-    },
-  });
-
-  const sessionDetail = sessionDetailQuery.data;
-  const detailNotFound =
-    sessionDetailQuery.error instanceof ApiError && sessionDetailQuery.error.status === 404;
-
-  // A quiet cached transcript may still contain expired native links. Refresh only on entry.
-  useEffect(() => {
-    if (!sessionId) return;
-    const queryKey = sessionDetailQueryKey(sessionId);
-    const cached = queryClient.getQueryData<SessionDetailCache>(queryKey);
-    if (
-      cached?.entryIndices.some((index) => {
-        const entry = cached.entriesByIndex[index];
-        return entry?.file_links?.length || entry?.tool_args?.some((arg) => arg.file_links?.length);
-      })
-    ) {
-      void queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false });
-    }
-  }, [queryClient, sessionId]);
-
+  const detail = useSessionDetail(leavingDeleted === locationKey ? undefined : sessionId);
+  const { sessionDetail, detailNotFound, sessionDetailQuery } = detail;
   const owner = sessionDetail?.session.root_orchestrator_id;
   const id = taskId || owner;
+  const chatList = useChatList(id);
+  const { homePath } = chatList;
   const {
     query: task,
     loading,
@@ -100,7 +64,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     confirmed,
     readError,
     onReconnect,
-  } = useTask(id);
+  } = useTask(leavingDeleted === locationKey ? undefined : id);
   const snapshot = task.data;
   const [historyPositions] = useState<HistoryPositions>(() => new Map());
   const { connectionState, reconnectNow } = useWebStream({
@@ -108,6 +72,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     onReconnect,
     taskId: snapshot?.task.id,
     reset,
+    onTasksDeleted,
   });
 
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
@@ -117,6 +82,68 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { unseen, error } = useOutcomes(snapshot);
   const { chats, activity, overlay, dismiss } = panels;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
+  const lifecycle = useTaskLifecycle({
+    chatList,
+    selected: id,
+    project: snapshot?.task.project.key,
+    dismiss,
+    reconcileDeleted,
+  });
+  const removedPositions = useRef(new Set<string>());
+
+  // A confirmed deletion has the same effects regardless of its source.
+  function reconcileDeleted(ids: string[], previous?: SidebarView) {
+    if (!ids.length) return;
+    const deleted = new Set(ids);
+    if (id && deleted.has(id)) {
+      setLeavingDeleted(locationKey);
+      lifecycle.redirectRemoved(ids, previous);
+    }
+    work.purgeTasks(ids);
+    const sessions = new Set<string>(ids);
+    if (sessionId && id && deleted.has(id)) sessions.add(sessionId);
+    for (const task of ids) {
+      const cached = queryClient.getQueryData<TaskState>(['task', task]);
+      for (const session of cached?.sessions ?? []) sessions.add(session.id);
+      reset.delete(task);
+      historyPositions.delete(task);
+    }
+    const sessionQueries = queryClient.getQueriesData<SessionDetailCache>({
+      queryKey: ['sessionDetail'],
+    });
+    for (const [[, key], cached] of sessionQueries) {
+      if (typeof key === 'string' && cached && deleted.has(cached.session.root_orchestrator_id))
+        sessions.add(key);
+    }
+    const predicate = ({ queryKey: [family, key] }: { queryKey: readonly unknown[] }) =>
+      typeof key === 'string' &&
+      (family === 'sessionDetail'
+        ? sessions.has(key)
+        : (family === 'task' || family === 'earlier' || family === 'stopScope') &&
+          deleted.has(key));
+    void queryClient.cancelQueries({ predicate });
+    queryClient.removeQueries({ predicate });
+    for (const session of sessions) {
+      positions.delete(session);
+      if (session === sessionId) removedPositions.current.add(session);
+    }
+    lifecycle.refresh();
+  }
+  function onTasksDeleted(event: TasksDeleted) {
+    reconcileDeleted(event.task_ids);
+  }
+  // Transcript cleanup saves its last position on unmount; that final write is also discarded.
+  useLayoutEffect(() => {
+    for (const session of removedPositions.current) {
+      if (session === sessionId) continue;
+      positions.delete(session);
+      removedPositions.current.delete(session);
+    }
+  }, [positions, sessionId]);
+  const reconcileMissing = useEffectEvent((missing: string) => reconcileDeleted([missing]));
+  useEffect(() => {
+    if (id && task.error instanceof ApiError && task.error.status === 404) reconcileMissing(id);
+  }, [id, task.error]);
   const failures = [...unseen.values()].filter((label) => label === 'Failed').length;
   const route = useReview(id, sessionId);
   const reviewing = !!sessionId || !!route.path;
@@ -131,41 +158,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     dismiss();
     route.select(target);
   };
-  // A verified action can settle without advancing the native session sequence.
-  // Don't abort an in-flight read for every new frame; catch up after it returns.
-  const summary = snapshot?.sessions.find((session) => session.id === sessionId);
-  const selected = sessionDetail?.session;
-  // Native output may only be reflected in the snapshot's session summary.
-  // Never apply that summary at a newer, unrelated streaming cursor.
-  const changed =
-    summary &&
-    selected &&
-    (summary.updated_at !== selected.updated_at ||
-      summary.last_activity_at !== selected.last_activity_at ||
-      summary.status !== selected.status ||
-      summary.waiting !== selected.waiting ||
-      summary.has_write_fault !== selected.has_write_fault ||
-      replaceEqualDeep(summary.write_fault, selected.write_fault) !== summary.write_fault ||
-      replaceEqualDeep(summary.failure, selected.failure) !== summary.failure);
-  const cursor = Math.max(
-    sessionId ? (snapshot?.history.sessionCursors.get(sessionId) ?? 0) : 0,
-    changed ? (snapshot?.snapshotCursor ?? 0) : 0,
-  );
-  const { refetch, isFetching } = sessionDetailQuery;
-  // A live fault can change at the same cursor. A racing detail read can also
-  // be newer than the summary: reconcile once per signal, not until equal.
-  const requested = useRef<{ cursor: number; summary: typeof summary } | undefined>(undefined);
-  useEffect(() => {
-    if (!sessionDetail || owner !== id || detailNotFound) return;
-    if (sessionDetail.cursor > cursor || (sessionDetail.cursor === cursor && !changed)) {
-      requested.current = undefined;
-      return;
-    }
-    const last = requested.current;
-    if (isFetching || (last?.cursor === cursor && last.summary === summary)) return;
-    requested.current = { cursor, summary };
-    void refetch();
-  }, [cursor, summary, changed, sessionDetail, owner, id, detailNotFound, isFetching, refetch]);
+  useRefreshSessionDetail(detail, snapshot, id, sessionId);
+  const { refetch } = sessionDetailQuery;
 
   const returnFocus = useRef<Element | null>(null);
   useLayoutEffect(() => {
@@ -187,7 +181,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         event.key !== 'Escape' ||
         event.defaultPrevented ||
         route.files.length ||
-        Array.from(document.querySelectorAll('[role="dialog"]')).some(
+        Array.from(document.querySelectorAll('[role="dialog"], [role="menu"]')).some(
           (dialog) =>
             dialog.checkVisibility?.({ visibilityProperty: true }) ?? !dialog.closest('[hidden]'),
         )
@@ -200,7 +194,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     return () => window.removeEventListener('keydown', handleEscape);
   });
   const branchChat =
-    snapshot?.task.kind === 'managed' && owner === snapshot.task.id && !detailNotFound
+    snapshot?.task.kind === 'managed' &&
+    !snapshot.task.archived &&
+    owner === snapshot.task.id &&
+    !detailNotFound
       ? snapshot.chat
       : undefined;
   const sessionErrorMessage = sessionDetailQuery.error?.message;
@@ -276,6 +273,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
 
   return (
     <div className="sf-app-shell">
+      {lifecycle.noticeHolder}
+      <LifecycleModal lifecycle={lifecycle} />
       <TopBar
         connectionState={connectionState}
         themeMode={themeMode}
@@ -312,6 +311,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         <Panel panel={chats} inert={overlay === 'Activity'}>
           <Chats
             chatList={chatList}
+            lifecycle={lifecycle}
             selectedStopped={stoppedChat(snapshot?.chat)}
             branch={branch}
             launch={<Launch homePath={homePath} work={work} dismiss={dismiss} />}
@@ -345,6 +345,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   homePath={homePath}
                   snapshot={snapshot}
                   work={work}
+                  lifecycle={lifecycle}
                   positions={historyPositions}
                   onFile={route.openFile}
                   current={confirmed}

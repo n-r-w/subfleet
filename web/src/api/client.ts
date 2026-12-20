@@ -1,4 +1,6 @@
 import type {
+  ActiveWorkConflict,
+  ArchiveRequest,
   Changes,
   Diff,
   DirectoryListing,
@@ -7,13 +9,18 @@ import type {
   LaunchOptions,
   Mentions,
   PauseQueueBody,
+  ProjectDeleteScope,
+  ProjectRestoreRequest,
+  ProjectSummary,
   Receipt,
   ReloadResult,
   Resolution,
   ReviewError,
   SessionDetailResponse,
   StopScope,
+  TaskDeleteResult,
   TaskFilters,
+  TaskLifecycleResult,
   TaskOutcomes,
   TaskPage,
   TaskSnapshot,
@@ -33,6 +40,8 @@ export class ApiError extends Error {
     readonly field?: string,
     readonly scope?: StopScope,
     readonly review?: ReviewError,
+    /** Live counts present only on a structured lifecycle conflict. */
+    readonly activeWork?: ActiveWorkConflict,
   ) {
     super(detail);
     this.name = 'ApiError';
@@ -41,7 +50,9 @@ export class ApiError extends Error {
   }
 }
 
+// Error envelopes returned by the Operator API.
 type ParsedError = ErrorDetail &
+  Partial<ActiveWorkConflict> &
   Partial<Omit<WebFileErrorDetail, 'code'>> & {
     code?: WebFileErrorCode | ReviewError['code'];
     field?: string;
@@ -80,6 +91,17 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       detail.field,
       detail.scope,
       detail.code ? (detail as ReviewError) : undefined,
+      response.status === 409 &&
+        typeof detail.running_chats === 'number' &&
+        typeof detail.active_subagents === 'number' &&
+        typeof detail.external_active_sessions === 'number'
+        ? {
+            error: detail.error,
+            running_chats: detail.running_chats,
+            active_subagents: detail.active_subagents,
+            external_active_sessions: detail.external_active_sessions,
+          }
+        : undefined,
     );
   }
   return (await response.json()) as T;
@@ -243,9 +265,74 @@ export function fetchReceipt(operationId: string, signal: AbortSignal) {
 export function fetchTasks(filters: TaskFilters, signal: AbortSignal) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
-    if (value) search.set(key, String(value));
+    if (value || (key === 'archived' && value === false)) search.set(key, String(value));
   }
   return requestJson<TaskPage>(`${tasksUrl}?${search}`, { signal });
+}
+
+// Project lifecycle routes use canonical project keys, including pathless groups.
+const projectsUrl = '/api/v1/web/projects';
+
+// Archive a task, interrupting active work only after explicit confirmation.
+export function archiveTask(id: string, stop_active = false) {
+  const body: ArchiveRequest = { stop_active };
+  return requestJson<TaskLifecycleResult>(
+    `${tasksUrl}/${encodeURIComponent(id)}/archive`,
+    jsonBody(body),
+  );
+}
+
+// Restore one archived task.
+export function restoreTask(id: string) {
+  return requestJson<TaskLifecycleResult>(`${tasksUrl}/${encodeURIComponent(id)}/restore`, {
+    method: 'POST',
+  });
+}
+
+// Permanently delete one task and its Subfleet history.
+export function deleteTask(id: string, stopActive = false) {
+  return requestJson<TaskDeleteResult>(
+    `${tasksUrl}/${encodeURIComponent(id)}?stop_active=${stopActive}`,
+    { method: 'DELETE' },
+  );
+}
+
+// Read authoritative counts without the sidebar's filters or pagination.
+export function fetchProjectSummary(key: string) {
+  return requestJson<ProjectSummary>(`${projectsUrl}/${encodeURIComponent(key)}/summary`, {
+    cache: 'no-store',
+  });
+}
+
+// Archive all active items in a project.
+export function archiveProject(key: string, stop_active = false) {
+  const body: ArchiveRequest = { stop_active };
+  return requestJson<TaskLifecycleResult>(
+    `${projectsUrl}/${encodeURIComponent(key)}/archive`,
+    jsonBody(body),
+  );
+}
+
+// Restore the whole project Archive, or only the specified Undo batch.
+export function restoreProject(key: string, task_ids?: string[]) {
+  const body: ProjectRestoreRequest = { task_ids };
+  return requestJson<TaskLifecycleResult>(
+    `${projectsUrl}/${encodeURIComponent(key)}/restore`,
+    jsonBody(body),
+  );
+}
+
+// Permanently delete the requested project scope.
+export function deleteProject(key: string, scope: ProjectDeleteScope, stopActive = false) {
+  const query = new URLSearchParams({ scope, stop_active: String(stopActive) });
+  return requestJson<TaskDeleteResult>(`${projectsUrl}/${encodeURIComponent(key)}?${query}`, {
+    method: 'DELETE',
+  });
+}
+
+// Permanently delete all archived items without changing active items.
+export function emptyArchive() {
+  return requestJson<TaskDeleteResult>('/api/v1/web/archive', { method: 'DELETE' });
 }
 
 export function fetchTask(id: string, before: number | undefined, signal: AbortSignal) {

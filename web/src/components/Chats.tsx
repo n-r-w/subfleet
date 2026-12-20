@@ -1,22 +1,14 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { Button, Input, Spin } from 'antd';
-import { useEffect, useState } from 'react';
+import { Button, Spin } from 'antd';
 import { useNavigate } from 'react-router';
-import { fetchTasks } from '../api/client';
-import type { TaskCard, TaskFilters } from '../api/types';
-import { useStoredValue } from '../state/usePreference';
+import type { TaskCard } from '../api/types';
 import { taskPath } from '../state/useReview';
-import {
-  abbreviateHomePath,
-  activityStatus,
-  formatShortTime,
-  formatTimestamp,
-} from '../utils/format';
+import { activityStatus, formatShortTime, formatTimestamp } from '../utils/format';
+import { ChatListControls } from './ChatListControls';
 import { Chevron } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
-import { SearchSelect } from './SearchSelect';
-
-const projectLimit = 6;
+import { ProjectLifecycleMenu, TaskLifecycleMenu } from './TaskLifecycleMenu';
+import type { useChatList } from './useChatList';
+import type { TaskLifecycle } from './useTaskLifecycle';
 
 function cardTitle(task: TaskCard) {
   return task.kind === 'managed' && task.title === task.configuration ? '' : task.title;
@@ -120,25 +112,10 @@ function summarizeHiddenActivity(items: TaskCard[], unseen: Map<string, string>)
   return { activeCount, failedCount, unreadCompleted };
 }
 
-function toggle(keys: string[], key: string) {
-  return keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key];
-}
-
-export function useChatList() {
-  const [filters, setFilters] = useState<TaskFilters>({ grouping: 'project' });
-  const list = useInfiniteQuery({
-    queryKey: ['tasks', filters],
-    initialPageParam: 0,
-    queryFn: ({ signal, pageParam }) =>
-      fetchTasks({ ...filters, limit: 30, offset: pageParam }, signal),
-    getNextPageParam: (last, _pages, offset) =>
-      last.has_more ? offset + last.tasks.length : undefined,
-  });
-  return { list, filters, setFilters, homePath: list.data?.pages[0]?.home_path };
-}
-
+// Sidebar for the active workspace and Archive.
 export function Chats({
-  chatList: { list, filters, setFilters, homePath },
+  chatList,
+  lifecycle,
   selectedStopped,
   branch,
   selected,
@@ -149,6 +126,7 @@ export function Chats({
   error,
 }: {
   chatList: ReturnType<typeof useChatList>;
+  lifecycle: TaskLifecycle;
   selectedStopped: boolean;
   branch: (cwd?: string) => string | undefined;
   selected?: string;
@@ -159,168 +137,14 @@ export function Chats({
   error: Error | null;
 }) {
   const navigate = useNavigate();
-  const [search, setSearch] = useState('');
-  const [expanded, setExpanded] = useState(false);
-
-  const [collapsed, setCollapsed] = useStoredValue<string[]>(
-    'subfleet:collapsed-projects',
-    [],
-    (raw) => {
-      const value = JSON.parse(raw);
-      return Array.isArray(value) ? value : [];
-    },
-    JSON.stringify,
-  );
-  const [full, setFull] = useState<string[]>([]);
-  useEffect(() => {
-    const timer = setTimeout(
-      () => setFilters((prev) => ({ ...prev, q: search.trim() || undefined })),
-      200,
-    );
-    return () => clearTimeout(timer);
-  }, [search, setFilters]);
-
-  const pages = list.data?.pages;
-  const first = pages?.[0];
-  const cards = new Map(
-    pages?.flatMap((page) => page.tasks.map((card) => [card.task.id, card] as const)),
-  );
-  const totals = new Map(
-    pages?.flatMap((page) => page.groups.map((group) => [group.key, group.count] as const)),
-  );
-  const groups = new Map<string, TaskCard[]>();
-  for (const { group_key: key, task } of cards.values()) {
-    const group = groups.get(key) ?? [];
-    group.push(task);
-    groups.set(key, group);
-  }
-  const grouped = filters.grouping === 'project';
-  const sections = [...groups].map(([key, items]) => {
-    const project = grouped ? items[0]?.project : undefined;
-    const closed = grouped && collapsed.includes(key);
-    const extra = grouped && !filters.q ? Math.max(0, items.length - projectLimit) : 0;
-    const more = full.includes(key);
-    let visible = items;
-    if (closed) visible = [];
-    else if (extra && !more) {
-      visible = items.slice(0, projectLimit);
-      const current = items.find((task) => task.id === selected);
-      if (current && !visible.includes(current)) visible[projectLimit - 1] = current;
-    }
-    const hidden = closed
-      ? items
-      : visible.length < items.length
-        ? items.filter((task) => !visible.includes(task))
-        : [];
-    const hiddenActivity =
-      grouped && hidden.length > 0 ? summarizeHiddenActivity(hidden, unseen) : undefined;
-    return { key, project, closed, extra, more, visible, hiddenActivity };
-  });
+  const { list, filters, first, sections, totals, grouped, search, archived, archivedCount } =
+    chatList;
   const active = [filters.project, filters.active_workflow, filters.hide_external].filter(
     Boolean,
   ).length;
-  function reset() {
-    setSearch('');
-    setFilters({ grouping: filters.grouping });
-  }
   return (
     <>
-      <div className="sf-chat-tools">
-        <div className="sf-row">
-          {launch}
-          <Input
-            size="small"
-            placeholder="Search chats"
-            aria-label="Search chats"
-            allowClear
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </div>
-        <div className="sf-row">
-          <SearchSelect
-            size="small"
-            searchable={false}
-            popupMatchSelectWidth={false}
-            aria-label="Grouping"
-            value={filters.grouping}
-            onChange={(grouping) =>
-              setFilters({ ...filters, grouping: grouping as TaskFilters['grouping'] })
-            }
-            options={[
-              { value: 'feed', label: 'Recent first' },
-              { value: 'activity', label: 'Activity' },
-              { value: 'project', label: 'Project' },
-            ]}
-          />
-          <Button
-            size="small"
-            aria-expanded={expanded}
-            className={active ? 'sf-toggle-active' : undefined}
-            onClick={() => setExpanded(!expanded)}
-          >
-            Filters{active ? ` · ${active}` : ''}
-          </Button>
-        </div>
-        {expanded && (
-          <>
-            <SearchSelect
-              size="small"
-              aria-label="Project"
-              placeholder="All projects"
-              searchPlaceholder="Filter projects"
-              allowClear
-              listHeight={240}
-              value={filters.project || undefined}
-              onChange={(value) => setFilters({ ...filters, project: value ?? '' })}
-              options={(first?.projects ?? []).map((project) => ({
-                value: project.key,
-                label: project.path
-                  ? `${project.name} · ${abbreviateHomePath(project.path, homePath)}`
-                  : project.name,
-              }))}
-              renderOption={(option) => {
-                const project = first?.projects.find((item) => item.key === option.value);
-                return project ? (
-                  <div className="sf-project-option" title={project.path || project.name}>
-                    <span className="sf-project-name">{project.name}</span>
-                    {project.path && (
-                      <span className="sf-project-path">
-                        {abbreviateHomePath(project.path, homePath)}
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  option.label
-                );
-              }}
-            />
-            <label>
-              <input
-                type="checkbox"
-                checked={!!filters.hide_external}
-                onChange={(event) =>
-                  setFilters({ ...filters, hide_external: event.target.checked })
-                }
-              />{' '}
-              Hide external
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={!!filters.active_workflow}
-                onChange={(event) =>
-                  setFilters({ ...filters, active_workflow: event.target.checked })
-                }
-              />{' '}
-              Active workflow only
-            </label>
-            <Button size="small" disabled={!active && !search.trim()} onClick={reset}>
-              Clear filters
-            </Button>
-          </>
-        )}
-      </div>
+      <ChatListControls chatList={chatList} launch={launch} />
       {error && <div role="alert">Cannot refresh outcomes: {error.message}</div>}
       {list.error && (
         <div role="alert">
@@ -332,118 +156,135 @@ export function Chats({
       )}
       <div className="sf-scroll" key={JSON.stringify(filters)}>
         {list.isLoading && <Spin />}
-        {first && !first.total && <div className="sf-empty-pad">No chats yet</div>}
+        {first && !first.total && (
+          <div className="sf-empty-pad">{archived ? 'Archive is empty' : 'No chats yet'}</div>
+        )}
         {first && first.total > 0 && !first.matching && (
           <div className="sf-empty-pad">
-            <p>No matching chats</p>
-            <Button size="small" disabled={!active && !search.trim()} onClick={reset}>
-              Clear filters
+            <p>{archived ? 'No matching archived items' : 'No matching chats'}</p>
+            <Button
+              size="small"
+              disabled={!archived && !active && !search.trim()}
+              onClick={archived ? chatList.clearSearch : chatList.clearFilters}
+            >
+              {archived ? 'Clear search' : 'Clear filters'}
             </Button>
           </div>
         )}
-        {sections.map(({ key, project, closed, extra, more, visible, hiddenActivity }) => (
-          <section key={key} data-grouping={filters.grouping}>
-            {project ? (
-              <div className="sf-group">
-                <button
-                  type="button"
-                  className="sf-group-toggle"
-                  aria-expanded={!closed}
-                  title={project.path}
-                  onClick={() => setCollapsed(toggle(collapsed, key))}
-                >
-                  <Chevron />
-                  <EntityIcon kind="project" />
-                  <span className="sf-group-name">{project.name}</span>{' '}
-                  {(totals.get(key) ?? 0) > 1 && (
-                    <span className="sf-count">{totals.get(key)}</span>
-                  )}
-                  {hiddenActivity &&
-                    (hiddenActivity.activeCount > 0 ||
-                      hiddenActivity.failedCount > 0 ||
-                      hiddenActivity.unreadCompleted) && (
-                      <span className="sf-group-indicators">
-                        {hiddenActivity.activeCount > 0 && (
-                          <span
-                            className="sf-pill sf-running"
-                            data-state="active"
-                            title={`${hiddenActivity.activeCount} active`}
-                          >
-                            {hiddenActivity.activeCount}
-                          </span>
-                        )}
-                        {hiddenActivity.failedCount > 0 && (
-                          <span
-                            className="sf-pill"
-                            data-state="failed"
-                            title={`${hiddenActivity.failedCount} failed`}
-                          >
-                            {hiddenActivity.failedCount}
-                          </span>
-                        )}
-                        {hiddenActivity.unreadCompleted && hiddenActivity.activeCount === 0 && (
-                          <span
-                            className="sf-chat-dot"
-                            role="img"
-                            data-state="active"
-                            title="Completed"
-                            aria-label="Completed"
-                          />
-                        )}
-                      </span>
-                    )}
-                </button>
-                {project.path && (
-                  <Button
-                    size="small"
-                    type="text"
-                    disabled={!onNewInProject}
-                    aria-label={`New chat in ${project.name}`}
-                    title={`New chat in ${project.name}`}
-                    onClick={() => project.path && onNewInProject?.(project.path)}
-                  >
-                    +
-                  </Button>
-                )}
-              </div>
-            ) : (
-              filters.grouping !== 'feed' && (
+        {sections.map(({ key, project, closed, extra, more, visible, hidden }) => {
+          const hiddenActivity =
+            grouped && hidden.length ? summarizeHiddenActivity(hidden, unseen) : undefined;
+          return (
+            <section key={key} data-grouping={filters.grouping}>
+              {project ? (
                 <div className="sf-group">
-                  <span>{key}</span>{' '}
-                  {(totals.get(key) ?? 0) > 1 && (
-                    <span className="sf-count">{totals.get(key)}</span>
+                  <button
+                    type="button"
+                    className="sf-group-toggle"
+                    aria-expanded={!closed}
+                    title={project.path}
+                    onClick={() => chatList.toggleCollapsed(key)}
+                  >
+                    <Chevron />
+                    <EntityIcon kind="project" />
+                    <span className="sf-group-name">{project.name}</span>{' '}
+                    {(totals.get(key) ?? 0) > 1 && (
+                      <span className="sf-count">{totals.get(key)}</span>
+                    )}
+                    {hiddenActivity &&
+                      (hiddenActivity.activeCount > 0 ||
+                        hiddenActivity.failedCount > 0 ||
+                        hiddenActivity.unreadCompleted) && (
+                        <span className="sf-group-indicators">
+                          {hiddenActivity.activeCount > 0 && (
+                            <span
+                              className="sf-pill sf-running"
+                              data-state="active"
+                              title={`${hiddenActivity.activeCount} active`}
+                            >
+                              {hiddenActivity.activeCount}
+                            </span>
+                          )}
+                          {hiddenActivity.failedCount > 0 && (
+                            <span
+                              className="sf-pill"
+                              data-state="failed"
+                              title={`${hiddenActivity.failedCount} failed`}
+                            >
+                              {hiddenActivity.failedCount}
+                            </span>
+                          )}
+                          {hiddenActivity.unreadCompleted && hiddenActivity.activeCount === 0 && (
+                            <span
+                              className="sf-chat-dot"
+                              role="img"
+                              data-state="active"
+                              title="Completed"
+                              aria-label="Completed"
+                            />
+                          )}
+                        </span>
+                      )}
+                  </button>
+                  {!archived && project.path && (
+                    <Button
+                      size="small"
+                      type="text"
+                      disabled={!onNewInProject}
+                      aria-label={`New chat in ${project.name}`}
+                      title={`New chat in ${project.name}`}
+                      onClick={() => project.path && onNewInProject?.(project.path)}
+                    >
+                      +
+                    </Button>
                   )}
+                  <ProjectLifecycleMenu
+                    project={project}
+                    archived={archived}
+                    lifecycle={lifecycle}
+                  />
                 </div>
-              )
-            )}
-            {visible.map((task) => (
-              <button
-                type="button"
-                key={task.id}
-                data-kind={task.kind}
-                className="sf-card"
-                aria-current={selected === task.id ? 'page' : undefined}
-                onClick={() => {
-                  void navigate(taskPath(task.id));
-                  onSelect?.();
-                }}
-              >
-                <Card
-                  stopped={task.id === selected && selectedStopped}
-                  outcome={unseen.get(task.id)}
-                  task={task}
-                  branch={branch(task.physical_cwd)}
-                  grouped={grouped}
-                />
-              </button>
-            ))}
-            {!closed && extra > 0 && (
-              <Button size="small" type="text" onClick={() => setFull(toggle(full, key))}>
-                {more ? 'Show less' : `Show more (${extra})`}
-              </Button>
-            )}
-          </section>
-        ))}
+              ) : (
+                filters.grouping !== 'feed' && (
+                  <div className="sf-group">
+                    <span>{key}</span>{' '}
+                    {(totals.get(key) ?? 0) > 1 && (
+                      <span className="sf-count">{totals.get(key)}</span>
+                    )}
+                  </div>
+                )
+              )}
+              {visible.map((task) => (
+                <div className="sf-card-wrap" key={task.id}>
+                  <button
+                    type="button"
+                    data-kind={task.kind}
+                    className="sf-card"
+                    aria-current={selected === task.id ? 'page' : undefined}
+                    onClick={() => {
+                      void navigate(taskPath(task.id));
+                      onSelect?.();
+                    }}
+                  >
+                    <Card
+                      stopped={task.id === selected && selectedStopped}
+                      outcome={unseen.get(task.id)}
+                      task={task}
+                      branch={branch(task.physical_cwd)}
+                      grouped={grouped}
+                    />
+                  </button>
+                  <TaskLifecycleMenu task={task} lifecycle={lifecycle} row />
+                </div>
+              ))}
+              {!closed && extra > 0 && (
+                <Button size="small" type="text" onClick={() => chatList.toggleFull(key)}>
+                  {more ? 'Show less' : `Show more (${extra})`}
+                </Button>
+              )}
+            </section>
+          );
+        })}
         {list.hasNextPage && (
           <Button
             size="small"
@@ -454,7 +295,26 @@ export function Chats({
             Load more
           </Button>
         )}
+        {!archived && search.trim() && filters.q === search.trim() && !!first?.archive_matches && (
+          <Button type="link" size="small" onClick={() => chatList.openArchive(true)}>
+            {first.archive_matches} {first.archive_matches === 1 ? 'match' : 'matches'} in Archive →
+          </Button>
+        )}
       </div>
+      {(!archived || archivedCount > 0) && (
+        <footer className="sf-archive-footer">
+          <Button
+            block
+            size="small"
+            type="text"
+            danger={archived}
+            onClick={() => (archived ? lifecycle.empty(archivedCount) : chatList.openArchive())}
+          >
+            {archived ? 'Empty archive' : 'Archive'}{' '}
+            <span className="sf-count">{archivedCount}</span>
+          </Button>
+        </footer>
+      )}
     </>
   );
 }

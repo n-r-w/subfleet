@@ -1,15 +1,17 @@
 import { LoadingOutlined } from '@ant-design/icons';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { VirtuosoHandle } from 'react-virtuoso';
 import type { TaskState } from '../state/taskHistory';
 import { useDelayedValue } from '../state/useDelayedValue';
 import type { Workbench } from '../state/useWorkbench';
+import { ArchivedBar } from './ArchivedBar';
 import { Composer } from './Composer';
 import type { FileRequest } from './fileviewer/linkText';
 import { History, type HistoryPositions, LiveActivityFooter, type PendingMessage } from './History';
 import { SessionsPane } from './SessionsPane';
 import { useStop } from './Stop';
 import { ChatNotice, TaskHeader } from './TaskHeader';
+import type { TaskLifecycle } from './useTaskLifecycle';
 
 interface ActivityProps {
   homePath?: string;
@@ -100,12 +102,14 @@ export function Timeline({
   onFile,
   onSelect,
   work,
+  lifecycle,
   positions,
   current,
   loadOlder,
   busy,
 }: ActivityProps & {
   work: Workbench;
+  lifecycle: TaskLifecycle;
   positions: HistoryPositions;
   onFile: (request: FileRequest, item: string) => void;
   current: boolean;
@@ -114,16 +118,23 @@ export function Timeline({
 }) {
   const { task } = snapshot;
   const chat = task.kind === 'managed' ? snapshot.chat : undefined;
-  const stop = useStop(work, task.id, onSelect, chat);
-  const writable = current && !stop.stopping;
+  const activeChat = task.archived ? undefined : chat;
+  const stop = useStop(work, task.id, onSelect, activeChat);
+  const writable = current && !task.archived && !stop.stopping;
+  const recovery = useRef<HTMLButtonElement>(null);
+  const { focus } = lifecycle;
+  useLayoutEffect(() => {
+    if (current && !task.archived && task.kind === 'external') focus?.();
+  }, [current, focus, task.archived, task.kind]);
   const hasEvents = snapshot.history.rows.size > 0;
-  const pendingMessage = chat ? pendingSend(work, snapshot) : undefined;
-  const rawProgress = chat ? chatProgress(snapshot) : undefined;
+  const pendingMessage = activeChat ? pendingSend(work, snapshot) : undefined;
+  const rawProgress = activeChat ? chatProgress(snapshot) : undefined;
   const liveProgress = useDelayedValue(rawProgress, {
     resetKey: task.id,
     immediateHide: chat?.status === 'failed' || Boolean(chat?.error),
   });
-  const hasLive = !!(pendingMessage || liveProgress);
+  const visibleProgress = task.archived ? undefined : liveProgress;
+  const hasLive = !!(pendingMessage || visibleProgress);
   const list = useRef<VirtuosoHandle>(null);
   const [following, setFollowing] = useState(() => !positions.has(task.id));
   const jumpToLatest = () => {
@@ -139,10 +150,12 @@ export function Timeline({
         snapshot={snapshot}
         work={work}
         current={writable}
+        lifecycle={lifecycle}
+        recovery={recovery}
         stop={stop.button}
         jumpToLatest={hasEvents && !following ? jumpToLatest : undefined}
       />
-      {chat && stop.status}
+      {activeChat && stop.status}
       {hasEvents ? (
         <History
           hasMore={snapshot.has_more}
@@ -164,15 +177,27 @@ export function Timeline({
           </div>
         )
       )}
-      <ChatNotice chat={chat} empty={!hasEvents && !hasLive} />
-      {liveProgress && (
+      <ChatNotice chat={chat} empty={!hasEvents && !hasLive} archived={task.archived} />
+      {visibleProgress && (
         <div className="sf-chat-progress" role="status">
           <LoadingOutlined spin />
-          <span>{liveProgress}</span>
+          <span>{visibleProgress}</span>
         </div>
       )}
-      {chat && (
-        <Composer snapshot={snapshot} work={work} chat={chat} current={writable} stop={stop} />
+      {task.archived ? (
+        <ArchivedBar task={task} lifecycle={lifecycle} />
+      ) : (
+        chat && (
+          <Composer
+            snapshot={snapshot}
+            work={work}
+            chat={chat}
+            current={writable}
+            stop={stop}
+            focusRestored={focus}
+            focusRecovery={() => recovery.current?.focus()}
+          />
+        )
       )}
     </>
   );

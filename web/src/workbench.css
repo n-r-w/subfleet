@@ -623,6 +623,35 @@
   gap: 6px;
   flex-shrink: 0;
 }
+.sf-task-lifecycle {
+  padding-inline-start: 5px;
+  border-inline-start: 1px solid var(--sf-border);
+}
+.sf-confirm-anchor {
+  display: inline-flex;
+}
+.sf-archived-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--sf-border);
+  background: var(--sf-surface);
+}
+.sf-archived-bar > span:first-child {
+  margin-inline-end: auto;
+  color: var(--sf-text-muted);
+}
+.sf-undo {
+  border: 0;
+  background: none;
+  color: var(--sf-accent);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
 .ant-select-dropdown {
   border: 1px solid var(--sf-border);
   border-radius: 8px;

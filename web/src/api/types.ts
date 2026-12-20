@@ -45,6 +45,18 @@ export type TaskPage = components['schemas']['WebTasksResponse'];
 export type TaskSnapshot = components['schemas']['WebTaskResponse'];
 export type TaskOutcomes = components['schemas']['WebTaskOutcomesResponse'];
 
+// Generated lifecycle request, response, and event contracts.
+export type ActiveWorkConflict = components['schemas']['WebActiveWorkConflict'];
+export type ArchiveRequest = components['schemas']['WebArchiveRequest'];
+export type ProjectRestoreRequest = components['schemas']['WebProjectRestoreRequest'];
+export type ProjectSummary = components['schemas']['WebProjectSummary'];
+export type ProjectDeleteScope = NonNullable<
+  NonNullable<operations['DeleteProject']['parameters']['query']>['scope']
+>;
+export type TaskLifecycleResult = components['schemas']['WebTaskLifecycleResult'];
+export type TaskDeleteResult = components['schemas']['WebTaskDeleteResult'];
+export type TasksDeleted = components['schemas']['WebStreamTasksDeleted'];
+
 export type ErrorDetail = components['schemas']['ErrorDetail'];
 export type Failure = components['schemas']['Failure'];
 export type ReloadResult = components['schemas']['ReloadResult'];

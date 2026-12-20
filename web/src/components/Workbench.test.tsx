@@ -1332,9 +1332,9 @@ describe('Managed workbench', () => {
     act(() => stream?.emitEvent('task_changed', {}));
     await screen.findByText(/4 active/);
     expect(earlierReads).toBe(2);
-    fireEvent.click(screen.getByRole('button', { name: /Other task/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^(?!Actions for).*Other task/ }));
     await waitFor(() => expect(anchor).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: /Plan migration/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ }));
 
     // Assert a remounted row requests availability with the renewed grant.
     expect(await screen.findByRole('link', { name: 'keep' })).toHaveAttribute(

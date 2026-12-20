@@ -1,6 +1,6 @@
 import { EditOutlined } from '@ant-design/icons';
 import { Button, Input } from 'antd';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { Chat } from '../api/types';
 import { useDelayedValue } from '../state/useDelayedValue';
 import type { Operation, Workbench } from '../state/useWorkbench';
@@ -175,7 +175,9 @@ export function OperationStatus({
   );
 }
 
+// Inline editor opened either from the title or the selected sidebar row.
 export function RenameChat({
+  requestRename,
   work,
   id,
   current,
@@ -187,8 +189,15 @@ export function RenameChat({
   current: boolean;
   title: string;
   untitled?: boolean;
+  /** One-shot request from the row menu for this task. */
+  requestRename?: () => void;
 }) {
   const [rename, setRename] = useState<string>();
+  useLayoutEffect(() => {
+    if (!requestRename) return;
+    setRename(untitled ? '' : title);
+    requestRename();
+  }, [requestRename, title, untitled]);
   const disabled = !current || !work.enabled;
   if (rename !== undefined)
     return (

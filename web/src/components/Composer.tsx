@@ -1,7 +1,7 @@
 import { PlusOutlined } from '@ant-design/icons';
 import type { EditorView } from '@codemirror/view';
 import { Button, Dropdown } from 'antd';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Chat, Intent } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { Draft, Workbench } from '../state/useWorkbench';
@@ -31,12 +31,18 @@ export function Composer({
   chat,
   current,
   stop,
+  focusRestored,
+  focusRecovery,
 }: {
   work: Workbench;
   snapshot: TaskState;
   chat: Chat;
   current: boolean;
   stop: ReturnType<typeof useStop>;
+  /** Present only for the selected restored chat until focus is handled. */
+  focusRestored?: () => void;
+  /** Focuses the explicit recovery action when available. */
+  focusRecovery?: () => void;
 }) {
   const { id, physical_cwd, cwd } = snapshot.task;
   const dir = physical_cwd || cwd;
@@ -52,6 +58,12 @@ export function Composer({
   const working = !!controls?.can_queue;
   const disabled = !current || !work.enabled || !!work.pending(id);
   const failed = chat.status === 'failed' && !can_send && !working;
+  useLayoutEffect(() => {
+    if (!focusRestored || !current || !work.ready || !editor.current) return;
+    if (failed) focusRecovery?.();
+    else editor.current.focus();
+    focusRestored();
+  }, [current, failed, focusRecovery, focusRestored, work.ready]);
   const blank = !text.trim() && !draft.images.length;
   const limits =
     controls?.images ?? (working && controls?.steer ? controls.steer_images : undefined);

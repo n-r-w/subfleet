@@ -302,9 +302,6 @@ details[open] > summary > .sf-chevron,
   text-decoration: none;
   cursor: pointer;
 }
-.sf-card[data-kind]:has(+ .sf-card) {
-  border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent);
-}
 .sf-card:hover {
   background: var(--sf-surface-hover);
 }
@@ -341,10 +338,44 @@ details[open] > summary > .sf-chevron,
   gap: 4px;
   flex: none;
 }
-[data-grouping="project"] > .sf-card {
-  width: calc(100% - 16px);
+.sf-card-wrap {
+  position: relative;
+}
+.sf-card-wrap + .sf-card-wrap {
+  border-top: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent);
+}
+[data-grouping="project"] > .sf-card-wrap {
   margin-inline-start: 16px;
-  padding-inline-start: 10px;
+}
+:where(.sf-card-wrap) .sf-row time {
+  flex: none;
+  min-width: 24px;
+  text-align: end;
+  white-space: nowrap;
+}
+.sf-card-actions {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 8px;
+  opacity: 0;
+  pointer-events: none;
+}
+:where(.sf-card-wrap:is(:hover, :focus-within, :has(.sf-card-actions[data-open]))) .sf-row time {
+  visibility: hidden;
+}
+.sf-card-wrap:is(:hover, :focus-within) .sf-card-actions,
+.sf-card-actions[data-open] {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  :where(.sf-card-wrap) .sf-row time {
+    visibility: hidden;
+  }
+  .sf-card-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .sf-card .sf-row {
   gap: 6px;
@@ -385,6 +416,7 @@ details[open] > summary > .sf-chevron,
 .sf-group {
   position: sticky;
   top: 0;
+  z-index: 1;
   padding: 2px 6px;
   font-weight: 600;
   font-size: 12px;
@@ -403,6 +435,22 @@ details[open] > summary > .sf-chevron,
 }
 .sf-group-toggle:hover {
   color: var(--sf-text);
+}
+.sf-project-actions.ant-btn {
+  flex: 0 0 24px;
+  color: var(--sf-text-muted);
+}
+.sf-archive-head .ant-btn {
+  margin-inline-end: auto;
+}
+.sf-archive-head > strong:not(:where(.sf-pill)) {
+  flex: none;
+}
+.sf-archive-footer {
+  flex: none;
+  padding: 5px 8px;
+  border-top: 1px solid var(--sf-border);
+  background: var(--sf-surface);
 }
 
 .sf-work [role="alert"]:not(.ant-alert) {

@@ -540,14 +540,16 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     );
     expect(screen.getAllByTitle(formatTimestamp(PRIOR_DAY_ISO)).length).toBeGreaterThan(0);
     expect(screen.queryByText(/view only/i)).toBeNull();
-    expect(await screen.findByRole('button', { name: /Plan migration/ })).not.toHaveTextContent(
-      'orchestrator',
-    );
+    expect(
+      await screen.findByRole('button', { name: /^(?!Actions for).*Plan migration/ }),
+    ).not.toHaveTextContent('orchestrator');
     expect(screen.queryByText(/orchestrator/i)).toBeNull();
     expect(screen.getAllByRole('img', { name: 'External session' })).toHaveLength(2);
     expect(screen.queryByText(/^external$/i)).toBeNull();
     expect(
-      screen.getByRole('button', { name: /Plan migration/ }).querySelector('.sf-card-meta'),
+      screen
+        .getByRole('button', { name: /^(?!Actions for).*Plan migration/ })
+        .querySelector('.sf-card-meta'),
     ).toBeNull();
     expect(screen.queryByRole('button', { name: /send|stop|steer/i })).toBeNull();
     fail = true;
@@ -556,7 +558,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       expect(screen.getAllByText(/Network unavailable/).length).toBeGreaterThan(0),
     );
     expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible();
-    expect(screen.getByRole('button', { name: /Plan migration/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ })).toBeVisible();
   });
 
   it('keeps the selected chat in capped projects and starts chats at the project path', async () => {
@@ -1420,8 +1422,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       });
     });
     browse('/tasks/orch-alpha');
-    const mainCard = await screen.findByRole('button', { name: /Plan migration/ });
-    const otherCard = screen.getByRole('button', { name: /Other checkout/ });
+    const mainCard = await screen.findByRole('button', {
+      name: /^(?!Actions for).*Plan migration/,
+    });
+    const otherCard = screen.getByRole('button', { name: /^(?!Actions for).*Other checkout/ });
     fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
     expect(await screen.findByText(/restricted/i)).toBeVisible();
     expect(screen.queryByText(/clean|no local changes/i)).toBeNull();

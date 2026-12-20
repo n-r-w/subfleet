@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildWebStreamUrl } from '../api/client';
-import type { Activity } from '../api/types';
+import type { Activity, TasksDeleted } from '../api/types';
 import { createFleetRefreshCoalescer, type FleetRefreshCoalescer } from './fleetRefresh';
 import { appendActivity, type TaskState } from './taskHistory';
 
@@ -19,6 +19,8 @@ export interface UseWebStreamOptions {
   taskId?: string;
   reset?: Set<string>;
   onReconnect?: () => void;
+  /** Reconcile committed deletions without changing the stream subscription. */
+  onTasksDeleted?: (event: TasksDeleted) => void;
 }
 
 export interface UseWebStreamResult {
@@ -31,6 +33,7 @@ export function useWebStream({
   taskId,
   reset,
   onReconnect,
+  onTasksDeleted,
 }: UseWebStreamOptions): UseWebStreamResult {
   const queryClient = useQueryClient();
   const [connectionState, setConnectionState] = useState<StreamConnectionState>('connecting');
@@ -42,6 +45,8 @@ export function useWebStream({
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeSessionRef = useRef<string | undefined>(sessionId);
   activeSessionRef.current = sessionId;
+  const deletionHandler = useRef(onTasksDeleted);
+  deletionHandler.current = onTasksDeleted;
 
   useEffect(() => {
     const coalescer = createFleetRefreshCoalescer(queryClient);
@@ -81,6 +86,7 @@ export function useWebStream({
 
     const eventSource = new EventSource(url);
     let disposed = false;
+    let resetting = false;
 
     const scheduleReconnect = () => {
       if (disposed || reconnectTimerRef.current !== null) {
@@ -149,8 +155,9 @@ export function useWebStream({
       }
     };
     const onTaskReset = async () => {
-      if (disposed || !taskId) return;
-      eventSource.close();
+      if (disposed || !taskId || resetting) return;
+      // Stop applying the stale task cursor, but keep receiving fleet deletions during the read.
+      resetting = true;
       setConnectionState('connecting');
       reset?.add(taskId);
       // A missed nested action may no longer be present on the latest page.
@@ -159,7 +166,7 @@ export function useWebStream({
       if (!disposed) setReconnectNonce((value) => value + 1);
     };
     const onTaskActivity = (event: Event) => {
-      if (disposed || !taskId) return;
+      if (disposed || !taskId || resetting) return;
       try {
         const row = JSON.parse((event as MessageEvent<string>).data) as Activity;
         queryClient.setQueryData<TaskState>(['task', taskId], (snapshot) =>
@@ -170,6 +177,22 @@ export function useWebStream({
       }
     };
 
+    const onDeleted = (event: Event) => {
+      if (disposed) return;
+      let payload: TasksDeleted;
+      try {
+        payload = JSON.parse((event as MessageEvent<string>).data) as TasksDeleted;
+      } catch {
+        return;
+      }
+      if (
+        Array.isArray(payload?.task_ids) &&
+        payload.task_ids.every((id) => typeof id === 'string')
+      )
+        deletionHandler.current?.(payload);
+    };
+
+    eventSource.addEventListener('tasks_deleted', onDeleted);
     eventSource.addEventListener('task_changed', onTaskChanged);
     eventSource.addEventListener('task_reset', onTaskReset);
     eventSource.addEventListener('task_activity', onTaskActivity);
@@ -178,6 +201,7 @@ export function useWebStream({
     return () => {
       disposed = true;
       clearReconnectTimer();
+      eventSource.removeEventListener('tasks_deleted', onDeleted);
       eventSource.removeEventListener('task_changed', onTaskChanged);
       eventSource.removeEventListener('task_reset', onTaskReset);
       eventSource.removeEventListener('task_activity', onTaskActivity);
