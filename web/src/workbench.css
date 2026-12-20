@@ -515,7 +515,10 @@
 .sf-step > summary > b {
   white-space: nowrap;
 }
-.sf-step.sf-row > span,
+.sf-step.sf-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .sf-step:not([open]) > summary > :is(span, .sf-action-link) {
   overflow: hidden;
   text-overflow: ellipsis;

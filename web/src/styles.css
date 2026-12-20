@@ -634,6 +634,9 @@ details[open] > summary > .sf-chevron,
   width: 52px;
   height: 39px;
 }
+.sf-queue-edit .sf-images {
+  gap: 8px;
+}
 .sf-preview-remove.ant-btn {
   position: absolute;
   top: -6px;
@@ -651,6 +654,15 @@ details[open] > summary > .sf-chevron,
   background: var(--sf-surface);
   border-color: var(--sf-border);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.sf-queue-edit .sf-preview-remove.ant-btn {
+  top: -5px;
+  right: -5px;
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  min-height: 15px;
+  font-size: 9px;
 }
 .sf-preview-trigger {
   padding: 0;
@@ -1168,22 +1180,28 @@ details[open] > summary > .sf-chevron,
 
 .sf-detail-head {
   flex-shrink: 0;
-  display: flex;
-  flex-direction: row-reverse;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 5px 12px;
   padding: 8px 16px;
   background: var(--sf-surface);
   border-bottom: 1px solid var(--sf-border);
   max-height: clamp(30%, 220px, 50%);
 }
 
+.sf-detail-head > * {
+  grid-column: 1 / -1;
+}
+
 .sf-detail-head .sf-review-actions {
+  grid-area: 1 / 2;
   align-self: flex-start;
   margin-inline-start: 0;
 }
 
-.sf-detail-content {
-  flex: 1;
+.sf-detail-head > .sf-detail-content {
+  grid-area: 1 / 1;
   min-width: 0;
   display: flex;
   flex-direction: column;

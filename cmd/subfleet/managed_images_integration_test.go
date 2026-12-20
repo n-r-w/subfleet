@@ -19,8 +19,14 @@ import (
 
 func screenshot(t *testing.T, format string) []byte {
 	t.Helper()
+	return sizedScreenshot(t, format, 2, 1)
+}
+
+// sizedScreenshot encodes an upload with the requested pixel dimensions.
+func sizedScreenshot(t *testing.T, format string, width, height int) []byte {
+	t.Helper()
 	var b bytes.Buffer
-	src := image.NewRGBA(image.Rect(0, 0, 2, 1))
+	src := image.NewRGBA(image.Rect(0, 0, width, height))
 	if format == "png" {
 		require.NoError(t, png.Encode(&b, src))
 	} else {

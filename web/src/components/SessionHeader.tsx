@@ -47,7 +47,7 @@ export function SessionHeader({
       : `Workflow ${activeWorkflow.workflow_id} · stage ${activeWorkflow.stage_id}`
     : undefined;
 
-  return (
+  const content = (
     <div className="sf-detail-content">
       <div className="sf-detail-title-left">
         <EntityIcon kind="subagent" />
@@ -122,8 +122,6 @@ export function SessionHeader({
         </span>
       </div>
 
-      {stop}
-
       {session.has_write_fault || session.write_fault ? (
         <Alert
           type="warning"
@@ -162,5 +160,11 @@ export function SessionHeader({
         />
       ) : null}
     </div>
+  );
+  return (
+    <>
+      {content}
+      {stop}
+    </>
   );
 }

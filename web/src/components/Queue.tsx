@@ -156,7 +156,11 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
           {overflow}
         </div>
       )}
-      {issue && <div role="alert">{issue}</div>}
+      {issue && (
+        <div role="alert" className="sf-queue-warning">
+          {issue}
+        </div>
+      )}
       <div className="sf-queue-list">
         {queue.map((item) =>
           edit?.item === item.id ? (

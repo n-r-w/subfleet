@@ -6,11 +6,12 @@ import { expect, it, vi } from 'vitest';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { appendActivity, replaceTimeline, taskState } from '../state/taskHistory';
 import { detail } from '../test/shell';
+import styles from '../workbench.css?inline';
 import { History } from './History';
 
 function Timeline({ setFollowing }: { setFollowing: (value: boolean) => void }) {
   const timeline: Activity[] = [
-    { text: '**Short**' },
+    { text: `**Short** ${'x'.repeat(160)} final phrase` },
     { text: '*First*\n`second`' },
     { tool: 'read', tool_failed: true, tool_args: {}, text: 'line one\nline two' },
     { tool: 'run', tool_args: { code: 'execute' }, text: 'done' },
@@ -109,6 +110,7 @@ it('reconciles an interrupted answer live, after reload and across pages', () =>
 it('keeps peer activity columns and shows inline thoughts and useful tool context', async () => {
   // Arrange mixed siblings in one viewport.
   const { container, findByText } = history();
+  render(<style>{styles}</style>);
   // Act wait for virtual rows.
   await findByText(/Short/);
   // Assert matching outer and inner row structure, without a clickable flat marker.
@@ -117,6 +119,15 @@ it('keeps peer activity columns and shows inline thoughts and useful tool contex
   expect(rows[0]?.querySelector('summary,.sf-chevron')).toBeNull();
   expect(rows[0]?.querySelector('strong')).toHaveTextContent('Short');
   expect(rows[1]?.querySelector('summary')).toHaveTextContent('First second');
+  // Assert only the disclosure preview can hide text at narrow widths.
+  const flat = rows[0]?.querySelector(':scope > span:last-of-type');
+  expect(flat).toHaveTextContent('final phrase');
+  expect(flat).toHaveStyle({ overflowWrap: 'anywhere' });
+  expect(flat).not.toHaveStyle({ whiteSpace: 'nowrap' });
+  expect(rows[1]?.querySelector('.sf-step-preview')).toHaveStyle({
+    whiteSpace: 'nowrap',
+    textOverflow: 'ellipsis',
+  });
   expect(rows[1]?.querySelector('pre em')).toHaveTextContent('First');
   expect(rows[2]?.querySelector('summary')).toHaveTextContent('read · line one line twoFailed');
   expect(rows[3]?.querySelector('summary')).toHaveTextContent(/run · .*code.*execute/);

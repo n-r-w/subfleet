@@ -75,6 +75,16 @@
     {"id":"final","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
     {"id":"final-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.final.response}}","mode":"partial","expected":{"status":200}}},
     {"id":"recovery","kind":"verify","handler":"Verify","request":{"mode":"partial","actual":"{{steps.final.response.body}}","expected":{"chat":{"controls":{"paused":true,"can_resume":true,"queue":[{"id":4}]}}}}},
+    // Act with a retained skill before reopening, then send ordinary text.
+    {"id":"bound","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"bound","text":"/skill:review check","binding":{"epoch":"{{steps.final.response.body.chat.epoch}}","capability_revision":"{{steps.final.response.body.chat.controls.capability_revision}}","token":"/skill:review","kind":"prompt_bound"}},"images":[]}},
+    // Assert admission conflicts without reserving another attempt.
+    {"id":"bound-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.bound.response}}","mode":"partial","expected":{"status":409,"body":{"field":"binding"}}}},
+    {"id":"unchanged","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","expected":{"values":["acknowledged","refused","acknowledged"]}}},
+    // Act: ordinary Send may still reopen directly.
+    {"id":"ordinary","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"ordinary","text":"continue"},"images":[]}},
+    // Assert the new handle acknowledges the next attempt.
+    {"id":"ordinary-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.ordinary.response}}","mode":"partial","expected":{"status":202}}},
+    {"id":"reopened","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT delivery FROM managed_attempts WHERE id=4","expected":{"values":["acknowledged"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
     // Assert durable FIFO, revisions, attachment counts, and one input row per member.
     {"id":"members","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT m.id||':'||m.revision||':'||json_array_length(m.images)||':'||m.pending FROM managed_members g JOIN managed_messages m ON m.id=g.message_id AND m.owner=g.owner JOIN managed_events e ON e.owner=g.owner AND e.attempt_id=g.attempt_id AND e.item_id=g.item_id AND e.kind='input_sent' WHERE g.attempt_id=3 ORDER BY g.position"}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}}

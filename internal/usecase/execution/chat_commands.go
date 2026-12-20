@@ -75,6 +75,10 @@ func (m *managedRuntime) admitControl(
 	}
 	switch i.Kind {
 	case chat.Send:
+		// Reopening rotates the epoch, invalidating even an unchanged skill.
+		if req.Binding.IsSome() && !r.State.ReadyIdle() {
+			return rejected(r.State, "binding", errors.New("reopen the chat and reselect the skill before sending"))
+		}
 		msg := r.State.NewMessage(req.Text, images)
 		return change(begin(r, []chat.Message{msg}, false)), nil
 	case chat.Queue, chat.Withdraw, chat.Edit, chat.CancelEdit, chat.Pause, chat.Resume:

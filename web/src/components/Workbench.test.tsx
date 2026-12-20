@@ -83,6 +83,7 @@ describe('Managed workbench', () => {
     const button = await pane.findByRole('button', { name: 'Stop session' });
     expect(pane.getByRole('button', { name: 'Back' })).toAppearBefore(button);
     expect(pane.getByText('Duration')).toAppearBefore(button);
+    expect(button.closest('.sf-detail-stop')?.parentElement).toHaveClass('sf-detail-head');
     await waitFor(() => expect(button).toBeEnabled());
     // Act: stop the leaf without a confirmation step.
     fireEvent.click(button);
@@ -532,7 +533,10 @@ describe('Managed workbench', () => {
       paused: true,
       can_resume: true,
       images: { media_types: ['image/png'] },
-      commands: [{ name: '/explain', source: 'peer' }],
+      commands: [
+        { name: '/explain', source: 'peer' },
+        { name: '/skill:review', kind: 'prompt_bound' },
+      ],
       capability_revision: 2,
       queue: [{ id: 2, revision: 6, text: 'Queued', images: [] }],
       can_queue: false,
@@ -566,6 +570,11 @@ describe('Managed workbench', () => {
     typeText(field, '/workflow');
     expect(screen.getByRole('button', { name: /Choose workflow/ })).toBeEnabled();
     expect(screen.queryByText('Resume chat')).toBeNull();
+    // Act: type an advertised skill while the catalog has no live handle.
+    typeText(field, '/skill:review details');
+    // Assert a content-free reopen replaces Send only for the bound draft.
+    expect(screen.getByRole('button', { name: /Reopen chat/ })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /Send/ })).toBeNull();
     typeText(field, 'continue');
     const send = screen.getByRole('button', { name: /Send/ });
     expect(send).toBeEnabled();

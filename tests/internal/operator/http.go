@@ -42,6 +42,8 @@ type Request struct {
 	Headers map[string]string `json:"headers"`
 	// Images requests multipart encoding, including an explicit empty file list.
 	Images []string `json:"images"`
+	// ImageWidth sets the pixel width of generated PNGs (default one).
+	ImageWidth int `json:"image_width"`
 	// Body is the raw JSON request body bytes.
 	Body jsontext.Value `json:"body"`
 }
@@ -124,7 +126,7 @@ func (in Request) encodeImages(body *bytes.Buffer) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if err = png.Encode(part, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		if err = png.Encode(part, image.NewRGBA(image.Rect(0, 0, max(1, in.ImageWidth), 1))); err != nil {
 			return "", err
 		}
 	}

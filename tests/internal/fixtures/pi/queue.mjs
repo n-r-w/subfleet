@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A managed RPC peer with separate raw and encoded budgets and a gated first reply.
 import {spawn} from 'node:child_process';
-import {readFileSync, writeFileSync, watch} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync, watch} from 'node:fs';
 import {createInterface} from 'node:readline';
 
 if (process.argv.includes('--version')) {
@@ -28,6 +28,7 @@ line({type:'extension_ui_request',method:'notify',id:'ready',notifyType:'info',
 const sessionId = process.argv[process.argv.indexOf('--session-id')+1];
 const model = {provider:'local',id:'fixture',input:['text','image'],
   inputLimits:{images:{maxPerMessage:1},maxRequestBytes:350}};
+const resumed = existsSync('history');
 const writes = [];
 let active = false;
 function settle() {
@@ -44,7 +45,7 @@ for await (const input of createInterface({input:process.stdin})) {
   const req = JSON.parse(input);
   const reply = data => line({type:'response',id:req.id,command:req.type,success:true,data});
   switch (req.type) {
-    case 'get_state': reply({model,isStreaming:active,sessionId,sessionFile:process.cwd()+'/history'}); break;
+    case 'get_state': reply({model,isStreaming:active,messageCount:resumed ? 2 : 0,sessionId,sessionFile:process.cwd()+'/history'}); break;
     case 'get_available_models': reply({models:[model]}); break;
     case 'get_available_thinking_levels': reply({levels:[]}); break;
     case 'get_commands': reply({commands:[
@@ -61,6 +62,10 @@ for await (const input of createInterface({input:process.stdin})) {
       break;
     }
     case 'prompt':
+      // Persist the native session header for a later content-free or direct reopen.
+      if (!resumed && !writes.length) writeFileSync('history', JSON.stringify({
+        type:'session',id:sessionId,cwd:process.cwd(),timestamp:new Date().toISOString()
+      }));
       writes.push({text:req.message,images:req.images?.length??0});
       writeFileSync('writes.json',JSON.stringify(writes));
       active = true;

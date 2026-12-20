@@ -1,8 +1,9 @@
 import { EditorView } from '@codemirror/view';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { set } from 'idb-keyval';
 import { describe, expect, it, vi } from 'vitest';
 import type { Controls } from '../api/types';
+import styles from '../styles.css?inline';
 import { browse, PRIOR_DAY_ISO, StubEventSource, task } from '../test/shell';
 import {
   chooseOption,
@@ -350,11 +351,20 @@ describe('Managed composer', () => {
     edit();
     expect(screen.getByText('Later')).toBeVisible();
     const field = await screen.findByLabelText('Queued message');
+    // Assert the compact remove control leaves the thumbnail visible.
+    render(<style>{styles}</style>);
+    expect(screen.getByLabelText('Remove image 1')).toHaveStyle({
+      width: '15px',
+      height: '15px',
+      minHeight: '15px',
+    });
     // Act: invalidate the target from another tab.
     typeText(field, 'Replace');
     version++;
     changed();
-    expect(await screen.findByText(/changed in another tab/i)).toBeVisible();
+    const warning = await screen.findByText(/changed in another tab/i);
+    expect(warning).toBeVisible();
+    expect(warning).toHaveClass('sf-queue-warning');
     fireEvent.keyDown(field, { key: 'Enter' });
     // Assert a stale revision cannot be saved.
     expect(mutations).toHaveLength(0);

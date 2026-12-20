@@ -17,6 +17,10 @@ import (
 // commandSteer queues guidance without starting a turn even if the active run just ended.
 const commandSteer = "steer"
 
+// maxSteerDimension is Pi's default resize boundary on either axis. Resizing
+// changes both the image bytes and the text needed to prove delivery.
+const maxSteerDimension = 2000
+
 // Steer keeps command ownership through native consumption or cleanup, not just insertion.
 func (t *Transport) Steer(ctx context.Context, action chat.Action, images []chat.ImageInput) error {
 	preflight, cancel := context.WithTimeout(ctx, framing.AckTimeout)
@@ -74,6 +78,11 @@ func (t *Transport) prepareSteer(ctx context.Context, action chat.Action, images
 	caps := t.managed.caps
 	if !caps.Steer || action.ID == "" || action.AttemptID <= 0 || action.CapabilityRevision != caps.Revision {
 		return nil, uc.ErrStaleHandle
+	}
+	if slices.ContainsFunc(images, func(part chat.ImageInput) bool {
+		return max(part.Width, part.Height) > maxSteerDimension
+	}) {
+		return nil, fmt.Errorf("image exceeds Pi's %d px steering limit; resize it or use Queue", maxSteerDimension)
 	}
 	skill, err := t.steeringSkill(ctx, action)
 	if err != nil {

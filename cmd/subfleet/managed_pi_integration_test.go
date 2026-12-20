@@ -222,20 +222,23 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 	}, 5*time.Second, 10*time.Millisecond)
 	for _, step := range []struct {
 		op, text, want string
-		image          bool
+		width, height  int
 	}{
-		{"refuse", "refuse", "failed", false},
-		{"handled", "handled", "failed", false},
-		{"text", "correction", "completed", false},
-		{"wrong", "same", "uncertain", true},
-		{"both", "same", "completed", true},
-		{"image", "", "completed", true},
-		{"late", "late", "failed", false},
+		{"refuse", "refuse", "failed", 0, 0},
+		{"handled", "handled", "failed", 0, 0},
+		{"text", "correction", "completed", 0, 0},
+		// The peer checks the exact seven writes: neither oversized input may reach it.
+		{"wide", "check", "failed", 2560, 1440},
+		{"tall", "", "failed", 1440, 2560},
+		{"wrong", "same", "uncertain", 2, 1},
+		{"both", "same", "completed", 2, 1},
+		{"image", "", "completed", 2, 1},
+		{"late", "late", "failed", 0, 0},
 	} {
 		// Act with a distinct operation against the original attempt.
 		var parts [][]byte
-		if step.image {
-			parts = append(parts, screenshot(t, "png"))
+		if step.width > 0 {
+			parts = append(parts, sizedScreenshot(t, "png", step.width, step.height))
 		}
 		sent, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
 			Binding:            nil,
