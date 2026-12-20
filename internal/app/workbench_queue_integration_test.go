@@ -334,7 +334,28 @@ func checkQueue(
 		require.NoError(t, err)
 		require.NotNil(t, resume.JSON202)
 		require.Equal(t, new(item.Id), resume.JSON202.ItemId)
-		finish(receive("G"), nil)
+		activeG := receive("G")
+		// Arrange another edit, then start a standalone command while the queue is held.
+		guard := operator.WebPauseQueue{
+			EditOwner:   "during-command",
+			OperationId: "hold-K",
+			ItemId:      appendItem("K"),
+			Revision:    1,
+		}
+		pausedK, e := c.PauseQueueWithResponse(ctx, id, guard)
+		require.NoError(t, e)
+		require.NotNil(t, pausedK.JSON202)
+		finish(activeG, nil)
+		startSlowCommand(t, ctx, c, id, open, snapshot().Chat.Epoch)
+		// Act by canceling while the native operation blocks the claim.
+		guard.OperationId = "cancel-K"
+		canceled, e := c.CancelEditWithResponse(ctx, id, guard)
+		require.NoError(t, e)
+		require.NotNil(t, canceled.JSON202)
+		require.Len(t, snapshot().Chat.Controls.Queue, 1)
+		done <- nil
+		// Assert the committed command completion wakes the next submission without Resume.
+		finish(receive("K"), nil)
 	} else {
 		// Arrange an idle Save that changes the second member, not the receipt's attempt.
 		publishModel(t, ctx, open, 3, "vision", 1)

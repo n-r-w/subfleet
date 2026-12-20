@@ -331,6 +331,13 @@ func (s State) QueueModel() string {
 	return c.Desired.OrElse(c.Capabilities.Effective.OrEmpty()).Model
 }
 
+// RecordOverflow blocks only the model that rejected the request, not a newer selection.
+func (s *State) RecordOverflow(model, diagnostic string) {
+	if model == s.QueueModel() {
+		s.Controls.EncodedOverflow = diagnostic
+	}
+}
+
 // Overflow combines current host eligibility with native pre-write evidence.
 func (s State) Overflow() string {
 	c := s.Controls

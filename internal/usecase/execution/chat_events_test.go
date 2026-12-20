@@ -193,6 +193,87 @@ func TestStopChatRetained(t *testing.T) {
 	require.Empty(t, noop.Event)
 }
 
+// TestNativeEditRelease completes a command after the owning editor canceled while it ran.
+func TestNativeEditRelease(t *testing.T) {
+	t.Parallel()
+	for _, disposition := range []string{chat.Done, chat.Failed, chat.Uncertain} {
+		// Arrange a pending item held for editing and a separate native command.
+		var r ManagedRecord
+		r.State.Status = chat.Ready
+		item := r.State.NewMessage("waiting", nil)
+		r.State.Queue = []chat.Message{item}
+		var edit chat.Request
+		edit.ItemID, edit.Revision, edit.EditOwner = item.ID, item.Revision, "tab"
+		_, ok := r.State.MutateQueue(chat.Pause, edit, nil)
+		require.True(t, ok)
+		var command chat.Request
+		command.Text, command.Command = "/fixture args", "/fixture"
+		r.State.Controls.Capabilities.Commands = []chat.Command{{Name: command.Command, Source: "extension"}}
+		var intent chat.Intent
+		intent.ID, intent.Kind = "command", chat.Native
+		active, err := admitAction(r, intent, command, nil)
+		require.NoError(t, err)
+		intent.Kind = chat.CancelEdit
+		canceled, err := queueCommand(active.Record, intent, edit, nil)
+		require.NoError(t, err)
+		require.False(t, canceled.Record.State.Controls.Held())
+		require.Len(t, canceled.Record.State.Queue, 1)
+		// Act after the ownership check has succeeded but dispatch was busy.
+		completed := finishAction(canceled.Record, disposition, "")
+		// Assert only successful commands start the queued work.
+		require.True(t, completed.Record.State.Active.IsNone())
+		if disposition == chat.Done {
+			require.Equal(t, execution.Preparing, completed.Record.State.Delivery)
+			require.EqualValues(t, 1, completed.Record.State.Version.AttemptID)
+			require.Equal(t, []chat.Message{item}, completed.Record.Messages)
+			require.Empty(t, completed.Record.State.Queue)
+		} else {
+			require.Equal(t, []chat.Message{item}, completed.Record.State.Queue)
+			require.True(t, completed.Record.State.CanResume())
+		}
+	}
+}
+
+// TestLateModelOverflow binds a pre-write rejection to the actual submission model.
+func TestLateModelOverflow(t *testing.T) {
+	t.Parallel()
+	for _, explicit := range []bool{false, true} {
+		for _, switched := range []bool{true, false} {
+			// Arrange a queued turn preparing on A with or without a desired override.
+			var r ManagedRecord
+			var choice chat.Selection
+			choice.Model = "A"
+			r.State.Controls.Capabilities.Effective = mo.Some(choice)
+			r.State.Controls.Desired = mo.TupleToOption(choice, explicit)
+			r.State.Controls.Capabilities.Models = []chat.Model{{Name: "B", Thinking: nil, ModelOnly: true}}
+			group := []chat.Message{r.State.NewMessage("one", nil), r.State.NewMessage("two", nil)}
+			r = begin(r, group, true)
+			var job chatJob
+			job.attempt = r.State.Version.AttemptID
+			job.model = choice.Model
+			job.err = OverflowError{Cause: errors.New("A rejected")}
+			if switched {
+				var request chat.Request
+				request.Choice.Model = "B"
+				require.True(t, r.State.Select(request))
+			}
+			// Act when A's pre-write rejection arrives after the optional model switch.
+			failed, err := job.failedSubmission(r)
+			// Assert the intact group remains held, but B can resume without another change.
+			require.NoError(t, err)
+			state := failed.Record.State
+			require.True(t, state.Controls.Held())
+			require.Equal(t, job.err.Error(), state.Diagnostic)
+			require.Len(t, state.Queue, 2)
+			for i, m := range group {
+				require.Equal(t, m.ID, state.Queue[i].ID)
+			}
+			require.Equal(t, switched, state.CanResume())
+			require.Equal(t, !switched, state.Overflow() != "")
+		}
+	}
+}
+
 // TestSettlementBeforeEvidenceWake keeps a resumable handle when tool evidence precedes its notification.
 func TestSettlementBeforeEvidenceWake(t *testing.T) {
 	t.Parallel()

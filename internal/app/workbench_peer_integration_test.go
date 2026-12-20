@@ -109,7 +109,7 @@ func managedPeer(
 		}
 	}
 	commandStarted := make(chan struct{})
-	if scenario == "commands" || strings.HasPrefix(scenario, "stop-command") {
+	if scenario == "commands" || scenario == "pause" || strings.HasPrefix(scenario, "stop-command") {
 		native := NewMockManagedCommander(ctrl)
 		live = struct {
 			*MockAgentHandle
@@ -205,8 +205,11 @@ func managedPeer(
 	if scenario == "stop-starting" {
 		submissions = 0
 	}
-	if scenario == "fifo" || scenario == "pause" {
+	if scenario == "fifo" {
 		submissions = 5
+	}
+	if scenario == "pause" {
+		submissions = 6
 	}
 	if scenario == "auto-resume" || scenario == "unsent" || scenario == "effect-first" || scenario == "wake-first" {
 		submissions++

@@ -38,6 +38,31 @@ func TestPiGroup(t *testing.T) {
 	require.ErrorAs(t, err, new(uc.OverflowError))
 }
 
+// TestPiGroupCommands checks the managed preflight before any input barrier or prompt write.
+func TestPiGroupCommands(t *testing.T) {
+	t.Parallel()
+	// Arrange one advertised extension and an ordinary member in either position.
+	const command = "/fixture args"
+	registry := map[string]bool{"fixture": true}
+	for _, pair := range [][2]string{{"ordinary", command}, {command, "ordinary"}, {"ordinary", "/unknown"}} {
+		var input uc.Input
+		input.Text = pair[0]
+		input.Trailing = []uc.Prompt{{Text: pair[1], Images: nil}}
+		// Act on original messages, without a transport or an event stream.
+		err := checkManagedCommands(
+			t.Context(),
+			input,
+			func(ctx context.Context, name string) (bool, error) { return registry[name], ctx.Err() },
+		)
+		// Assert a known command rejects the entire group, not just the head.
+		if pair[1] == "/unknown" {
+			require.NoError(t, err)
+		} else {
+			require.Error(t, err)
+		}
+	}
+}
+
 // TestManagedSteeringRevision verifies a steering-only change invalidates the previous capability binding.
 func TestManagedSteeringRevision(t *testing.T) {
 	t.Parallel()

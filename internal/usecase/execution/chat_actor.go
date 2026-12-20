@@ -37,11 +37,28 @@ type chatActor struct {
 
 // chatJob reports the outcome of one background managed actor operation.
 type chatJob struct {
+	model    string      // Model used to encode the submitted prompt, before any concurrent selection.
 	action   string      // Action ID for steer or native command jobs.
 	attempt  int64       // Attempt ID for prompt submission jobs.
 	settings int64       // Settings revision for idle selection updates.
 	handle   AgentHandle // Opened handle returned by open jobs.
 	err      error       // Operation error, if any.
+}
+
+// failedSubmission records a submission failure while retaining healthy handles on refusal or preflight errors.
+func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
+	if r.State.Version.AttemptID != job.attempt || !r.State.InFlight() {
+		return ManagedChange{}, nil
+	}
+	c := failChat(r, job.err)
+	if _, overflow := errors.AsType[OverflowError](job.err); overflow && len(c.Restored) > 0 {
+		c.Record.State.RecordOverflow(job.model, job.err.Error())
+	}
+	_, refused := errors.AsType[RefusalError](job.err)
+	if r.State.Delivery == execution.Preparing || refused && c.Record.State.Delivery != execution.Acknowledged {
+		c = c.retainHandle(job.err)
+	}
+	return c, nil
 }
 
 // apply reads current tool evidence in the same writer decision as the
@@ -96,6 +113,7 @@ func (a *chatActor) run(ctx context.Context) {
 		a.jobs <- chatJob{
 			handle:   h,
 			action:   "",
+			model:    "",
 			attempt:  0,
 			settings: 0,
 			err:      err,
@@ -228,6 +246,7 @@ func (a *chatActor) dispatch(ctx context.Context) {
 		go func(r ManagedRecord, h AgentHandle) {
 			a.jobs <- chatJob{
 				handle:   nil,
+				model:    "",
 				attempt:  0,
 				settings: 0,
 				action:   action.ID,
@@ -242,12 +261,14 @@ func (a *chatActor) dispatch(ctx context.Context) {
 	}
 	a.busy = true
 	go func(r ManagedRecord, h AgentHandle) {
+		choice := r.Selection.Choice.OrElse(r.State.Controls.Capabilities.Effective.OrEmpty())
 		a.jobs <- chatJob{
+			model:    choice.Model,
 			handle:   nil,
 			action:   "",
 			attempt:  r.State.Version.AttemptID,
 			settings: 0,
-			err:      a.submit(ctx, r, h),
+			err:      a.submit(ctx, r, h, choice),
 		}
 	}(a.record, a.handle)
 }
@@ -273,6 +294,7 @@ func (a *chatActor) dispatchIdleSettings(ctx context.Context) {
 	go func(h ManagedSelector, sel chat.Selection, revision int64) {
 		a.jobs <- chatJob{
 			handle:   nil,
+			model:    "",
 			attempt:  0,
 			settings: revision,
 			action:   "",
@@ -316,22 +338,6 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 		return
 	}
 	_ = a.apply(ctx, job.failedSubmission)
-}
-
-// failedSubmission records a submission failure while retaining healthy handles on refusal or preflight errors.
-func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
-	if r.State.Version.AttemptID != job.attempt || !r.State.InFlight() {
-		return ManagedChange{}, nil
-	}
-	c := failChat(r, job.err)
-	if _, overflow := errors.AsType[OverflowError](job.err); overflow && len(c.Restored) > 0 {
-		c.Record.State.Controls.EncodedOverflow = job.err.Error()
-	}
-	_, refused := errors.AsType[RefusalError](job.err)
-	if r.State.Delivery == execution.Preparing || refused && c.Record.State.Delivery != execution.Acknowledged {
-		c = c.retainHandle(job.err)
-	}
-	return c, nil
 }
 
 // release retires the bridge proof, waits for active work, and closes the live handle.
@@ -595,9 +601,8 @@ func (a *chatActor) loadImages(ctx context.Context, parts []chat.Image) ([]chat.
 }
 
 // submit validates image budgets, reloads guidance, applies settings overrides, and sends input.
-func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle) error {
+func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle, choice chat.Selection) error {
 	caps := r.State.Controls.Capabilities
-	choice := r.Selection.Choice.OrElse(caps.Effective.OrEmpty())
 	if err := caps.ImageBudget(choice, false).CheckGroup(r.Messages); err != nil {
 		return err
 	}

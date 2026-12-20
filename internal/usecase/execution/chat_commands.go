@@ -175,7 +175,14 @@ func finishAction(r ManagedRecord, disposition, diagnostic string) ManagedChange
 	c.Record.State.Active = mo.None[chat.Action]()
 	c.ActionResult = disposition
 	c.ActionError = diagnostic
-	if disposition == chat.Done && action.Kind == chat.Steer {
+	if action.Kind == chat.Native {
+		// A completed edit may have released the queue while the command occupied the handle.
+		if disposition != chat.Done {
+			c.Record.State.Hold(nil)
+		} else if group, ok := c.Record.State.Claim(false); ok {
+			c.Record = begin(c.Record, group, true)
+		}
+	} else if disposition == chat.Done && action.Kind == chat.Steer {
 		c.Event = execution.TurnSteered
 		c.Item.AttemptID = action.AttemptID
 		c.Item.ID = action.ID
@@ -205,13 +212,16 @@ func (a *chatActor) runAction(ctx context.Context, r ManagedRecord, h AgentHandl
 
 // settleAction records the outcome of a completed or failed steer or native command.
 func (a *chatActor) settleAction(ctx context.Context, id string, err error) {
-	_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
+	var prepared bool
+	commitErr := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
 		action, ok := r.State.Active.Get()
 		if !ok || action.ID != id {
 			return ManagedChange{}, nil
 		}
 		if err == nil && action.Kind == chat.Native {
-			return finishAction(r, chat.Done, ""), nil
+			c := finishAction(r, chat.Done, "")
+			prepared = c.Record.State.Delivery == execution.Preparing
+			return c, nil
 		}
 		if err == nil {
 			return ManagedChange{}, nil
@@ -226,6 +236,9 @@ func (a *chatActor) settleAction(ctx context.Context, id string, err error) {
 		}
 		return finishAction(r, chat.Uncertain, err.Error()), nil
 	})
+	if commitErr == nil && prepared {
+		a.wake()
+	}
 }
 
 // admitAction validates and installs a steer or standalone native command on the current revision.
