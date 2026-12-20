@@ -75,15 +75,15 @@ export function formatShortTime(iso?: string, now: Date = new Date()): string {
   });
 }
 
+// Preserve the full preview for width-based clipping unless a caller requests a bound.
+export function singleLine(raw?: string) {
+  return raw?.replace(/\s+/g, ' ').trim() ?? '';
+}
+
 export function truncateOneLine(raw: string | undefined, maxLength = PREVIEW_MAX_LENGTH): string {
-  if (!raw) {
-    return '';
-  }
-  const singleLine = raw.replace(/\s+/g, ' ').trim();
-  if (singleLine.length <= maxLength) {
-    return singleLine;
-  }
-  return `${singleLine.slice(0, maxLength - 1)}…`;
+  const line = singleLine(raw);
+  if (line.length <= maxLength) return line;
+  return `${line.slice(0, maxLength - 1)}…`;
 }
 
 export function sessionStatusColor(status: WebSessionStatus): string {
@@ -234,13 +234,33 @@ export function subagentLabel(call: TranscriptSubagentCall) {
   return labels[call.op];
 }
 
-function stripInlineMarkdown(value: string): string {
-  return value
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/__([^_]+)__/g, '$1')
-    .replace(/`([^`]+)`/g, '$1');
+// Select context before adding a tool label; only argument excerpts have a fixed budget.
+export function toolContext(
+  subject: string | undefined,
+  args: Record<string, unknown> | TranscriptEntry['tool_args'],
+  output?: string,
+) {
+  if (subject?.trim()) return singleLine(subject);
+  if (args && Object.keys(args).length) {
+    const excerpt = Array.isArray(args)
+      ? args.map(({ key, value }) => `${key}: ${value}`).join(', ')
+      : JSON.stringify(args);
+    return truncateOneLine(excerpt);
+  }
+  return singleLine(output);
 }
 
+// Keep original whitespace for copy and expansion, skipping empty streaming fragments.
+export function entryContent(entry: TranscriptEntry) {
+  return [entry.text, entry.detail, entry.result].find((value) => value?.trim());
+}
+
+// Some tool entries carry output in text instead of a separate result.
+export function toolOutput(entry: TranscriptEntry) {
+  return entry.result?.trim() ? entry.result : entry.text;
+}
+
+// Build the compact header text independently of disclosure state.
 export function buildEntryPreview(
   entry: TranscriptEntry,
   subagentRoles: Record<string, string>,
@@ -248,8 +268,8 @@ export function buildEntryPreview(
   if (entry.kind === 'tool') {
     const name = entry.tool_name ?? 'tool';
     const state = entry.tool_state ? ` (${entry.tool_state})` : '';
-    const detail = entry.detail ? ` — ${entry.detail}` : '';
-    return truncateOneLine(`${name}${state}${detail}`);
+    const detail = toolContext(entry.detail, entry.tool_args, toolOutput(entry));
+    return `${name}${state}${detail ? ` — ${detail}` : ''}`;
   }
   if (entry.kind === 'subagent' && entry.subagent) {
     const call = entry.subagent;
@@ -276,13 +296,13 @@ export function buildEntryPreview(
   if (entry.kind === 'session_suspended') {
     return truncateOneLine(entry.detail || 'Session suspended');
   }
-  const primary = entry.text || entry.detail || entry.result || entry.outcome || entry.event_kind;
-  const formatted = entry.kind === 'thinking' && primary ? stripInlineMarkdown(primary) : primary;
+  const content = entryContent(entry);
+  if (entry.kind === 'thinking') return singleLine(content);
+  const primary = content || entry.outcome;
   if (entry.settlement) {
-    const prefix = `[${entry.settlement}] `;
-    return truncateOneLine(prefix + (formatted ?? ''));
+    return truncateOneLine(`[${entry.settlement}] ${primary ?? ''}`);
   }
-  return truncateOneLine(formatted || '(empty)');
+  return truncateOneLine(primary || '(empty)');
 }
 
 export function fitsThinkingPreview(text: string) {
@@ -297,7 +317,7 @@ export function hasExpandableTranscriptBody(entry: TranscriptEntry): boolean {
     case 'answer':
       return Boolean(entry.text);
     case 'thinking': {
-      const body = entry.text || entry.detail || entry.result;
+      const body = entryContent(entry);
       return (
         !!body &&
         (!fitsThinkingPreview(body) ||
@@ -317,7 +337,10 @@ export function hasExpandableTranscriptBody(entry: TranscriptEntry): boolean {
       return Boolean(entry.workflow);
     case 'tool':
       return Boolean(
-        entry.detail || entry.result || (entry.tool_args && entry.tool_args.length > 0),
+        entry.detail ||
+          entry.result ||
+          entry.text ||
+          (entry.tool_args && entry.tool_args.length > 0),
       );
     case 'unknown_event':
       return Boolean(entry.text || entry.detail || entry.result || entry.event_kind);

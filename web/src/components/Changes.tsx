@@ -330,6 +330,7 @@ function Patch({ diff, theme }: { diff: Diff; theme: ThemeMode }) {
                     options={{
                       themeType: theme,
                       diffStyle: 'unified',
+                      overflow: 'wrap',
                       preferredHighlighter: 'shiki-js',
                       disableFileHeader: true,
                     }}

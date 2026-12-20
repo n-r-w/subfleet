@@ -88,7 +88,13 @@ func (s *Stream) Consume(
 	if !s.active {
 		return nil
 	}
-	return s.observeActive(ctx, record, observeRecord)
+	err := s.observeActive(ctx, record, observeRecord)
+	// Let settlement fail any pending action before releasing the worker to clean the queue.
+	if record.Type == framing.EventSettled && call != nil && call.steer != nil {
+		call.steer.delivery.phase = queueAmbiguous
+		call.steer.resolve(ctx, t)
+	}
+	return err
 }
 
 // failedCommand reports whether a record is an extension error attributable to this command call.
@@ -179,6 +185,8 @@ func (s *Stream) acknowledge(ctx context.Context, t *Transport, id string, line 
 	steering := s.active && call.command.StreamingBehavior == framing.BehaviorSteer
 	err := decodeAcknowledgment(line, diagnostic, call.command.Type, steering)
 	switch call.command.Type {
+	case commandSteer:
+		call.reply <- call.steer.ack(ctx, t, call, line, err)
 	case framing.CommandAbort:
 		s.abortAcked = err == nil
 		if err != nil || !s.active {
@@ -272,6 +280,10 @@ func (s *Stream) emit(ctx context.Context, t *Transport, ev executionuc.DriverEv
 
 // trackSteering follows the native queue across the ACK and the user-message delivery boundary.
 func (s *Stream) trackSteering(ctx context.Context, t *Transport, call *rpcCall, record framing.Envelope) error {
+	if call != nil && call.steer != nil {
+		call.steer.observe(ctx, t, s, call, record)
+		return nil
+	}
 	if s.steering.id == "" && s.active && call != nil && call.command.StreamingBehavior == framing.BehaviorSteer &&
 		call.command.ID != s.lastAck {
 		s.steering.id = call.command.ID

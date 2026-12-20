@@ -1,6 +1,14 @@
 import { LoadingOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
-import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { Activity } from '../api/types';
 import { itemKey, type TaskState } from '../state/taskHistory';
@@ -12,6 +20,8 @@ import {
   fitsThinkingPreview,
   formatShortTime,
   formatTimestamp,
+  singleLine,
+  toolContext,
   workflowGround,
   workflowStages,
 } from '../utils/format';
@@ -21,6 +31,7 @@ import { Delegation, sessionLabel } from './Delegation';
 import { DisclosureSummary } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import { type FileRequest, renderTextWithFileLinks } from './fileviewer/linkText';
+import { thinking } from './Thinking';
 import { Answer } from './TranscriptEntryBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
@@ -45,6 +56,7 @@ function finishLabel(outcome: Activity['outcome']) {
 
 function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activity }) {
   const { chat, kind } = row;
+  const [expanded, setExpanded] = useState(false);
   const available = useTaskFiles(snapshot.task.id, row);
   const links = useMemo(
     () => chat?.file_links?.filter((l) => available.has(l.token)),
@@ -102,21 +114,38 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
   }
   if (kind === 'thinking' && !tool && text && fitsThinkingPreview(text) && !chat?.error && !id)
     return (
-      <article data-anchor={itemKey(row)} className="sf-step sf-row">
-        <EntityIcon kind="thinking" title="Thinking" />
-        <span>{renderTextWithFileLinks(text, links, row.cursor, open)}</span>
-        {timestamp}
+      <article data-anchor={itemKey(row)}>
+        <div className="sf-step sf-row">
+          <EntityIcon kind="thinking" title="Thinking" />
+          <span>{thinking(singleLine(text), links, row.cursor, open)}</span>
+          {timestamp}
+        </div>
       </article>
     );
-  if (tool || kind === 'thinking')
+  if (tool || kind === 'thinking') {
+    // Expanded tools already display their full arguments and output in the body.
+    const context =
+      tool &&
+      (!expanded || chat?.tool_subject?.trim()) &&
+      toolContext(chat?.tool_subject, chat?.tool_args, text);
     return (
       <article data-anchor={itemKey(row)}>
-        <details className="sf-step">
+        <details className="sf-step" onToggle={(event) => setExpanded(event.currentTarget.open)}>
           <DisclosureSummary className="sf-row">
             <EntityIcon kind={tool ? 'tool' : 'thinking'} title={tool ? 'Tool' : 'Thinking'} />
-            <span className={!chat?.tool && !chat?.tool_subject ? 'sf-step-preview' : undefined}>
-              {[chat?.tool, chat?.tool_subject].filter(Boolean).join(' · ') || text}
-            </span>
+            {tool ? (
+              <span>
+                {chat?.tool}
+                {context && (
+                  <span>
+                    {chat?.tool && ' · '}
+                    {context}
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span className="sf-step-preview">{thinking(singleLine(text))}</span>
+            )}
             {chat?.tool_failed && <b data-state="failed">Failed</b>}
             {timestamp}
           </DisclosureSummary>
@@ -126,13 +155,16 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
           )}
           {text && (
             <pre className="sf-plain-text">
-              {renderTextWithFileLinks(text, links, row.cursor, open)}
+              {tool
+                ? renderTextWithFileLinks(text, links, row.cursor, open)
+                : thinking(text, links, row.cursor, open)}
             </pre>
           )}
           {chat?.error && <div role="alert">{chat.error}</div>}
         </details>
       </article>
     );
+  }
   const finished = kind === 'turn_finished' && !answer;
   const speaker = prompt ? 'You' : answer ? 'Answer' : undefined;
   const promptStatus =
@@ -345,6 +377,7 @@ export function History({
   onFile,
   positions,
   list,
+  following,
   setFollowing,
   hasMore,
   loadingOlder,
@@ -355,6 +388,8 @@ export function History({
   Paging & {
     positions: HistoryPositions;
     list: RefObject<VirtuosoHandle | null>;
+    // Follow intent is independent of transient list measurements.
+    following: boolean;
     setFollowing: (value: boolean) => void;
     pendingMessage?: PendingMessage;
     liveProgress?: string;
@@ -371,6 +406,16 @@ export function History({
   const at = (index: number) =>
     index >= firstItemIndex ? rows.get(index - firstItemIndex) : undefined;
   const viewport = useRef<HTMLElement | null>(null);
+  // Geometry can change without navigation (footer, streamed row, or composer resize).
+  const frame = useRef(0);
+  const followTail = useCallback(() => {
+    if (!following) return;
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      const el = viewport.current;
+      if (el) el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    });
+  }, [following]);
   const latest = useRef(indices);
   latest.current = indices;
   useLayoutEffect(
@@ -388,11 +433,21 @@ export function History({
     const el = viewport.current;
     if (!el) return;
     const items = () => Array.from(el.querySelectorAll<HTMLElement>('[data-anchor]'));
+    let previousTop = el.scrollTop;
     const remember = () => {
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < 8) {
+      const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+      // A jump to the beginning can precede the first measured bottom position.
+      const movedUp = el.scrollTop < previousTop || el.scrollTop === 0;
+      previousTop = el.scrollTop;
+      if (atEnd) {
         positions.delete(id);
+        setFollowing(true);
         return;
       }
+      // Only movement away from the end cancels follow, not a growing scroll range.
+      if (!movedUp && following) return;
+      cancelAnimationFrame(frame.current);
+      setFollowing(false);
       const top = el.getBoundingClientRect().top;
       const first = items().find((row) => row.getBoundingClientRect().bottom > top);
       if (first?.dataset.anchor)
@@ -404,6 +459,7 @@ export function History({
     // A docked column changes wrapping above the reader. Keep the same
     // passage even when the previous offset no longer fits in that row.
     const resize = new ResizeObserver(() => {
+      if (following) return followTail();
       const reading = positions.get(id);
       if (!reading) return;
       const row = items().find((item) => item.dataset.anchor === reading.key);
@@ -414,10 +470,11 @@ export function History({
     resize.observe(el);
     el.addEventListener('scroll', remember);
     return () => {
+      cancelAnimationFrame(frame.current);
       resize.disconnect();
       el.removeEventListener('scroll', remember);
     };
-  }, [positions, id]);
+  }, [positions, id, following, setFollowing, followTail]);
 
   return (
     <div className="sf-history">
@@ -444,8 +501,7 @@ export function History({
             ? { index: anchor, align: 'start', offset: saved?.offset }
             : { index: 'LAST', align: 'end' }
         }
-        followOutput
-        atBottomStateChange={setFollowing}
+        totalListHeightChanged={followTail}
         itemContent={(index) => {
           const row = at(index);
           return (

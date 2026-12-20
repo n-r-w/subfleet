@@ -17,6 +17,8 @@ import (
 
 // operations groups the independent Pi CLI lifecycle operations for one version route.
 type operations struct {
+	// managedSteering requires queue snapshots, dispositions, user content and clear_queue.
+	managedSteering bool
 	// validateExtraArgs validates user-supplied extra CLI flags.
 	validateExtraArgs func(args []string) error
 	// buildArgs renders child argv for initial launch or cold resume.
@@ -88,6 +90,7 @@ func defaultCompatibility() compat.Compatibility[operations] {
 // defaultOperations returns the production Pi 1.7.0 operation set.
 func defaultOperations() operations {
 	return operations{
+		managedSteering:   true,
 		validateExtraArgs: launch.ValidateExtraArgs,
 		buildArgs:         launch.BuildArgs,
 		launch:            launchHandle,

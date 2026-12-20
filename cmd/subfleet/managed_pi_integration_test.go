@@ -20,6 +20,7 @@ import (
 
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/app"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
@@ -129,16 +130,61 @@ func TestManagedPiInterrupt(t *testing.T) {
 			Images:    nil,
 		}, false),
 	)
-	drained, err := h.Interrupt(ctx)
-	require.NoError(t, err)
+
 	// Assert the fresh ID is only provisional at the input barrier, and final output retains the attempt.
 	require.Len(t, barriers, 4)
 	require.Equal(t, uc.PrepareEffect, (<-barriers).Kind)
-	require.Equal(t, uc.CapabilitiesChanged, (<-barriers).Kind)
+	caps := <-barriers
+	require.Equal(t, uc.CapabilitiesChanged, caps.Kind)
 	intent := <-barriers
 	require.Equal(t, uc.GuidedInputSent, intent.Kind)
 	require.NotEmpty(t, intent.BackendID.OrEmpty())
 	require.Equal(t, uc.TurnAccepted, (<-barriers).Kind)
+	// Act by stopping an unacknowledged steering write after Pi reports tool progress.
+	steerer, ok := h.(uc.ManagedSteerer)
+	require.True(t, ok)
+	action := chat.Action{
+		Images:             nil,
+		ID:                 "stop-steer",
+		Kind:               chat.Steer,
+		Text:               "wait",
+		AttemptID:          42,
+		CapabilityRevision: caps.Capabilities.Revision,
+	}
+	// Assert stale bindings and already occupied native queues are refused before the write barrier.
+	stale := action
+	stale.CapabilityRevision++
+	require.ErrorIs(t, steerer.Steer(ctx, stale, nil), uc.ErrStaleHandle)
+	require.ErrorAs(t, steerer.Steer(ctx, action, nil), new(uc.RefusalError))
+	require.Empty(t, barriers)
+	// Act after the peer drains the pre-existing queue, then stop without a correlated ACK.
+	work, stop := context.WithCancel(ctx)
+	defer stop()
+	result := make(chan error, 1)
+	go func() { result <- steerer.Steer(work, action, nil) }()
+	readEvent := func() uc.DriverEvent {
+		t.Helper()
+		select {
+		case event := <-barriers:
+			return event
+		case err := <-result:
+			t.Fatalf("steer returned before progress: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		return uc.DriverEvent{}
+	}
+	effect := readEvent()
+	require.Equal(t, uc.TurnEffect, effect.Kind)
+	require.Equal(t, action.ID, effect.ItemID)
+	require.Equal(t, action.AttemptID, effect.AttemptID)
+	require.Equal(t, uc.Output, readEvent().Kind)
+	stop()
+	drained, err := h.Interrupt(ctx)
+	// Assert cancellation cannot steal the abort reply or manufacture delivery.
+	require.NoError(t, err)
+	require.ErrorIs(t, <-result, context.Canceled)
+	require.Empty(t, barriers)
 	require.Len(t, drained, 1)
 	require.EqualValues(t, 42, drained[0].AttemptID)
 	require.Equal(t, "partial", drained[0].Progress.OrEmpty().Text)
@@ -149,7 +195,7 @@ func TestWorkbenchPi(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
 		"resume", "alias", "inline", "inline-switch", "missing", "inventory", "extra-tool", "nonce", "refused", "handled",
-		"queued", "unknown", "failed", "startup-close", "shortened",
+		"steering", "queued", "unknown", "failed", "startup-close", "shortened",
 		"interrupt", "clamp", "aborted", "question", "changed-command", "extension-error", "image-limit", "unavailable",
 	} {
 		t.Run(scenario, func(t *testing.T) {
@@ -157,6 +203,96 @@ func TestWorkbenchPi(t *testing.T) {
 			checkWorkbenchPi(t, scenario)
 		})
 	}
+}
+
+// checkPiSteering exercises successive actions during a tool call and a settlement racing the last insertion.
+func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientWithResponses, id string,
+	snapshot func() *operator.WebTaskResponse,
+) {
+	t.Helper()
+	// Arrange one active attempt with the effective model's image budget.
+	var view *operator.WebTaskResponse
+	require.EventuallyWithT(t, func(check *assert.CollectT) {
+		current, err := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
+		require.NoError(check, err)
+		view = current.JSON200
+		require.True(check, view.Chat.Controls.CanSteer)
+	}, 5*time.Second, 10*time.Millisecond)
+	for _, step := range []struct {
+		op, text, want string
+		image          bool
+	}{
+		{"refuse", "refuse", "failed", false},
+		{"handled", "handled", "failed", false},
+		{"text", "correction", "completed", false},
+		{"wrong", "same", "uncertain", true},
+		{"both", "same", "completed", true},
+		{"image", "", "completed", true},
+		{"late", "late", "failed", false},
+	} {
+		// Act with a distinct operation against the original attempt.
+		var parts [][]byte
+		if step.image {
+			parts = append(parts, screenshot(t, "png"))
+		}
+		sent, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
+			OperationId:        step.op,
+			Text:               step.text,
+			Command:            nil,
+			Epoch:              &view.Chat.Epoch,
+			CapabilityRevision: &view.Chat.Controls.CapabilityRevision,
+			SteerAttempt:       view.Chat.AttemptId,
+		}, parts...)
+		require.NoError(t, err)
+		require.NotNil(t, sent.JSON202, string(sent.Body))
+		// Assert only confirmed consumption completes an operation.
+		require.EventuallyWithT(t, func(check *assert.CollectT) {
+			result, e := client.GetOperationWithResponse(ctx, step.op)
+			require.NoError(check, e)
+			require.NotNil(check, result.JSON200)
+			require.Equal(check, step.want, result.JSON200.Disposition)
+		}, 5*time.Second, 10*time.Millisecond)
+	}
+	// Act with a stale attempt after settlement and before the next ordinary turn.
+	stale, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
+		OperationId:        "stale",
+		Text:               "late",
+		Command:            nil,
+		Epoch:              &view.Chat.Epoch,
+		CapabilityRevision: &view.Chat.Controls.CapabilityRevision,
+		SteerAttempt:       view.Chat.AttemptId,
+	})
+	// Assert a stale request cannot become an ordinary prompt.
+	require.NoError(t, err)
+	require.NotNil(t, stale.JSON409, string(stale.Body))
+	// Act by submitting another ordinary turn on the same live peer.
+	next, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
+		OperationId:        "next",
+		Text:               "next",
+		Command:            nil,
+		Epoch:              nil,
+		CapabilityRevision: nil,
+		SteerAttempt:       nil,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, next.JSON202, string(next.Body))
+	// Assert the native queue is usable and persisted deliveries belong only to the first turn.
+	final := snapshot()
+	require.Equal(t, "completed", string(*final.Chat.Outcome))
+	require.EqualValues(t, 2, *final.Chat.AttemptId)
+	var counts []int
+	for _, item := range final.Timeline {
+		if item.Kind == "turn_steered" {
+			require.NotNil(t, item.Chat)
+			require.Equal(t, *view.Chat.AttemptId, item.Chat.AttemptId)
+			n := 0
+			if item.Chat.Images != nil {
+				n = len(*item.Chat.Images)
+			}
+			counts = append(counts, n)
+		}
+	}
+	require.Equal(t, []int{0, 1, 1}, counts)
 }
 
 func checkWorkbenchPi(t *testing.T, scenario string) {
@@ -299,7 +435,8 @@ orchestrator:
 	}
 	require.True(t, view.Chat.CanSend)
 	c := view.Chat.Controls
-	require.False(t, c.Steer)
+	require.True(t, c.Steer)
+	require.NotNil(t, c.SteerImages)
 	require.Equal(t, "local/fixture", c.Effective.Model)
 	require.Equal(t, "high", c.Effective.Thinking)
 	require.Len(t, c.Models, 2)
@@ -381,6 +518,10 @@ orchestrator:
 	sent, err := upload.SendMessage(ctx, t, client, id, message, images...)
 	require.NoError(t, err)
 	require.NotNil(t, sent.JSON202, string(sent.Body))
+	if scenario == "steering" {
+		checkPiSteering(t, ctx, client, id, snapshot)
+		return
+	}
 	if scenario == "interrupt" {
 		// Arrange an acknowledged turn held open by the native peer.
 		require.EventuallyWithT(t, func(check *assert.CollectT) {

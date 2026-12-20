@@ -151,7 +151,6 @@ export function Chats({
     JSON.stringify,
   );
   const [full, setFull] = useState<string[]>([]);
-  const [titles] = useState(() => new Map<string, string>());
   useEffect(() => {
     const timer = setTimeout(
       () => setFilters((prev) => ({ ...prev, q: search.trim() || undefined })),
@@ -168,10 +167,6 @@ export function Chats({
   const totals = new Map(
     pages?.flatMap((page) => page.groups.map((group) => [group.key, group.count] as const)),
   );
-  useEffect(() => {
-    for (const page of pages ?? [])
-      for (const { task } of page.tasks) titles.set(task.id, cardTitle(task) || 'New chat');
-  }, [pages, titles]);
   const groups = new Map<string, TaskCard[]>();
   for (const { group_key: key, task } of cards.values()) {
     const group = groups.get(key) ?? [];
@@ -193,8 +188,6 @@ export function Chats({
     }
     return { key, project, closed, extra, more, visible };
   });
-  const visibleIds = new Set(sections.flatMap(({ visible }) => visible.map((task) => task.id)));
-  const hidden = [...unseen].filter(([id, label]) => label === 'Failed' && !visibleIds.has(id));
   const active = [filters.project, filters.active_workflow, filters.hide_external].filter(
     Boolean,
   ).length;
@@ -308,28 +301,6 @@ export function Chats({
             Retry
           </Button>
         </div>
-      )}
-      {hidden.length > 0 && (
-        <section className="sf-missed" aria-label="Failed chats outside current filter">
-          {hidden.map(([id, label]) => {
-            const title = titles.get(id) ?? cards.get(id)?.task.title ?? 'Open chat';
-            return (
-              <button
-                type="button"
-                className="sf-card"
-                key={id}
-                title={title}
-                onClick={() => {
-                  void navigate(taskPath(id));
-                  onSelect?.();
-                }}
-              >
-                <b data-state={label}>Failed outside filter</b>
-                <span className="sf-missed-title">{title}</span>
-              </button>
-            );
-          })}
-        </section>
       )}
       <div className="sf-scroll" key={JSON.stringify(filters)}>
         {list.isLoading && <Spin />}

@@ -87,7 +87,7 @@ func (call *rpcCall) attach(images []chat.ImageInput, caps chat.Capabilities, mo
 			Data: part.Data,
 		})
 	}
-	if err := caps.ImageBudget(caps.Effective.OrEmpty(), false).Check(parts); err != nil {
+	if err := caps.ImageBudget(caps.Effective.OrEmpty(), call.command.Type == commandSteer).Check(parts); err != nil {
 		return err
 	}
 	if limit := model.Limits.RequestBytes; limit > 0 {

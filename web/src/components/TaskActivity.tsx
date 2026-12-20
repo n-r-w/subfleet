@@ -125,7 +125,12 @@ export function Timeline({
   const hasLive = !!(pendingMessage || liveProgress);
   const list = useRef<VirtuosoHandle>(null);
   const [following, setFollowing] = useState(() => !positions.has(task.id));
-  const jumpToLatest = () => list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
+  const jumpToLatest = () => {
+    positions.delete(task.id);
+    setFollowing(true);
+    // Align after removing Latest has settled the viewport height.
+    requestAnimationFrame(() => list.current?.scrollToIndex({ index: 'LAST', align: 'end' }));
+  };
   return (
     <>
       <TaskHeader
@@ -143,6 +148,7 @@ export function Timeline({
           loadOlder={loadOlder}
           loadingOlder={busy || !work.live}
           list={list}
+          following={following}
           setFollowing={setFollowing}
           snapshot={snapshot}
           onSelect={onSelect}

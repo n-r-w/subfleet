@@ -204,9 +204,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       ? snapshot.chat
       : undefined;
   const sessionErrorMessage = sessionDetailQuery.error?.message;
+  const wrongOwner = taskId && owner && taskId !== owner;
   const renderDetailPane = () => {
-    if (taskId && owner && taskId !== owner)
-      return <Alert type="error" title="Session belongs to a different chat" />;
+    if (wrongOwner) return <Alert type="error" title="Session belongs to a different chat" />;
     if (detailNotFound) {
       return (
         <div className="sf-empty-pad">
@@ -257,41 +257,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             </Button>
           </div>
         )}
-        <SessionHeader
-          homePath={sessionDetail.home_path ?? homePath}
-          session={sessionDetail.session}
-          parentLabel={sessionLabel(
-            snapshot?.sessions.find((s) => s.id === sessionDetail.session.parent_session_id),
-            'Parent session',
-          )}
-          activeWorkflow={snapshot?.workflows.find(
-            (run) => run.session_id === sessionDetail.session.id && run.status === 'active',
-          )}
-          onSelectSession={handleSelectSession}
-          actions={
-            <>
-              {branchChat && id && sessionId && (
-                <BranchStop
-                  key={sessionId}
-                  work={work}
-                  task={id}
-                  session={sessionId}
-                  onSelect={handleSelectSession}
-                  chat={branchChat}
-                />
-              )}
-              <span className="sf-review-actions">
-                <Button
-                  size="small"
-                  icon={<ArrowLeftOutlined aria-hidden="true" />}
-                  onClick={route.back}
-                >
-                  Back
-                </Button>
-              </span>
-            </>
-          }
-        />
+
         <TranscriptView
           key={sessionId}
           positions={positions}
@@ -396,20 +362,49 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               tabIndex={-1}
               className="sf-review"
             >
-              {sessionId &&
-                (!sessionDetail || detailNotFound || (taskId && owner && taskId !== owner)) && (
-                  <header className="sf-row">
-                    <span className="sf-review-actions">
-                      <Button
-                        size="small"
-                        icon={<ArrowLeftOutlined aria-hidden="true" />}
-                        onClick={route.back}
-                      >
-                        Back
-                      </Button>
-                    </span>
-                  </header>
-                )}
+              {sessionId && (
+                <div className="sf-detail-head">
+                  <span className="sf-review-actions">
+                    <Button
+                      size="small"
+                      icon={<ArrowLeftOutlined aria-hidden="true" />}
+                      onClick={route.back}
+                    >
+                      Back
+                    </Button>
+                  </span>
+                  {sessionDetail && !detailNotFound && !wrongOwner && (
+                    <SessionHeader
+                      homePath={sessionDetail.home_path ?? homePath}
+                      session={sessionDetail.session}
+                      parentLabel={sessionLabel(
+                        snapshot?.sessions.find(
+                          (s) => s.id === sessionDetail.session.parent_session_id,
+                        ),
+                        'Parent session',
+                      )}
+                      activeWorkflow={snapshot?.workflows.find(
+                        (run) =>
+                          run.session_id === sessionDetail.session.id && run.status === 'active',
+                      )}
+                      onSelectSession={handleSelectSession}
+                      stop={
+                        branchChat &&
+                        id && (
+                          <BranchStop
+                            key={sessionId}
+                            work={work}
+                            task={id}
+                            session={sessionId}
+                            onSelect={handleSelectSession}
+                            chat={branchChat}
+                          />
+                        )
+                      }
+                    />
+                  )}
+                </div>
+              )}
               {sessionId
                 ? renderDetailPane()
                 : id && (

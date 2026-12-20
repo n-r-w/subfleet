@@ -16,6 +16,33 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// TestManagedSteeringRevision verifies a steering-only change invalidates the previous capability binding.
+func TestManagedSteeringRevision(t *testing.T) {
+	t.Parallel()
+	// Arrange a managed session with unchanged model and command metadata.
+	events := make(chan uc.DriverEvent)
+	transport := NewTransport(nil, nil, 1, events)
+	transport.Attach(launch.Extension{}, "", true)
+	for revision := int64(1); revision <= 2; revision++ {
+		caps := transport.managed.caps
+		caps.Revision = revision
+		caps.Steer = true
+		caps.SteerImages = revision == 2
+		// Act by changing only one steering flag at a time.
+		result := make(chan error, 1)
+		go func() { result <- transport.replace(t.Context(), caps) }()
+		// Assert the new snapshot crosses the publication barrier.
+		select {
+		case event := <-events:
+			event.Ack <- nil
+			require.NoError(t, <-result)
+			require.Equal(t, caps, event.Capabilities)
+		case err := <-result:
+			t.Fatalf("no capability publication: %v", err)
+		}
+	}
+}
+
 // TestManagedPiStartupDiagnostics keeps redacted notices alongside each qualification failure.
 func TestManagedPiStartupDiagnostics(t *testing.T) {
 	t.Parallel()
@@ -30,7 +57,7 @@ func TestManagedPiStartupDiagnostics(t *testing.T) {
 				ID:    "",
 				Nonce: "launch",
 			}
-			transport.Attach(ext, "test-proof")
+			transport.Attach(ext, "test-proof", false)
 			stream := NewStream(SettlementCallbacks{})
 			notify := func(body string) {
 				t.Helper()
@@ -114,7 +141,7 @@ func TestManagedPiLateWarning(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	transport := NewTransport(nil, make(chan struct{}), 1, nil)
-	transport.Attach(launch.Extension{}, "test-proof")
+	transport.Attach(launch.Extension{}, "test-proof", false)
 	require.NoError(t, transport.managed.startup.finish(nil))
 	stream := NewStream(SettlementCallbacks{})
 	line := []byte(`{"type":"extension_ui_request","method":"notify","notifyType":"warning",` +

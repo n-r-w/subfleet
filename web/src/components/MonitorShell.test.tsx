@@ -714,11 +714,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     failure = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('fleet_changed', {}));
     fireEvent.click(await screen.findByRole('button', { name: /Chats.*1.*failure/i }));
-    fireEvent.click(screen.getByRole('button', { name: /failed/i }));
-    await waitFor(() =>
-      expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible(),
-    );
-    expect(screen.queryByRole('button', { name: /failure/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /failed outside filter/i })).toBeNull();
     expect(screen.getByLabelText('Hide external')).toBeChecked();
   });
 
@@ -1652,8 +1648,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     localStorage.clear();
   });
 
+  // Reopening a review keeps navigation separate from the wrapped source lines.
   it('toggles detail and diff panes closed when re-clicking the selected sidebar item and places Back on the right edge', async () => {
-    // Arrange a task with one subagent and one modified root file.
+    // Arrange a task with one subagent and a long, indented change in each layer.
+    const line = `  ${'x'.repeat(240)}  end`;
+    const patch = `--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+${line}\n`;
     localStorage.clear();
     const file = {
       path: 'src/app.ts',
@@ -1672,9 +1671,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         });
       if (url.includes('/tasks/orch-alpha/diff'))
         return Response.json({
-          file,
-          index: '',
-          worktree: '@@ -1 +1 @@\n-old\n+new\n',
+          file: { ...file, preview: 'text' },
+          index: patch,
+          worktree: patch,
         });
       if (url.includes('/sessions/sf-cached-1'))
         return Response.json({
@@ -1711,6 +1710,16 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(
       within(diffPane).getByRole('button', { name: 'Back' }).closest('.sf-diff-nav'),
     ).not.toBeNull();
+    // Assert both layers soft-wrap without splitting or changing the source line.
+    await waitFor(() => {
+      const patches = diffPane.querySelectorAll('diffs-container');
+      expect(patches).toHaveLength(2);
+      for (const host of patches) {
+        const pre = host.shadowRoot?.querySelector('pre');
+        expect(pre).toHaveAttribute('data-overflow', 'wrap');
+        expect(pre?.textContent).toContain(line);
+      }
+    });
     fireEvent.click(fileBtn);
     await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
   });

@@ -493,6 +493,7 @@
 .sf-message .sf-message-copy:focus-visible {
   opacity: 1;
 }
+/* A flat peer reserves the same 12px disclosure slot and row gap as a summary. */
 .sf-step.sf-row {
   padding: 3px 4px 3px 22px;
   flex-wrap: nowrap;
@@ -514,6 +515,7 @@
 .sf-step > summary > b {
   white-space: nowrap;
 }
+.sf-step.sf-row > span,
 .sf-step:not([open]) > summary > :is(span, .sf-action-link) {
   overflow: hidden;
   text-overflow: ellipsis;

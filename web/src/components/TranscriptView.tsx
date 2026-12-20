@@ -11,6 +11,7 @@ import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../
 import {
   attributed,
   buildEntryPreview,
+  entryContent,
   entryKindLabel,
   entryStatusColor,
   formatShortTime,
@@ -20,6 +21,7 @@ import { CopyButton } from './CopyButton';
 import { Delegation } from './Delegation';
 import { EntityIcon } from './EntityIcon';
 import type { OpenFile } from './fileviewer/linkText';
+import { thinking } from './Thinking';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 
 const SCROLL_THRESHOLD_PX = 20;
@@ -146,12 +148,13 @@ export function TranscriptView({
   // Persist explicit folds, not a snapshot of the keys that existed before a live patch.
   const visible = useMemo(
     () =>
-      entries.filter(
-        (entry) =>
-          entry.kind !== 'session_suspended' ||
-          [entry.text, entry.detail, entry.result].some(
-            (value) => value && value !== 'Session suspended',
-          ),
+      entries.filter((entry) =>
+        entry.kind === 'thinking'
+          ? Boolean(entryContent(entry))
+          : entry.kind !== 'session_suspended' ||
+            [entry.text, entry.detail, entry.result].some(
+              (value) => value && value !== 'Session suspended',
+            ),
       ),
     [entries],
   );
@@ -185,8 +188,7 @@ export function TranscriptView({
     type Panel = NonNullable<CollapseProps['items']>[number];
     function panel(entry: TranscriptEntry, row?: SessionDetailCache['history'][number]): Panel {
       const key = String(entry.index);
-      const copy =
-        entry.kind === 'tool' ? entry.result : entry.text || entry.detail || entry.result;
+      const copy = entry.kind === 'tool' ? entry.result : entryContent(entry);
       const message = entry.kind === 'prompt' || entry.kind === 'answer';
       const preview =
         message && active.has(key) ? undefined : buildEntryPreview(entry, subagentRoles);
@@ -223,12 +225,12 @@ export function TranscriptView({
               ) : null}
               {preview ? (
                 <span className="sf-entry-preview" title={preview}>
-                  {preview}
+                  {entry.kind === 'thinking' ? thinking(preview) : preview}
                 </span>
               ) : null}
             </div>
             <span className="sf-entry-time">
-              {copy && <CopyButton message={message} text={copy} />}
+              {copy?.trim() && <CopyButton message={message} text={copy} />}
               <time>{formatShortTime(entry.created_at)}</time>
             </span>
           </div>

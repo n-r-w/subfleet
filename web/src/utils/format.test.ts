@@ -87,6 +87,33 @@ describe('formatShortTime', () => {
 });
 
 describe('buildEntryPreview', () => {
+  // Tool previews choose context independently of name and failure status.
+  it('prefers tool detail, then bounded arguments, then uncut single-line output', () => {
+    // Arrange a result with no useful arguments.
+    const entry: TranscriptEntry = {
+      index: 1,
+      kind: 'tool',
+      created_at: '',
+      turn_number: 1,
+      hidden: false,
+      status: 'failure',
+      tool_name: 'read',
+      tool_state: 'failed',
+      result: 'a\r\nb'.repeat(300),
+    };
+    // Act supply argument and subject variants.
+    const args = { ...entry, tool_args: [{ key: 'code', value: 'run'.repeat(300) }] };
+    const excerpt = buildEntryPreview(args, {});
+    // Assert selection and truncation policy.
+    expect(buildEntryPreview(entry, {})).toBe(`read (failed) — ${'a b'.repeat(300)}`);
+    expect(excerpt).toContain('code');
+    expect(excerpt).toContain('run');
+    expect(excerpt.length).toBeLessThan(550);
+    expect(buildEntryPreview({ ...args, detail: ' src/file ' }, {})).toBe(
+      'read (failed) — src/file',
+    );
+  });
+
   // Verifies long single-line previews stay intact past 110 chars so CSS handles width-based ellipsis, and outcome precedes event_kind.
   it('preserves full preview text for CSS truncation and prefers semantic outcome over event_kind', () => {
     const longText =
@@ -103,6 +130,10 @@ describe('buildEntryPreview', () => {
     };
 
     expect(buildEntryPreview(thinkingEntry, {})).toBe(longText);
+    expect(buildEntryPreview({ ...thinkingEntry, text: undefined }, {})).toBe('');
+    expect(buildEntryPreview({ ...thinkingEntry, text: 'a\nb'.repeat(300) }, {})).toBe(
+      'a b'.repeat(300),
+    );
 
     const otherFinished: TranscriptEntry = {
       index: 1,

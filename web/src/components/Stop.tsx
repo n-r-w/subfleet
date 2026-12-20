@@ -108,7 +108,8 @@ export function useStop(
   const retry = results.some((r) => r.data?.disposition === 'failed');
   const intent = `stop:${preview?.scope_token}`;
   const startup = !session && chat?.status === 'starting' && preview?.descendants === 0;
-  const button = (session || available || stopping || pending || startup) && (
+  // Scope includes active descendants even when the selected parent is idle.
+  const button = (available || stopping || pending || startup) && (
     <IntentButton intent={intent} danger disabled={disabled} onClick={() => request()}>
       {stopping
         ? 'Stopping…'
@@ -116,7 +117,9 @@ export function useStop(
           ? 'Cancel'
           : retry && preview?.available
             ? 'Retry stop'
-            : 'Stop'}
+            : session
+              ? 'Stop session'
+              : 'Stop'}
     </IntentButton>
   );
   const status = (
@@ -213,6 +216,7 @@ export function useStop(
   };
 }
 
+// Keep scope review and receipt feedback mounted after the action disappears.
 export function BranchStop({
   work,
   task,
@@ -229,7 +233,7 @@ export function BranchStop({
   const stop = useStop(work, task, onSelect, chat, session);
   return (
     <>
-      {stop.button}
+      {stop.button && <div className="sf-detail-stop">{stop.button}</div>}
       {stop.status}
     </>
   );

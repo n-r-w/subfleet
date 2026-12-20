@@ -17,9 +17,10 @@ type managedHandle struct {
 	cancel    context.CancelFunc // Stops the protocol reader goroutine on close.
 }
 
-// managedHandle satisfies the execution handle, selector, and command contracts.
+// managedHandle implements the qualified session controls.
 var (
 	_ uc.AgentHandle      = (*managedHandle)(nil)
+	_ uc.ManagedSteerer   = (*managedHandle)(nil)
 	_ uc.ManagedSelector  = (*managedHandle)(nil)
 	_ uc.ManagedCommander = (*managedHandle)(nil)
 )
@@ -46,7 +47,7 @@ func (s *Service) OpenManaged(ctx context.Context, prepared uc.PreparedLaunch, o
 	readerCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	transport := submission.NewTransport(p, done, open.Request.Epoch, events)
-	transport.Attach(extension, open.Proof)
+	transport.Attach(extension, open.Proof, ops.managedSteering)
 	h := &managedHandle{
 		handle: &handle{
 			process:    p,
@@ -78,6 +79,11 @@ func (h *managedHandle) ConfirmResume(ctx context.Context, req uc.LaunchRequest)
 // Submit never converts an ordinary input to steering, even on a reused handle.
 func (h *managedHandle) Submit(ctx context.Context, input uc.Input, _ bool) error {
 	return h.transport.SubmitManaged(ctx, input)
+}
+
+// Steer targets the acknowledged attempt without submitting a new prompt.
+func (h *managedHandle) Steer(ctx context.Context, action chat.Action, images []chat.ImageInput) error {
+	return h.transport.Steer(ctx, action, images)
 }
 
 // SelectSettings updates the live model and thinking selection through the transport.

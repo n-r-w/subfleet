@@ -357,6 +357,44 @@ describe('TranscriptView folding and auto-follow', () => {
     }
   });
 
+  // Thinking stays inline in triggers, while expansion preserves the original line breaks.
+  it('formats thinking without nesting links in disclosure controls', async () => {
+    // Arrange mixed Markdown and literal filename characters.
+    const text = '**First**\r\n*next* `a_b` [docs](https://example.org)';
+    const entry = makeEntry(1, { kind: 'thinking', text });
+    // Act render the collapsed thought.
+    const { container } = render(
+      <TranscriptView entries={[entry]} sessionId="s" subagentRoles={{}} />,
+    );
+    // Assert the trigger contains only inline formatting.
+    const preview = container.querySelector('.sf-entry-preview');
+    if (!preview) throw new Error('Missing preview');
+    expect(preview.textContent).toBe('First next a_b docs');
+    expect(preview.querySelector('strong')).toHaveTextContent('First');
+    expect(preview.querySelector('em')).toHaveTextContent('next');
+    expect(preview.querySelector('code')).toHaveTextContent('a_b');
+    expect(preview.querySelector('a, p, img')).toBeNull();
+    // Act expand the thought.
+    fireEvent.click(preview);
+    // Assert line boundaries survive in the body.
+    const body = container.querySelector('pre');
+    if (!body) throw new Error('Missing body');
+    expect(body.textContent).toContain('First\nnext');
+    expect(body.querySelector('strong')).toHaveTextContent('First');
+    // Act copy the expanded thought.
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    try {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      });
+      // Assert display formatting has not changed the original Markdown or line endings.
+      expect(writeText).toHaveBeenCalledWith(text);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // Verifies empty lifecycle entries render as non-expandable static rows, internal event_kind pills are hidden except for unknown_event, and Jump to top works.
   it('renders empty lifecycle rows statically, hides redundant event_kind pills, and supports Jump to top', () => {
     // Arrange a mix of empty lifecycle rows, an expandable thinking row with raw event_kind, and an unknown_event row.
@@ -385,7 +423,14 @@ describe('TranscriptView folding and auto-follow', () => {
       <TranscriptView
         sessionId="sf-ux"
         lastEventSeq={4}
-        entries={[startedEntry, thinkingEntry, suspendedEntry, unknownEntry]}
+        entries={[
+          startedEntry,
+          thinkingEntry,
+          suspendedEntry,
+          unknownEntry,
+          makeEntry(4, { kind: 'thinking', event_kind: 'output', text: undefined }),
+          makeEntry(5, { kind: 'thinking', event_kind: 'output', text: '  ', detail: '\n' }),
+        ]}
         subagentRoles={{}}
       />,
     );
@@ -393,6 +438,7 @@ describe('TranscriptView folding and auto-follow', () => {
     // Assert empty lifecycle entries have readable previews, carry the static class, and have no expand arrow.
     expect(screen.getByText('Session started')).toBeInTheDocument();
     expect(screen.queryByText('Session suspended')).toBeNull();
+    expect(document.querySelector('[data-entry="4"], [data-entry="5"]')).toBeNull();
     const staticPanels = document.querySelectorAll('.sf-entry-static');
     expect(staticPanels).toHaveLength(2);
     for (const panel of staticPanels) {

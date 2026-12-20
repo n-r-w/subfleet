@@ -1001,7 +1001,10 @@ describe('Managed composer', () => {
     expect(screen.getByText('Vision', { selector: '.ant-select-content' })).toBeVisible();
   });
 
+  // Local commands must preserve images and open the current workspace without sending.
   it('keeps effective thinking until confirmed, routes local commands before images and requires workflow replacement confirmation', async () => {
+    // Arrange a managed task with an active workflow.
+    let requestedPath: string | null = null;
     let active = true;
     const sent: unknown[] = [];
     const run = {
@@ -1012,6 +1015,10 @@ describe('Managed composer', () => {
       stage_id: 'test',
     };
     peer((path, body) => {
+      if (path.startsWith('directories?')) {
+        requestedPath = new URL(path, location.origin).searchParams.get('path');
+        return Response.json({ path: '/actual', home_path: '/home', is_root: false, entries: [] });
+      }
       if (path === 'tasks/orch-alpha')
         return Response.json({
           ...managed,
@@ -1077,9 +1084,14 @@ describe('Managed composer', () => {
       ]),
     );
     await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
+    // Act: open a new chat and wait for its directory listing, not the initial input.
     typeText(field, '/new');
     fireEvent.click(screen.getByRole('button', { name: /New chat.*↵/ }));
-    expect(await screen.findByLabelText('Workspace path')).toHaveValue('/actual');
+    await screen.findByText('No subfolders');
+
+    // Assert the requested and settled workspace and the untouched draft.
+    expect(screen.getByLabelText('Workspace path')).toHaveValue('/actual');
+    expect(requestedPath).toBe('/actual');
     expect(screen.getByLabelText('Remove image 1')).toBeInTheDocument();
     expect(sent).toHaveLength(2);
   });

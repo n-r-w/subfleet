@@ -37,6 +37,7 @@ var (
 
 // rpcCall shares one outstanding command with the ordered reader.
 type rpcCall struct {
+	steer            *managedSteer             // Reader-owned delivery tracker for a managed steer only.
 	attemptID        int64                     // Caller attempt associated with the command.
 	command          framing.Command           // Wire command sent to Pi.
 	reply            chan error                // Buffered reply channel signaled once on completion.
@@ -57,8 +58,9 @@ type Transport struct {
 	managed    *managedSession // Managed session state when opened via OpenManaged.
 }
 
-// Transport satisfies the managed selector and command contracts.
+// Transport implements the managed controls.
 var (
+	_ executionuc.ManagedSteerer   = (*Transport)(nil)
 	_ executionuc.ManagedSelector  = (*Transport)(nil)
 	_ executionuc.ManagedCommander = (*Transport)(nil)
 )
@@ -210,10 +212,11 @@ func newRPCCall(kind, message, steering, source string) (*rpcCall, error) {
 		return nil, fmt.Errorf("allocate Pi %s ID: %w", kind, err)
 	}
 	var text *string
-	if kind == framing.CommandPrompt {
+	if kind == framing.CommandPrompt || kind == commandSteer {
 		text = &message
 	}
 	return &rpcCall{
+		steer:     nil,
 		attemptID: 0,
 		command: framing.Command{
 			Type:              kind,
@@ -236,6 +239,32 @@ func newRPCCall(kind, message, steering, source string) (*rpcCall, error) {
 
 // request publishes the correlation before writing and waits for its bounded reply.
 func (t *Transport) request(ctx context.Context, call *rpcCall) error {
+	if t.managed != nil {
+		t.managed.rpc.Lock()
+		defer t.managed.rpc.Unlock()
+	}
+	defer t.pending.CompareAndSwap(call, nil)
+	if call.steer == nil {
+		return t.exchange(ctx, call)
+	}
+	// A long-running tool may postpone consumption well beyond the RPC ACK timeout.
+	ack, cancel := context.WithTimeout(ctx, framing.AckTimeout)
+	defer cancel()
+	if err := t.exchange(ack, call); err != nil {
+		return err
+	}
+	select {
+	case err := <-call.steer.done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.readerDone:
+		return errors.New("backend Pi closed before steering delivery")
+	}
+}
+
+// exchange registers a single command and waits for its correlated response.
+func (t *Transport) exchange(ctx context.Context, call *rpcCall) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -243,12 +272,19 @@ func (t *Transport) request(ctx context.Context, call *rpcCall) error {
 	if err != nil {
 		return fmt.Errorf("encode Pi %s: %w", call.command.Type, err)
 	}
+	// Encode large images before taking the final durable attempt and action fence.
+	if call.steer != nil {
+		intent := executionuc.NewBarrierEvent(executionuc.TurnEffect, t.epoch).ForAttempt(call.steer.delivery.attemptID)
+		intent.ItemID = call.steer.operation
+		if publishErr := intent.Publish(ctx, t.events); publishErr != nil {
+			return executionuc.RefusalError{Cause: publishErr}
+		}
+	}
 	until, _ := ctx.Deadline()
 	if deadlineErr := t.process.Input.SetWriteDeadline(until); deadlineErr != nil {
 		return fmt.Errorf("set Pi %s write deadline: %w", call.command.Type, deadlineErr)
 	}
 	t.pending.Store(call)
-	defer t.pending.Store(nil)
 	if writeErr := t.writeCommand(ctx, call.command.Type, append(data, '\n')); writeErr != nil {
 		if call.command.Type == framing.CommandAbort && errors.Is(writeErr, syscall.EPIPE) {
 			return t.abortWriteFailure(ctx, call, writeErr)

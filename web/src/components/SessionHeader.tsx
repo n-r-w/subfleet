@@ -13,7 +13,8 @@ export interface SessionHeaderProps {
   parentLabel?: string;
   activeWorkflow?: TaskSnapshot['workflows'][number];
   onSelectSession?: (sessionId: string) => void;
-  actions?: ReactNode;
+  /** Scope-aware stop action and its operation feedback. */
+  stop?: ReactNode;
 }
 
 function Duration({ session }: { session: WebSessionDetail }) {
@@ -29,13 +30,14 @@ function Duration({ session }: { session: WebSessionDetail }) {
     (active ? now : Date.parse(session.latest_activity_at)) - Date.parse(session.created_at),
   );
 }
+// Scroll session information independently of the adjacent Back control.
 export function SessionHeader({
   homePath,
   session,
   activeWorkflow,
   onSelectSession,
   parentLabel,
-  actions,
+  stop,
 }: SessionHeaderProps) {
   const path = session.physical_cwd || session.cwd;
   const modelDisplay = [session.model, session.thinking].filter(Boolean).join(' · ');
@@ -46,25 +48,22 @@ export function SessionHeader({
     : undefined;
 
   return (
-    <div className="sf-detail-head">
-      <div className="sf-detail-title-row">
-        <div className="sf-detail-title-left">
-          <EntityIcon kind="subagent" />
-          <strong>{session.description || session.agent}</strong>
-          <SessionStatus session={session} />
-          <Tag color="purple">{session.agent}</Tag>
-          {activeWorkflow && isActiveStatus(session.status) ? (
-            <Tag
-              variant="filled"
-              icon={<EntityIcon kind="workflow" />}
-              className="sf-detail-workflow-tag"
-              title={workflowTitle}
-            >
-              {activeWorkflow.workflow_id} · {activeWorkflow.stage_id}
-            </Tag>
-          ) : null}
-        </div>
-        {actions}
+    <div className="sf-detail-content">
+      <div className="sf-detail-title-left">
+        <EntityIcon kind="subagent" />
+        <strong>{session.description || session.agent}</strong>
+        <SessionStatus session={session} />
+        <Tag color="purple">{session.agent}</Tag>
+        {activeWorkflow && isActiveStatus(session.status) ? (
+          <Tag
+            variant="filled"
+            icon={<EntityIcon kind="workflow" />}
+            className="sf-detail-workflow-tag"
+            title={workflowTitle}
+          >
+            {activeWorkflow.workflow_id} · {activeWorkflow.stage_id}
+          </Tag>
+        ) : null}
       </div>
 
       <div className="sf-detail-meta-strip">
@@ -122,6 +121,8 @@ export function SessionHeader({
           </span>
         </span>
       </div>
+
+      {stop}
 
       {session.has_write_fault || session.write_fault ? (
         <Alert

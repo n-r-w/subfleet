@@ -101,6 +101,8 @@ func (d *startupDiagnostics) finish(err error) error {
 // managedSession holds per-handle readiness, diagnostics, and live capabilities.
 // Only the serialized command worker updates capabilities.
 type managedSession struct {
+	rpc       sync.Mutex         // Serializes command ownership when Stop cancels a pending write.
+	steering  bool               // The selected route supports managed queue correlation.
 	extension launch.Extension   // Private bootstrap files and launch nonce.
 	ready     chan readiness     // Receives the validated startup readiness report once.
 	startup   startupDiagnostics // Redacted startup notices shared with the reader path.
@@ -108,8 +110,10 @@ type managedSession struct {
 }
 
 // Attach installs the extension rendezvous before starting the stdout reader.
-func (t *Transport) Attach(ext launch.Extension, proof string) {
+func (t *Transport) Attach(ext launch.Extension, proof string, steering bool) {
 	t.managed = &managedSession{
+		rpc:       sync.Mutex{},
+		steering:  steering,
 		extension: ext,
 		ready:     make(chan readiness, 1),
 		startup: startupDiagnostics{
@@ -315,7 +319,10 @@ func (t *Transport) discover(ctx context.Context, state nativeState) error {
 	}) {
 		return fmt.Errorf("selected Pi model %s is unavailable", state.Model.name())
 	}
-	return t.replace(ctx, registry.capabilities(state, t.managed.caps.Revision+1))
+	caps := registry.capabilities(state, t.managed.caps.Revision+1)
+	caps.Steer = t.managed.steering
+	caps.SteerImages = caps.Steer && caps.ImageCounts[state.Model.name()] > 0
+	return t.replace(ctx, caps)
 }
 
 // nativeRegistry aggregates live model, thinking-level, and command discovery replies.
@@ -383,7 +390,8 @@ func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Cap
 // replace publishes a CapabilitiesChanged event only when effective capabilities differ.
 func (t *Transport) replace(ctx context.Context, caps chat.Capabilities) error {
 	previous := t.managed.caps
-	if previous.Effective == caps.Effective && maps.Equal(previous.ImageCounts, caps.ImageCounts) &&
+	if previous.Steer == caps.Steer && previous.SteerImages == caps.SteerImages &&
+		previous.Effective == caps.Effective && maps.Equal(previous.ImageCounts, caps.ImageCounts) &&
 		slices.Equal(previous.Commands, caps.Commands) &&
 		slices.EqualFunc(previous.Models, caps.Models, func(a, b chat.Model) bool {
 			return a.Name == b.Name && a.ModelOnly == b.ModelOnly && slices.Equal(a.Thinking, b.Thinking)

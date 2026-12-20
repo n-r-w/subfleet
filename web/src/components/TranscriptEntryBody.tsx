@@ -2,6 +2,7 @@ import { Tag } from 'antd';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { TranscriptEntry } from '../api/types';
 import { renderSafeMarkdown } from '../markdown/render';
+import { toolOutput } from '../utils/format';
 
 import {
   handleFileLinkClick,
@@ -10,6 +11,7 @@ import {
   renderTextWithFileLinks,
 } from './fileviewer/linkText';
 import { SubagentCallBody } from './SubagentCallBody';
+import { thinking } from './Thinking';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
 export function Answer({
@@ -95,6 +97,7 @@ export function TranscriptEntryBody({
   }
 
   if (entry.kind === 'tool') {
+    const output = toolOutput(entry);
     const showFullDetail =
       Boolean(entry.detail) && (entry.detail?.includes('\n') || (entry.detail?.length ?? 0) > 100);
     return (
@@ -139,13 +142,13 @@ export function TranscriptEntryBody({
           </div>
         ) : null}
 
-        {entry.result ? (
+        {output ? (
           <div className="sf-section">
             <div className="sf-section-label">Result</div>
             <pre
               className={`sf-code-block${entry.tool_state === 'failed' ? ' sf-code-error' : ''}`}
             >
-              {entry.result}
+              {output}
             </pre>
           </div>
         ) : null}
@@ -169,13 +172,21 @@ export function TranscriptEntryBody({
         <pre className="sf-plain-text">
           {entry.kind === 'prompt'
             ? renderTextWithFileLinks(entry.text, entry.file_links, entry.index, onOpenFile)
-            : entry.text}
+            : entry.kind === 'thinking'
+              ? thinking(entry.text, entry.file_links, entry.index, onOpenFile)
+              : entry.text}
         </pre>
       ) : null}
       {entry.detail && entry.detail !== entry.text ? (
-        <pre className="sf-plain-text">{entry.detail}</pre>
+        <pre className="sf-plain-text">
+          {entry.kind === 'thinking' ? thinking(entry.detail) : entry.detail}
+        </pre>
       ) : null}
-      {entry.result ? <pre className="sf-code-block">{entry.result}</pre> : null}
+      {entry.result ? (
+        <pre className="sf-code-block">
+          {entry.kind === 'thinking' ? thinking(entry.result) : entry.result}
+        </pre>
+      ) : null}
     </div>
   );
 }

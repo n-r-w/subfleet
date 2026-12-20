@@ -18,7 +18,9 @@ describe('Managed workbench', () => {
     created_at: PRIOR_DAY_ISO,
     chat: { attempt_id: attempt, item_id: item, text, delta },
   });
+  // A leaf stops directly, with receipts surviving the removal of its Stop control.
   it('stops only a managed leaf, recovers a lost reply and exposes retained work for explicit retry', async () => {
+    // Arrange a leaf with a lost first response.
     const posts: Record<string, string>[] = [];
     const session = {
       id: 'sf-1',
@@ -77,9 +79,14 @@ describe('Managed workbench', () => {
     await screen.findByText('Lead', { selector: 'strong' });
     await connect();
     const pane = within(screen.getByLabelText('Session detail'));
-    const button = await pane.findByRole('button', { name: 'Stop' });
+    // Assert navigation precedes the separate branch action in keyboard order.
+    const button = await pane.findByRole('button', { name: 'Stop session' });
+    expect(pane.getByRole('button', { name: 'Back' })).toAppearBefore(button);
+    expect(pane.getByText('Duration')).toAppearBefore(button);
     await waitFor(() => expect(button).toBeEnabled());
+    // Act: stop the leaf without a confirmation step.
     fireEvent.click(button);
+    // Assert the submission is scoped to the leaf.
     await pane.findByText(/Stopping/);
     expect(posts).toEqual([
       {
@@ -101,9 +108,65 @@ describe('Managed workbench', () => {
     expect(posts).toHaveLength(1);
     fireEvent.click(restored.getByRole('button', { name: 'Retry stop' }));
     await restored.findByText(/stopped by you/i);
-    await waitFor(() => expect(restored.getByRole('button', { name: 'Stop' })).toBeDisabled());
+    await waitFor(() => expect(restored.queryByRole('button', { name: /^Stop/ })).toBeNull());
     expect(posts).toHaveLength(2);
     expect(posts[1]?.operation_id).not.toEqual(posts[0]?.operation_id);
+  });
+
+  // A completed parent can still have an interruptible branch.
+  it('keeps Back focused through loading and reviews active descendants before stopping', async () => {
+    // Arrange an idle parent with one active descendant.
+    const posts: string[] = [];
+    peer((path) => {
+      if (!path)
+        return Response.json({
+          session: {
+            id: 'sf-1',
+            root_orchestrator_id: task.id,
+            agent: 'Lead',
+            status: 'idle',
+            outcome: 'completed',
+            created_at: PRIOR_DAY_ISO,
+            latest_activity_at: PRIOR_DAY_ISO,
+          },
+          entries: [],
+          last_event_seq: 1,
+          subagent_roles: {},
+        });
+      if (path === 'tasks/orch-alpha/stop-scope?session_id=sf-1')
+        return Response.json({
+          name: 'Lead',
+          available: true,
+          descendants: 1,
+          scope_token: 'branch',
+          stopping: false,
+          operations: [],
+        });
+      if (path === 'stops') posts.push(path);
+    });
+    browse('/tasks/orch-alpha/sessions/sf-1');
+    const pane = within(screen.getByLabelText('Session detail'));
+    const back = pane.getByRole('button', { name: 'Back' });
+    back.focus();
+    // Act: load the session while Back has focus.
+    await connect();
+    const stop = await pane.findByRole('button', { name: 'Stop session' });
+
+    // Assert navigation stays focused as the scope becomes available.
+    expect(back).toHaveFocus();
+    expect(pane.getByText('completed')).toBeVisible();
+    // Act: request a stop on the idle parent.
+    fireEvent.click(stop);
+    // Assert descendants require review before submission.
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible());
+    expect(posts).toHaveLength(0);
+
+    // Act: cancel the review and return to the chat.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(back);
+    // Assert no interruption was submitted.
+    await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
+    expect(posts).toHaveLength(0);
   });
 
   it('follows an existing stop to settlement without replay and separates chat state from attribution', async () => {
