@@ -4,7 +4,7 @@ import { Alert, Button, Empty, Spin } from 'antd';
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router';
 import { ApiError, postReload } from '../api/client';
-import type { SessionDetailCache, TasksDeleted } from '../api/types';
+import type { Chat, SessionDetailCache, TasksDeleted } from '../api/types';
 import { visibleTranscriptEntries } from '../state/sessionCache';
 import type { TaskState } from '../state/taskHistory';
 import type { ThemeMode } from '../state/theme';
@@ -15,6 +15,7 @@ import { useReview } from '../state/useReview';
 import { useRefreshSessionDetail, useSessionDetail } from '../state/useSessionDetail';
 import { useTask } from '../state/useTask';
 import { useWebStream } from '../state/useWebStream';
+import type { Workbench } from '../state/useWorkbench';
 import { useWorkbench } from '../state/useWorkbench';
 import { stoppedChat } from '../utils/format';
 import { ChangeList, DiffView, useBranches, useCheckout } from './Changes';
@@ -25,13 +26,72 @@ import type { HistoryPositions } from './History';
 import { Launch } from './Launch';
 import { Panel } from './Panel';
 import { SessionHeader } from './SessionHeader';
-import { BranchStop } from './Stop';
+import { useStop } from './Stop';
 import { Inspector, Timeline } from './TaskActivity';
 import { LifecycleModal } from './TaskLifecycleMenu';
 import { TopBar } from './TopBar';
 import { type TranscriptPosition, TranscriptView } from './TranscriptView';
 import { useChatList } from './useChatList';
 import { type SidebarView, useTaskLifecycle } from './useTaskLifecycle';
+
+// Label for returning to the previously reviewed pane.
+const backLabel = 'Back';
+
+// Owns scope review and receipt state for a single session route.
+function BranchHeader({
+  sessionId,
+  task,
+  chat,
+  detail,
+  snapshot,
+  homePath,
+  work,
+  onSelect,
+  onBack,
+}: {
+  sessionId: string;
+  task: string;
+  chat?: Chat;
+  detail?: SessionDetailCache;
+  snapshot?: TaskState;
+  homePath?: string;
+  work: Workbench;
+  onSelect: (id: string) => void;
+  onBack: () => void;
+}) {
+  const stop = useStop(work, task, onSelect, chat, sessionId);
+  const session = detail?.session;
+  return (
+    <>
+      <SessionHeader
+        homePath={detail?.home_path ?? homePath}
+        session={session}
+        parentLabel={sessionLabel(
+          snapshot?.sessions.find((s) => s.id === session?.parent_session_id),
+          'Parent session',
+        )}
+        activeWorkflow={snapshot?.workflows.find(
+          (run) => run.session_id === session?.id && run.status === 'active',
+        )}
+        onSelectSession={onSelect}
+        actions={
+          <span className="sf-review-actions">
+            {chat && stop.button && (
+              <>
+                {stop.button}
+                <span className="sf-head-sep" aria-hidden="true" />
+              </>
+            )}
+            <Button size="small" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={onBack}>
+              {backLabel}
+            </Button>
+          </span>
+        }
+      />
+      {chat && stop.status}
+    </>
+  );
+}
 
 export interface MonitorShellProps {
   themeMode: ThemeMode;
@@ -363,47 +423,18 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
               className="sf-review"
             >
               {sessionId && (
-                <div className="sf-detail-head">
-                  <span className="sf-review-actions">
-                    <Button
-                      size="small"
-                      icon={<ArrowLeftOutlined aria-hidden="true" />}
-                      onClick={route.back}
-                    >
-                      Back
-                    </Button>
-                  </span>
-                  {sessionDetail && !detailNotFound && !wrongOwner && (
-                    <SessionHeader
-                      homePath={sessionDetail.home_path ?? homePath}
-                      session={sessionDetail.session}
-                      parentLabel={sessionLabel(
-                        snapshot?.sessions.find(
-                          (s) => s.id === sessionDetail.session.parent_session_id,
-                        ),
-                        'Parent session',
-                      )}
-                      activeWorkflow={snapshot?.workflows.find(
-                        (run) =>
-                          run.session_id === sessionDetail.session.id && run.status === 'active',
-                      )}
-                      onSelectSession={handleSelectSession}
-                      stop={
-                        branchChat &&
-                        id && (
-                          <BranchStop
-                            key={sessionId}
-                            work={work}
-                            task={id}
-                            session={sessionId}
-                            onSelect={handleSelectSession}
-                            chat={branchChat}
-                          />
-                        )
-                      }
-                    />
-                  )}
-                </div>
+                <BranchHeader
+                  key={sessionId}
+                  sessionId={sessionId}
+                  task={id ?? ''}
+                  chat={wrongOwner ? undefined : branchChat}
+                  detail={detailNotFound || wrongOwner ? undefined : sessionDetail}
+                  snapshot={snapshot}
+                  homePath={homePath}
+                  work={work}
+                  onSelect={handleSelectSession}
+                  onBack={route.back}
+                />
               )}
               {sessionId
                 ? renderDetailPane()

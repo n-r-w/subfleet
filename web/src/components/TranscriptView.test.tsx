@@ -97,13 +97,17 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(answerHeader).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByText('UNIQUE_STREAMED_BODY')).toBeVisible();
 
-    // Act click Expand all -> reveals all bodies.
-    fireEvent.click(screen.getByRole('button', { name: /expand all/i }));
+    // Act through the quiet Expand all utility to reveal all bodies.
+    const expandAll = screen.getByRole('button', { name: /expand all/i });
+    expect(expandAll).toHaveClass('ant-btn-text', 'sf-btn-quiet');
+    fireEvent.click(expandAll);
     expect(screen.getByText('UNIQUE_ANSWER_SECOND_LINE')).toBeInTheDocument();
     expect(screen.getByText('UNIQUE_STREAMED_BODY')).toBeInTheDocument();
 
-    // Act click Collapse all -> collapses every panel back to aria-expanded="false".
-    fireEvent.click(screen.getByRole('button', { name: /collapse all/i }));
+    // Act through the quiet Collapse all utility to fold every panel again.
+    const collapseAll = screen.getByRole('button', { name: /collapse all/i });
+    expect(collapseAll).toHaveClass('ant-btn-text', 'sf-btn-quiet');
+    fireEvent.click(collapseAll);
     const headers = Array.from(document.querySelectorAll('.ant-collapse-header'));
     expect(headers.length).toBe(5);
     for (const header of headers) {
@@ -140,7 +144,8 @@ describe('TranscriptView folding and auto-follow', () => {
 
     // Assert Latest button appears and incoming entries do not jump scrollTop.
     const jumpButton = screen.getByRole('button', { name: /latest/i });
-    expect(jumpButton).toBeInTheDocument();
+    expect(jumpButton).toHaveClass('ant-btn-text', 'sf-btn-quiet');
+    expect(screen.getByRole('button', { name: 'Top' })).toHaveClass('ant-btn-text', 'sf-btn-quiet');
 
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1500 });
     rerender(

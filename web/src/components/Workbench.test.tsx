@@ -18,7 +18,7 @@ describe('Managed workbench', () => {
     created_at: PRIOR_DAY_ISO,
     chat: { attempt_id: attempt, item_id: item, text, delta },
   });
-  // A leaf stops directly, with receipts surviving the removal of its Stop control.
+  // A leaf requires confirmation, with receipts surviving the removal of its Stop control.
   it('stops only a managed leaf, recovers a lost reply and exposes retained work for explicit retry', async () => {
     // Arrange a leaf with a lost first response.
     const posts: Record<string, string>[] = [];
@@ -30,6 +30,7 @@ describe('Managed workbench', () => {
       created_at: PRIOR_DAY_ISO,
       latest_activity_at: PRIOR_DAY_ISO,
     };
+    const sibling = { ...session, id: 'sf-2', agent: 'Sibling' };
     const member = {
       id: session.id,
       name: 'Lead',
@@ -39,8 +40,18 @@ describe('Managed workbench', () => {
     };
     let failed = false;
     peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({ ...managed, sessions: [session, sibling] });
       if (!path)
         return Response.json({ session, entries: [], last_event_seq: 1, subagent_roles: {} });
+      if (path === 'tasks/orch-alpha/stop-scope?session_id=sf-2')
+        return Response.json({
+          name: 'Sibling',
+          available: false,
+          descendants: 0,
+          scope_token: 'sibling',
+          operations: [],
+        });
       if (path === 'tasks/orch-alpha/stop-scope?session_id=sf-1')
         return Response.json({
           name: 'Lead',
@@ -74,19 +85,50 @@ describe('Managed workbench', () => {
           ],
         });
     });
+    const peerFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) =>
+      String(input).endsWith('/sessions/sf-2')
+        ? Response.json({ session: sibling, entries: [], last_event_seq: 1, subagent_roles: {} })
+        : peerFetch(input, init);
     const path = '/tasks/orch-alpha/sessions/sf-1';
     const first = browse(path);
-    await screen.findByText('Lead', { selector: 'strong' });
+    await within(screen.getByLabelText('Session detail')).findByText('Lead', {
+      selector: 'strong',
+    });
     await connect();
     const pane = within(screen.getByLabelText('Session detail'));
-    // Assert navigation precedes the separate branch action in keyboard order.
-    const button = await pane.findByRole('button', { name: 'Stop session' });
-    expect(pane.getByRole('button', { name: 'Back' })).toAppearBefore(button);
-    expect(pane.getByText('Duration')).toAppearBefore(button);
-    expect(button.closest('.sf-detail-stop')?.parentElement).toHaveClass('sf-detail-head');
+    // Assert Stop and Back share the title row, with Back last.
+    const button = await pane.findByRole('button', { name: 'Stop' });
+    const back = pane.getByRole('button', { name: 'Back' });
+    expect(button.closest('.sf-review-actions')).toBe(back.closest('.sf-review-actions'));
+    expect(button).toAppearBefore(back);
+    expect(button.querySelector('.sf-stop-sq')).toBeVisible();
     await waitFor(() => expect(button).toBeEnabled());
-    // Act: stop the leaf without a confirmation step.
+    // Act: open and dismiss confirmation by keyboard without interrupting the leaf.
     fireEvent.click(button);
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    fireEvent.keyDown(cancel, { key: 'Escape' });
+    expect(button).toHaveFocus();
+    expect(posts).toHaveLength(0);
+    // Act: leave an open confirmation by selecting a sibling from Activity.
+    fireEvent.click(button);
+    await screen.findByRole('tooltip');
+    const inspector = within(screen.getByRole('complementary', { name: 'Activity' }));
+    fireEvent.click(await inspector.findByRole('button', { name: /Sibling/ }));
+    // Assert the sibling does not inherit the previous confirmation or submit any stop.
+    await pane.findByText('Sibling', { selector: 'strong' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(posts).toHaveLength(0);
+
+    // Act: return to the leaf and explicitly confirm its stop.
+    fireEvent.click(inspector.getByRole('button', { name: /Lead/ }));
+    const returnedStop = await pane.findByRole('button', { name: 'Stop' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.click(returnedStop);
+    fireEvent.click(
+      within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Stop' }),
+    );
     // Assert the submission is scoped to the leaf.
     await pane.findByText(/Stopping/);
     expect(posts).toEqual([
@@ -100,7 +142,9 @@ describe('Managed workbench', () => {
     first.unmount();
     failed = true;
     browse(path);
-    await screen.findByText('Lead', { selector: 'strong' });
+    await within(screen.getByLabelText('Session detail')).findByText('Lead', {
+      selector: 'strong',
+    });
     await connect();
     const restored = within(screen.getByLabelText('Session detail'));
     expect(await restored.findByText(/interrupt refused/)).toHaveTextContent(
@@ -108,7 +152,13 @@ describe('Managed workbench', () => {
     );
     expect(posts).toHaveLength(1);
     fireEvent.click(restored.getByRole('button', { name: 'Retry stop' }));
-    await restored.findByText(/stopped by you/i);
+    fireEvent.click(
+      within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Stop' }),
+    );
+    const feedback = await restored.findByText(/stopped by you/i);
+    expect(feedback.closest('.sf-stop-status')?.previousElementSibling).toHaveClass(
+      'sf-detail-head',
+    );
     await waitFor(() => expect(restored.queryByRole('button', { name: /^Stop/ })).toBeNull());
     expect(posts).toHaveLength(2);
     expect(posts[1]?.operation_id).not.toEqual(posts[0]?.operation_id);
@@ -151,7 +201,7 @@ describe('Managed workbench', () => {
     back.focus();
     // Act: load the session while Back has focus.
     await connect();
-    const stop = await pane.findByRole('button', { name: 'Stop session' });
+    const stop = await pane.findByRole('button', { name: 'Stop' });
 
     // Assert navigation stays focused as the scope becomes available.
     expect(back).toHaveFocus();
@@ -450,8 +500,8 @@ describe('Managed workbench', () => {
     await connect();
     typeText(field, 'draft');
     expect(await screen.findByRole('button', { name: 'Cancel' })).toBeEnabled();
-    expect(screen.getByText('Starting…')).toBeVisible();
-    expect(screen.getByText(/Preparing/)).toBeVisible();
+    expect(await screen.findByText('Preparing Plan…')).toBeVisible();
+    expect(screen.queryByText('Starting…')).toBeNull();
     expect(screen.queryByText('launch bound')).toBeNull();
     expect(screen.queryByText('Stop')).toBeNull();
     chat = { ...ready, status: 'failed', can_send: false, can_open: true };
@@ -496,7 +546,10 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     await connect();
     await screen.findByLabelText('Instruction');
-    if (label) expect(await screen.findByText(label)).toBeVisible();
+    if (label)
+      expect(
+        await screen.findByText(label, { selector: '.sf-task-meta > .sf-meta-state:first-child' }),
+      ).toBeVisible();
     else {
       expect(screen.queryByText('Completed')).toBeNull();
       expect(screen.queryByText('Idle')).toBeNull();
@@ -806,7 +859,10 @@ describe('Managed workbench', () => {
     expect(screen.queryByText('Starting…')).toBeNull();
     status = 'working';
     refresh();
-    await screen.findByText('Working');
+    expect(
+      await screen.findByText('Working…', { selector: '.sf-chat-progress > span' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Working', { selector: '.sf-task-head-actions *' })).toBeNull();
     expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
   });
 
@@ -843,11 +899,11 @@ describe('Managed workbench', () => {
     // Opening the same owner retains its previous attempt outcome until the next Send.
     chat = { ...failed, status: 'starting', error: '', can_open: false };
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    await screen.findByText('Starting…');
+    await screen.findByText('Preparing Plan…');
     expect(screen.queryByRole('alert')).toBeNull();
     chat = { ...chat, ...ready };
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    await waitFor(() => expect(screen.queryByText('Starting…')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Preparing Plan…')).toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -1138,6 +1194,8 @@ describe('Managed workbench', () => {
           ...managed,
           cursor: 13,
           has_more: true,
+          task: { ...managed.task, waiting: true, active_count: 10 },
+          chat: { ...ready, status: 'working' },
           timeline: [
             activity(7, 'text', 'Latest page'),
             {
@@ -1151,6 +1209,7 @@ describe('Managed workbench', () => {
         return Response.json({
           ...managed,
           task: { ...managed.task, waiting: true, active_count: 10 },
+          chat: { ...ready, status: 'working' },
           timeline: [
             row,
             {
@@ -1172,7 +1231,10 @@ describe('Managed workbench', () => {
     });
     browse('/tasks/orch-alpha');
     await connect();
-    expect(await screen.findByText('Waiting')).toBeVisible();
+    expect(
+      await screen.findByText('Waiting for subagents…', { selector: '.sf-chat-progress > span' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Waiting', { selector: '.sf-task-head-actions *' })).toBeNull();
     await waitFor(() => expect(screen.getByText(/Waiting for Subagent, Subagent/)).toBeVisible());
     expect(screen.getByText(/10 active/)).toBeVisible();
     const stream = StubEventSource.instances.at(-1);

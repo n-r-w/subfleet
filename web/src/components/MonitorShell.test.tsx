@@ -519,7 +519,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await screen.findByText('Expand all');
     fireEvent.click(screen.getByText('return to session'));
     expect(await screen.findByText('Latest')).toBeVisible();
-    expect(screen.getByRole('button', { name: /Latest/ })).toHaveClass('ant-btn-default');
+    expect(screen.getByRole('button', { name: /Latest/ })).toHaveClass(
+      'ant-btn-text',
+      'sf-btn-quiet',
+    );
     expect(screen.getByTestId('transcript-scroll-container').scrollTop).toBe(118);
     expect(screen.getByText('Collapse all')).toBeVisible();
   });

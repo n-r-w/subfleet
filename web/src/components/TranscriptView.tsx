@@ -24,7 +24,14 @@ import type { OpenFile } from './fileviewer/linkText';
 import { thinking } from './Thinking';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 
+// Minimum scroll offset treated as away from an edge.
 const SCROLL_THRESHOLD_PX = 20;
+
+// Transcript toolbar navigation and folding labels.
+const topLabel = 'Top';
+const latestLabel = 'Latest';
+const collapseLabel = 'Collapse all';
+const expandLabel = 'Expand all';
 
 export interface TranscriptPosition {
   overrides: Record<string, boolean>;
@@ -297,22 +304,42 @@ export function TranscriptView({
         </span>
         <Space size={8}>
           {isScrolledFromTop ? (
-            <Button size="small" icon={<ArrowUpOutlined />} onClick={handleJumpToTop}>
-              Top
+            <Button
+              size="small"
+              type="text"
+              className="sf-btn-quiet"
+              icon={<ArrowUpOutlined aria-hidden="true" />}
+              onClick={handleJumpToTop}
+            >
+              {topLabel}
             </Button>
           ) : null}
           {!autoFollow ? (
-            <Button size="small" icon={<ArrowDownOutlined />} onClick={handleJumpToLiveTail}>
-              Latest
+            <Button
+              size="small"
+              type="text"
+              className="sf-btn-quiet"
+              icon={<ArrowDownOutlined aria-hidden="true" />}
+              onClick={handleJumpToLiveTail}
+            >
+              {latestLabel}
             </Button>
           ) : null}
           {expandable.length > 0 ? (
             <Button
               size="small"
-              icon={allExpanded ? <ShrinkOutlined /> : <ExpandAltOutlined />}
+              type="text"
+              className="sf-btn-quiet"
+              icon={
+                allExpanded ? (
+                  <ShrinkOutlined aria-hidden="true" />
+                ) : (
+                  <ExpandAltOutlined aria-hidden="true" />
+                )
+              }
               onClick={handleToggleAll}
             >
-              {allExpanded ? 'Collapse all' : 'Expand all'}
+              {allExpanded ? collapseLabel : expandLabel}
             </Button>
           ) : null}
         </Space>

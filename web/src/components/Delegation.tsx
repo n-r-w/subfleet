@@ -7,6 +7,13 @@ export function sessionLabel(session: WebSessionSummary | undefined, fallback: s
   return [session?.agent, session?.description].filter(Boolean).join(': ') || fallback;
 }
 
+// Outcome copy for journaled delegation operations.
+const errorLabel = 'Error';
+const canceledLabel = 'Canceled';
+const timedOutLabel = 'Timed out';
+const pendingLabel = 'Pending';
+
+// Displays the outcome and target details of one journaled delegation operation.
 export function Delegation({
   action,
   onSelect,
@@ -24,15 +31,20 @@ export function Delegation({
     count === action.targets.length
       ? `${count} result${count === 1 ? '' : 's'}`
       : `${count} of ${action.targets.length} results`;
-  const result = action.diagnostic
-    ? 'Error'
-    : action.timed_out
-      ? 'Timed out'
-      : wait && action.returned !== undefined
-        ? results
-        : action.returned === undefined && !action.effect
-          ? 'Pending'
-          : undefined;
+  const outcome = action.diagnostic
+    ? { label: errorLabel, state: 'failed' }
+    : action.canceled
+      ? { label: canceledLabel, state: 'canceled' }
+      : action.timed_out
+        ? { label: timedOutLabel, state: 'Waiting' }
+        : undefined;
+  const result =
+    outcome?.label ??
+    (wait && action.returned !== undefined
+      ? results
+      : action.returned === undefined && !action.effect
+        ? pendingLabel
+        : undefined);
   const session = sessions?.find((s) => s.id === target);
   const targets = action.targets.map((t) => {
     const found = sessions?.find((s) =>
@@ -73,11 +85,7 @@ export function Delegation({
       ) : (
         <span>{summary}</span>
       )}
-      {result && (
-        <b data-state={action.diagnostic ? 'failed' : action.timed_out ? 'Waiting' : undefined}>
-          {result}
-        </b>
-      )}
+      {result && <b data-state={outcome?.state}>{result}</b>}
       <time title={formatTimestamp(action.invoked_at)}>{formatShortTime(action.invoked_at)}</time>
     </>
   );
@@ -90,7 +98,7 @@ export function Delegation({
         {wait && (
           <span>
             {action.any ? 'Any' : 'All'} · {formatElapsed((action.timeout_seconds ?? 0) * 1000)}
-            {(action.timed_out || action.diagnostic) && ` · ${results}`}
+            {outcome && ` · ${results}`}
           </span>
         )}
 

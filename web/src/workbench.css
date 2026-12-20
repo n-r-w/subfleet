@@ -24,6 +24,9 @@
   border-color: var(--sf-btn-border);
   color: var(--sf-text);
 }
+.sf-task-head-actions .ant-btn.ant-btn-sm:is(.sf-header-archive, .sf-header-delete) {
+  color: var(--sf-text-muted);
+}
 .ant-btn.ant-btn-sm.ant-btn-text {
   background: transparent;
   border-color: transparent;
@@ -33,13 +36,17 @@
   background: var(--sf-surface-hover);
 }
 .ant-btn.ant-btn-sm:not(.sf-tab, .sf-sidebar-toggle):is(
-  .ant-btn-text[aria-expanded="true"],
+  .ant-btn-text[aria-expanded="true"]:not(:where([aria-haspopup="menu"])),
   .ant-btn-text[aria-pressed="true"],
   .sf-toggle-active
 ) {
   color: var(--sf-hl-value);
   background: var(--sf-surface-active);
   border-color: color-mix(in srgb, var(--sf-accent) 60%, var(--sf-border));
+}
+.ant-btn.ant-btn-sm.ant-btn-text[aria-haspopup="menu"][aria-expanded="true"] {
+  color: var(--sf-text);
+  background: var(--sf-surface-hover);
 }
 .ant-btn.ant-btn-sm.ant-btn-dangerous {
   color: var(--sf-hl-keyword);
@@ -159,6 +166,31 @@
 [data-state="stopped"] {
   color: light-dark(#946000, #eab650);
 }
+.sf-task-head [data-entity="chat"][data-state="Ready"],
+.sf-step [data-state="canceled"] {
+  color: var(--sf-text-muted);
+}
+.sf-meta-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sf-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sf-meta-state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sf-meta-state[data-tone="amber"] {
+  color: light-dark(#946000, #eab650);
+}
+.sf-meta-state[data-tone="red"] {
+  color: var(--sf-hl-keyword);
+}
 .sf-launch {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -222,7 +254,6 @@
   border: 1px solid var(--sf-border);
   color: var(--sf-text-secondary);
 }
-.sf-preparing,
 .sf-failure {
   border: 1px solid var(--sf-border);
   border-radius: 6px;
@@ -374,15 +405,8 @@
 .sf-notice:not(.sf-history) {
   max-height: 28%;
 }
-.sf-preparing,
 .sf-failure {
   padding: 8px 10px;
-}
-.sf-preparing {
-  border-left: 3px solid var(--sf-accent);
-  color: var(--sf-hl-value);
-}
-.sf-failure {
   border-left: 3px solid var(--sf-err-border);
 }
 .sf-failure pre {
@@ -465,10 +489,7 @@
   gap: 8px;
   padding: 8px 22px 12px;
   font-size: 12.5px;
-  color: var(--sf-text-secondary);
-}
-.sf-chat-progress .anticon {
-  color: var(--sf-accent);
+  color: var(--sf-text-muted);
 }
 .sf-message-foot {
   display: flex;
@@ -623,26 +644,39 @@
   gap: 6px;
   flex-shrink: 0;
 }
-* + .sf-task-lifecycle {
-  padding-inline-start: 5px;
-  border-inline-start: 1px solid var(--sf-border);
+.sf-head-sep {
+  width: 1px;
+  height: 16px;
+  flex: none;
+  background: var(--sf-border);
+}
+.sf-stop-sq {
+  width: 8px;
+  height: 8px;
+  border-radius: 1.5px;
+  background: currentColor;
+  flex: none;
+}
+.sf-task-head-actions .ant-btn.ant-btn-sm.sf-header-archive:hover {
+  color: var(--sf-text);
+}
+.sf-task-head-actions .sf-header-delete.ant-btn.ant-btn-sm:hover,
+.sf-confirm-anchor[data-open="true"] .sf-header-delete.ant-btn.ant-btn-sm {
+  color: var(--sf-hl-keyword);
+  border-color: color-mix(in srgb, currentColor 50%, transparent);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  filter: none;
 }
 .sf-confirm-anchor {
   display: inline-flex;
 }
 .sf-archived-bar {
-  display: flex;
   flex: none;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
   padding: 8px 12px;
   border-top: 1px solid var(--sf-border);
   background: var(--sf-surface);
-}
-.sf-archived-bar > span:first-child {
-  margin-inline-end: auto;
   color: var(--sf-text-muted);
+  font-size: 12px;
 }
 .sf-undo {
   border: 0;
@@ -652,12 +686,63 @@
   font: inherit;
   font-weight: 600;
 }
-.ant-select-dropdown {
+/* Workbench overlays share root tokens because their portals mount under body. */
+.ant-select-dropdown,
+.ant-dropdown .ant-dropdown-menu {
   border: 1px solid var(--sf-border);
   border-radius: 8px;
   background: var(--sf-surface);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   padding: 4px;
+}
+.ant-dropdown-menu .ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled) {
+  color: var(--sf-text);
+  font-size: 12px;
+  padding: 5px 8px;
+  border-radius: 5px;
+}
+.ant-dropdown-menu .ant-dropdown-menu-item.ant-dropdown-menu-item-danger {
+  color: var(--sf-hl-keyword);
+}
+.ant-dropdown-menu
+  .ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled):is(
+    :hover,
+    .ant-dropdown-menu-item-active
+  ) {
+  background: var(--sf-surface-hover);
+}
+.ant-dropdown-menu .ant-dropdown-menu-item-divider {
+  background: var(--sf-border);
+}
+body .ant-popover {
+  --ant-popover-arrow-background-color: var(--sf-surface);
+  max-width: calc(100vw - 24px);
+  overflow-wrap: anywhere;
+}
+body .ant-popover.ant-popconfirm {
+  max-width: min(320px, calc(100vw - 24px));
+}
+.ant-popover .ant-popover-container,
+.ant-modal :is(.ant-modal-container, .ant-modal-content) {
+  background: var(--sf-surface);
+  border: 1px solid var(--sf-border);
+  color: var(--sf-text);
+}
+.ant-popover .ant-popover-container {
+  padding: 10px 12px;
+  font-size: 12px;
+}
+.ant-popover :is(.ant-popover-content, .ant-popover-title, .ant-popconfirm-title),
+.ant-modal :is(.ant-modal-title, .ant-modal-close) {
+  color: var(--sf-text);
+}
+.ant-popover .ant-popconfirm-description {
+  color: var(--sf-text-muted);
+}
+.ant-modal .ant-modal-header {
+  background: var(--sf-surface);
+  border-bottom: 1px solid var(--sf-border);
+  padding-bottom: 8px;
 }
 .sf-select-popup {
   display: flex;

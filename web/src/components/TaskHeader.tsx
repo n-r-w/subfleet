@@ -1,3 +1,4 @@
+import { DeleteOutlined, RollbackOutlined } from '@ant-design/icons';
 import { Button, Popover } from 'antd';
 import type { ReactNode, RefObject } from 'react';
 import type { Chat } from '../api/types';
@@ -7,32 +8,115 @@ import { abbreviateHomePath, attributed, stoppedChat } from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import { RenameChat } from './ManagedControls';
-import { TaskLifecycleMenu } from './TaskLifecycleMenu';
-import type { TaskLifecycle } from './useTaskLifecycle';
+import { ConfirmItemDelete, deletePermanently } from './TaskLifecycleMenu';
+import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
 
-function status({ chat, task }: TaskState) {
+// Labels for terminal metadata and chat icon states.
+const archivedLabel = 'Archived';
+const failedLabel = 'Failed';
+const launchFailedLabel = 'Launch failed';
+const stoppedLabel = 'Stopped';
+const workingLabel = 'Working';
+const readyLabel = 'Ready';
+
+// Labels for the direct lifecycle, recovery, and navigation actions.
+const archiveLabel = 'Archive';
+const restoreLabel = 'Restore';
+const restoreChatLabel = 'Restore chat';
+const restoreSessionLabel = 'Restore session';
+const resumeLabel = 'Resume chat';
+const retryLaunchLabel = 'Retry launch';
+const latestLabel = '↓ Latest';
+const jumpToLatestLabel = 'Jump to latest';
+
+// Resolves the terminal display once for metadata and the chat icon.
+function terminalState({ chat, task }: TaskState) {
+  if (task.archived) return { label: archivedLabel, tone: 'muted' };
   if (!chat) return undefined;
-  if (chat.status === 'starting') return 'Starting…';
-  if (task.waiting) return 'Waiting';
-  if (chat.status === 'working') return 'Working';
-  if (chat.status === 'failed') return chat.attempt_id ? 'Failed' : 'Launch failed';
-  if (chat.error) return 'Failed';
-  if (chat.status === 'released' || chat.status === 'ready') {
-    if (stoppedChat(chat)) return 'Stopped';
-    if (chat.outcome === 'failed') return 'Failed';
-  }
+  if (chat.status === 'failed')
+    return { label: chat.attempt_id ? failedLabel : launchFailedLabel, tone: 'red' };
+  if (chat.error) return { label: failedLabel, tone: 'red' };
+  if (stoppedChat(chat)) return { label: stoppedLabel, tone: 'amber' };
+  if ((chat.status === 'released' || chat.status === 'ready') && chat.outcome === 'failed')
+    return { label: failedLabel, tone: 'red' };
   return undefined;
 }
 
-function iconState({ chat, task }: TaskState) {
-  if (!chat) return undefined;
-  if (chat.status === 'failed' || chat.error || chat.outcome === 'failed') return 'Failed';
-  if (chat.status === 'working' || chat.status === 'starting') return 'Working';
-  if (task.waiting) return 'Waiting';
-  if (stoppedChat(chat)) return 'Stopped';
-  return 'Ready';
+// Projects terminal and live task states onto the chat glyph.
+function iconState({ chat, task }: TaskState, terminal: ReturnType<typeof terminalState>) {
+  if (terminal?.tone === 'red') return failedLabel;
+  if (terminal?.tone === 'amber') return stoppedLabel;
+  if (!terminal && (task.waiting || chat?.status === 'working' || chat?.status === 'starting'))
+    return workingLabel;
+  return readyLabel;
 }
 
+// Uses the same Delete anchor in every task header, deferring active-work checks to lifecycle.
+function HeaderLifecycle({
+  task,
+  lifecycle,
+}: {
+  task: TaskState['task'];
+  lifecycle: TaskLifecycle;
+}) {
+  const active = itemHasActiveWork(task);
+  const deleting = (
+    <Button
+      size="small"
+      className="sf-header-delete"
+      icon={<DeleteOutlined />}
+      aria-label={deletePermanently}
+      title={deletePermanently}
+      onClick={active ? () => void lifecycle.item('deleteTask', task) : undefined}
+    />
+  );
+  return (
+    <>
+      {task.archived ? (
+        <Button
+          size="small"
+          type="primary"
+          icon={<RollbackOutlined />}
+          aria-label={task.kind === 'managed' ? restoreChatLabel : restoreSessionLabel}
+          onClick={() => void lifecycle.restore(task)}
+        >
+          {restoreLabel}
+        </Button>
+      ) : (
+        <Button
+          size="small"
+          className="sf-header-archive"
+          icon={
+            <svg
+              aria-hidden="true"
+              width="1em"
+              height="1em"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+            >
+              <rect x="2" y="2.5" width="12" height="3" rx="0.8" />
+              <path d="M3.2 5.5v7.2a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V5.5M6.5 8.5h3" />
+            </svg>
+          }
+          aria-label={archiveLabel}
+          title={archiveLabel}
+          onClick={() => void lifecycle.item('archiveTask', task)}
+        />
+      )}
+      {active ? (
+        deleting
+      ) : (
+        <ConfirmItemDelete task={task} lifecycle={lifecycle} placement="bottomRight">
+          {deleting}
+        </ConfirmItemDelete>
+      )}
+    </>
+  );
+}
+
+// Uses a workflow's description when it names the external task more precisely.
 function title({ task, sessions }: TaskState) {
   if (task.kind === 'managed') return task.title;
   if (task.workflow?.description) return task.workflow.description;
@@ -64,8 +148,11 @@ export function TaskHeader({
   jumpToLatest?: () => void;
 }) {
   const { task, chat } = snapshot;
-  const label = task.archived ? 'Archived' : status(snapshot);
-  const state = iconState(snapshot);
+  const terminal = terminalState(snapshot);
+  const state = iconState(snapshot, terminal);
+  const canRecover =
+    confirmed && !task.archived && chat?.status === 'failed' && chat.can_open && !chat.can_send;
+  const stopAction = !task.archived && chat && stop;
   const name = title(snapshot);
   const untitled = task.kind === 'managed' && task.title === task.configuration;
   const workspace = task.physical_cwd || task.cwd;
@@ -92,41 +179,35 @@ export function TaskHeader({
           <strong title={name}>{untitled ? 'New chat' : name}</strong>
         )}
         <span className="sf-task-head-actions">
-          {label && (
-            <span className="sf-pill" data-state={label}>
-              {label}
-            </span>
-          )}
-          {confirmed &&
-            !task.archived &&
-            chat?.status === 'failed' &&
-            chat.can_open &&
-            !chat.can_send && (
-              <Button
-                ref={recovery}
-                size="small"
-                type="primary"
-                disabled={!current || !work.enabled || work.blocksOpen(task.id)}
-                onClick={() => void work.run({ kind: 'open', task: task.id })}
-              >
-                {chat.attempt_id ? 'Resume chat' : 'Retry launch'}
-              </Button>
-            )}
-          {!task.archived && chat && stop}
-          {confirmed && !task.archived && <TaskLifecycleMenu task={task} lifecycle={lifecycle} />}
           {jumpToLatest && (
-            <Button
-              className="sf-latest"
-              size="small"
-              aria-label="Jump to latest"
-              onClick={jumpToLatest}
-            >
-              ↓ Latest
+            <Button size="small" aria-label={jumpToLatestLabel} onClick={jumpToLatest}>
+              {latestLabel}
             </Button>
           )}
+          {canRecover && (
+            <Button
+              ref={recovery}
+              size="small"
+              type="primary"
+              disabled={!current || !work.enabled || work.blocksOpen(task.id)}
+              onClick={() => void work.run({ kind: 'open', task: task.id })}
+            >
+              {chat.attempt_id ? resumeLabel : retryLaunchLabel}
+            </Button>
+          )}
+          {stopAction}
+          {confirmed && (jumpToLatest || canRecover || stopAction) && (
+            <span className="sf-head-sep" aria-hidden="true" />
+          )}
+          {confirmed && <HeaderLifecycle task={task} lifecycle={lifecycle} />}
         </span>
       </div>
       <div className="sf-task-meta" title={workspace}>
+        {terminal && (
+          <span className="sf-meta-state" data-tone={terminal.tone}>
+            {terminal.label}
+          </span>
+        )}
         {root && (
           <Popover
             trigger="click"
@@ -192,6 +273,7 @@ export function ChatNotice({
 }) {
   // A reopened handle can retain the previous turn's outcome without its diagnostic.
   const failed = chat?.status === 'failed' || !!chat?.error;
+  const live = chat?.status === 'starting' || chat?.status === 'working';
   if (!empty && !failed) return null;
   return (
     <div className={empty ? 'sf-history sf-notice' : 'sf-notice'}>
@@ -212,9 +294,7 @@ export function ChatNotice({
         </div>
       ) : archived ? (
         'No recorded events'
-      ) : chat?.status === 'starting' ? (
-        <div className="sf-preparing">Preparing chat…</div>
-      ) : (chat?.status === 'released' || chat?.status === 'ready') &&
+      ) : live ? null : (chat?.status === 'released' || chat?.status === 'ready') &&
         chat.outcome === 'stopped' ? (
         attributed(chat.outcome, chat.stopped_by)
       ) : chat ? (

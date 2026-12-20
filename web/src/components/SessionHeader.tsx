@@ -7,16 +7,21 @@ import { DisclosureSummary } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import { SessionStatus } from './SessionStatus';
 
-export interface SessionHeaderProps {
+// Resolved session identity and optional contextual links.
+interface SessionInfoProps {
+  /** Home directory used to abbreviate the working path. */
   homePath?: string;
+  /** Resolved session for the current route. */
   session: WebSessionDetail;
+  /** Display name for the parent link. */
   parentLabel?: string;
+  /** Active workflow owned by this session, if any. */
   activeWorkflow?: TaskSnapshot['workflows'][number];
+  /** Opens a related session in the same detail pane. */
   onSelectSession?: (sessionId: string) => void;
-  /** Scope-aware stop action and its operation feedback. */
-  stop?: ReactNode;
 }
 
+// Keeps elapsed time live only while the session is active.
 function Duration({ session }: { session: WebSessionDetail }) {
   const active = isActiveStatus(session.status);
   const [now, setNow] = useState(Date.now);
@@ -30,15 +35,38 @@ function Duration({ session }: { session: WebSessionDetail }) {
     (active ? now : Date.parse(session.latest_activity_at)) - Date.parse(session.created_at),
   );
 }
-// Scroll session information independently of the adjacent Back control.
+// Keeps navigation mounted even when the session information cannot be displayed.
 export function SessionHeader({
+  session,
+  actions,
+  ...info
+}: Omit<SessionInfoProps, 'session'> & { session?: WebSessionDetail; actions?: ReactNode }) {
+  return (
+    <header className="sf-detail-head">
+      <div className="sf-detail-title-left">
+        {session && (
+          <>
+            <EntityIcon kind="subagent" />
+            <strong title={session.description || session.agent}>
+              {session.description || session.agent}
+            </strong>
+          </>
+        )}
+      </div>
+      {actions}
+      {session && <SessionInfo {...info} session={session} />}
+    </header>
+  );
+}
+
+// Shows metadata and alerts in the scrollable row below title and navigation.
+function SessionInfo({
   homePath,
   session,
   activeWorkflow,
   onSelectSession,
   parentLabel,
-  stop,
-}: SessionHeaderProps) {
+}: SessionInfoProps) {
   const path = session.physical_cwd || session.cwd;
   const modelDisplay = [session.model, session.thinking].filter(Boolean).join(' · ');
   const workflowTitle = activeWorkflow
@@ -47,11 +75,9 @@ export function SessionHeader({
       : `Workflow ${activeWorkflow.workflow_id} · stage ${activeWorkflow.stage_id}`
     : undefined;
 
-  const content = (
+  return (
     <div className="sf-detail-content">
-      <div className="sf-detail-title-left">
-        <EntityIcon kind="subagent" />
-        <strong>{session.description || session.agent}</strong>
+      <div className="sf-detail-meta-strip">
         <SessionStatus session={session} />
         <Tag color="purple">{session.agent}</Tag>
         {activeWorkflow && isActiveStatus(session.status) ? (
@@ -64,9 +90,6 @@ export function SessionHeader({
             {activeWorkflow.workflow_id} · {activeWorkflow.stage_id}
           </Tag>
         ) : null}
-      </div>
-
-      <div className="sf-detail-meta-strip">
         {session.initiator && session.initiator !== 'orchestrator' && (
           <span className="sf-meta-chip">
             <span className="sf-meta-key">Initiator</span>
@@ -160,11 +183,5 @@ export function SessionHeader({
         />
       ) : null}
     </div>
-  );
-  return (
-    <>
-      {content}
-      {stop}
-    </>
   );
 }

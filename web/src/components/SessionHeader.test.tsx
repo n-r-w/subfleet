@@ -34,15 +34,20 @@ function makeDetail(overrides: Partial<WebSessionDetail> = {}): WebSessionDetail
 }
 
 describe('SessionHeader compact layout', () => {
+  // A settled or resumed subagent shows its status and role in metadata, not alongside the title.
   it.each(['completed', 'failed', 'stopped'] as const)(
     'shows %s instead of idle but prioritizes a resumed turn',
     (outcome) => {
+      // Arrange a settled session.
       const { rerender } = render(
         <SessionHeader session={makeDetail({ status: 'idle', outcome })} />,
       );
-      expect(screen.getByText(outcome)).toBeVisible();
+      // Assert status and role are grouped in metadata.
+      const metadata = screen.getByText('Created').closest('.sf-detail-meta-strip') as HTMLElement;
+      expect(metadata).toContainElement(screen.getByText(outcome));
       expect(screen.queryByText('idle')).toBeNull();
-      expect(screen.getByText('analyst')).toBeVisible();
+      expect(metadata).toContainElement(screen.getByText('analyst'));
+      // Act by resuming the session.
       rerender(<SessionHeader session={makeDetail({ status: 'running', outcome })} />);
       expect(screen.getByText('running')).toBeVisible();
       expect(screen.queryByText(outcome)).toBeNull();

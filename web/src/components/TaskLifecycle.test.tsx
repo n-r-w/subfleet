@@ -45,7 +45,7 @@ it('shows the Archive footer only when nonempty and preserves the Archive match 
 
   // Assert the Active footer is hidden again.
   await screen.findByRole('button', { name: 'Actions for Plan migration' });
-  expect(screen.queryByRole('button', { name: /^Archive/ })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Archive \d+$/ })).toBeNull());
 });
 
 // An idle archive selects the visible neighbor; Undo returns keyboard focus to the restored chat.
@@ -86,12 +86,17 @@ it.each([false, true])(
     browse(`/tasks/${alpha.id}`);
     await connect();
     // Assert archived detail has no stop preview or mutations.
-    await screen.findByText('Archived', { selector: '.sf-pill' });
+    await screen.findByText('Archived', { selector: '.sf-task-meta > .sf-meta-state' });
+    const notice = screen.getByText('Archived chat · read-only');
+    expect(
+      within(notice.closest('.sf-archived-bar') as HTMLElement).queryByRole('button'),
+    ).toBeNull();
     if (!failed) expect(screen.getByText('No recorded events')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Rename chat' })).toBeNull();
     expect(calls.some(([path]) => path.includes('stop-scope'))).toBe(false);
-    // Act from the read-only bar and verify restored selection and focus.
-    fireEvent.click(screen.getByRole('button', { name: 'Restore chat' }));
+    // Act from the header and verify restored selection and focus.
+    const header = notice.closest('.sf-task')?.querySelector('header') as HTMLElement;
+    fireEvent.click(within(header).getByRole('button', { name: 'Restore chat' }));
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ }),
@@ -110,12 +115,13 @@ it.each([false, true])(
 it('escalates header archive conflicts using live counts and external CLI wording', async () => {
   // Arrange a stale idle header.
   const { calls } = fleet([alpha], { conflict: true });
-  // The reversible action is separated from permanent deletion in the header too.
-  browse(`/tasks/${alpha.id}`);
-  // Act through the header menu.
-  fireEvent.click(await screen.findByRole('button', { name: 'Task actions' }));
-  expect(within(await screen.findByRole('menu')).getByRole('separator')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Archive' }));
+  const { container } = browse(`/tasks/${alpha.id}`);
+  await connect();
+  // Act through the direct header action and keep permanent deletion separate.
+  const header = container.querySelector('.sf-task-head') as HTMLElement;
+  fireEvent.click(await within(header).findByRole('button', { name: 'Archive' }));
+  expect(within(header).getByRole('button', { name: 'Delete permanently' })).toBeVisible();
+  expect(within(header).queryByRole('button', { name: 'Task actions' })).toBeNull();
   // Assert the escalation is truthful and confirm the explicit stop.
   const dialog = await screen.findByRole('dialog');
   expect(dialog).toHaveTextContent('2 active subagents');
@@ -124,6 +130,81 @@ it('escalates header archive conflicts using live counts and external CLI wordin
   fireEvent.click(within(dialog).getByRole('button', { name: 'Stop & Archive' }));
   await waitFor(() =>
     expect(calls).toContainEqual([`tasks/${alpha.id}/archive`, { stop_active: true }]),
+  );
+});
+
+// Header Delete is a direct control for both item kinds and both archive states.
+it.each([
+  ['managed', false],
+  ['managed', true],
+  ['external', false],
+  ['external', true],
+] as const)('anchors header Delete for %s (archived: %s)', async (kind, archived) => {
+  // Arrange an idle item in the requested lifecycle state.
+  const { calls } = fleet([{ ...alpha, kind, archived }]);
+  const { container } = browse(`/tasks/${alpha.id}`);
+  await connect();
+  const header = within(container.querySelector('.sf-task-head') as HTMLElement);
+  const deleting = await header.findByRole('button', { name: 'Delete permanently' });
+
+  // Assert the companion action is in the same slot and does not appear in the footer.
+  const companion = archived
+    ? kind === 'managed'
+      ? 'Restore chat'
+      : 'Restore session'
+    : 'Archive';
+  expect(header.getByRole('button', { name: companion }).closest('.sf-task-head-actions')).toBe(
+    deleting.closest('.sf-task-head-actions'),
+  );
+  if (archived) {
+    const footer = screen.getByText(
+      kind === 'managed' ? 'Archived chat · read-only' : 'Archived session · read-only',
+    );
+    expect(
+      within(footer.closest('.sf-archived-bar') as HTMLElement).queryByRole('button'),
+    ).toBeNull();
+  }
+
+  // Act through the header, then dismiss by keyboard.
+  fireEvent.click(deleting);
+  const tooltip = await screen.findByRole('tooltip');
+  fireEvent.keyDown(within(tooltip).getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+
+  // Assert no deletion was submitted and focus returns to its anchor.
+  expect(deleting).toHaveFocus();
+  expect(calls.some(([path]) => path.includes('stop_active='))).toBe(false);
+
+  // Act through the neighboring lifecycle control after dismissing Delete.
+  fireEvent.click(header.getByRole('button', { name: companion }));
+
+  // Assert the direct action submits the expected request for either item kind.
+  await waitFor(() =>
+    expect(
+      calls.some(([path]) => path === `tasks/${alpha.id}/${archived ? 'restore' : 'archive'}`),
+    ).toBe(true),
+  );
+});
+
+// Both destructive header routes guard tasks with active work.
+it.each(['Archive', 'Delete permanently'])('reviews active work before %s', async (actionName) => {
+  // Arrange an active chat.
+  const { calls } = fleet([{ ...alpha, active_count: 2 }]);
+  const { container } = browse(`/tasks/${alpha.id}`);
+  await connect();
+  const header = within(container.querySelector('.sf-task-head') as HTMLElement);
+
+  // Act through the header, without confirming the operation.
+  fireEvent.click(await header.findByRole('button', { name: actionName }));
+
+  // Assert the cascade guard opens rather than a leaf popconfirm or direct mutation.
+  const dialog = await screen.findByRole('dialog');
+  await waitFor(() =>
+    expect(within(dialog).getByRole('button', { name: /Stop & (Archive|Delete)/ })).toBeVisible(),
+  );
+  expect(dialog).toHaveTextContent('2 active subagents');
+  expect(dialog).toHaveTextContent(/repository files.*not.*affected/i);
+  expect(calls.some(([path]) => path.endsWith('/archive') || path.includes('stop_active='))).toBe(
+    false,
   );
 });
 

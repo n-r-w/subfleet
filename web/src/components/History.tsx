@@ -1,4 +1,3 @@
-import { LoadingOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import {
   type RefObject,
@@ -299,41 +298,29 @@ interface Paging {
 interface TimelineContext extends Paging {
   taskId: string;
   pendingMessage?: PendingMessage;
-  liveProgress?: string;
 }
 
+// Shows a locally admitted message until it appears in the durable timeline.
 export function LiveActivityFooter({
   taskId,
   pendingMessage,
-  liveProgress,
 }: {
   taskId: string;
   pendingMessage?: PendingMessage;
-  liveProgress?: string;
 }) {
-  if (!pendingMessage && !liveProgress) return null;
+  if (!pendingMessage) return null;
   return (
-    <>
-      {pendingMessage && (
-        <article className="sf-message sf-message-prompt" data-speaker="You">
-          <div className="sf-prompt-main">
-            {pendingMessage.images.length > 0 && (
-              <Attachments task={taskId} images={pendingMessage.images} />
-            )}
-            {pendingMessage.text && <pre className="sf-plain-text">{pendingMessage.text}</pre>}
-          </div>
-          <div className="sf-message-meta">
-            <span className="sf-pill">Sending</span>
-          </div>
-        </article>
-      )}
-      {liveProgress && (
-        <div className="sf-chat-progress" role="status">
-          <LoadingOutlined spin />
-          <span>{liveProgress}</span>
-        </div>
-      )}
-    </>
+    <article className="sf-message sf-message-prompt" data-speaker="You">
+      <div className="sf-prompt-main">
+        {pendingMessage.images.length > 0 && (
+          <Attachments task={taskId} images={pendingMessage.images} />
+        )}
+        {pendingMessage.text && <pre className="sf-plain-text">{pendingMessage.text}</pre>}
+      </div>
+      <div className="sf-message-meta">
+        <span className="sf-pill">Sending</span>
+      </div>
+    </article>
   );
 }
 
@@ -352,16 +339,12 @@ function EarlierActivity({ context }: { context: TimelineContext }) {
   ) : null;
 }
 
+// Supplies the pending message as the virtualized timeline's footer.
 function TimelineFooter({ context }: { context: TimelineContext }) {
-  return (
-    <LiveActivityFooter
-      taskId={context.taskId}
-      pendingMessage={context.pendingMessage}
-      liveProgress={context.liveProgress}
-    />
-  );
+  return <LiveActivityFooter taskId={context.taskId} pendingMessage={context.pendingMessage} />;
 }
 
+// Renders the durable history and follows live additions until the user scrolls away.
 export function History({
   snapshot,
   onSelect,
@@ -374,7 +357,6 @@ export function History({
   loadingOlder,
   loadOlder,
   pendingMessage,
-  liveProgress,
 }: Props &
   Paging & {
     positions: HistoryPositions;
@@ -383,7 +365,6 @@ export function History({
     following: boolean;
     setFollowing: (value: boolean) => void;
     pendingMessage?: PendingMessage;
-    liveProgress?: string;
   }) {
   const id = snapshot.task.id;
   const { rows, indices } = snapshot.history;
@@ -417,7 +398,7 @@ export function History({
   const latest = useRef(indices);
   latest.current = indices;
   const lastRow = rows.last();
-  const tailKey = `${lastRow ? itemKey(lastRow) : ''}:${lastRow?.chat?.text?.length ?? 0}:${pendingMessage?.text ?? ''}:${pendingMessage?.images.length ?? 0}:${liveProgress ?? ''}`;
+  const tailKey = `${lastRow ? itemKey(lastRow) : ''}:${lastRow?.chat?.text?.length ?? 0}:${pendingMessage?.text ?? ''}:${pendingMessage?.images.length ?? 0}`;
   const prevTailKey = useRef(tailKey);
   useLayoutEffect(() => {
     if (prevTailKey.current === tailKey) return;
@@ -492,7 +473,7 @@ export function History({
       <Virtuoso
         ref={list}
         components={{ Header: EarlierActivity, Footer: TimelineFooter }}
-        context={{ hasMore, loadingOlder, loadOlder, taskId: id, pendingMessage, liveProgress }}
+        context={{ hasMore, loadingOlder, loadOlder, taskId: id, pendingMessage }}
         startReached={() => {
           if (hasMore && !loadingOlder) loadOlder();
         }}

@@ -81,6 +81,13 @@ function pendingSend(work: Workbench, snapshot: TaskState): PendingMessage | und
   return op.source;
 }
 
+// Live copy is shown only in the progress row, with delivery taking precedence over execution.
+const preparingChat = 'Preparing chat…';
+const sending = 'Sending…';
+const waitingForSubagents = 'Waiting for subagents…';
+const working = 'Working…';
+
+// Reports the current phase of the managed chat.
 function chatProgress(snapshot: TaskState): string | undefined {
   const chat = snapshot.chat;
   if (!chat || (chat.status !== 'starting' && chat.status !== 'working')) {
@@ -88,12 +95,12 @@ function chatProgress(snapshot: TaskState): string | undefined {
   }
   const target = snapshot.task.configuration?.trim();
   if (chat.status === 'starting') {
-    return target ? `Preparing ${target}…` : 'Preparing chat…';
+    return target ? `Preparing ${target}…` : preparingChat;
   }
   if (chat.delivery === 'preparing' || chat.delivery === 'dispatching') {
-    return target ? `Sending to ${target}…` : 'Sending…';
+    return target ? `Sending to ${target}…` : sending;
   }
-  return 'Working…';
+  return snapshot.task.waiting ? waitingForSubagents : working;
 }
 
 // Shows the task history independently of whether the current selection may be edited.
@@ -189,7 +196,7 @@ export function Timeline({
         </div>
       )}
       {task.archived
-        ? mounted && <ArchivedBar task={task} lifecycle={lifecycle} />
+        ? mounted && <ArchivedBar task={task} />
         : activeChat && (
             <Composer
               snapshot={snapshot}

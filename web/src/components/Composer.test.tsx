@@ -1691,6 +1691,7 @@ describe('Managed composer', () => {
     expect(field.textContent).toBe(expected);
   });
 
+  // Cold sends have one bottom progress indicator and never duplicate their pending input.
   it('shows pending message and startup progress during a cold send without duplicating durable input', async () => {
     // Arrange a cold released chat with no history yet.
     let phase: 'released' | 'starting' | 'dispatching' | 'ready' = 'released';
@@ -1780,7 +1781,11 @@ describe('Managed composer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send ↵' }));
 
     // Assert the pending message bubble and startup progress appear before input_sent arrives.
-    await waitFor(() => expect(screen.getByText('Preparing antigravity…')).toBeVisible());
+    expect(
+      await screen.findByText('Preparing antigravity…', { selector: '.sf-chat-progress > span' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Preparing chat…')).toBeNull();
+    expect(screen.queryByText('Starting…', { selector: '.sf-task-head-actions *' })).toBeNull();
     expect(screen.getAllByText('Ping cold chat')).toHaveLength(1);
 
     // Act: transition to working/dispatching with the durable input_sent row.

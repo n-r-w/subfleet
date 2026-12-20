@@ -1287,34 +1287,28 @@ details[open] > summary > .sf-chevron,
   word-break: break-word;
 }
 
-.sf-detail-head {
+.sf-review > .sf-detail-head {
   flex-shrink: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: minmax(0, 1fr);
-  gap: 5px 12px;
-  padding: 8px 16px;
-  background: var(--sf-surface);
-  border-bottom: 1px solid var(--sf-border);
+  grid-template-rows: 26px minmax(0, auto);
+  column-gap: 12px;
+  padding: 8px 12px;
   max-height: clamp(30%, 220px, 50%);
-}
-
-.sf-detail-head > * {
-  grid-column: 1 / -1;
 }
 
 .sf-detail-head .sf-review-actions {
   grid-area: 1 / 2;
-  align-self: flex-start;
   margin-inline-start: 0;
 }
 
-.sf-detail-head > .sf-detail-content {
-  grid-area: 1 / 1;
+.sf-detail-content {
+  grid-column: 1 / -1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
+  padding-top: 4px;
   overflow-y: auto;
 }
 
@@ -1322,27 +1316,14 @@ details[open] > summary > .sf-chevron,
   flex-shrink: 0;
 }
 
-.sf-detail-stop {
-  border-top: 1px solid var(--sf-border);
-  padding-top: 6px;
-}
-
-.sf-detail-stop > button::before {
-  content: "";
-  width: 0.65em;
-  height: 0.65em;
-  background: currentColor;
-}
-
 .sf-detail-title-left {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
   min-width: 0;
+  gap: 6px;
 }
 
-.sf-detail-title-left .ant-tag {
+.sf-detail-meta-strip .ant-tag {
   margin-inline-end: 0;
 }
 
@@ -1374,7 +1355,9 @@ details[open] > summary > .sf-chevron,
 
 .sf-detail-title-left strong {
   font-size: 14px;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sf-detail-meta-strip {
@@ -1435,9 +1418,16 @@ details[open] > summary > .sf-chevron,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 12px;
-  background: var(--sf-surface);
+  padding: 4px 12px;
   border-bottom: 1px solid var(--sf-border);
+}
+
+.sf-transcript-toolbar .ant-btn.ant-btn-sm.sf-btn-quiet {
+  height: 22px;
+  min-height: 22px;
+  line-height: 20px;
+  font-size: 11.5px;
+  padding-inline: 7px;
 }
 
 .sf-transcript-scroll {

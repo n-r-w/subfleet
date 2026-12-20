@@ -1,7 +1,8 @@
 import { EllipsisOutlined } from '@ant-design/icons';
 import { Button, Dropdown, type MenuProps, Modal, Popconfirm } from 'antd';
-import { type ReactElement, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { type ReactElement, useRef, useState } from 'react';
 import type { TaskCard } from '../api/types';
+import { usePopconfirmEscape } from './usePopconfirmEscape';
 import {
   itemHasActiveWork,
   type LifecycleProject,
@@ -9,11 +10,13 @@ import {
   type TaskLifecycle,
 } from './useTaskLifecycle';
 
-// Keep the destructive labels and repository assurance consistent across surfaces.
-const deletePermanently = 'Delete permanently';
+// Shared destructive action label for all lifecycle surfaces.
+export const deletePermanently = 'Delete permanently';
+
+// Clarifies that lifecycle deletion only affects Subfleet's own data.
 const repositoryAssurance = 'Repository files and local changes on disk will not be affected.';
 
-// Inline confirmation anchored to the row, header menu trigger, or archived bar button.
+// Inline deletion confirmation anchored to a sidebar row or header button.
 export function ConfirmItemDelete({
   task,
   open,
@@ -33,19 +36,12 @@ export function ConfirmItemDelete({
   const visible = open ?? uncontrolled;
   const anchor = useRef<HTMLSpanElement>(null);
   const change = onOpenChange ?? setUncontrolled;
-  const dismissWithEscape = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || event.defaultPrevented) return;
-    event.preventDefault();
+  usePopconfirmEscape(visible, () => {
     change(false);
     anchor.current?.querySelector('button')?.focus();
   });
-  useEffect(() => {
-    if (!visible) return;
-    document.addEventListener('keydown', dismissWithEscape);
-    return () => document.removeEventListener('keydown', dismissWithEscape);
-  }, [visible]);
   return (
-    <span ref={anchor} className="sf-confirm-anchor">
+    <span ref={anchor} className="sf-confirm-anchor" data-open={visible || undefined}>
       <Popconfirm
         trigger="click"
         placement={placement}
@@ -64,7 +60,7 @@ export function ConfirmItemDelete({
   );
 }
 
-// Item actions shared between the sidebar and the active task header.
+// Overflow item actions for the sidebar.
 export function TaskLifecycleMenu({
   task,
   lifecycle,
@@ -182,6 +178,14 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
   const archived = action.kind === 'archiveTask' || action.kind === 'archiveProject';
   const counts = action.kind === 'empty' ? undefined : action.counts;
   const stopping = requiresStop(action);
+  const activeSubagents =
+    counts?.active_subagents ?? ('task' in action ? action.task.active_count : 0);
+  const agentCount = `${activeSubagents} active ${activeSubagents === 1 ? 'subagent' : 'subagents'}`;
+  const stopCounts = counts
+    ? `: ${counts.running_chats} running ${counts.running_chats === 1 ? 'chat' : 'chats'} and ${agentCount}`
+    : activeSubagents > 0
+      ? `: ${agentCount}`
+      : '';
   const external =
     counts?.external_active_sessions ??
     (stopping && 'task' in action && action.task.kind === 'external' ? 1 : 0);
@@ -223,12 +227,7 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
     >
       {scope && <p>{scope}</p>}
       {stopping && (
-        <p>
-          Active managed chats and Subfleet subagents will be stopped first
-          {counts
-            ? `: ${counts.running_chats} running ${counts.running_chats === 1 ? 'chat' : 'chats'} and ${counts.active_subagents} active ${counts.active_subagents === 1 ? 'subagent' : 'subagents'}.`
-            : '.'}
-        </p>
+        <p>Active managed chats and Subfleet subagents will be stopped first{stopCounts}.</p>
       )}
       {external > 0 && <p>External CLI processes will not be closed by Subfleet.</p>}
       {!archived && <p>Subfleet history will be removed permanently.</p>}

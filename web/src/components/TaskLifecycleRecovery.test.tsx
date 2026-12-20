@@ -113,7 +113,11 @@ it('waits for the archived snapshot before enabling controls on re-entry', async
   // Act by reopening the archived task before its deferred read resolves.
   const reads = calls.filter(([path]) => path === detail).length;
   const stops = calls.filter(([path]) => path.startsWith(`${detail}/stop-scope`)).length;
-  fireEvent.click(screen.getByRole('button', { name: /^Archive/ }));
+  fireEvent.click(
+    within(screen.getByRole('complementary', { name: 'Chats' })).getByRole('button', {
+      name: /^Archive/,
+    }),
+  );
   fireEvent.click(await screen.findByRole('button', { name: /^(?!Actions for).*Plan migration/ }));
   await waitFor(() =>
     expect(calls.filter(([path]) => path === detail).length).toBeGreaterThan(reads),
@@ -123,8 +127,11 @@ it('waits for the archived snapshot before enabling controls on re-entry', async
   expect(screen.getByText('Plan migration', { selector: '.sf-task-head strong' })).toBeVisible();
   expect(screen.queryByRole('textbox', { name: 'Instruction' })).not.toBeInTheDocument();
   expect(calls.filter(([path]) => path.startsWith(`${detail}/stop-scope`))).toHaveLength(stops);
+  expect(screen.queryByRole('button', { name: 'Delete permanently' })).toBeNull();
   await act(async () => resolve(Response.json({ ...managed, task: { ...alpha, archived: true } })));
-  expect(await screen.findByRole('button', { name: 'Restore chat' })).toBeVisible();
+  expect(
+    await within(screen.getByRole('main')).findByRole('button', { name: 'Restore chat' }),
+  ).toBeVisible();
 });
 
 // A confirmed archive from another tab uses the old visible order without deleting the local draft.

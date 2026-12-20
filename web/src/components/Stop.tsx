@@ -1,6 +1,6 @@
 import { type Query, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Modal } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { Button, Modal, Popconfirm, type TooltipRef } from 'antd';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, fetchReceipt, fetchStopScope } from '../api/client';
 import type { Chat, Receipt, StopScope } from '../api/types';
 import { stopKey, type Workbench } from '../state/useWorkbench';
@@ -8,6 +8,16 @@ import { attributed } from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
 import { IntentButton } from './IntentButton';
 
+import { usePopconfirmEscape } from './usePopconfirmEscape';
+
+// Action labels shared by chat and branch stop controls.
+const stopLabel = 'Stop';
+const stoppingLabel = 'Stopping…';
+const cancelLabel = 'Cancel';
+const retryStopLabel = 'Retry stop';
+const leafStopTitle = 'Stop this subagent?';
+
+// Coordinates the scope preview, explicit review, and operation receipts for one stop target.
 export function useStop(
   work: Workbench,
   task: string,
@@ -108,20 +118,61 @@ export function useStop(
   const retry = results.some((r) => r.data?.disposition === 'failed');
   const intent = `stop:${preview?.scope_token}`;
   const startup = !session && chat?.status === 'starting' && preview?.descendants === 0;
-  // Scope includes active descendants even when the selected parent is idle.
-  const button = (available || stopping || pending || startup) && (
-    <IntentButton intent={intent} danger disabled={disabled} onClick={() => request()}>
+  // A leaf confirmation authorizes only the scope shown when it opened.
+  const leaf = !!session && preview?.descendants === 0 && !stopping && !startup;
+  const [leafIntent, setLeafIntent] = useState<string>();
+  const leafOpen = leaf && !disabled && leafIntent === intent;
+  const confirmation = useRef<TooltipRef>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const cancelProps = { autoFocus: true, ref: cancel };
+  usePopconfirmEscape(leafOpen, () => {
+    setLeafIntent(undefined);
+    confirmation.current?.nativeElement?.focus();
+  });
+  const control = (
+    <IntentButton
+      intent={intent}
+      danger
+      disabled={disabled}
+      onClick={leaf ? undefined : () => request()}
+    >
+      <span className="sf-stop-sq" aria-hidden="true" />
       {stopping
-        ? 'Stopping…'
+        ? stoppingLabel
         : startup
-          ? 'Cancel'
+          ? cancelLabel
           : retry && preview?.available
-            ? 'Retry stop'
-            : session
-              ? 'Stop session'
-              : 'Stop'}
+            ? retryStopLabel
+            : stopLabel}
     </IntentButton>
   );
+  // Scope includes active descendants even when the selected parent is idle.
+  const button =
+    (available || stopping || pending || startup) &&
+    (leaf ? (
+      <Popconfirm
+        ref={confirmation}
+        placement="bottomRight"
+        open={leafOpen}
+        disabled={disabled}
+        afterOpenChange={(open) => {
+          // AntD retains the portal on reopen, so focus after it becomes visible.
+          if (open) cancel.current?.focus();
+        }}
+        onOpenChange={(open) => setLeafIntent(open ? intent : undefined)}
+        title={leafStopTitle}
+        okText={stopLabel}
+        okButtonProps={{ danger: true }}
+        cancelButtonProps={cancelProps}
+        onConfirm={() => {
+          if (leafOpen) request();
+        }}
+      >
+        {control}
+      </Popconfirm>
+    ) : (
+      control
+    ));
   const status = (
     <>
       {dialog && (
@@ -214,27 +265,4 @@ export function useStop(
     request,
     stopping: !!stopping || !!pending || (!session && !!chat?.stopping),
   };
-}
-
-// Keep scope review and receipt feedback mounted after the action disappears.
-export function BranchStop({
-  work,
-  task,
-  chat,
-  session,
-  onSelect,
-}: {
-  work: Workbench;
-  task: string;
-  chat: Chat;
-  session: string;
-  onSelect: (id: string) => void;
-}) {
-  const stop = useStop(work, task, onSelect, chat, session);
-  return (
-    <>
-      {stop.button && <div className="sf-detail-stop">{stop.button}</div>}
-      {stop.status}
-    </>
-  );
 }
