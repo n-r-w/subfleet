@@ -10,7 +10,6 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
-	"github.com/n-r-w/subfleet/internal/domain/branch"
 )
 
 // ArchiveTask archives a task after optional confirmation to stop active work.
@@ -146,7 +145,12 @@ func (s *Service) DeleteProject(
 		detail, _ := commandError(fmt.Errorf("invalid delete scope %q", scope))
 		return webapi.DeleteProject400JSONResponse(detail), nil
 	}
-	ids, err := s.lifecycle.DeleteProject(ctx, req.ProjectKey, string(scope), lo.FromPtr(req.Params.StopActive))
+	ids, err := s.lifecycle.DeleteProject(
+		ctx,
+		req.ProjectKey,
+		scope == webapi.Archived,
+		lo.FromPtr(req.Params.StopActive),
+	)
 	if err == nil {
 		return webapi.DeleteProject200JSONResponse(deleteResult(ids)), nil
 	}
@@ -196,11 +200,8 @@ func lifecycleResult(ids []string, archived bool) webapi.WebTaskLifecycleResult 
 // lifecycleProblem maps missing roots, ongoing lifecycle exclusion and active work to stable HTTP responses.
 func lifecycleProblem(err error) (webapi.WebCommandError, webapi.WebActiveWorkConflict, int) {
 	detail, status := commandError(err)
-	switch {
-	case errors.Is(err, ErrUnknownTask), errors.Is(err, ErrUnknownProject):
+	if errors.Is(err, ErrUnknownTask) || errors.Is(err, ErrUnknownProject) {
 		status = http.StatusNotFound
-	case errors.Is(err, branch.ErrFenced):
-		status = http.StatusConflict
 	}
 	var conflict webapi.WebActiveWorkConflict
 	conflict.Error = err.Error()

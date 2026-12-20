@@ -46,8 +46,8 @@ func TestDeleteBatchRoutes(t *testing.T) {
 	// Arrange both project scopes and an archive which has already been emptied.
 	lifecycle := NewMockLifecycleUsecase(gomock.NewController(t))
 	svc := New("local", "localhost", nil, nil, nil, nil, nil, lifecycle)
-	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", "all", false).Return([]string{"active", "archived"}, nil)
-	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", "archived", true).Return([]string{"archived"}, nil)
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", false, false).Return([]string{"active", "archived"}, nil)
+	lifecycle.EXPECT().DeleteProject(gomock.Any(), "demo", true, true).Return([]string{"archived"}, nil)
 	lifecycle.EXPECT().EmptyArchive(gomock.Any()).Return(nil, nil)
 
 	for _, tc := range []struct {

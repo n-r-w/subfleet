@@ -87,18 +87,21 @@ func addLifecycleMember(work *lifecycle.Work, fact *stopNode) {
 
 // FenceLifecycleWork fences a managed stop through the same receipt and queue-hold path as Stop.
 func (s *Service) FenceLifecycleWork(ctx context.Context, tx *sql.Tx, work *lifecycle.Work) error {
-	if !work.Managed || len(work.Scope.Members) == 0 {
+	if !work.Managed {
 		return nil
 	}
 	id := work.Scope.Target.Task
-	const stopping = `SELECT EXISTS(SELECT 1 FROM stop_members m JOIN stop_exclusions x ON x.operation=m.operation
- WHERE x.id=? AND m.disposition=?)`
+	// A child-only stop belongs to the managed root even without a root exclusion.
+	const stopping = `SELECT EXISTS(SELECT 1 FROM managed_operations WHERE owner=? AND kind=? AND disposition=?)`
 	var alreadyStopping bool
-	if err := tx.QueryRowContext(ctx, stopping, id, branch.Stopping).Scan(&alreadyStopping); err != nil {
+	if err := tx.QueryRowContext(ctx, stopping, id, branch.Stop, branch.Stopping).Scan(&alreadyStopping); err != nil {
 		return err
 	}
 	if alreadyStopping {
 		return branch.ErrFenced
+	}
+	if len(work.Scope.Members) == 0 {
+		return nil
 	}
 	intent := chat.Intent{
 		ID:     uuid.NewString(),

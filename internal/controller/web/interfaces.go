@@ -20,7 +20,7 @@ type LifecycleUsecase interface {
 	ArchiveProject(context.Context, string, bool) ([]string, error)
 	RestoreProject(context.Context, string, mo.Option[[]string]) ([]string, error)
 	DeleteTask(context.Context, string, bool) ([]string, error)
-	DeleteProject(context.Context, string, string, bool) ([]string, error)
+	DeleteProject(ctx context.Context, projectKey string, archivedOnly, stopActive bool) ([]string, error)
 	EmptyArchive(context.Context) ([]string, error)
 }
 
@@ -45,6 +45,7 @@ func (ActiveWorkConflictError) Error() string {
 
 // LifecycleSummary reports unpaginated counts for a project's active and archived tasks.
 type LifecycleSummary struct {
+	// ActiveWork counts running work under roots outside Archive.
 	ActiveWork
 	// Project is the same grouping identity used in Workbench navigation.
 	Project TaskProject

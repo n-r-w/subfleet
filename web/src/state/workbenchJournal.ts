@@ -150,6 +150,12 @@ export function matchesTaskKey(key: string, ids: ReadonlySet<string>) {
   return ids.has(task);
 }
 
+// A receipt resolves creation ownership; all other operations already name their task.
+export function operationOwner(op: Operation) {
+  const { intent } = op;
+  return op.receipt?.task_id ?? (intent.kind !== 'create' ? intent.task : undefined);
+}
+
 // Drop only recovery state whose owning task was permanently deleted.
 export function withoutTasks(state: Local, ids: ReadonlySet<string>): Local {
   function keep<T>(entries: Record<string, T>) {
@@ -159,9 +165,10 @@ export function withoutTasks(state: Local, ids: ReadonlySet<string>): Local {
     drafts: keep(state.drafts),
     edits: keep(state.edits),
     pending: Object.fromEntries(
-      Object.entries(state.pending).filter(([, { intent, receipt }]) =>
-        intent.kind === 'create' ? !receipt || !ids.has(receipt.task_id) : !ids.has(intent.task),
-      ),
+      Object.entries(state.pending).filter(([, op]) => {
+        const owner = operationOwner(op);
+        return owner === undefined || !ids.has(owner);
+      }),
     ),
     created: state.created && ids.has(state.created) ? undefined : state.created,
     stops: state.stops && keep(state.stops),

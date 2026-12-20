@@ -647,7 +647,7 @@
 .sf-undo {
   border: 0;
   background: none;
-  color: var(--sf-accent);
+  color: var(--sf-hl-value);
   cursor: pointer;
   font: inherit;
   font-weight: 600;

@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	uc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
@@ -20,14 +19,14 @@ type StopStore interface {
 // Work holds the live counts and stopped generations of one root.
 type Work struct {
 	// Counts count active work, excluding handles merely retaining resources.
-	Counts web.ActiveWork
+	Counts uc.WorkCounts
 	// Scope captures exact lineage and active execution generations for fencing.
 	Scope branch.Scope
 	// Members lists handles or reservations that must be released, including idle handles.
 	Members []branch.Node
 	// NeedsRelease reports whether finalization would leave durable runtime or active work.
 	NeedsRelease bool
-	// Managed identifies a root with a managed conversation.
+	// Managed reports eligibility for managed stop admission.
 	Managed bool
 }
 

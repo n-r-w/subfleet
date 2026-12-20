@@ -15,7 +15,6 @@ import (
 	context "context"
 	reflect "reflect"
 
-	web "github.com/n-r-w/subfleet/internal/controller/web"
 	branch "github.com/n-r-w/subfleet/internal/domain/branch"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -119,10 +118,10 @@ func (mr *MockStoreMockRecorder) FinalizeDelete(arg0, arg1, arg2 any) *gomock.Ca
 }
 
 // ProjectSummary mocks base method.
-func (m *MockStore) ProjectSummary(arg0 context.Context, arg1 string) (web.LifecycleSummary, error) {
+func (m *MockStore) ProjectSummary(arg0 context.Context, arg1 string) (ProjectSummary, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ProjectSummary", arg0, arg1)
-	ret0, _ := ret[0].(web.LifecycleSummary)
+	ret0, _ := ret[0].(ProjectSummary)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

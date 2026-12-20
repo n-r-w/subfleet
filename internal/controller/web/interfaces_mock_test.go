@@ -77,18 +77,18 @@ func (mr *MockLifecycleUsecaseMockRecorder) ArchiveTask(arg0, arg1, arg2 any) *g
 }
 
 // DeleteProject mocks base method.
-func (m *MockLifecycleUsecase) DeleteProject(arg0 context.Context, arg1, arg2 string, arg3 bool) ([]string, error) {
+func (m *MockLifecycleUsecase) DeleteProject(ctx context.Context, projectKey string, archivedOnly, stopActive bool) ([]string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DeleteProject", arg0, arg1, arg2, arg3)
+	ret := m.ctrl.Call(m, "DeleteProject", ctx, projectKey, archivedOnly, stopActive)
 	ret0, _ := ret[0].([]string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // DeleteProject indicates an expected call of DeleteProject.
-func (mr *MockLifecycleUsecaseMockRecorder) DeleteProject(arg0, arg1, arg2, arg3 any) *gomock.Call {
+func (mr *MockLifecycleUsecaseMockRecorder) DeleteProject(ctx, projectKey, archivedOnly, stopActive any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteProject", reflect.TypeOf((*MockLifecycleUsecase)(nil).DeleteProject), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteProject", reflect.TypeOf((*MockLifecycleUsecase)(nil).DeleteProject), ctx, projectKey, archivedOnly, stopActive)
 }
 
 // DeleteTask mocks base method.

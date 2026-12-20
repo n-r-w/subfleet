@@ -73,6 +73,24 @@ func (c command) wait(ctx context.Context) (execution.Outcome, error) {
 	}
 }
 
+// isStop reports whether the command may overtake unadmitted sends.
+func (c command) isStop() bool {
+	return c.kind == stopCommand || c.kind == lifecycleStopCommand
+}
+
+// finishColdStop returns the saved result without acquiring a backend.
+func (c command) finishColdStop(view delegation.View) error {
+	outcome, ok := view.Current().Outcome.Get()
+	if !ok {
+		return fmt.Errorf("session %q has no owned handle", view.LocalID)
+	}
+	c.reply <- commandResult{
+		outcome: outcome,
+		err:     nil,
+	}
+	return nil
+}
+
 // Send acknowledges a follow-up only after the backend accepts it durably.
 func (s *Service) Send(ctx context.Context, call mcp.SessionCall, localID, message string) error {
 	cmd := newCommand(sendCommand, message)
@@ -176,24 +194,6 @@ func (s *Service) enqueue(
 	default:
 	}
 	return mo.None[<-chan struct{}](), nil
-}
-
-// isStop reports whether the command may overtake unadmitted sends.
-func (c command) isStop() bool {
-	return c.kind == stopCommand || c.kind == lifecycleStopCommand
-}
-
-// finishColdStop returns the saved result without acquiring a backend.
-func (c command) finishColdStop(view delegation.View) error {
-	outcome, ok := view.Current().Outcome.Get()
-	if !ok {
-		return fmt.Errorf("session %q has no owned handle", view.LocalID)
-	}
-	c.reply <- commandResult{
-		outcome: outcome,
-		err:     nil,
-	}
-	return nil
 }
 
 // loadCold restores the saved launch after the actor owns its command mailbox.

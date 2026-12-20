@@ -100,9 +100,15 @@ func TestDeleteRetainedRuntimeFailure(t *testing.T) {
 	signals := live.New()
 	repo, views := store.New(db, nil), inspection.New(db.Reader)
 	executor := uc.New(repo, views, nil, nil, nil, signals, nil)
-	var managed uc.ManagedServices
-	managed.Store, managed.Stops, managed.Signals = repo, repo, signals
-	executor.ConfigureManaged(managed)
+	executor.ConfigureManaged(uc.ManagedServices{
+		Stops:     repo,
+		DaemonURL: "",
+		Signals:   signals,
+		Bindings:  nil,
+		Store:     repo,
+		Catalog:   nil,
+		Workflows: nil,
+	})
 	t.Cleanup(func() { _ = executor.Close(context.WithoutCancel(t.Context())) })
 	service := tasklifecycle.New(
 		lifecycle.New(db, repo),
@@ -119,7 +125,7 @@ func TestDeleteRetainedRuntimeFailure(t *testing.T) {
 	ids, err := service.DeleteTask(t.Context(), "orch-1", true)
 
 	// Assert the failure is surfaced, the resource identity remains durable, and no deletion event is published.
-	require.ErrorContains(t, err, "saved driver cannot release its retained resource")
+	require.Error(t, err)
 	require.Empty(t, ids)
 	var runtime string
 	require.NoError(

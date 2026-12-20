@@ -1370,6 +1370,8 @@ describe('Managed workbench', () => {
     });
     const view = browse('/tasks/orch-alpha');
     await connect();
+    // Wait for the virtual viewport to render the tail before prepending a page.
+    await screen.findByText('Recent 19');
     fireEvent.click(await screen.findByText('Earlier activity'));
     const scroller = view.container.querySelector('.sf-timeline') as HTMLElement;
     Object.defineProperties(scroller, {

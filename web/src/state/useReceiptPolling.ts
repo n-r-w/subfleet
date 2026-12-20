@@ -1,9 +1,14 @@
 import { type RefObject, useEffect, useEffectEvent } from 'react';
 import { ApiError, fetchReceipt, fetchTask } from '../api/client';
 import type { Receipt } from '../api/types';
-import { keyOf, type Local, type Operation } from './workbenchJournal';
+import { keyOf, type Local, type Operation, operationOwner } from './workbenchJournal';
 
-// Polls outstanding journal entries and reconciles missing, previously admitted owners.
+// Preserve API error details when displaying a receipt or owner read failure.
+function pollingError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+// Polls outstanding journal entries and reconciles confirmed deletions of known owners.
 export function useReceiptPolling({
   live,
   pending,
@@ -48,22 +53,25 @@ export function useReceiptPolling({
             return;
           }
         } catch (error) {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || current.current.pending[op.id] !== op) return;
           const key = keyOf(op.intent);
           if (error instanceof ApiError && error.status === 404) {
-            if (op.receipt) {
-              const task = op.receipt.task_id;
-              // An admitted receipt can disappear with its owner; archived owners are still readable.
+            const owner = operationOwner(op);
+            if (owner !== undefined) {
+              // A receipt can disappear with its owner; archived owners are still readable.
               try {
-                await fetchTask(task, undefined, controller.signal);
+                await fetchTask(owner, undefined, controller.signal);
+                if (controller.signal.aborted || current.current.pending[op.id] !== op) return;
+                report(key);
               } catch (taskError) {
                 if (controller.signal.aborted || current.current.pending[op.id] !== op) return;
                 if (taskError instanceof ApiError && taskError.status === 404) {
-                  reconcileDeleted([task]);
+                  report(key);
+                  reconcileDeleted([owner]);
                   return;
                 }
+                report(key, pollingError(taskError));
               }
-              if (controller.signal.aborted || current.current.pending[op.id] !== op) return;
             }
             // Without a receipt the original POST may still arrive, even after a 404.
             const state = current.current;
@@ -74,7 +82,7 @@ export function useReceiptPolling({
               });
               return;
             }
-          } else report(key, error as Error);
+          } else report(key, pollingError(error));
         }
       }
       timers.set(

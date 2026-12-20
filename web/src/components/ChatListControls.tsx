@@ -17,6 +17,7 @@ export function ChatListControls({
     activeWorkspace,
     archived,
     archivedCount,
+    activeFilterCount,
     first,
     filters,
     setFilters,
@@ -25,9 +26,6 @@ export function ChatListControls({
     setSearch,
   } = chatList;
   const [expanded, setExpanded] = useState(false);
-  const active = [filters.project, filters.active_workflow, filters.hide_external].filter(
-    Boolean,
-  ).length;
   return (
     <div className="sf-chat-tools">
       {archived && (
@@ -69,10 +67,10 @@ export function ChatListControls({
           <Button
             size="small"
             aria-expanded={expanded}
-            className={active ? 'sf-toggle-active' : undefined}
+            className={activeFilterCount ? 'sf-toggle-active' : undefined}
             onClick={() => setExpanded(!expanded)}
           >
-            Filters{active ? ` · ${active}` : ''}
+            Filters{activeFilterCount ? ` · ${activeFilterCount}` : ''}
           </Button>
         </div>
       )}
@@ -127,7 +125,11 @@ export function ChatListControls({
             />{' '}
             Active workflow only
           </label>
-          <Button size="small" disabled={!active && !search.trim()} onClick={chatList.clearFilters}>
+          <Button
+            size="small"
+            disabled={!activeFilterCount && !search.trim()}
+            onClick={chatList.clearFilters}
+          >
             Clear filters
           </Button>
         </>

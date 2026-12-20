@@ -2,10 +2,10 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 )
 
@@ -25,7 +25,7 @@ type Selection struct {
 type Admission struct {
 	// IDs are the exact guarded roots to finalize, never re-selected after drain.
 	IDs []string
-	// Members are the active or retained handles and reservations to release.
+	// Members are teardown candidates, including idle members that might own a live handle.
 	Members []branch.Node
 }
 
@@ -39,6 +39,53 @@ type Deleted struct {
 	RunIDs []string
 }
 
+// Project identifies the canonical navigation group of a set of roots.
+type Project struct {
+	// Key is the opaque project identifier.
+	Key string
+	// Name labels the project in navigation.
+	Name string
+	// Path is the canonical workspace path, when known.
+	Path mo.Option[string]
+}
+
+// WorkCounts reports work that needs stop confirmation, excluding idle resources.
+type WorkCounts struct {
+	// RunningChats counts managed roots with an outstanding turn or action.
+	RunningChats int
+	// ActiveSubagents counts running, starting or reserved delegated sessions.
+	ActiveSubagents int
+	// ExternalActiveSessions counts external roots with active delegated work.
+	ExternalActiveSessions int
+}
+
+// ActiveWorkError carries counts from the writer decision that required stop confirmation.
+type ActiveWorkError WorkCounts
+
+// Error explains why the store did not admit the mutation.
+func (ActiveWorkError) Error() string {
+	const message = "active work requires stop confirmation"
+	return message
+}
+
+// ProjectSummary reports unpaginated lifecycle membership and live work counts.
+type ProjectSummary struct {
+	// Project identifies the group counted in this read snapshot.
+	Project Project
+	// ActiveCount counts roots outside Archive.
+	ActiveCount int
+	// ArchivedCount counts roots in Archive.
+	ArchivedCount int
+	// Work counts active execution under the project's active roots.
+	Work WorkCounts
+}
+
+// Missing lifecycle targets are distinct from an existing scope with no eligible roots.
+var (
+	ErrUnknownTask    = errors.New("unknown task")
+	ErrUnknownProject = errors.New("unknown project")
+)
+
 // Store owns the short writer phases and authoritative project summaries.
 type Store interface {
 	AdmitArchive(context.Context, Selection, bool) (Admission, error)
@@ -47,7 +94,7 @@ type Store interface {
 	FinalizeDelete(context.Context, Admission, bool) (Deleted, error)
 	Abort(context.Context, Admission) error
 	Restore(context.Context, Selection) ([]string, error)
-	ProjectSummary(context.Context, string) (web.LifecycleSummary, error)
+	ProjectSummary(context.Context, string) (ProjectSummary, error)
 }
 
 // Execution releases admitted handles without holding the storage writer.

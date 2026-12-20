@@ -21,10 +21,10 @@ export function fleet(
   } = {},
 ) {
   const items = new Map(initial.map((item) => [item.id, { ...item }]));
-  const calls: [string, Record<string, string>][] = [];
+  const calls: [string, Record<string, unknown>][] = [];
   const ids = (archived: boolean) =>
     [...items.values()].filter((item) => item.archived === archived);
-  peer((path, body) => {
+  peer((path, body: Record<string, unknown>) => {
     calls.push([path, body]);
     const response = options.intercept?.(path, items);
     if (response) return response;
@@ -84,7 +84,7 @@ export function fleet(
     const mutation = /^(tasks|projects)\/([^/]+)\/(archive|restore)$/.exec(url);
     if (mutation) {
       const archived = mutation[3] === 'archive';
-      if (archived && options.conflict && !body.stop_active)
+      if (archived && options.conflict && body.stop_active !== true)
         return Response.json(
           {
             error: 'Active work',
@@ -95,7 +95,7 @@ export function fleet(
           { status: 409 },
         );
       const target = mutation[1] === 'tasks' ? [itemId] : ids(!archived).map(({ id }) => id);
-      const batch: unknown = body.task_ids;
+      const batch = body.task_ids;
       const changed = target.filter(
         (id) => items.has(id) && (!Array.isArray(batch) || batch.includes(id)),
       );

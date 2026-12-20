@@ -54,11 +54,11 @@ func (s *Service) ArchiveProject(ctx context.Context, project string, stop bool)
 func (s *Service) archive(ctx context.Context, selection Selection, stop bool) ([]string, error) {
 	admitted, err := s.store.AdmitArchive(ctx, selection, stop)
 	if err != nil {
-		return nil, err
+		return nil, webLifecycleError(err)
 	}
 	ids, err := drainAndFinalize(ctx, s, admitted, s.store.FinalizeArchive)
 	if err != nil {
-		return nil, err
+		return nil, webLifecycleError(err)
 	}
 	if len(ids) != 0 {
 		s.live.NotifyTasksChanged(ids)
@@ -108,10 +108,58 @@ func (s *Service) restore(ctx context.Context, selection Selection) ([]string, e
 	if err == nil && len(ids) != 0 {
 		s.live.NotifyTasksChanged(ids)
 	}
-	return ids, err
+	return ids, webLifecycleError(err)
+}
+
+// lifecycleRejectionError adds a Web classification without replacing the store diagnostic.
+type lifecycleRejectionError struct {
+	// source preserves the store rejection and any accompanying failures.
+	source error
+	// classification tells the Web controller which response to send.
+	classification error
+}
+
+// Error exposes the complete source diagnostic to the operator.
+func (e lifecycleRejectionError) Error() string { return e.source.Error() }
+
+// Unwrap exposes both the original cause and the Web response classification.
+func (e lifecycleRejectionError) Unwrap() []error { return []error{e.source, e.classification} }
+
+// webLifecycleError classifies storage rejections for the Web lifecycle contract.
+func webLifecycleError(err error) error {
+	var classification error
+	switch {
+	case errors.Is(err, ErrUnknownTask):
+		classification = web.ErrUnknownTask
+	case errors.Is(err, ErrUnknownProject):
+		classification = web.ErrUnknownProject
+	default:
+		work, ok := errors.AsType[ActiveWorkError](err)
+		if !ok {
+			return err
+		}
+		classification = web.ActiveWorkConflictError(work)
+	}
+	return lifecycleRejectionError{
+		source:         err,
+		classification: classification,
+	}
 }
 
 // ProjectSummary returns authoritative project counts independent of sidebar filters.
 func (s *Service) ProjectSummary(ctx context.Context, key string) (web.LifecycleSummary, error) {
-	return s.store.ProjectSummary(ctx, key)
+	summary, err := s.store.ProjectSummary(ctx, key)
+	if err != nil {
+		return web.LifecycleSummary{}, webLifecycleError(err)
+	}
+	return web.LifecycleSummary{
+		Project: web.TaskProject{
+			Key:  summary.Project.Key,
+			Name: summary.Project.Name,
+			Path: summary.Project.Path,
+		},
+		ActiveCount:   summary.ActiveCount,
+		ArchivedCount: summary.ArchivedCount,
+		ActiveWork:    web.ActiveWork(summary.Work),
+	}, nil
 }

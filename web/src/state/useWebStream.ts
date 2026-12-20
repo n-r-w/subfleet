@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { buildWebStreamUrl } from '../api/client';
 import type { Activity, TasksDeleted } from '../api/types';
 import { createFleetRefreshCoalescer, type FleetRefreshCoalescer } from './fleetRefresh';
@@ -43,10 +43,8 @@ export function useWebStream({
   const fleetRefreshRef = useRef<FleetRefreshCoalescer | null>(null);
   const backoffAttemptRef = useRef<number>(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const activeSessionRef = useRef<string | undefined>(sessionId);
-  activeSessionRef.current = sessionId;
-  const deletionHandler = useRef(onTasksDeleted);
-  deletionHandler.current = onTasksDeleted;
+  const currentSession = useEffectEvent(() => sessionId);
+  const handleDeleted = useEffectEvent((event: TasksDeleted) => onTasksDeleted?.(event));
 
   useEffect(() => {
     const coalescer = createFleetRefreshCoalescer(queryClient);
@@ -116,10 +114,10 @@ export function useWebStream({
 
         // A restart invalidates grants even for previously healthy sessions.
         void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
-        const currentSession = activeSessionRef.current;
-        if (currentSession) {
+        const session = currentSession();
+        if (session) {
           void queryClient.refetchQueries({
-            queryKey: sessionDetailQueryKey(currentSession),
+            queryKey: sessionDetailQueryKey(session),
             exact: true,
           });
         }
@@ -189,7 +187,7 @@ export function useWebStream({
         Array.isArray(payload?.task_ids) &&
         payload.task_ids.every((id) => typeof id === 'string')
       )
-        deletionHandler.current?.(payload);
+        handleDeleted(payload);
     };
 
     eventSource.addEventListener('tasks_deleted', onDeleted);

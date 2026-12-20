@@ -48,28 +48,38 @@ func (s *Service) InterruptMember(ctx context.Context, n branch.Node) {
 	}
 	go func() {
 		defer s.actors.Done()
-		var r branch.Result
-		var err error
-		switch {
-		case n.Owner == "":
-			err = s.stopManaged(ctx, n, &r, false)
-		case n.Preparing:
-			s.cancelPreparation(n.ID)
-			r.Disposition = branch.Stopped
-			r.StoppedBy = mo.Some(branch.User)
-		default:
-			err = s.stopDelegated(ctx, n, &r, stopCommand)
-		}
-		if err != nil {
-			r.Disposition = branch.Failed
-			r.Diagnostic = mo.Some(err.Error())
-		}
+		r, _ := s.dispatchStopMember(ctx, n, stopCommand)
 		if e := s.managed.services.Stops.FinishMember(ctx, n, r); e != nil {
 			slog.ErrorContext(ctx, "persist stop disposition", "target", n.ID, "error", e)
 			return
 		}
 		s.managedNotify(n.ID)
 	}()
+}
+
+// dispatchStopMember synchronously interrupts one member and records its disposition.
+func (s *Service) dispatchStopMember(ctx context.Context, n branch.Node, kind commandKind) (branch.Result, error) {
+	var result branch.Result
+	var err error
+	forceClose := kind == lifecycleStopCommand
+	switch {
+	case n.Owner == "":
+		err = s.stopManaged(ctx, n, &result, forceClose)
+	case n.Preparing:
+		s.cancelPreparation(n.ID)
+		result.Disposition = branch.Stopped
+		result.StoppedBy = mo.Some(branch.User)
+	default:
+		err = s.stopDelegated(ctx, n, &result, kind)
+		if forceClose && err == nil && result.Retained {
+			err = errors.New("delegated session retained its runtime")
+		}
+	}
+	if err != nil {
+		result.Disposition = branch.Failed
+		result.Diagnostic = mo.Some(err.Error())
+	}
+	return result, err
 }
 
 // cancelPreparation aborts an in-flight pre-launch reservation and waits for cleanup.

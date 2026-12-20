@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
@@ -137,6 +138,61 @@ func TestDeleteManagedGraph(t *testing.T) {
 		RunIDs:     []string{"run-1", "run-2"},
 	}, result)
 	verifyDeletedGraph(t, ctx, db.Reader)
+}
+
+// TestLifecycleRejectsUnfinishedBranchStop holds child-only cancellation across both parent admissions.
+func TestLifecycleRejectsUnfinishedBranchStop(t *testing.T) {
+	t.Parallel()
+	// Arrange an active managed root and fence a running descendant without dispatching the stop.
+	ctx := t.Context()
+	db := withDeleteDB(t, deletedGraph+`
+ UPDATE orchestrators SET archived_at_ms=NULL WHERE id='orch-1';
+ UPDATE sessions SET status='running',outcome=NULL WHERE id='sf-2';`)
+	execution := store.New(db, nil)
+	repo := lifecycle.New(db, execution)
+	scope, err := execution.InspectBranch(ctx, branch.Target{
+		Task:    "orch-1",
+		Session: "sf-2",
+	})
+	require.NoError(t, err)
+	_, dispatch, err := execution.Fence(ctx, chat.Intent{
+		ID:     "branch-stop",
+		Kind:   branch.Stop,
+		Target: "sf-2",
+		Digest: "reviewed",
+	}, scope)
+	require.NoError(t, err)
+	require.Len(t, dispatch.Members, 1)
+	require.NotContains(t, dispatch.Excluded, "orch-1")
+	selection := uc.Selection{
+		Task:         "orch-1",
+		Project:      "",
+		RestoringIDs: mo.None[[]string](),
+	}
+
+	// Act and assert neither lifecycle mutation admits a concurrent drain or leaves a guard behind.
+	_, err = repo.AdmitArchive(ctx, selection, true)
+	require.ErrorIs(t, err, branch.ErrFenced)
+	_, err = repo.AdmitDelete(ctx, selection, false, true)
+	require.ErrorIs(t, err, branch.ErrFenced)
+
+	// Act after the interrupt has finished with a retained resource.
+	member := dispatch.Members[0]
+	require.NoError(t, execution.FinishMember(ctx, member, branch.Result{
+		ID:          member.ID,
+		Name:        member.Name,
+		Attempt:     member.Attempt,
+		Disposition: branch.Failed,
+		StoppedBy:   mo.None[string](),
+		Diagnostic:  mo.Some("interrupt failed"),
+		Retained:    true,
+	}))
+	admitted, err := repo.AdmitArchive(ctx, selection, true)
+
+	// Assert completed failure is retryable and the root can be guarded again.
+	require.NoError(t, err)
+	require.Equal(t, []string{"orch-1"}, admitted.IDs)
+	require.NoError(t, repo.Abort(ctx, admitted))
 }
 
 // verifyDeletedGraph asserts the fixture left no dependent data and did not reuse identifiers.

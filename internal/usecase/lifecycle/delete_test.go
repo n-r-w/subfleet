@@ -62,12 +62,12 @@ func TestDeleteTask(t *testing.T) {
 func TestDeleteBatchScope(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, project, scope string
-		archivedOnly         bool
+		name, project string
+		archivedOnly  bool
 	}{
-		{name: "all", project: "p_fixture", scope: deleteAll, archivedOnly: false},
-		{name: "archived project", project: "p_fixture", scope: deleteArchived, archivedOnly: true},
-		{name: "empty archive", project: "", scope: "", archivedOnly: true},
+		{name: "all", project: "p_fixture", archivedOnly: false},
+		{name: "archived project", project: "p_fixture", archivedOnly: true},
+		{name: "empty archive", project: "", archivedOnly: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -93,7 +93,7 @@ func TestDeleteBatchScope(t *testing.T) {
 			if tc.project == "" {
 				ids, err = svc.EmptyArchive(ctx)
 			} else {
-				ids, err = svc.DeleteProject(ctx, tc.project, tc.scope, false)
+				ids, err = svc.DeleteProject(ctx, tc.project, tc.archivedOnly, false)
 			}
 
 			// Assert an empty successful result without post-commit notifications.
@@ -116,7 +116,7 @@ func TestDeleteActiveTaskDoesNotCommitWhenReleaseFails(t *testing.T) {
 		Project:      "",
 		RestoringIDs: mo.None[[]string](),
 	}
-	conflict := web.ActiveWorkConflictError{
+	conflict := ActiveWorkError{
 		RunningChats:           1,
 		ActiveSubagents:        1,
 		ExternalActiveSessions: 0,
@@ -138,7 +138,7 @@ func TestDeleteActiveTaskDoesNotCommitWhenReleaseFails(t *testing.T) {
 	ids, err := svc.DeleteTask(ctx, selection.Task, true)
 
 	// Assert the active counts and original release error are preserved, without commit or cleanup.
-	require.ErrorIs(t, withoutConsent, conflict)
+	require.ErrorIs(t, withoutConsent, web.ActiveWorkConflictError(conflict))
 	require.ErrorIs(t, err, cause)
 	require.Empty(t, ids)
 }

@@ -67,6 +67,7 @@ func review(ctx context.Context, tx *sql.Tx, target branch.Target) (branch.Scope
 
 // stopNode distinguishes active work from handles retained without a running turn.
 type stopNode struct {
+	// Node identifies the exact generation reviewed for stop admission.
 	branch.Node
 	// work reports a pending or running session or reservation.
 	work bool

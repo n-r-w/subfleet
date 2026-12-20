@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/samber/mo"
-
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 )
 
@@ -64,27 +62,9 @@ func (s *Service) hasResident(id string) bool {
 	return s.resident[id] != nil
 }
 
-// releaseTaskMember uses ordinary stop settlement, forcing only managed handle retention off.
+// releaseTaskMember waits for the stop and surfaces any dispatch or persistence failure.
 func (s *Service) releaseTaskMember(ctx context.Context, n branch.Node) error {
-	var result branch.Result
-	var err error
-	switch {
-	case n.Owner == "":
-		err = s.stopManaged(ctx, n, &result, true)
-	case n.Preparing:
-		s.cancelPreparation(n.ID)
-		result.Disposition = branch.Stopped
-		result.StoppedBy = mo.Some(branch.User)
-	default:
-		err = s.stopDelegated(ctx, n, &result, lifecycleStopCommand)
-		if err == nil && result.Retained {
-			err = errors.New("delegated session retained its runtime")
-		}
-	}
-	if err != nil {
-		result.Disposition = branch.Failed
-		result.Diagnostic = mo.Some(err.Error())
-	}
+	result, err := s.dispatchStopMember(ctx, n, lifecycleStopCommand)
 	if finishErr := s.managed.services.Stops.FinishMember(ctx, n, result); finishErr != nil {
 		err = errors.Join(err, finishErr)
 	}

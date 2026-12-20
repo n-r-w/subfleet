@@ -10,7 +10,6 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
@@ -22,7 +21,7 @@ type root struct {
 	// id is the stable Workbench root identifier.
 	id string
 	// project is the same grouping hint used by the task list.
-	project web.TaskProject
+	project uc.Project
 	// managed denotes a managed chat backed by a conversation.
 	managed bool
 	// archived indicates whether the root is already in Archive.
@@ -53,7 +52,7 @@ func roots(ctx context.Context, tx *sql.Tx, selection uc.Selection, allProjects 
 			continue
 		}
 		identity := projectid.Identity(gitDir, dir)
-		r.project = web.TaskProject{
+		r.project = uc.Project{
 			Key:  key,
 			Name: identity.Name,
 			Path: mo.EmptyableToOption(identity.Path),
@@ -67,9 +66,9 @@ func roots(ctx context.Context, tx *sql.Tx, selection uc.Selection, allProjects 
 		return selected, nil
 	}
 	if selection.Task != "" {
-		return nil, web.ErrUnknownTask
+		return nil, uc.ErrUnknownTask
 	}
-	return nil, web.ErrUnknownProject
+	return nil, uc.ErrUnknownProject
 }
 
 // lookupRoot rechecks a frozen ID's membership and state without resolving project origins.
@@ -78,20 +77,20 @@ func lookupRoot(ctx context.Context, tx *sql.Tx, id string) (root, error) {
  SELECT configuration IS NOT NULL,archived_at_ms IS NOT NULL,standalone FROM roots WHERE id=?`
 	r := root{
 		id:         id,
-		project:    web.TaskProject{},
+		project:    uc.Project{},
 		managed:    false,
 		archived:   false,
 		standalone: false,
 	}
 	err := tx.QueryRowContext(ctx, query, id).Scan(&r.managed, &r.archived, &r.standalone)
 	if errors.Is(err, sql.ErrNoRows) {
-		return root{}, web.ErrUnknownTask
+		return root{}, uc.ErrUnknownTask
 	}
 	return r, err
 }
 
 // addWork accumulates independent task and delegated work counts.
-func addWork(total *web.ActiveWork, part web.ActiveWork) {
+func addWork(total *uc.WorkCounts, part uc.WorkCounts) {
 	total.RunningChats += part.RunningChats
 	total.ActiveSubagents += part.ActiveSubagents
 	total.ExternalActiveSessions += part.ExternalActiveSessions
@@ -143,7 +142,7 @@ func (s *Service) admitRoots(
 	ctx context.Context, tx *sql.Tx, selected []root, filter archiveFilter, stop bool,
 ) (uc.Admission, error) {
 	var admitted uc.Admission
-	var counts web.ActiveWork
+	var counts uc.WorkCounts
 	var work []Work
 	for _, r := range selected {
 		if filter == selectActive && r.archived {
@@ -171,7 +170,7 @@ func (s *Service) admitRoots(
 		admitted.Members = append(admitted.Members, execution.Members...)
 	}
 	if !stop && (counts.RunningChats != 0 || counts.ActiveSubagents != 0) {
-		return uc.Admission{}, web.ActiveWorkConflictError(counts)
+		return uc.Admission{}, uc.ActiveWorkError(counts)
 	}
 	for i := range work {
 		if fenceErr := s.stops.FenceLifecycleWork(ctx, tx, &work[i]); fenceErr != nil {
@@ -280,7 +279,7 @@ func (s *Service) Restore(ctx context.Context, selection uc.Selection) ([]string
 }
 
 // ProjectSummary counts all current roots and active work in one read snapshot.
-func (s *Service) ProjectSummary(ctx context.Context, project string) (result web.LifecycleSummary, err error) {
+func (s *Service) ProjectSummary(ctx context.Context, project string) (result uc.ProjectSummary, err error) {
 	tx, err := s.db.Reader.BeginTx(ctx, nil)
 	if err != nil {
 		return result, err
@@ -304,9 +303,9 @@ func (s *Service) ProjectSummary(ctx context.Context, project string) (result we
 		if !r.standalone {
 			execution, inspectErr := s.stops.InspectLifecycleWork(ctx, tx, r.id, r.managed, r.archived)
 			if inspectErr != nil {
-				return web.LifecycleSummary{}, inspectErr
+				return uc.ProjectSummary{}, inspectErr
 			}
-			addWork(&result.ActiveWork, execution.Counts)
+			addWork(&result.Work, execution.Counts)
 		}
 	}
 	return result, nil

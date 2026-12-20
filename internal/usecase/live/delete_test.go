@@ -5,6 +5,7 @@ package live
 import (
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
@@ -25,12 +26,27 @@ func TestForgetTasksDeliversEachBatch(t *testing.T) {
 	defer closeTask()
 	session, closeSession := svc.SubscribeHistory("sf-1")
 	defer closeSession()
-	var taskFault chat.State
-	taskFault.ID = "orch-1"
-	svc.PublishChatFault(taskFault)
-	var sessionFault delegation.View
-	sessionFault.ID = "sf-1"
-	svc.PublishFault(sessionFault)
+	svc.PublishChatFault(chat.State{
+		Stopping:   false,
+		ID:         "orch-1",
+		Epoch:      0,
+		Version:    execution.Version{},
+		Status:     "",
+		Delivery:   "",
+		Outcome:    mo.None[execution.Outcome](),
+		Diagnostic: "",
+		Blocked:    false,
+		Controls:   chat.Controls{},
+		Queue:      nil,
+		Active:     mo.None[chat.Action](),
+	})
+	svc.PublishFault(delegation.View{
+		State:         execution.Reserve("sf-1"),
+		ResultAttempt: mo.None[int64](),
+		LocalID:       "",
+		Agent:         "",
+		Description:   "",
+	})
 	svc.SetAttachHint("sf-1", execution.AttachHint{
 		SocketPath: "/fixture.sock",
 		PaneID:     "%1",

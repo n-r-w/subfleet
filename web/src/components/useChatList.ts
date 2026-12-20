@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { fetchTasks } from '../api/client';
 import type { TaskCard, TaskFilters } from '../api/types';
 import { useStoredValue } from '../state/usePreference';
@@ -30,8 +30,9 @@ export function useChatList(selected?: string) {
   const [archiveCollapsed, setArchiveCollapsed] = useState<string[]>([]);
   const [full, setFull] = useState<string[]>([]);
   useEffect(() => {
+    const q = search.trim() || undefined;
     const timer = setTimeout(
-      () => setFilters((prev) => ({ ...prev, q: search.trim() || undefined })),
+      () => setFilters((prev) => (prev.q === q ? prev : { ...prev, q })),
       200,
     );
     return () => clearTimeout(timer);
@@ -48,8 +49,16 @@ export function useChatList(selected?: string) {
   const pages = list.data?.pages;
   const first = pages?.[0];
   // Archive totals are independent of filters, so keep the last count while switching queries.
-  const archivedCount = useRef(0);
-  if (first) archivedCount.current = first.archived_count;
+  const [lastArchivedCount, setLastArchivedCount] = useState(0);
+  const archivedCount = first?.archived_count ?? lastArchivedCount;
+  useLayoutEffect(() => {
+    if (archivedCount !== lastArchivedCount) setLastArchivedCount(archivedCount);
+  }, [archivedCount, lastArchivedCount]);
+  const activeFilterCount = [
+    filters.project,
+    filters.active_workflow,
+    filters.hide_external,
+  ].filter(Boolean).length;
 
   const cards = new Map(
     pages?.flatMap((page) => page.tasks.map((card) => [card.task.id, card] as const)),
@@ -121,7 +130,8 @@ export function useChatList(selected?: string) {
     totals,
     grouped,
     first,
-    archivedCount: archivedCount.current,
+    archivedCount,
+    activeFilterCount,
     homePath: first?.home_path,
     openArchive,
     activeWorkspace,

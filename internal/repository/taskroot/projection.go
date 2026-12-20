@@ -28,8 +28,8 @@ const VisibleRootsCTE = `roots AS (
  WHERE session_id IS NULL AND orchestrator_id IS NULL
  )`
 
-// OriginsCTE resolves the first observable direct origin without mixing it with a child's Git metadata.
-const OriginsCTE = `origins AS (
+// originsCTE resolves the first observable direct origin without mixing it with a child's Git metadata.
+const originsCTE = `origins AS (
  SELECT s.orchestrator_id AS task_id,s.cwd,s.physical_cwd,s.git_common_dir,s.description,s.initiator,a.cursor,s.id
  FROM sessions s JOIN orchestrators o ON o.id=s.orchestrator_id AND o.parent_session_id IS NULL
  LEFT JOIN session_activity a ON a.session_id=s.id AND a.seq=1
@@ -43,7 +43,7 @@ const OriginsCTE = `origins AS (
  )`
 
 // NavigationCTE selects the authoritative paths for every visible root.
-const NavigationCTE = RunsCTE + `, ` + VisibleRootsCTE + `, ` + OriginsCTE + `,
+const NavigationCTE = RunsCTE + `, ` + VisibleRootsCTE + `, ` + originsCTE + `,
  navigation_roots AS (
  SELECT t.*,coalesce(t.physical_cwd,'')<>'' AS registered,
         CASE WHEN coalesce(t.physical_cwd,'')<>'' THEN coalesce(t.cwd,'') ELSE coalesce(f.cwd,'') END AS origin_cwd,

@@ -139,7 +139,7 @@ func groupTasks(
 	return ordered, groups
 }
 
-// matchesTaskQuery applies the same filters to navigation cards and Archive search hints.
+// matchesTaskQuery applies the filters for the current navigation view.
 func matchesTaskQuery(card *web.Task, query web.TasksQuery, search string) bool {
 	if query.HideExternal && card.Kind == web.TaskExternal ||
 		query.Project.IsSome() && query.Project.OrEmpty() != card.Project.Key {

@@ -29,7 +29,7 @@ export type LifecycleProject = TaskCard['project'];
 type WorkCounts = Omit<ActiveWorkConflict, 'error'>;
 
 // What a confirmation authorizes and what its preview can say about the scope.
-export type LifecycleConfirmation =
+type LifecycleConfirmation =
   | { kind: 'archiveTask' | 'deleteTask'; task: TaskCard; counts?: WorkCounts }
   | {
       kind: 'archiveProject' | 'deleteProject';
@@ -53,14 +53,14 @@ export type SidebarView = {
 };
 
 // Prefer the closest surviving row in the same project, breaking ties forward.
-function neighbor(view: SidebarView, removed: ReadonlySet<string>) {
+function neighbor(view: SidebarView, available: (id: string) => boolean) {
   const index = view.rows.findIndex(({ id }) => id === view.selected);
   const project = view.rows[index]?.project.key ?? view.project;
   let nearest: TaskCard | undefined;
   let sameProject: TaskCard | undefined;
   for (let distance = index < 0 ? 1 : 0; distance <= view.rows.length; distance++) {
     for (const candidate of [view.rows[index + distance], view.rows[index - distance]]) {
-      if (!candidate || removed.has(candidate.id)) continue;
+      if (!candidate || candidate.id === view.selected || !available(candidate.id)) continue;
       nearest ??= candidate;
       if (candidate.project.key === project) sameProject ??= candidate;
     }
@@ -76,7 +76,9 @@ export function itemHasActiveWork(task: TaskCard) {
 
 // Exclusion conflicts can carry zero counters without requiring a stop.
 function hasWork(counts: WorkCounts) {
-  return counts.running_chats > 0 || counts.active_subagents > 0;
+  return (
+    counts.running_chats > 0 || counts.active_subagents > 0 || counts.external_active_sessions > 0
+  );
 }
 
 // A live conflict supersedes the earlier item or project preview.
@@ -113,9 +115,7 @@ export function useTaskLifecycle({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const view = useRef<SidebarView>({ rows: [] });
-  view.current = { selected, project, rows: chatList.sections.flatMap(({ visible }) => visible) };
   const latest = useRef({ chatList, reconcileDeleted, dismiss, locationKey: location.key });
-  latest.current = { chatList, reconcileDeleted, dismiss, locationKey: location.key };
   const requestId = useRef(0);
   const [request, setRequest] = useState<{
     token: number;
@@ -142,8 +142,20 @@ export function useTaskLifecycle({
     beforeRemoval?: SidebarView;
   }>(undefined);
   const archiveRedirect = useRef<string>(undefined);
+  const pendingArchive = useRef<{
+    /** The navigation entry that was showing an active task. */
+    key: string;
+    /** Rows to rank before the active refresh changed their order or membership. */
+    before: SidebarView;
+  }>(undefined);
   useLayoutEffect(() => {
-    const current = view.current;
+    const current = {
+      selected,
+      project,
+      rows: chatList.sections.flatMap(({ visible }) => visible),
+    };
+    view.current = current;
+    latest.current = { chatList, reconcileDeleted, dismiss, locationKey: location.key };
     const previous = sidebar.current?.view.selected === selected ? sidebar.current : undefined;
     const sameFilters = previous?.filters === chatList.filters;
     const visible = current.rows.some(({ id }) => id === selected);
@@ -164,14 +176,29 @@ export function useTaskLifecycle({
       beforeRemoval,
     };
     if (archiveRedirect.current !== location.key) archiveRedirect.current = undefined;
+    if (pendingArchive.current?.key !== location.key || chatList.archived || archived === false)
+      pendingArchive.current = undefined;
     if (
       selected &&
       !chatList.archived &&
       !previous?.filters.archived &&
       archived &&
-      previous?.archived === false
-    )
-      redirectArchived([selected], beforeRemoval ?? previous.view);
+      previous?.archived === false &&
+      archiveRedirect.current !== location.key
+    ) {
+      pendingArchive.current = { key: location.key, before: beforeRemoval ?? previous.view };
+      // A detail-only notification can confirm the archive before a list refresh starts.
+      if (!chatList.list.isFetching && !beforeRemoval && previous.pages === chatList.list.data) {
+        void chatList.list.refetch({ cancelRefetch: false });
+        return;
+      }
+    }
+    const pending = pendingArchive.current;
+    if (!pending || chatList.list.isFetching || !selected) return;
+    pendingArchive.current = undefined;
+    // Rank from the old order, but use only rows actually visible in the settled active list.
+    const survivors = new Set(chatList.list.isSuccess ? current.rows.map(({ id }) => id) : []);
+    redirectArchived(pending.before, (id) => survivors.has(id));
   });
 
   function requestActivation(task: string, kind: 'focus' | 'rename') {
@@ -195,17 +222,21 @@ export function useTaskLifecycle({
     const removed = new Set(ids);
     const current = view.current;
     if (!current.selected || !removed.has(current.selected)) return;
+    redirectNeighbor(previous, (id) => !removed.has(id));
+  }
+
+  function redirectNeighbor(previous: SidebarView, available: (id: string) => boolean) {
+    const current = view.current;
     const list = previous.selected === current.selected ? previous : current;
-    const next = neighbor(list, removed);
+    const next = neighbor(list, available);
     void navigate(next ? taskPath(next.id) : '/', { replace: true });
   }
 
-  function redirectArchived(ids: string[], previous: SidebarView) {
+  function redirectArchived(previous: SidebarView, available: (id: string) => boolean) {
     const key = latest.current.locationKey;
-    const current = view.current.selected;
-    if (!current || !ids.includes(current) || archiveRedirect.current === key) return;
+    if (archiveRedirect.current === key) return;
     archiveRedirect.current = key;
-    redirectRemoved(ids, previous);
+    redirectNeighbor(previous, available);
   }
 
   async function restore(target: TaskCard | LifecycleProject, batch?: string[]) {
@@ -274,7 +305,9 @@ export function useTaskLifecycle({
           const result = await (single
             ? archiveTask(action.task.id, stopActive)
             : archiveProject(action.summary.project.key, stopActive));
-          redirectArchived(result.task_ids, previous);
+          const removed = new Set(result.task_ids);
+          const current = view.current.selected;
+          if (current && removed.has(current)) redirectArchived(previous, (id) => !removed.has(id));
           refresh(result.task_ids);
           if (!stopActive) undo(single ? action.task : action.summary.project, result.task_ids);
           break;
@@ -297,15 +330,19 @@ export function useTaskLifecycle({
       if (action.kind !== 'empty' && counts && hasWork(counts) && !stopActive) {
         try {
           // A project retry may act on a different set of histories than the initial preview.
-          const next =
-            'summary' in action
-              ? {
-                  ...action,
-                  summary: await fetchProjectSummary(action.summary.project.key),
-                  counts,
-                }
-              : { ...action, counts };
-          setConfirmation(next);
+          if ('summary' in action) {
+            const summary = await fetchProjectSummary(action.summary.project.key);
+            setConfirmation({
+              ...action,
+              summary,
+              counts: {
+                ...(hasWork(summary) ? summary : counts),
+                // Preserve both the original stop requirement and any external CLI warning.
+                external_active_sessions:
+                  summary.external_active_sessions || counts.external_active_sessions,
+              },
+            });
+          } else setConfirmation({ ...action, counts });
           return;
         } catch (summaryError) {
           reportMutationFailure(summaryError);

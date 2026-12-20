@@ -137,11 +137,18 @@ export function Chats({
   error: Error | null;
 }) {
   const navigate = useNavigate();
-  const { list, filters, first, sections, totals, grouped, search, archived, archivedCount } =
-    chatList;
-  const active = [filters.project, filters.active_workflow, filters.hide_external].filter(
-    Boolean,
-  ).length;
+  const {
+    list,
+    filters,
+    first,
+    sections,
+    totals,
+    grouped,
+    search,
+    archived,
+    archivedCount,
+    activeFilterCount,
+  } = chatList;
   return (
     <>
       <ChatListControls chatList={chatList} launch={launch} />
@@ -164,7 +171,7 @@ export function Chats({
             <p>{archived ? 'No matching archived items' : 'No matching chats'}</p>
             <Button
               size="small"
-              disabled={!archived && !active && !search.trim()}
+              disabled={!archived && !activeFilterCount && !search.trim()}
               onClick={archived ? chatList.clearSearch : chatList.clearFilters}
             >
               {archived ? 'Clear search' : 'Clear filters'}
@@ -258,7 +265,6 @@ export function Chats({
                 <div className="sf-card-wrap" key={task.id}>
                   <button
                     type="button"
-                    data-kind={task.kind}
                     className="sf-card"
                     aria-current={selected === task.id ? 'page' : undefined}
                     onClick={() => {

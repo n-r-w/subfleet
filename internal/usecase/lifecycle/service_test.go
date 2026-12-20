@@ -29,20 +29,20 @@ func TestArchiveProject(t *testing.T) {
 		Project:      "p_fixture",
 		RestoringIDs: mo.None[[]string](),
 	}
-	conflict := web.ActiveWorkConflictError{
+	conflict := ActiveWorkError{
 		RunningChats:           1,
 		ActiveSubagents:        2,
 		ExternalActiveSessions: 1,
 	}
-	var node branch.Node
-	node.ID = "orch-1"
 	admitted := Admission{
 		IDs:     []string{"orch-1"},
-		Members: []branch.Node{node},
+		Members: []branch.Node{{}},
 	}
 	failed := errors.New("handle close failed")
+	rollbackFailure := errors.New("injected rollback failure")
+	rejection := errors.Join(conflict, rollbackFailure)
 	gomock.InOrder(
-		store.EXPECT().AdmitArchive(ctx, selection, false).Return(Admission{}, conflict),
+		store.EXPECT().AdmitArchive(ctx, selection, false).Return(Admission{}, rejection),
 		store.EXPECT().AdmitArchive(ctx, selection, true).Return(admitted, nil),
 		execution.EXPECT().ReleaseTasks(gomock.Any(), admitted.Members).Return(failed),
 		store.EXPECT().Abort(gomock.Any(), admitted).Return(nil),
@@ -51,7 +51,9 @@ func TestArchiveProject(t *testing.T) {
 	_, first := svc.ArchiveProject(ctx, selection.Project, false)
 	ids, err := svc.ArchiveProject(ctx, selection.Project, true)
 	// Assert the current counts and original release error reach the caller, without a commit or notification.
-	require.ErrorIs(t, first, conflict)
+	require.ErrorIs(t, first, web.ActiveWorkConflictError(conflict))
+	require.ErrorIs(t, first, rollbackFailure)
+	require.Equal(t, rejection.Error(), first.Error())
 	require.ErrorIs(t, err, failed)
 	require.Empty(t, ids)
 }
