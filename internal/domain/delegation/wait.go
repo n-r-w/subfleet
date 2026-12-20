@@ -6,8 +6,8 @@ import (
 	"github.com/samber/mo"
 )
 
-// DefaultWaitTimeout is the observation window when no tighter ceiling applies.
-const DefaultWaitTimeout = 1800 * time.Second
+// defaultWaitTimeout is the observation window when no tighter ceiling applies.
+const defaultWaitTimeout = 1800 * time.Second
 
 // WaitPolicy resolves omitted and explicit wait durations. Its zero value is unbounded.
 type WaitPolicy struct {
@@ -25,7 +25,7 @@ func NewWaitPolicy(maxWait mo.Option[time.Duration]) WaitPolicy {
 
 // Default returns the observation window used for an omitted timeout.
 func (p WaitPolicy) Default() time.Duration {
-	return min(DefaultWaitTimeout, p.max.OrElse(DefaultWaitTimeout))
+	return min(defaultWaitTimeout, p.max.OrElse(defaultWaitTimeout))
 }
 
 // Max returns the host ceiling, if any.

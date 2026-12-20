@@ -167,6 +167,47 @@ type waitInput struct {
 	Seconds *float64 `json:"timeout_seconds,omitempty"`
 }
 
+// validate interprets MCP wait options before converting seconds to a duration.
+func (in waitInput) validate() (WaitRequest, error) {
+	const (
+		emptyIDs    invalidToolArgumentError = "session_ids must not be empty"
+		blankID     invalidToolArgumentError = "session_ids must not contain blank IDs"
+		invalidMode invalidToolArgumentError = "mode must be all or any"
+		badTimeout  invalidToolArgumentError = "timeout_seconds is out of range. " +
+			"Use a representable positive number of seconds or omit it for the default."
+	)
+	if len(in.IDs) == 0 {
+		return WaitRequest{}, emptyIDs
+	}
+	for _, id := range in.IDs {
+		if strings.TrimSpace(id) == "" {
+			return WaitRequest{}, blankID
+		}
+	}
+	mode := waitAll
+	if in.Mode != nil {
+		mode = *in.Mode
+	}
+	if mode != waitAll && mode != waitAny {
+		return WaitRequest{}, invalidMode
+	}
+	var timeout mo.Option[time.Duration]
+	if in.Seconds != nil {
+		seconds := *in.Seconds
+		// Rounding up keeps positive sub-nanosecond requests positive and avoids truncating at a ceiling.
+		nanos := math.Ceil(seconds * float64(time.Second))
+		if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 || nanos >= float64(math.MaxInt64) {
+			return WaitRequest{}, badTimeout
+		}
+		timeout = mo.Some(time.Duration(nanos))
+	}
+	return WaitRequest{
+		LocalIDs: in.IDs,
+		Any:      mode == waitAny,
+		Timeout:  timeout,
+	}, nil
+}
+
 // waitOutput contains the results observable before the wait ended.
 type waitOutput struct {
 	// TimedOut reports whether waiting stopped at the deadline.
@@ -326,47 +367,6 @@ func formatWaitTurn(view *delegation.View) turnOutput {
 		StoppedBy: view.StoppedBy.OrEmpty(),
 		Response:  view.WaitResponse().ToPointer(),
 	}
-}
-
-// validate interprets MCP wait options before converting seconds to a duration.
-func (in waitInput) validate() (WaitRequest, error) {
-	const (
-		emptyIDs    invalidToolArgumentError = "session_ids must not be empty"
-		blankID     invalidToolArgumentError = "session_ids must not contain blank IDs"
-		invalidMode invalidToolArgumentError = "mode must be all or any"
-		badTimeout  invalidToolArgumentError = "timeout_seconds is out of range. " +
-			"Use a representable positive number of seconds or omit it for the default."
-	)
-	if len(in.IDs) == 0 {
-		return WaitRequest{}, emptyIDs
-	}
-	for _, id := range in.IDs {
-		if strings.TrimSpace(id) == "" {
-			return WaitRequest{}, blankID
-		}
-	}
-	mode := waitAll
-	if in.Mode != nil {
-		mode = *in.Mode
-	}
-	if mode != waitAll && mode != waitAny {
-		return WaitRequest{}, invalidMode
-	}
-	var timeout mo.Option[time.Duration]
-	if in.Seconds != nil {
-		seconds := *in.Seconds
-		// Rounding up keeps positive sub-nanosecond requests positive and avoids truncating at a ceiling.
-		nanos := math.Ceil(seconds * float64(time.Second))
-		if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 || nanos >= float64(math.MaxInt64) {
-			return WaitRequest{}, badTimeout
-		}
-		timeout = mo.Some(time.Duration(nanos))
-	}
-	return WaitRequest{
-		LocalIDs: in.IDs,
-		Any:      mode == waitAny,
-		Timeout:  timeout,
-	}, nil
 }
 
 // notifyWaitProgress creates a request-local ordered progress counter only for subscribed callers.

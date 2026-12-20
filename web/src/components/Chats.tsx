@@ -280,7 +280,7 @@ export function Chats({
                       grouped={grouped}
                     />
                   </button>
-                  <TaskLifecycleMenu task={task} lifecycle={lifecycle} row />
+                  <TaskLifecycleMenu task={task} lifecycle={lifecycle} />
                 </div>
               ))}
               {!closed && extra > 0 && (

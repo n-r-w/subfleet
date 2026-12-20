@@ -150,7 +150,7 @@ export default async function (pi) {
         command: config.command,
         args: config.args,
         env: { [config.proofEnv]: proof },
-        timeout: 3600,
+        timeout: config.timeout,
         exposure: 'direct',
     });
 

@@ -89,8 +89,8 @@ reads principal.WaitPolicy.Default()/.Max()                   creds.WaitPolicy.R
 
 - Store only the optional ceiling on `WaitPolicy` so its zero value is safely unbounded and no derived state can drift:
   ```go
-  // DefaultWaitTimeout is the default observation window for subagent_wait when no tighter host limit applies.
-  const DefaultWaitTimeout = 1800 * time.Second
+  // defaultWaitTimeout is the default observation window for subagent_wait when no tighter host limit applies.
+  const defaultWaitTimeout = 1800 * time.Second
 
   // WaitPolicy defines the effective default and optional upper bound for wait timeouts.
   type WaitPolicy struct {
@@ -98,7 +98,7 @@ reads principal.WaitPolicy.Default()/.Max()                   creds.WaitPolicy.R
   }
 
   func NewWaitPolicy(maxWait mo.Option[time.Duration]) WaitPolicy
-  func (p WaitPolicy) Default() time.Duration           // min(DefaultWaitTimeout, max) when bounded, else DefaultWaitTimeout
+  func (p WaitPolicy) Default() time.Duration           // min(defaultWaitTimeout, max) when bounded, else defaultWaitTimeout
   func (p WaitPolicy) Max() mo.Option[time.Duration]    // bounded ceiling when positive, else None
   func (p WaitPolicy) Resolve(requested mo.Option[time.Duration]) (time.Duration, error)
   ```
@@ -159,7 +159,7 @@ reads principal.WaitPolicy.Default()/.Max()                   creds.WaitPolicy.R
 - **Two distinct `WaitRequest` contracts:**
   - `controller/mcp.WaitRequest.Timeout` is `mo.Option[time.Duration]` (preserving omission vs explicit value at the transport boundary).
   - `usecase/mcp.WaitRequest.Timeout` (consumed by `status.Wait`) stays concrete `time.Duration`.
-  - `waitInput.validate()` checks syntax/format only (non-empty `session_ids`, valid `mode`, finite positive representable float `seconds` if non-nil, converting to `mo.Some(max(time.Nanosecond, duration))`).
+  - `waitInput.validate()` checks syntax/format only (non-empty `session_ids`, valid `mode`, finite positive representable float `seconds` if non-nil, rounding up with `math.Ceil` to whole nanoseconds before converting to `mo.Some(time.Duration(nanos))`).
   - `usecase/mcp.WaitSubagents` verifies owner, resolves `timeout, err := creds.WaitPolicy.Resolve(req.Timeout)` before `beginCall`, stores that concrete `timeout` in `Invocation.Timeout` (`managed_calls.timeout_ns`), and passes it to `s.status.Wait(...)`.
   - On `delegation.WaitTimeoutError`, `controller/mcp` maps it to a typed invalid-argument tool error stating the effective allowed range.
   - Update `docs/mcp-contract.md` to reflect host-bounded wait defaults and maximums.

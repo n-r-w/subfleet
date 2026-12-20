@@ -735,7 +735,7 @@ body .ant-popover.ant-popconfirm {
   max-width: min(320px, calc(100vw - 24px));
 }
 .ant-popover .ant-popover-container,
-.ant-modal :is(.ant-modal-container, .ant-modal-content) {
+.ant-modal .ant-modal-container {
   background: var(--sf-surface);
   border: 1px solid var(--sf-border);
   color: var(--sf-text);

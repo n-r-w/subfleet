@@ -153,9 +153,10 @@ it.each([
       ? 'Restore chat'
       : 'Restore session'
     : 'Archive';
-  expect(header.getByRole('button', { name: companion }).closest('.sf-task-head-actions')).toBe(
-    deleting.closest('.sf-task-head-actions'),
-  );
+  const companionButton = header.getByRole('button', { name: companion });
+  const actionsGroup = deleting.closest('.sf-task-head-actions');
+  expect(actionsGroup).not.toBeNull();
+  expect(actionsGroup).toContainElement(companionButton);
   if (archived) {
     const footer = screen.getByText(
       kind === 'managed' ? 'Archived chat · read-only' : 'Archived session · read-only',
@@ -167,15 +168,26 @@ it.each([
 
   // Act through the header, then dismiss by keyboard.
   fireEvent.click(deleting);
-  const tooltip = await screen.findByRole('tooltip');
-  fireEvent.keyDown(within(tooltip).getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+  const firstTooltip = await screen.findByRole('tooltip');
+  const firstCancel = within(firstTooltip).getByRole('button', { name: 'Cancel' });
+  // Assert initial focus lands on Cancel, then returns to the trigger on Escape.
+  await waitFor(() => expect(firstCancel).toHaveFocus());
+  fireEvent.keyDown(firstCancel, { key: 'Escape' });
+  expect(deleting).toHaveFocus();
+  expect(calls.some(([path]) => path.includes('stop_active='))).toBe(false);
 
-  // Assert no deletion was submitted and focus returns to its anchor.
+  // Act by reopening Delete and dismissing again by keyboard.
+  fireEvent.click(deleting);
+  const secondTooltip = await screen.findByRole('tooltip');
+  const secondCancel = within(secondTooltip).getByRole('button', { name: 'Cancel' });
+  // Assert reopened confirmation focuses Cancel again and submits no deletion.
+  await waitFor(() => expect(secondCancel).toHaveFocus());
+  fireEvent.keyDown(secondCancel, { key: 'Escape' });
   expect(deleting).toHaveFocus();
   expect(calls.some(([path]) => path.includes('stop_active='))).toBe(false);
 
   // Act through the neighboring lifecycle control after dismissing Delete.
-  fireEvent.click(header.getByRole('button', { name: companion }));
+  fireEvent.click(companionButton);
 
   // Assert the direct action submits the expected request for either item kind.
   await waitFor(() =>

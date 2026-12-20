@@ -501,7 +501,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     },
   );
 
+  // Restores pause state, scroll position, and expanded panels after returning to a session.
   it('restores a paused, expanded transcript after switching sessions', async () => {
+    // Arrange a session transcript with expandable content.
     globalThis.fetch = vi.fn(async (input) =>
       Response.json({
         ...snapshot,
@@ -510,6 +512,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       }),
     );
     renderSession();
+    // Act: expand entries, scroll up to pause follow, switch away, and return.
     fireEvent.click(await screen.findByText('Expand all'));
     const scroll = screen.getByTestId('transcript-scroll-container');
     Object.defineProperty(scroll, 'scrollHeight', { value: 900 });
@@ -518,6 +521,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(screen.getByText('switch session'));
     await screen.findByText('Expand all');
     fireEvent.click(screen.getByText('return to session'));
+    // Assert pause affordance, scroll position, and expanded state are restored.
     expect(await screen.findByText('Latest')).toBeVisible();
     expect(screen.getByRole('button', { name: /Latest/ })).toHaveClass(
       'ant-btn-text',

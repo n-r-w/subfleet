@@ -101,6 +101,7 @@ describe('TranscriptView folding and auto-follow', () => {
     const expandAll = screen.getByRole('button', { name: /expand all/i });
     expect(expandAll).toHaveClass('ant-btn-text', 'sf-btn-quiet');
     fireEvent.click(expandAll);
+    // Assert all entry bodies are revealed.
     expect(screen.getByText('UNIQUE_ANSWER_SECOND_LINE')).toBeInTheDocument();
     expect(screen.getByText('UNIQUE_STREAMED_BODY')).toBeInTheDocument();
 
@@ -108,6 +109,7 @@ describe('TranscriptView folding and auto-follow', () => {
     const collapseAll = screen.getByRole('button', { name: /collapse all/i });
     expect(collapseAll).toHaveClass('ant-btn-text', 'sf-btn-quiet');
     fireEvent.click(collapseAll);
+    // Assert every panel is collapsed and Expand all is available again.
     const headers = Array.from(document.querySelectorAll('.ant-collapse-header'));
     expect(headers.length).toBe(5);
     for (const header of headers) {

@@ -86,6 +86,8 @@ const preparingChat = 'Preparing chat…';
 const sending = 'Sending…';
 const waitingForSubagents = 'Waiting for subagents…';
 const working = 'Working…';
+const formatPreparing = (target?: string) => (target ? `Preparing ${target}…` : preparingChat);
+const formatSending = (target?: string) => (target ? `Sending to ${target}…` : sending);
 
 // Reports the current phase of the managed chat.
 function chatProgress(snapshot: TaskState): string | undefined {
@@ -95,10 +97,10 @@ function chatProgress(snapshot: TaskState): string | undefined {
   }
   const target = snapshot.task.configuration?.trim();
   if (chat.status === 'starting') {
-    return target ? `Preparing ${target}…` : preparingChat;
+    return formatPreparing(target);
   }
   if (chat.delivery === 'preparing' || chat.delivery === 'dispatching') {
-    return target ? `Sending to ${target}…` : sending;
+    return formatSending(target);
   }
   return snapshot.task.waiting ? waitingForSubagents : working;
 }

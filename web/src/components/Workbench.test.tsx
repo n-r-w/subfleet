@@ -103,7 +103,9 @@ describe('Managed workbench', () => {
     // Assert Stop and Back share the title row, with Back last.
     const button = await pane.findByRole('button', { name: 'Stop' });
     const back = pane.getByRole('button', { name: 'Back' });
-    expect(button.closest('.sf-review-actions')).toBe(back.closest('.sf-review-actions'));
+    const actionsGroup = button.closest('.sf-review-actions');
+    expect(actionsGroup).not.toBeNull();
+    expect(actionsGroup).toContainElement(back);
     expect(button).toAppearBefore(back);
     expect(button.querySelector('.sf-stop-sq')).toBeVisible();
     await waitFor(() => expect(button).toBeEnabled());
@@ -142,6 +144,7 @@ describe('Managed workbench', () => {
         scope_token: 'leaf',
       },
     ]);
+    // Act: remount the page after the stop request is refused.
     first.unmount();
     failed = true;
     browse(path);
@@ -149,6 +152,7 @@ describe('Managed workbench', () => {
       selector: 'strong',
     });
     await connect();
+    // Assert the persisted refusal remains visible without resubmitting.
     const restored = within(screen.getByLabelText('Session detail'));
     expect(await restored.findByText(/interrupt refused/)).toHaveTextContent(
       /Lead.*still be running/i,

@@ -465,7 +465,6 @@ details[open] > summary > .sf-chevron,
 }
 .sf-work [role="alert"]:not(.ant-alert),
 [data-state="Failed"],
-[data-state="Launch failed"],
 [data-state="failed"] {
   color: var(--sf-hl-keyword);
 }
@@ -477,7 +476,6 @@ details[open] > summary > .sf-chevron,
 [data-state="Updated"] {
   color: var(--sf-hl-addition);
 }
-[data-state="Starting…"],
 [data-state="starting"],
 [data-state="Working"],
 [data-state="You"],

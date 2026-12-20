@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -24,20 +25,21 @@ var extensionSource string
 
 // Managed Pi CLI flags, builtin extension names, and private bootstrap file names.
 const (
-	argNoExtensions   = "--no-extensions"
-	builtinCodemode   = "builtin:codemode"
-	builtinToolSearch = "builtin:tool-search"
-	argNoMCP          = "--no-mcp"
-	argNoApprove      = "--no-approve"
-	shortNoApprove    = "-na"
-	argNoSession      = "--no-session"
-	argResume         = "--resume"
-	shortResume       = "-r"
-	argContinue       = "--continue"
-	shortContinue     = "-c"
-	extensionFile     = "subfleet.js"
-	guidanceFile      = "guidance"
-	privateFileMode   = 0o600
+	argNoExtensions      = "--no-extensions"
+	builtinCodemode      = "builtin:codemode"
+	builtinToolSearch    = "builtin:tool-search"
+	argNoMCP             = "--no-mcp"
+	argNoApprove         = "--no-approve"
+	shortNoApprove       = "-na"
+	argNoSession         = "--no-session"
+	argResume            = "--resume"
+	shortResume          = "-r"
+	argContinue          = "--continue"
+	shortContinue        = "-c"
+	extensionFile        = "subfleet.js"
+	guidanceFile         = "guidance"
+	privateFileMode      = 0o600
+	ManagedBridgeTimeout = 3600 * time.Second
 )
 
 // Extension owns the private, per-handle bootstrap files. Its native ID is provisional until acceptance.
@@ -168,6 +170,7 @@ func (e Extension) install(open uc.ManagedOpen, restoreBranch bool) error {
 		"command": exe, "args": args,
 		"proofEnv": env.ManagedProofEnv, "nonce": e.Nonce, "guidance": path,
 		"restoreBranch": restoreBranch,
+		"timeout":       ManagedBridgeTimeout.Seconds(),
 	})
 	if err != nil {
 		return err

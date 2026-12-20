@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/samber/mo"
@@ -32,12 +33,13 @@ type Bridge struct {
 	ListedTools func(context.Context) ([]string, error)
 }
 
-// Managed Codex registration keys and required policy values.
+// Managed Codex registration keys, required policy values, and bridge call deadline.
 const (
-	ServerName = "subfleet"
-	ServerKey  = "mcp_servers." + ServerName
-	local      = "local"
-	Approve    = "approve"
+	ServerName           = "subfleet"
+	ServerKey            = "mcp_servers." + ServerName
+	local                = "local"
+	Approve              = "approve"
+	ManagedBridgeTimeout = 3600 * time.Second
 )
 
 // Registration is shared by the process override and the thread config. Only the
@@ -87,7 +89,6 @@ func NewPlan(
 	if err != nil {
 		return Plan{}, err
 	}
-	const timeout = 3600
 	entry := Registration{
 		Command:     command,
 		Args:        args,
@@ -96,7 +97,7 @@ func NewPlan(
 		Enabled:     true,
 		Required:    true,
 		Approval:    Approve,
-		Timeout:     timeout,
+		Timeout:     ManagedBridgeTimeout.Seconds(),
 	}
 	// config/read sees process overrides, not a thread's private overrides. Supply
 	// the same entry in both places so we can inspect merged user/project policy.

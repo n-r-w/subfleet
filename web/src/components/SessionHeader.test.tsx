@@ -49,9 +49,12 @@ describe('SessionHeader compact layout', () => {
       expect(metadata).toContainElement(screen.getByText('analyst'));
       // Act by resuming the session.
       rerender(<SessionHeader session={makeDetail({ status: 'running', outcome })} />);
+      // Assert running status replaces the prior outcome.
       expect(screen.getByText('running')).toBeVisible();
       expect(screen.queryByText(outcome)).toBeNull();
+      // Act by returning to idle with no outcome.
       rerender(<SessionHeader session={makeDetail({ status: 'idle', outcome: undefined })} />);
+      // Assert idle is displayed.
       expect(screen.getByText('idle')).toBeVisible();
     },
   );

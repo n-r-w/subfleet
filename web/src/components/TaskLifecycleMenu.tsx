@@ -16,6 +16,13 @@ export const deletePermanently = 'Delete permanently';
 // Clarifies that lifecycle deletion only affects Subfleet's own data.
 const repositoryAssurance = 'Repository files and local changes on disk will not be affected.';
 
+// Local count and sentence formatters for lifecycle confirmation copy.
+const formatActiveSubagents = (count: number) =>
+  `${count} active ${count === 1 ? 'subagent' : 'subagents'}`;
+const formatRunningChats = (count: number) => `${count} running ${count === 1 ? 'chat' : 'chats'}`;
+const formatStopFirstMessage = (detail: string) =>
+  `Active managed chats and Subfleet subagents will be stopped first${detail}.`;
+
 // Inline deletion confirmation anchored to a sidebar row or header button.
 export function ConfirmItemDelete({
   task,
@@ -35,6 +42,8 @@ export function ConfirmItemDelete({
   const [uncontrolled, setUncontrolled] = useState(false);
   const visible = open ?? uncontrolled;
   const anchor = useRef<HTMLSpanElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const cancelProps = { autoFocus: true, ref: cancel };
   const change = onOpenChange ?? setUncontrolled;
   usePopconfirmEscape(visible, () => {
     change(false);
@@ -46,12 +55,16 @@ export function ConfirmItemDelete({
         trigger="click"
         placement={placement}
         open={visible}
+        afterOpenChange={(next) => {
+          // AntD retains the portal on reopen, so focus after it becomes visible.
+          if (next) cancel.current?.focus();
+        }}
         onOpenChange={change}
         title={`Delete “${task.title}” permanently?`}
         description={`Subfleet history will be removed permanently. ${repositoryAssurance}`}
         okText={deletePermanently}
         okButtonProps={{ danger: true }}
-        cancelButtonProps={{ autoFocus: true }}
+        cancelButtonProps={cancelProps}
         onConfirm={() => lifecycle.item('deleteTask', task)}
       >
         {children}
@@ -64,29 +77,22 @@ export function ConfirmItemDelete({
 export function TaskLifecycleMenu({
   task,
   lifecycle,
-  row = false,
 }: {
   task: TaskCard;
   lifecycle: TaskLifecycle;
-  row?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const items: MenuProps['items'] = [];
-  if (row && !task.archived && task.kind === 'managed')
-    items.push({ key: 'rename', label: 'Rename' });
+  if (!task.archived && task.kind === 'managed') items.push({ key: 'rename', label: 'Rename' });
   items.push({ key: 'lifecycle', label: task.archived ? 'Restore' : 'Archive' });
   items.push({ type: 'divider' });
   items.push({ key: 'delete', label: deletePermanently, danger: true });
   return (
-    <div
-      className={row ? 'sf-card-actions' : 'sf-task-lifecycle'}
-      data-open={open || deleting || undefined}
-    >
+    <div className="sf-card-actions" data-open={open || deleting || undefined}>
       <ConfirmItemDelete
         task={task}
         lifecycle={lifecycle}
-        placement={row ? undefined : 'bottomRight'}
         open={deleting}
         onOpenChange={(next) => {
           if (!next) setDeleting(false);
@@ -94,7 +100,6 @@ export function TaskLifecycleMenu({
       >
         <Dropdown
           trigger={['click']}
-          placement={row ? undefined : 'bottomRight'}
           autoFocus
           disabled={deleting}
           open={open}
@@ -116,7 +121,7 @@ export function TaskLifecycleMenu({
             size="small"
             type="text"
             icon={<EllipsisOutlined />}
-            aria-label={row ? `Actions for ${task.title}` : 'Task actions'}
+            aria-label={`Actions for ${task.title}`}
             aria-haspopup="menu"
             aria-expanded={open}
           />
@@ -180,9 +185,9 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
   const stopping = requiresStop(action);
   const activeSubagents =
     counts?.active_subagents ?? ('task' in action ? action.task.active_count : 0);
-  const agentCount = `${activeSubagents} active ${activeSubagents === 1 ? 'subagent' : 'subagents'}`;
+  const agentCount = formatActiveSubagents(activeSubagents);
   const stopCounts = counts
-    ? `: ${counts.running_chats} running ${counts.running_chats === 1 ? 'chat' : 'chats'} and ${agentCount}`
+    ? `: ${formatRunningChats(counts.running_chats)} and ${agentCount}`
     : activeSubagents > 0
       ? `: ${agentCount}`
       : '';
@@ -226,9 +231,7 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
       onOk={confirm}
     >
       {scope && <p>{scope}</p>}
-      {stopping && (
-        <p>Active managed chats and Subfleet subagents will be stopped first{stopCounts}.</p>
-      )}
+      {stopping && <p>{formatStopFirstMessage(stopCounts)}</p>}
       {external > 0 && <p>External CLI processes will not be closed by Subfleet.</p>}
       {!archived && <p>Subfleet history will be removed permanently.</p>}
       <p>{repositoryAssurance}</p>
