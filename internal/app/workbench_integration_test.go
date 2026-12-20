@@ -197,7 +197,8 @@ func TestManagedFirstTurn(t *testing.T) {
 		"stop", "branch", "drain", "stop-error", "idle-branch", "stop-restart", "stop-starting", "stop-images",
 		"stop-followup", "stop-fault", "stop-retained", "stop-tool", "stop-tool-observed",
 		"stop-unproven", "provisional-ok", "non-resumable",
-		"archive-stopped", "archive-drain", "archive-idle", "archive-restart",
+		"archive-stopped", "archive-drain", "archive-idle", "archive-idle-close-error", "archive-interrupt-error",
+		"archive-restart",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario, empty) })
 	}
@@ -769,9 +770,14 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		require.Equal(t, "user", *snapshot().Chat.StoppedBy)
 		require.Equal(t, "user", *snapshot().Sessions[0].StoppedBy)
 		return
-	case "archive-stopped", "archive-drain", "archive-idle", "archive-restart":
+	case "archive-stopped",
+		"archive-drain",
+		"archive-idle",
+		"archive-idle-close-error",
+		"archive-interrupt-error",
+		"archive-restart":
 		require.NoError(t, barrier(uc.TurnAccepted))
-		if scenario == "archive-idle" {
+		if scenario == "archive-idle" || scenario == "archive-idle-close-error" {
 			// Arrange a completed turn whose open provider handle is still available.
 			submittedDone <- nil
 			require.NoError(t, uc.NewSettlementEvent(open.request.Request.Epoch, execution.Settlement{}).
@@ -788,6 +794,14 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 			daemon, client, stop = start()
 			require.Equal(t, new(operator.WebSessionOutcomeStopped), snapshot().Chat.Outcome)
 			require.False(t, snapshot().Task.Archived)
+		}
+		switch scenario {
+		case "archive-idle-close-error":
+			checkArchiveCloseError(t, ctx, client, id, snapshot)
+			return
+		case "archive-interrupt-error":
+			checkArchiveInterruptError(t, ctx, client, id, snapshot)
+			return
 		}
 		checkArchive(t, ctx, client, id, scenario, snapshot)
 		return

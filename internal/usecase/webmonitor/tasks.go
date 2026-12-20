@@ -55,20 +55,17 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 		if isArchived {
 			archivedCount++
 		}
-		inView := query.Archived == isArchived
-		if inView {
-			total++
-			projects[card.Project.Key] = card.Project
-		} else if query.Archived || search == "" {
+		if query.Archived != isArchived {
+			// The Archive hint is text-only; list filters apply only to the current view.
+			if !query.Archived && search != "" && matchesTask(&card, search) {
+				archiveMatches++
+			}
 			continue
 		}
-		if !matchesTaskQuery(&card, query, search) {
-			continue
-		}
-		if inView {
+		total++
+		projects[card.Project.Key] = card.Project
+		if matchesTaskQuery(&card, query, search) {
 			matches = append(matches, card)
-		} else {
-			archiveMatches++
 		}
 	}
 	choices := lo.Values(projects)

@@ -1,0 +1,216 @@
+package execution
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+)
+
+// managedInstructions prefixes active workflow guidance for managed orchestrator launches.
+const managedInstructions = "Use the bound Subfleet tools for permitted work. " +
+	"Use init to discover grants and the managed token; " +
+	"use workflow_find and workflow_inspect to restore active guidance.\n"
+
+// guidance loads active workflow guidance and prepends the managed tool instructions.
+func (a *chatActor) guidance(ctx context.Context) (string, error) {
+	guidance, err := a.manager.managed.services.Workflows.ManagedGuidance(ctx, a.id)
+	if err != nil {
+		return "", err
+	}
+	return managedInstructions + guidance, nil
+}
+
+// open resolves the workspace and guidance and opens a fresh, provisional, or resumed managed handle.
+func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, error) {
+	d := a.manager.managed.drivers[r.Settings.Backend.Driver]
+	if d == nil {
+		return nil, fmt.Errorf("managed launch is not supported for backend %q", r.Settings.Choice.Backend)
+	}
+	physical, err := a.manager.dirs.ResolveWorkingDirectory(r.CWD)
+	if err != nil {
+		return nil, err
+	}
+	if physical != r.CWD {
+		return nil, errors.New("saved workspace target changed")
+	}
+	guidance, err := a.guidance(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if a.epoch <= 0 {
+		return nil, ErrStaleHandle
+	}
+	epoch := uint64(a.epoch)
+	if r.NativeID != "" {
+		return a.openAttempt(ctx, d, r, epoch, physical, guidance, r.NativeID, a.proof.Proof)
+	}
+	if provisionalID, ok := r.ProvisionalID.Get(); ok && provisionalID != "" {
+		return a.openWithProvisional(ctx, d, r, epoch, physical, guidance, provisionalID)
+	}
+	return a.openAttempt(ctx, d, r, epoch, physical, guidance, "", a.proof.Proof)
+}
+
+// openWithProvisional probes a provisional native session ID and falls back to a fresh open on failure.
+func (a *chatActor) openWithProvisional(
+	ctx context.Context,
+	d ManagedDriver,
+	r ManagedRecord,
+	epoch uint64,
+	physical, guidance, provisionalID string,
+) (AgentHandle, error) {
+	h, probeErr := a.openAttempt(ctx, d, r, epoch, physical, guidance, provisionalID, a.proof.Proof)
+	if probeErr == nil {
+		if bindErr := NewBackendBoundEvent(epoch, provisionalID).Publish(ctx, a.events); bindErr != nil {
+			_ = h.Close()
+			return nil, bindErr
+		}
+		return h, nil
+	}
+	if h != nil {
+		_ = h.Close()
+	}
+	slog.InfoContext(
+		ctx,
+		"provisional managed session unavailable; starting fresh",
+		"task", a.id,
+		"provisional_id", provisionalID,
+		"error", probeErr,
+	)
+	proof := a.proof.Proof
+	if a.proof.RetryProof != nil {
+		if next, refreshed := a.proof.RetryProof(); refreshed {
+			proof = next
+		}
+	}
+	return a.openAttempt(ctx, d, r, epoch, physical, guidance, "", proof)
+}
+
+// openAttempt prepares, binds, opens, and confirms resume for one managed launch attempt.
+func (a *chatActor) openAttempt(
+	ctx context.Context,
+	d ManagedDriver,
+	r ManagedRecord,
+	epoch uint64,
+	physical, guidance, backendID, proof string,
+) (AgentHandle, error) {
+	if r.Prepared.HandlerID != "" {
+		if err := d.ValidateSaved(r.Prepared); err != nil {
+			return nil, err
+		}
+	}
+	var (
+		prepared PreparedLaunch
+		err      error
+	)
+	switch {
+	case backendID != "" && r.Prepared.HandlerID != "":
+		prepared, err = d.PrepareResume(ctx, r.Prepared, r.CWD)
+	case r.Prepared.HandlerID == "":
+		prepared, err = d.PrepareManaged(ctx, r.Settings, r.CWD)
+	default:
+		prepared = r.Prepared
+	}
+	if err != nil {
+		return nil, err
+	}
+	req := LaunchRequest{
+		ID:          a.id,
+		PhysicalCWD: physical,
+		Agent:       "",
+		Depth:       0,
+		Epoch:       epoch,
+		AttemptID:   r.State.Version.AttemptID,
+		BackendID:   backendID,
+		Observation: "",
+	}
+	if bindErr := NewLaunchBoundEvent(req.Epoch, prepared).Publish(ctx, a.events); bindErr != nil {
+		return nil, bindErr
+	}
+	h, err := d.OpenManaged(ctx, prepared, ManagedOpen{
+		Request:     req,
+		Proof:       proof,
+		RetryProof:  a.proof.RetryProof,
+		ListedTools: a.proof.ListedTools,
+		Guidance:    openGuidance(r.Settings, guidance),
+		DaemonURL:   a.manager.managed.services.DaemonURL,
+	}, a.events)
+	if err == nil && h == nil {
+		return nil, errors.New("driver returned no managed session")
+	}
+	if err == nil && backendID != "" {
+		err = h.ConfirmResume(ctx, req)
+	}
+	return h, err
+}
+
+// openGuidance prepends configured orchestrator instructions ahead of workflow guidance.
+func openGuidance(settings ManagedSettings, guidance string) string {
+	if instructions := settings.Choice.Instructions; instructions != "" {
+		return instructions + "\n\n" + guidance
+	}
+	return guidance
+}
+
+// loadImages reads persisted attachment bytes referenced by a managed prompt or steer.
+func (a *chatActor) loadImages(ctx context.Context, parts []chat.Image) ([]chat.ImageInput, error) {
+	var images []chat.ImageInput
+	for _, part := range parts {
+		input, err := a.manager.managed.services.Store.ReadImage(ctx, a.id, part.ID)
+		if err != nil {
+			return nil, fmt.Errorf("read image %s: %w", part.ID, err)
+		}
+		images = append(images, chat.ImageInput{
+			Image: part,
+			Data:  input,
+		})
+	}
+	return images, nil
+}
+
+// submit validates image budgets, reloads guidance, applies settings overrides, and sends input.
+func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle, choice chat.Selection) error {
+	caps := r.State.Controls.Capabilities
+	if err := caps.ImageBudget(choice, false).CheckGroup(r.Messages); err != nil {
+		return err
+	}
+	if err := r.State.CheckPrompts(r.Messages); err != nil {
+		return err
+	}
+	prompts := make([]Prompt, len(r.Messages))
+	for i, m := range r.Messages {
+		images, err := a.loadImages(ctx, m.Images)
+		if err != nil {
+			return err
+		}
+		prompts[i] = Prompt{
+			Text:   m.Text,
+			Images: images,
+		}
+	}
+	guidance, err := a.guidance(ctx)
+	if err != nil {
+		return err
+	}
+	if r.Selection.Choice.IsSome() {
+		if !caps.CanApplySaved(choice) {
+			return fmt.Errorf("session no longer supports %s / %s", choice.Model, choice.Thinking)
+		}
+		setter, supported := h.(ManagedSelector)
+		if !supported {
+			return errors.New("session does not support changing settings")
+		}
+		if setErr := setter.SelectSettings(ctx, choice); setErr != nil {
+			return setErr
+		}
+	}
+	return h.Submit(ctx, Input{
+		AttemptID: r.State.Version.AttemptID,
+		Text:      prompts[0].Text,
+		Images:    prompts[0].Images,
+		Trailing:  prompts[1:],
+		Context:   guidance,
+	}, false)
+}

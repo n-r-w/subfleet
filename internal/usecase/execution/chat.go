@@ -20,11 +20,12 @@ import (
 
 // managedRuntime owns managed chat actors, drivers, and deferred startup recovery entries.
 type managedRuntime struct {
-	services ManagedServices               // Ports wired during daemon composition.
-	drivers  map[driver.Kind]ManagedDriver // Registered managed-capable drivers by kind.
-	mu       sync.Mutex                    // Guards handles and output-barrier snapshots.
-	handles  map[string]*chatActor         // Active managed chat actors keyed by task ID.
-	pending  []branch.Generation           // Recoverable chats deferred until the MCP listener starts.
+	services     ManagedServices               // Ports wired during daemon composition.
+	drivers      map[driver.Kind]ManagedDriver // Registered managed-capable drivers by kind.
+	mu           sync.Mutex                    // Guards the actor registry, release failures, and output barriers.
+	handles      map[string]*chatActor         // Active managed chat actors keyed by task ID.
+	closeFailure map[string]error              // Unresolved lifecycle closes, keyed by managed task ID.
+	pending      []branch.Generation           // Recoverable chats deferred until the MCP listener starts.
 }
 
 // ConfigureManaged installs the daemon's managed execution ports before restore.
@@ -32,6 +33,7 @@ func (s *Service) ConfigureManaged(services ManagedServices) {
 	s.managed.services = services
 	s.managed.drivers = make(map[driver.Kind]ManagedDriver)
 	s.managed.handles = make(map[string]*chatActor)
+	s.managed.closeFailure = make(map[string]error)
 	for k, d := range s.drivers {
 		if capable, ok := d.(ManagedDriver); ok {
 			s.RegisterManaged(k, capable)
@@ -134,8 +136,8 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 		mo.Some(i),
 		func(r ManagedRecord) (ManagedChange, error) {
 			v := r.State
-			if v.Stopping && i.Kind != chat.Rename {
-				return ManagedChange{}, unavailable(v)
+			if err := m.checkCommand(v, i.Kind); err != nil {
+				return ManagedChange{}, err
 			}
 			c := change(r)
 			switch i.Kind {
@@ -171,6 +173,22 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 		wakeChat(a, receipt, prepared)
 	}
 	return receipt, nil
+}
+
+// checkCommand prevents a new generation from replacing one whose lifecycle close is unverified.
+func (m *managedRuntime) checkCommand(v chat.State, kind string) error {
+	if kind == chat.Rename {
+		return nil
+	}
+	if cause := m.closeFailure[v.ID]; cause != nil {
+		v.Blocked = true
+		_, err := rejected(v, "task", cause)
+		return err
+	}
+	if v.Stopping {
+		return unavailable(v)
+	}
+	return nil
 }
 
 // openChat binds both operator opens and eligible recovery opens in the admission transaction.

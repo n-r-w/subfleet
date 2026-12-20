@@ -111,11 +111,22 @@ func (s *Service) stopDelegated(ctx context.Context, n branch.Node, r *branch.Re
 func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Result, forceClose bool) error {
 	m := &s.managed
 	m.mu.Lock()
-	a := m.handles[n.ID]
+	a, failedClose := m.handles[n.ID], m.closeFailure[n.ID]
 	m.mu.Unlock()
-	var cause error
+	if failedClose != nil {
+		r.Retained = true
+		return failedClose
+	}
+	var cause, unsettled error
 	if a != nil && a.epoch == n.Epoch {
 		cause = signalStop(a, forceClose)
+		unsettled = cause
+		if forceClose {
+			// A reported interrupt error does not imply the closed handle was retained.
+			m.mu.Lock()
+			unsettled = joinDistinct(m.closeFailure[n.ID], a.fault)
+			m.mu.Unlock()
+		}
 	}
 	r.Disposition = branch.Stopped
 	_, _, err := m.services.Store.ChangeChat(
@@ -123,7 +134,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 		n.ID,
 		mo.None[chat.Intent](),
 		func(record ManagedRecord) (ManagedChange, error) {
-			return settleManagedStop(record, n, r, forceClose, cause)
+			return settleManagedStop(record, n, r, forceClose, unsettled)
 		},
 	)
 	if err != nil {
@@ -255,6 +266,44 @@ func (a *chatActor) interrupt(ctx context.Context, request stopRequest) bool {
 		)
 	}
 	return false
+}
+
+// release retires the bridge and driver. Lifecycle release distinguishes a failed close from a failed drain.
+func (a *chatActor) release(ctx context.Context) {
+	a.proof.Retire()
+	if a.cancelWork != nil {
+		a.cancelWork()
+	}
+	if a.busy {
+		if last := <-a.jobs; last.handle != nil {
+			a.handle = last.handle
+		}
+	}
+	var closeErr error
+	if a.handle != nil {
+		closeErr = a.handle.Close()
+	}
+	if closeErr != nil {
+		a.stopErr = errors.Join(a.stopErr, closeErr)
+		slog.ErrorContext(ctx, "close managed handle", "task", a.id, "error", closeErr)
+		if a.forceClosing {
+			// Keep the failed generation fenced after retirement; Close may not be retryable.
+			m := &a.manager.managed
+			m.mu.Lock()
+			m.closeFailure[a.id] = closeErr
+			m.mu.Unlock()
+		}
+		if a.fault == nil {
+			a.fail(ctx, closeErr)
+		}
+		return
+	}
+	if a.forceClosing && a.fault == nil {
+		err := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
+			return stopChat(r, a.stopErr, mo.None[string]()), nil
+		})
+		a.stopErr = joinDistinct(a.stopErr, err)
+	}
 }
 
 // canRetainAfterStop reports whether the active handle may stay open after interrupting a live turn.

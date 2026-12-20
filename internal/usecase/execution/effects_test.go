@@ -54,6 +54,41 @@ func TestPreparationBarriers(t *testing.T) {
 	}
 }
 
+// TestDispatchEffectPendingStop checks authorization after the first input write has been admitted.
+func TestDispatchEffectPendingStop(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		pending mo.Option[commandKind]
+		want    error
+	}{
+		{name: "empty", pending: mo.None[commandKind](), want: nil},
+		{name: "stop", pending: mo.Some(stopCommand), want: ErrStaleHandle},
+		{name: "lifecycle stop", pending: mo.Some(lifecycleStopCommand), want: ErrStaleHandle},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a dispatching turn with no durable branch exclusion.
+			view := coldView()
+			view.State = execution.Reserve(view.ID)
+			view.Attempt = execution.Dispatching
+			a, _, _ := newFaultActor(t, view)
+			stops := NewMockStopRepository(gomock.NewController(t))
+			stops.EXPECT().Fenced(t.Context(), view.ID).Return(nil)
+			a.manager.managed.services.Stops = stops
+			if kind, ok := tc.pending.Get(); ok {
+				a.pending = append(a.pending, newCommand(kind, ""))
+			}
+
+			// Act by requesting permission for the next input write.
+			err := barrier(t, a, DispatchEffect, view.Version.AttemptID)
+
+			// Assert any pending stop denies the grant.
+			require.ErrorIs(t, err, tc.want)
+		})
+	}
+}
+
 // TestRetryOwnership follows the accepted instruction across refusals, queueing and delivery.
 func TestRetryOwnership(t *testing.T) {
 	t.Parallel()

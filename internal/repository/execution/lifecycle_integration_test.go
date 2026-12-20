@@ -5,6 +5,7 @@ package execution_test
 import (
 	"context"
 	"database/sql"
+	"strconv"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/lifecycle"
@@ -139,4 +141,57 @@ func TestProjectArchiveBatch(t *testing.T) {
 	require.Equal(t, changed, undone)
 	require.Equal(t, 1, summary.ArchivedCount)
 	require.Equal(t, 2, summary.ActiveCount)
+}
+
+// BenchmarkFinalizeProjectArchive measures only writer finalization across histories of owned workflows.
+func BenchmarkFinalizeProjectArchive(b *testing.B) {
+	for _, size := range []int{100, 300, 600, 1000} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			// Arrange one owned workflow per external root, all in the same project.
+			ctx := b.Context()
+			db, err := sqlite.New(ctx, b.TempDir())
+			require.NoError(b, err)
+			b.Cleanup(func() { require.NoError(b, db.Close()) })
+			err = db.Transact(ctx, func(tx *sql.Tx) error {
+				const numbers = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?) `
+				_, err := tx.ExecContext(ctx, numbers+`INSERT INTO orchestrators(id,initialized_at_ms)
+ SELECT 'orch-'||i,1 FROM n`, size)
+				if err != nil {
+					return err
+				}
+				_, err = tx.ExecContext(
+					ctx,
+					numbers+`INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,
+ definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms,orchestrator_id)
+ SELECT 'run-'||i,'check','orchestrator','/main','/main','{}','[]','{}','work',1,'active',1,1,'orch-'||i FROM n`,
+					size,
+				)
+				return err
+			})
+			require.NoError(b, err)
+			repo := lifecycle.New(db, store.New(db, nil))
+			selection := uc.Selection{
+				Task:         "",
+				Project:      projectid.Key("", "/main"),
+				RestoringIDs: mo.None[[]string](),
+			}
+			for b.Loop() {
+				b.StopTimer()
+				admitted, err := repo.AdmitArchive(ctx, selection, false)
+				require.NoError(b, err)
+
+				// Act by finalizing the admitted project under the writer lock.
+				b.StartTimer()
+				changed, err := repo.FinalizeArchive(ctx, admitted)
+				b.StopTimer()
+
+				// Assert the whole batch changed, then restore it for the next measurement.
+				require.NoError(b, err)
+				require.Len(b, changed, size)
+				_, err = repo.Restore(ctx, selection)
+				require.NoError(b, err)
+				b.StartTimer()
+			}
+		})
+	}
 }

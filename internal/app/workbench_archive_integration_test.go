@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
 	"github.com/samber/mo"
@@ -28,6 +29,59 @@ func admitCrashArchive(t *testing.T, ctx context.Context, daemon *Service, id st
 	require.NoError(t, err)
 	require.Equal(t, []string{id}, admitted.IDs)
 	require.Len(t, admitted.Members, 1)
+}
+
+// checkArchiveCloseError verifies an idle handle's failed close survives actor retirement and a delete retry.
+func checkArchiveCloseError(
+	t *testing.T, ctx context.Context, client *operator.ClientWithResponses, id string,
+	snapshot func() *operator.WebTaskResponse,
+) {
+	t.Helper()
+	// Arrange the project of a ready managed chat whose driver will fail the close.
+	project := snapshot().Task.Project.Key
+
+	// Act by archiving the project, then retrying cleanup through DELETE.
+	archived, err := client.ArchiveProjectWithResponse(ctx, project, operator.WebArchiveRequest{})
+	require.NoError(t, err)
+	deleted, err := client.DeleteTaskWithResponse(ctx, id, &operator.DeleteTaskParams{})
+	require.NoError(t, err)
+
+	// Assert both operations fail and the chat still exists without send readiness.
+	require.Equal(t, http.StatusInternalServerError, archived.StatusCode(), string(archived.Body))
+	require.Equal(t, http.StatusInternalServerError, deleted.StatusCode(), string(deleted.Body))
+	view := snapshot()
+	require.False(t, view.Task.Archived)
+	require.Equal(t, "failed", view.Chat.Status)
+	require.False(t, view.Chat.CanSend)
+}
+
+// checkArchiveInterruptError verifies a failed interrupt does not leave a successfully closed handle retained.
+func checkArchiveInterruptError(
+	t *testing.T, ctx context.Context, client *operator.ClientWithResponses, id string,
+	snapshot func() *operator.WebTaskResponse,
+) {
+	t.Helper()
+	// Arrange confirmation for a live turn whose interrupt fails but close succeeds.
+	request := operator.WebArchiveRequest{StopActive: new(true)}
+
+	// Act by archiving the chat while it is working.
+	archived, err := client.ArchiveTaskWithResponse(ctx, id, request)
+
+	// Assert the error is reported without leaving a working chat or archiving it.
+	require.NoError(t, err)
+	require.Equal(t, http.StatusInternalServerError, archived.StatusCode(), string(archived.Body))
+	view := snapshot()
+	require.False(t, view.Task.Archived)
+	require.Equal(t, "failed", view.Chat.Status)
+
+	// Act again without stop confirmation; the handle has already been closed.
+	retried, err := client.ArchiveTaskWithResponse(ctx, id, operator.WebArchiveRequest{})
+
+	// Assert actorless cleanup can now commit the archive.
+	require.NoError(t, err)
+	require.NotNil(t, retried.JSON200, string(retried.Body))
+	require.Equal(t, []string{id}, retried.JSON200.TaskIds)
+	require.True(t, snapshot().Task.Archived)
 }
 
 // checkArchive observes stop-and-archive, archive visibility, command guards, and restore over HTTP.

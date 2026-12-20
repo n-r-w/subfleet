@@ -92,27 +92,27 @@ func TestTaskOrdering(t *testing.T) {
 // TestArchiveSearchHint counts matching archived cards even when no active cards match.
 func TestArchiveSearchHint(t *testing.T) {
 	t.Parallel()
-	// Arrange different active and archived projects with one archived search match.
+	// Arrange different active and archived projects with one archived external search match.
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
 	rows := []TaskRow{
 		navigationRow("a", "/active", chat.Ready, 3, 5),
-		navigationRow("b", "/archive", chat.Ready, 2, 4),
+		navigationRow("b", "/archive", "external", 2, 4),
 		navigationRow("c", "/older", chat.Ready, 1, 3),
 	}
 	rows[1].ArchivedAt, rows[2].ArchivedAt = mo.Some(time.UnixMilli(7)), mo.Some(time.UnixMilli(6))
 	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(slices.Clone(rows), nil)
 	source.EXPECT().InspectLiveFaults().Return(nil)
 	source.EXPECT().ChatFaults().Return(nil)
-	// Act through the default active search with a term only found in Archive.
+	// Act through active search with external cards hidden and a term only found in Archive.
 	page, err := svc.ListTasks(t.Context(), web.TasksQuery{
 		Archived:       false,
 		Grouping:       web.GroupProject,
 		Project:        mo.None[string](),
 		Search:         mo.Some("ARCHIVE"),
-		HideExternal:   false,
+		HideExternal:   true,
 		ActiveWorkflow: false,
 		Limit:          1,
 		Offset:         0,

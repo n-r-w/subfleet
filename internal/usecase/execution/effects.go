@@ -71,7 +71,7 @@ func (a *actor) checkCancellation(ctx context.Context) error {
 		return ErrStaleHandle
 	}
 	for i := range a.pending {
-		if a.pending[i].kind == stopCommand {
+		if a.pending[i].isStop() {
 			return ErrStaleHandle
 		}
 	}

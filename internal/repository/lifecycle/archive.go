@@ -72,17 +72,22 @@ func roots(ctx context.Context, tx *sql.Tx, selection uc.Selection, allProjects 
 	return nil, web.ErrUnknownProject
 }
 
-// lookupRoot reads one selected root from the writer snapshot.
+// lookupRoot rechecks a frozen ID's membership and state without resolving project origins.
 func lookupRoot(ctx context.Context, tx *sql.Tx, id string) (root, error) {
-	selected, err := roots(ctx, tx, uc.Selection{
-		Task:         id,
-		Project:      "",
-		RestoringIDs: mo.None[[]string](),
-	}, false)
-	if err != nil {
-		return root{}, err
+	const query = `WITH ` + taskroot.VisibleRootsCTE + `
+ SELECT configuration IS NOT NULL,archived_at_ms IS NOT NULL,standalone FROM roots WHERE id=?`
+	r := root{
+		id:         id,
+		project:    web.TaskProject{},
+		managed:    false,
+		archived:   false,
+		standalone: false,
 	}
-	return selected[0], nil
+	err := tx.QueryRowContext(ctx, query, id).Scan(&r.managed, &r.archived, &r.standalone)
+	if errors.Is(err, sql.ErrNoRows) {
+		return root{}, web.ErrUnknownTask
+	}
+	return r, err
 }
 
 // addWork accumulates independent task and delegated work counts.

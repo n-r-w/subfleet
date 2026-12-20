@@ -199,9 +199,12 @@ func managedPeer(
 			return live, nil
 		}).
 		AnyTimes()
-	if strings.HasPrefix(scenario, "archive-") {
+	switch {
+	case scenario == "archive-idle-close-error":
+		handle.EXPECT().Close().Return(errors.New("managed close failed")).Times(1)
+	case strings.HasPrefix(scenario, "archive-"):
 		handle.EXPECT().Close().Return(nil).Times(1)
-	} else {
+	default:
 		handle.EXPECT().Close().Return(nil).AnyTimes()
 	}
 	switch scenario {
@@ -223,7 +226,7 @@ func managedPeer(
 			NonResumable: false,
 		}).ForAttempt(1)
 		handle.EXPECT().Interrupt(gomock.Any()).Return([]uc.DriverEvent{event}, nil)
-	case "stop-error", "stop-retained":
+	case "stop-error", "stop-retained", "archive-interrupt-error":
 		handle.EXPECT().Interrupt(gomock.Any()).Return(nil, errors.New("interrupt refused"))
 	}
 	submissions := 1
