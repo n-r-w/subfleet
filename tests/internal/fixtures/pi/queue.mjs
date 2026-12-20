@@ -31,6 +31,7 @@ const model = {provider:'local',id:'fixture',input:['text','image'],
 const resumed = existsSync('history');
 const writes = [];
 let active = false;
+let thinkingLevel = 'high';
 function settle() {
   active = false;
   line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],stopReason:'stop'}});
@@ -45,9 +46,10 @@ for await (const input of createInterface({input:process.stdin})) {
   const req = JSON.parse(input);
   const reply = data => line({type:'response',id:req.id,command:req.type,success:true,data});
   switch (req.type) {
-    case 'get_state': reply({model,isStreaming:active,messageCount:resumed ? 2 : 0,sessionId,sessionFile:process.cwd()+'/history'}); break;
+    case 'get_state': reply({model,thinkingLevel,isStreaming:active,messageCount:resumed ? 2 : 0,sessionId,sessionFile:process.cwd()+'/history'}); break;
     case 'get_available_models': reply({models:[model]}); break;
-    case 'get_available_thinking_levels': reply({levels:[]}); break;
+    case 'get_available_thinking_levels': reply({levels:['high','low']}); break;
+    case 'set_thinking_level': thinkingLevel = req.level; reply(); break;
     case 'get_commands': reply({commands:[
       {source:'extension',name:'fixture',description:'Run fixture'},
       {source:'prompt',name:'template'},

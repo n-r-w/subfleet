@@ -8,6 +8,7 @@ import (
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -264,6 +265,24 @@ func TestPromptAdmission(t *testing.T) {
 	admitted.Record.State.Controls.Capabilities.Commands = nil
 	_, err = inputBarrier(admitted.Record, mo.None[string]())
 	require.ErrorIs(t, err, chat.ErrStalePrompt)
+	// Arrange the store returning the final decision rejection to the actor.
+	ctrl := gomock.NewController(t)
+	store := NewMockManagedRepository(ctrl)
+	signals := NewMockChatSignals(ctrl)
+	var actor chatActor
+	actor.manager = &Service{}
+	actor.manager.managed.services.Store = store
+	actor.manager.managed.services.Signals = signals
+	actor.epoch = 1
+	store.EXPECT().
+		ChangeChat(t.Context(), actor.id, mo.None[chat.Intent](), gomock.Any()).
+		Return(chat.Receipt{}, false, err)
+	barrier := NewBarrierEvent(GuidedInputSent, 1).ForAttempt(1)
+	// Act through the same acknowledgement channel used by the waiting driver.
+	actor.respond(t.Context(), barrier)
+	// Assert the rejection reaches the job without publishing a fault or stopping the pump.
+	require.ErrorIs(t, <-barrier.Ack, chat.ErrStalePrompt)
+	require.NoError(t, actor.fault)
 	// Act after the catalog changed and assert even a selected request is rejected.
 	caps.Revision++
 	_, err = runtime.admitControl(r, i, req, nil)

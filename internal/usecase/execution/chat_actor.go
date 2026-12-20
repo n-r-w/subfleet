@@ -85,7 +85,7 @@ func (a *chatActor) apply(ctx context.Context, decide ChatDecision) error {
 		},
 	)
 	if err != nil && !errors.Is(err, ErrStaleHandle) && !errors.Is(err, errRetryDenied) &&
-		!errors.Is(err, errSelectionChanged) {
+		!errors.Is(err, errSelectionChanged) && !errors.Is(err, chat.ErrStalePrompt) {
 		a.storageFault(ctx, err)
 	}
 	if err == nil && committed {

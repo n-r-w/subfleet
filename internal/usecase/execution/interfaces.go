@@ -25,7 +25,7 @@ type StopRepository interface {
 	Fenced(context.Context, string) error
 }
 
-//go:generate go tool mockgen -destination=repository_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution SessionRepository,ViewReader,StopRepository
+//go:generate go tool mockgen -destination=repository_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution SessionRepository,ViewReader,StopRepository,ManagedRepository,ChatSignals
 
 //go:generate go tool mockgen -destination=selection_mock_test.go -package=execution -build_constraint=!integration github.com/n-r-w/subfleet/internal/usecase/execution CatalogPolicy,ProjectDirResolver,Driver
 
