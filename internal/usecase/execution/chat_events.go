@@ -346,7 +346,10 @@ func (a *chatActor) available(caps chat.Capabilities) chat.Capabilities {
 		caps.Steer = false
 	}
 	if _, ok := a.handle.(ManagedCommander); !ok {
-		caps.Commands = nil
+		caps.Commands = slices.DeleteFunc(
+			slices.Clone(caps.Commands),
+			func(c chat.Command) bool { return c.Kind != chat.PromptBound },
+		)
 	}
 	if _, ok := a.handle.(ManagedSelector); !ok {
 		caps.Models = nil
@@ -385,6 +388,10 @@ func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, err
 	if choice, ok := r.Selection.Choice.Get(); ok &&
 		(!caps.Supports(choice) || !caps.Confirms(choice)) {
 		return ManagedChange{}, errSelectionChanged
+	}
+	// A settings change or live discovery may have replaced the snapshot during preflight.
+	if err := r.State.CheckPrompts(r.Messages); err != nil {
+		return ManagedChange{}, err
 	}
 	if err := caps.ImageBudget(caps.Effective.OrEmpty(), false).CheckGroup(r.Messages); err != nil {
 		return ManagedChange{}, errors.Join(errSelectionChanged, err)

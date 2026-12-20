@@ -22,21 +22,24 @@ func Controls(ctx context.Context, tx *sql.Tx, state *chat.State) (err error) {
 	if readErr := json.Unmarshal(raw, &state.Controls); readErr != nil {
 		return readErr
 	}
-	const action = `SELECT id,kind,input,coalesce(attempt_id,0),capability_revision,images FROM managed_operations
+	const action = `SELECT id,kind,input,coalesce(attempt_id,0),capability_revision,images,binding FROM managed_operations
  WHERE owner=? AND disposition=? AND input IS NOT NULL`
 	var a chat.Action
-	var images []byte
+	var images, binding []byte
 	err = tx.QueryRowContext(ctx, action, state.ID, chat.Admitted).
-		Scan(&a.ID, &a.Kind, &a.Text, &a.AttemptID, &a.CapabilityRevision, &images)
+		Scan(&a.ID, &a.Kind, &a.Text, &a.AttemptID, &a.CapabilityRevision, &images, &binding)
 	if err == nil {
 		if decodeErr := json.Unmarshal(images, &a.Images); decodeErr != nil {
+			return decodeErr
+		}
+		if decodeErr := json.Unmarshal(binding, &a.Binding); decodeErr != nil {
 			return decodeErr
 		}
 		state.Active = mo.Some(a)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	const pending = `SELECT id,revision,body,images FROM managed_messages WHERE owner=? AND pending=1 ORDER BY id`
+	const pending = `SELECT id,revision,body,images,binding FROM managed_messages WHERE owner=? AND pending=1 ORDER BY id`
 	state.Queue, err = Messages(ctx, tx, pending, state.ID)
 	return err
 }
@@ -49,12 +52,15 @@ func Messages(ctx context.Context, tx *sql.Tx, query string, args ...any) (messa
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
-		var images []byte
+		var images, binding []byte
 		var m chat.Message
-		if readErr := rows.Scan(&m.ID, &m.Revision, &m.Text, &images); readErr != nil {
+		if readErr := rows.Scan(&m.ID, &m.Revision, &m.Text, &images, &binding); readErr != nil {
 			return nil, readErr
 		}
 		if decodeErr := json.Unmarshal(images, &m.Images); decodeErr != nil {
+			return nil, decodeErr
+		}
+		if decodeErr := json.Unmarshal(binding, &m.Binding); decodeErr != nil {
 			return nil, decodeErr
 		}
 		messages = append(messages, m)

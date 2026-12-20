@@ -60,6 +60,7 @@ func checkImageEdit(t *testing.T, ctx context.Context, c *operator.ClientWithRes
 	// Arrange two pending items and a retry with a changed binary payload.
 	pngFile, jpegFile := screenshot(t, "png"), screenshot(t, "jpeg")
 	b := operator.WebQueuedMessage{
+		Binding:     nil,
 		OperationId: "images",
 		Text:        "",
 	}
@@ -73,6 +74,7 @@ func checkImageEdit(t *testing.T, ctx context.Context, c *operator.ClientWithRes
 	require.NoError(t, err)
 	require.NotNil(t, conflict.JSON409)
 	other, err := upload.QueueMessage(ctx, t, c, id, operator.WebQueuedMessage{
+		Binding:     nil,
 		OperationId: "other",
 		Text:        "",
 	}, pngFile)
@@ -99,6 +101,7 @@ func checkImageEdit(t *testing.T, ctx context.Context, c *operator.ClientWithRes
 	require.NoError(t, err)
 	require.NotNil(t, paused.JSON202)
 	edit := operator.WebEditMessage{
+		Binding:     nil,
 		EditOwner:   "tab",
 		OperationId: "edit",
 		Revision:    first.Revision,

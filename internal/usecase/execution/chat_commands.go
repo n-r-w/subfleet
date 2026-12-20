@@ -70,6 +70,9 @@ func (m *managedRuntime) admitControl(
 	req chat.Request,
 	images []chat.Image,
 ) (ManagedChange, error) {
+	if !r.State.BindPrompt(i.Kind, &req) {
+		return rejected(r.State, "binding", chat.ErrStalePrompt)
+	}
 	switch i.Kind {
 	case chat.Send:
 		msg := r.State.NewMessage(req.Text, images)
@@ -196,6 +199,9 @@ func (a *chatActor) runAction(ctx context.Context, r ManagedRecord, h AgentHandl
 	if action.CapabilityRevision != r.State.Controls.Capabilities.Revision {
 		return RefusalError{Cause: ErrStaleHandle}
 	}
+	if action.Kind == chat.Steer && r.State.Prompt(action.Text) != action.Binding {
+		return RefusalError{Cause: chat.ErrStalePrompt}
+	}
 	if action.Kind == chat.Steer {
 		if steer, ok := h.(ManagedSteerer); ok {
 			images, err := a.loadImages(ctx, action.Images)
@@ -256,6 +262,7 @@ func admitAction(r ManagedRecord, i chat.Intent, req chat.Request, images []chat
 		return rejected(*v, "command", chat.ErrUnavailable)
 	}
 	v.Active = mo.Some(chat.Action{
+		Binding:            req.Binding,
 		ID:                 i.ID,
 		Images:             images,
 		Kind:               i.Kind,

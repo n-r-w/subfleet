@@ -6,7 +6,7 @@ import type { Chat, Intent } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { Draft, Workbench } from '../state/useWorkbench';
 import { uploads, useImages } from './Attachments';
-import { commandIntent, localCommand, palette } from './commands';
+import { commandIntent, localCommand, palette, promptBinding, skillIssue } from './commands';
 import { DraftEditor, insertTrigger } from './DraftEditor';
 import { IntentButton } from './IntentButton';
 import { OperationStatus } from './ManagedControls';
@@ -91,11 +91,13 @@ export function Composer({
         disabled: stop.disabled,
         run: () => stop.request(true),
       };
-    if (command) {
+    const binding = promptBinding(draft);
+    const invalidSkill = skillIssue(draft, chat);
+    if (command && !binding) {
       const stale =
         command.epoch !== epoch ||
         command.capability_revision !== controls?.capability_revision ||
-        !controls?.commands.some((c) => c.name === command.command);
+        !controls?.commands.some((c) => c.name === command.command && c.kind === 'standalone');
       const issue = stale
         ? 'Command changed. Select the command again.'
         : draft.images.length
@@ -110,7 +112,7 @@ export function Composer({
       };
     }
     if (working && controls?.steer && work.sending[0] === 'steer') {
-      const issue = images.problem(controls.steer_images);
+      const issue = invalidSkill ?? images.problem(controls.steer_images);
       return {
         label: 'Steer',
         intent: `steer:${version}:${attempt_id}`,
@@ -118,6 +120,7 @@ export function Composer({
         disabled: disabled || blank || !!issue || !controls.can_steer || !attempt_id,
         run: () =>
           submit('steer', {
+            binding,
             text,
             epoch,
             capability_revision: controls.capability_revision,
@@ -125,20 +128,24 @@ export function Composer({
           }),
       };
     }
-    const issue = choosing
-      ? 'Choose a thinking level or return to the previous model.'
-      : images.problem(controls?.images);
+    const issue =
+      invalidSkill ??
+      (choosing
+        ? 'Choose a thinking level or return to the previous model.'
+        : images.problem(controls?.images));
     const kind = working ? 'queue' : 'send';
     return {
       label: working ? 'Queue' : 'Send',
       hint:
         working && work.sending[0] === 'steer' && !controls?.steer
           ? 'Steer unavailable here · queues for next turn'
-          : undefined,
+          : binding && !invalidSkill
+            ? 'Queued as its own turn if busy'
+            : undefined,
       intent: `${kind}:${version}:${attempt_id}`,
       issue,
       disabled: disabled || blank || !!issue || (!working && !can_send),
-      run: () => submit(kind, { text }),
+      run: () => submit(kind, { text, binding }),
     };
   }
   const action = primary();
@@ -153,7 +160,9 @@ export function Composer({
         )}
       </div>
       <div className="sf-composer-box">
-        {controls && <Queue work={work} id={id} controls={controls} disabled={disabled} />}
+        {controls && (
+          <Queue chat={chat} work={work} id={id} controls={controls} disabled={disabled} />
+        )}
         {images.previews}
         <div className="sf-composer-body">
           {work.ready && (

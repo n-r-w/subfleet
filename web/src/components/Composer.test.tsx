@@ -37,8 +37,8 @@ describe('Managed composer', () => {
     models: [{ model: 'Vision', thinking: ['low', 'high'] }],
     effective: { model: 'Vision', thinking: 'low' },
     commands: [
-      { name: '/explain', source: 'reviewer' },
-      { name: '/new', source: 'bad' },
+      { name: '/explain', description: '', kind: 'standalone' as const, source: 'reviewer' },
+      { name: '/new', description: '', kind: 'standalone' as const, source: 'bad' },
     ],
     images: limits,
   };
@@ -1357,6 +1357,93 @@ describe('Managed composer', () => {
     expect(tooltip.textContent).not.toContain('ACP');
     expect(tooltip.textContent).not.toContain('Subfleet');
   });
+
+  it.each([false, true])(
+    'inserts a prompt skill with images and blocks removal: %s',
+    async (removed) => {
+      // Arrange a driver-defined token with a purpose.
+      vi.stubGlobal(
+        'URL',
+        class extends URL {
+          static createObjectURL() {
+            return 'blob:skill';
+          }
+          static revokeObjectURL = vi.fn();
+        },
+      );
+      let available = true;
+      const sent: unknown[] = [];
+      const skill = {
+        name: '/review',
+        kind: 'prompt_bound',
+        description: 'Review changes',
+        source: 'peer',
+      };
+      peer((path, body) => {
+        if (path === 'tasks/orch-alpha')
+          return Response.json({
+            ...managed,
+            chat: {
+              ...ready,
+              controls: {
+                ...controls,
+                can_queue: false,
+                queue: [],
+                commands: available ? [skill, ...controls.commands] : [],
+              },
+            },
+          });
+        if (body.operation_id) {
+          sent.push(body);
+          return Response.json({
+            task_id: task.id,
+            disposition: 'completed',
+            operation_id: body.operation_id,
+          });
+        }
+      });
+      browse('/tasks/orch-alpha');
+      await connect();
+      const field = await screen.findByLabelText('Instruction');
+      // Act through the unified palette and append a task and screenshot.
+      typeText(field, '/');
+      await screen.findByText('Review changes');
+      expect(screen.getByText('Skills')).toBeVisible();
+      expect(screen.getAllByText('Commands').length).toBeGreaterThan(0);
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await waitFor(() => expect(field.textContent).toBe('/review '));
+      expect(field.querySelector('.sf-skill-token')?.textContent).toBe('/review');
+      typeText(field, '/review check');
+      const file = new File([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10)], 'a.png', {
+        type: 'image/png',
+      });
+      fireEvent.paste(field, { clipboardData: { files: [file] } });
+      const preview = await screen.findByRole('img', { name: 'Attachment 1' });
+      Object.defineProperties(preview, {
+        naturalWidth: { value: 10 },
+        naturalHeight: { value: 10 },
+      });
+      fireEvent.load(preview);
+      await waitFor(() => expect(screen.getByRole('button', { name: /Send ↵/ })).toBeEnabled());
+      // Assert a removed entry cannot silently fall back to ordinary text.
+      if (removed) {
+        available = false;
+        changed();
+        await waitFor(() => expect(screen.getByRole('button', { name: /Send ↵/ })).toBeDisabled());
+        expect(screen.getByRole('alert')).toHaveTextContent(/skill/i);
+        fireEvent.keyDown(field, { key: 'Enter' });
+        expect(sent).toHaveLength(0);
+      } else {
+        fireEvent.keyDown(field, { key: 'Enter' });
+        await waitFor(() =>
+          expect(sent[0]).toMatchObject({
+            text: '/review check',
+            binding: { kind: 'prompt_bound', token: '/review', epoch: 1, capability_revision: 4 },
+          }),
+        );
+      }
+    },
+  );
 
   it.each(['ordinary', 'edited', 'stale command'])(
     'requires explicit selection of the same command text (draft: %s)',

@@ -40,8 +40,11 @@ func checkCommands(
 	// Assert suppressing an unavailable picker does not discard the current model's input support.
 	require.NotNil(t, view.Chat.Controls.Images)
 	require.Nil(t, view.Chat.Controls.SteerImages)
-	require.Equal(t, []operator.WebNativeCommand{{Name: "/ping", Source: "peer"}}, view.Chat.Controls.Commands)
+	require.Equal(t, []operator.WebNativeCommand{
+		{Name: "/ping", Source: "peer", Kind: operator.WebNativeCommandKindStandalone, Description: ""},
+	}, view.Chat.Controls.Commands)
 	b := operator.WebMessage{
+		Binding:            nil,
 		OperationId:        "native",
 		Text:               "/new",
 		Epoch:              &view.Chat.Epoch,
@@ -108,6 +111,7 @@ func checkReleasedControls(
 	settings, err := c.ChangeSettingsWithResponse(ctx, id, choice)
 	require.NoError(t, err)
 	native, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
+		Binding:            nil,
 		OperationId:        "native",
 		Text:               "/ping",
 		Epoch:              &epoch,
@@ -163,8 +167,11 @@ func advertiseCommands(t *testing.T, ctx context.Context, open fixtureOpen) uc.D
 			Model:    "unavailable",
 			Thinking: "",
 		}),
-		Models:   []chat.Model{{Name: "unavailable", Thinking: nil, ModelOnly: true}},
-		Commands: []chat.Command{{Name: "/new", Source: "peer"}, {Name: "/ping", Source: "peer"}},
+		Models: []chat.Model{{Name: "unavailable", Thinking: nil, ModelOnly: true}},
+		Commands: []chat.Command{
+			{Name: "/new", Kind: chat.Standalone, Description: "", Source: "peer"},
+			{Name: "/ping", Kind: chat.Standalone, Description: "", Source: "peer"},
+		},
 	}
 	require.NoError(t, event.Publish(ctx, open.events))
 	return event
@@ -182,6 +189,7 @@ func startSlowCommand(
 	t.Helper()
 	advertiseCommands(t, ctx, open)
 	r, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
+		Binding:            nil,
 		OperationId:        "slow",
 		Text:               "/ping slow",
 		Epoch:              &epoch,

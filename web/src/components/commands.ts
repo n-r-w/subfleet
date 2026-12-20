@@ -19,7 +19,12 @@ export function commandHint(name: string): string | undefined {
 
 export function palette(commands: NonNullable<Chat['controls']>['commands'] = []) {
   return [
-    ...local.map((name) => ({ name, source: 'Subfleet' })),
+    ...local.map((name) => ({
+      name,
+      source: 'Subfleet',
+      kind: 'standalone' as const,
+      description: commandHint(name) ?? '',
+    })),
     ...commands.filter((c) => !local.includes(c.name)),
   ];
 }
@@ -28,7 +33,8 @@ function isWordBoundary(orig: string, pos: number): boolean {
   if (pos === 0) return true;
   const prev = orig[pos - 1] ?? '';
   const cur = orig[pos] ?? '';
-  if (prev === '-' || prev === '_' || prev === '.' || prev === '/' || prev === ' ') return true;
+  if (prev === ':' || prev === '-' || prev === '_' || prev === '.' || prev === '/' || prev === ' ')
+    return true;
   return cur >= 'A' && cur <= 'Z' && !(prev >= 'A' && prev <= 'Z');
 }
 
@@ -124,12 +130,45 @@ export function rankCommands<T extends { name: string }>(commands: T[], query: s
 
 const firstWord = (text: string) => text.trimStart().split(/\s+/, 1)[0];
 
-export function commandIntent(draft: Draft, text: string, chat: Chat, picked?: boolean) {
+// Bind the leading token once. Editing arguments must not adopt a newer advertisement.
+export function commandIntent(
+  draft: Draft,
+  text: string,
+  chat: Chat,
+  picked?: boolean,
+): Draft['command'] {
   const command = firstWord(text);
-  // Editing arguments must not adopt a newer advertisement for the same name.
   if (!picked && command === firstWord(draft.text)) return draft.command;
-  const controls = chat.controls;
-  if (!command || local.includes(command) || !controls?.commands.some((c) => c.name === command))
-    return;
-  return { command, epoch: chat.epoch, capability_revision: controls.capability_revision };
+  const entry = chat.controls?.commands.find((c) => c.name === command);
+  if (!command || local.includes(command) || !entry || !chat.controls) return;
+  return {
+    command,
+    epoch: chat.epoch,
+    capability_revision: chat.controls.capability_revision,
+    ...(entry.kind === 'prompt_bound' ? { kind: entry.kind } : {}),
+  };
+}
+
+// Preserve the original session guards in the request, including for queue edits.
+export function promptBinding({ command }: Draft) {
+  if (command?.kind !== 'prompt_bound') return;
+  return {
+    token: command.command,
+    kind: command.kind,
+    epoch: command.epoch,
+    capability_revision: command.capability_revision,
+  };
+}
+
+// An invocation must remain at the start and refer to the originally selected catalog.
+export function skillIssue(draft: Draft, chat: Chat) {
+  const binding = promptBinding(draft);
+  if (!binding) return;
+  if (!draft.text.startsWith(binding.token)) return 'Move the skill to the start of your message.';
+  if (
+    binding.epoch !== chat.epoch ||
+    binding.capability_revision !== chat.controls?.capability_revision ||
+    !chat.controls.commands.some((c) => c.name === binding.token && c.kind === binding.kind)
+  )
+    return 'Skill changed or unavailable. Select it again or remove it.';
 }

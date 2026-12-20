@@ -55,10 +55,14 @@ func writeMessage(ctx context.Context, tx *sql.Tx, id string, m chat.Message, pe
 	if err != nil {
 		return err
 	}
-	const query = `INSERT INTO managed_messages(owner,id,revision,body,pending,images) VALUES(?,?,?,?,?,?)
+	binding, err := json.Marshal(m.Binding)
+	if err != nil {
+		return err
+	}
+	const query = `INSERT INTO managed_messages(owner,id,revision,body,pending,images,binding) VALUES(?,?,?,?,?,?,?)
  ON CONFLICT(owner,id) DO UPDATE SET revision=excluded.revision,body=excluded.body,
- pending=excluded.pending,images=excluded.images`
-	_, err = tx.ExecContext(ctx, query, id, m.ID, m.Revision, m.Text, pending, string(images))
+ pending=excluded.pending,images=excluded.images,binding=excluded.binding`
+	_, err = tx.ExecContext(ctx, query, id, m.ID, m.Revision, m.Text, pending, string(images), string(binding))
 	return err
 }
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
@@ -320,6 +321,7 @@ func TestSteerManagedWithImageAndStepBoundary(t *testing.T) {
 		Context:   "ctx",
 	}, false))
 	action := chat.Action{
+		Binding:            mo.None[chat.PromptBinding](),
 		Images:             nil,
 		ID:                 "op-steer-1",
 		Kind:               chat.Steer,
@@ -395,6 +397,7 @@ func TestSteerManagedPromotesOnEndTurnWithoutUsageUpdate(t *testing.T) {
 		`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"pre"}}}`,
 	), true)
 	require.NoError(t, st.SteerManaged(t.Context(), "s1", chat.Action{
+		Binding:            mo.None[chat.PromptBinding](),
 		Images:             nil,
 		ID:                 "op-steer-2",
 		Kind:               chat.Steer,
@@ -442,6 +445,7 @@ func TestSteerManagedRefusals(t *testing.T) {
 	var out bytes.Buffer
 	var emitted []executionuc.DriverEvent
 	action := chat.Action{
+		Binding:            mo.None[chat.PromptBinding](),
 		Images:             nil,
 		ID:                 "op-s",
 		Kind:               chat.Steer,

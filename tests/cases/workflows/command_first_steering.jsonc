@@ -20,7 +20,7 @@
     {"id":"start-overlap","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"overlap","cwd":"{{steps.overlap.response.cwd}}","prompt":"/template native turn"}}},
     {"id":"check-start-overlap","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-overlap.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-3"}}}},
     {"id":"steer","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
-    {"id":"start-steer","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"steer","cwd":"{{steps.steer.response.cwd}}","prompt":"/template native turn"}}},
+    {"id":"start-steer","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","description":"steer","cwd":"{{steps.steer.response.cwd}}","prompt":"/skill:review native turn"}}},
     {"id":"check-start-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-steer.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-4"}}}},
     // Assert each accepted command deferred its own run and reached the peer without guidance.
     {"id":"runs","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT w.id FROM workflow_runs w JOIN sessions s ON s.id=w.session_id WHERE s.deferred_run_id=w.id AND w.status='active' ORDER BY s.id"}},
@@ -31,7 +31,7 @@
     {"id":"command-overlap","kind":"verify","handler":"ObserveDelivery","request":{"cwd":"{{steps.overlap.response.cwd}}"}},
     {"id":"check-command-overlap","kind":"verify","handler":"Verify","request":{"actual":"{{steps.command-overlap.response}}","expected":{"session_id":"sf-3","task":"/template native turn"}}},
     {"id":"command-steer","kind":"verify","handler":"ObserveDelivery","request":{"cwd":"{{steps.steer.response.cwd}}"}},
-    {"id":"check-command-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.command-steer.response}}","expected":{"session_id":"sf-4","task":"/template native turn"}}},
+    {"id":"check-command-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.command-steer.response}}","expected":{"session_id":"sf-4","task":"/skill:review native turn"}}},
     // Act with competing work already queued, then with competition after insertion. Only the latter send can acknowledge insertion.
     {"id":"send-occupied","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"probe:occupied"}}},
     {"id":"check-send-occupied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-occupied.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
@@ -60,7 +60,7 @@
         "sf-1:turn_accepted:/template busy native turn", "sf-1:turn_finished:1", "sf-1:turn_accepted:probe:occupied", "sf-1:turn_finished:2",
         "sf-2:turn_accepted:/template native turn", "sf-2:input_queued:probe:compete", "sf-2:turn_finished:1", "sf-2:steering_failed:2",
         "sf-3:turn_accepted:/template native turn", "sf-3:turn_finished:1", "sf-3:turn_accepted:probe:overlap", "sf-3:turn_finished:2",
-        "sf-4:turn_accepted:/template native turn", "sf-4:input_queued:probe:steer", "sf-4:turn_steered:probe:steer", "sf-4:turn_finished:2"
+        "sf-4:turn_accepted:/skill:review native turn", "sf-4:input_queued:probe:steer", "sf-4:turn_steered:probe:steer", "sf-4:turn_finished:2"
       ]}
     }},
     // Assert each first ordinary attempt carried its assignment, regardless of the eventual outcome.

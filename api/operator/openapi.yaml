@@ -3517,9 +3517,18 @@ components:
     WebNativeCommand:
       type: object
       required:
+        - description
+        - kind
         - name
         - source
       properties:
+        description:
+          type: string
+        kind:
+          type: string
+          enum:
+            - standalone
+            - prompt_bound
         name:
           type: string
         source:
@@ -3550,6 +3559,8 @@ components:
         - revision
         - text
       properties:
+        binding:
+          $ref: '#/components/schemas/WebPromptBinding'
         images:
           type: array
           items:
@@ -3562,11 +3573,34 @@ components:
           format: int64
         text:
           type: string
+    WebPromptBinding:
+      type: object
+      required:
+        - token
+        - kind
+        - epoch
+        - capability_revision
+      properties:
+        token:
+          type: string
+        kind:
+          type: string
+          enum:
+            - prompt_bound
+        epoch:
+          type: integer
+          format: int64
+        capability_revision:
+          type: integer
+          format: int64
+      description: Selection of a prompt-bound entry in one session snapshot.
     WebQueuedMessage:
       type: object
       required:
         - text
       properties:
+        binding:
+          $ref: '#/components/schemas/WebPromptBinding'
         text:
           type: string
       allOf:

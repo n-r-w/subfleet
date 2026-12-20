@@ -145,6 +145,7 @@ func TestManagedPiInterrupt(t *testing.T) {
 	steerer, ok := h.(uc.ManagedSteerer)
 	require.True(t, ok)
 	action := chat.Action{
+		Binding:            mo.None[chat.PromptBinding](),
 		Images:             nil,
 		ID:                 "stop-steer",
 		Kind:               chat.Steer,
@@ -237,6 +238,7 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 			parts = append(parts, screenshot(t, "png"))
 		}
 		sent, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
+			Binding:            nil,
 			OperationId:        step.op,
 			Text:               step.text,
 			Command:            nil,
@@ -256,6 +258,7 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 	}
 	// Act with a stale attempt after settlement and before the next ordinary turn.
 	stale, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
+		Binding:            nil,
 		OperationId:        "stale",
 		Text:               "late",
 		Command:            nil,
@@ -268,6 +271,7 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 	require.NotNil(t, stale.JSON409, string(stale.Body))
 	// Act by submitting another ordinary turn on the same live peer.
 	next, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
+		Binding:            nil,
 		OperationId:        "next",
 		Text:               "next",
 		Command:            nil,
@@ -444,12 +448,16 @@ orchestrator:
 	require.Equal(t, nextModel, c.Models[1].Model)
 	require.Contains(t, c.Models[1].Thinking, "low")
 	// Assert the notification-only /mcp status command is absent but a standalone extension remains available.
-	require.Equal(t, []operator.WebNativeCommand{{Name: "/fixture", Source: "extension"}}, c.Commands)
+	require.Equal(t, []operator.WebNativeCommand{
+		{Name: "/fixture", Source: "extension", Kind: operator.WebNativeCommandKindStandalone, Description: ""},
+		{Name: "/skill:review", Source: "skill", Kind: operator.WebNativeCommandKindPromptBound, Description: ""},
+	}, c.Commands)
 	require.NotNil(t, c.Images)
 	imageTurn := scenario == "resume" || scenario == "inline-switch" || scenario == "clamp"
 	if imageTurn || scenario == "changed-command" {
 		// Act on an extension command without sending a task or consuming workflow guidance.
 		sent, e := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
+			Binding:            nil,
 			OperationId:        "command",
 			Command:            new("/fixture"),
 			Text:               "/fixture",
@@ -466,7 +474,7 @@ orchestrator:
 		if scenario == "changed-command" {
 			require.Equal(t, "failed", receipt.JSON200.Disposition)
 			require.True(t, view.Chat.CanSend)
-			require.Empty(t, view.Chat.Controls.Commands)
+			require.Equal(t, c.Commands[1:], view.Chat.Controls.Commands)
 			return
 		}
 		require.Equal(t, "completed", receipt.JSON200.Disposition)
@@ -492,6 +500,7 @@ orchestrator:
 	// Act with a single ordinary attempt. No preflight or command may have produced a user message.
 	var images [][]byte
 	message := operator.WebMessage{
+		Binding:            nil,
 		OperationId:        "send",
 		Text:               "  hello\n",
 		Command:            nil,
@@ -534,6 +543,7 @@ orchestrator:
 		// Act on the LAN while the first turn is active, then review the stop scope.
 		image := screenshot(t, "png")
 		follow := operator.WebQueuedMessage{
+			Binding:     nil,
 			OperationId: "follow-up",
 			Text:        "Review this",
 		}

@@ -583,6 +583,39 @@ func (e WebMode) Valid() bool {
 	}
 }
 
+// Defines values for WebNativeCommandKind.
+const (
+	WebNativeCommandKindPromptBound WebNativeCommandKind = "prompt_bound"
+	WebNativeCommandKindStandalone  WebNativeCommandKind = "standalone"
+)
+
+// Valid indicates whether the value is a known member of the WebNativeCommandKind enum.
+func (e WebNativeCommandKind) Valid() bool {
+	switch e {
+	case WebNativeCommandKindPromptBound:
+		return true
+	case WebNativeCommandKindStandalone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebPromptBindingKind.
+const (
+	WebPromptBindingKindPromptBound WebPromptBindingKind = "prompt_bound"
+)
+
+// Valid indicates whether the value is a known member of the WebPromptBindingKind enum.
+func (e WebPromptBindingKind) Valid() bool {
+	switch e {
+	case WebPromptBindingKindPromptBound:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebReviewErrorCode.
 const (
 	WebReviewErrorCodeGitUnavailable   WebReviewErrorCode = "git_unavailable"
@@ -1528,7 +1561,9 @@ type WebDirectoryListing struct {
 
 // WebEditMessage defines model for WebEditMessage.
 type WebEditMessage struct {
-	EditOwner string `json:"edit_owner"`
+	// Binding Selection of a prompt-bound entry in one session snapshot.
+	Binding   *WebPromptBinding `json:"binding,omitempty"`
+	EditOwner string            `json:"edit_owner"`
 
 	// ImageIds Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all.
 	ImageIds    []string `json:"image_ids"`
@@ -1640,7 +1675,9 @@ type WebMentions struct {
 
 // WebMessage defines model for WebMessage.
 type WebMessage struct {
-	CapabilityRevision *int64 `json:"capability_revision,omitempty"`
+	// Binding Selection of a prompt-bound entry in one session snapshot.
+	Binding            *WebPromptBinding `json:"binding,omitempty"`
+	CapabilityRevision *int64            `json:"capability_revision,omitempty"`
 
 	// Command Advertised command name including the slash. Mutually exclusive with steer_attempt.
 	Command *string `json:"command,omitempty"`
@@ -1666,9 +1703,14 @@ type WebModelChoice struct {
 
 // WebNativeCommand defines model for WebNativeCommand.
 type WebNativeCommand struct {
-	Name   string `json:"name"`
-	Source string `json:"source"`
+	Description string               `json:"description"`
+	Kind        WebNativeCommandKind `json:"kind"`
+	Name        string               `json:"name"`
+	Source      string               `json:"source"`
 }
+
+// WebNativeCommandKind defines model for WebNativeCommand.Kind.
+type WebNativeCommandKind string
 
 // WebPauseQueue defines model for WebPauseQueue.
 type WebPauseQueue struct {
@@ -1682,16 +1724,31 @@ type WebPauseQueue struct {
 
 // WebPendingMessage defines model for WebPendingMessage.
 type WebPendingMessage struct {
-	Id       int64      `json:"id"`
-	Images   []WebImage `json:"images"`
-	Revision int64      `json:"revision"`
-	Text     string     `json:"text"`
+	// Binding Selection of a prompt-bound entry in one session snapshot.
+	Binding  *WebPromptBinding `json:"binding,omitempty"`
+	Id       int64             `json:"id"`
+	Images   []WebImage        `json:"images"`
+	Revision int64             `json:"revision"`
+	Text     string            `json:"text"`
 }
+
+// WebPromptBinding Selection of a prompt-bound entry in one session snapshot.
+type WebPromptBinding struct {
+	CapabilityRevision int64                `json:"capability_revision"`
+	Epoch              int64                `json:"epoch"`
+	Kind               WebPromptBindingKind `json:"kind"`
+	Token              string               `json:"token"`
+}
+
+// WebPromptBindingKind defines model for WebPromptBinding.Kind.
+type WebPromptBindingKind string
 
 // WebQueuedMessage defines model for WebQueuedMessage.
 type WebQueuedMessage struct {
-	OperationId string `json:"operation_id"`
-	Text        string `json:"text"`
+	// Binding Selection of a prompt-bound entry in one session snapshot.
+	Binding     *WebPromptBinding `json:"binding,omitempty"`
+	OperationId string            `json:"operation_id"`
+	Text        string            `json:"text"`
 }
 
 // WebReceipt Admission is not evidence that an assistant accepted input.

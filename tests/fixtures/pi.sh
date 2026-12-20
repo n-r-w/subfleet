@@ -63,7 +63,7 @@ read_prompt() {
         action=control
       fi
       id=$(printf '%s\n' "$command" | /usr/bin/grep -o '"id":"[^"]*"' | /usr/bin/cut -d '"' -f 4)
-      printf '{"type":"response","command":"get_commands","id":"%s","success":true,"data":{"commands":[{"name":"fixture","source":"extension"},{"name":"template","source":"template"}]}}\n' "$id"
+      printf '{"type":"response","command":"get_commands","id":"%s","success":true,"data":{"commands":[{"name":"fixture","source":"extension"},{"name":"template","source":"template"},{"name":"skill:review","source":"skill"}]}}\n' "$id"
       read_prompt || return 1 ;;
     *'"type":"prompt"'*) printf '%s\n' "$command" >> submitted ;;
   esac
@@ -209,7 +209,7 @@ if [ -n "$action" ]; then
                 '/template busy native turn')
                   busy=true
                   printf '%s\n' '{"type":"queue_update","steering":[],"followUp":["other work"]}' ;;
-                '/template native turn'|hold|race|exit-on-abort|fail-on-abort|eof-on-abort|complete-eof-on-abort|scanner-on-abort) busy=true ;;
+                '/skill:review native turn'|'/template native turn'|hold|race|exit-on-abort|fail-on-abort|eof-on-abort|complete-eof-on-abort|scanner-on-abort) busy=true ;;
                 scanner-while-running)
                   /usr/bin/head -c 16777217 /dev/zero || exit 17
                   while read_prompt; do :; done

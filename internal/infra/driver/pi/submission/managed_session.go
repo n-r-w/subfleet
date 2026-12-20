@@ -101,6 +101,7 @@ func (d *startupDiagnostics) finish(err error) error {
 // managedSession holds per-handle readiness, diagnostics, and live capabilities.
 // Only the serialized command worker updates capabilities.
 type managedSession struct {
+	registry  nativeRegistry     // Last refreshed inventory, including non-publishable entries.
 	rpc       sync.Mutex         // Serializes command ownership when Stop cancels a pending write.
 	steering  bool               // The selected route supports managed queue correlation.
 	extension launch.Extension   // Private bootstrap files and launch nonce.
@@ -112,6 +113,7 @@ type managedSession struct {
 // Attach installs the extension rendezvous before starting the stdout reader.
 func (t *Transport) Attach(ext launch.Extension, proof string, steering bool) {
 	t.managed = &managedSession{
+		registry:  nativeRegistry{},
 		rpc:       sync.Mutex{},
 		steering:  steering,
 		extension: ext,
@@ -319,72 +321,11 @@ func (t *Transport) discover(ctx context.Context, state nativeState) error {
 	}) {
 		return fmt.Errorf("selected Pi model %s is unavailable", state.Model.name())
 	}
+	t.managed.registry = registry
 	caps := registry.capabilities(state, t.managed.caps.Revision+1)
 	caps.Steer = t.managed.steering
 	caps.SteerImages = caps.Steer && caps.ImageCounts[state.Model.name()] > 0
 	return t.replace(ctx, caps)
-}
-
-// nativeRegistry aggregates live model, thinking-level, and command discovery replies.
-type nativeRegistry struct {
-	Models   []nativeModel `json:"models"` // Available model descriptors.
-	Levels   []string      `json:"levels"` // Live thinking levels for the active model.
-	Commands []struct {    // Advertised slash commands and their origin.
-		Name   string `json:"name"`   // Command name without a leading slash.
-		Source string `json:"source"` // Command source discriminator (e.g., "extension").
-	} `json:"commands"`
-}
-
-// capabilities converts the discovered native inventory into a versioned chat capability snapshot.
-func (r nativeRegistry) capabilities(state nativeState, revision int64) chat.Capabilities {
-	// Pi echoes the user message, including base64 blocks, in its bounded output stream.
-	const reservedBytes = 2 << 20
-	const maxImageBytes = (framing.MaxFrameBytes - reservedBytes) / 4 * 3
-	caps := chat.Capabilities{
-		ImageCounts: map[string]int{state.Model.name(): state.Model.imageCount()},
-		ImageBytes:  maxImageBytes,
-		Revision:    revision,
-		Steer:       false,
-		SteerImages: false,
-		Effective:   mo.Some(state.selection()),
-		Models:      nil,
-		Commands:    nil,
-	}
-	for _, m := range r.Models {
-		if m.ID == "" || m.Provider == "" {
-			continue
-		}
-		thinking := m.thinking()
-		name := m.name()
-		if name == state.Model.name() {
-			// A partial picker entry must not erase live input evidence. Apply both sets of limits.
-			if m.Input == nil {
-				m.Input = state.Model.Input
-			}
-			caps.ImageCounts[name] = min(m.imageCount(), caps.ImageCounts[name])
-			if len(r.Levels) > 0 {
-				thinking = r.Levels
-			}
-		} else {
-			caps.ImageCounts[name] = m.imageCount()
-		}
-		caps.Models = append(caps.Models, chat.Model{
-			Name:      name,
-			Thinking:  thinking,
-			ModelOnly: len(thinking) == 0,
-		})
-	}
-	for _, command := range r.Commands {
-		// Skills and templates expand to ordinary model turns, not standalone commands.
-		// /mcp only reports status through UI notifications, which have no command result channel.
-		if command.Source == extensionSource && command.Name != "" && command.Name != mcpCommand {
-			caps.Commands = append(caps.Commands, chat.Command{
-				Name:   "/" + command.Name,
-				Source: command.Source,
-			})
-		}
-	}
-	return caps
 }
 
 // replace publishes a CapabilitiesChanged event only when effective capabilities differ.

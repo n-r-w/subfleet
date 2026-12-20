@@ -71,8 +71,10 @@ func (p *protocol) capabilities() chat.Capabilities {
 			continue
 		}
 		caps.Commands = append(caps.Commands, chat.Command{
-			Name:   "/" + name,
-			Source: protocolName,
+			Name:        "/" + name,
+			Source:      protocolName,
+			Kind:        chat.Standalone,
+			Description: "",
 		})
 	}
 	return caps

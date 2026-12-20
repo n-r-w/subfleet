@@ -21,6 +21,16 @@ describe('slash command ranking and hints', () => {
     ]);
   });
 
+  it('ranks names at a driver-defined separator above embedded matches', () => {
+    // Arrange two skills whose full tokens both contain the query.
+    const options = [
+      { name: '/tool:ongoing', kind: 'prompt_bound' },
+      { name: '/tool:go-review', kind: 'prompt_bound' },
+    ];
+    // Act and assert the name boundary wins without assuming a provider prefix.
+    expect(rankCommands(options, 'go')).toEqual([options[1], options[0]]);
+  });
+
   it('orders exact match first and keeps built-in commands first on empty query', () => {
     const commands = [
       { name: '/zebra', source: 'ACP' },

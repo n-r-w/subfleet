@@ -208,7 +208,9 @@ func TestNativeEditRelease(t *testing.T) {
 		require.True(t, ok)
 		var command chat.Request
 		command.Text, command.Command = "/fixture args", "/fixture"
-		r.State.Controls.Capabilities.Commands = []chat.Command{{Name: command.Command, Source: "extension"}}
+		r.State.Controls.Capabilities.Commands = []chat.Command{
+			{Name: command.Command, Kind: chat.Standalone, Description: "", Source: "extension"},
+		}
 		var intent chat.Intent
 		intent.ID, intent.Kind = "command", chat.Native
 		active, err := admitAction(r, intent, command, nil)
@@ -232,6 +234,40 @@ func TestNativeEditRelease(t *testing.T) {
 			require.True(t, completed.Record.State.CanResume())
 		}
 	}
+}
+
+// TestPromptAdmission keeps skills on prompt-only handles and fences a last-moment removal.
+func TestPromptAdmission(t *testing.T) {
+	t.Parallel()
+	// Arrange an idle handle without standalone operations.
+	var r ManagedRecord
+	r.State.Status = chat.Ready
+	caps := &r.State.Controls.Capabilities
+	caps.Revision = 2
+	caps.Commands = []chat.Command{
+		{Name: "/run", Source: "peer", Kind: chat.Standalone, Description: "Run"},
+		{Name: "/review", Source: "peer", Kind: chat.PromptBound, Description: "Review"},
+	}
+	*caps = (&chatActor{}).available(*caps)
+	require.Len(t, caps.Commands, 1)
+	var i chat.Intent
+	i.Kind = chat.Send
+	var req chat.Request
+	req.Text = "/review task"
+	// Act by typing the invocation without a client binding.
+	runtime := &managedRuntime{}
+	admitted, err := runtime.admitControl(r, i, req, nil)
+	require.NoError(t, err)
+	// Assert direct Send carries the original guard, including through the final barrier.
+	req.Binding = admitted.Record.Messages[0].Binding
+	require.True(t, req.Binding.IsSome())
+	admitted.Record.State.Controls.Capabilities.Commands = nil
+	_, err = inputBarrier(admitted.Record, mo.None[string]())
+	require.ErrorIs(t, err, chat.ErrStalePrompt)
+	// Act after the catalog changed and assert even a selected request is rejected.
+	caps.Revision++
+	_, err = runtime.admitControl(r, i, req, nil)
+	require.ErrorIs(t, err, chat.ErrStalePrompt)
 }
 
 // TestLateModelOverflow binds a pre-write rejection to the actual submission model.

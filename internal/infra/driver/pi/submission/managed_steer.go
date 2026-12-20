@@ -6,6 +6,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
@@ -47,15 +49,39 @@ func (t *Transport) Steer(ctx context.Context, action chat.Action, images []chat
 	return err
 }
 
+// steeringSkill refreshes command sources without requiring an idle model.
+func (t *Transport) steeringSkill(ctx context.Context, action chat.Action) (nativeCommand, error) {
+	if !strings.HasPrefix(action.Text, "/") {
+		return nativeCommand{}, nil
+	}
+	var registry nativeRegistry
+	if err := t.query(ctx, framing.CommandGetCommands, &registry); err != nil {
+		return nativeCommand{}, err
+	}
+	skill, err := registry.checkPrompt(action.Text, false)
+	if err != nil {
+		return nativeCommand{}, err
+	}
+	if skill.skill() != action.Binding.IsSome() ||
+		skill.skill() && !slices.Contains(t.managed.registry.Commands, skill) {
+		return nativeCommand{}, chat.ErrStalePrompt
+	}
+	return skill, nil
+}
+
 // prepareSteer checks native activity and the live image limits before the action barrier.
 func (t *Transport) prepareSteer(ctx context.Context, action chat.Action, images []chat.ImageInput) (*rpcCall, error) {
 	caps := t.managed.caps
 	if !caps.Steer || action.ID == "" || action.AttemptID <= 0 || action.CapabilityRevision != caps.Revision {
 		return nil, uc.ErrStaleHandle
 	}
-	var state nativeState
-	if err := t.query(ctx, framing.CommandGetState, &state); err != nil {
+	skill, err := t.steeringSkill(ctx, action)
+	if err != nil {
 		return nil, err
+	}
+	var state nativeState
+	if stateErr := t.query(ctx, framing.CommandGetState, &state); stateErr != nil {
+		return nil, stateErr
 	}
 	if state.ID != t.managed.extension.ID || !state.Streaming || state.Compacting || state.Pending != 0 ||
 		state.selection() != caps.Effective.OrEmpty() {
@@ -70,6 +96,7 @@ func (t *Transport) prepareSteer(ctx context.Context, action chat.Action, images
 	}
 	call.steer = &managedSteer{
 		operation: action.ID,
+		skill:     skill,
 		delivery: steeringDelivery{
 			id:           call.command.ID,
 			attemptID:    action.AttemptID,
@@ -84,9 +111,18 @@ func (t *Transport) prepareSteer(ctx context.Context, action chat.Action, images
 
 // managedSteer joins the ordered queue evidence and RPC disposition without changing turn ownership.
 type managedSteer struct {
+	skill     nativeCommand    // Only a verified skill may change text on insertion.
 	operation string           // Durable action to complete; cleared after resolution.
 	delivery  steeringDelivery // Single insertion and removal observed by the reader.
 	done      chan error       // One result after the ACK, consumed by the command worker.
+}
+
+// matchesInsertion accepts only a native expansion for a verified skill.
+func (m *managedSteer) matchesInsertion(sent, queued string) bool {
+	if m.skill.skill() {
+		return matchesExpansion(sent, m.skill.SourceInfo.Path, queued)
+	}
+	return sent == queued
 }
 
 // observe rejects competing queue changes and any delivery outside the original turn.
@@ -97,7 +133,7 @@ func (m *managedSteer) observe(ctx context.Context, t *Transport, s *Stream, cal
 	}
 	if r.Type == framing.EventQueueUpdate {
 		d.updateQueue(r)
-		if d.phase == queueInserted && d.text != *call.command.Message {
+		if d.phase == queueInserted && !m.matchesInsertion(*call.command.Message, d.text) {
 			d.phase = queueAmbiguous
 		}
 	}

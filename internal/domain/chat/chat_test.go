@@ -77,6 +77,43 @@ func TestGroup(t *testing.T) {
 	require.True(t, s.CanResume())
 }
 
+// TestSkillEdits checks both directions of reclassification and adjacent isolated turns.
+func TestSkillEdits(t *testing.T) {
+	t.Parallel()
+	// Arrange a busy queue with two skills followed by an ordinary message.
+	var s State
+	s.Status = Working
+	s.Controls.Capabilities.Commands = []Command{
+		{Name: "/review", Kind: PromptBound, Source: "peer", Description: "Review"},
+	}
+	var r Request
+	for _, txt := range []string{"/review one", "/review two", "A"} {
+		r.Text = txt
+		r.Binding = s.Prompt(txt)
+		_, ok := s.MutateQueue(Queue, r, nil)
+		require.True(t, ok)
+	}
+	// Act by replacing the first skill with ordinary text and back again.
+	r.EditOwner, r.ItemID = "tab", 1
+	for i, txt := range []string{"ordinary", "/review again"} {
+		r.Revision = int64(i + 1)
+		_, ok := s.MutateQueue(Pause, r, nil)
+		require.True(t, ok)
+		r.Text, r.Binding = txt, s.Prompt(txt)
+		_, ok = s.MutateQueue(Edit, r, nil)
+		require.True(t, ok)
+		require.Equal(t, i == 1, s.Queue[0].Binding.IsSome())
+	}
+	// Assert each member claims one turn in its original position.
+	s.Status = Ready
+	for _, txt := range []string{"/review again", "/review two", "A"} {
+		group, ok := s.Claim(false)
+		require.True(t, ok)
+		require.Len(t, group, 1)
+		require.Equal(t, txt, group[0].Text)
+	}
+}
+
 // TestEditClaim checks ownership, recovery precedence and strict partitioning.
 func TestEditClaim(t *testing.T) {
 	t.Parallel()
@@ -85,7 +122,12 @@ func TestEditClaim(t *testing.T) {
 		var s State
 		s.Status = Working
 		a, skill, b := s.NewMessage("a", nil), s.NewMessage("skill", nil), s.NewMessage("b", nil)
-		skill.PromptBound = true
+		skill.Binding = mo.Some(PromptBinding{
+			Token:              "/review",
+			Kind:               PromptBound,
+			Epoch:              1,
+			CapabilityRevision: 1,
+		})
 		s.Queue = []Message{a, skill, b}
 		var req Request
 		req.EditOwner, req.ItemID, req.Revision = "left", a.ID, a.Revision

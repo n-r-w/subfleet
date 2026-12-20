@@ -239,6 +239,7 @@ func checkStop(
 		return
 	}
 	queued, e := upload.QueueMessage(ctx, t, c, id, operator.WebQueuedMessage{
+		Binding:     nil,
 		OperationId: "queue",
 		Text:        "later",
 	})

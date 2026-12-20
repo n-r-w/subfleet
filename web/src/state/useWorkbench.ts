@@ -16,7 +16,8 @@ export type Attachment = ImagePart | { id: string; file: File };
 export type Draft = {
   text: string;
   images: Attachment[];
-  command?: { command: string; epoch: number; capability_revision: number };
+  // Prompt entries retain their kind across local persistence and retry.
+  command?: { command: string; epoch: number; capability_revision: number; kind?: 'prompt_bound' };
 };
 // Local draft bound to a single saved revision under a queue-wide hold.
 export type Edit = Draft & {
@@ -31,11 +32,19 @@ export type Edit = Draft & {
 };
 // Start from saved content, never from another row's unsaved draft.
 export function queueEdit(
-  { id, text, images, revision }: PendingMessage,
+  { id, text, images, revision, binding }: PendingMessage,
   owner: string,
   beforePause: number,
 ): Edit {
-  return { item: id, text, images, revision, owner, beforePause };
+  const command = binding
+    ? {
+        command: binding.token,
+        kind: binding.kind,
+        epoch: binding.epoch,
+        capability_revision: binding.capability_revision,
+      }
+    : undefined;
+  return { item: id, text, images, revision, owner, beforePause, command };
 }
 type Typing = {
   id: string;
@@ -190,7 +199,8 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
         // Picking a command can change its binding without editing the text.
         const selectionChanged =
           item === undefined &&
-          (command?.command !== previous?.command?.command ||
+          (command?.kind !== previous?.command?.kind ||
+            command?.command !== previous?.command?.command ||
             command?.epoch !== previous?.command?.epoch ||
             command?.capability_revision !== previous?.command?.capability_revision);
         // Never reconstruct text without its exact set of attachments.
@@ -201,7 +211,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
         ) {
           if (item === undefined) saved.drafts[id] = { text, command, images };
           else if (saved.edits[id]?.item === item && saved.edits[id]?.revision === revision)
-            saved.edits[id] = { ...saved.edits[id], text };
+            saved.edits[id] = { ...saved.edits[id], text, command };
           await set(key.current, saved);
         }
         sessionStorage.removeItem(key.current);
@@ -274,6 +284,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
         id,
         text: value.text,
         item: value.item,
+        command: value.command,
         revision: value.revision,
         parts: value.images.map((img) => img.id),
       },

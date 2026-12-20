@@ -100,6 +100,7 @@ func checkACPSteer(
 			cur.Chat.Controls.SteerImages != nil
 	})
 	steerMsg := operator.WebMessage{
+		Binding:            nil,
 		OperationId:        "steer",
 		Text:               "steer now",
 		Epoch:              &v.Chat.Epoch,
@@ -353,6 +354,7 @@ orchestrator:
 	require.Len(t, c.Commands, 1)
 	require.Equal(t, "/compact", c.Commands[0].Name)
 	msg := operator.WebMessage{
+		Binding:            nil,
 		OperationId:        "send",
 		Text:               "message",
 		Epoch:              nil,
@@ -441,6 +443,7 @@ orchestrator:
 	require.NotNil(t, sent.JSON202, string(sent.Body))
 	if scenario == "tool" || scenario == "discovery" || scenario == "disconnect" {
 		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			Binding:     nil,
 			OperationId: "queue",
 			Text:        "later",
 		})
@@ -645,6 +648,7 @@ orchestrator:
 
 		// Act by queuing before the peer resets the model and removes the saved level.
 		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			Binding:     nil,
 			OperationId: "queue",
 			Text:        "later",
 		})

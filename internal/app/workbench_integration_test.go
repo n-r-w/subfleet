@@ -317,6 +317,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	}
 	require.Len(t, snapshot().Workflows, 1)
 	message := operator.WebMessage{
+		Binding:            nil,
 		OperationId:        "send",
 		SteerAttempt:       nil,
 		Command:            nil,
@@ -438,6 +439,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	}
 	if scenario == "storage" {
 		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			Binding:     nil,
 			OperationId: "hold",
 			Text:        "hold",
 		})
@@ -452,6 +454,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		inject(`DROP TRIGGER reject_write`)
 		// Act from another tab after the failed barrier.
 		edit, e := upload.EditQueuedMessage(ctx, t, client, id, *queued.JSON202.ItemId, operator.WebEditMessage{
+			Binding:     nil,
 			EditOwner:   "tab",
 			ImageIds:    []string{},
 			OperationId: "late-edit",
@@ -613,6 +616,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	case "stop-fault":
 		// Arrange a failing stop journal after the queue hold would be applied.
 		_, err = upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			Binding:     nil,
 			OperationId: "hold",
 			Text:        "later",
 		})
@@ -879,6 +883,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		}
 		require.NoError(t, barrier(uc.GuidedInputSent))
 		queued, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			Binding:     nil,
 			OperationId: "later",
 			Text:        "held",
 		})
@@ -950,6 +955,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	}
 	if scenario == "restart" {
 		pending, e := upload.QueueMessage(ctx, t, client, id, operator.WebQueuedMessage{
+			Binding:     nil,
 			OperationId: "hold",
 			Text:        "held",
 		})

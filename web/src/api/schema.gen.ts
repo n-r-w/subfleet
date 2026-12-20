@@ -1365,6 +1365,9 @@ export interface components {
             images: boolean;
         };
         WebNativeCommand: {
+            description: string;
+            /** @enum {string} */
+            kind: "standalone" | "prompt_bound";
             name: string;
             source: string;
         };
@@ -1379,6 +1382,7 @@ export interface components {
             revision: number;
         } & components["schemas"]["WebIntent"];
         WebPendingMessage: {
+            binding?: components["schemas"]["WebPromptBinding"];
             images: components["schemas"]["WebImage"][];
             /** Format: int64 */
             id: number;
@@ -1386,7 +1390,18 @@ export interface components {
             revision: number;
             text: string;
         };
+        /** @description Selection of a prompt-bound entry in one session snapshot. */
+        WebPromptBinding: {
+            token: string;
+            /** @enum {string} */
+            kind: "prompt_bound";
+            /** Format: int64 */
+            epoch: number;
+            /** Format: int64 */
+            capability_revision: number;
+        };
         WebQueuedMessage: {
+            binding?: components["schemas"]["WebPromptBinding"];
             text: string;
         } & components["schemas"]["WebIntent"];
         /** @description Admission is not evidence that an assistant accepted input. */

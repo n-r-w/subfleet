@@ -252,6 +252,7 @@ func (s *Service) SendMessage(
 		return webapi.SendMessage400JSONResponse(uploadError(fieldMetadata, err)), nil
 	}
 	cmd := taskCommand(chat.Send, b.OperationId, req.Id, b.Text)
+	cmd.Binding = promptBinding(b.Binding)
 	cmd.Epoch = lo.FromPtr(b.Epoch)
 	cmd.CapabilityRevision = lo.FromPtr(b.CapabilityRevision)
 	if b.SteerAttempt != nil {

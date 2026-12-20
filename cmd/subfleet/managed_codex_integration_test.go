@@ -230,6 +230,7 @@ orchestrator:
 	}
 	// Act with a multiline instruction, keeping launch and workflow context out of the visible text.
 	message := operator.WebMessage{
+		Binding:            nil,
 		OperationId:        "send",
 		SteerAttempt:       nil,
 		Command:            nil,

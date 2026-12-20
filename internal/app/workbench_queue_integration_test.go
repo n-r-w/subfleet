@@ -112,6 +112,7 @@ func checkQueue(
 	// Arrange A on the wire and three queued inputs. Replaying a lost reply must not append twice.
 	appendItem := func(text string) int64 {
 		b := operator.WebQueuedMessage{
+			Binding:     nil,
 			OperationId: text,
 			Text:        text,
 		}
@@ -135,6 +136,7 @@ func checkQueue(
 	require.Less(t, remove, d)
 	for _, local := range []string{" /stop ", "/new", "/workflow", ""} {
 		bad, e := upload.EditQueuedMessage(ctx, t, c, id, b, operator.WebEditMessage{
+			Binding:     nil,
 			EditOwner:   "tab",
 			ImageIds:    []string{},
 			OperationId: "bad",
@@ -158,6 +160,7 @@ func checkQueue(
 	for _, op := range []string{"left", "right"} {
 		wg.Go(func() {
 			r, e := upload.EditQueuedMessage(ctx, t, c, id, b, operator.WebEditMessage{
+				Binding:     nil,
 				EditOwner:   "tab",
 				ImageIds:    []string{},
 				OperationId: op,
@@ -230,6 +233,7 @@ func checkQueue(
 		finish(1, errors.New("failure"))
 		require.True(t, snapshot().Chat.Controls.Paused)
 		fix, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
+			Binding:            nil,
 			OperationId:        "fix",
 			Text:               "Fix",
 			SteerAttempt:       nil,
@@ -258,6 +262,7 @@ func checkQueue(
 	}
 	// Assert settlement and B's claim are inseparable; no late edit can reach the driver.
 	late, e := upload.EditQueuedMessage(ctx, t, c, id, b, operator.WebEditMessage{
+		Binding:     nil,
 		EditOwner:   "tab",
 		ImageIds:    []string{},
 		OperationId: "late",
@@ -291,6 +296,7 @@ func checkQueue(
 	require.NotNil(t, paused.JSON202)
 	wg.Go(func() {
 		saved, err := upload.EditQueuedMessage(ctx, t, c, id, f, operator.WebEditMessage{
+			Binding:     nil,
 			EditOwner:   "tab",
 			ImageIds:    []string{},
 			OperationId: "race",
@@ -374,6 +380,7 @@ func checkQueue(
 		var data bytes.Buffer
 		require.NoError(t, png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 		edit := operator.WebEditMessage{
+			Binding:     nil,
 			EditOwner:   hold.EditOwner,
 			OperationId: "save-I",
 			Text:        "I2",

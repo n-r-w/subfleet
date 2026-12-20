@@ -10,12 +10,12 @@ import {
 } from '@codemirror/autocomplete';
 import { history, historyKeymap, insertNewline } from '@codemirror/commands';
 import { EditorState, Prec, Transaction } from '@codemirror/state';
-import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view';
+import { Decoration, EditorView, keymap, placeholder, tooltips } from '@codemirror/view';
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { fetchMentions } from '../api/client';
 import type { Controls } from '../api/types';
 import { matchRanges, splitMentionPath } from '../utils/mentions';
-import { commandHint, rankCommands } from './commands';
+import { rankCommands } from './commands';
 
 interface MentionMeta {
   path: string;
@@ -191,13 +191,21 @@ export function DraftEditor(props: Props) {
         }
       }
       const query = word.text.slice(1);
-      const ranked = rankCommands(latest.current.commands ?? [], query);
+      // Skills only expand at the beginning of a prompt. Keep caret-local command completion.
+      const ranked = rankCommands(latest.current.commands ?? [], query).filter(
+        (c) => word.from === 0 || c.kind !== 'prompt_bound',
+      );
       return {
         from: word.from,
         filter: false,
         options: ranked.map((c) => {
-          const option: Completion = { label: c.name };
-          commandMeta.set(option, { name: c.name, query, hint: commandHint(c.name) });
+          const skill = c.kind === 'prompt_bound';
+          const option: Completion = {
+            label: c.name,
+            section: skill ? { name: 'Skills', rank: 0 } : { name: 'Commands', rank: 1 },
+            apply: skill ? `${c.name} ` : c.name,
+          };
+          commandMeta.set(option, { name: c.name, query, hint: c.description });
           return option;
         }),
       };
@@ -214,6 +222,18 @@ export function DraftEditor(props: Props) {
           'aria-multiline': 'true',
         }),
         EditorView.lineWrapping,
+        // Keep the invocation editable while distinguishing it from the task arguments.
+        EditorView.decorations.of((view) => {
+          const token = view.state.doc.line(1).text.split(/\s+/, 1)[0];
+          if (
+            !token ||
+            !latest.current.commands?.some((c) => c.kind === 'prompt_bound' && c.name === token)
+          )
+            return Decoration.none;
+          return Decoration.set([
+            Decoration.mark({ class: 'sf-skill-token' }).range(0, token.length),
+          ]);
+        }),
         placeholder(
           cancel ? 'Add text or remove this message' : (placeholderText ?? 'Write a message…'),
         ),
@@ -306,7 +326,7 @@ export function DraftEditor(props: Props) {
               const option = tr.annotation(pickedCompletion);
               return (
                 option?.label.startsWith('/') &&
-                tr.state.sliceDoc(0, tr.state.selection.main.head).trimStart() === option.label
+                tr.state.sliceDoc(0, tr.state.selection.main.head).trim() === option.label
               );
             });
             if (picked || text !== latest.current.text) latest.current.change(text, picked);

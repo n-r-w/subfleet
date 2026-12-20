@@ -67,44 +67,20 @@ func (t *Transport) SubmitManaged(ctx context.Context, input uc.Input) error {
 
 // preflight refreshes capabilities, rejects implicit slash commands, and updates guidance before dispatch.
 func (t *Transport) preflight(ctx context.Context, state nativeState, input uc.Input) error {
-	effective := t.managed.caps.Effective
+	previous := t.managed.caps
 	if err := t.discover(ctx, state); err != nil {
 		return err
 	}
-	if effective != t.managed.caps.Effective {
+	if previous.Effective != t.managed.caps.Effective {
 		return errors.New("effective Pi selection changed before dispatch")
 	}
-	if err := checkManagedCommands(ctx, input, t.hasCommand); err != nil {
+	if strings.HasPrefix(input.Text, skillPrefix) && previous.Revision != t.managed.caps.Revision {
+		return chat.ErrStalePrompt
+	}
+	if err := t.managed.registry.checkManagedCommands(input); err != nil {
 		return err
 	}
 	return t.managed.extension.Refresh(input.Context)
-}
-
-// checkManagedCommands checks original text before grouping can hide a leading slash.
-func checkManagedCommands(
-	ctx context.Context,
-	input uc.Input,
-	lookup func(context.Context, string) (bool, error),
-) error {
-	for i := range 1 + len(input.Trailing) {
-		text := input.Text
-		if i > 0 {
-			text = input.Trailing[i-1].Text
-		}
-		name, ok := strings.CutPrefix(text, "/")
-		if !ok {
-			continue
-		}
-		name, _, _ = strings.Cut(name, " ")
-		known, err := lookup(ctx, name)
-		if err != nil {
-			return err
-		}
-		if known {
-			return errors.New("submit Pi commands explicitly")
-		}
-	}
-	return nil
 }
 
 // attach validates and encodes image attachments onto the RPC command against model and byte limits.

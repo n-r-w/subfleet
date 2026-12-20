@@ -29,24 +29,43 @@ const sessionId = process.argv[process.argv.indexOf('--session-id')+1];
 const model = {provider:'local',id:'fixture',input:['text','image'],
   inputLimits:{images:{maxPerMessage:1},maxRequestBytes:350}};
 const writes = [];
+let active = false;
+function settle() {
+  active = false;
+  line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],stopReason:'stop'}});
+  line({type:'agent_settled',aborted:false});
+}
 const gate = watch('.',(_,name)=>{
   if (name!=='finish') return;
   gate.close();
-  line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],stopReason:'stop'}});
-  line({type:'agent_settled',aborted:false});
+  settle();
 });
 for await (const input of createInterface({input:process.stdin})) {
   const req = JSON.parse(input);
   const reply = data => line({type:'response',id:req.id,command:req.type,success:true,data});
   switch (req.type) {
-    case 'get_state': reply({model,sessionId,sessionFile:process.cwd()+'/history'}); break;
+    case 'get_state': reply({model,isStreaming:active,sessionId,sessionFile:process.cwd()+'/history'}); break;
     case 'get_available_models': reply({models:[model]}); break;
     case 'get_available_thinking_levels': reply({levels:[]}); break;
-    case 'get_commands': reply({commands:[]}); break;
+    case 'get_commands': reply({commands:[
+      {source:'extension',name:'fixture',description:'Run fixture'},
+      {source:'prompt',name:'template'},
+      ...(writes.at(-1)?.text!=='C'?[{source:'skill',name:'skill:review',description:'Review changes'}]:[])
+    ]}); break;
+    case 'steer': {
+      const text = '<skill name="review" location="/review/SKILL.md">\nReview instructions\n</skill>\n\nguide';
+      line({type:'queue_update',steering:[text],followUp:[]});
+      reply({disposition:'queued'});
+      line({type:'queue_update',steering:[],followUp:[]});
+      line({type:'message_start',message:{role:'user',content:[{type:'text',text},...req.images]}});
+      break;
+    }
     case 'prompt':
       writes.push({text:req.message,images:req.images?.length??0});
       writeFileSync('writes.json',JSON.stringify(writes));
+      active = true;
       reply({disposition:'started'});
+      if (writes.length > 1 && writes[0].text.startsWith('/skill:')) settle();
       break;
     case 'clear_queue': reply({steering:[],followUp:[]}); break;
     case 'abort': line({type:'agent_settled',aborted:true}); reply(); break;

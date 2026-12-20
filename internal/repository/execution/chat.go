@@ -156,7 +156,7 @@ func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, err
 		return r, err
 	}
 	if v.Delivery == execution.Preparing || v.InFlight() || v.Delivery == execution.Dispatching {
-		const members = `SELECT m.id,m.revision,m.body,m.images FROM managed_members g
+		const members = `SELECT m.id,m.revision,m.body,m.images,m.binding FROM managed_members g
  JOIN managed_messages m ON m.owner=g.owner AND m.id=g.message_id
  WHERE g.owner=? AND g.attempt_id=? ORDER BY g.position`
 		r.Messages, err = viewrow.Messages(ctx, tx, members, id, v.Version.AttemptID)

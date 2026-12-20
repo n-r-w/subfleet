@@ -11,6 +11,33 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 )
 
+// promptBinding converts an optional operator selection without inferring native syntax.
+func promptBinding(b *webapi.WebPromptBinding) mo.Option[chat.PromptBinding] {
+	if b == nil {
+		return mo.None[chat.PromptBinding]()
+	}
+	return mo.Some(chat.PromptBinding{
+		Token:              b.Token,
+		Kind:               string(b.Kind),
+		Epoch:              b.Epoch,
+		CapabilityRevision: b.CapabilityRevision,
+	})
+}
+
+// mapBinding retains the original guard for pending message edits.
+func mapBinding(value mo.Option[chat.PromptBinding]) *webapi.WebPromptBinding {
+	b, ok := value.Get()
+	if !ok {
+		return nil
+	}
+	return &webapi.WebPromptBinding{
+		Token:              b.Token,
+		Kind:               webapi.WebPromptBindingKind(b.Kind),
+		Epoch:              b.Epoch,
+		CapabilityRevision: b.CapabilityRevision,
+	}
+}
+
 // mapSelection converts an optional model/thinking selection to its Web API pointer.
 func mapSelection(value mo.Option[chat.Selection]) *webapi.WebSelection {
 	v, ok := value.Get()
@@ -55,13 +82,16 @@ func mapControls(s chat.State) *webapi.WebControls {
 		}),
 		Commands: lo.Map(caps.Commands, func(v chat.Command, _ int) webapi.WebNativeCommand {
 			return webapi.WebNativeCommand{
-				Name:   v.Name,
-				Source: v.Source,
+				Name:        v.Name,
+				Source:      v.Source,
+				Description: v.Description,
+				Kind:        webapi.WebNativeCommandKind(v.Kind),
 			}
 		}),
 		Queue: lo.Map(s.Queue, func(v chat.Message, _ int) webapi.WebPendingMessage {
 			return webapi.WebPendingMessage{
 				Images:   mapImages(v.Images),
+				Binding:  mapBinding(v.Binding),
 				Id:       v.ID,
 				Text:     v.Text,
 				Revision: v.Revision,
@@ -80,6 +110,7 @@ func (s *Service) QueueMessage(
 		return webapi.QueueMessage400JSONResponse(uploadError(fieldMetadata, err)), nil
 	}
 	cmd := taskCommand(chat.Queue, b.OperationId, req.Id, b.Text)
+	cmd.Binding = promptBinding(b.Binding)
 	if issue := cmd.readImages(req.Body, nil); issue != nil {
 		return webapi.QueueMessage400JSONResponse(*issue), nil
 	}
@@ -116,6 +147,7 @@ func (s *Service) EditQueuedMessage(
 		return webapi.EditQueuedMessage400JSONResponse(uploadError(fieldMetadata, err)), nil
 	}
 	cmd := queueItemCommand(chat.Edit, b.OperationId, req.Id, b.Text, req.Item, b.Revision)
+	cmd.Binding = promptBinding(b.Binding)
 	cmd.EditOwner = b.EditOwner
 	if issue := cmd.readImages(req.Body, b.ImageIds); issue != nil {
 		return webapi.EditQueuedMessage400JSONResponse(*issue), nil

@@ -606,6 +606,9 @@ func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle, 
 	if err := caps.ImageBudget(choice, false).CheckGroup(r.Messages); err != nil {
 		return err
 	}
+	if err := r.State.CheckPrompts(r.Messages); err != nil {
+		return err
+	}
 	prompts := make([]Prompt, len(r.Messages))
 	for i, m := range r.Messages {
 		images, err := a.loadImages(ctx, m.Images)

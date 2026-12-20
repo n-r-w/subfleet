@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -26,6 +27,8 @@ const (
 
 // Request carries the guards specific to a single operation, not a global activity cursor.
 type Request struct {
+	// Binding preserves the selected catalog entry even if it disappears.
+	Binding mo.Option[PromptBinding]
 	// EditOwner guards a single editing session across tab-local item switches.
 	EditOwner string
 	// Images holds uploaded or retained image parts for the request.
@@ -40,8 +43,8 @@ type Request struct {
 
 // Message keeps its identity and position across edits, claims and returns.
 type Message struct {
-	// PromptBound instructions must occupy a turn of their own.
-	PromptBound bool
+	// Binding isolates a prompt-bound entry until dispatch or an explicit edit.
+	Binding mo.Option[PromptBinding]
 	// Images holds metadata for image attachments retained on this message.
 	Images []Image
 	// ID is the chat-local message identifier; Revision increments on every edit or hold return.
@@ -52,6 +55,8 @@ type Message struct {
 
 // Action is a command or targeted steer, never an ordinary attempt.
 type Action struct {
+	// Binding identifies the entry to revalidate before steering.
+	Binding mo.Option[PromptBinding]
 	// Images holds metadata for images attached to a steering action.
 	Images []Image
 	// ID, Kind, and Text identify the action, its operation kind, and submitted text.
@@ -78,8 +83,32 @@ type (
 	}
 )
 
+// Catalog entry kinds distinguish immediate actions from prompt invocations.
+const (
+	Standalone  = "standalone"
+	PromptBound = "prompt_bound"
+)
+
+// PromptBinding captures the exact advertised invocation selected in one snapshot.
+type PromptBinding struct {
+	Token              string // Driver-published first word.
+	Kind               string // Only prompt-bound entries can accompany ordinary input.
+	Epoch              int64  // Handle generation.
+	CapabilityRevision int64  // Catalog snapshot.
+}
+
+// matches reports whether an edit kept the original leading invocation.
+func (b PromptBinding) matches(text string) bool {
+	return strings.HasPrefix(text, "/") && strings.Fields(text)[0] == b.Token
+}
+
+// ErrStalePrompt prevents a removed invocation from becoming plain text.
+var ErrStalePrompt = errors.New("skill unavailable or changed; select it again or remove the invocation")
+
 // Command identifies an advertised slash command and its origin.
 type Command struct {
+	Kind        string // Standalone operation or prompt-bound invocation.
+	Description string // Purpose provided by the active session.
 	// Name is the slash-prefixed command token.
 	Name string
 	// Source identifies where the command originated.
@@ -198,11 +227,67 @@ func (c Capabilities) Advertises(text, name string) bool {
 		return false
 	}
 	for _, cmd := range c.Commands {
-		if cmd.Name == name {
+		if cmd.Name == name && cmd.Kind == Standalone {
 			return true
 		}
 	}
 	return false
+}
+
+// Prompt resolves only leading invocation tokens; embedded references are ordinary text.
+func (s State) Prompt(text string) mo.Option[PromptBinding] {
+	if !strings.HasPrefix(text, "/") {
+		return mo.None[PromptBinding]()
+	}
+	token := strings.Fields(text)[0]
+	caps := s.Controls.Capabilities
+	for _, cmd := range caps.Commands {
+		if cmd.Kind == PromptBound && cmd.Name == token {
+			return mo.Some(PromptBinding{
+				Token:              token,
+				Kind:               cmd.Kind,
+				Epoch:              s.Epoch,
+				CapabilityRevision: caps.Revision,
+			})
+		}
+	}
+	return mo.None[PromptBinding]()
+}
+
+// BindPrompt classifies typed input and checks an explicit binding against the live session.
+func (s State) BindPrompt(kind string, r *Request) bool {
+	switch kind {
+	case Native:
+		return r.Binding.IsNone()
+	case Send, Queue, Edit, Steer:
+	default:
+		return true
+	}
+	// Keeping a removed token on edit cannot turn a pending skill into ordinary text.
+	if kind == Edit && r.Binding.IsNone() {
+		for _, item := range s.Queue {
+			if old, ok := item.Binding.Get(); ok && item.ID == r.ItemID && old.matches(r.Text) {
+				r.Binding = item.Binding
+				break
+			}
+		}
+	}
+	current := s.Prompt(r.Text)
+	if r.Binding.IsSome() && r.Binding != current {
+		return false
+	}
+	r.Binding = current
+	return true
+}
+
+// CheckPrompts fences a frozen group against changes before the first native write.
+func (s State) CheckPrompts(messages []Message) error {
+	for _, m := range messages {
+		if m.Binding != s.Prompt(m.Text) {
+			return ErrStalePrompt
+		}
+	}
+	return nil
 }
 
 // CanQueue prevents another input from entering a fenced conversation.
@@ -245,11 +330,11 @@ func (s *State) Select(r Request) bool {
 func (s *State) NewMessage(text string, images []Image) Message {
 	s.Controls.LastID++
 	return Message{
-		PromptBound: false,
-		Images:      images,
-		ID:          s.Controls.LastID,
-		Revision:    1,
-		Text:        text,
+		Binding:  s.Prompt(text),
+		Images:   images,
+		ID:       s.Controls.LastID,
+		Revision: 1,
+		Text:     text,
 	}
 }
 
@@ -309,7 +394,7 @@ func (s *State) updatePending(n int, kind string, r Request, images []Image) Mes
 			s.Controls.EditOwner = ""
 		}
 	} else {
-		m.Text, m.Images = r.Text, images
+		m.Text, m.Images, m.Binding = r.Text, images, s.Prompt(r.Text)
 		s.Queue[n] = m
 	}
 	return m
@@ -318,7 +403,7 @@ func (s *State) updatePending(n int, kind string, r Request, images []Image) Mes
 // prefix stops at the first prompt boundary, including when it is the head.
 func (s State) prefix() []Message {
 	for i, m := range s.Queue {
-		if m.PromptBound {
+		if m.Binding.IsSome() {
 			return s.Queue[:max(i, 1)]
 		}
 	}

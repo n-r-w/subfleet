@@ -806,7 +806,16 @@ model WebTitle extends WebIntent {
   title: string;
 }
 
+/** Selection of a prompt-bound entry in one session snapshot. */
+model WebPromptBinding {
+  token: string;
+  kind: "prompt_bound";
+  epoch: int64;
+  capability_revision: int64;
+}
+
 model WebQueuedMessage extends WebIntent {
+  binding?: WebPromptBinding;
   text: string;
 }
 
@@ -871,6 +880,7 @@ model WebImageLimits {
 }
 
 model WebPendingMessage {
+  binding?: WebPromptBinding;
   images: WebImage[];
   id: int64;
   revision: int64;
@@ -889,6 +899,8 @@ model WebSelection {
 }
 
 model WebNativeCommand {
+  description: string;
+  kind: "standalone" | "prompt_bound";
   name: string;
   source: string;
 }

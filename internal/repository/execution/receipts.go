@@ -53,6 +53,7 @@ func (s *Service) change(
 		receipt.Kind = i.Kind
 		receipt.Disposition = chat.Done
 		var capabilityRevision int64
+		var binding mo.Option[chat.PromptBinding]
 		var actionText mo.Option[string]
 		switch i.Kind {
 		case branch.Stop:
@@ -74,6 +75,7 @@ func (s *Service) change(
 			receipt.Images = action.Images
 			receipt.AttemptID = action.AttemptID
 			capabilityRevision = action.CapabilityRevision
+			binding = action.Binding
 			receipt.Disposition = chat.Admitted
 		case chat.Settings:
 			receipt.Revision = state.Controls.SettingsRevision
@@ -82,9 +84,13 @@ func (s *Service) change(
 		if err != nil {
 			return err
 		}
+		raw, err := json.Marshal(binding)
+		if err != nil {
+			return err
+		}
 		const insert = `INSERT INTO managed_operations(id,kind,target,digest,owner,epoch,attempt_id,
- disposition,item_id,revision,run_id,input,capability_revision,images)
- VALUES(?,?,?,?,?,?,nullif(?,0),?,nullif(?,0),nullif(?,0),nullif(?,''),?,?,?)`
+ disposition,item_id,revision,run_id,input,capability_revision,images,binding)
+ VALUES(?,?,?,?,?,?,nullif(?,0),?,nullif(?,0),nullif(?,0),nullif(?,''),?,?,?,?)`
 		_, err = tx.ExecContext(
 			ctx,
 			insert,
@@ -101,7 +107,7 @@ func (s *Service) change(
 			receipt.RunID,
 			actionText,
 			capabilityRevision,
-			string(images),
+			string(images), string(raw),
 		)
 		return err
 	})

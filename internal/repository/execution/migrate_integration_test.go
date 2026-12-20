@@ -62,7 +62,7 @@ func readHistory(t *testing.T, db *sql.DB) []schemaVersion {
 
 func requireAppliedMigrations(t *testing.T, history []schemaVersion) {
 	t.Helper()
-	const latest = 18
+	const latest = 19
 	require.Len(t, history, latest+1)
 	for id, version := range history {
 		require.Equal(t, schemaVersion{
@@ -187,12 +187,14 @@ func TestUpgradeManagedMembership(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	// Assert the old event key still points to its original edited body.
-	var text string
-	err = db.Reader.QueryRowContext(t.Context(), `SELECT m.body FROM managed_members g
+	var text, binding string
+	err = db.Reader.QueryRowContext(t.Context(), `SELECT m.body,m.binding FROM managed_members g
  JOIN managed_messages m ON g.owner=m.owner AND g.message_id=m.id
- WHERE g.owner='orch-1' AND g.attempt_id=1 AND g.position=0 AND g.item_id='instruction' AND m.revision=2`).Scan(&text)
+ WHERE g.owner='orch-1' AND g.attempt_id=1 AND g.position=0
+ AND g.item_id='instruction' AND m.revision=2`).Scan(&text, &binding)
 	require.NoError(t, err)
 	require.Equal(t, "first", text)
+	require.Equal(t, "null", binding)
 	// Assert old terminal events acquire no inferred answer identity.
 	var target mo.Option[string]
 	require.NoError(t, db.Reader.QueryRowContext(t.Context(),

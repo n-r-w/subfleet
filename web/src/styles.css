@@ -772,7 +772,29 @@ details[open] > summary > .sf-chevron,
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.cm-tooltip.cm-tooltip-autocomplete > ul:has(.sf-command-item) {
+  max-height: min(280px, 55vh);
+  max-width: min(558px, 89vw);
+  font-family: var(--sf-font-sans);
+  padding: 4px;
+}
+.sf-skill-token {
+  color: color-mix(in srgb, var(--sf-accent) 54%, var(--sf-text));
+  background: color-mix(in srgb, var(--sf-accent) 12%, transparent);
+  border-radius: 4px;
+  font-family: var(--sf-font-mono);
+}
+.cm-tooltip.cm-tooltip-autocomplete > ul:has(.sf-command-item) > completion-section {
+  opacity: 1;
+  display: block;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sf-text-muted);
+  border-bottom: 1px solid var(--sf-border);
+}
 .sf-command-item {
+  padding: 4px 5px;
   display: flex;
   align-items: baseline;
   gap: 12px;
@@ -780,12 +802,19 @@ details[open] > summary > .sf-chevron,
   flex: 1;
 }
 .sf-command-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 75%;
   font-family: var(--sf-font-mono);
   font-weight: 500;
   color: var(--sf-text);
   white-space: nowrap;
 }
 .sf-command-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 12px;
   color: var(--sf-text-muted);
   margin-left: auto;

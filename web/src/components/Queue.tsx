@@ -1,15 +1,17 @@
 import { CloseOutlined, EditOutlined, PaperClipOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import { useRef } from 'react';
-import type { Controls } from '../api/types';
+import type { Chat, Controls } from '../api/types';
 import { type Edit, queueEdit, type Workbench } from '../state/useWorkbench';
 import { Attachments, uploads, useImages } from './Attachments';
-import { localCommand } from './commands';
+import { commandIntent, localCommand, promptBinding, skillIssue } from './commands';
 import { DraftEditor } from './DraftEditor';
 import { IntentButton } from './IntentButton';
 
 // The queue uses the same task and request gate as the main composer.
 interface Props {
+  // Session snapshot for typed skill edits.
+  chat: Chat;
   // Selected task.
   id: string;
   work: Workbench;
@@ -20,7 +22,7 @@ interface Props {
 }
 
 // Keep the editor in its row and its controls outside the scrolling list.
-export function Queue({ id, controls, work, disabled }: Props) {
+export function Queue({ id, controls, work, disabled, chat }: Props) {
   const { queue, paused, can_resume, queue_revision, overflow } = controls;
   const edit = work.local.edits[id];
   const picker = useRef<HTMLInputElement>(null);
@@ -46,9 +48,8 @@ export function Queue({ id, controls, work, disabled }: Props) {
           ? 'Edit hold ended. Copy your changes, then cancel and reopen.'
           : localCommand(edit.text)
             ? 'Use the main composer for this command.'
-            : files.length
-              ? images.problem(controls.images)
-              : undefined;
+            : (skillIssue(edit, chat) ??
+              (files.length ? images.problem(controls.images) : undefined));
   const blocked = disabled || !!issue || !edit || (!edit.text.trim() && !edit.images.length);
   function submit() {
     if (blocked || !edit) return;
@@ -61,6 +62,7 @@ export function Queue({ id, controls, work, disabled }: Props) {
         edit_owner: edit.owner,
         revision: edit.revision,
         text: edit.text,
+        binding: promptBinding(edit),
         image_ids: edit.images.map((img) => ('file' in img ? '' : img.id)),
       },
     });
@@ -78,7 +80,7 @@ export function Queue({ id, controls, work, disabled }: Props) {
       <DraftEditor
         text={edit.text}
         disabled={finishing}
-        change={(text) => change({ text })}
+        change={(text) => change({ text, command: commandIntent(edit, text, chat) })}
         submit={submit}
         cancel={cancel}
         attach={images.attach}

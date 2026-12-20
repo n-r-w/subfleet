@@ -28,7 +28,9 @@ func StopWithBufferedCommand(t *testing.T, s *Service, opened chat.Receipt, comm
 		c.FinishOpen = chat.Done
 		c.Record.State.Status = chat.Ready
 		c.Record.State.Controls.Capabilities.Revision = 1
-		c.Record.State.Controls.Capabilities.Commands = []chat.Command{{Name: name, Source: "extension"}}
+		c.Record.State.Controls.Capabilities.Commands = []chat.Command{
+			{Name: name, Kind: chat.Standalone, Description: "", Source: "extension"},
+		}
 		return c, nil
 	}))
 	var req chat.Request

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -120,6 +121,7 @@ func managedPeer(
 		}
 		if scenario == "commands" {
 			native.EXPECT().Command(gomock.Any(), chat.Action{
+				Binding:            mo.None[chat.PromptBinding](),
 				ID:                 "native",
 				Images:             []chat.Image{},
 				Kind:               chat.Native,

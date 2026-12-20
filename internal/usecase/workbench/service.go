@@ -167,6 +167,18 @@ func intent(c web.Command) chat.Intent {
 	} {
 		_, _ = fmt.Fprintf(h, "%d:%s", len(v), v)
 	}
+	if b, ok := c.Binding.Get(); ok {
+		_, _ = fmt.Fprintf(
+			h,
+			":binding:%d:%s:%d:%s:%d:%d",
+			len(b.Token),
+			b.Token,
+			len(b.Kind),
+			b.Kind,
+			b.Epoch,
+			b.CapabilityRevision,
+		)
+	}
 	switch c.Kind {
 	case chat.Create, chat.Send, chat.Open, chat.Rename:
 	default:

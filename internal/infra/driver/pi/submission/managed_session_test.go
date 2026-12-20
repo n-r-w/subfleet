@@ -5,6 +5,7 @@ package submission
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"log/slog"
 	"testing"
 	"time"
@@ -41,41 +42,87 @@ func TestPiGroup(t *testing.T) {
 // TestPiGroupCommands checks the managed preflight before any input barrier or prompt write.
 func TestPiGroupCommands(t *testing.T) {
 	t.Parallel()
-	// Arrange one advertised extension and an ordinary member in either position.
-	const command = "/fixture args"
-	registry := map[string]bool{"fixture": true}
-	for _, pair := range [][2]string{{"ordinary", command}, {command, "ordinary"}, {"ordinary", "/unknown"}} {
+	// Arrange a mixed registry, including a hidden extension and a template.
+	var registry nativeRegistry
+	require.NoError(
+		t,
+		json.Unmarshal(
+			[]byte(
+				`{"commands":[{"name":"fixture","source":"extension"},
+ {"name":"skill:review","source":"skill","description":"Review code"},
+ {"name":"template","source":"prompt"},{"name":"mcp","source":"extension"}]}`,
+			),
+			&registry,
+		),
+	)
+	// Act on original messages, including each member of a group.
+	caps := registry.capabilities(nativeState{}, 1)
+	// Assert only explicit extensions can run standalone.
+	require.Len(t, caps.Commands, 2)
+	require.Equal(t, "Review code", caps.Commands[1].Description)
+	require.True(t, caps.Advertises("/fixture args", "/fixture"))
+	require.False(t, caps.Advertises("/skill:review args", "/skill:review"))
+	for _, text := range []string{
+		"/fixture args", "/template body", "/mcp", "/skill:removed task", "/skill:review\ntask",
+	} {
+		_, err := registry.checkPrompt(text, false)
+		require.Error(t, err)
+	}
+	for _, text := range []string{"ordinary", "/unknown", "/skill:review task"} {
+		_, err := registry.checkPrompt(text, false)
+		require.NoError(t, err)
+	}
+	for _, pair := range [][2]string{
+		{"ordinary", "/fixture args"}, {"/fixture args", "ordinary"}, {"ordinary", "/skill:review task"},
+	} {
 		var input uc.Input
 		input.Text = pair[0]
 		input.Trailing = []uc.Prompt{{Text: pair[1], Images: nil}}
-		// Act on original messages, without a transport or an event stream.
-		err := checkManagedCommands(
-			t.Context(),
-			input,
-			func(ctx context.Context, name string) (bool, error) { return registry[name], ctx.Err() },
-		)
-		// Assert a known command rejects the entire group, not just the head.
-		if pair[1] == "/unknown" {
-			require.NoError(t, err)
-		} else {
-			require.Error(t, err)
-		}
+		require.Error(t, registry.checkManagedCommands(input))
 	}
 }
 
-// TestManagedSteeringRevision verifies a steering-only change invalidates the previous capability binding.
+// TestSkillExpansion checks that a different skill, raw invocation or changed arguments cannot prove delivery.
+func TestSkillExpansion(t *testing.T) {
+	t.Parallel()
+	// Arrange the queued Pi expansion.
+	const expanded = "<skill name=\"review\" location=\"/file\">\nbody\n</skill>\n\ntask"
+	// Act and assert the name, path and argument must all match.
+	require.True(t, matchesExpansion("/skill:review task", "/file", expanded))
+	require.False(t, matchesExpansion("/skill:other task", "/file", expanded))
+	require.False(t, matchesExpansion("/skill:review other", "/file", expanded))
+	require.False(t, matchesExpansion("/skill:review task", "/other", expanded))
+	require.False(t, matchesExpansion("/skill:review task", "/file", "/skill:review task"))
+}
+
+// TestManagedSteeringRevision verifies that steering and catalog changes invalidate earlier bindings.
 func TestManagedSteeringRevision(t *testing.T) {
 	t.Parallel()
 	// Arrange a managed session with unchanged model and command metadata.
 	events := make(chan uc.DriverEvent)
 	transport := NewTransport(nil, nil, 1, events)
 	transport.Attach(launch.Extension{}, "", true)
-	for revision := int64(1); revision <= 2; revision++ {
+	for revision := int64(1); revision <= 5; revision++ {
 		caps := transport.managed.caps
 		caps.Revision = revision
 		caps.Steer = true
-		caps.SteerImages = revision == 2
-		// Act by changing only one steering flag at a time.
+		caps.SteerImages = revision >= 2
+		// Act by changing one steering flag or one catalog property at a time.
+		if revision >= 3 {
+			entry := chat.Command{
+				Name:        "/review",
+				Source:      "fixture",
+				Kind:        chat.Standalone,
+				Description: "Review",
+			}
+			if revision >= 4 {
+				entry.Description = "Review code"
+			}
+			if revision == 5 {
+				entry.Kind = chat.PromptBound
+			}
+			caps.Commands = []chat.Command{entry}
+		}
 		result := make(chan error, 1)
 		go func() { result <- transport.replace(t.Context(), caps) }()
 		// Assert the new snapshot crosses the publication barrier.

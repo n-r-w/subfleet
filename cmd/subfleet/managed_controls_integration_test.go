@@ -60,6 +60,7 @@ func checkCodexControls(
 			images = append(images, screenshot(t, "png"))
 		}
 		r, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
+			Binding:            nil,
 			OperationId:        text,
 			Text:               text,
 			SteerAttempt:       a.AttemptId,
@@ -101,6 +102,7 @@ func checkCodexControls(
 		require.Nil(t, first.Chat.Controls.Images)
 		require.NotNil(t, first.Chat.Controls.SteerImages)
 		blocked, err := upload.QueueMessage(ctx, t, c, id, operator.WebQueuedMessage{
+			Binding:     nil,
 			OperationId: "blocked",
 			Text:        "do not split",
 		}, screenshot(t, "png"))
@@ -164,6 +166,7 @@ func checkCodexControls(
 		require.Len(t, after.Chat.Controls.Queue[0].Images, 2)
 		// Assert a tab that missed the failed claim cannot mutate the returned item.
 		stale, err := upload.EditQueuedMessage(ctx, t, c, id, *q.JSON200.ItemId, operator.WebEditMessage{
+			Binding:     nil,
 			EditOwner:   "tab",
 			ImageIds:    []string{},
 			OperationId: "old-edit",

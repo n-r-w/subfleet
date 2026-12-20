@@ -34,6 +34,7 @@ func checkReleasedEdit(
 	var data bytes.Buffer
 	require.NoError(t, png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	queued, err := upload.QueueMessage(ctx, t, c, id, operator.WebQueuedMessage{
+		Binding:     nil,
 		OperationId: "queue",
 		Text:        "later",
 	}, data.Bytes(), data.Bytes(), data.Bytes())
@@ -58,6 +59,7 @@ func checkReleasedEdit(
 	require.NotNil(t, released.Controls.Overflow)
 	require.EqualValues(t, 1, released.Controls.Images.MaxCount)
 	sent, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
+		Binding:            nil,
 		OperationId:        "image-send",
 		Text:               "look",
 		SteerAttempt:       nil,
@@ -84,6 +86,7 @@ func checkReleasedEdit(
 
 	// Act with a replacement, then change only text while keeping all original images.
 	edit := operator.WebEditMessage{
+		Binding:     nil,
 		EditOwner:   "tab",
 		OperationId: "replace",
 		Text:        "edited",
@@ -229,6 +232,7 @@ func TestWorkbenchUploadValidation(t *testing.T) {
 	} {
 		// Act through the public operation, not a decoder helper.
 		r, e := upload.QueueMessage(ctx, t, c, "absent", operator.WebQueuedMessage{
+			Binding:     nil,
 			OperationId: "invalid",
 			Text:        tc.text,
 		}, tc.files...)
@@ -293,12 +297,14 @@ func TestWorkbenchSlowUpload(t *testing.T) {
 				}
 			}
 			message := operator.WebQueuedMessage{
+				Binding:     nil,
 				OperationId: "slow",
 				Text:        "late",
 			}
 			send := slow(http.MethodPost, "messages", message)
 			queue := slow(http.MethodPost, "queue", message)
 			edit := slow(http.MethodPatch, "queue/1", operator.WebEditMessage{
+				Binding:     nil,
 				EditOwner:   "tab",
 				OperationId: "edit",
 				Text:        "late",
