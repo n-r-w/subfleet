@@ -62,7 +62,7 @@ func readHistory(t *testing.T, db *sql.DB) []schemaVersion {
 
 func requireAppliedMigrations(t *testing.T, history []schemaVersion) {
 	t.Helper()
-	const latest = 17
+	const latest = 18
 	require.Len(t, history, latest+1)
 	for id, version := range history {
 		require.Equal(t, schemaVersion{
@@ -176,7 +176,9 @@ func TestUpgradeManagedMembership(t *testing.T) {
 		`INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','coding');
  INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,1,'ready');
  INSERT INTO managed_messages(owner,id,revision,body,pending) VALUES('orch-1',4,2,'first',0);
- INSERT INTO managed_attempts(owner,id,delivery,outcome,message_id) VALUES('orch-1',1,'acknowledged','completed',4)`,
+ INSERT INTO managed_attempts(owner,id,delivery,outcome,message_id) VALUES('orch-1',1,'acknowledged','completed',4);
+ INSERT INTO managed_events(owner,attempt_id,kind,item_id,delta,tool_failed)
+ VALUES('orch-1',1,'turn_finished','',0,0)`,
 	)
 	require.NoError(t, err)
 	require.NoError(t, writer.Close())
@@ -191,6 +193,11 @@ func TestUpgradeManagedMembership(t *testing.T) {
  WHERE g.owner='orch-1' AND g.attempt_id=1 AND g.position=0 AND g.item_id='instruction' AND m.revision=2`).Scan(&text)
 	require.NoError(t, err)
 	require.Equal(t, "first", text)
+	// Assert old terminal events acquire no inferred answer identity.
+	var target mo.Option[string]
+	require.NoError(t, db.Reader.QueryRowContext(t.Context(),
+		"SELECT interrupted_answer_id FROM managed_events WHERE owner='orch-1'").Scan(&target))
+	require.True(t, target.IsNone())
 }
 
 // TestOpenUpgradesExecutionRevision checks that an existing history remains usable across migration.

@@ -160,6 +160,17 @@ func observeDelivery(_ context.Context, _ *runtimeCase, in struct {
 	return harness.ObserveDelivery(in.CWD)
 }
 
+// prepareManagedCodex supplies the case-local app-server with the shared bridge executable.
+func prepareManagedCodex(binary func() (harness.ClientExecutable, error)) step[struct{}] {
+	return func(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
+		client, err := binary()
+		if err != nil {
+			return nil, err
+		}
+		return h.codex.InstallManaged(client.Path)
+	}
+}
+
 // prepareQueuePeer installs the managed peer with the suite's shared bridge executable.
 func prepareQueuePeer(binary func() (harness.ClientExecutable, error)) step[struct{}] {
 	return func(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {

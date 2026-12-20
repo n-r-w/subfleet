@@ -1175,6 +1175,8 @@ export interface components {
              */
             message_id?: number;
             item_id: string;
+            /** @description Native item in this attempt whose answer was interrupted, not the terminal row's identity. */
+            interrupted_answer_id?: string;
             text?: string;
             delivery?: string;
             delta?: boolean;

@@ -17,6 +17,10 @@ func TestCodexFixturePeer(t *testing.T) {
 		t.Skip("subprocess entry point")
 	}
 	t.Parallel()
+	if os.Getenv("MANAGED_CLIENT") != "" {
+		codex.RunManagedPeer(t)
+		return
+	}
 	codex.RunPeer(t)
 }
 

@@ -72,7 +72,7 @@ func TestStopAfterDispatchKeepsProvisionalChatResumable(t *testing.T) {
 	require.Equal(t, execution.Dispatching, sent.Record.State.Delivery)
 
 	// Act before acknowledgment.
-	stopped := stopChat(sent.Record, nil).Record
+	stopped := stopChat(sent.Record, nil, mo.None[string]()).Record
 
 	// Assert cancellation keeps the chat openable and sendable with ProvisionalID preserved.
 	require.Equal(t, execution.Canceled, stopped.State.Delivery)
@@ -291,6 +291,7 @@ func TestSettlementBeforeEvidenceWake(t *testing.T) {
 		NonResumable: false,
 	}).ForAttempt(r.State.Version.AttemptID)
 
+	failure.InterruptedAnswerID = mo.Some("answer")
 	// Act before the actor receives the evidence wake.
 	change, err := settlementChange(sent.Record, failure)
 
@@ -298,6 +299,8 @@ func TestSettlementBeforeEvidenceWake(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, execution.Acknowledged, change.Record.State.Delivery)
 	require.Equal(t, execution.Failed, change.Record.State.Outcome.MustGet())
+	require.Equal(t, failure.InterruptedAnswerID, change.Item.InterruptedAnswerID)
+	require.Empty(t, change.Item.ID)
 	require.Equal(t, chat.Ready, change.Record.State.Status)
 	require.False(t, change.Revoke)
 }

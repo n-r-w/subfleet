@@ -153,7 +153,8 @@ func taskSlice(
  WHEN m.kind IN ('input_sent','turn_accepted','turn_finished') THEN coalesce(i.delivery,'')
  ELSE '' END,coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,''),
  coalesce(t.target_id,''),coalesce(a.diagnostic,m.diagnostic,''),
- coalesce(m.tool_id,''),coalesce(m.tool_subject,''),m.tool_args,coalesce(m.tool_failed,0),` + eventrow.Columns + `
+ coalesce(m.tool_id,''),coalesce(m.tool_subject,''),m.tool_args,coalesce(m.tool_failed,0),
+ m.interrupted_answer_id,` + eventrow.Columns + `
  FROM session_activity a
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
@@ -215,7 +216,7 @@ func taskSlice(
 			&fact.CallID,
 			&fact.Tool,
 			&fact.TargetID,
-			&fact.Diagnostic, &fact.ToolID, &fact.ToolSubject, &toolArgs, &fact.ToolFailed,
+			&fact.Diagnostic, &fact.ToolID, &fact.ToolSubject, &toolArgs, &fact.ToolFailed, &fact.InterruptedAnswerID,
 		)
 		if scanErr != nil {
 			return nil, false, fmt.Errorf("scan task activity: %w", scanErr)

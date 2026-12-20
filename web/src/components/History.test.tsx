@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { type VirtuosoHandle, VirtuosoMockContext } from 'react-virtuoso';
 import { expect, it, vi } from 'vitest';
 import type { Activity, TaskSnapshot } from '../api/types';
-import { taskState } from '../state/taskHistory';
+import { appendActivity, replaceTimeline, taskState } from '../state/taskHistory';
 import { detail } from '../test/shell';
 import { History } from './History';
 
@@ -54,6 +54,56 @@ function history() {
   );
   return { ...view, setFollowing };
 }
+
+// A separate failure must not replace the answer or attach to a later attempt.
+it('reconciles an interrupted answer live, after reload and across pages', () => {
+  // Arrange an identified stream, an intervening diagnostic and a retry using the same native ID.
+  const body = {
+    cursor: 1,
+    created_at: new Date().toISOString(),
+    kind: 'text',
+    chat: { attempt_id: 1, item_id: 'a', text: 'draft', delta: true },
+  } satisfies Activity;
+  const diagnostic: Activity = {
+    ...body,
+    cursor: 2,
+    kind: 'diagnostic',
+    chat: { attempt_id: 1, item_id: 'd', text: 'warning' },
+  };
+  const failure = {
+    ...body,
+    cursor: 3,
+    kind: 'turn_finished',
+    outcome: 'failed',
+    chat: { attempt_id: 1, item_id: '', interrupted_answer_id: 'a', error: 'fault' },
+  } satisfies Activity;
+  const retry: Activity = { ...body, cursor: 4, chat: { ...body.chat, attempt_id: 2 } };
+  const load = (timeline: Activity[]) =>
+    taskState({ ...detail, cursor: timeline.at(-1)?.cursor ?? 0, timeline } as TaskSnapshot);
+  // Act with only the newest page.
+  const page = load([failure, retry]);
+  // Assert the outcome and technical details survive independently.
+  expect(page.history.rows.toArray()).toEqual([failure, retry]);
+  // Act by loading older facts, replaying all facts or appending live.
+  const replay = load([body, diagnostic, failure, retry]);
+  const live = appendActivity(appendActivity(load([body, diagnostic]), failure), retry);
+  if (!live) throw new Error('Missing live history');
+  const older = replaceTimeline(page, page.timeline.unshift(body, diagnostic));
+  // Assert only the original body is marked, without changing its anchor or raw facts.
+  for (const state of [older, replay, live]) {
+    expect(state.history.rows.toArray()).toEqual([
+      { ...body, partial: true },
+      diagnostic,
+      failure,
+      retry,
+    ]);
+    expect(state.timeline.first()).toEqual(body);
+  }
+  // Act on an empty terminal snapshot sharing the native ID.
+  const empty = load([body, { ...failure, chat: { ...failure.chat, item_id: 'a' } }]);
+  // Assert it cannot erase the streamed text.
+  expect(empty.history.rows.first()?.chat?.text).toBe('draft');
+});
 
 // Flat thoughts reserve the same row inset as expandable activity without a false disclosure.
 it('keeps peer activity columns and shows inline thoughts and useful tool context', async () => {

@@ -1,11 +1,21 @@
 import { Map as ImmutableMap, List } from 'immutable';
 import type { Action, Activity, TaskSnapshot } from '../api/types';
 
+// Display-only attribution leaves the raw timeline and file grants untouched.
+export type HistoryRow = Activity & { partial?: boolean };
+
+// Item identities are local to the attempt, including across retries.
+function chatKey(attempt: number, id: string) {
+  return `${attempt}:${id}`;
+}
+
 export function itemKey(row: Activity) {
+  // A bodyless outcome is an independent fact, never a replacement snapshot.
+  if (row.kind === 'turn_finished' && !row.chat?.text) return String(row.cursor);
   if (row.chat?.tool_id && (row.kind === 'tool_call' || row.kind === 'tool_result'))
     return `tool:${row.chat.attempt_id}:${row.chat.tool_id}`;
   if (row.action) return `action:${row.action.id}`;
-  return row.chat?.item_id ? `${row.chat.attempt_id}:${row.chat.item_id}` : String(row.cursor);
+  return row.chat?.item_id ? chatKey(row.chat.attempt_id, row.chat.item_id) : String(row.cursor);
 }
 
 function actionCursor(action: Action) {
@@ -57,7 +67,7 @@ function combine(previous: Activity | undefined, row: Activity) {
 
 function emptyHistory(sessionCursors = ImmutableMap<string, number>()) {
   return {
-    rows: List<Activity>(),
+    rows: List<HistoryRow>(),
     indices: ImmutableMap<string, number>(),
     sessionCursors,
     settlement: undefined as number | undefined,
@@ -109,8 +119,24 @@ function project(history: ReturnType<typeof emptyHistory>, row: Activity) {
       sessionCursors,
     };
   }
+  let projected = rows.set(index, item);
+  const target = row.chat?.interrupted_answer_id;
+  // Page merges replay in cursor order, so an off-page target will resolve on prepend.
+  if (
+    target &&
+    row.chat &&
+    row.kind === 'turn_finished' &&
+    (row.outcome === 'failed' || row.outcome === 'stopped')
+  ) {
+    const position = indices.get(chatKey(row.chat.attempt_id, target));
+    if (position !== undefined) {
+      const answer = rows.get(position);
+      if (answer?.kind === 'text' && answer.chat?.text)
+        projected = projected.set(position, { ...answer, partial: true });
+    }
+  }
   return {
-    rows: rows.set(index, item),
+    rows: projected,
     indices: indices.set(key, index),
     sessionCursors,
     settlement: row.outcome ? row.cursor : history.settlement,

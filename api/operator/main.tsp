@@ -1012,6 +1012,8 @@ model WebChatItem {
   /** Stable identity of the original direct or queued instruction. */
   message_id?: int64;
   item_id: string;
+  /** Native item in this attempt whose answer was interrupted, not the terminal row's identity. */
+  interrupted_answer_id?: string;
   text?: string;
   delivery?: string;
   delta?: boolean;

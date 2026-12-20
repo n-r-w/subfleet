@@ -277,7 +277,7 @@ func (s *Service) restoreChats(ctx context.Context) error {
 			mo.None[chat.Intent](),
 			func(r ManagedRecord) (ManagedChange, error) {
 				if r.State.Stopping && r.State.HasWork() {
-					return stopChat(r, nil), nil
+					return stopChat(r, nil, mo.None[string]()), nil
 				}
 				if r.canRecover() {
 					m.pending = append(m.pending, r.Generation())

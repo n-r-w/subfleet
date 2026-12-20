@@ -131,6 +131,8 @@ type Receipt struct {
 
 // Item is a chronological update to a stable per-attempt message or verified call.
 type Item struct {
+	// InterruptedAnswerID links a terminal outcome to its unfinished answer in this attempt.
+	InterruptedAnswerID mo.Option[string]
 	// ToolID and ToolSubject identify the native tool invocation and its subject.
 	// Native tool metadata is not evidence of a verified daemon call.
 	ToolID, ToolSubject string

@@ -1437,7 +1437,10 @@ type WebChatItem struct {
 	Error     *string               `json:"error,omitempty"`
 	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
 	Images    *[]WebImage           `json:"images,omitempty"`
-	ItemId    string                `json:"item_id"`
+
+	// InterruptedAnswerId Native item in this attempt whose answer was interrupted, not the terminal row's identity.
+	InterruptedAnswerId *string `json:"interrupted_answer_id,omitempty"`
+	ItemId              string  `json:"item_id"`
 
 	// MessageId Stable identity of the original direct or queued instruction.
 	MessageId   *int64         `json:"message_id,omitempty"`

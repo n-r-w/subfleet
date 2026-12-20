@@ -188,7 +188,7 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		return ManagedChange{}, ErrStaleHandle
 	}
 	if result.Stopped && r.State.Stopping {
-		return stopChat(r, nil), nil
+		return stopChat(r, nil, e.InterruptedAnswerID), nil
 	}
 	if result.Failure != nil || result.Stopped {
 		cause := errors.Join(result.Failure, e.Cause)
@@ -196,6 +196,7 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 			cause = errors.New("assistant stopped unexpectedly")
 		}
 		c := failChat(r, cause)
+		c.Item.InterruptedAnswerID = e.InterruptedAnswerID
 		if !result.NonResumable && c.Record.State.Delivery == execution.Acknowledged {
 			c = c.retainHandle(cause)
 		}
@@ -244,21 +245,22 @@ func (r ManagedRecord) Instruction(position int) chat.Item {
 		id += ":" + strconv.FormatInt(r.Messages[position].ID, 10)
 	}
 	return chat.Item{
-		AttemptID:   r.State.Version.AttemptID,
-		ID:          id,
-		ToolID:      "",
-		ToolSubject: "",
-		ToolArgs:    nil,
-		ToolFailed:  false,
-		Images:      nil,
-		MessageID:   0,
-		Text:        "",
-		CallID:      "",
-		Tool:        "",
-		TargetID:    "",
-		Diagnostic:  "",
-		Delivery:    "",
-		Delta:       false,
+		InterruptedAnswerID: mo.None[string](),
+		AttemptID:           r.State.Version.AttemptID,
+		ID:                  id,
+		ToolID:              "",
+		ToolSubject:         "",
+		ToolArgs:            nil,
+		ToolFailed:          false,
+		Images:              nil,
+		MessageID:           0,
+		Text:                "",
+		CallID:              "",
+		Tool:                "",
+		TargetID:            "",
+		Diagnostic:          "",
+		Delivery:            "",
+		Delta:               false,
 	}
 }
 

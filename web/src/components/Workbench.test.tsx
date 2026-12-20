@@ -694,8 +694,14 @@ describe('Managed workbench', () => {
       }),
       activity(6, 'turn_steered', 'Correction', false, 6),
       activity(7, 'text', 'In progress', false, 7),
+      activity(8, 'text', 'Interrupted draft', true, 7, 'draft'),
+      {
+        ...activity(9, 'turn_finished', '', false, 7, ''),
+        chat: { attempt_id: 7, item_id: '', interrupted_answer_id: 'draft' },
+        outcome: 'stopped',
+      },
       ...['failed', 'stopped', 'completed'].map((outcome, index) => ({
-        ...activity(index + 8, 'turn_finished', `Reply ${index}`, false, index + 8),
+        ...activity(index + 10, 'turn_finished', `Reply ${index}`, false, index + 8),
         outcome,
       })),
     ];
@@ -710,7 +716,11 @@ describe('Managed workbench', () => {
     await waitFor(() => expect(screen.getByText('Reply 2')).toBeVisible());
     expect(
       screen.getAllByText('Partial').map((badge) => badge.closest('article')?.textContent),
-    ).toEqual([expect.stringContaining('Reply 0'), expect.stringContaining('Reply 1')]);
+    ).toEqual([
+      expect.stringContaining('Interrupted draft'),
+      expect.stringContaining('Reply 0'),
+      expect.stringContaining('Reply 1'),
+    ]);
     for (const state of [
       'Pending',
       'Canceled',

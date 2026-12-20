@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { Activity } from '../api/types';
-import { itemKey, type TaskState } from '../state/taskHistory';
+import { type HistoryRow, itemKey, type TaskState } from '../state/taskHistory';
 import { useTaskFiles } from '../state/useTask';
 import type { Attachment } from '../state/useWorkbench';
 import {
@@ -54,7 +54,7 @@ function finishLabel(outcome: Activity['outcome']) {
   }
 }
 
-function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activity }) {
+function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: HistoryRow }) {
   const { chat, kind } = row;
   const [expanded, setExpanded] = useState(false);
   const available = useTaskFiles(snapshot.task.id, row);
@@ -232,8 +232,10 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Activi
             </details>
           )}
         <div className="sf-message-foot">
-          {/* A separate stop or failure cannot identify which earlier text was an answer. */}
-          {kind === 'turn_finished' && (row.outcome === 'stopped' || row.outcome === 'failed') && (
+          {(row.partial ||
+            (kind === 'turn_finished' &&
+              !chat.interrupted_answer_id &&
+              (row.outcome === 'stopped' || row.outcome === 'failed'))) && (
             <span className="sf-pill">Partial</span>
           )}
           {showOutcome && <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>}

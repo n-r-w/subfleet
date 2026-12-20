@@ -51,7 +51,9 @@ type DriverState struct {
 
 // DriverEvent carries one variant and an optional durability barrier.
 type DriverEvent struct {
-	Capabilities chat.Capabilities // Updated session capabilities for CapabilitiesChanged events.
+	// InterruptedAnswerID is set only for a provider-confirmed unfinished answer at settlement.
+	InterruptedAnswerID mo.Option[string]
+	Capabilities        chat.Capabilities // Updated session capabilities for CapabilitiesChanged events.
 	// ItemID scopes normalized managed output to an attempt. A full snapshot replaces prior deltas.
 	ItemID        string
 	Delta         bool                            // True when Progress carries an incremental chunk.
@@ -74,22 +76,23 @@ type DriverEvent struct {
 // Bind candidate and active-turn barriers with ForAttempt before publishing.
 func NewBarrierEvent(kind DriverEventKind, epoch uint64) DriverEvent {
 	return DriverEvent{
-		ItemID:        "",
-		Delta:         false,
-		Kind:          kind,
-		Capabilities:  chat.Capabilities{},
-		HandleEpoch:   epoch,
-		AttemptID:     0,
-		Ack:           make(chan error, 1),
-		BackendID:     mo.None[string](),
-		Binding:       PreparedLaunch{},
-		Progress:      mo.None[execution.Progress](),
-		ProgressBatch: nil,
-		PriorTurns:    0,
-		Result:        mo.None[execution.Settlement](),
-		Cause:         nil,
-		DriverState:   DriverState{},
-		PaneScreen:    "",
+		InterruptedAnswerID: mo.None[string](),
+		ItemID:              "",
+		Delta:               false,
+		Kind:                kind,
+		Capabilities:        chat.Capabilities{},
+		HandleEpoch:         epoch,
+		AttemptID:           0,
+		Ack:                 make(chan error, 1),
+		BackendID:           mo.None[string](),
+		Binding:             PreparedLaunch{},
+		Progress:            mo.None[execution.Progress](),
+		ProgressBatch:       nil,
+		PriorTurns:          0,
+		Result:              mo.None[execution.Settlement](),
+		Cause:               nil,
+		DriverState:         DriverState{},
+		PaneScreen:          "",
 	}
 }
 
@@ -116,44 +119,46 @@ func NewLaunchBoundEvent(epoch uint64, binding PreparedLaunch) DriverEvent {
 // NewOutputEvent constructs normalized progress for the active turn.
 func NewOutputEvent(epoch uint64, progress execution.Progress) DriverEvent {
 	return DriverEvent{
-		ItemID:        "",
-		Delta:         false,
-		Kind:          Output,
-		Capabilities:  chat.Capabilities{},
-		HandleEpoch:   epoch,
-		AttemptID:     0,
-		Ack:           nil,
-		BackendID:     mo.None[string](),
-		Binding:       PreparedLaunch{},
-		Progress:      mo.Some(progress),
-		ProgressBatch: nil,
-		PriorTurns:    0,
-		Result:        mo.None[execution.Settlement](),
-		Cause:         nil,
-		DriverState:   DriverState{},
-		PaneScreen:    "",
+		InterruptedAnswerID: mo.None[string](),
+		ItemID:              "",
+		Delta:               false,
+		Kind:                Output,
+		Capabilities:        chat.Capabilities{},
+		HandleEpoch:         epoch,
+		AttemptID:           0,
+		Ack:                 nil,
+		BackendID:           mo.None[string](),
+		Binding:             PreparedLaunch{},
+		Progress:            mo.Some(progress),
+		ProgressBatch:       nil,
+		PriorTurns:          0,
+		Result:              mo.None[execution.Settlement](),
+		Cause:               nil,
+		DriverState:         DriverState{},
+		PaneScreen:          "",
 	}
 }
 
 // NewSettlementEvent reports a terminal observation after all preceding outputs.
 func NewSettlementEvent(epoch uint64, result execution.Settlement) DriverEvent {
 	return DriverEvent{
-		ItemID:        "",
-		Delta:         false,
-		Kind:          TurnSettled,
-		Capabilities:  chat.Capabilities{},
-		HandleEpoch:   epoch,
-		AttemptID:     0,
-		Ack:           nil,
-		BackendID:     mo.None[string](),
-		Binding:       PreparedLaunch{},
-		Progress:      mo.None[execution.Progress](),
-		ProgressBatch: nil,
-		PriorTurns:    0,
-		Result:        mo.Some(result),
-		Cause:         nil,
-		DriverState:   DriverState{},
-		PaneScreen:    "",
+		InterruptedAnswerID: mo.None[string](),
+		ItemID:              "",
+		Delta:               false,
+		Kind:                TurnSettled,
+		Capabilities:        chat.Capabilities{},
+		HandleEpoch:         epoch,
+		AttemptID:           0,
+		Ack:                 nil,
+		BackendID:           mo.None[string](),
+		Binding:             PreparedLaunch{},
+		Progress:            mo.None[execution.Progress](),
+		ProgressBatch:       nil,
+		PriorTurns:          0,
+		Result:              mo.Some(result),
+		Cause:               nil,
+		DriverState:         DriverState{},
+		PaneScreen:          "",
 	}
 }
 
@@ -170,22 +175,23 @@ func NewObservationLostEvent(epoch uint64, cause error) DriverEvent {
 // newDriverFailure carries a driver-classified terminal observation.
 func newDriverFailure(kind DriverEventKind, epoch uint64, cause error) DriverEvent {
 	return DriverEvent{
-		ItemID:        "",
-		Delta:         false,
-		Kind:          kind,
-		HandleEpoch:   epoch,
-		AttemptID:     0,
-		Ack:           nil,
-		Capabilities:  chat.Capabilities{},
-		BackendID:     mo.None[string](),
-		Binding:       PreparedLaunch{},
-		Progress:      mo.None[execution.Progress](),
-		ProgressBatch: nil,
-		PriorTurns:    0,
-		Result:        mo.None[execution.Settlement](),
-		Cause:         cause,
-		DriverState:   DriverState{},
-		PaneScreen:    "",
+		InterruptedAnswerID: mo.None[string](),
+		ItemID:              "",
+		Delta:               false,
+		Kind:                kind,
+		HandleEpoch:         epoch,
+		AttemptID:           0,
+		Ack:                 nil,
+		Capabilities:        chat.Capabilities{},
+		BackendID:           mo.None[string](),
+		Binding:             PreparedLaunch{},
+		Progress:            mo.None[execution.Progress](),
+		ProgressBatch:       nil,
+		PriorTurns:          0,
+		Result:              mo.None[execution.Settlement](),
+		Cause:               cause,
+		DriverState:         DriverState{},
+		PaneScreen:          "",
 	}
 }
 

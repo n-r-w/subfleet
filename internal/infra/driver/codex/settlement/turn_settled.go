@@ -55,6 +55,8 @@ type itemObservation struct {
 	segment int64
 	// completed records whether item/completed has already been emitted for this item.
 	completed bool
+	// final identifies an explicit regular answer, excluding async messages.
+	final bool
 }
 
 // asyncMessage records one async agentMessage item for deduplicated chronological settlement.
@@ -208,12 +210,13 @@ func (t *ObservedTurn) recordItem(item nativeItem, start bool) (progress executi
 		t.items[item.ID] = itemObservation{
 			segment:   owner,
 			completed: !start,
+			final:     item.isFinalAnswer(),
 		}
 	}
 	if !start && owner == t.segment {
 		t.text.record(item)
 	}
-	return item.progress(start), t.segment - owner
+	return item.observedProgress(start, t.attempt != 0), t.segment - owner
 }
 
 // settle publishes exactly one terminal result for the currently attributed native turn.
@@ -249,9 +252,36 @@ func (t *ObservedTurn) settle(
 	}
 	event := executionuc.NewSettlementEvent(epoch, result).ForAttempt(t.attempt)
 	event.ItemID = itemID
+	if t.attempt != 0 && (result.Stopped || result.Failure != nil) {
+		event.InterruptedAnswerID = t.interruptedAnswer(turn)
+	}
 	*t = ObservedTurn{}
 	event.Cause = note
 	return emit(ctx, event)
+}
+
+// interruptedAnswer refuses ambiguous starts and contrary evidence in the terminal snapshot.
+func (t ObservedTurn) interruptedAnswer(turn framing.NativeTurn) mo.Option[string] {
+	var target string
+	for id, item := range t.items {
+		if item.completed || !item.final || item.segment != t.segment {
+			continue
+		}
+		if target != "" {
+			return mo.None[string]()
+		}
+		target = id
+	}
+	if target != "" && turn.ItemsView != itemsUnloaded {
+		for _, raw := range turn.Items {
+			var item nativeItem
+			if json.Unmarshal(raw, &item) == nil && item.ID == target &&
+				(item.Status == completed || item.Delivery == asyncDelivery || (item.Phase != "" && item.Phase != finalAnswer)) {
+				return mo.None[string]()
+			}
+		}
+	}
+	return mo.EmptyableToOption(target)
 }
 
 // clone returns an independent copy of answerText so snapshot replay does not alias live slices.
@@ -397,6 +427,19 @@ type nativeItem struct {
 	Results jsontext.Value `json:"results"`
 	// Error carries item-level error details when reported.
 	Error framing.TurnError `json:"error"`
+}
+
+// isFinalAnswer excludes fallback text and out-of-band messages.
+func (i nativeItem) isFinalAnswer() bool {
+	return i.Type == agentMessage && i.Phase == finalAnswer && i.Delivery != asyncDelivery
+}
+
+// observedProgress exposes a managed start snapshot without completing its item.
+func (i nativeItem) observedProgress(start, managed bool) execution.Progress {
+	if managed && i.Type == agentMessage {
+		return i.progress(false)
+	}
+	return i.progress(start)
 }
 
 // progress translates native items without assigning a turn outcome to tool or assistant progress.

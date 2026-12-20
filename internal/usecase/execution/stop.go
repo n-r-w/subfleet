@@ -134,7 +134,7 @@ func (s *Service) stopManaged(ctx context.Context, n branch.Node, r *branch.Resu
 					r.Retained = true
 					return ManagedChange{}, cause
 				}
-				return stopChat(record, nil), nil
+				return stopChat(record, nil, mo.None[string]()), nil
 			}
 			// A content-free open preserves the previous instruction's outcome.
 			if !n.Preparing {
@@ -221,7 +221,10 @@ func (a *chatActor) interrupt(ctx context.Context, reply chan error) bool {
 		return true
 	}
 	if a.fault == nil {
-		_ = a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) { return stopChat(r, a.stopErr), nil })
+		_ = a.apply(
+			ctx,
+			func(r ManagedRecord) (ManagedChange, error) { return stopChat(r, a.stopErr, mo.None[string]()), nil },
+		)
 	}
 	return false
 }
@@ -309,7 +312,7 @@ func (a *chatActor) drain(ctx context.Context) error {
 
 // stopChat applies only to unfinished work. A terminal observation in the drain
 // keeps its original outcome, and an unsubmitted queue claim goes back first.
-func stopChat(r ManagedRecord, cause error) ManagedChange {
+func stopChat(r ManagedRecord, cause error, interruptedAnswerID mo.Option[string]) ManagedChange {
 	if !r.State.HasWork() {
 		return releaseChat(r)
 	}
@@ -330,6 +333,7 @@ func stopChat(r ManagedRecord, cause error) ManagedChange {
 		v.Outcome = mo.Some(execution.Stopped)
 		c.Event = execution.TurnFinished
 		c.Item.AttemptID = v.Version.AttemptID
+		c.Item.InterruptedAnswerID = interruptedAnswerID
 		c.FinishInput = branch.Stopped
 	}
 	return c

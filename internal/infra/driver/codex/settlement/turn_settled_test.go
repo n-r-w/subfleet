@@ -3,6 +3,7 @@
 package settlement
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"testing"
@@ -11,7 +12,58 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
+
+// TestManagedAnswerInterruption requires a unique, still open final answer.
+func TestManagedAnswerInterruption(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, phase, delivery, want string
+		complete                    bool
+	}{
+		{"final", "final_answer", "", "a", false},
+		{"commentary", "commentary", "", "", false},
+		{"fallback", "", "", "", false},
+		{"async", "final_answer", "async", "", false},
+		{"completed", "final_answer", "", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a native snapshot at start and optional completion.
+			var turn ObservedTurn
+			turn.StartManagedTurn("turn", 1)
+			var events []uc.DriverEvent
+			observe := func(method, fields string) {
+				t.Helper()
+				var frame framing.Envelope
+				frame.Method = method
+				frame.Params = jsontext.Value(`{"threadId":"thread","turnId":"turn",` + fields + `}`)
+				require.NoError(
+					t,
+					turn.Observe(t.Context(), "thread", 1, frame, func(_ context.Context, e uc.DriverEvent) error {
+						events = append(events, e)
+						return nil
+					}),
+				)
+			}
+			item := `"item":{"type":"agentMessage","id":"a","text":"draft","phase":"` + tc.phase +
+				`","delivery":"` + tc.delivery + `"}`
+			observe(framing.ItemStarted, item)
+			if tc.complete {
+				observe(framing.ItemCompleted, item)
+			}
+			// Act after an intervening diagnostic.
+			observe(framing.TurnDiagnostic, `"error":{"message":"warning"}`)
+			observe(framing.TurnCompleted, `"turn":{"id":"turn","status":"failed"}`)
+			// Assert the terminal reference is separate from the streamed body.
+			require.Equal(t, "draft", events[0].Progress.MustGet().Text)
+			last := events[len(events)-1]
+			require.Empty(t, last.ItemID)
+			require.Equal(t, tc.want, last.InterruptedAnswerID.OrEmpty())
+		})
+	}
+}
 
 // TestNativeToolProgressKeepsStatus verifies that a nonzero command exit is tool progress, not a result.
 func TestNativeToolProgressKeepsStatus(t *testing.T) {

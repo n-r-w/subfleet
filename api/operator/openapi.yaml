@@ -3063,6 +3063,9 @@ components:
           description: Stable identity of the original direct or queued instruction.
         item_id:
           type: string
+        interrupted_answer_id:
+          type: string
+          description: Native item in this attempt whose answer was interrupted, not the terminal row's identity.
         text:
           type: string
         delivery:
