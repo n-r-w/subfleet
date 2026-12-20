@@ -1,3 +1,4 @@
+import { LoadingOutlined } from '@ant-design/icons';
 import { useRef, useState } from 'react';
 import type { VirtuosoHandle } from 'react-virtuoso';
 import type { TaskState } from '../state/taskHistory';
@@ -155,20 +156,21 @@ export function Timeline({
           positions={positions}
           onFile={onFile}
           pendingMessage={pendingMessage}
-          liveProgress={liveProgress}
         />
       ) : (
         hasLive && (
           <div className="sf-history sf-timeline sf-timeline-empty-live">
-            <LiveActivityFooter
-              taskId={task.id}
-              pendingMessage={pendingMessage}
-              liveProgress={liveProgress}
-            />
+            <LiveActivityFooter taskId={task.id} pendingMessage={pendingMessage} />
           </div>
         )
       )}
       <ChatNotice chat={chat} empty={!hasEvents && !hasLive} />
+      {liveProgress && (
+        <div className="sf-chat-progress" role="status">
+          <LoadingOutlined spin />
+          <span>{liveProgress}</span>
+        </div>
+      )}
       {chat && (
         <Composer snapshot={snapshot} work={work} chat={chat} current={writable} stop={stop} />
       )}

@@ -849,7 +849,7 @@ describe('Managed composer', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Steer ↵' }));
     attempt = 12;
     changed();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Queue ↵' })).toBeEnabled());
     attempt = 13;
     changed();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeEnabled());

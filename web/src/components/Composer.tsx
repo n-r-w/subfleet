@@ -111,13 +111,19 @@ export function Composer({
         run: () => submit('command', { text, ...command }),
       };
     }
-    if (working && controls?.steer && work.sending[0] === 'steer') {
+    if (
+      working &&
+      controls?.steer &&
+      controls.can_steer &&
+      attempt_id &&
+      work.sending[0] === 'steer'
+    ) {
       const issue = invalidSkill ?? images.problem(controls.steer_images);
       return {
         label: 'Steer',
         intent: `steer:${version}:${attempt_id}`,
         issue,
-        disabled: disabled || blank || !!issue || !controls.can_steer || !attempt_id,
+        disabled: disabled || blank || !!issue,
         run: () =>
           submit('steer', {
             binding,
@@ -137,8 +143,10 @@ export function Composer({
     return {
       label: working ? 'Queue' : 'Send',
       hint:
-        working && work.sending[0] === 'steer' && !controls?.steer
-          ? 'Steer unavailable here · queues for next turn'
+        working && work.sending[0] === 'steer'
+          ? !controls?.steer
+            ? 'Steer unavailable here · queues for next turn'
+            : 'Turn starting · queues for next turn'
           : undefined,
       intent: `${kind}:${version}:${attempt_id}`,
       issue,
