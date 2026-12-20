@@ -5,7 +5,8 @@ import {
   DownloadOutlined,
   ExportOutlined,
 } from '@ant-design/icons';
-import { Button, message, Segmented } from 'antd';
+import { App as AntApp, Button, Segmented } from 'antd';
+import { useId } from 'react';
 import { Link } from 'react-router';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
@@ -77,6 +78,10 @@ export function Download({ token, compact = false, onFailure }: DownloadProps) {
   );
 }
 
+// Confirmation shown when the viewer copies text without manual recovery.
+const COPY_SUCCESS = 'Copied';
+
+// Renders file actions and navigation for standalone and drawer previews.
 export function FileViewerHeader({
   file,
   error,
@@ -89,11 +94,12 @@ export function FileViewerHeader({
   onBack,
   onClose,
 }: HeaderProps) {
-  const [notice, context] = message.useMessage();
+  const { message } = AntApp.useApp();
+  const copyNotice = useId();
   const { copy, manualDialog } = useCopyText();
   const handleCopy = async (value: string) => {
-    notice.destroy();
-    if (await copy(value)) void notice.success('Copied');
+    message.destroy(copyNotice);
+    if (await copy(value)) void message.success({ key: copyNotice, content: COPY_SUCCESS });
   };
   const path = file?.path ?? error?.path;
   const origin = file?.origin ?? error?.origin;
@@ -113,7 +119,6 @@ export function FileViewerHeader({
   const name = file?.name ?? path?.split('/').pop() ?? 'File viewer';
   return (
     <header className="sf-viewer-header">
-      {context}
       {manualDialog}
       <div className="sf-viewer-row">
         {onBack ? (

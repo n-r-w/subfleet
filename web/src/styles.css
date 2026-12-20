@@ -453,6 +453,13 @@ details[open] > summary > .sf-chevron,
   background: var(--sf-surface);
 }
 
+.sf-lifecycle-confirmation > p {
+  margin: 0;
+}
+.sf-lifecycle-confirmation > p + p {
+  margin-block-start: 4px;
+}
+
 .sf-work [role="alert"]:not(.ant-alert) {
   padding: 8px;
 }

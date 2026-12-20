@@ -71,6 +71,7 @@ describe('standalone viewer', () => {
     expect(writeText).toHaveBeenLastCalledWith(file.text);
   });
 
+  // Successful copy uses the app's toast position; a denied copy replaces it with manual recovery.
   it('replaces prior success with selected manual text when the next copy fails', async () => {
     // Arrange a successful path copy followed by a denied file copy.
     const writeText = vi
@@ -79,8 +80,13 @@ describe('standalone viewer', () => {
       .mockRejectedValueOnce(new Error('Denied'));
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     open(Response.json(file));
+    // Act by copying the file path.
     fireEvent.click(await screen.findByText(file.path));
-    await waitFor(() => expect(screen.getByText('Copied')).toBeVisible());
+
+    // Assert the visible confirmation uses the shared top offset.
+    const copied = await screen.findByText('Copied');
+    expect(copied).toBeVisible();
+    expect(copied.closest('.ant-message-top')).toHaveStyle('--notification-top: 44px');
 
     // Act before the previous confirmation expires.
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));

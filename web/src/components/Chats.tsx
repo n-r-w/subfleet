@@ -312,10 +312,10 @@ export function Chats({
           </Button>
         )}
       </div>
-      {(!archived || archivedCount > 0) && (
+      {archivedCount > 0 && (
         <footer className="sf-archive-footer">
           <Button
-            block
+            block={!archived}
             size="small"
             type="text"
             danger={archived}

@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
 import { browse, detail, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
 import { formatShortTime, formatTimestamp } from '../utils/format';
+import { FeedbackProvider } from './FeedbackProvider';
 import { MonitorShell } from './MonitorShell';
 
 const SAMPLE_SESSIONS: WebSessionSummary[] = [
@@ -79,16 +80,18 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={['/sessions/sf-cached-1']}>
-          <Link to="/sessions/other">switch session</Link>
-          <Link to="/sessions/sf-cached-1">return to session</Link>
-          <Routes>
-            <Route
-              path="/sessions/:sessionId"
-              element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-            />
-          </Routes>
-        </MemoryRouter>
+        <FeedbackProvider>
+          <MemoryRouter initialEntries={['/sessions/sf-cached-1']}>
+            <Link to="/sessions/other">switch session</Link>
+            <Link to="/sessions/sf-cached-1">return to session</Link>
+            <Routes>
+              <Route
+                path="/sessions/:sessionId"
+                element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </FeedbackProvider>
       </QueryClientProvider>,
     );
     return client;
@@ -1557,7 +1560,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     );
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <RouterProvider router={router} />
+        <FeedbackProvider>
+          <RouterProvider router={router} />
+        </FeedbackProvider>
       </QueryClientProvider>,
     );
     resize(400);

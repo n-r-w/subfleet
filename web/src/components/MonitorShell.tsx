@@ -272,7 +272,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
 
   return (
     <div className="sf-app-shell">
-      {lifecycle.noticeHolder}
       <LifecycleModal lifecycle={lifecycle} />
       <TopBar
         connectionState={connectionState}

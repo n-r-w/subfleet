@@ -24,7 +24,7 @@ Give operators fast, safe cleanup of the Web Workbench sidebar by separating rev
 ### In scope
 - Archiving, restoring, and permanently deleting individual managed chats and external sessions.
 - Project-level archiving, restoring, and permanent deletion from project headers in `Project` grouping (including collapsed groups and `Unknown project`), operating on backend project membership rather than current sidebar filters or pagination.
-- Dedicated Archive mode in the left sidebar entered from a pinned footer control, with a pinned `Empty archive` control in Archive mode when non-empty.
+- Dedicated Archive mode in the left sidebar, with pinned `Archive` and `Empty archive` footer controls in their respective modes when the archive is nonempty.
 - Active-list search hint linking to Archive matches when active search is non-empty.
 - Read-only viewing of archived items in the main pane with bottom-bar restore and delete actions; restoring an item or project exits Archive mode and activates the restored item in the active workspace.
 - Confirmation flows differentiating idle items from running items with active work or subagents, with truthful wording for external CLI processes.
@@ -43,13 +43,13 @@ Give operators fast, safe cleanup of the Web Workbench sidebar by separating rev
 
 ### Functional Requirements
 - [X] FRQ.01: Managed chats, external sessions, and entire project groups can be archived, restored from Archive, and permanently deleted.
-- [X] FRQ.02: The left sidebar provides a pinned `Archive` entry in its footer showing the total archived item count. Activating it switches the left sidebar into Archive mode with a `Back to chats` control, search, and project grouping over archived items only, distinguishing an empty archive (`Archive is empty`) from zero search matches (`No matching archived items` with a clear action).
+- [X] FRQ.02: In Active mode, the left sidebar shows a pinned `Archive` entry with the total archived item count only when that count is greater than zero. Activating the entry switches the sidebar into Archive mode with search and project grouping over archived items only. That mode distinguishes an empty archive (`Archive is empty`) from zero search matches (`No matching archived items` with a clear action) and keeps `Back to chats` available when empty.
 - [X] FRQ.03: Hovering or focusing a row in the left sidebar replaces the timestamp in-place (without shifting row layout) with a single `⋯` menu button.
   - In the active workspace list, the row `⋯` menu contains `Rename` (for managed chats only), `Archive`, a separator, and `Delete permanently`.
   - In Archive mode, the row `⋯` menu contains `Restore`, a separator, and `Delete permanently`.
 - [X] FRQ.04: The header of an open non-archived chat or external session provides a `⋯` menu button on the right (visually separated from `Stop` when present) containing `Archive` and `Delete permanently`, omitting `Rename` because inline rename already sits next to the title of managed chats. External sessions omit managed-only controls (`Rename`, `Stop`, composer).
 - [X] FRQ.05: Opening an archived item displays its full history in read-only mode: the header shows an `Archived` badge without duplicate restore/delete buttons or rename controls, and the bottom area shows a bar stating the item is archived with `Restore chat` / `Restore session` (primary) and `Delete` (danger) actions.
-- [X] FRQ.06: Archiving an idle (non-running) item or an all-idle project executes immediately without a confirmation dialog and displays a non-blocking toast with an `Undo` action positioned in the main pane so it does not obstruct the sidebar `Archive` footer button. Clicking `Undo` restores the exact archived item or batch.
+- [X] FRQ.06: Archiving an idle (non-running) item or an all-idle project executes immediately without a confirmation dialog and displays a non-blocking toast with an `Undo` action centered just below the top bar, clear of the sidebar footer, composer, and Activity panel. Clicking `Undo` restores the exact archived item or batch.
 - [X] FRQ.07: Permanently deleting an idle individual item is available from both the active list and the Archive, and requires confirmation via a compact inline `Popconfirm` anchored to the triggering row, header, or archived-bar control.
 - [X] FRQ.08: Archiving or permanently deleting an item or project that has active managed execution or active Subfleet subagents requires confirmation via a `Modal` dialog that names the target, warns that active managed chats and active Subfleet subagents will be stopped first, and offers `Stop & Archive` or `Stop & Delete`. When external sessions with active subagents are included, the dialog explicitly notes that external CLI processes are not closed by Subfleet.
 - [X] FRQ.09: Every delete and active-archive confirmation explicitly states that repository files and local changes on disk will not be affected.
@@ -78,9 +78,9 @@ Give operators fast, safe cleanup of the Web Workbench sidebar by separating rev
 
 ## Critical Scenarios
 - SCN.01: Idle item archive and Undo (`FRQ.01`, `FRQ.03`, `FRQ.06`, `FRQ.10`).
-  - Precondition: Operator has project `ideas` with idle managed chats `hi` (selected) and `New chat`.
+  - Precondition: Operator has project `ideas` with idle managed chats `hi` (selected) and `New chat`; the archive is empty, so the `Archive` footer is hidden.
   - Trigger: Operator hovers `hi`, opens `⋯`, and clicks `Archive`.
-  - Expected: `hi` disappears immediately from the active list, `Archive` footer count increments by 1, selection moves to `New chat` in `ideas`, and a toast `Archived "hi"` with `Undo` appears in the main pane without covering the sidebar footer. Clicking `Undo` restores `hi` to `ideas`.
+  - Expected: `hi` disappears immediately from the active list, the `Archive` footer appears with a count of 1, and selection moves to `New chat` in `ideas`. A toast `Archived "hi"` with `Undo` appears centered just below the top bar. Clicking `Undo` restores `hi` to `ideas` and hides the footer again.
 - SCN.02: Browse, inspect, and restore from Archive activates item (`FRQ.02`, `FRQ.05`, `FRQ.15`).
   - Precondition: Archive contains an archived managed chat `Prototype CLI flags for export`.
   - Trigger: Operator clicks `Archive` in the sidebar footer, selects the archived chat, reads its transcript, and clicks `Restore chat` in the bottom bar (or `Restore` in the row `⋯` menu).
@@ -116,7 +116,7 @@ Give operators fast, safe cleanup of the Web Workbench sidebar by separating rev
 - SCN.10: Empty archive (`FRQ.02`, `FRQ.12`).
   - Precondition: Archive contains 2 archived items and Active list contains 5 active items.
   - Trigger: Operator opens Archive mode and clicks `Empty archive` in the sidebar footer, then confirms in `Modal`.
-  - Expected: `Modal` confirms removing all 2 archived items without affecting active chats or repository files. On confirm, Archive becomes empty (`Archive is empty`), the `Empty archive` footer control disappears, and the 5 active items remain intact.
+  - Expected: `Modal` confirms removing all 2 archived items without affecting active chats or repository files. On confirm, Archive becomes empty (`Archive is empty`), the `Empty archive` footer control disappears, and the 5 active items remain intact. `Back to chats` returns to Active mode without an `Archive` footer.
 - SCN.11: Collapsed project header indicators with project menu (`FRQ.14`, `NRQ.01`).
   - Precondition: Project `agent-rules-improvement` is collapsed and contains a failed chat and an unread completed item.
   - Trigger: Operator views, hovers, and opens `⋯` on the collapsed project header.

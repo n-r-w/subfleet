@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { notification } from 'antd';
+import { App as AntApp } from 'antd';
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
@@ -107,10 +107,7 @@ export function useTaskLifecycle({
   const client = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const [notice, noticeHolder] = notification.useNotification({
-    placement: 'bottomRight',
-    bottom: 56,
-  });
+  const { notification: notice } = AntApp.useApp();
   const [confirmation, setConfirmation] = useState<LifecycleConfirmation>();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -388,7 +385,6 @@ export function useTaskLifecycle({
   }
 
   return {
-    noticeHolder,
     confirmation,
     busy,
     item,

@@ -6,11 +6,20 @@ import { action, alpha, beta, fleet, project } from '../test/lifecycle';
 import { ALPHA_PROJECT, browse, StubEventSource } from '../test/shell';
 import { connect, typeText } from '../test/workbench';
 
-// Archive search is discoverable even when active search has no results.
-it('preserves the query when following Archive matches and distinguishes the empty states', async () => {
-  // Arrange an archived-only match.
-  fleet([alpha, { ...beta, archived: true }]);
+// Archive entry follows the total count, and Archive search distinguishes its empty states.
+it('shows the Archive footer only when nonempty and preserves the Archive match query', async () => {
+  // Arrange two active chats and no archived items.
+  fleet();
   browse();
+  await screen.findByRole('button', { name: 'Actions for Neighbor' });
+  expect(screen.queryByRole('button', { name: /^Archive/ })).toBeNull();
+
+  // Act by archiving the chat that will only match in Archive.
+  await action('Actions for Neighbor', 'Archive');
+
+  // Assert the footer now advertises the archived item.
+  await screen.findByRole('button', { name: 'Archive 1' });
+
   // Act through active search and the Archive match hint.
   fireEvent.change(screen.getByRole('textbox', { name: 'Search chats' }), {
     target: { value: 'neighbor' },
@@ -23,13 +32,20 @@ it('preserves the query when following Archive matches and distinguishes the emp
   fireEvent.change(search, { target: { value: 'missing' } });
   await screen.findByText('No matching archived items');
   fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
-  // Act and assert the destructive footer flow.
-  fireEvent.click(await screen.findByRole('button', { name: /Empty archive/ }));
+  // Act through the destructive footer flow.
+  fireEvent.click(await screen.findByRole('button', { name: 'Empty archive 1' }));
   const dialog = await screen.findByRole('dialog');
   expect(dialog).toHaveTextContent(/active.*unaffected/i);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Empty archive' }));
   await screen.findByText('Archive is empty');
   expect(screen.queryByRole('button', { name: /Empty archive/ })).toBeNull();
+
+  // Act by returning from an emptied Archive.
+  fireEvent.click(screen.getByRole('button', { name: /Back to chats/ }));
+
+  // Assert the Active footer is hidden again.
+  await screen.findByRole('button', { name: 'Actions for Plan migration' });
+  expect(screen.queryByRole('button', { name: /^Archive/ })).toBeNull();
 });
 
 // An idle archive selects the visible neighbor; Undo returns keyboard focus to the restored chat.
@@ -46,8 +62,12 @@ it('archives from the row, navigates to a neighbor, and activates and focuses on
       'page',
     ),
   );
-  // Act and assert the one-shot focus after restore.
-  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+  // Assert Undo is presented in a notification at the shared top-center offset.
+  const undo = await screen.findByRole('button', { name: 'Undo' });
+  expect(undo.closest('.ant-notification-top')).toHaveStyle('--notification-top: 44px');
+
+  // Act on Undo and assert the restored chat receives focus.
+  fireEvent.click(undo);
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ }),
@@ -235,7 +255,10 @@ it('deletes only archived project items', async () => {
   // Arrange a project with an active and an archived task.
   const { items, calls } = fleet([alpha, { ...beta, archived: true }]);
   browse();
+  // Act by entering Archive and assert its destructive footer control is compact.
   fireEvent.click(await screen.findByRole('button', { name: /^Archive/ }));
+  expect(screen.getByRole('button', { name: 'Empty archive 1' })).not.toHaveClass('ant-btn-block');
+
   // Act through the Archive project menu.
   await action('Actions for alpha-repo', 'Delete archived');
   const dialog = await screen.findByRole('dialog');

@@ -211,6 +211,7 @@ export function LifecycleModal({ lifecycle }: { lifecycle: TaskLifecycle }) {
     <Modal
       open
       title={title}
+      classNames={{ body: 'sf-lifecycle-confirmation' }}
       okText={button}
       okButtonProps={{ danger: !archived }}
       confirmLoading={busy}

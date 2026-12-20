@@ -4,6 +4,7 @@ import { ConfigProvider } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { vi } from 'vitest';
+import { FeedbackProvider } from '../components/FeedbackProvider';
 import { MonitorShell } from '../components/MonitorShell';
 
 export class StubEventSource {
@@ -117,25 +118,28 @@ export const detail = {
   has_more: false,
 };
 
+// Renders the workbench with its production feedback and test-local routing and cache.
 export function browse(path = '/') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
-        <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 50 }}>
-          <MemoryRouter initialEntries={[path]}>
-            <Routes>
-              <Route
-                path="/sessions/:sessionId"
-                element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-              />
-              <Route
-                path="/:section?/:taskId?/sessions?/:sessionId?"
-                element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-              />
-            </Routes>
-          </MemoryRouter>
-        </VirtuosoMockContext.Provider>
+        <FeedbackProvider>
+          <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 50 }}>
+            <MemoryRouter initialEntries={[path]}>
+              <Routes>
+                <Route
+                  path="/sessions/:sessionId"
+                  element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+                />
+                <Route
+                  path="/:section?/:taskId?/sessions?/:sessionId?"
+                  element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </VirtuosoMockContext.Provider>
+        </FeedbackProvider>
       </ConfigProvider>
     </QueryClientProvider>,
   );
