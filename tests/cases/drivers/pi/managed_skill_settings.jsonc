@@ -20,25 +20,10 @@
     {"id":"skill","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"skill","text":"/skill:review queued","binding":{"epoch":"{{steps.catalog.response.body.chat.epoch}}","capability_revision":"{{steps.catalog.response.body.chat.controls.capability_revision}}","token":"/skill:review","kind":"prompt_bound"}},"headers":{"Content-Type":"application/json"},"images":[]}},
     {"id":"skill-check","kind":"verify","handler":"Verify","request":{"actual":"{{steps.skill.response}}","mode":"partial","expected":{"status":202}}},
     {"id":"release","kind":"publish","handler":"WriteReloadFile","request":{"path":"finish","content":"go"}},
-    // Assert the first outcome survives and the new capability revision fences the skill before any native write.
-    {"id":"refused","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT delivery||':'||outcome FROM managed_attempts ORDER BY id","expected":{"values":["acknowledged:completed","refused:failed"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
-    {"id":"held","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
-    {"id":"held-check","kind":"verify","handler":"Verify","request":{"actual":"{{steps.held.response}}","mode":"partial","expected":{"status":200,"body":{"chat":{"status":"ready","can_send":true,"attempt_id":2,"delivery":"refused","controls":{"capability_revision":2,"effective":{"thinking":"low"},"paused":true,"queue":[{"id":2,"revision":2,"text":"/skill:review queued"}]}}}}}},
-    {"id":"before","kind":"verify","handler":"QueueWrites","request":{}},
-    {"id":"before-check","kind":"verify","handler":"Verify","request":{"actual":"{{steps.before.response}}","mode":"partial","expected":[{"text":"start","images":0}]}},
-    // Act by reselecting the same skill on the original item using the refreshed binding.
-    {"id":"pause","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue/pause","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"pause","revision":2,"edit_owner":"owner","item_id":2},"headers":{"Content-Type":"application/json"}}},
-    {"id":"pause-check","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pause.response}}","mode":"partial","expected":{"status":202}}},
-    {"id":"edit","kind":"action","handler":"HTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}/queue/2","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"edit","revision":2,"edit_owner":"owner","image_ids":[],"text":"/skill:review queued","binding":{"epoch":"{{steps.held.response.body.chat.epoch}}","capability_revision":"{{steps.held.response.body.chat.controls.capability_revision}}","token":"/skill:review","kind":"prompt_bound"}},"headers":{"Content-Type":"application/json"},"images":[]}},
-    {"id":"edit-check","kind":"verify","handler":"Verify","request":{"actual":"{{steps.edit.response}}","mode":"partial","expected":{"status":202}}},
-    // Assert editing alone leaves the queue held for explicit recovery.
-    {"id":"fixed","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
-    {"id":"fixed-check","kind":"verify","handler":"Verify","request":{"actual":"{{steps.fixed.response}}","mode":"partial","expected":{"status":200,"body":{"chat":{"controls":{"paused":true,"can_resume":true,"queue":[{"id":2,"revision":3}]}}}}}},
-    // Act by resuming the corrected queue.
-    {"id":"resume","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue/resume","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"resume","revision":"{{steps.fixed.response.body.chat.controls.queue_revision}}"},"headers":{"Content-Type":"application/json"}}},
-    {"id":"resume-check","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resume.response}}","mode":"partial","expected":{"status":202}}},
-    // Assert one acknowledged recovery attempt and exactly one native skill write.
-    {"id":"accepted","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","expected":{"values":["acknowledged","refused","acknowledged"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
+    // Assert both turns reach the peer without a refusal, edit or explicit resume.
+    {"id":"accepted","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT delivery||':'||coalesce(outcome,'') FROM managed_attempts ORDER BY id","expected":{"values":["acknowledged:completed","acknowledged:"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
+    {"id":"updated","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
+    {"id":"updated-check","kind":"verify","handler":"Verify","request":{"actual":"{{steps.updated.response}}","mode":"partial","expected":{"status":200,"body":{"chat":{"attempt_id":2,"delivery":"acknowledged","controls":{"capability_revision":2,"effective":{"thinking":"low"},"paused":false,"queue":[]}}}}}},
     {"id":"writes","kind":"verify","handler":"QueueWrites","request":{}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}}
   ],

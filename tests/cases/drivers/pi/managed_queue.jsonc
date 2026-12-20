@@ -69,22 +69,31 @@
     {"id":"scope-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope.response}}","mode":"partial","expected":{"status":200}}},
     {"id":"stop","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/stops","body":{"operation_id":"stop","task_id":"{{steps.create.response.body.task_id}}","scope_token":"{{steps.scope.response.body.scope_token}}"},"headers":{"Content-Type":"application/json"}}},
     {"id":"stop-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","mode":"partial","expected":{"status":202}}},
-    {"id":"released","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT status FROM managed_conversations","expected":{"values":["released"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
+    // Wait for stop cleanup too: release alone does not clear the send exclusion.
+    {"id":"released","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT status FROM managed_conversations WHERE NOT EXISTS (SELECT 1 FROM stop_exclusions)","expected":{"values":["released"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
     {"id":"stale","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue/cancel-edit","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"stale","edit_owner":"one","item_id":4,"revision":1},"headers":{"Content-Type":"application/json"}}},
     {"id":"stale-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stale.response}}","mode":"partial","expected":{"status":409}}},
     {"id":"final","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
     {"id":"final-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.final.response}}","mode":"partial","expected":{"status":200}}},
     {"id":"recovery","kind":"verify","handler":"Verify","request":{"mode":"partial","actual":"{{steps.final.response.body}}","expected":{"chat":{"controls":{"paused":true,"can_resume":true,"queue":[{"id":4}]}}}}},
-    // Act with a retained skill before reopening, then send ordinary text.
+    // Act by sending a retained skill directly on the released chat.
     {"id":"bound","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"bound","text":"/skill:review check","binding":{"epoch":"{{steps.final.response.body.chat.epoch}}","capability_revision":"{{steps.final.response.body.chat.controls.capability_revision}}","token":"/skill:review","kind":"prompt_bound"}},"images":[]}},
-    // Assert admission conflicts without reserving another attempt.
-    {"id":"bound-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.bound.response}}","mode":"partial","expected":{"status":409,"body":{"field":"binding"}}}},
-    {"id":"unchanged","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","expected":{"values":["acknowledged","refused","acknowledged"]}}},
+    // Assert the reopened peer receives the skill once.
+    {"id":"bound-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.bound.response}}","mode":"partial","expected":{"status":202}}},
+    {"id":"delivered","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT delivery FROM managed_attempts ORDER BY id","expected":{"values":["acknowledged","refused","acknowledged","acknowledged"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
+    {"id":"skill-write","kind":"verify","handler":"QueueWrites","request":{}},
+    {"id":"skill-check","kind":"verify","handler":"Verify","request":{"actual":"{{steps.skill-write.response}}","expected":[{"text":"/skill:review check","images":0}]}},
+    // Arrange another release to exercise ordinary Send independently.
+    {"id":"scope2","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","task":"{{steps.create.response.body.task_id}}"}},
+    {"id":"scope2-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope2.response}}","mode":"partial","expected":{"status":200}}},
+    {"id":"stop2","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/stops","body":{"operation_id":"stop2","task_id":"{{steps.create.response.body.task_id}}","scope_token":"{{steps.scope2.response.body.scope_token}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"stop2-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop2.response}}","mode":"partial","expected":{"status":202}}},
+    {"id":"released2","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT status FROM managed_conversations WHERE NOT EXISTS (SELECT 1 FROM stop_exclusions)","expected":{"values":["released"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
     // Act: ordinary Send may still reopen directly.
     {"id":"ordinary","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"ordinary","text":"continue"},"images":[]}},
     // Assert the new handle acknowledges the next attempt.
     {"id":"ordinary-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.ordinary.response}}","mode":"partial","expected":{"status":202}}},
-    {"id":"reopened","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT delivery FROM managed_attempts WHERE id=4","expected":{"values":["acknowledged"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
+    {"id":"reopened","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT delivery FROM managed_attempts WHERE id=5","expected":{"values":["acknowledged"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
     // Assert durable FIFO, revisions, attachment counts, and one input row per member.
     {"id":"members","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT m.id||':'||m.revision||':'||json_array_length(m.images)||':'||m.pending FROM managed_members g JOIN managed_messages m ON m.id=g.message_id AND m.owner=g.owner JOIN managed_events e ON e.owner=g.owner AND e.attempt_id=g.attempt_id AND e.item_id=g.item_id AND e.kind='input_sent' WHERE g.attempt_id=3 ORDER BY g.position"}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}}

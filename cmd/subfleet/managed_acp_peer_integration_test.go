@@ -252,11 +252,16 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			// Assert native command isolation and the exact ordinary text and image, once per attempt.
 			require.Equal(t, "native", p["sessionId"])
 			parts := p["prompt"].([]any)
-			if parts[0].(map[string]any)["text"] == "/compact" {
-				require.Len(t, parts, 1)
+			standaloneCompact := parts[0].(map[string]any)["text"] == "/compact"
+			promptBoundCompact := len(parts) == 2 && parts[1].(map[string]any)["text"] == "/compact"
+			if standaloneCompact || promptBoundCompact {
+				if standaloneCompact {
+					require.Len(t, parts, 1)
+				}
 				require.Len(t, managedCall(t, t.Context(), client, "workflow_find", map[string]any{})["runs"], 1)
 				if scenario == "command-failure" {
-					text("⚠ agent executor error: compact failed")
+					reply(map[string]string{"stopReason": "refusal"})
+					continue
 				}
 				after := options()
 				if scenario == "fixed" {

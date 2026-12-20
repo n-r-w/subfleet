@@ -572,14 +572,23 @@ describe('Managed workbench', () => {
     expect(screen.queryByText('Resume chat')).toBeNull();
     // Act: type an advertised skill while the catalog has no live handle.
     typeText(field, '/skill:review details');
-    // Assert a content-free reopen replaces Send only for the bound draft.
-    expect(screen.getByRole('button', { name: /Reopen chat/ })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: /Send/ })).toBeNull();
+    // Assert Send submits the retained binding without a separate open action.
+    expect(screen.queryByRole('button', { name: /Reopen chat/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    await waitFor(() =>
+      expect(sent).toMatchObject([
+        {
+          text: '/skill:review details',
+          binding: { token: '/skill:review', kind: 'prompt_bound' },
+        },
+      ]),
+    );
+    // Act with ordinary text on the same released snapshot.
     typeText(field, 'continue');
     const send = screen.getByRole('button', { name: /Send/ });
     expect(send).toBeEnabled();
     fireEvent.click(send);
-    await waitFor(() => expect(sent).toEqual([expect.objectContaining({ text: 'continue' })]));
+    await waitFor(() => expect(sent).toMatchObject([{}, { text: 'continue' }]));
   });
 
   it('merges a tool result into its own call without losing arguments or grouping a different attempt', async () => {

@@ -283,7 +283,10 @@ func (s State) BindPrompt(kind string, r *Request) bool {
 // CheckPrompts fences a frozen group against changes before the first native write.
 func (s State) CheckPrompts(messages []Message) error {
 	for _, m := range messages {
-		if m.Binding != s.Prompt(m.Text) {
+		// Reopening or changing settings can rotate guards without changing the invocation.
+		old, had := m.Binding.Get()
+		now, has := s.Prompt(m.Text).Get()
+		if had != has || (had && (old.Token != now.Token || old.Kind != now.Kind)) {
 			return ErrStalePrompt
 		}
 	}

@@ -28,7 +28,8 @@ func TestWorkbenchACP(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{
 		"tool", "discovery", "disconnect", "refusal", "late-tool", "controls", "clamp", "load", "wrong-id",
-		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored", "command-failure", "echo", "switch",
+		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored",
+		"generic-command-failure", "echo", "switch",
 		"fixed", "generic-controls", "generic-approval", "generic-ignored", "generic-load",
 		"steer", "startup-retry", "startup-late", "startup-listed", "startup-cancel",
 	} {
@@ -52,6 +53,65 @@ func startACPDaemon(t *testing.T, ctx context.Context, path string) (*operator.C
 		cancel()
 		require.NoError(t, <-done)
 	}
+}
+
+// checkACPCommand exercises standalone ACP commands on generic profiles and prompt-bound skills on Antigravity ACP.
+func checkACPCommand(
+	t *testing.T,
+	ctx context.Context,
+	client *operator.ClientWithResponses,
+	id, scenario string,
+	generic bool,
+	v *operator.WebTaskResponse,
+	msg operator.WebMessage,
+	wait func(func(*operator.WebTaskResponse) bool) *operator.WebTaskResponse,
+	settled func(*operator.WebTaskResponse) bool,
+) (*operator.WebTaskResponse, bool) {
+	t.Helper()
+	c := v.Chat.Controls
+	if generic {
+		native := msg
+		native.OperationId, native.Text, native.Command = "compact", "/compact", new("/compact")
+		native.Epoch, native.CapabilityRevision = &v.Chat.Epoch, &c.CapabilityRevision
+		r, e := upload.SendMessage(ctx, t, client, id, native)
+		require.NoError(t, e)
+		require.NotNil(t, r.JSON202, string(r.Body))
+		v = wait(settled)
+		operation, e := client.GetOperationWithResponse(ctx, "compact")
+		require.NoError(t, e)
+		if scenario == "command-failure" {
+			require.Equal(t, "failed", operation.JSON200.Disposition)
+			require.Nil(t, v.Chat.Delivery)
+			return v, true
+		}
+		require.Equal(t, "completed", operation.JSON200.Disposition)
+		require.Empty(t, v.Chat.Controls.Commands)
+		require.Nil(t, v.Chat.Delivery)
+		return v, false
+	}
+	require.Equal(t, operator.WebNativeCommandKindPromptBound, c.Commands[0].Kind)
+	denied := msg
+	denied.OperationId, denied.Text, denied.Command = "compact-denied", "/compact", new("/compact")
+	denied.Epoch, denied.CapabilityRevision = &v.Chat.Epoch, &c.CapabilityRevision
+	rejected, e := upload.SendMessage(ctx, t, client, id, denied)
+	require.NoError(t, e)
+	require.NotNil(t, rejected.JSON409, string(rejected.Body))
+
+	skill := msg
+	skill.OperationId, skill.Text = "compact", "/compact"
+	skill.Binding = &operator.WebPromptBinding{
+		Token:              "/compact",
+		Kind:               operator.WebPromptBindingKindPromptBound,
+		Epoch:              v.Chat.Epoch,
+		CapabilityRevision: c.CapabilityRevision,
+	}
+	r, e := upload.SendMessage(ctx, t, client, id, skill)
+	require.NoError(t, e)
+	require.NotNil(t, r.JSON202, string(r.Body))
+	v = wait(settled)
+	require.Equal(t, "completed", string(*v.Chat.Outcome))
+	require.Empty(t, v.Chat.Controls.Commands)
+	return v, false
 }
 
 func checkWorkflowSwitch(
@@ -151,6 +211,9 @@ func checkACPHistory(t *testing.T, timeline []operator.WebTaskActivity) {
 		case "tool_call":
 			value = *item.Chat.Tool
 		case "turn_finished":
+			if lastID == "" {
+				continue
+			}
 			require.Equal(t, lastID, item.Chat.ItemId)
 			finalID, finalText = item.Chat.ItemId, *item.Chat.Text
 			continue
@@ -379,26 +442,12 @@ orchestrator:
 	}
 	var images [][]byte
 	if scenario == "controls" || scenario == "clamp" || scenario == "command-failure" || scenario == "fixed" {
-		// Act via a standalone native command, then change the next turn's configuration.
-		native := msg
-		native.OperationId, native.Text, native.Command = "compact", "/compact", new("/compact")
-		native.Epoch, native.CapabilityRevision = &v.Chat.Epoch, &c.CapabilityRevision
-		r, e := upload.SendMessage(ctx, t, client, id, native)
-		require.NoError(t, e)
-		require.NotNil(t, r.JSON202, string(r.Body))
-		v = wait(settled)
-		operation, e := client.GetOperationWithResponse(ctx, "compact")
-		require.NoError(t, e)
-		if scenario == "command-failure" {
-			require.Equal(t, "failed", operation.JSON200.Disposition)
-			require.Nil(t, v.Chat.Delivery)
+		next, done := checkACPCommand(t, ctx, client, id, scenario, generic, v, msg, wait, settled)
+		if done {
 			return
 		}
-		require.Equal(t, "completed", operation.JSON200.Disposition)
-		// Assert command replacement, no ordinary turn, and confirmed image support.
+		v = next
 		c = v.Chat.Controls
-		require.Empty(t, c.Commands)
-		require.Nil(t, v.Chat.Delivery)
 		require.NotNil(t, c.Images)
 		if scenario == "fixed" {
 			require.Empty(t, c.Models)
@@ -508,14 +557,17 @@ orchestrator:
 		require.Equal(t, "completed", string(*v.Chat.Outcome))
 	}
 	require.Equal(t, "acknowledged", *v.Chat.Delivery)
-	var inputs int
+	var inputs []string
 	for _, item := range v.Timeline {
 		if item.Kind == "input_sent" {
-			inputs++
-			require.Equal(t, "message", *item.Chat.Text)
+			inputs = append(inputs, *item.Chat.Text)
 		}
 	}
-	require.Equal(t, 1, inputs)
+	if !generic && (scenario == "controls" || scenario == "clamp" || scenario == "fixed") {
+		require.Equal(t, []string{"/compact", "message"}, inputs)
+	} else {
+		require.Equal(t, []string{"message"}, inputs)
+	}
 	if scenario == "fixed" {
 		return
 	}

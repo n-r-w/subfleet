@@ -92,15 +92,6 @@ export function Composer({
         run: () => stop.request(true),
       };
     const binding = promptBinding(draft);
-    // A retained skill cannot cross the new session epoch. Keep the draft for reselection.
-    if (binding && chat.status === 'released' && chat.can_open)
-      return {
-        label: 'Reopen chat',
-        intent: `open:${version}`,
-        hint: 'Select the skill again after reopening',
-        disabled,
-        run: () => void work.run({ kind: 'open', task: id }),
-      };
     const invalidSkill = skillIssue(draft, chat);
     if (command && !binding) {
       const stale =

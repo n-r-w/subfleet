@@ -262,7 +262,22 @@ func TestPromptAdmission(t *testing.T) {
 	// Assert direct Send carries the original guard, including through the final barrier.
 	req.Binding = admitted.Record.Messages[0].Binding
 	require.True(t, req.Binding.IsSome())
-	admitted.Record.State.Controls.Capabilities.Commands = nil
+	// Act across a reopen and a settings refresh without changing the skill.
+	state := &admitted.Record.State
+	state.Epoch++
+	state.Controls.Capabilities.Revision++
+	// Assert the frozen skill still passes, but ordinary text cannot become a skill.
+	require.NoError(t, state.CheckPrompts(admitted.Record.Messages))
+	ordinary := admitted.Record.Messages[0]
+	ordinary.Binding = mo.None[chat.PromptBinding]()
+	require.ErrorIs(t, state.CheckPrompts([]chat.Message{ordinary}), chat.ErrStalePrompt)
+
+	// Act with a changed kind, then remove the skill before the final barrier.
+	state.Controls.Capabilities.Commands = []chat.Command{
+		{Name: "/review", Source: "peer", Kind: chat.Standalone, Description: "Review"},
+	}
+	require.ErrorIs(t, state.CheckPrompts(admitted.Record.Messages), chat.ErrStalePrompt)
+	state.Controls.Capabilities.Commands = nil
 	_, err = inputBarrier(admitted.Record, mo.None[string]())
 	require.ErrorIs(t, err, chat.ErrStalePrompt)
 	// Arrange the store returning the final decision rejection to the actor.
