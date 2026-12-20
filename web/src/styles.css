@@ -309,6 +309,7 @@ details[open] > summary > .sf-chevron,
   background: var(--sf-surface-hover);
 }
 .sf-card[aria-current="page"],
+.sf-session-card[data-selected="true"],
 .sf-session-card[aria-current="true"] {
   background: var(--sf-surface-active);
   box-shadow: inset 3px 0 var(--sf-accent);
@@ -1094,10 +1095,10 @@ details[open] > summary > .sf-chevron,
   border-top: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent);
 }
 .sf-nested {
-  border-left: 2px solid var(--sf-border);
-  padding-left: 4px;
+  padding-left: 0;
 }
 .sf-session-card {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
@@ -1111,6 +1112,50 @@ details[open] > summary > .sf-chevron,
   border-radius: 0;
   cursor: pointer;
   overflow-wrap: anywhere;
+}
+.sf-session-select {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sf-session-select::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.sf-session-meta {
+  flex-wrap: wrap;
+}
+.sf-session-toggle {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--sf-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.sf-session-toggle:hover {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+.sf-session-toggle[aria-expanded="true"] > .sf-chevron {
+  transform: rotate(90deg);
+}
+.sf-session-toggle .sf-count {
+  margin-inline-start: 0;
 }
 .sf-session-card:where([data-active="true"]) {
   color: var(--sf-text);

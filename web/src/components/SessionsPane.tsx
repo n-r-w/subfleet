@@ -9,9 +9,41 @@ import {
   formatShortTime,
   formatTimestamp,
 } from '../utils/format';
+import { Chevron } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import { SearchSelect } from './SearchSelect';
 import { SessionStatus } from './SessionStatus';
+
+interface SubtreeStats {
+  descendantCount: number;
+  activeDescendants: number;
+  failedDescendants: number;
+  hasSelectedDescendant: boolean;
+}
+
+// Compute descendant counts and status summaries for each row in DFS pre-order.
+function computeSubtreeStats(
+  rows: { session: WebSessionSummary; depth: number }[],
+  selectedSessionId?: string,
+): SubtreeStats[] {
+  return rows.map((row, index) => {
+    let descendantCount = 0;
+    let activeDescendants = 0;
+    let failedDescendants = 0;
+    let hasSelectedDescendant = false;
+    for (let j = index + 1; j < rows.length; j++) {
+      const next = rows[j];
+      if (!next || next.depth <= row.depth) break;
+      descendantCount += 1;
+      if (isActiveStatus(next.session.status)) activeDescendants += 1;
+      if (next.session.outcome === 'failed' || next.session.status === 'error') {
+        failedDescendants += 1;
+      }
+      if (next.session.id === selectedSessionId) hasSelectedDescendant = true;
+    }
+    return { descendantCount, activeDescendants, failedDescendants, hasSelectedDescendant };
+  });
+}
 
 interface SessionsPaneProps {
   homePath?: string;
@@ -33,6 +65,8 @@ export function SessionsPane({
   const [sort, setSort] = useState<SessionSort>('active');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
+  const [overrides, setOverrides] = useState<Map<string, boolean>>(() => new Map());
+  const filtering = search.trim() !== '' || status !== 'all';
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase();
     const matchingSessions = sessions.filter((session) => {
@@ -50,6 +84,42 @@ export function SessionsPane({
     });
     return sessionRows(matchingSessions, sort);
   }, [sessions, sort, search, status, workflows]);
+  const visibleRows = useMemo(() => {
+    const stats = computeSubtreeStats(rows, selectedSessionId);
+    const result: {
+      session: WebSessionSummary;
+      depth: number;
+      stats: SubtreeStats;
+      expanded: boolean;
+    }[] = [];
+    let collapsedDepth: number | null = null;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const rowStats = stats[i];
+      if (!row || !rowStats) continue;
+      if (collapsedDepth !== null) {
+        if (row.depth > collapsedDepth) continue;
+        collapsedDepth = null;
+      }
+      const hasChildren = rowStats.descendantCount > 0;
+      const expanded =
+        !hasChildren ||
+        filtering ||
+        (overrides.has(row.session.id)
+          ? Boolean(overrides.get(row.session.id))
+          : rowStats.activeDescendants > 0 || rowStats.hasSelectedDescendant);
+      result.push({ session: row.session, depth: row.depth, stats: rowStats, expanded });
+      if (hasChildren && !expanded) collapsedDepth = row.depth;
+    }
+    return result;
+  }, [rows, selectedSessionId, filtering, overrides]);
+  function toggleBranch(id: string, currentlyExpanded: boolean) {
+    setOverrides((prev) => {
+      const next = new Map(prev);
+      next.set(id, !currentlyExpanded);
+      return next;
+    });
+  }
   const active = sessions.some((s) => isActiveStatus(s.status));
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -116,7 +186,7 @@ export function SessionsPane({
         </div>
       )}
       <ul className="sf-scroll sf-session-list" aria-label="Subagents">
-        {rows.map(({ session, depth }) => {
+        {visibleRows.map(({ session, depth, stats, expanded }) => {
           const last = session.latest_activity_at;
           const running = isActiveStatus(session.status);
           const run = running ? workflows?.get(session.id) : undefined;
@@ -124,26 +194,33 @@ export function SessionsPane({
           const end = running ? now : Date.parse(last);
           const elapsed = formatElapsed(end - Date.parse(session.created_at));
           const path = session.physical_cwd || session.cwd;
+          const selected = session.id === selectedSessionId;
+          const hasChildren = stats.descendantCount > 0;
           return (
             <li
               key={session.id}
               className={depth ? 'sf-nested' : undefined}
-              style={{ marginInlineStart: Math.min(depth, 4) * 14 }}
+              style={{ marginInlineStart: Math.min(depth, 4) * 16 }}
             >
-              <button
-                type="button"
+              <div
                 className="sf-session-card"
                 data-active={running}
-                aria-current={session.id === selectedSessionId ? 'true' : undefined}
-                onClick={() => onSelectSession(session.id)}
+                data-selected={selected ? 'true' : undefined}
               >
-                <span className="sf-row">
-                  <EntityIcon kind="subagent" />
-                  <strong className="sf-sess-desc" title={headline}>
-                    {headline}
-                  </strong>
-                </span>
-                <span className="sf-row">
+                <button
+                  type="button"
+                  className="sf-session-select"
+                  aria-current={selected ? 'true' : undefined}
+                  onClick={() => onSelectSession(session.id)}
+                >
+                  <span className="sf-row">
+                    <EntityIcon kind="subagent" />
+                    <strong className="sf-sess-desc" title={headline}>
+                      {headline}
+                    </strong>
+                  </span>
+                </button>
+                <div className="sf-row sf-session-meta">
                   <SessionStatus session={session} />
                   <Tag color="purple">{session.agent}</Tag>
                   {session.has_write_fault && (
@@ -151,7 +228,44 @@ export function SessionsPane({
                       storage fault
                     </Tag>
                   )}
-                </span>
+                  {hasChildren && (
+                    <button
+                      type="button"
+                      className="sf-session-toggle"
+                      aria-expanded={expanded}
+                      aria-label={`${expanded ? 'Collapse' : 'Expand'} ${stats.descendantCount} nested subagents`}
+                      title={`${stats.descendantCount} nested subagents`}
+                      onClick={() => toggleBranch(session.id, expanded)}
+                    >
+                      <Chevron />
+                      <span className="sf-count">{stats.descendantCount}</span>
+                    </button>
+                  )}
+                  {hasChildren &&
+                    !expanded &&
+                    (stats.activeDescendants > 0 || stats.failedDescendants > 0) && (
+                      <span className="sf-group-indicators">
+                        {stats.activeDescendants > 0 && (
+                          <span
+                            className="sf-pill sf-running"
+                            data-state="active"
+                            title={`${stats.activeDescendants} active`}
+                          >
+                            {stats.activeDescendants}
+                          </span>
+                        )}
+                        {stats.failedDescendants > 0 && (
+                          <span
+                            className="sf-pill"
+                            data-state="failed"
+                            title={`${stats.failedDescendants} failed`}
+                          >
+                            {stats.failedDescendants}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                </div>
                 {run && (
                   <span
                     className="sf-session-stage"
@@ -179,7 +293,7 @@ export function SessionsPane({
                   </time>
                   <span title="Elapsed time">{elapsed}</span>
                 </span>
-              </button>
+              </div>
             </li>
           );
         })}

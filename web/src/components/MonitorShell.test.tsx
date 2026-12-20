@@ -1079,14 +1079,17 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const activity = within(await screen.findByRole('complementary', { name: 'Activity' }));
     // Assert the original assignment remains in history, but is no longer active.
     const card = within(
-      (await activity.findByRole('list')).querySelector(
-        'button[aria-current="true"]',
-      ) as HTMLElement,
+      (await activity.findByRole('list'))
+        .querySelector('button[aria-current="true"]')
+        ?.closest('.sf-session-card') as HTMLElement,
     );
     expect(card.queryByText('audit · plan')).toBeNull();
     expect(card.queryByText(/other · plan/)).toBeNull();
     const sibling = within(
-      activity.getByRole('list').querySelector('button:not([aria-current])') as HTMLElement,
+      activity
+        .getByRole('list')
+        .querySelector('button.sf-session-select:not([aria-current])')
+        ?.closest('.sf-session-card') as HTMLElement,
     );
     expect(sibling.getByText('other · plan')).toHaveAttribute('data-state', 'active');
     expect(activity.queryByText(/orchestrate|legacy/)).toBeNull();

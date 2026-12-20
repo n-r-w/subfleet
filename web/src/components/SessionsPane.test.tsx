@@ -52,20 +52,20 @@ describe('SessionsPane', () => {
         onSelectSession={select}
       />,
     );
-    const cards = within(screen.getByRole('list')).getAllByRole('button');
-    expect(cards).toHaveLength(3);
-    for (const card of cards) expect(card.querySelector('[data-entity="subagent"]')).toBeVisible();
-    expect(cards[0]).toHaveAccessibleName(/^coder/);
-    expect(cards[0]).toHaveTextContent('completed');
-    expect(cards[0]).not.toHaveTextContent(/idle|sf-1|by orchestrator|\/repo/);
+    const items = within(screen.getByRole('list')).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    for (const item of items) expect(item.querySelector('[data-entity="subagent"]')).toBeVisible();
+    expect(items[0]).toHaveTextContent(/^coder/);
+    expect(items[0]).toHaveTextContent('completed');
+    expect(items[0]).not.toHaveTextContent(/idle|sf-1|by orchestrator|\/repo/);
     expect(screen.queryByText(/orch-1/)).toBeNull();
 
     const child = screen.getByRole('button', { name: /sf-2/ });
-    expect(cards[1]).toBe(child);
+    expect(items[1]).toContainElement(child);
     expect(child).toHaveAttribute('aria-current', 'true');
-    expect(child).toHaveTextContent('storage fault');
-    expect(child).toHaveTextContent('/other');
-    expect(cards[2]).toHaveTextContent('stopped by you');
+    expect(items[1]).toHaveTextContent('storage fault');
+    expect(items[1]).toHaveTextContent('/other');
+    expect(items[2]).toHaveTextContent('stopped by you');
     fireEvent.click(child);
     expect(select).toHaveBeenCalledWith('sf-2');
   });
@@ -89,9 +89,9 @@ describe('SessionsPane', () => {
     );
     const change = (label: string, value: string) =>
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
-    const first = () => within(screen.getByRole('list')).getAllByRole('button')[0];
+    const first = () => within(screen.getByRole('list')).getAllByRole('listitem')[0];
     expect(first()).toHaveTextContent('Analyze');
-    expect(first()).toHaveAccessibleName(/^Analyze.*Scout/);
+    expect(first()).toHaveTextContent(/Analyze.*Scout/);
     expect(first()).not.toHaveTextContent('sf-2');
     change('Search subagents', 'SF-2');
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
@@ -116,14 +116,82 @@ describe('SessionsPane', () => {
     expect(matches).toHaveLength(2);
     for (const match of matches) expect(match).not.toHaveClass('sf-nested');
     change('Search subagents', '');
-    expect(screen.getByRole('button', { name: /Analyze.*failed/i }).closest('li')).toHaveClass(
-      'sf-nested',
-    );
+    // Completed subtree collapses by default; expanding reveals the nested failed child.
+    fireEvent.click(screen.getByRole('button', { name: /Expand 1 nested subagents/ }));
+    expect(
+      screen
+        .getAllByRole('listitem')
+        .find((item) => /Analyze.*failed/i.test(item.textContent ?? '')),
+    ).toHaveClass('sf-nested');
     fireEvent.mouseDown(status);
     fireEvent.click(screen.getByRole('option', { name: 'Failed' }));
-    fireEvent.click(screen.getByRole('button', { name: /Analyze.*failed/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
     expect(select).toHaveBeenCalledWith('sf-3');
     expect(screen.queryByText('Scout')).toBeNull();
+  });
+
+  // Verifies multi-level nesting collapses finished branches by default, expands active ones, and toggles independently.
+  it('collapses finished nested trees by default across multiple levels and shows compact status indicators', () => {
+    // Arrange a 3-level completed tree and a 2-level tree with an active child.
+    const select = vi.fn();
+    render(
+      <SessionsPane
+        sessions={[
+          makeSession({ id: 'root-done', description: 'Root done', outcome: 'completed' }),
+          makeSession({
+            id: 'mid-done',
+            parent_session_id: 'root-done',
+            description: 'Mid done',
+            outcome: 'completed',
+          }),
+          makeSession({
+            id: 'leaf-fail',
+            parent_session_id: 'mid-done',
+            description: 'Leaf fail',
+            outcome: 'failed',
+          }),
+          makeSession({ id: 'root-live', description: 'Root live', outcome: 'completed' }),
+          makeSession({
+            id: 'child-live',
+            parent_session_id: 'root-live',
+            description: 'Child live',
+            status: 'running',
+            outcome: undefined,
+          }),
+        ]}
+        onSelectSession={select}
+      />,
+    );
+
+    // Assert finished 3-level subtree is collapsed with a compact failed count, while active subtree is expanded.
+    expect(screen.getByText('Root done')).toBeVisible();
+    expect(screen.queryByText('Mid done')).toBeNull();
+    expect(screen.queryByText('Leaf fail')).toBeNull();
+    expect(screen.getByText('Root live')).toBeVisible();
+    expect(screen.getByText('Child live')).toBeVisible();
+    const rootDoneItem = screen.getByText('Root done').closest('li') as HTMLElement;
+    expect(within(rootDoneItem).getByTitle('1 failed')).toHaveTextContent('1');
+
+    // Act by expanding the top completed node; its nested completed child stays collapsed until expanded.
+    fireEvent.click(
+      within(rootDoneItem).getByRole('button', { name: /Expand 2 nested subagents/ }),
+    );
+    expect(select).not.toHaveBeenCalled();
+    expect(screen.getByText('Mid done')).toBeVisible();
+    expect(screen.queryByText('Leaf fail')).toBeNull();
+
+    // Act by expanding the second level to reveal the third-level leaf.
+    const midItem = screen.getByText('Mid done').closest('li') as HTMLElement;
+    fireEvent.click(within(midItem).getByRole('button', { name: /Expand 1 nested subagents/ }));
+    expect(screen.getByText('Leaf fail')).toBeVisible();
+
+    // Act by collapsing the active branch and asserting its compact active indicator appears.
+    const rootLiveItem = screen.getByText('Root live').closest('li') as HTMLElement;
+    fireEvent.click(
+      within(rootLiveItem).getByRole('button', { name: /Collapse 1 nested subagents/ }),
+    );
+    expect(screen.queryByText('Child live')).toBeNull();
+    expect(within(rootLiveItem).getByTitle('1 active')).toHaveTextContent('1');
   });
 
   it('keeps elapsed time next to last activity and only advances live sessions', () => {
@@ -138,7 +206,9 @@ describe('SessionsPane', () => {
     const done = makeSession({ id: 'sf-2', latest_activity_at: '2026-12-17T10:10:15Z' });
     render(<SessionsPane sessions={[live, done]} onSelectSession={vi.fn()} />);
     function timing(session: WebSessionSummary) {
-      const card = within(screen.getByRole('button', { name: new RegExp(session.id) }));
+      const card = within(
+        screen.getByRole('button', { name: new RegExp(session.id) }).closest('li') as HTMLElement,
+      );
       return card.getByText(formatShortTime(session.latest_activity_at)).parentElement;
     }
     expect(timing(live)).toHaveTextContent('59s');
