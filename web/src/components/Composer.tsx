@@ -18,8 +18,6 @@ import { WorkflowPicker } from './WorkflowPicker';
 const empty: Draft = { text: '', images: [] };
 // The single effective submission route for the current draft.
 interface Action {
-  // Non-blocking explanation when the preferred delivery mode is unsupported.
-  hint?: string;
   label: string;
   intent: string;
   disabled: boolean;
@@ -111,27 +109,25 @@ export function Composer({
         run: () => submit('command', { text, ...command }),
       };
     }
-    if (
-      working &&
-      controls?.steer &&
-      controls.can_steer &&
-      attempt_id &&
-      work.sending[0] === 'steer'
-    ) {
-      const issue = invalidSkill ?? images.problem(controls.steer_images);
+    if (working && controls?.steer && work.sending[0] === 'steer') {
+      const immediate = !!(controls.can_steer && attempt_id);
+      const issue =
+        invalidSkill ?? images.problem(immediate ? controls.steer_images : controls.images);
       return {
         label: 'Steer',
-        intent: `steer:${version}:${attempt_id}`,
+        intent: `${immediate ? 'steer' : 'queue'}:${version}:${attempt_id}`,
         issue,
         disabled: disabled || blank || !!issue,
         run: () =>
-          submit('steer', {
-            binding,
-            text,
-            epoch,
-            capability_revision: controls.capability_revision,
-            steer_attempt: attempt_id,
-          }),
+          immediate
+            ? submit('steer', {
+                binding,
+                text,
+                epoch,
+                capability_revision: controls.capability_revision,
+                steer_attempt: attempt_id,
+              })
+            : submit('queue', { text, binding }),
       };
     }
     const issue =
@@ -142,10 +138,6 @@ export function Composer({
     const kind = working ? 'queue' : 'send';
     return {
       label: working ? 'Queue' : 'Send',
-      hint:
-        working && work.sending[0] === 'steer' && !controls?.steer
-          ? 'Steer unavailable here · queues for next turn'
-          : undefined,
       intent: `${kind}:${version}:${attempt_id}`,
       issue,
       disabled: disabled || blank || !!issue || (!working && !can_send),
@@ -249,7 +241,6 @@ export function Composer({
             />
           )}
           <div className="sf-submit">
-            {action.hint && <span role="note">{action.hint}</span>}
             <IntentButton
               key={action.intent}
               intent={action.intent}

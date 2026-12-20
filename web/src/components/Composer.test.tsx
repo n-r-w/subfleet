@@ -720,10 +720,8 @@ describe('Managed composer', () => {
     supported = false;
     changed();
     await screen.findByText('Queue ↵');
-    // Assert only the ordinary fallback action explains its timing.
+    // Assert unsupported steering switches cleanly to Queue without extra toolbar notes.
     expect(screen.queryByText('Steer ↵')).toBeNull();
-    expect(screen.getByRole('note')).toBeVisible();
-    typeText(screen.getByLabelText('Instruction'), '/new');
     expect(screen.queryByRole('note')).toBeNull();
   });
 
@@ -849,7 +847,7 @@ describe('Managed composer', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Steer ↵' }));
     attempt = 12;
     changed();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Queue ↵' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeEnabled());
     attempt = 13;
     changed();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Steer ↵' })).toBeEnabled());
