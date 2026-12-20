@@ -140,7 +140,7 @@ type ManagedServices struct {
 	Workflows ManagedWorkflow
 }
 
-// ChatSignals wakes observers and exposes failed durability barriers.
+// ChatSignals wakes observers and exposes unresolved managed execution faults.
 type ChatSignals interface {
 	CallCommitted(string)
 	PublishChatFault(chat.State)

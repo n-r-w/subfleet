@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { get, set } from 'idb-keyval';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, fetchReceipt, submit } from '../api/client';
+import { ApiError, submit } from '../api/client';
 import type { Intent, Receipt } from '../api/types';
 import type { TaskState } from './taskHistory';
 import { usePreference } from './usePreference';
+import { useReceiptPolling } from './useReceiptPolling';
 import {
   blocking,
   blocksOpen,
@@ -42,7 +43,12 @@ const liveKey = 'subfleet:live-tab';
 // Tab-local recovery state and managed mutations used by Workbench views.
 export type Workbench = ReturnType<typeof useWorkbench>;
 
-export function useWorkbench(live: boolean, snapshot?: TaskState) {
+// Owns the editable workbench state and its tab-local recovery journal.
+export function useWorkbench(
+  live: boolean,
+  snapshot: TaskState | undefined,
+  onDeleted: (ids: string[]) => void,
+) {
   const client = useQueryClient();
   const [storageError, setStorageError] = useState<string>();
   const [ready, setReady] = useState(false);
@@ -330,56 +336,16 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
     }
   }, [snapshot, local.pending, reconcile]);
 
-  useEffect(() => {
-    if (!live) {
-      // Reconcile on reconnect even if a POST is still hung on the old connection.
-      sending.current.clear();
-      return;
-    }
-    if (!Object.keys(local.pending).length) return;
-    const controller = new AbortController();
-    const timers = new Map<string, ReturnType<typeof setTimeout>>();
-    async function check(op: Operation) {
-      if (controller.signal.aborted) return;
-      if (!sending.current.has(op.id)) {
-        try {
-          const receipt = await fetchReceipt(op.id, controller.signal);
-          if (controller.signal.aborted) return;
-          if (
-            !op.receipt ||
-            receipt.disposition !== 'admitted' ||
-            receipt.delivery === 'acknowledged'
-          ) {
-            reconcile(op, receipt);
-            return;
-          }
-        } catch (error) {
-          if (controller.signal.aborted) return;
-          // Even a 404 cannot prove that the original request won't arrive.
-          const key = keyOf(op.intent);
-          if (error instanceof ApiError && error.status === 404) {
-            const state = current.current;
-            if (!op.error && !op.receipt && state.pending[op.id] === op) {
-              void save({
-                ...state,
-                pending: { ...state.pending, [op.id]: { ...op, error: 'Receipt not found yet.' } },
-              });
-              return;
-            }
-          } else report(key, error as Error);
-        }
-      }
-      timers.set(
-        op.id,
-        setTimeout(() => void check(op), op.receipt ? 3000 : 1500),
-      );
-    }
-    for (const op of Object.values(local.pending)) void check(op);
-    return () => {
-      controller.abort();
-      for (const timer of timers.values()) clearTimeout(timer);
-    };
-  }, [live, local.pending, reconcile, report, save]);
+  useReceiptPolling({
+    live,
+    pending: local.pending,
+    current,
+    sending,
+    reconcile,
+    report,
+    save,
+    onDeleted,
+  });
 
   const enabled = ready && live && !storageError;
   async function run(intent: Intent, retry?: Operation) {

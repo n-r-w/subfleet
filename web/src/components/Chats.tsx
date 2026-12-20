@@ -188,8 +188,8 @@ export function Chats({
                     <Chevron />
                     <EntityIcon kind="project" />
                     <span className="sf-group-name">{project.name}</span>{' '}
-                    {(totals.get(key) ?? 0) > 1 && (
-                      <span className="sf-count">{totals.get(key)}</span>
+                    {((archived && closed) || (totals.get(key) ?? 0) > 1) && (
+                      <span className="sf-count">{totals.get(key) ?? hidden.length}</span>
                     )}
                     {hiddenActivity &&
                       (hiddenActivity.activeCount > 0 ||
@@ -296,7 +296,12 @@ export function Chats({
           </Button>
         )}
         {!archived && search.trim() && filters.q === search.trim() && !!first?.archive_matches && (
-          <Button type="link" size="small" onClick={() => chatList.openArchive(true)}>
+          <Button
+            className="sf-archive-match"
+            type="link"
+            size="small"
+            onClick={() => chatList.openArchive(true)}
+          >
             {first.archive_matches} {first.archive_matches === 1 ? 'match' : 'matches'} in Archive →
           </Button>
         )}

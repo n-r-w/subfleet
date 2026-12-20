@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { notification } from 'antd';
-import { createElement, useEffect, useRef, useState } from 'react';
+import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
   ApiError,
@@ -74,10 +74,15 @@ export function itemHasActiveWork(task: TaskCard) {
   return !task.archived && (task.status === 'working' || task.waiting || task.active_count > 0);
 }
 
+// Exclusion conflicts can carry zero counters without requiring a stop.
+function hasWork(counts: WorkCounts) {
+  return counts.running_chats > 0 || counts.active_subagents > 0;
+}
+
 // A live conflict supersedes the earlier item or project preview.
 export function requiresStop(action: LifecycleConfirmation) {
   if (action.kind === 'empty') return false;
-  if (action.counts) return action.counts.running_chats > 0 || action.counts.active_subagents > 0;
+  if (action.counts) return hasWork(action.counts);
   return 'task' in action && itemHasActiveWork(action.task);
 }
 
@@ -86,12 +91,14 @@ export function useTaskLifecycle({
   chatList,
   selected,
   project,
+  archived,
   dismiss,
   reconcileDeleted,
 }: {
   chatList: ReturnType<typeof useChatList>;
   selected?: string;
   project?: string;
+  archived?: boolean;
   dismiss: () => void;
   reconcileDeleted: (ids: string[], previous?: SidebarView) => void;
 }) {
@@ -122,6 +129,51 @@ export function useTaskLifecycle({
     if (request && location.key !== request.from && !requestMatches) setRequest(undefined);
   }, [location.key, request, requestMatches]);
 
+  const sidebar = useRef<{
+    /** Last committed view of the selected root. */
+    view: SidebarView;
+    /** Active filter identity, distinct from list data refreshes. */
+    filters: typeof chatList.filters;
+    /** List pages before the latest render. */
+    pages: typeof chatList.list.data;
+    /** Last confirmed state for the selected root. */
+    archived?: boolean;
+    /** Visible order before a list refresh removed the selected row. */
+    beforeRemoval?: SidebarView;
+  }>(undefined);
+  const archiveRedirect = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    const current = view.current;
+    const previous = sidebar.current?.view.selected === selected ? sidebar.current : undefined;
+    const sameFilters = previous?.filters === chatList.filters;
+    const visible = current.rows.some(({ id }) => id === selected);
+    // The list can finish refreshing before the snapshot proves why the row vanished.
+    const beforeRemoval =
+      sameFilters && !visible
+        ? (previous.beforeRemoval ??
+          (previous.pages !== chatList.list.data &&
+          previous.view.rows.some(({ id }) => id === selected)
+            ? previous.view
+            : undefined))
+        : undefined;
+    sidebar.current = {
+      view: current,
+      filters: chatList.filters,
+      pages: chatList.list.data,
+      archived: archived ?? previous?.archived,
+      beforeRemoval,
+    };
+    if (archiveRedirect.current !== location.key) archiveRedirect.current = undefined;
+    if (
+      selected &&
+      !chatList.archived &&
+      !previous?.filters.archived &&
+      archived &&
+      previous?.archived === false
+    )
+      redirectArchived([selected], beforeRemoval ?? previous.view);
+  });
+
   function requestActivation(task: string, kind: 'focus' | 'rename') {
     const token = ++requestId.current;
     setRequest({ token, task, kind, from: latest.current.locationKey });
@@ -146,6 +198,14 @@ export function useTaskLifecycle({
     const list = previous.selected === current.selected ? previous : current;
     const next = neighbor(list, removed);
     void navigate(next ? taskPath(next.id) : '/', { replace: true });
+  }
+
+  function redirectArchived(ids: string[], previous: SidebarView) {
+    const key = latest.current.locationKey;
+    const current = view.current.selected;
+    if (!current || !ids.includes(current) || archiveRedirect.current === key) return;
+    archiveRedirect.current = key;
+    redirectRemoved(ids, previous);
   }
 
   async function restore(target: TaskCard | LifecycleProject, batch?: string[]) {
@@ -194,6 +254,13 @@ export function useTaskLifecycle({
     });
   }
 
+  function reportMutationFailure(error: unknown) {
+    setConfirmation(undefined);
+    report(error);
+    // Stopping can have completed before a later step failed.
+    refresh();
+  }
+
   async function run(action: LifecycleConfirmation, stopActive: boolean) {
     if (busyRef.current) return;
     const previous = view.current;
@@ -207,7 +274,7 @@ export function useTaskLifecycle({
           const result = await (single
             ? archiveTask(action.task.id, stopActive)
             : archiveProject(action.summary.project.key, stopActive));
-          redirectRemoved(result.task_ids, previous);
+          redirectArchived(result.task_ids, previous);
           refresh(result.task_ids);
           if (!stopActive) undo(single ? action.task : action.summary.project, result.task_ids);
           break;
@@ -226,13 +293,26 @@ export function useTaskLifecycle({
       }
       setConfirmation(undefined);
     } catch (error) {
-      if (action.kind !== 'empty' && error instanceof ApiError && error.activeWork && !stopActive) {
-        setConfirmation({ ...action, counts: error.activeWork });
-      } else {
-        report(error);
-        // Refresh on failure too: stopping can have completed before a later step failed.
-        refresh();
+      const counts = error instanceof ApiError ? error.activeWork : undefined;
+      if (action.kind !== 'empty' && counts && hasWork(counts) && !stopActive) {
+        try {
+          // A project retry may act on a different set of histories than the initial preview.
+          const next =
+            'summary' in action
+              ? {
+                  ...action,
+                  summary: await fetchProjectSummary(action.summary.project.key),
+                  counts,
+                }
+              : { ...action, counts };
+          setConfirmation(next);
+          return;
+        } catch (summaryError) {
+          reportMutationFailure(summaryError);
+          return;
+        }
       }
+      reportMutationFailure(error);
     } finally {
       busyRef.current = false;
       setBusy(false);

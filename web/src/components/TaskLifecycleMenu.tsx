@@ -19,12 +19,14 @@ export function ConfirmItemDelete({
   open,
   onOpenChange,
   lifecycle,
+  placement,
   children,
 }: {
   task: TaskCard;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   lifecycle: TaskLifecycle;
+  placement?: 'bottomRight';
   children: ReactElement;
 }) {
   const [uncontrolled, setUncontrolled] = useState(false);
@@ -46,6 +48,7 @@ export function ConfirmItemDelete({
     <span ref={anchor} className="sf-confirm-anchor">
       <Popconfirm
         trigger="click"
+        placement={placement}
         open={visible}
         onOpenChange={change}
         title={`Delete “${task.title}” permanently?`}
@@ -77,7 +80,7 @@ export function TaskLifecycleMenu({
   if (row && !task.archived && task.kind === 'managed')
     items.push({ key: 'rename', label: 'Rename' });
   items.push({ key: 'lifecycle', label: task.archived ? 'Restore' : 'Archive' });
-  if (row) items.push({ type: 'divider' });
+  items.push({ type: 'divider' });
   items.push({ key: 'delete', label: deletePermanently, danger: true });
   return (
     <div
@@ -87,6 +90,7 @@ export function TaskLifecycleMenu({
       <ConfirmItemDelete
         task={task}
         lifecycle={lifecycle}
+        placement={row ? undefined : 'bottomRight'}
         open={deleting}
         onOpenChange={(next) => {
           if (!next) setDeleting(false);
@@ -94,6 +98,7 @@ export function TaskLifecycleMenu({
       >
         <Dropdown
           trigger={['click']}
+          placement={row ? undefined : 'bottomRight'}
           autoFocus
           disabled={deleting}
           open={open}

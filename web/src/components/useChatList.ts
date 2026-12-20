@@ -27,6 +27,7 @@ export function useChatList(selected?: string) {
     },
     JSON.stringify,
   );
+  const [archiveCollapsed, setArchiveCollapsed] = useState<string[]>([]);
   const [full, setFull] = useState<string[]>([]);
   useEffect(() => {
     const timer = setTimeout(
@@ -65,7 +66,7 @@ export function useChatList(selected?: string) {
   const grouped = filters.grouping === 'project';
   const sections = [...groups].map(([key, items]) => {
     const project = grouped ? items[0]?.project : undefined;
-    const closed = grouped && collapsed.includes(key);
+    const closed = grouped && (archived ? archiveCollapsed : collapsed).includes(key);
     const extra = grouped && !filters.q ? Math.max(0, items.length - projectLimit) : 0;
     const more = full.includes(key);
     let visible = items;
@@ -126,7 +127,10 @@ export function useChatList(selected?: string) {
     activeWorkspace,
     clearSearch,
     clearFilters,
-    toggleCollapsed: (key: string) => setCollapsed(toggle(collapsed, key)),
+    toggleCollapsed: (key: string) => {
+      if (archived) setArchiveCollapsed((keys) => toggle(keys, key));
+      else setCollapsed(toggle(collapsed, key));
+    },
     toggleFull: (key: string) => setFull((keys) => toggle(keys, key)),
   };
 }

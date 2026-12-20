@@ -41,11 +41,13 @@ function title({ task, sessions }: TaskState) {
   return task.title;
 }
 
+// Displays task identity and actions available for an inspected snapshot.
 export function TaskHeader({
   homePath,
   snapshot,
   work,
   current,
+  confirmed,
   stop,
   lifecycle,
   recovery,
@@ -55,6 +57,7 @@ export function TaskHeader({
   snapshot: TaskState;
   work: Workbench;
   current: boolean;
+  confirmed: boolean;
   stop: ReactNode;
   lifecycle: TaskLifecycle;
   recovery: RefObject<HTMLButtonElement | null>;
@@ -76,7 +79,7 @@ export function TaskHeader({
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}
-        {chat && !task.archived ? (
+        {confirmed && chat && !task.archived ? (
           <RenameChat
             id={task.id}
             title={task.title}
@@ -94,19 +97,23 @@ export function TaskHeader({
               {label}
             </span>
           )}
-          {!task.archived && chat?.status === 'failed' && chat.can_open && !chat.can_send && (
-            <Button
-              ref={recovery}
-              size="small"
-              type="primary"
-              disabled={!current || !work.enabled || work.blocksOpen(task.id)}
-              onClick={() => void work.run({ kind: 'open', task: task.id })}
-            >
-              {chat.attempt_id ? 'Resume chat' : 'Retry launch'}
-            </Button>
-          )}
+          {confirmed &&
+            !task.archived &&
+            chat?.status === 'failed' &&
+            chat.can_open &&
+            !chat.can_send && (
+              <Button
+                ref={recovery}
+                size="small"
+                type="primary"
+                disabled={!current || !work.enabled || work.blocksOpen(task.id)}
+                onClick={() => void work.run({ kind: 'open', task: task.id })}
+              >
+                {chat.attempt_id ? 'Resume chat' : 'Retry launch'}
+              </Button>
+            )}
           {!task.archived && chat && stop}
-          {!task.archived && <TaskLifecycleMenu task={task} lifecycle={lifecycle} />}
+          {confirmed && !task.archived && <TaskLifecycleMenu task={task} lifecycle={lifecycle} />}
           {jumpToLatest && (
             <Button
               className="sf-latest"

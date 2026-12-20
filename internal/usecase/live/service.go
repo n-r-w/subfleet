@@ -72,7 +72,7 @@ func (s *Service) CallCommitted(id string) {
 	s.signalHistoryLocked(id)
 }
 
-// PublishChatFault pins a durability failure to its committed execution version.
+// PublishChatFault pins an unresolved managed fault to its committed execution version.
 func (s *Service) PublishChatFault(state chat.State) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

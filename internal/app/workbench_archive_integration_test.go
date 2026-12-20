@@ -53,6 +53,14 @@ func checkArchiveCloseError(
 	require.False(t, view.Task.Archived)
 	require.Equal(t, "failed", view.Chat.Status)
 	require.False(t, view.Chat.CanSend)
+	require.False(t, view.Chat.CanOpen)
+
+	// Act by attempting a fresh open despite the unavailable capability.
+	opened, err := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "open-after-close-failure"})
+
+	// Assert the command still rejects the unresolved close.
+	require.NoError(t, err)
+	require.Equal(t, http.StatusConflict, opened.StatusCode(), string(opened.Body))
 }
 
 // checkArchiveInterruptError verifies a failed interrupt does not leave a successfully closed handle retained.

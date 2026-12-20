@@ -42,12 +42,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const { taskId, sessionId } = useParams();
   const locationKey = useLocation().key;
   const [leavingDeleted, setLeavingDeleted] = useState<string>();
-
   const panels = usePanels();
   const [positions] = useState(() => new Map<string, TranscriptPosition>());
   const review = useRef<HTMLElement>(null);
   const inspectorButton = useRef<HTMLButtonElement>(null);
-
   const queryClient = useQueryClient();
   const detail = useSessionDetail(leavingDeleted === locationKey ? undefined : sessionId);
   const { sessionDetail, detailNotFound, sessionDetailQuery } = detail;
@@ -62,6 +60,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     olderError,
     reset,
     confirmed,
+    mounted,
     readError,
     onReconnect,
   } = useTask(leavingDeleted === locationKey ? undefined : id);
@@ -74,11 +73,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     reset,
     onTasksDeleted,
   });
-
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
   const linkedEntries = useLinkedEntries(visibleEntries);
-
-  const work = useWorkbench(connectionState === 'live', snapshot);
+  const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
   const { unseen, error } = useOutcomes(snapshot);
   const { chats, activity, overlay, dismiss } = panels;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
@@ -86,6 +83,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     chatList,
     selected: id,
     project: snapshot?.task.project.key,
+    archived: confirmed ? snapshot?.task.archived : undefined,
     dismiss,
     reconcileDeleted,
   });
@@ -194,6 +192,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     return () => window.removeEventListener('keydown', handleEscape);
   });
   const branchChat =
+    confirmed &&
     snapshot?.task.kind === 'managed' &&
     !snapshot.task.archived &&
     owner === snapshot.task.id &&
@@ -349,6 +348,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   positions={historyPositions}
                   onFile={route.openFile}
                   current={confirmed}
+                  mounted={mounted}
                   onSelect={handleSelectSession}
                   busy={loading}
                   loadOlder={loadOlder}

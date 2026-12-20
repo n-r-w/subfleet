@@ -167,6 +167,7 @@ export function useTaskFiles(id: string, row: Activity) {
   return useAvailableFiles(links, renew);
 }
 
+// Reads task history while tracking authoritative snapshot readiness for this selection.
 export function useTask(id?: string) {
   const client = useQueryClient();
   const key = ['task', id];
@@ -176,23 +177,37 @@ export function useTask(id?: string) {
   const [failure, setFailure] = useState<{ id: string; error: Error }>();
   // Activity and older pages also write the query cache. Only a snapshot read
   // confirms controls or clears a read failure after selection or reconnect.
-  const [snapshotRead, setSnapshotRead] = useState<'ready' | Error>();
+  const [snapshotRead, setSnapshotRead] = useState<{
+    /** Selected task whose read produced this state. */
+    id: string;
+    /** Whether this selection has ever had an authoritative snapshot. */
+    mounted: boolean;
+    /** Latest read state, cleared when reconnecting. */
+    result?: 'ready' | Error;
+  }>();
+  const read = snapshotRead?.id === id ? snapshotRead : undefined;
   useLayoutEffect(() => {
     renew.current = true;
     setSnapshotRead(undefined);
     return client.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated') return;
       const [family, task] = event.query.queryKey;
-      if (family !== 'task' || task !== id) return;
+      if (!id || family !== 'task' || task !== id) return;
       const { action } = event;
-      if (action.type === 'success' && !action.manual) setSnapshotRead('ready');
-      if (action.type === 'error') setSnapshotRead(action.error);
+      if (action.type === 'success' && !action.manual)
+        setSnapshotRead({ id, mounted: true, result: 'ready' });
+      if (action.type === 'error')
+        setSnapshotRead((prev) => ({
+          id,
+          mounted: prev?.id === id && prev.mounted,
+          result: action.error,
+        }));
     });
   }, [client, id]);
   const onReconnect = useCallback(() => {
     if (!id) return;
     renew.current = true;
-    setSnapshotRead(undefined);
+    setSnapshotRead((prev) => (prev?.id === id ? { ...prev, result: undefined } : undefined));
     void client.cancelQueries({ queryKey: ['earlier', id] });
     // Let the stream refresh start a new read rather than join a pre-outage request.
     void client.cancelQueries({ queryKey: ['task', id] });
@@ -247,8 +262,9 @@ export function useTask(id?: string) {
   return {
     query,
     onReconnect,
-    confirmed: snapshotRead === 'ready',
-    readError: snapshotRead instanceof Error ? snapshotRead : query.error,
+    confirmed: read?.result === 'ready',
+    mounted: read?.mounted ?? false,
+    readError: read?.result instanceof Error ? read.result : query.error,
     loadOlder,
     loading: !!id && loading === id,
     olderError: failure?.id === id ? failure?.error : undefined,

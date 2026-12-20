@@ -96,6 +96,7 @@ function chatProgress(snapshot: TaskState): string | undefined {
   return 'Working…';
 }
 
+// Shows the task history independently of whether the current selection may be edited.
 export function Timeline({
   homePath,
   snapshot,
@@ -105,6 +106,7 @@ export function Timeline({
   lifecycle,
   positions,
   current,
+  mounted,
   loadOlder,
   busy,
 }: ActivityProps & {
@@ -113,13 +115,14 @@ export function Timeline({
   positions: HistoryPositions;
   onFile: (request: FileRequest, item: string) => void;
   current: boolean;
+  mounted: boolean;
   loadOlder: () => void;
   busy: boolean;
 }) {
   const { task } = snapshot;
   const chat = task.kind === 'managed' ? snapshot.chat : undefined;
-  const activeChat = task.archived ? undefined : chat;
-  const stop = useStop(work, task.id, onSelect, activeChat);
+  const activeChat = mounted && !task.archived ? chat : undefined;
+  const stop = useStop(work, task.id, onSelect, current ? activeChat : undefined);
   const writable = current && !task.archived && !stop.stopping;
   const recovery = useRef<HTMLButtonElement>(null);
   const { focus } = lifecycle;
@@ -150,9 +153,10 @@ export function Timeline({
         snapshot={snapshot}
         work={work}
         current={writable}
+        confirmed={mounted}
         lifecycle={lifecycle}
         recovery={recovery}
-        stop={stop.button}
+        stop={mounted ? stop.button : undefined}
         jumpToLatest={hasEvents && !following ? jumpToLatest : undefined}
       />
       {activeChat && stop.status}
@@ -184,21 +188,19 @@ export function Timeline({
           <span>{visibleProgress}</span>
         </div>
       )}
-      {task.archived ? (
-        <ArchivedBar task={task} lifecycle={lifecycle} />
-      ) : (
-        chat && (
-          <Composer
-            snapshot={snapshot}
-            work={work}
-            chat={chat}
-            current={writable}
-            stop={stop}
-            focusRestored={focus}
-            focusRecovery={() => recovery.current?.focus()}
-          />
-        )
-      )}
+      {task.archived
+        ? mounted && <ArchivedBar task={task} lifecycle={lifecycle} />
+        : activeChat && (
+            <Composer
+              snapshot={snapshot}
+              work={work}
+              chat={activeChat}
+              current={writable}
+              stop={stop}
+              focusRestored={focus}
+              focusRecovery={() => recovery.current?.focus()}
+            />
+          )}
     </>
   );
 }

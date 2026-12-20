@@ -1785,6 +1785,11 @@ details[open] > summary > .sf-chevron,
   padding: 16px;
 }
 
+/* Match the sidebar empty-state inset rather than the link button's default inset. */
+.sf-scroll .sf-archive-match {
+  padding-inline-start: 16px;
+}
+
 .sf-file-link,
 .sf-viewer a[href]:not(.ant-btn) {
   color: var(--sf-hl-value);

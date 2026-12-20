@@ -294,7 +294,14 @@ func (a *chatActor) release(ctx context.Context) {
 			m.mu.Unlock()
 		}
 		if a.fault == nil {
-			a.fail(ctx, closeErr)
+			if err := a.apply(ctx, func(r ManagedRecord) (ManagedChange, error) {
+				return failChat(r, closeErr), nil
+			}); err == nil && a.forceClosing {
+				// Project the close fence on the settled revision, without blocking ordinary launch failures.
+				v := a.record.State
+				v.Blocked = true
+				a.manager.managed.services.Signals.PublishChatFault(v)
+			}
 		}
 		return
 	}

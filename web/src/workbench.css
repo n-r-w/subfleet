@@ -623,7 +623,7 @@
   gap: 6px;
   flex-shrink: 0;
 }
-.sf-task-lifecycle {
+* + .sf-task-lifecycle {
   padding-inline-start: 5px;
   border-inline-start: 1px solid var(--sf-border);
 }

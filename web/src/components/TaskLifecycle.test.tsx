@@ -2,124 +2,9 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { get, set } from 'idb-keyval';
 import { expect, it } from 'vitest';
 import { type Local, stopKey } from '../state/workbenchJournal';
-import { ALPHA_PROJECT, browse, page, StubEventSource } from '../test/shell';
-import { connect, managed, peer, ready, typeText } from '../test/workbench';
-
-const alpha = managed.task;
-const beta = { ...alpha, id: 'beta', title: 'Neighbor' };
-const project = ALPHA_PROJECT.key;
-
-function fleet(
-  initial = [alpha, beta],
-  options: { failed?: boolean; conflict?: boolean; nested?: boolean } = {},
-) {
-  const items = new Map(initial.map((item) => [item.id, { ...item }]));
-  const calls: [string, Record<string, string>][] = [];
-  const ids = (archived: boolean) =>
-    [...items.values()].filter((item) => item.archived === archived);
-  peer((path, body) => {
-    calls.push([path, body]);
-    const [url = '', query] = path.split('?');
-    const params = new URLSearchParams(query);
-    const [, itemId = ''] = url.split('/');
-    const child = {
-      id: 'child',
-      root_orchestrator_id: alpha.id,
-      agent: 'Worker',
-      status: 'running',
-      created_at: alpha.latest_activity_at,
-      latest_activity_at: alpha.latest_activity_at,
-    };
-    if (!url && options.nested)
-      return Response.json({
-        session: child,
-        entries: [],
-        history: [],
-        last_event_seq: 0,
-        subagent_roles: {},
-      });
-    if (url === 'tasks') {
-      const archived = params.get('archived') === 'true';
-      const match = (item: typeof alpha) =>
-        item.title.toLowerCase().includes(params.get('q') ?? '');
-      const visible = ids(archived).filter(match);
-      return Response.json({
-        ...page,
-        tasks: visible.map((task) => ({ group_key: task.project.key, task })),
-        groups: [{ key: project, count: visible.length }],
-        total: ids(archived).length,
-        matching: visible.length,
-        archived_count: ids(true).length,
-        archive_matches: ids(true).filter(match).length,
-      });
-    }
-    if (url === `projects/${project}/summary`)
-      return Response.json({
-        project: ALPHA_PROJECT,
-        active_count: ids(false).length,
-        archived_count: ids(true).length,
-        running_chats: 0,
-        active_subagents: 0,
-        external_active_sessions: 0,
-      });
-    if (url === 'archive' || url === `projects/${project}` || params.has('stop_active')) {
-      const removed =
-        url === 'archive' || params.get('scope') === 'archived'
-          ? ids(true).map(({ id }) => id)
-          : url === `projects/${project}`
-            ? [...items.keys()]
-            : [itemId];
-      for (const id of removed) items.delete(id);
-      return Response.json({ deleted_ids: removed });
-    }
-    const mutation = /^(tasks|projects)\/([^/]+)\/(archive|restore)$/.exec(url);
-    if (mutation) {
-      const archived = mutation[3] === 'archive';
-      if (archived && options.conflict && !body.stop_active)
-        return Response.json(
-          {
-            error: 'Active work',
-            running_chats: 0,
-            active_subagents: 2,
-            external_active_sessions: 1,
-          },
-          { status: 409 },
-        );
-      const target = mutation[1] === 'tasks' ? [itemId] : ids(!archived).map(({ id }) => id);
-      const batch: unknown = body.task_ids;
-      const changed = target.filter(
-        (id) => items.has(id) && (!Array.isArray(batch) || batch.includes(id)),
-      );
-      for (const id of changed) {
-        const item = items.get(id);
-        if (item) item.archived = archived;
-      }
-      return Response.json({ task_ids: changed, archived });
-    }
-    if (/^tasks\/(?!outcomes$)[^/]+$/.test(url)) {
-      const task = items.get(itemId);
-      return task
-        ? Response.json({
-            ...managed,
-            task,
-            sessions: options.nested && task.id === alpha.id ? [child] : [],
-            chat:
-              task.kind === 'managed'
-                ? options.failed
-                  ? { ...ready, status: 'failed', can_send: false, can_open: true }
-                  : ready
-                : undefined,
-          })
-        : Response.json({ error: 'Task not found' }, { status: 404 });
-    }
-  });
-  return { calls, items };
-}
-
-async function action(trigger: string, label: string) {
-  fireEvent.click(await screen.findByRole('button', { name: trigger }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: label }));
-}
+import { action, alpha, beta, fleet, project } from '../test/lifecycle';
+import { ALPHA_PROJECT, browse, StubEventSource } from '../test/shell';
+import { connect, typeText } from '../test/workbench';
 
 // Archive search is discoverable even when active search has no results.
 it('preserves the query when following Archive matches and distinguishes the empty states', async () => {
@@ -205,9 +90,12 @@ it.each([false, true])(
 it('escalates header archive conflicts using live counts and external CLI wording', async () => {
   // Arrange a stale idle header.
   const { calls } = fleet([alpha], { conflict: true });
+  // The reversible action is separated from permanent deletion in the header too.
   browse(`/tasks/${alpha.id}`);
   // Act through the header menu.
-  await action('Task actions', 'Archive');
+  fireEvent.click(await screen.findByRole('button', { name: 'Task actions' }));
+  expect(within(await screen.findByRole('menu')).getByRole('separator')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Archive' }));
   // Assert the escalation is truthful and confirm the explicit stop.
   const dialog = await screen.findByRole('dialog');
   expect(dialog).toHaveTextContent('2 active subagents');
