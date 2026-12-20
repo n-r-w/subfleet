@@ -647,13 +647,16 @@ describe('Managed workbench', () => {
     await connect();
 
     // Assert that only meaningful entries occupy virtual rows.
-    const thought = await screen.findByText('Reading files');
+    const thought = await screen.findByText('Reading files', {
+      selector: 'summary .sf-step-preview',
+    });
     expect(thought.closest('.sf-history')?.querySelectorAll('article[data-anchor]')).toHaveLength(
       2,
     );
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
   });
-  it('keeps short thoughts flat and only folds a thought with more content', async () => {
+  it('renders all thoughts consistently as collapsible rows', async () => {
+    // Arrange both short single-line and multi-line thinking entries.
     const timeline = [
       activity(1, 'thinking', 'Check the UI', false, 1, 'first'),
       activity(2, 'thinking', 'Read files\nCheck usage', false, 1, 'second'),
@@ -661,13 +664,21 @@ describe('Managed workbench', () => {
     peer((path) =>
       path === 'tasks/orch-alpha' ? Response.json({ ...managed, timeline }) : undefined,
     );
+
+    // Act by opening the managed task and expanding both thoughts.
     browse('/tasks/orch-alpha');
     await connect();
-    const thought = await screen.findByText('Check the UI');
-    await waitFor(() => expect(thought).toBeVisible());
-    expect(thought.closest('details')).toBeNull();
-    const summary = screen.getByText(/Read files/, { selector: 'summary span' });
-    fireEvent.click(summary.closest('summary') as HTMLElement);
+    const shortSummary = await screen.findByText('Check the UI', {
+      selector: 'summary .sf-step-preview',
+    });
+    await waitFor(() => expect(shortSummary).toBeVisible());
+    expect(shortSummary.closest('details')).not.toBeNull();
+    fireEvent.click(shortSummary.closest('summary') as HTMLElement);
+    expect(screen.getByText('Check the UI', { selector: 'pre' })).toBeVisible();
+
+    // Assert multi-line thinking also expands from its single-line summary.
+    const multiSummary = screen.getByText(/Read files/, { selector: 'summary .sf-step-preview' });
+    fireEvent.click(multiSummary.closest('summary') as HTMLElement);
     expect(screen.getByText(/Check usage/, { selector: 'pre' })).toBeVisible();
   });
   it('does not guess which message was interrupted from a separate terminal event', async () => {

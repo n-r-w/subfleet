@@ -17,7 +17,6 @@ import type { Attachment } from '../state/useWorkbench';
 import {
   activityLabel,
   attributed,
-  fitsThinkingPreview,
   formatShortTime,
   formatTimestamp,
   singleLine,
@@ -112,16 +111,6 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Histor
       </article>
     );
   }
-  if (kind === 'thinking' && !tool && text && fitsThinkingPreview(text) && !chat?.error && !id)
-    return (
-      <article data-anchor={itemKey(row)}>
-        <div className="sf-step sf-row">
-          <EntityIcon kind="thinking" title="Thinking" />
-          <span>{thinking(singleLine(text), links, row.cursor, open)}</span>
-          {timestamp}
-        </div>
-      </article>
-    );
   if (tool || kind === 'thinking') {
     // Expanded tools already display their full arguments and output in the body.
     const context =
@@ -410,16 +399,31 @@ export function History({
   const viewport = useRef<HTMLElement | null>(null);
   // Geometry can change without navigation (footer, streamed row, or composer resize).
   const frame = useRef(0);
+  const scrollTrack = useRef({ top: 0, max: 0 });
+  const followingRef = useRef(following);
+  followingRef.current = following;
   const followTail = useCallback(() => {
-    if (!following) return;
+    if (!followingRef.current) return;
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const el = viewport.current;
-      if (el) el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+      if (!el) return;
+      list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
+      const max = Math.max(0, el.scrollHeight - el.clientHeight);
+      el.scrollTop = max;
+      scrollTrack.current = { top: el.scrollTop, max };
     });
-  }, [following]);
+  }, [list]);
   const latest = useRef(indices);
   latest.current = indices;
+  const lastRow = rows.last();
+  const tailKey = `${lastRow ? itemKey(lastRow) : ''}:${lastRow?.chat?.text?.length ?? 0}:${pendingMessage?.text ?? ''}:${pendingMessage?.images.length ?? 0}:${liveProgress ?? ''}`;
+  const prevTailKey = useRef(tailKey);
+  useLayoutEffect(() => {
+    if (prevTailKey.current === tailKey) return;
+    prevTailKey.current = tailKey;
+    if (following) followTail();
+  }, [following, tailKey, followTail]);
   useLayoutEffect(
     () => () => {
       const reading = positions.get(id);
@@ -435,19 +439,24 @@ export function History({
     const el = viewport.current;
     if (!el) return;
     const items = () => Array.from(el.querySelectorAll<HTMLElement>('[data-anchor]'));
-    let previousTop = el.scrollTop;
+    scrollTrack.current = {
+      top: el.scrollTop,
+      max: Math.max(0, el.scrollHeight - el.clientHeight),
+    };
     const remember = () => {
-      const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-      // A jump to the beginning can precede the first measured bottom position.
-      const movedUp = el.scrollTop < previousTop || el.scrollTop === 0;
-      previousTop = el.scrollTop;
+      const max = Math.max(0, el.scrollHeight - el.clientHeight);
+      const atEnd = max - el.scrollTop < 8;
+      const prev = scrollTrack.current;
+      const movedUp = el.scrollTop < prev.top - 2 || el.scrollTop === 0;
+      const layoutShrank = max < prev.max - 2;
+      scrollTrack.current = { top: el.scrollTop, max };
       if (atEnd) {
         positions.delete(id);
         setFollowing(true);
         return;
       }
-      // Only movement away from the end cancels follow, not a growing scroll range.
-      if (!movedUp && following) return;
+      // Only genuine upward navigation cancels follow, not layout clamps or growing content.
+      if (following && (!movedUp || layoutShrank)) return;
       cancelAnimationFrame(frame.current);
       setFollowing(false);
       const top = el.getBoundingClientRect().top;
@@ -503,6 +512,7 @@ export function History({
             ? { index: anchor, align: 'start', offset: saved?.offset }
             : { index: 'LAST', align: 'end' }
         }
+        followOutput={() => (followingRef.current ? 'auto' : false)}
         totalListHeightChanged={followTail}
         itemContent={(index) => {
           const row = at(index);

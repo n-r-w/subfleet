@@ -440,7 +440,7 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(screen.queryByText('Session suspended')).toBeNull();
     expect(document.querySelector('[data-entry="4"], [data-entry="5"]')).toBeNull();
     const staticPanels = document.querySelectorAll('.sf-entry-static');
-    expect(staticPanels).toHaveLength(2);
+    expect(staticPanels).toHaveLength(1);
     for (const panel of staticPanels) {
       expect(panel.querySelector('.ant-collapse-expand-icon')).toBeNull();
     }
@@ -448,10 +448,12 @@ describe('TranscriptView folding and auto-follow', () => {
     // Act expand all expandable entries.
     fireEvent.click(screen.getByRole('button', { name: /expand all/i }));
 
-    // Assert thinking body is visible without a redundant internal "output" pill, while unknown_event keeps its raw event_kind tag.
+    // Assert thinking row is expandable and visible without a redundant internal "output" pill, while unknown_event keeps its raw event_kind tag.
     expect(
-      screen.getByText('Checking internal layout carefully.').closest('.sf-entry-static'),
-    ).not.toBeNull();
+      screen
+        .getByText('Checking internal layout carefully.', { selector: '.sf-entry-preview' })
+        .closest('.sf-entry-static'),
+    ).toBeNull();
     const copy = screen
       .getByText('opaque payload', { selector: '.sf-entry-preview' })
       .closest('.sf-entry-header')

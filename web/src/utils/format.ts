@@ -305,10 +305,6 @@ export function buildEntryPreview(
   return truncateOneLine(primary || '(empty)');
 }
 
-export function fitsThinkingPreview(text: string) {
-  return !/[\r\n]/.test(text.trim()) && text.trim().length <= PREVIEW_MAX_LENGTH;
-}
-
 /**
  * Returns true only when an entry has body content worth expanding inside a collapse panel.
  */
@@ -316,14 +312,8 @@ export function hasExpandableTranscriptBody(entry: TranscriptEntry): boolean {
   switch (entry.kind) {
     case 'answer':
       return Boolean(entry.text);
-    case 'thinking': {
-      const body = entryContent(entry);
-      return (
-        !!body &&
-        (!fitsThinkingPreview(body) ||
-          [entry.detail, entry.result].some((part) => part && part !== body))
-      );
-    }
+    case 'thinking':
+      return Boolean(entryContent(entry));
     case 'subagent': {
       const call = entry.subagent;
       return (

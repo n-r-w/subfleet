@@ -106,24 +106,24 @@ it('reconciles an interrupted answer live, after reload and across pages', () =>
   expect(empty.history.rows.first()?.chat?.text).toBe('draft');
 });
 
-// Flat thoughts reserve the same row inset as expandable activity without a false disclosure.
-it('keeps peer activity columns and shows inline thoughts and useful tool context', async () => {
+// All thoughts render as collapsible single-line previews matching peer activity columns.
+it('keeps peer activity columns and shows collapsible thoughts and useful tool context', async () => {
   // Arrange mixed siblings in one viewport.
   const { container, findByText } = history();
   render(<style>{styles}</style>);
   // Act wait for virtual rows.
-  await findByText(/Short/);
-  // Assert matching outer and inner row structure, without a clickable flat marker.
+  await findByText(/Short/, { selector: 'summary strong' });
+  // Assert every thought and tool uses a consistent collapsible row with single-line ellipsis preview.
   const rows = container.querySelectorAll('article > .sf-step');
   expect(rows).toHaveLength(4);
-  expect(rows[0]?.querySelector('summary,.sf-chevron')).toBeNull();
-  expect(rows[0]?.querySelector('strong')).toHaveTextContent('Short');
+  expect(rows[0]?.tagName).toBe('DETAILS');
+  expect(rows[0]?.querySelector('summary strong')).toHaveTextContent('Short');
+  expect(rows[0]?.querySelector('.sf-step-preview')).toHaveStyle({
+    whiteSpace: 'nowrap',
+    textOverflow: 'ellipsis',
+  });
+  expect(rows[0]?.querySelector('pre')).toHaveTextContent('final phrase');
   expect(rows[1]?.querySelector('summary')).toHaveTextContent('First second');
-  // Assert only the disclosure preview can hide text at narrow widths.
-  const flat = rows[0]?.querySelector(':scope > span:last-of-type');
-  expect(flat).toHaveTextContent('final phrase');
-  expect(flat).toHaveStyle({ overflowWrap: 'anywhere' });
-  expect(flat).not.toHaveStyle({ whiteSpace: 'nowrap' });
   expect(rows[1]?.querySelector('.sf-step-preview')).toHaveStyle({
     whiteSpace: 'nowrap',
     textOverflow: 'ellipsis',
@@ -150,7 +150,7 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
   );
   try {
     const { container, findByText, setFollowing } = history();
-    await findByText(/Short/);
+    await findByText(/Short/, { selector: 'summary strong' });
     const el = container.querySelector<HTMLElement>('.sf-timeline');
     if (!el) throw new Error('Missing timeline');
     let height = 900;
@@ -177,6 +177,12 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
     callbacks.get(el)?.();
     // Assert follow survives that independent measurement too.
     await waitFor(() => expect(el.scrollTop).toBe(420));
+    // Act shrink scrollHeight (layout clamp when pending footer unmounts) while following.
+    height = 900;
+    el.scrollTop = 320;
+    fireEvent.scroll(el);
+    // Assert layout clamp does not cancel follow.
+    expect(setFollowing).not.toHaveBeenCalledWith(false);
     // Act scroll away and resize again.
     el.scrollTop = 100;
     fireEvent.scroll(el);
