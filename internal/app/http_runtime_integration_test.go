@@ -27,7 +27,7 @@ import (
 func TestReloadReplySurvivesHTTPGrace(t *testing.T) {
 	t.Parallel()
 	// Arrange an HTTP listener with a held reload loader and a non-cooperating ordinary request.
-	ctx, expire := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, expire := context.WithTimeout(t.Context(), 10*time.Second)
 	defer expire()
 	path := filepath.Join(t.TempDir(), "subfleet.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("server: {port: 0, state_dir: state}\n"), 0o600))

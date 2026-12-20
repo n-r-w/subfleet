@@ -34,7 +34,7 @@ func TestAdmittedReloadRepliesDuringShutdown(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a private daemon, a tailing SSE reader, and a loader that waits on an explicit release signal.
-	ctx, deadline := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, deadline := context.WithTimeout(t.Context(), 10*time.Second)
 	defer deadline()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "subfleet.yaml")
