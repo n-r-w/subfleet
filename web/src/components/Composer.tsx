@@ -143,10 +143,8 @@ export function Composer({
     return {
       label: working ? 'Queue' : 'Send',
       hint:
-        working && work.sending[0] === 'steer'
-          ? !controls?.steer
-            ? 'Steer unavailable here · queues for next turn'
-            : 'Turn starting · queues for next turn'
+        working && work.sending[0] === 'steer' && !controls?.steer
+          ? 'Steer unavailable here · queues for next turn'
           : undefined,
       intent: `${kind}:${version}:${attempt_id}`,
       issue,
