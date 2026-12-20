@@ -116,6 +116,11 @@ func openHistory(ctx context.Context, h *runtimeCase, in operator.OpenRequest) (
 	return h.streams.Open(ctx, h.daemon.Endpoint(), in)
 }
 
+// waitForWebState observes a public snapshot without polling between fleet notifications.
+func waitForWebState(ctx context.Context, h *runtimeCase, in operator.StateRequest) (any, error) {
+	return h.streams.WaitForState(ctx, h.daemon.Endpoint(), in)
+}
+
 // probeSignal observes the private probe using the daemon's shutdown window.
 func probeSignal(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return h.catalog.Signal(h.daemon.ShutdownAt())

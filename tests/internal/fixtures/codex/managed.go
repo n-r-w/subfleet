@@ -4,6 +4,7 @@ package codex
 
 import (
 	"bufio"
+	"context"
 	"encoding/json/v2"
 	"fmt"
 	"os"
@@ -20,6 +21,9 @@ import (
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
+// managedPIDFile records the managed app-server process in the private fixture directory.
+const managedPIDFile = "managed-codex.pid"
+
 // InstallManaged configures an isolated app-server and real bound MCP client.
 func (h *Fixture) InstallManaged(client string) (any, error) {
 	exe, err := os.Executable()
@@ -28,9 +32,11 @@ func (h *Fixture) InstallManaged(client string) (any, error) {
 	}
 	const wrapper = `#!/bin/sh
 if [ "$1" = --version ]; then echo 'codex-cli 0.178.0'; exit; fi
+printf '%%s\n' "$$" > %q
 GORACE=atexit_sleep_ms=0 CODEX_FIXTURE_PEER=1 exec %q -test.run='^TestCodexFixturePeer$' -- "$@"
 `
-	if err = testfs.WriteExecutable(filepath.Join(h.dir, "managed-codex"), fmt.Appendf(nil, wrapper, exe)); err != nil {
+	if err = testfs.WriteExecutable(filepath.Join(h.dir, "managed-codex"),
+		fmt.Appendf(nil, wrapper, filepath.Join(h.dir, managedPIDFile), exe)); err != nil {
 		return nil, err
 	}
 	const config = `server: {port: 0, state_dir: state}
@@ -40,6 +46,16 @@ orchestrator:
   managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
 `
 	return map[string]string{"cwd": h.dir}, harness.WriteConfig(h.dir, fmt.Sprintf(config, h.dir, client))
+}
+
+// ObserveManagedProcess checks whether the last managed app-server process has exited.
+func (h *Fixture) ObserveManagedProcess(_ context.Context, _ struct{}) (any, error) {
+	raw, err := os.ReadFile(filepath.Join(h.dir, managedPIDFile))
+	if err != nil {
+		return nil, err
+	}
+	gone, err := harness.ProcessesGone(string(raw))
+	return map[string]bool{"gone": gone}, err
 }
 
 // RunManagedPeer replays a managed item lifecycle selected by the submitted prompt.

@@ -73,6 +73,8 @@ type StreamRead struct {
 	Name string `json:"name"`
 	// Count is the number of SSE events to read before returning.
 	Count int `json:"count"`
+	// Event skips frames of other kinds while waiting for a named Web SSE event.
+	Event string `json:"event"`
 	// AllowEOF returns partial frames with eof=true if the server closes cleanly.
 	AllowEOF bool `json:"allow_eof"`
 	// AllowTruncation returns partial frames with truncated=true on unexpected EOF.
@@ -86,7 +88,7 @@ func (s *Streams) Read(ctx context.Context, in StreamRead) (any, error) {
 		return nil, fmt.Errorf("history %q is not open", in.Name)
 	}
 	frames := make([]any, 0, in.Count)
-	for range in.Count {
+	for len(frames) < in.Count {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -100,14 +102,16 @@ func (s *Streams) Read(ctx context.Context, in StreamRead) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		frames = append(frames, frame)
+		if in.Event == "" || frame["event"] == in.Event {
+			frames = append(frames, frame)
+		}
 	}
 	return map[string]any{"frames": frames}, nil
 }
 
 // next decodes one event, skipping keepalive comments.
-func (s stream) next() (any, error) {
-	var id, data string
+func (s stream) next() (map[string]any, error) {
+	var id, event, data string
 	for {
 		line, err := s.reader.ReadString('\n')
 		if err != nil {
@@ -117,27 +121,44 @@ func (s stream) next() (any, error) {
 		switch {
 		case strings.HasPrefix(line, "id: "):
 			id = line
+		case strings.HasPrefix(line, "event: "):
+			event = line
 		case strings.HasPrefix(line, "data: "):
 			data = line
 		case line == "":
-			if id == "" && data == "" {
+			if id == "" && event == "" && data == "" {
 				continue
 			}
-			id, data = strings.TrimPrefix(id, "id: "), strings.TrimPrefix(data, "data: ")
-			if id == "" || data == "" {
-				return nil, errors.New("SSE event frame requires a nonempty id and data")
-			}
-			var value any
-			if err := json.Unmarshal([]byte(data), &value); err != nil {
-				return nil, err
-			}
-			return map[string]any{"id": id, "data": value}, nil
+			return decodeFrame(
+				strings.TrimPrefix(id, "id: "),
+				strings.TrimPrefix(event, "event: "),
+				strings.TrimPrefix(data, "data: "),
+			)
 		case strings.HasPrefix(line, ":"):
 			// Ignore keepalive comments.
 		default:
 			return nil, fmt.Errorf("unexpected SSE line %q", line)
 		}
 	}
+}
+
+// decodeFrame accepts cursor-based history and named Web events, some of which have no cursor.
+func decodeFrame(id, event, data string) (map[string]any, error) {
+	if (id == "" && event == "") || data == "" {
+		return nil, errors.New("SSE frame requires data and an id or event name")
+	}
+	var value any
+	if err := json.Unmarshal([]byte(data), &value); err != nil {
+		return nil, err
+	}
+	frame := map[string]any{"data": value}
+	if id != "" {
+		frame["id"] = id
+	}
+	if event != "" {
+		frame["event"] = event
+	}
+	return frame, nil
 }
 
 // Disconnect cancels the named HTTP reader and closes its socket body.

@@ -32,6 +32,8 @@ type Request struct {
 	Path string `json:"path"`
 	// Task substitutes a task ID resolved by the case from a previous response.
 	Task string `json:"task"`
+	// Project substitutes a project key resolved by the case from a previous response.
+	Project string `json:"project"`
 	// RawQuery supplies an unencoded query string when Query is nil.
 	RawQuery string `json:"raw_query"`
 	// Query supplies structured query parameters encoded over RawQuery when non-nil.
@@ -149,12 +151,9 @@ func (in Request) open(ctx context.Context, endpoint string) (*http.Response, er
 	} else {
 		body.Write(in.Body)
 	}
-	req, err := http.NewRequestWithContext(
-		ctx,
-		in.Method,
-		endpoint+strings.Replace(in.Path, "{task}", url.PathEscape(in.Task), 1),
-		&body,
-	)
+	path := strings.NewReplacer("{task}", url.PathEscape(in.Task), "{project}", url.PathEscape(in.Project)).
+		Replace(in.Path)
+	req, err := http.NewRequestWithContext(ctx, in.Method, endpoint+path, &body)
 	if err != nil {
 		return nil, err
 	}

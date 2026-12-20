@@ -1,0 +1,65 @@
+{
+  "name": "Workbench managed archive is read-only and releases active work",
+  "steps": [
+    // Arrange an idle managed chat with a real app-server connection to a controlled Codex peer.
+    {"id":"peer","kind":"prepare","handler":"PrepareManagedCodex","request":{}},
+    {"id":"start","kind":"prepare","handler":"Start","request":{}},
+    {"id":"open-fleet","kind":"prepare","handler":"OpenHistory","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"check-create","kind":"verify","handler":"Verify","request":{"actual":"{{steps.create.response}}","expected":{"status":202,"body":{"task_id":{"$not_empty":true}}},"mode":"partial"}},
+    {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"media_type":"application/json","session_id":"","body":{"chat":{"status":"ready","can_send":true}}}}},
+    {"id":"name","kind":"action","handler":"HTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"name","title":"Archive audit prototype"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"check-name","kind":"verify","handler":"Verify","request":{"actual":"{{steps.name.response}}","expected":{"status":202},"mode":"partial"}},
+    // Act by archiving the idle chat, then query the active search and open its direct snapshot.
+    {"id":"archive","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/archive","task":"{{steps.create.response.body.task_id}}","body":{"stop_active":false},"headers":{"Content-Type":"application/json"}}},
+    {"id":"check-archive","kind":"verify","handler":"Verify","request":{"actual":"{{steps.archive.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"task_ids":["{{steps.create.response.body.task_id}}"],"archived":true}}}},
+    // Assert the search hint counts the hidden chat and Archive still exposes its saved title.
+    {"id":"search","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"q":["audit"]}}},
+    {"id":"check-search","kind":"verify","handler":"Verify","request":{"actual":"{{steps.search.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"matching":0,"tasks":[],"archived_count":1,"archive_matches":1}},"mode":"partial"}},
+    {"id":"archived-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"archived":["true"],"q":["audit"]}}},
+    {"id":"check-archived-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.archived-list.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"matching":1,"tasks":[{"task":{"id":"{{steps.create.response.body.task_id}}","archived":true}}],"archived_count":1,"archive_matches":{"$absent":true}}},"mode":"partial"}},
+    {"id":"archived","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
+    {"id":"check-archived","kind":"verify","handler":"Verify","request":{"actual":"{{steps.archived.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"task":{"id":"{{steps.create.response.body.task_id}}","title":"Archive audit prototype","archived":true,"archived_at":{"$rfc3339":true}}}},"mode":"partial"}},
+    {"id":"idle-archive-committed","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM orchestrators WHERE archived_at_ms IS NOT NULL","expected":{"values":["1"]}}},
+    // Act on the archived chat through public write and stop-preview routes.
+    {"id":"rename-archived","kind":"action","handler":"HTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"blocked-title","title":"Do not save"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"check-rename-archived","kind":"verify","handler":"Verify","request":{"actual":"{{steps.rename-archived.response}}","expected":{"status":409},"mode":"partial"}},
+    {"id":"send-archived","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","images":[],"body":{"operation_id":"blocked-send","text":"Do not deliver"}}},
+    {"id":"check-send-archived","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-archived.response}}","expected":{"status":409},"mode":"partial"}},
+    {"id":"preview-archived","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","task":"{{steps.create.response.body.task_id}}"}},
+    {"id":"check-preview-archived","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preview-archived.response}}","expected":{"status":409},"mode":"partial"}},
+    // Assert no archived mutation was applied; restore and check it returns to the active list.
+    {"id":"no-archived-writes","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT title FROM managed_chats UNION ALL SELECT count(*) FROM managed_attempts","expected":{"values":["Archive audit prototype","0"]}}},
+    {"id":"restore","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/restore","task":"{{steps.create.response.body.task_id}}"}},
+    {"id":"check-restore","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restore.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"task_ids":["{{steps.create.response.body.task_id}}"],"archived":false}}}},
+    {"id":"active-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks"}},
+    {"id":"check-active-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-list.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"matching":1,"tasks":[{"task":{"id":"{{steps.create.response.body.task_id}}","archived":false}}],"archived_count":0}},"mode":"partial"}},
+    // Act by starting a turn that the peer keeps open until interrupted.
+    {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","images":[],"body":{"operation_id":"turn","text":"delta"}}},
+    {"id":"check-send","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send.response}}","expected":{"status":202},"mode":"partial"}},
+    {"id":"working","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"]}},"expected":{"status":200,"media_type":"application/json","session_id":"","body":{"chat":{"status":"working","delivery":"acknowledged"},"timeline":[{"kind":"text","chat":{"text":"draft"}}]}}}},
+    {"id":"running-process","kind":"verify","handler":"ObserveManagedProcess","request":{}},
+    {"id":"check-running-process","kind":"verify","handler":"Verify","request":{"actual":"{{steps.running-process.response}}","expected":{"gone":false}}},
+    {"id":"group","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","query":{"q":["no results"]}}},
+    {"id":"check-group","kind":"verify","handler":"Verify","request":{"actual":"{{steps.group.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"matching":0,"tasks":[]}},"mode":"partial"}},
+    {"id":"running-summary","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/summary","project":"{{steps.group.response.body.projects.0.key}}"}},
+    {"id":"check-running-summary","kind":"verify","handler":"Verify","request":{"actual":"{{steps.running-summary.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"project":"{{steps.group.response.body.projects.0}}","active_count":1,"archived_count":0,"running_chats":1,"active_subagents":0,"external_active_sessions":0}}}},
+    // Assert an unconfirmed archive leaves the turn running; confirm Stop & Archive.
+    {"id":"archive-conflict","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/archive","task":"{{steps.create.response.body.task_id}}","body":{"stop_active":false},"headers":{"Content-Type":"application/json"}}},
+    {"id":"check-archive-conflict","kind":"verify","handler":"Verify","request":{"actual":"{{steps.archive-conflict.response}}","expected":{"status":409,"media_type":"application/json","session_id":"","body":{"error":{"$not_empty":true},"running_chats":1,"active_subagents":0,"external_active_sessions":0}}}},
+    {"id":"still-working","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
+    {"id":"check-still-working","kind":"verify","handler":"Verify","request":{"actual":"{{steps.still-working.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"task":{"archived":false},"chat":{"status":"working"}}},"mode":"partial"}},
+    {"id":"stop-and-archive","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/archive","task":"{{steps.create.response.body.task_id}}","body":{"stop_active":true},"headers":{"Content-Type":"application/json"}}},
+    {"id":"check-stop-and-archive","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-and-archive.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"task_ids":["{{steps.create.response.body.task_id}}"],"archived":true}}}},
+    {"id":"closed-process","kind":"verify","handler":"ObserveManagedProcess","request":{}},
+    {"id":"check-closed-process","kind":"verify","handler":"Verify","request":{"actual":"{{steps.closed-process.response}}","expected":{"gone":true}}},
+    {"id":"intentional-stop","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT outcome FROM managed_attempts","expected":{"values":["stopped"]}}},
+    {"id":"close-fleet","kind":"prepare","handler":"DisconnectHistory","request":{"name":"fleet"}},
+    // Act by restarting against the same SQLite database. Assert history and archival state both survived.
+    {"id":"stop","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+    {"id":"after-restart","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["3"]}}}
+  ],
+  "assert": {"code":"OK","response_from_step":"after-restart","response_mode":"partial","response":{"status":200,"media_type":"application/json","session_id":"","body":{"task":{"id":"orch-1","archived":true,"archived_at":{"$rfc3339":true}},"chat":{"status":"released","outcome":"stopped"},"timeline":[{"kind":"turn_accepted"},{"kind":"text","chat":{"text":"draft"}},{"kind":"turn_finished","outcome":"stopped"}]}}}
+}

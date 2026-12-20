@@ -4,6 +4,7 @@ package tests
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 
 	"github.com/n-r-w/subfleet/tests/internal/harness"
@@ -46,7 +47,10 @@ func linkReloadDirectory(_ context.Context, h *runtimeCase, in struct {
 	Alias  string `json:"alias"`
 },
 ) (any, error) {
-	return nil, harness.LinkDirectory(h.dir, in.Target, in.Alias)
+	if err := harness.LinkDirectory(h.dir, in.Target, in.Alias); err != nil {
+		return nil, err
+	}
+	return map[string]string{"cwd": filepath.Join(h.dir, in.Target)}, nil
 }
 
 // mutateReloadDefinitions simulates edits and a same-content replacement of two generated files.

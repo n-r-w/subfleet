@@ -52,9 +52,9 @@ Add a collapsible, resizable bottom terminal panel to Web Workbench with a top-b
 
 Add a read-only `Files` tab to the Web Workbench right panel (alongside `Activity` and `Changes`) anchored to the active project or selected worktree directory, with lazy directory expansion, filename filtering/search, and opening files through the existing file viewer (`RM10` drawer preview, separate tab, and download).
 
-## RM15[planned]: Web Workbench chat archiving and deletion
+## RM15[implemented]: Web Workbench project, chat, and session archiving and deletion
 
-Add reversible archiving into a dedicated read-only `Archive` sidebar mode (entered from a pinned sidebar footer control, with instant `Undo` toast for idle items) and permanent deletion (from both the active list and Archive) for managed chats and external sessions, using a single `⋯` row/header action menu, inline `Popconfirm` for idle deletes, and stop-warning `Modal` confirmations for active chats or sessions with running subagents without touching repository files on disk. See [problem.md](specs/features/web-workbench-chat-archive-delete/problem.md), [prd.md](specs/features/web-workbench-chat-archive-delete/prd.md), and [mockup.html](specs/features/web-workbench-chat-archive-delete/mockup.html).
+Archive and restore managed chats, external sessions, or entire projects. The read-only Archive supports search, exact Undo for idle archive actions, permanent deletion of individual items or projects, and Empty archive. Confirmed cleanup stops active Subfleet work without closing external CLIs or touching repository files. Renewed external activity automatically restores archived sessions. See the [requirements](specs/features/web-workbench-chat-archive-delete/prd.md) and [technical solution](specs/features/web-workbench-chat-archive-delete/solution.md).
 
 ## RM16[planned]: End-to-end integration test coverage for Web Workbench and MCP/ACP gaps
 

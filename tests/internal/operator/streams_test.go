@@ -48,3 +48,26 @@ func TestNextSkipsCommentFrames(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{"id": "7", "data": map[string]any{"seq": float64(7)}}, frame)
 }
+
+// TestNextReadsNamedFrame verifies that Web SSE invalidations need no cursor.
+func TestNextReadsNamedFrame(t *testing.T) {
+	t.Parallel()
+	// Arrange a cursor-free named frame after the connection comment.
+	const input = ": connected\n\nevent: tasks_deleted\ndata: {\"task_ids\":[\"orch-1\"]}\n\n"
+	reader := stream{
+		reader: bufio.NewReader(strings.NewReader(input)),
+		body:   nil,
+		cancel: nil,
+	}
+
+	// Act by reading the first event.
+	frame, err := reader.next()
+
+	// Assert the event name and deleted IDs survive decoding without an id field.
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		map[string]any{"event": "tasks_deleted", "data": map[string]any{"task_ids": []any{"orch-1"}}},
+		frame,
+	)
+}

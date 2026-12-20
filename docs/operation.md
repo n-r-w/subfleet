@@ -324,6 +324,13 @@ Use **Activity** to follow workflows and nested sessions. Open a session to comp
 
 In **Changes**, check the workspace path and branch before opening a diff. Review staged, unstaged and untracked files separately. A shared checkout includes everyone's edits; switch to a separate worktree to inspect it. Changes shows current Git state, not authorship or a saved snapshot. An unavailable preview does not mean the checkout is clean.
 
+#### Archive or delete work
+
+- Use **⋯ → Archive** on a managed chat or external session to remove it from the active list without losing its history. For idle items, **Undo** restores the item you just archived. New activity from an external client automatically returns its session to the active list.
+- Open **Archive** from the sidebar footer to search or read archived history. When an active search finds archived matches, select the **matches in Archive** link to open Archive with the same search. Choose **Restore chat** or **Restore session** to return to the active list and open that item. Restoring a managed chat focuses its composer when it's ready for input.
+- In **Project** grouping, use **⋯** on a project header to archive or restore the whole project, including items hidden by search or filters. **Undo** for a project archive restores only the items archived by that action. **Delete project permanently** in the active list removes both active and archived items in the project; **Delete archived** in Archive leaves the project's active items untouched.
+- **Delete permanently** removes the selected item's Subfleet history and cannot be undone. **Empty archive** removes all archived history without affecting active items. If work is running, **Stop & Archive** or **Stop & Delete** stops managed chats and Subfleet subagents first. These actions do not close external CLI processes or change repository files or local edits.
+
 #### Trusted LAN access
 
 Workbench defaults to loopback. **Anyone who can reach a LAN listener can launch and stop work, read files and reload configuration without authentication.** Agents can modify files and run commands with their configured permissions on the daemon host. Only expose Workbench to trusted devices. To enable it, configure `server.web` and restart the daemon:
@@ -365,6 +372,7 @@ Behavior notes:
 - `sfw` requires Git 2.31 or later on `PATH`, even when run outside a Git repository.
 - Inside a Git repository, `sfw` shows sessions, runs and workflow errors across its worktrees. Removing a worktree does not hide recorded work.
 - Outside a Git repository, `sfw` shows sessions, runs and workflow errors in the current directory and its descendants.
+- Archived sessions and their workflow runs are hidden from the default lists, as they are from the project monitor. To browse or restore them, use **Archive** in Web Workbench.
 - The session list shows active sessions first, followed by up to 20 inactive sessions from the last 24 hours. The selected journal stays open when its session leaves that list. The header shows the selected initiator → executor. A lost connection resumes from the last displayed event; a denied or missing journal clears the selection.
 
 The summary at the top of the screen shows the number of active runs and the latest change, even before you start a session. Press `w` to replace the list with run details. Move between runs with the arrow keys and page through long details with `Page Up` and `Page Down`. Standalone details show only `orchestrator`. Delegated details show the initiator → executor and the global session ID. The selection follows the run as the order changes. Press `w` again to return to sessions. Your selected journal and scroll position stay in view. Run refreshes are independent of session updates. If a refresh fails, check the error in the footer before relying on the last displayed data.
