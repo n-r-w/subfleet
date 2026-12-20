@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet UI Mockups v3</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--foreground, #e6e9f0);
+    font: 13px/1.45 var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif);
+  }
+  .sf-mockup-root {
+    --sf-bg: #0f1117;
+    --sf-panel: #161922;
+    --sf-panel-2: #1c202c;
+    --sf-border: #2a3040;
+    --sf-border-strong: #3c465e;
+    --sf-text: #e6e9f0;
+    --sf-muted: #8e98ad;
+    --sf-accent: #4c8dff;
+    --sf-accent-bg: rgba(76, 141, 255, 0.14);
+    --sf-warn: #e5a93c;
+    --sf-warn-bg: rgba(229, 169, 60, 0.13);
+    --sf-danger: #e55353;
+    --sf-danger-bg: rgba(229, 83, 83, 0.14);
+    --sf-ok: #3fb97a;
+    --sf-ok-bg: rgba(63, 185, 122, 0.14);
+    --sf-purple: #a78bfa;
+    --sf-purple-bg: rgba(167, 139, 250, 0.14);
+    --sf-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    padding: 18px;
+    border-radius: var(--radius, 10px);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .sf-sec-title {
+    font-size: 14px;
+    font-weight: 600;
+    margin: 0 0 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .sf-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--sf-panel-2);
+    color: var(--sf-muted);
+    border: 1px solid var(--sf-border);
+  }
+  .sf-badge.accent { background: var(--sf-accent-bg); color: #8cb8ff; border-color: rgba(76,141,255,.35); }
+  .sf-badge.warn { background: var(--sf-warn-bg); color: var(--sf-warn); border-color: rgba(229,169,60,.35); }
+  .sf-badge.ok { background: var(--sf-ok-bg); color: var(--sf-ok); border-color: rgba(63,185,122,.35); }
+  .sf-badge.purple { background: var(--sf-purple-bg); color: var(--sf-purple); border-color: rgba(167,139,250,.35); }
+
+  .sf-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 14px;
+  }
+  .sf-card {
+    background: var(--sf-panel);
+    border: 1px solid var(--sf-border);
+    border-radius: 9px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .sf-card-head {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--sf-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .sf-caption { font-size: 11.5px; color: var(--sf-muted); margin: 0; }
+  .sf-narrow {
+    max-width: 380px;
+    border: 1px dashed var(--sf-border-strong);
+    border-radius: 9px;
+    padding: 8px;
+    background: #12151d;
+  }
+
+  .sf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-border-strong);
+    background: var(--sf-panel-2);
+    color: var(--sf-text);
+    font: 12px/1 inherit;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .sf-btn.primary { background: var(--sf-accent); border-color: var(--sf-accent); color: #fff; }
+  .sf-btn.danger { background: var(--sf-danger-bg); border-color: rgba(229,83,83,.5); color: #ff8a8a; }
+  .sf-btn.ghost { background: transparent; border-color: transparent; color: var(--sf-muted); padding: 0 5px; }
+  .sf-btn.icon { width: 23px; height: 23px; padding: 0; font-size: 12.5px; }
+  .sf-btn.sm { height: 22px; padding: 0 8px; font-size: 11.5px; }
+
+  .sf-composer {
+    border: 1px solid var(--sf-border-strong);
+    border-radius: 9px;
+    background: #13161f;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .sf-queue {
+    border-bottom: 1px solid var(--sf-border);
+    background: #171b26;
+    display: flex;
+    flex-direction: column;
+  }
+  /* Single pinned header outside the ONLY scroll container */
+  .sf-q-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--sf-border);
+    background: #1b202e;
+  }
+  .sf-q-head-l { display: flex; align-items: center; gap: 6px; }
+  .sf-q-head-r { display: flex; align-items: center; gap: 5px; }
+  .sf-q-title { font-size: 12px; font-weight: 600; }
+  .sf-q-banner {
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    font-size: 11.5px;
+    background: var(--sf-warn-bg);
+    color: #f3c46b;
+    border-bottom: 1px solid rgba(229,169,60,.25);
+  }
+  /* Single scroll area — no nested scrollbars inside */
+  .sf-q-list {
+    flex: 0 1 auto;
+    max-height: 175px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .sf-q-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-bottom: 1px solid rgba(255,255,255,.06);
+  }
+  .sf-q-row:last-child { border-bottom: none; }
+  .sf-q-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .sf-q-text {
+    font-size: 12px;
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .sf-q-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+  .sf-thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sf-thumb {
+    width: 44px;
+    height: 30px;
+    border-radius: 5px;
+    border: 1px solid var(--sf-border-strong);
+    background: linear-gradient(135deg, #27324a, #1d2435);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9.5px;
+    color: var(--sf-muted);
+    position: relative;
+  }
+  .sf-thumb .x {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #2b3245;
+    border: 1px solid var(--sf-border-strong);
+    color: var(--sf-text);
+    font-size: 8.5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Active edited row: highlighted in place, NO extra bar, NO nested textarea scroll */
+  .sf-edit-row {
+    background: rgba(76, 141, 255, 0.07);
+    border-left: 3px solid var(--sf-accent);
+    border-bottom: 1px solid var(--sf-border);
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sf-textarea-auto {
+    background: #10131b;
+    border: 1px solid var(--sf-accent);
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+  }
+
+  .sf-input { padding: 9px 11px 6px; min-height: 38px; font-size: 12.5px; }
+  .sf-input.ph { color: var(--sf-muted); }
+  .sf-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 9px 7px;
+    flex-wrap: wrap;
+  }
+  .sf-tb-l { display: flex; align-items: center; gap: 5px; }
+  .sf-tb-r { display: flex; align-items: center; gap: 7px; margin-left: auto; }
+  .sf-pill {
+    font-size: 11px;
+    color: var(--sf-muted);
+    background: var(--sf-panel-2);
+    border: 1px solid var(--sf-border);
+    border-radius: 5px;
+    padding: 2px 7px;
+  }
+
+  /* Session Header (ISS.27) */
+  .sf-shead {
+    background: #171b26;
+    border: 1px solid var(--sf-border-strong);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .sf-srow-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .sf-stitle-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .sf-stitle { font-weight: 600; font-size: 13px; color: var(--sf-text); }
+  .sf-smeta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11.5px;
+    color: var(--sf-muted);
+  }
+  .sf-smeta code { font-family: var(--sf-mono); color: #c7d0e2; }
+  /* Dedicated action strip only when stoppable: visually separate from badges and far from Back */
+  .sf-sactions {
+    display: flex;
+    align-items: center;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255,255,255,.06);
+  }
+</style>
+</head>
+<body>
+<div class="sf-mockup-root">
+  <div>
+    <div class="sf-sec-title">1. Queue — Single Pinned Header, Zero Nested Scroll <span class="sf-badge accent">ISS.22–26</span></div>
+    <div class="sf-grid">
+      <div class="sf-card">
+        <div class="sf-card-head"><span>A. Inline Edit (Actions in Pinned Queue Header)</span><span class="sf-badge accent">1 scroll · 0 extra bars</span></div>
+        <div class="sf-composer">
+          <div class="sf-queue">
+            <div class="sf-q-head">
+              <div class="sf-q-head-l"><span class="sf-q-title">Queue</span><span class="sf-badge">3</span></div>
+              <div class="sf-q-head-r">
+                <span class="sf-btn ghost sm" title="Attach image">📎</span>
+                <span class="sf-btn sm">Cancel</span>
+                <span class="sf-btn primary sm">Save ↵</span>
+              </div>
+            </div>
+            <div class="sf-q-list">
+              <div class="sf-edit-row">
+                <div class="sf-textarea-auto">Line 1: Auto-growing editor inside the single queue scroll area (no nested scrollbar).
+Line 2: Even with 10 lines or wrapped images below, Attach / Cancel / Save stay permanently pinned in the Queue header above.</div>
+                <div class="sf-thumbs">
+                  <div class="sf-thumb">img 1<span class="x">×</span></div>
+                  <div class="sf-thumb">img 2<span class="x">×</span></div>
+                  <div class="sf-thumb">img 3<span class="x">×</span></div>
+                  <div class="sf-thumb">img 4<span class="x">×</span></div>
+                </div>
+              </div>
+              <div class="sf-q-row">
+                <div class="sf-q-body"><div class="sf-q-text">Message #2 — click ✎ to switch immediately.</div></div>
+                <div class="sf-q-actions"><span class="sf-btn ghost icon">✎</span><span class="sf-btn ghost icon">✕</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="sf-input ph">Main composer stays independent...</div>
+          <div class="sf-toolbar">
+            <div class="sf-tb-l"><span class="sf-btn ghost icon">+</span><span class="sf-pill">sonnet-4 · medium</span></div>
+            <div class="sf-tb-r"><span class="sf-btn primary">Queue ↵</span></div>
+          </div>
+        </div>
+        <p class="sf-caption">• No duplicate <code>Editing</code> tag or second bar. <code>Attach / Cancel / Save ↵</code> live in the pinned Queue header, and the list is the single scroll container.</p>
+      </div>
+
+      <div class="sf-card">
+        <div class="sf-card-head"><span>B. Paused After Stop — Scrolled to Bottom</span><span class="sf-badge warn">Header pinned outside scroll</span></div>
+        <div class="sf-composer">
+          <div class="sf-queue">
+            <div class="sf-q-head">
+              <div class="sf-q-head-l"><span class="sf-q-title">Queue</span><span class="sf-badge">4</span><span class="sf-badge warn">Paused</span></div>
+              <div class="sf-q-head-r"><span class="sf-btn primary sm">Resume</span></div>
+            </div>
+            <div class="sf-q-list" style="max-height:118px;">
+              <div class="sf-q-row" style="opacity:.55;">
+                <div class="sf-q-body"><div class="sf-q-text">Message #3</div></div>
+                <div class="sf-q-actions"><span class="sf-btn ghost icon">✎</span><span class="sf-btn ghost icon">✕</span></div>
+              </div>
+              <div class="sf-q-row">
+                <div class="sf-q-body"><div class="sf-q-text">Message #4 (at very bottom — Paused + Resume stay pinned right above)</div></div>
+                <div class="sf-q-actions"><span class="sf-btn ghost icon">✎</span><span class="sf-btn ghost icon">✕</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="sf-input ph">Direct Send stays independent...</div>
+          <div class="sf-toolbar">
+            <div class="sf-tb-l"><span class="sf-btn ghost icon">+</span><span class="sf-pill">sonnet-4 · medium</span></div>
+            <div class="sf-tb-r"><span class="sf-btn primary">Send ↵</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="sf-sec-title">2. Session Details Header — Back Top-Right, Badges Purely Non-Interactive, Stop Separate <span class="sf-badge accent">ISS.27</span></div>
+    <div class="sf-grid">
+      <div class="sf-card">
+        <div class="sf-card-head"><span>Desktop — Active &amp; Completed</span><span class="sf-badge ok">Clean separation</span></div>
+        <div class="sf-shead">
+          <div class="sf-srow-top">
+            <div class="sf-stitle-wrap">
+              <span class="sf-stitle">Investigate ISS.27–30, ISS.34–36 against codebase</span>
+              <span class="sf-badge ok">running</span>
+              <span class="sf-badge purple">investigator</span>
+            </div>
+            <span class="sf-btn">← Back</span>
+          </div>
+          <div class="sf-smeta"><span>Backend <code>pi</code></span><span>Model <code>gpt-6.3 · medium</code></span><span>Duration <code>2m 14s</code></span></div>
+          <div class="sf-sactions">
+            <span class="sf-btn danger sm">■ Stop session</span>
+          </div>
+        </div>
+        <div class="sf-shead">
+          <div class="sf-srow-top">
+            <div class="sf-stitle-wrap">
+              <span class="sf-stitle">Investigate ISS.27–30, ISS.34–36 against codebase</span>
+              <span class="sf-badge ok">completed</span>
+              <span class="sf-badge purple">investigator</span>
+            </div>
+            <span class="sf-btn">← Back</span>
+          </div>
+          <div class="sf-smeta"><span>Backend <code>pi</code></span><span>Duration <code>5m 02s</code></span></div>
+          <!-- No Stop strip when completed -->
+        </div>
+      </div>
+
+      <div class="sf-card">
+        <div class="sf-card-head"><span>Narrow (~380px)</span><span class="sf-badge">Opposite corners</span></div>
+        <div class="sf-narrow">
+          <div class="sf-shead">
+            <div class="sf-srow-top" style="align-items:flex-start;">
+              <div class="sf-stitle-wrap">
+                <span class="sf-stitle">Investigate ISS.27–30, ISS.34–36</span>
+                <span class="sf-badge ok">running</span>
+                <span class="sf-badge purple">investigator</span>
+              </div>
+              <span class="sf-btn sm">← Back</span>
+            </div>
+            <div class="sf-smeta"><span>Backend <code>pi</code></span><span>Duration <code>2m 14s</code></span></div>
+            <div class="sf-sactions">
+              <span class="sf-btn danger sm">■ Stop session</span>
+            </div>
+          </div>
+        </div>
+        <p class="sf-caption">• <code>← Back</code> stays top-right (near the right Sessions panel); status/role badges stay purely non-interactive; <code>■ Stop session</code> appears only while running in its own separated action strip at bottom-left.</p>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
