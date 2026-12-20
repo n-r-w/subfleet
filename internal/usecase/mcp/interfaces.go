@@ -36,11 +36,21 @@ type Invocation struct {
 	Timeout time.Duration
 }
 
+// CallCompletion captures the mutually exclusive terminal disposition of a journaled call.
+type CallCompletion struct {
+	// Wait holds the result of a successful wait, including local timeouts.
+	Wait mo.Option[WaitResult]
+	// Canceled reports that the operation ended with bare cancellation caused by the caller.
+	Canceled bool
+	// Diagnostic preserves the error of a failed call.
+	Diagnostic string
+}
+
 // CallJournal reserves verified calls before tool work. The actual
 // effect is linked by its originating transaction, not by the reply.
 type CallJournal interface {
 	BeginCall(context.Context, CallOwner, string, Invocation) (delegation.Origin, error)
-	FinishCall(context.Context, string, WaitResult, error) error
+	FinishCall(context.Context, string, CallCompletion) error
 }
 
 // CallSignals publishes committed verified call observations.

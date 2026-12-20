@@ -123,6 +123,7 @@ func TestShutdownDrainsAdmittedCall(t *testing.T) {
 		// Assert cancellation and rejection, and that drain cannot finish while the delegate is held.
 		require.ErrorIs(t, initCtx.Err(), context.Canceled)
 		require.ErrorIs(t, waitCtx.Err(), context.Canceled)
+		require.NotErrorIs(t, context.Cause(waitCtx), context.Canceled)
 		response = post(session, fmt.Sprintf(call, 4))
 		require.Equal(t, http.StatusServiceUnavailable, response.Code, "%s", response.Body)
 		synctest.Wait()

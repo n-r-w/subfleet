@@ -90,6 +90,7 @@ func actionAt(action delegation.Action, cursor int64) delegation.Action {
 		action.Returned = mo.None[int64]()
 		action.Diagnostic = mo.None[string]()
 		action.TimedOut = mo.None[bool]()
+		action.Canceled = false
 		action.Targets = slices.Clone(action.Targets)
 		for i := range action.Targets {
 			target := &action.Targets[i]
@@ -106,7 +107,7 @@ func actionAt(action delegation.Action, cursor int64) delegation.Action {
 func readActions(ctx context.Context, tx *sql.Tx, selected, arg string) (_ []delegation.Action, err error) {
 	const query = `SELECT t.id,t.owner,t.tool,t.caller_session,coalesce(t.caller_attempt,t.attempt_id),t.caller_prompt,
  i.cursor,i.created_at_ms,e.cursor,r.cursor,t.target_id,t.target_attempt,x.prompt_number,x.seq,h.cursor,t.wait_any,
- t.timeout_ns,t.timed_out,r.diagnostic,g.local_id,g.session_id,g.attempt,g.outcome,g.stopped_by,g.diagnostic
+ t.timeout_ns,t.timed_out,t.canceled,r.diagnostic,g.local_id,g.session_id,g.attempt,g.outcome,g.stopped_by,g.diagnostic
  FROM managed_calls t JOIN session_activity i ON i.call_id=t.id AND i.phase='tool_call'
  LEFT JOIN session_activity e ON e.call_id=t.id AND e.phase='tool_effect'
  LEFT JOIN session_activity r ON r.call_id=t.id AND r.phase='tool_result'
@@ -147,6 +148,7 @@ func readActions(ctx context.Context, tx *sql.Tx, selected, arg string) (_ []del
 			&a.Any,
 			&a.Timeout,
 			&a.TimedOut,
+			&a.Canceled,
 			&a.Diagnostic,
 			&local,
 			&target.SessionID,

@@ -64,14 +64,20 @@ func (s *Service) BeginCall(
 	return origin, err
 }
 
-// FinishCall records only the returned subset. It never consults a newer turn
-// or copies result bodies from session history.
-func (s *Service) FinishCall(ctx context.Context, id string, result mcp.WaitResult, cause error) error {
+// FinishCall records the terminal disposition and only the targets returned by the wait.
+// It never consults a newer turn or copies result bodies from session history.
+func (s *Service) FinishCall(ctx context.Context, id string, completion mcp.CallCompletion) error {
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
-		var diagnostic string
-		if cause != nil {
-			diagnostic = cause.Error()
-		} else {
+		diagnostic := completion.Diagnostic
+		result, waited := completion.Wait.Get()
+		switch {
+		case completion.Canceled:
+			const canceled = `UPDATE managed_calls SET canceled=1 WHERE id=?`
+			if _, err := tx.ExecContext(ctx, canceled, id); err != nil {
+				return err
+			}
+			diagnostic = ""
+		case diagnostic == "" && waited:
 			const timeout = `UPDATE managed_calls SET timed_out=? WHERE id=? AND tool=?`
 			if _, err := tx.ExecContext(ctx, timeout, result.TimedOut, id, delegation.Wait); err != nil {
 				return err

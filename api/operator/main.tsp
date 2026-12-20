@@ -1351,6 +1351,8 @@ model WebAction {
   any: boolean;
   timeout_seconds: float64;
   timed_out?: boolean;
+  /** True when the caller canceled the call without a failure. */
+  canceled?: boolean;
   diagnostic?: string;
 }
 

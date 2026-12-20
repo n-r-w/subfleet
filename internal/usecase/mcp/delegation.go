@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 
+	"github.com/samber/mo"
+
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -38,7 +40,7 @@ func (s *Service) StartSubagent(
 	if err != nil {
 		return "", err
 	}
-	defer func() { s.finishCall(ctx, call, WaitResult{}, err) }()
+	defer func() { s.finishCall(ctx, call, mo.None[WaitResult](), err) }()
 	return s.sessions.Start(ctx, call, actor, StartRequest(req))
 }
 
@@ -61,7 +63,7 @@ func (s *Service) SendSubagent(
 	if err != nil {
 		return err
 	}
-	defer func() { s.finishCall(ctx, call, WaitResult{}, err) }()
+	defer func() { s.finishCall(ctx, call, mo.None[WaitResult](), err) }()
 	return s.sessions.Send(ctx, call, localID, message)
 }
 
@@ -112,7 +114,7 @@ func (s *Service) WaitSubagents(
 		return mcpcontroller.WaitResult{}, err
 	}
 	var result WaitResult
-	defer func() { s.finishCall(ctx, call, result, err) }()
+	defer func() { s.finishCall(ctx, call, mo.TupleToOption(result, err == nil), err) }()
 	var progress func(context.Context, WaitProgress)
 	if onProgress != nil {
 		progress = func(progressCtx context.Context, update WaitProgress) {

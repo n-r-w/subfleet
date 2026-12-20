@@ -1217,6 +1217,8 @@ export interface components {
             /** Format: double */
             timeout_seconds: number;
             timed_out?: boolean;
+            /** @description True when the caller canceled the call without a failure. */
+            canceled?: boolean;
             diagnostic?: string;
         };
         /** @description One requested target. Only returned results have an outcome. */

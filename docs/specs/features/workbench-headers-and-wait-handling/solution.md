@@ -22,9 +22,9 @@ Model call cancellation as a first-class boolean on `managed_calls` and `delegat
   - **Reason:** Previously, `BeginShutdown()` canceled admitted contexts with plain `context.Canceled`, making daemon shutdown indistinguishable from caller cancellation whenever `status.Wait` returned `ctx.Err()` before hitting `<-s.shutdown`. With `WithCancelCause`, `context.Cause(ctx)` preserves the shutdown error.
 - Make completion classification a private scenario decision inside `internal/usecase/mcp/call.go` (`classifyCompletion(reqCtx context.Context, wait mo.Option[WaitResult], cause error) CallCompletion`) evaluated **before** `context.WithoutCancel(ctx)`:
   - If `cause == nil`: successful completion (`Wait: wait`, `Canceled: false`, `Diagnostic: ""`).
-  - If `cause == context.Canceled` (strict equality, not `errors.Is`) **and** `context.Cause(reqCtx) == context.Canceled`: caller cancellation (`Wait: mo.None[WaitResult]()`, `Canceled: true`, `Diagnostic: ""`).
+  - If `cause == context.Canceled` (strict operation-error equality) **and** `errors.Is(context.Cause(reqCtx), context.Canceled)`: caller cancellation (`Wait: mo.None[WaitResult]()`, `Canceled: true`, `Diagnostic: ""`). This accepts both bare request cancellation and the cause that Go MCP SDK v1.9.1 wraps when it handles `notifications/cancelled`.
   - Otherwise (any typed `delegation.RejectionError` such as `StartOutcomeUnknown` / `SendDeliveryUnknown`, any typed/uncertain `execution.FailureError` whose cause wraps cancellation, any joined multi-error, `status.errClosing`, or a `BeginShutdown()`-canceled request whose `context.Cause(reqCtx)` is the shutdown error): real failure (`Wait: mo.None[WaitResult]()`, `Canceled: false`, `Diagnostic: diagnosticError.Error()`, using the shutdown cause when `cause == context.Canceled`).
-  - **Reason for strict equality:** `execution.FailureError` (for example, a stop interrupting a dispatched follow-up) and `errors.Join(...)` unwrap `context.Canceled` without being `delegation.RejectionError`. Strict equality guarantees uncertain side effects and mixed failures are never hidden as ordinary cancellations.
+  - **Reason for strict operation-error equality:** `execution.FailureError` (for example, a stop interrupting a dispatched follow-up) and `errors.Join(...)` unwrap `context.Canceled` without being `delegation.RejectionError`. Strict equality guarantees uncertain side effects and mixed failures are never hidden as ordinary cancellations.
 - Replace the multi-argument `CallJournal.FinishCall` signature in `internal/usecase/mcp/interfaces.go` with one `CallCompletion` aggregate:
   ```go
   // CallCompletion captures the mutually exclusive terminal disposition of one journaled call.
@@ -57,7 +57,7 @@ Model call cancellation as a first-class boolean on `managed_calls` and `delegat
 
 - Add `canceled?: boolean;` to `model WebAction` in `api/operator/main.tsp`.
 - Run `task generate` to regenerate `openapi.yaml`, `types.gen.go`, `webapi/server.gen.go`, and `web/src/api/schema.gen.ts`.
-- In `internal/controller/web/activity.go` (`mapAction`): set `Canceled: lo.ToPtr(true)` when `a.Canceled` is true (`nil` otherwise).
+- In `internal/controller/web/activity.go` (`mapAction`): set `Canceled: new(true)` when `a.Canceled` is true (`nil` otherwise).
 
 ---
 

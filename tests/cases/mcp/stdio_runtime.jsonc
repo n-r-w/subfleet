@@ -103,14 +103,25 @@
     {"id":"running","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     // Assert that status reports alpha as running under the requested owner's local ID.
     {"id":"check-running","kind":"verify","handler":"Verify","request":{"actual":"{{steps.running.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"alpha","status":"running"}]}}}},
+    // Arrange a fleet subscription to observe the durable completion without polling.
+    {"id":"open-fleet","kind":"prepare","handler":"OpenHistory","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
     // Act by canceling the pending RPC through the SDK.
     {"id":"cancel","kind":"action","handler":"CancelMCP","request":{"client":"stdio"}},
     // Assert that the SDK returns cancellation for the waiting caller.
     {"id":"check-cancel","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cancel.response}}","expected":{"canceled":true}}},
+    // Act by waiting for the Operator snapshot to show the completed call.
+    {"id":"canceled-wait","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"orch-1","query":{"limit":["1"]}},"expected":{"status":200,"body":{"timeline":[{"action":{"tool":"subagent_wait","returned":{"$present":true}}}]}}}},
+    // Assert the Operator snapshot exposes cancellation without a failure diagnostic or timeout.
+    {"id":"check-wait-diagnostic","kind":"verify","handler":"Verify","request":{"actual":"{{steps.canceled-wait.response.body.timeline.0.action}}","mode":"partial","expected":{"diagnostic":{"$absent":true},"timed_out":{"$absent":true}}}},
+    {"id":"check-wait-canceled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.canceled-wait.response.body.timeline.0.action}}","mode":"partial","expected":{"canceled":true}}},
+    {"id":"close-fleet","kind":"cleanup","handler":"DisconnectHistory","request":{"name":"fleet"}},
     // Act by making a new wait with a short timeout while the peer remains held.
     {"id":"wait-timeout","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":0.01}}},
     // Assert that the new wait times out without a settled result.
     {"id":"check-timeout","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-timeout.response}}","expected":{"is_error":false,"structured":{"timed_out":true,"results":[]}}}},
+    // Assert the local timeout is recorded separately from caller cancellation in the Operator snapshot.
+    {"id":"timed-out-wait","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"orch-1","query":{"limit":["1"]}}},
+    {"id":"check-stored-timeout","kind":"verify","handler":"Verify","request":{"actual":"{{steps.timed-out-wait.response}}","mode":"partial","expected":{"status":200,"body":{"timeline":[{"action":{"tool":"subagent_wait","timed_out":true,"canceled":{"$absent":true},"diagnostic":{"$absent":true}}}]}}}},
     // Act by sending a follow-up to alpha while its turn is still held.
     {"id":"send","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner-a.response.structured.orchestrator_token}}","session_id":"sf-1","message":"alpha follow-up"}}},
     // Assert that the follow-up is accepted in the existing session.

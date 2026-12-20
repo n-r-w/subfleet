@@ -65,7 +65,7 @@ type Service struct {
 	// closing reports whether shutdown has started rejecting new requests.
 	closing bool
 	// calls tracks cancel functions for currently admitted tool and prompt requests.
-	calls map[*context.CancelFunc]struct{}
+	calls map[*context.CancelCauseFunc]struct{}
 	// drain waits for all admitted requests to return.
 	drain sync.WaitGroup
 }
@@ -144,7 +144,7 @@ func New(usecase Usecase, serverVersion string) *Service {
 		inputs:  make(map[string]*argumentSchema),
 		mu:      sync.Mutex{},
 		closing: false,
-		calls:   make(map[*context.CancelFunc]struct{}),
+		calls:   make(map[*context.CancelCauseFunc]struct{}),
 		drain:   sync.WaitGroup{},
 	}
 	server.AddReceivingMiddleware(s.workflowRequests, s.presentSDKToolErrors)
@@ -339,11 +339,11 @@ func (s *Service) admitTool(ctx context.Context, req mcp.Request) (context.Conte
 			ctx = context.WithValue(ctx, managedKey{}, principal)
 		}
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancelCause(ctx)
 	s.calls[&cancel] = struct{}{}
 	s.drain.Add(1)
 	return ctx, func() {
-		cancel()
+		cancel(nil)
 		s.mu.Lock()
 		delete(s.calls, &cancel)
 		s.drain.Done()
@@ -356,8 +356,9 @@ func (s *Service) BeginShutdown() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closing = true
+	cause := errors.New(shuttingDown)
 	for cancel := range s.calls {
-		(*cancel)()
+		(*cancel)(cause)
 	}
 }
 

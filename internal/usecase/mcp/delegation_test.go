@@ -4,6 +4,8 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -59,7 +61,11 @@ func TestServiceDelegation(t *testing.T) {
 		}
 		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds.Credentials).Return(actor, nil).Times(4)
 		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(2)
-		m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Any(), gomock.Any(), nil).Times(2)
+		m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Any(), CallCompletion{
+			Wait:       mo.None[WaitResult](),
+			Canceled:   false,
+			Diagnostic: "",
+		}).Times(2)
 		m.signals.EXPECT().CallCommitted("orch-1").Times(4)
 		verified := gomock.Cond(func(c SessionCall) bool { return c.Owner == "orch-1" && c.ID.OrEmpty() != "" })
 		m.sessions.EXPECT().Start(gomock.Any(), verified, actor, StartRequest(startReq)).Return("local-1", nil)
@@ -122,7 +128,9 @@ func TestServiceDelegation(t *testing.T) {
 			Do(func(_ context.Context, _ CallOwner, id string, _ Invocation) { invocationID = id })
 		m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Cond(func(id string) bool {
 			return id != "" && id == invocationID
-		}), gomock.Any(), nil)
+		}), gomock.Cond(func(completion CallCompletion) bool {
+			return completion.Wait.IsSome() && !completion.Canceled && completion.Diagnostic == ""
+		}))
 		m.signals.EXPECT().CallCommitted("orch-1").Times(2)
 		m.status.EXPECT().Wait(gomock.Any(), "orch-1", WaitRequest(req), gomock.Not(gomock.Nil())).
 			DoAndReturn(func(
@@ -181,6 +189,111 @@ func TestServiceDelegation(t *testing.T) {
 		assert.False(t, res.TimedOut)
 		require.Len(t, res.Results, 1)
 		assert.Equal(t, "local-1", res.Results[0].LocalID)
+	})
+
+	t.Run("wait journals cancellation separately from failure", func(t *testing.T) {
+		t.Parallel()
+		shutdown := errors.New("shutdown requested")
+		peerCanceled := fmt.Errorf("peer canceled request: %w", context.Canceled)
+		for _, tc := range []struct {
+			name       string
+			failure    error
+			cancelWith error
+			diagnostic error
+			canceled   bool
+		}{
+			{
+				name:       "MCP peer cancellation",
+				failure:    context.Canceled,
+				cancelWith: peerCanceled,
+				diagnostic: nil,
+				canceled:   true,
+			},
+			{
+				name:       "wrapped start rejection",
+				failure:    delegation.StartOutcomeUnknown.WithCause(context.Canceled),
+				cancelWith: peerCanceled,
+				diagnostic: context.Canceled,
+				canceled:   false,
+			},
+			{
+				name: "typed execution failure",
+				failure: execution.FailureError{
+					Code:           "",
+					Cause:          context.Canceled,
+					Uncertain:      true,
+					MayHaveEffects: true,
+				},
+				cancelWith: context.Canceled,
+				diagnostic: context.Canceled,
+				canceled:   false,
+			},
+			{
+				name:       "joined error",
+				failure:    errors.Join(errors.New("write failed"), context.Canceled),
+				cancelWith: context.Canceled,
+				diagnostic: nil,
+				canceled:   false,
+			},
+			{
+				name:       "daemon shutdown",
+				failure:    context.Canceled,
+				cancelWith: shutdown,
+				diagnostic: shutdown,
+				canceled:   false,
+			},
+			{
+				name:       "cancellation without a canceled request",
+				failure:    context.Canceled,
+				cancelWith: nil,
+				diagnostic: context.Canceled,
+				canceled:   false,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				// Arrange a verified wait with separate operation and request causes.
+				ctx, cancel := context.WithCancelCause(t.Context())
+				defer cancel(nil)
+				m := newTestMocks(t)
+				req := mcpcontroller.WaitRequest{
+					LocalIDs: []string{"local-1"},
+					Any:      false,
+					Timeout:  time.Second,
+				}
+				m.orchestrators.EXPECT().VerifyOrchestrator(ctx, creds.Credentials).Return(actor, nil)
+				m.calls.EXPECT().BeginCall(ctx, gomock.Any(), gomock.Any(), gomock.Any())
+				m.status.EXPECT().Wait(ctx, "orch-1", WaitRequest(req), gomock.Nil()).DoAndReturn(
+					func(_ context.Context, _ string, _ WaitRequest, _ func(context.Context, WaitProgress)) (WaitResult, error) {
+						if tc.cancelWith != nil {
+							cancel(tc.cancelWith)
+						}
+						return WaitResult{}, tc.failure
+					},
+				)
+				var diagnostic string
+				if !tc.canceled {
+					want := tc.diagnostic
+					if want == nil {
+						want = tc.failure
+					}
+					diagnostic = want.Error()
+				}
+				m.calls.EXPECT().FinishCall(gomock.Cond(func(ctx context.Context) bool { return ctx.Err() == nil }),
+					gomock.Any(), CallCompletion{
+						Wait:       mo.None[WaitResult](),
+						Canceled:   tc.canceled,
+						Diagnostic: diagnostic,
+					})
+				m.signals.EXPECT().CallCommitted("orch-1").Times(2)
+
+				// Act by waiting until the injected failure.
+				_, err := m.service.WaitSubagents(ctx, creds, req, nil)
+
+				// Assert journaling distinguishes cancellation without changing the tool error.
+				require.ErrorIs(t, err, tc.failure)
+			})
+		}
 	})
 
 	t.Run("verification failure stops delegation", func(t *testing.T) {

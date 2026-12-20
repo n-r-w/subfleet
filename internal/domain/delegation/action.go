@@ -47,6 +47,8 @@ type Action struct {
 	Timeout time.Duration
 	// TimedOut reports whether the wait action expired before its condition was met.
 	TimedOut mo.Option[bool]
+	// Canceled reports that the caller canceled the action without a failure.
+	Canceled bool
 	// Diagnostic preserves any failure or rejection message recorded for the action.
 	Diagnostic mo.Option[string]
 }

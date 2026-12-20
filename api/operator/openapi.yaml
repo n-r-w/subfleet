@@ -3234,6 +3234,9 @@ components:
           format: double
         timed_out:
           type: boolean
+        canceled:
+          type: boolean
+          description: True when the caller canceled the call without a failure.
         diagnostic:
           type: string
       description: Verified invocation. Replace by id on later stream phases; order by invoked.

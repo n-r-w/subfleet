@@ -532,6 +532,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.Nil(t, partial.Targets[0].Outcome)
 	require.Equal(t, operator.WebSessionOutcomeCompleted, *partial.Targets[1].Outcome)
 	require.True(t, *snapshot.History[4].Action.TimedOut)
+	require.Nil(t, snapshot.History[4].Action.Canceled)
 	require.Nil(t, snapshot.History[4].Outcome)
 	require.True(t, after.Timeline[3].Outcome.IsNone())
 	marks, err := reloaded.ListTaskOutcomes(ctx)
@@ -547,11 +548,13 @@ func TestNestedWaitHistory(t *testing.T) {
 	rejected := updates[5].Action.MustGet()
 	require.Equal(t, err.Error(), rejected.Diagnostic.MustGet())
 	require.True(t, rejected.TimedOut.IsNone())
+	require.False(t, rejected.Canceled)
 	require.True(t, rejected.Targets[0].SessionID.IsNone())
 	require.Equal(t, updates[4].Cursor, rejected.Invoked)
 	require.Equal(t, updates[5].Cursor, rejected.Returned.MustGet())
 	invalid := readSession().History[5].Action
 	require.Equal(t, err.Error(), *invalid.Diagnostic)
+	require.Nil(t, invalid.Canceled)
 	require.Nil(t, invalid.TimedOut)
 	require.Nil(t, invalid.Targets[0].SessionId)
 
@@ -576,9 +579,31 @@ func TestNestedWaitHistory(t *testing.T) {
 	)
 	require.ErrorIs(t, err, context.Canceled)
 	readUpdates(8)
-	// Assert cancellation is not a timeout and does not settle the child.
+	// Assert forward projection hides cancellation until the return cursor.
+	pending := updates[6].Action.MustGet()
 	interrupted := updates[7].Action.MustGet()
-	require.Equal(t, err.Error(), interrupted.Diagnostic.MustGet())
+	require.Equal(t, pending.ID, interrupted.ID)
+	require.True(t, pending.Returned.IsNone())
+	require.False(t, pending.Canceled)
+	require.Equal(t, updates[7].Cursor, interrupted.Returned.MustGet())
+	require.True(t, interrupted.Canceled)
+	require.True(t, interrupted.Diagnostic.IsNone())
 	require.True(t, interrupted.TimedOut.IsNone())
 	require.True(t, interrupted.Targets[0].Outcome.IsNone())
+
+	// Act by reading the completed call from durable storage and the Operator snapshot.
+	var stored, noDiagnostic bool
+	const completion = `SELECT c.canceled, r.diagnostic IS NULL FROM managed_calls c
+ JOIN session_activity r ON r.call_id=c.id AND r.phase='tool_result' WHERE c.id=?`
+	require.NoError(t, writer.QueryRowContext(ctx, completion, interrupted.ID).Scan(&stored, &noDiagnostic))
+	history := readSession().History
+	returned := history[len(history)-1].Action
+	// Assert the same canceled state is persisted and projected without a diagnostic.
+	require.True(t, stored)
+	require.True(t, noDiagnostic)
+	require.NotNil(t, returned)
+	require.Equal(t, interrupted.ID, returned.Id)
+	require.Equal(t, new(true), returned.Canceled)
+	require.Nil(t, returned.Diagnostic)
+	require.Nil(t, returned.TimedOut)
 }

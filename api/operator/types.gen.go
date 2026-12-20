@@ -1382,26 +1382,29 @@ type TranscriptToolState string
 
 // WebAction Verified invocation. Replace by id on later stream phases; order by invoked.
 type WebAction struct {
-	Any             bool              `json:"any"`
-	CallerAttempt   *int64            `json:"caller_attempt,omitempty"`
-	CallerPrompt    *int64            `json:"caller_prompt,omitempty"`
-	CallerSessionId *string           `json:"caller_session_id,omitempty"`
-	Diagnostic      *string           `json:"diagnostic,omitempty"`
-	Effect          *int64            `json:"effect,omitempty"`
-	Id              string            `json:"id"`
-	Invoked         int64             `json:"invoked"`
-	InvokedAt       time.Time         `json:"invoked_at"`
-	Owner           string            `json:"owner"`
-	Returned        *int64            `json:"returned,omitempty"`
-	TargetAttempt   *int64            `json:"target_attempt,omitempty"`
-	TargetCursor    *int64            `json:"target_cursor,omitempty"`
-	TargetId        *string           `json:"target_id,omitempty"`
-	TargetPrompt    *int64            `json:"target_prompt,omitempty"`
-	TargetSeq       *int64            `json:"target_seq,omitempty"`
-	Targets         []WebActionTarget `json:"targets"`
-	TimedOut        *bool             `json:"timed_out,omitempty"`
-	TimeoutSeconds  float64           `json:"timeout_seconds"`
-	Tool            WebActionTool     `json:"tool"`
+	Any             bool    `json:"any"`
+	CallerAttempt   *int64  `json:"caller_attempt,omitempty"`
+	CallerPrompt    *int64  `json:"caller_prompt,omitempty"`
+	CallerSessionId *string `json:"caller_session_id,omitempty"`
+
+	// Canceled True when the caller canceled the call without a failure.
+	Canceled       *bool             `json:"canceled,omitempty"`
+	Diagnostic     *string           `json:"diagnostic,omitempty"`
+	Effect         *int64            `json:"effect,omitempty"`
+	Id             string            `json:"id"`
+	Invoked        int64             `json:"invoked"`
+	InvokedAt      time.Time         `json:"invoked_at"`
+	Owner          string            `json:"owner"`
+	Returned       *int64            `json:"returned,omitempty"`
+	TargetAttempt  *int64            `json:"target_attempt,omitempty"`
+	TargetCursor   *int64            `json:"target_cursor,omitempty"`
+	TargetId       *string           `json:"target_id,omitempty"`
+	TargetPrompt   *int64            `json:"target_prompt,omitempty"`
+	TargetSeq      *int64            `json:"target_seq,omitempty"`
+	Targets        []WebActionTarget `json:"targets"`
+	TimedOut       *bool             `json:"timed_out,omitempty"`
+	TimeoutSeconds float64           `json:"timeout_seconds"`
+	Tool           WebActionTool     `json:"tool"`
 }
 
 // WebActionTool defines model for WebAction.Tool.

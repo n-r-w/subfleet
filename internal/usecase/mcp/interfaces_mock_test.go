@@ -63,17 +63,17 @@ func (mr *MockCallJournalMockRecorder) BeginCall(arg0, arg1, arg2, arg3 any) *go
 }
 
 // FinishCall mocks base method.
-func (m *MockCallJournal) FinishCall(arg0 context.Context, arg1 string, arg2 WaitResult, arg3 error) error {
+func (m *MockCallJournal) FinishCall(arg0 context.Context, arg1 string, arg2 CallCompletion) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FinishCall", arg0, arg1, arg2, arg3)
+	ret := m.ctrl.Call(m, "FinishCall", arg0, arg1, arg2)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // FinishCall indicates an expected call of FinishCall.
-func (mr *MockCallJournalMockRecorder) FinishCall(arg0, arg1, arg2, arg3 any) *gomock.Call {
+func (mr *MockCallJournalMockRecorder) FinishCall(arg0, arg1, arg2 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinishCall", reflect.TypeOf((*MockCallJournal)(nil).FinishCall), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinishCall", reflect.TypeOf((*MockCallJournal)(nil).FinishCall), arg0, arg1, arg2)
 }
 
 // MockCallSignals is a mock of CallSignals interface.

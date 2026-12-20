@@ -65,16 +65,47 @@ func (s *Service) beginCall(
 
 // finishCall records the outcome of a journaled call without propagating request cancellation.
 func (s *Service) finishCall(
-	ctx context.Context, call SessionCall, result WaitResult, cause error,
+	ctx context.Context, call SessionCall, wait mo.Option[WaitResult], cause error,
 ) {
 	id, ok := call.ID.Get()
 	if !ok {
 		return
 	}
+	completion := classifyCompletion(ctx, wait, cause)
 	ctx = context.WithoutCancel(ctx)
-	if err := s.calls.FinishCall(ctx, id, result, cause); err != nil {
+	if err := s.calls.FinishCall(ctx, id, completion); err != nil {
 		slog.ErrorContext(ctx, "record tool completion", "call", id, "error", err)
 		return
 	}
 	s.signals.CallCommitted(call.Owner)
+}
+
+// classifyCompletion separates caller cancellation from failure before detaching the request context.
+func classifyCompletion(reqCtx context.Context, wait mo.Option[WaitResult], cause error) CallCompletion {
+	if cause == nil {
+		return CallCompletion{
+			Wait:       wait,
+			Canceled:   false,
+			Diagnostic: "",
+		}
+	}
+	if cause == context.Canceled { //nolint:errorlint // Wrapped and joined errors must retain their diagnostics.
+		reqCause := context.Cause(reqCtx)
+		// The MCP SDK wraps context.Canceled when the peer sends a cancellation notification.
+		if errors.Is(reqCause, context.Canceled) {
+			return CallCompletion{
+				Wait:       mo.None[WaitResult](),
+				Canceled:   true,
+				Diagnostic: "",
+			}
+		}
+		if reqCause != nil {
+			cause = reqCause
+		}
+	}
+	return CallCompletion{
+		Wait:       mo.None[WaitResult](),
+		Canceled:   false,
+		Diagnostic: cause.Error(),
+	}
 }

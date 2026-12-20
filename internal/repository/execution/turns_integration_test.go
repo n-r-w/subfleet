@@ -353,7 +353,7 @@ func TestFollowupAdmission(t *testing.T) {
 		})
 	require.NoError(t, err)
 	require.NoError(t, repo.AdmitAttempt(t.Context(), candidate, 2, mo.Some(callID)))
-	require.NoError(t, repo.FinishCall(t.Context(), callID, mcp.WaitResult{}, nil))
+	require.NoError(t, repo.FinishCall(t.Context(), callID, mcp.CallCompletion{}))
 	observations := live.New()
 	monitor := webmonitor.New(queries, observations, nil, nil, "")
 	query := web.TaskQuery{

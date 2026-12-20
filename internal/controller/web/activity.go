@@ -24,6 +24,10 @@ func mapAction(value mo.Option[delegation.Action]) *webapi.WebAction {
 	if !ok {
 		return nil
 	}
+	var canceled *bool
+	if a.Canceled {
+		canceled = new(true)
+	}
 	return &webapi.WebAction{
 		Id:              a.ID,
 		Owner:           a.Owner,
@@ -53,6 +57,7 @@ func mapAction(value mo.Option[delegation.Action]) *webapi.WebAction {
 		Any:            a.Any,
 		TimeoutSeconds: a.Timeout.Seconds(),
 		TimedOut:       a.TimedOut.ToPointer(),
+		Canceled:       canceled,
 		Diagnostic:     a.Diagnostic.ToPointer(),
 	}
 }
