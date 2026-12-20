@@ -37,13 +37,19 @@ func TestCoalescerBlockTransitionsAndTools(t *testing.T) {
 
 	// Act: receive native commands before the turn starts.
 	commands := c.Handle(jsontext.Value(
-		`{"sessionId":"s1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"help"}]}}`,
+		`{"sessionId":"s1","update":{"sessionUpdate":"available_commands_update",`+
+			`"availableCommands":[{"name":"help","description":"  Show available commands  "}]}}`,
 	), false)
 
-	// Assert: setup updates cache commands only for their session without emitting progress.
+	// Assert: setup updates cache commands and descriptions only for their session without emitting progress.
 	require.Empty(t, commands)
 	require.True(t, c.IsCommand("s1", "/help"))
 	require.False(t, c.IsCommand("s2", "/help"))
+	require.Equal(
+		t,
+		[]updates.AvailableCommand{{Name: "help", Description: "Show available commands"}},
+		c.Commands("s1"),
+	)
 
 	// Act: idle unsolicited updates are ignored.
 	idleEv := c.Handle(jsontext.Value(

@@ -66,15 +66,15 @@ func (p *protocol) capabilities() chat.Capabilities {
 			ModelOnly: true,
 		})
 	}
-	for _, name := range p.coalescer.Commands(p.sessionID) {
-		if name == "" || strings.ContainsAny(name, "/ \t\r\n") {
+	for _, cmd := range p.coalescer.Commands(p.sessionID) {
+		if cmd.Name == "" || strings.ContainsAny(cmd.Name, "/ \t\r\n") {
 			continue
 		}
 		caps.Commands = append(caps.Commands, chat.Command{
-			Name:        "/" + name,
+			Name:        "/" + cmd.Name,
 			Source:      protocolName,
 			Kind:        chat.Standalone,
-			Description: "",
+			Description: cmd.Description,
 		})
 	}
 	return caps

@@ -55,6 +55,14 @@ type BlockFilter func(kind execution.OutputKind, text string) (filtered string, 
 // BlockFilterFactory constructs a fresh turn-scoped BlockFilter on initialization and turn reset.
 type BlockFilterFactory func() BlockFilter
 
+// AvailableCommand describes one slash command advertised by an ACP available_commands_update notification.
+type AvailableCommand struct {
+	// Name is the slash command name without a leading slash.
+	Name string
+	// Description is the human-readable summary advertised by the ACP backend.
+	Description string
+}
+
 // Event summarizes the outputs and control signals derived from one session/update frame.
 type Event struct {
 	// Outputs lists progress events emitted by this notification in order.
@@ -103,8 +111,8 @@ type Coalescer struct {
 	answers []string
 	// tools maps active turn toolCallId values to merged metadata and settlement state.
 	tools map[string]*toolState
-	// commands caches advertised slash command names keyed by session ID.
-	commands map[string]map[string]bool
+	// commands caches advertised slash command descriptions keyed by session ID and command name.
+	commands map[string]map[string]string
 }
 
 // NewCoalescer creates a turn-scoped streaming update coalescer.
@@ -129,7 +137,7 @@ func NewCoalescer(
 		buf:             strings.Builder{},
 		answers:         nil,
 		tools:           make(map[string]*toolState),
-		commands:        make(map[string]map[string]bool),
+		commands:        make(map[string]map[string]string),
 	}
 }
 
@@ -221,6 +229,8 @@ type updateBody struct {
 	Commands []struct {
 		// Name is the slash command name without a leading slash.
 		Name string `json:"name"`
+		// Description is the optional human-readable command summary.
+		Description string `json:"description"`
 	} `json:"availableCommands"`
 	// SessionUpdate is the ACP update variant discriminator.
 	SessionUpdate string `json:"sessionUpdate"`
@@ -249,7 +259,17 @@ type textContent struct {
 }
 
 // Commands returns a stable replacement inventory scoped to a native session.
-func (c *Coalescer) Commands(id string) []string { return slices.Sorted(maps.Keys(c.commands[id])) }
+func (c *Coalescer) Commands(id string) []AvailableCommand {
+	names := slices.Sorted(maps.Keys(c.commands[id]))
+	out := make([]AvailableCommand, 0, len(names))
+	for _, name := range names {
+		out = append(out, AvailableCommand{
+			Name:        name,
+			Description: c.commands[id][name],
+		})
+	}
+	return out
+}
 
 // IsCommand checks the latest native commands for this conversation, including setup notifications.
 func (c *Coalescer) IsCommand(id, text string) bool {
@@ -258,7 +278,11 @@ func (c *Coalescer) IsCommand(id, text string) bool {
 		return false
 	}
 	name, slash := strings.CutPrefix(fields[0], "/")
-	return slash && c.commands[id][name]
+	if !slash {
+		return false
+	}
+	_, ok := c.commands[id][name]
+	return ok
 }
 
 // Handle processes one session/update notification payload.
@@ -278,9 +302,9 @@ func (c *Coalescer) Handle(raw jsontext.Value, active bool) Event {
 		}
 	}
 	if body.SessionUpdate == KindCommands {
-		commands := make(map[string]bool, len(body.Commands))
+		commands := make(map[string]string, len(body.Commands))
 		for _, command := range body.Commands {
-			commands[command.Name] = true
+			commands[command.Name] = strings.TrimSpace(command.Description)
 		}
 		c.commands[params.SessionID] = commands
 	}
