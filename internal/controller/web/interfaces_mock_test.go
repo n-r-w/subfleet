@@ -76,6 +76,51 @@ func (mr *MockLifecycleUsecaseMockRecorder) ArchiveTask(arg0, arg1, arg2 any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ArchiveTask", reflect.TypeOf((*MockLifecycleUsecase)(nil).ArchiveTask), arg0, arg1, arg2)
 }
 
+// DeleteProject mocks base method.
+func (m *MockLifecycleUsecase) DeleteProject(arg0 context.Context, arg1, arg2 string, arg3 bool) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteProject", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteProject indicates an expected call of DeleteProject.
+func (mr *MockLifecycleUsecaseMockRecorder) DeleteProject(arg0, arg1, arg2, arg3 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteProject", reflect.TypeOf((*MockLifecycleUsecase)(nil).DeleteProject), arg0, arg1, arg2, arg3)
+}
+
+// DeleteTask mocks base method.
+func (m *MockLifecycleUsecase) DeleteTask(arg0 context.Context, arg1 string, arg2 bool) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteTask", arg0, arg1, arg2)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteTask indicates an expected call of DeleteTask.
+func (mr *MockLifecycleUsecaseMockRecorder) DeleteTask(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteTask", reflect.TypeOf((*MockLifecycleUsecase)(nil).DeleteTask), arg0, arg1, arg2)
+}
+
+// EmptyArchive mocks base method.
+func (m *MockLifecycleUsecase) EmptyArchive(arg0 context.Context) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "EmptyArchive", arg0)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// EmptyArchive indicates an expected call of EmptyArchive.
+func (mr *MockLifecycleUsecaseMockRecorder) EmptyArchive(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EmptyArchive", reflect.TypeOf((*MockLifecycleUsecase)(nil).EmptyArchive), arg0)
+}
+
 // ProjectSummary mocks base method.
 func (m *MockLifecycleUsecase) ProjectSummary(arg0 context.Context, arg1 string) (LifecycleSummary, error) {
 	m.ctrl.T.Helper()

@@ -165,6 +165,8 @@ func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 		return formatSSEFrame(strconv.FormatInt(item.Cursor, 10), string(event.Kind), mapTaskActivity(&item))
 	case StreamEventTaskChanged, StreamEventTaskReset:
 		return formatSSEFrame("", string(event.Kind), struct{}{})
+	case StreamEventTasksDeleted:
+		return formatSSEFrame("", string(event.Kind), webapi.WebStreamTasksDeleted{TaskIds: event.DeletedTaskIDs})
 	case StreamEventFleetChanged:
 		return formatSSEFrame("", string(StreamEventFleetChanged), webapi.WebStreamFleetChanged{
 			Rev: event.FleetRev,

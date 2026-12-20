@@ -475,6 +475,7 @@ type StreamEventKind string
 const (
 	StreamEventTaskChanged       StreamEventKind = "task_changed"
 	StreamEventTaskReset         StreamEventKind = "task_reset"
+	StreamEventTasksDeleted      StreamEventKind = "tasks_deleted"
 	StreamEventTaskActivity      StreamEventKind = "task_activity"
 	StreamEventFleetChanged      StreamEventKind = "fleet_changed"
 	StreamEventSessionUpdated    StreamEventKind = "session_updated"
@@ -504,6 +505,8 @@ type TranscriptPatchesEvent struct {
 type StreamEvent struct {
 	// Activity carries the event payload for task_activity.
 	Activity mo.Option[TaskActivity]
+	// DeletedTaskIDs lists the roots removed in a tasks_deleted event.
+	DeletedTaskIDs []string
 	// Kind selects which payload field is populated.
 	Kind StreamEventKind
 	// FleetRev carries the revision number for fleet_changed.

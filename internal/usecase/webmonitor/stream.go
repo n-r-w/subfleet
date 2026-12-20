@@ -30,6 +30,9 @@ type transcriptStream struct {
 	initialSummaryPending bool                                // Defers initial session_updated until catch-up finishes.
 	lastSummary           mo.Option[normalizedSessionSummary] // Previous summary used to suppress duplicate updates.
 
+	deletionWake     <-chan struct{} // Signals a pending batch of deleted roots for this tab.
+	takeDeleted      func() []string // Drains the subscription's deletion batch.
+	releaseDeleted   func()          // Releases this tab's deletion subscription.
 	changes          <-chan struct{} // Broadcast channel signaling fleet or task state changes.
 	throttlePending  bool            // Reports whether a throttled fleet/session refresh is armed.
 	throttleTimer    *time.Timer     // Trailing-edge timer coalescing rapid change signals.
@@ -46,6 +49,7 @@ func (s *Service) OpenStream(
 	ctx context.Context,
 	req webcontroller.StreamRequest,
 ) (webcontroller.TranscriptStream, error) {
+	deletionWake, takeDeleted, releaseDeleted := s.source.SubscribeDeletedTasks()
 	stream := &transcriptStream{
 		service:               s,
 		sessionID:             "",
@@ -60,6 +64,9 @@ func (s *Service) OpenStream(
 		eventPage:             nil,
 		initialSummaryPending: false,
 		lastSummary:           mo.None[normalizedSessionSummary](),
+		deletionWake:          deletionWake,
+		takeDeleted:           takeDeleted,
+		releaseDeleted:        releaseDeleted,
 		changes:               s.source.SubscribeChanges(),
 		throttlePending:       false,
 		throttleTimer:         nil,
@@ -139,6 +146,9 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 		case <-s.historyWake:
 			// Loop to drain newly committed session events without disturbing throttle state.
 
+		case <-s.deletionWake:
+			s.queueDeleted()
+
 		case <-s.changes:
 			s.changes = nil
 			s.throttlePending = true
@@ -156,6 +166,15 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 	}
 }
 
+// queueDeleted stages the lossless deletion batch independently of fleet throttling.
+func (s *transcriptStream) queueDeleted() {
+	if ids := s.takeDeleted(); len(ids) != 0 {
+		event := taskSignal(webcontroller.StreamEventTasksDeleted)
+		event.DeletedTaskIDs = ids
+		s.pending = append(s.pending, event)
+	}
+}
+
 // throttleChannel returns the armed throttle timer channel, or nil when idle.
 func (s *transcriptStream) throttleChannel() <-chan time.Time {
 	if s.throttlePending && s.throttleTimer != nil {
@@ -164,8 +183,12 @@ func (s *transcriptStream) throttleChannel() <-chan time.Time {
 	return nil
 }
 
-// Close releases the history subscription and stops any armed throttle timer.
+// Close releases live subscriptions and stops any armed throttle timer.
 func (s *transcriptStream) Close() {
+	if s.releaseDeleted != nil {
+		s.releaseDeleted()
+		s.releaseDeleted = nil
+	}
 	if s.throttleTimer != nil {
 		s.throttleTimer.Stop()
 	}
@@ -253,6 +276,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 		return webcontroller.StreamEvent{
 			Activity:         mo.None[webcontroller.TaskActivity](),
 			Kind:             webcontroller.StreamEventTranscriptPatches,
+			DeletedTaskIDs:   nil,
 			FleetRev:         0,
 			Session:          mo.None[webcontroller.SessionDetail](),
 			MissingSessionID: "",
@@ -289,6 +313,7 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 	s.pending = append(s.pending, webcontroller.StreamEvent{
 		Activity:          mo.None[webcontroller.TaskActivity](),
 		Kind:              webcontroller.StreamEventFleetChanged,
+		DeletedTaskIDs:    nil,
 		FleetRev:          s.fleetRev,
 		Session:           mo.None[webcontroller.SessionDetail](),
 		MissingSessionID:  "",
@@ -332,6 +357,7 @@ func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontro
 	return webcontroller.StreamEvent{
 		Activity:          mo.None[webcontroller.TaskActivity](),
 		Kind:              webcontroller.StreamEventSessionUpdated,
+		DeletedTaskIDs:    nil,
 		FleetRev:          0,
 		Session:           mo.Some(detail),
 		MissingSessionID:  "",
@@ -344,6 +370,7 @@ func missingSessionEvent(sessionID string) webcontroller.StreamEvent {
 	return webcontroller.StreamEvent{
 		Activity:          mo.None[webcontroller.TaskActivity](),
 		Kind:              webcontroller.StreamEventSessionMissing,
+		DeletedTaskIDs:    nil,
 		FleetRev:          0,
 		Session:           mo.None[webcontroller.SessionDetail](),
 		MissingSessionID:  sessionID,

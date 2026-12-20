@@ -251,6 +251,22 @@ func (mr *MockSessionSourceMockRecorder) SubscribeChanges() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubscribeChanges", reflect.TypeOf((*MockSessionSource)(nil).SubscribeChanges))
 }
 
+// SubscribeDeletedTasks mocks base method.
+func (m *MockSessionSource) SubscribeDeletedTasks() (<-chan struct{}, func() []string, func()) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SubscribeDeletedTasks")
+	ret0, _ := ret[0].(<-chan struct{})
+	ret1, _ := ret[1].(func() []string)
+	ret2, _ := ret[2].(func())
+	return ret0, ret1, ret2
+}
+
+// SubscribeDeletedTasks indicates an expected call of SubscribeDeletedTasks.
+func (mr *MockSessionSourceMockRecorder) SubscribeDeletedTasks() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubscribeDeletedTasks", reflect.TypeOf((*MockSessionSource)(nil).SubscribeDeletedTasks))
+}
+
 // SubscribeHistory mocks base method.
 func (m *MockSessionSource) SubscribeHistory(id string) (<-chan struct{}, func()) {
 	m.ctrl.T.Helper()

@@ -10,6 +10,7 @@ import (
 
 	web "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
+	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
@@ -23,7 +24,9 @@ type Service struct {
 	homeDir string      // User home directory used to resolve tilde-prefixed file links.
 }
 
+// Service serves file previews and owns lifecycle grant revocation.
 var (
+	_ lifecycle.Files            = (*Service)(nil)
 	_ web.FileUsecase            = (*Service)(nil)
 	_ webmonitor.FileGrantIssuer = (*Service)(nil)
 )
@@ -59,6 +62,11 @@ func (s *Service) AvailableFiles(ctx context.Context, tokens []string) []string 
 		}
 	}
 	return available
+}
+
+// RevokeOrigins invalidates file grants for committed deletions without changing host files.
+func (s *Service) RevokeOrigins(taskIDs, sessionIDs []string) {
+	s.grants.revoke(taskIDs, sessionIDs)
 }
 
 // IssueGrant checks path policy without opening the referenced file.

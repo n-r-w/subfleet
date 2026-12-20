@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/samber/lo"
@@ -113,6 +114,72 @@ func (s *Service) GetProjectSummary(
 		return webapi.GetProjectSummary404JSONResponse(detail), nil
 	}
 	return webapi.GetProjectSummary500JSONResponse(detail), nil
+}
+
+// DeleteTask permanently removes a task and its dependent data.
+func (s *Service) DeleteTask(
+	ctx context.Context,
+	req webapi.DeleteTaskRequestObject,
+) (webapi.DeleteTaskResponseObject, error) {
+	ids, err := s.lifecycle.DeleteTask(ctx, req.Id, lo.FromPtr(req.Params.StopActive))
+	if err == nil {
+		return webapi.DeleteTask200JSONResponse(deleteResult(ids)), nil
+	}
+	detail, conflict, status := lifecycleProblem(err)
+	switch status {
+	case http.StatusNotFound:
+		return webapi.DeleteTask404JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.DeleteTask409JSONResponse(conflict), nil
+	default:
+		return webapi.DeleteTask500JSONResponse(detail), nil
+	}
+}
+
+// DeleteProject permanently removes tasks in the requested project and archive scope.
+func (s *Service) DeleteProject(
+	ctx context.Context,
+	req webapi.DeleteProjectRequestObject,
+) (webapi.DeleteProjectResponseObject, error) {
+	scope := lo.FromPtrOr(req.Params.Scope, webapi.All)
+	if !scope.Valid() {
+		detail, _ := commandError(fmt.Errorf("invalid delete scope %q", scope))
+		return webapi.DeleteProject400JSONResponse(detail), nil
+	}
+	ids, err := s.lifecycle.DeleteProject(ctx, req.ProjectKey, string(scope), lo.FromPtr(req.Params.StopActive))
+	if err == nil {
+		return webapi.DeleteProject200JSONResponse(deleteResult(ids)), nil
+	}
+	detail, conflict, status := lifecycleProblem(err)
+	switch status {
+	case http.StatusNotFound:
+		return webapi.DeleteProject404JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.DeleteProject409JSONResponse(conflict), nil
+	default:
+		return webapi.DeleteProject500JSONResponse(detail), nil
+	}
+}
+
+// EmptyArchive permanently deletes roots still in the Archive.
+func (s *Service) EmptyArchive(
+	ctx context.Context,
+	_ webapi.EmptyArchiveRequestObject,
+) (webapi.EmptyArchiveResponseObject, error) {
+	ids, err := s.lifecycle.EmptyArchive(ctx)
+	if err == nil {
+		return webapi.EmptyArchive200JSONResponse(deleteResult(ids)), nil
+	}
+	detail, _, status := lifecycleProblem(err)
+	if status == http.StatusConflict {
+		return webapi.EmptyArchive409JSONResponse(detail), nil
+	}
+	return webapi.EmptyArchive500JSONResponse(detail), nil
+}
+
+// deleteResult represents a successful no-op as an empty list rather than null.
+func deleteResult(ids []string) webapi.WebTaskDeleteResult {
+	return webapi.WebTaskDeleteResult{DeletedIds: lo.CoalesceSliceOrEmpty(ids)}
 }
 
 // lifecycleResult keeps an empty changed set distinguishable from a null list on the wire.

@@ -13,7 +13,7 @@ import (
 
 // StopStore supplies live execution counts and admits stops using the same writer decision.
 type StopStore interface {
-	InspectLifecycleWork(context.Context, *sql.Tx, string, bool) (Work, error)
+	InspectLifecycleWork(context.Context, *sql.Tx, string, bool, bool) (Work, error)
 	FenceLifecycleWork(context.Context, *sql.Tx, *Work) error
 }
 

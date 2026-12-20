@@ -22,7 +22,7 @@ func TestArchiveProject(t *testing.T) {
 	store := NewMockStore(ctrl)
 	execution := NewMockExecution(ctrl)
 	live := NewMockLive(ctrl)
-	svc := New(store, execution, live)
+	svc := New(store, execution, live, nil, nil)
 	ctx := t.Context()
 	selection := Selection{
 		Task:         "",
@@ -45,7 +45,7 @@ func TestArchiveProject(t *testing.T) {
 		store.EXPECT().AdmitArchive(ctx, selection, false).Return(Admission{}, conflict),
 		store.EXPECT().AdmitArchive(ctx, selection, true).Return(admitted, nil),
 		execution.EXPECT().ReleaseTasks(gomock.Any(), admitted.Members).Return(failed),
-		store.EXPECT().AbortArchive(gomock.Any(), admitted).Return(nil),
+		store.EXPECT().Abort(gomock.Any(), admitted).Return(nil),
 	)
 	// Act without and then with stop confirmation.
 	_, first := svc.ArchiveProject(ctx, selection.Project, false)
@@ -63,7 +63,7 @@ func TestRestoreProject(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := NewMockStore(ctrl)
 	live := NewMockLive(ctrl)
-	svc := New(store, NewMockExecution(ctrl), live)
+	svc := New(store, NewMockExecution(ctrl), live, nil, nil)
 	ctx := t.Context()
 	batch := mo.Some([]string{"orch-1", "orch-2"})
 	selection := Selection{

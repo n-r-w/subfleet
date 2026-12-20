@@ -26,6 +26,7 @@ func TestOpenStreamFleetOnlyEmitsThrottledFleetChanged(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
+	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 
 	changes1 := make(chan struct{})
 	changes2 := make(chan struct{})
@@ -60,6 +61,7 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
+	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 
 	changes1 := make(chan struct{})
 	changes2 := make(chan struct{})
@@ -119,6 +121,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
+	source.EXPECT().SubscribeDeletedTasks().Return(nil, nil, nil)
 
 	now := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
 	baseRec := SessionRecord{

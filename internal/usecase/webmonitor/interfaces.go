@@ -187,6 +187,7 @@ type SessionSource interface {
 	ChatFaults() map[string]chat.State
 	InspectLiveFaults() map[string]delegation.View
 	SubscribeChanges() <-chan struct{}
+	SubscribeDeletedTasks() (<-chan struct{}, func() []string, func())
 	SubscribeHistory(id string) (<-chan struct{}, func())
 }
 

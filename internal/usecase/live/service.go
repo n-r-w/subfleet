@@ -35,6 +35,8 @@ type Service struct {
 	hints map[string]execution.AttachHint
 	// history maps session IDs to coalescing wakeup channels for history subscribers.
 	history map[string]map[chan struct{}]struct{}
+	// deleted holds undelivered IDs independently for each connected Web stream.
+	deleted map[chan struct{}][]string
 }
 
 var (
@@ -58,6 +60,7 @@ func New() *Service {
 		faults:     make(map[string]delegation.View),
 		hints:      make(map[string]execution.AttachHint),
 		history:    make(map[string]map[chan struct{}]struct{}),
+		deleted:    make(map[chan struct{}][]string),
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/hook"
+	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
@@ -24,6 +25,7 @@ type Service struct {
 // Service serves the workflow tools, session worker and local operator.
 var (
 	_ executionuc.ManagedWorkflow  = (*Service)(nil)
+	_ lifecycle.Workflows          = (*Service)(nil)
 	_ mcp.Workflows                = (*Service)(nil)
 	_ executionuc.WorkflowSupport  = (*Service)(nil)
 	_ operator.WorkflowDiagnostics = (*Service)(nil)

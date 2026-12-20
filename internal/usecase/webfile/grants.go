@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"crypto/rand"
 	"encoding/base64"
+	"slices"
 	"sync"
 	"time"
 
@@ -98,6 +99,18 @@ func (s *grantStore) lookup(token string) (grantKey, bool) {
 	}
 	s.order.MoveToFront(el)
 	return g.key, true
+}
+
+// revoke invalidates both indexes for the specified origin kinds and IDs.
+func (s *grantStore) revoke(taskIDs, sessionIDs []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, el := range s.byKey {
+		if (key.origin.Kind == web.FileOriginTask && slices.Contains(taskIDs, key.origin.ID)) ||
+			(key.origin.Kind == web.FileOriginSession && slices.Contains(sessionIDs, key.origin.ID)) {
+			s.remove(el)
+		}
+	}
 }
 
 // remove deletes one grant element from the recency list and both lookup indexes.

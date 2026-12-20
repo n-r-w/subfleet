@@ -12,17 +12,15 @@ import (
 	"github.com/n-r-w/subfleet/internal/repository/lifecycle"
 )
 
-var _ lifecycle.StopStore = (*Service)(nil)
-
 // InspectLifecycleWork captures active work, retained resources and exact stop generations together.
 func (s *Service) InspectLifecycleWork(
 	ctx context.Context,
 	tx *sql.Tx,
 	id string,
-	managed bool,
+	managed, archived bool,
 ) (lifecycle.Work, error) {
 	var work lifecycle.Work
-	work.Managed = managed
+	work.Managed = managed && !archived
 	gen := branch.Generation{
 		ID:      id,
 		Epoch:   0,
@@ -31,7 +29,7 @@ func (s *Service) InspectLifecycleWork(
 	}
 	var running, preparing bool
 	if managed {
-		record, err := readChat(ctx, tx, id)
+		record, err := readChatRecord(ctx, tx, id, true)
 		if err != nil {
 			return work, err
 		}
@@ -52,8 +50,8 @@ func (s *Service) InspectLifecycleWork(
 		Active:     running,
 		Preparing:  preparing,
 	}
-	if managed {
-		// Even an idle actor must close if it still owns a handle.
+	if managed && (!archived || work.NeedsRelease) {
+		// Idle active chats can retain a handle; archived chats already released it.
 		work.Members = append(work.Members, root)
 	}
 	facts, err := lineageFacts(ctx, tx, root)
@@ -64,15 +62,7 @@ func (s *Service) InspectLifecycleWork(
 	nodes = append(nodes, root)
 	for i := 1; i < len(facts); i++ {
 		fact := &facts[i]
-		if fact.work {
-			work.Counts.ActiveSubagents++
-		}
-		if fact.Active || fact.runtime {
-			work.NeedsRelease = true
-		}
-		// Idle members are included so execution can inspect the in-memory actor registry.
-		fact.Active = fact.Active || fact.runtime
-		work.Members = append(work.Members, fact.Node)
+		addLifecycleMember(&work, fact)
 		nodes = append(nodes, fact.Node)
 	}
 	if !managed && work.Counts.ActiveSubagents != 0 {
@@ -83,6 +73,16 @@ func (s *Service) InspectLifecycleWork(
 		Session: "",
 	}, nodes)
 	return work, err
+}
+
+// addLifecycleMember includes idle members so teardown can inspect the in-memory registry.
+func addLifecycleMember(work *lifecycle.Work, fact *stopNode) {
+	if fact.work {
+		work.Counts.ActiveSubagents++
+	}
+	fact.Active = fact.Active || fact.runtime
+	work.NeedsRelease = work.NeedsRelease || fact.Active
+	work.Members = append(work.Members, fact.Node)
 }
 
 // FenceLifecycleWork fences a managed stop through the same receipt and queue-hold path as Stop.

@@ -136,8 +136,13 @@ func (s *Service) ChangeChat(
 	})
 }
 
-// readChat loads the current managed conversation state, active attempt, and pending controls inside tx.
+// readChat loads the current managed conversation for ordinary execution, excluding archived chats.
 func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, error) {
+	return readChatRecord(ctx, tx, id, false)
+}
+
+// readChatRecord includes archived records only for lifecycle inspection.
+func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived bool) (uc.ManagedRecord, error) {
 	const query = `SELECT o.archived_at_ms IS NOT NULL,o.physical_cwd,o.managed_epoch,c.settings,coalesce(c.prepared,''),
  coalesce(c.native_id,''),c.provisional_id,
  c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),o.git_common_dir,
@@ -163,7 +168,7 @@ func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, err
 	if err != nil {
 		return r, err
 	}
-	if archived {
+	if archived && !inspectArchived {
 		return r, chat.ErrArchived
 	}
 	if v.Delivery == execution.Preparing || v.InFlight() || v.Delivery == execution.Dispatching {

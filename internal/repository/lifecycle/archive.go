@@ -32,7 +32,7 @@ type root struct {
 }
 
 // roots selects shared navigation membership and applies the canonical project key to its origins.
-func roots(ctx context.Context, tx *sql.Tx, selection uc.Selection) (_ []root, err error) {
+func roots(ctx context.Context, tx *sql.Tx, selection uc.Selection, allProjects bool) (_ []root, err error) {
 	const query = `WITH ` + taskroot.NavigationCTE + `
  SELECT id,origin_git_common_dir,origin_physical_cwd,configuration IS NOT NULL,archived_at_ms IS NOT NULL,standalone
  FROM navigation_roots WHERE ?='' OR id=? ORDER BY id`
@@ -49,7 +49,7 @@ func roots(ctx context.Context, tx *sql.Tx, selection uc.Selection) (_ []root, e
 			return nil, scanErr
 		}
 		key := projectid.Key(gitDir, dir)
-		if selection.Task == "" && selection.Project != key {
+		if !allProjects && selection.Task == "" && selection.Project != key {
 			continue
 		}
 		identity := projectid.Identity(gitDir, dir)
@@ -63,13 +63,26 @@ func roots(ctx context.Context, tx *sql.Tx, selection uc.Selection) (_ []root, e
 	if rowsErr := rows.Err(); rowsErr != nil {
 		return nil, rowsErr
 	}
-	if len(selected) != 0 {
+	if len(selected) != 0 || allProjects {
 		return selected, nil
 	}
 	if selection.Task != "" {
 		return nil, web.ErrUnknownTask
 	}
 	return nil, web.ErrUnknownProject
+}
+
+// lookupRoot reads one selected root from the writer snapshot.
+func lookupRoot(ctx context.Context, tx *sql.Tx, id string) (root, error) {
+	selected, err := roots(ctx, tx, uc.Selection{
+		Task:         id,
+		Project:      "",
+		RestoringIDs: mo.None[[]string](),
+	}, false)
+	if err != nil {
+		return root{}, err
+	}
+	return selected[0], nil
 }
 
 // addWork accumulates independent task and delegated work counts.
@@ -81,48 +94,84 @@ func addWork(total *web.ActiveWork, part web.ActiveWork) {
 
 // AdmitArchive resolves and guards exact roots and durably admits any managed stops before drain.
 func (s *Service) AdmitArchive(ctx context.Context, selection uc.Selection, stop bool) (uc.Admission, error) {
+	return s.admit(ctx, selection, selectActive, stop)
+}
+
+// archiveFilter selects which archive states can be admitted for a lifecycle mutation.
+type archiveFilter uint8
+
+const (
+	// selectActive admits only roots outside the Archive.
+	selectActive archiveFilter = iota
+	// selectArchived admits only roots inside the Archive.
+	selectArchived
+	// selectAll admits roots regardless of archive state.
+	selectAll
+)
+
+// admit freezes the root IDs and shares the same stop admission for archive and deletion.
+func (s *Service) admit(
+	ctx context.Context,
+	selection uc.Selection,
+	filter archiveFilter,
+	stop bool,
+) (uc.Admission, error) {
 	var admitted uc.Admission
 	txErr := s.db.Transact(ctx, func(tx *sql.Tx) error {
-		selected, err := roots(ctx, tx, selection)
+		allProjects := filter == selectArchived && selection.Task == "" && selection.Project == ""
+		selected, err := roots(ctx, tx, selection, allProjects)
 		if err != nil {
 			return err
 		}
-		var counts web.ActiveWork
-		var work []Work
-		for _, r := range selected {
-			if r.archived {
-				if guardErr := taskroot.CheckGuard(ctx, tx, r.id); guardErr != nil {
-					return guardErr
-				}
-				continue
-			}
-			if guardErr := taskroot.Guard(ctx, tx, r.id); guardErr != nil {
-				return guardErr
-			}
-			admitted.IDs = append(admitted.IDs, r.id)
-			if r.standalone {
-				continue
-			}
-			execution, inspectErr := s.stops.InspectLifecycleWork(ctx, tx, r.id, r.managed)
-			if inspectErr != nil {
-				return inspectErr
-			}
-			addWork(&counts, execution.Counts)
-			work = append(work, execution)
-			admitted.Members = append(admitted.Members, execution.Members...)
-		}
-		if !stop && (counts.RunningChats != 0 || counts.ActiveSubagents != 0) {
-			return web.ActiveWorkConflictError(counts)
-		}
-		for i := range work {
-			if fenceErr := s.stops.FenceLifecycleWork(ctx, tx, &work[i]); fenceErr != nil {
-				return fenceErr
-			}
-		}
-		return nil
+		admission, admitErr := s.admitRoots(ctx, tx, selected, filter, stop)
+		admitted = admission
+		return admitErr
 	})
 	if txErr != nil {
 		return uc.Admission{}, txErr
+	}
+	return admitted, nil
+}
+
+// admitRoots guards the chosen roots and admits all stops only after confirmation.
+func (s *Service) admitRoots(
+	ctx context.Context, tx *sql.Tx, selected []root, filter archiveFilter, stop bool,
+) (uc.Admission, error) {
+	var admitted uc.Admission
+	var counts web.ActiveWork
+	var work []Work
+	for _, r := range selected {
+		if filter == selectActive && r.archived {
+			if guardErr := taskroot.CheckGuard(ctx, tx, r.id); guardErr != nil {
+				return uc.Admission{}, guardErr
+			}
+			continue
+		}
+		if filter == selectArchived && !r.archived {
+			continue
+		}
+		if guardErr := taskroot.Guard(ctx, tx, r.id); guardErr != nil {
+			return uc.Admission{}, guardErr
+		}
+		admitted.IDs = append(admitted.IDs, r.id)
+		if r.standalone {
+			continue
+		}
+		execution, inspectErr := s.stops.InspectLifecycleWork(ctx, tx, r.id, r.managed, r.archived)
+		if inspectErr != nil {
+			return uc.Admission{}, inspectErr
+		}
+		addWork(&counts, execution.Counts)
+		work = append(work, execution)
+		admitted.Members = append(admitted.Members, execution.Members...)
+	}
+	if !stop && (counts.RunningChats != 0 || counts.ActiveSubagents != 0) {
+		return uc.Admission{}, web.ActiveWorkConflictError(counts)
+	}
+	for i := range work {
+		if fenceErr := s.stops.FenceLifecycleWork(ctx, tx, &work[i]); fenceErr != nil {
+			return uc.Admission{}, fenceErr
+		}
 	}
 	return admitted, nil
 }
@@ -133,22 +182,13 @@ func (s *Service) FinalizeArchive(ctx context.Context, admitted uc.Admission) ([
 	ids := make([]string, 0, len(admitted.IDs))
 	txErr := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		for _, id := range admitted.IDs {
-			selected, err := roots(ctx, tx, uc.Selection{
-				Task:         id,
-				Project:      "",
-				RestoringIDs: mo.None[[]string](),
-			})
+			r, err := lookupRoot(ctx, tx, id)
 			if err != nil {
 				return err
 			}
-			r := selected[0]
-			if !r.standalone && !r.archived {
-				work, inspectErr := s.stops.InspectLifecycleWork(ctx, tx, id, r.managed)
-				if inspectErr != nil {
-					return inspectErr
-				}
-				if work.NeedsRelease {
-					return fmt.Errorf("task %s still owns active or retained work: %w", id, branch.ErrFenced)
+			if !r.archived {
+				if drainErr := s.ensureDrained(ctx, tx, r); drainErr != nil {
+					return drainErr
 				}
 			}
 			changed, err := taskroot.SetArchived(ctx, tx, id, r.standalone, at)
@@ -158,11 +198,8 @@ func (s *Service) FinalizeArchive(ctx context.Context, admitted uc.Admission) ([
 			if changed {
 				ids = append(ids, id)
 			}
-			if guardErr := taskroot.Unguard(ctx, tx, id); guardErr != nil {
-				return guardErr
-			}
 		}
-		return nil
+		return releaseGuards(ctx, tx, admitted.IDs)
 	})
 	if txErr != nil {
 		return nil, txErr
@@ -170,23 +207,43 @@ func (s *Service) FinalizeArchive(ctx context.Context, admitted uc.Admission) ([
 	return ids, nil
 }
 
-// AbortArchive drops transitional guards while preserving durable stop and recovery information.
-func (s *Service) AbortArchive(ctx context.Context, admitted uc.Admission) error {
-	return s.db.Transact(ctx, func(tx *sql.Tx) error {
-		for _, id := range admitted.IDs {
-			if err := taskroot.Unguard(ctx, tx, id); err != nil {
-				return err
-			}
-		}
+// ensureDrained rejects finalization when the writer snapshot still contains releasable work.
+func (s *Service) ensureDrained(ctx context.Context, tx *sql.Tx, r root) error {
+	if r.standalone {
 		return nil
+	}
+	work, err := s.stops.InspectLifecycleWork(ctx, tx, r.id, r.managed, r.archived)
+	if err != nil {
+		return err
+	}
+	if work.NeedsRelease {
+		return fmt.Errorf("task %s still owns active or retained work: %w", r.id, branch.ErrFenced)
+	}
+	return nil
+}
+
+// Abort drops transitional guards while preserving durable stop and recovery information.
+func (s *Service) Abort(ctx context.Context, admitted uc.Admission) error {
+	return s.db.Transact(ctx, func(tx *sql.Tx) error {
+		return releaseGuards(ctx, tx, admitted.IDs)
 	})
+}
+
+// releaseGuards removes the guards of the original admission, including roots skipped at commit.
+func releaseGuards(ctx context.Context, tx *sql.Tx, ids []string) error {
+	for _, id := range ids {
+		if err := taskroot.Unguard(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Restore clears archive state only for selected roots in the requested project or task.
 func (s *Service) Restore(ctx context.Context, selection uc.Selection) ([]string, error) {
 	ids := make([]string, 0)
 	txErr := s.db.Transact(ctx, func(tx *sql.Tx) error {
-		selected, err := roots(ctx, tx, selection)
+		selected, err := roots(ctx, tx, selection, false)
 		if err != nil {
 			return err
 		}
@@ -228,7 +285,7 @@ func (s *Service) ProjectSummary(ctx context.Context, project string) (result we
 		Task:         "",
 		Project:      project,
 		RestoringIDs: mo.None[[]string](),
-	})
+	}, false)
 	if err != nil {
 		return result, err
 	}
@@ -240,7 +297,7 @@ func (s *Service) ProjectSummary(ctx context.Context, project string) (result we
 		}
 		result.ActiveCount++
 		if !r.standalone {
-			execution, inspectErr := s.stops.InspectLifecycleWork(ctx, tx, r.id, r.managed)
+			execution, inspectErr := s.stops.InspectLifecycleWork(ctx, tx, r.id, r.managed, r.archived)
 			if inspectErr != nil {
 				return web.LifecycleSummary{}, inspectErr
 			}

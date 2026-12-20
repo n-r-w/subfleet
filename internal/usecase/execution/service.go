@@ -8,6 +8,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	"github.com/n-r-w/subfleet/internal/usecase/fleet"
+	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
@@ -36,6 +37,7 @@ type Service struct {
 // Service provides session execution and lifecycle ports.
 var (
 	_ fleet.Execution         = (*Service)(nil)
+	_ lifecycle.Execution     = (*Service)(nil)
 	_ workbench.Execution     = (*Service)(nil)
 	_ mcp.Sessions            = (*Service)(nil)
 	_ daemon.SessionLifecycle = (*Service)(nil)

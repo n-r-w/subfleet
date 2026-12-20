@@ -20,6 +20,28 @@ import (
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
 )
 
+// TestTasksDeletedEventFrame carries committed task IDs without advancing the replay cursor.
+func TestTasksDeletedEventFrame(t *testing.T) {
+	t.Parallel()
+	// Arrange a deletion notice for two roots.
+	event := StreamEvent{
+		Kind:              StreamEventTasksDeleted,
+		DeletedTaskIDs:    []string{"orch-1", "orch-2"},
+		Activity:          mo.None[TaskActivity](),
+		FleetRev:          0,
+		Session:           mo.None[SessionDetail](),
+		MissingSessionID:  "",
+		TranscriptPatches: mo.None[TranscriptPatchesEvent](),
+	}
+
+	// Act by encoding the deletion event in the SSE writer's format.
+	frame, err := encodeStreamEvent(&event)
+
+	// Assert the event name and payload are present and there is no SSE id field.
+	require.NoError(t, err)
+	require.Equal(t, "event: tasks_deleted\ndata: {\"task_ids\":[\"orch-1\",\"orch-2\"]}\n\n", string(frame))
+}
+
 // TestWebStreamHeadAcceptAndQueryValidation checks HEAD fast path, 406 Accept negotiation, and parameter errors.
 func TestWebStreamHeadAcceptAndQueryValidation(t *testing.T) {
 	t.Parallel()
@@ -130,6 +152,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 	gomock.InOrder(
 		// 1. transcript_patches (ONLY event type that emits id: <seq>; omits init raw_result).
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			DeletedTaskIDs:   nil,
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
 			FleetRev:         0,
@@ -149,9 +172,10 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{}, context.DeadlineExceeded),
 		// 3. session_updated (NO id:, preserves explicit empty response: "").
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
-			Activity: mo.None[TaskActivity](),
-			Kind:     StreamEventSessionUpdated,
-			FleetRev: 0,
+			DeletedTaskIDs: nil,
+			Activity:       mo.None[TaskActivity](),
+			Kind:           StreamEventSessionUpdated,
+			FleetRev:       0,
 			Session: mo.Some(SessionDetail{
 				Summary:       makeSessionSummary("sf-1", now),
 				Backend:       "local",
@@ -168,6 +192,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		}, nil),
 		// 4. fleet_changed (NO id:).
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			DeletedTaskIDs:    nil,
 			Activity:          mo.None[TaskActivity](),
 			Kind:              StreamEventFleetChanged,
 			FleetRev:          7,
@@ -177,6 +202,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		}, nil),
 		// 5. session_missing (NO id:).
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			DeletedTaskIDs:    nil,
 			Activity:          mo.None[TaskActivity](),
 			Kind:              StreamEventSessionMissing,
 			FleetRev:          0,
@@ -186,6 +212,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 		}, nil),
 		// 6. A role-only update and an update without roles both carry empty patch arrays.
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			DeletedTaskIDs:   nil,
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
 			FleetRev:         0,
@@ -198,6 +225,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			}),
 		}, nil),
 		stream.EXPECT().ReadNext(gomock.Any()).Return(StreamEvent{
+			DeletedTaskIDs:   nil,
 			Activity:         mo.None[TaskActivity](),
 			Kind:             StreamEventTranscriptPatches,
 			FleetRev:         0,

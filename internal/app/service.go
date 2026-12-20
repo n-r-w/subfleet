@@ -217,7 +217,7 @@ func New(
 		lifecycle,
 		workbench.New(agents, dirs, queries, executor, branches),
 		workbench.NewReviewer(queries, projectdir.NewReview(hostFiles)),
-		lifecycleuc.New(lifecyclerepo.New(db, executionStore), executor, observations),
+		lifecycleuc.New(lifecyclerepo.New(db, executionStore), executor, observations, webFiles, workflows),
 	)
 	var webHandler http.Handler
 	if webListener != nil {

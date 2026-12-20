@@ -883,6 +883,24 @@ func (e WorkflowRunStatus) Valid() bool {
 	}
 }
 
+// Defines values for DeleteProjectParamsScope.
+const (
+	All      DeleteProjectParamsScope = "all"
+	Archived DeleteProjectParamsScope = "archived"
+)
+
+// Valid indicates whether the value is a known member of the DeleteProjectParamsScope enum.
+func (e DeleteProjectParamsScope) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case Archived:
+		return true
+	default:
+		return false
+	}
+}
+
 // Agent A configured subagent with its backend's current availability.
 type Agent struct {
 	Available        bool     `json:"available"`
@@ -2014,6 +2032,11 @@ type WebStreamSessionMissing struct {
 	SessionId string `json:"session_id"`
 }
 
+// WebStreamTasksDeleted SSE payload for tasks_deleted events, carrying committed deletions to all connected tabs.
+type WebStreamTasksDeleted struct {
+	TaskIds []string `json:"task_ids"`
+}
+
 // WebStreamTranscriptPatches SSE payload for transcript_patches events emitted atomically per committed HistoryEvent.
 type WebStreamTranscriptPatches struct {
 	Patches       []TranscriptPatch  `json:"patches"`
@@ -2078,6 +2101,11 @@ type WebTaskCard struct {
 
 	// Task External means observation only, never a claim about the external client's availability or completion.
 	Task WebTask `json:"task"`
+}
+
+// WebTaskDeleteResult Exact roots permanently deleted by the completed request.
+type WebTaskDeleteResult struct {
+	DeletedIds []string `json:"deleted_ids"`
 }
 
 // WebTaskGroup defines model for WebTaskGroup.
@@ -2335,6 +2363,16 @@ type GetWebFileAvailabilityParams struct {
 	Token []string `form:"token" json:"token"`
 }
 
+// DeleteProjectParams defines parameters for DeleteProject.
+type DeleteProjectParams struct {
+	// Scope Delete all project tasks by default, or select only archived tasks.
+	Scope      *DeleteProjectParamsScope `form:"scope,omitempty" json:"scope,omitempty"`
+	StopActive *bool                     `form:"stop_active,omitempty" json:"stop_active,omitempty"`
+}
+
+// DeleteProjectParamsScope defines parameters for DeleteProject.
+type DeleteProjectParamsScope string
+
 // GetTasksParams defines parameters for GetTasks.
 type GetTasksParams struct {
 	Archived       *bool        `form:"archived,omitempty" json:"archived,omitempty"`
@@ -2345,6 +2383,11 @@ type GetTasksParams struct {
 	ActiveWorkflow *bool        `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
 	Limit          *int         `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset         *int         `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// DeleteTaskParams defines parameters for DeleteTask.
+type DeleteTaskParams struct {
+	StopActive *bool `form:"stop_active,omitempty" json:"stop_active,omitempty"`
 }
 
 // GetTaskParams defines parameters for GetTask.
@@ -2446,6 +2489,9 @@ type ServerInterface interface {
 	// (GET /api/v1/sessions/{id})
 	GetSessionDetail(w http.ResponseWriter, r *http.Request, id string)
 
+	// (DELETE /api/v1/web/archive)
+	EmptyArchive(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/v1/web/directories)
 	ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams)
 
@@ -2460,6 +2506,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(w http.ResponseWriter, r *http.Request, operationId string)
+
+	// (DELETE /api/v1/web/projects/{projectKey})
+	DeleteProject(w http.ResponseWriter, r *http.Request, projectKey string, params DeleteProjectParams)
 
 	// (POST /api/v1/web/projects/{projectKey}/archive)
 	ArchiveProject(w http.ResponseWriter, r *http.Request, projectKey string)
@@ -2481,6 +2530,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/web/tasks/outcomes)
 	GetTaskOutcomes(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/v1/web/tasks/{id})
+	DeleteTask(w http.ResponseWriter, r *http.Request, id string, params DeleteTaskParams)
 
 	// (GET /api/v1/web/tasks/{id})
 	GetTask(w http.ResponseWriter, r *http.Request, id string, params GetTaskParams)
@@ -2700,6 +2752,20 @@ func (siw *ServerInterfaceWrapper) GetSessionDetail(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// EmptyArchive operation middleware
+func (siw *ServerInterfaceWrapper) EmptyArchive(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EmptyArchive(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListDirectories operation middleware
 func (siw *ServerInterfaceWrapper) ListDirectories(w http.ResponseWriter, r *http.Request) {
 
@@ -2836,6 +2902,61 @@ func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOperation(w, r, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteProject operation middleware
+func (siw *ServerInterfaceWrapper) DeleteProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "projectKey" -------------
+	var projectKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "projectKey", r.PathValue("projectKey"), &projectKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectKey", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteProjectParams
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "stop_active" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "stop_active", r.URL.Query(), &params.StopActive, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stop_active"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stop_active", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteProject(w, r, projectKey, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3080,6 +3201,48 @@ func (siw *ServerInterfaceWrapper) GetTaskOutcomes(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTaskOutcomes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteTask operation middleware
+func (siw *ServerInterfaceWrapper) DeleteTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteTaskParams
+
+	// ------------- Optional query parameter "stop_active" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "stop_active", r.URL.Query(), &params.StopActive, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stop_active"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stop_active", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteTask(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3909,11 +4072,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/projects/{projectKey}/sessions", wrapper.GetProjectSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/reload", wrapper.PostReload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/sessions/{id}", wrapper.GetSessionDetail)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/archive", wrapper.EmptyArchive)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/directories", wrapper.ListDirectories)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/file-availability", wrapper.GetWebFileAvailability)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/files/{token}", wrapper.GetWebFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/launch-options", wrapper.GetLaunchOptions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/operations/{operationId}", wrapper.GetOperation)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}", wrapper.DeleteProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/archive", wrapper.ArchiveProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/restore", wrapper.RestoreProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/projects/{projectKey}/summary", wrapper.GetProjectSummary)
@@ -3921,6 +4086,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.GetTasks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks", wrapper.CreateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/outcomes", wrapper.GetTaskOutcomes)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.DeleteTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/web/tasks/{id}", wrapper.RenameTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/archive", wrapper.ArchiveTask)
@@ -4161,6 +4327,55 @@ func (response GetSessionDetail404JSONResponse) VisitGetSessionDetailResponse(w 
 type GetSessionDetail500JSONResponse ErrorDetail
 
 func (response GetSessionDetail500JSONResponse) VisitGetSessionDetailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyArchiveRequestObject struct {
+}
+
+type EmptyArchiveResponseObject interface {
+	VisitEmptyArchiveResponse(w http.ResponseWriter) error
+}
+
+type EmptyArchive200JSONResponse WebTaskDeleteResult
+
+func (response EmptyArchive200JSONResponse) VisitEmptyArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyArchive409JSONResponse WebCommandError
+
+func (response EmptyArchive409JSONResponse) VisitEmptyArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyArchive500JSONResponse WebCommandError
+
+func (response EmptyArchive500JSONResponse) VisitEmptyArchiveResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -4424,6 +4639,85 @@ func (response GetOperation404JSONResponse) VisitGetOperationResponse(w http.Res
 type GetOperation500JSONResponse WebCommandError
 
 func (response GetOperation500JSONResponse) VisitGetOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProjectRequestObject struct {
+	ProjectKey string `json:"projectKey"`
+	Params     DeleteProjectParams
+}
+
+type DeleteProjectResponseObject interface {
+	VisitDeleteProjectResponse(w http.ResponseWriter) error
+}
+
+type DeleteProject200JSONResponse WebTaskDeleteResult
+
+func (response DeleteProject200JSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProject400JSONResponse WebCommandError
+
+func (response DeleteProject400JSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProject404JSONResponse WebCommandError
+
+func (response DeleteProject404JSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProject409JSONResponse WebActiveWorkConflict
+
+func (response DeleteProject409JSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProject500JSONResponse WebCommandError
+
+func (response DeleteProject500JSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -4817,6 +5111,71 @@ func (response GetTaskOutcomes200JSONResponse) VisitGetTaskOutcomesResponse(w ht
 type GetTaskOutcomes500JSONResponse ErrorDetail
 
 func (response GetTaskOutcomes500JSONResponse) VisitGetTaskOutcomesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTaskRequestObject struct {
+	Id     string `json:"id"`
+	Params DeleteTaskParams
+}
+
+type DeleteTaskResponseObject interface {
+	VisitDeleteTaskResponse(w http.ResponseWriter) error
+}
+
+type DeleteTask200JSONResponse WebTaskDeleteResult
+
+func (response DeleteTask200JSONResponse) VisitDeleteTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTask404JSONResponse WebCommandError
+
+func (response DeleteTask404JSONResponse) VisitDeleteTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTask409JSONResponse WebActiveWorkConflict
+
+func (response DeleteTask409JSONResponse) VisitDeleteTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTask500JSONResponse WebCommandError
+
+func (response DeleteTask500JSONResponse) VisitDeleteTaskResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -6295,6 +6654,9 @@ type StrictServerInterface interface {
 	// (GET /api/v1/sessions/{id})
 	GetSessionDetail(ctx context.Context, request GetSessionDetailRequestObject) (GetSessionDetailResponseObject, error)
 
+	// (DELETE /api/v1/web/archive)
+	EmptyArchive(ctx context.Context, request EmptyArchiveRequestObject) (EmptyArchiveResponseObject, error)
+
 	// (GET /api/v1/web/directories)
 	ListDirectories(ctx context.Context, request ListDirectoriesRequestObject) (ListDirectoriesResponseObject, error)
 
@@ -6309,6 +6671,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/web/operations/{operationId})
 	GetOperation(ctx context.Context, request GetOperationRequestObject) (GetOperationResponseObject, error)
+
+	// (DELETE /api/v1/web/projects/{projectKey})
+	DeleteProject(ctx context.Context, request DeleteProjectRequestObject) (DeleteProjectResponseObject, error)
 
 	// (POST /api/v1/web/projects/{projectKey}/archive)
 	ArchiveProject(ctx context.Context, request ArchiveProjectRequestObject) (ArchiveProjectResponseObject, error)
@@ -6330,6 +6695,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/web/tasks/outcomes)
 	GetTaskOutcomes(ctx context.Context, request GetTaskOutcomesRequestObject) (GetTaskOutcomesResponseObject, error)
+
+	// (DELETE /api/v1/web/tasks/{id})
+	DeleteTask(ctx context.Context, request DeleteTaskRequestObject) (DeleteTaskResponseObject, error)
 
 	// (GET /api/v1/web/tasks/{id})
 	GetTask(ctx context.Context, request GetTaskRequestObject) (GetTaskResponseObject, error)
@@ -6535,6 +6903,30 @@ func (sh *strictHandler) GetSessionDetail(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// EmptyArchive operation middleware
+func (sh *strictHandler) EmptyArchive(w http.ResponseWriter, r *http.Request) {
+	var request EmptyArchiveRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.EmptyArchive(ctx, request.(EmptyArchiveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EmptyArchive")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EmptyArchiveResponseObject); ok {
+		if err := validResponse.VisitEmptyArchiveResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListDirectories operation middleware
 func (sh *strictHandler) ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams) {
 	var request ListDirectoriesRequestObject
@@ -6656,6 +7048,33 @@ func (sh *strictHandler) GetOperation(w http.ResponseWriter, r *http.Request, op
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetOperationResponseObject); ok {
 		if err := validResponse.VisitGetOperationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteProject operation middleware
+func (sh *strictHandler) DeleteProject(w http.ResponseWriter, r *http.Request, projectKey string, params DeleteProjectParams) {
+	var request DeleteProjectRequestObject
+
+	request.ProjectKey = projectKey
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteProject(ctx, request.(DeleteProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteProjectResponseObject); ok {
+		if err := validResponse.VisitDeleteProjectResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6860,6 +7279,33 @@ func (sh *strictHandler) GetTaskOutcomes(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTaskOutcomesResponseObject); ok {
 		if err := validResponse.VisitGetTaskOutcomesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteTask operation middleware
+func (sh *strictHandler) DeleteTask(w http.ResponseWriter, r *http.Request, id string, params DeleteTaskParams) {
+	var request DeleteTaskRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteTask(ctx, request.(DeleteTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteTaskResponseObject); ok {
+		if err := validResponse.VisitDeleteTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

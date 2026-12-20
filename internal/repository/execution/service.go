@@ -2,6 +2,7 @@
 package execution
 
 import (
+	"github.com/n-r-w/subfleet/internal/repository/lifecycle"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
@@ -13,7 +14,9 @@ type Service struct {
 	assignments AssignmentWriter
 }
 
+// Service implements execution persistence and transactional lifecycle stop admission.
 var (
+	_ lifecycle.StopStore           = (*Service)(nil)
 	_ executionuc.StopRepository    = (*Service)(nil)
 	_ mcp.CallJournal               = (*Service)(nil)
 	_ executionuc.ManagedRepository = (*Service)(nil)

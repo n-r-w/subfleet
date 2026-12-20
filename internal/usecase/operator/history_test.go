@@ -123,6 +123,47 @@ func TestLiveHistoryRereadsAfterCommitRaces(t *testing.T) {
 	requireClosed(t, released)
 }
 
+// TestLiveHistoryEndsOnDeletion verifies an empty page after a delete wake closes the subscription.
+func TestLiveHistoryEndsOnDeletion(t *testing.T) {
+	t.Parallel()
+	// Arrange a session at the live tail and commit its deletion during the first empty read.
+	ctrl := gomock.NewController(t)
+	repo := NewMockSessionQueryRepository(ctrl)
+	source := NewMockSessionSource(ctrl)
+	svc := New(repo, source, nil, nil, nil, nil)
+	wake := make(chan struct{}, 1)
+	released := make(chan struct{})
+	query := EventQuery{
+		ID:    "sf-1",
+		After: 0,
+		Upper: math.MaxInt64,
+		Limit: historyPageSize,
+	}
+	gomock.InOrder(
+		source.EXPECT().SubscribeHistory("sf-1").Return((<-chan struct{})(wake), func() { close(released) }),
+		repo.EXPECT().FindHistoryBoundary(gomock.Any(), "sf-1", Scope{}).Return(mo.Some(int64(0)), nil),
+		repo.EXPECT().ReadEventPage(gomock.Any(), query).
+			DoAndReturn(func(context.Context, EventQuery) ([]execution.HistoryEvent, error) {
+				wake <- struct{}{}
+				return nil, nil
+			}),
+		repo.EXPECT().ReadEventPage(gomock.Any(), query).Return(nil, nil),
+		repo.EXPECT().FindHistoryBoundary(gomock.Any(), "sf-1", Scope{}).Return(mo.None[int64](), nil),
+	)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	stream, err := svc.OpenHistory(ctx, requestHistory(true))
+	require.NoError(t, err)
+	defer stream.Close()
+
+	// Act by waiting for the live tail.
+	_, err = stream.Next(ctx)
+
+	// Assert the stream ends normally and releases its subscription immediately.
+	require.ErrorIs(t, err, io.EOF)
+	requireClosed(t, released)
+}
+
 // TestOpenHistoryRejectsInvalidGitCommonDir checks relative and empty GitCommonDir rejection.
 func TestOpenHistoryRejectsInvalidGitCommonDir(t *testing.T) {
 	t.Parallel()

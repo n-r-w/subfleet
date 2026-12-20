@@ -149,6 +149,9 @@ type ClientInterface interface {
 	// Entries are in ascending sequence order. Resume exclusively after after_seq or the last SSE id; when both are supplied, Last-Event-ID takes precedence for SSE. A cursor only selects position. Agent and workspace filters match the recorded session and do not change on reload. Use the raw streaming client rather than reading a live response to EOF.
 	GetSessionEvents(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// EmptyArchive performs a DELETE /api/v1/web/archive (the `EmptyArchive` operationId) request.
+	EmptyArchive(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListDirectories performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 	ListDirectories(ctx context.Context, params *ListDirectoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -172,6 +175,9 @@ type ClientInterface interface {
 
 	// GetOperation performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 	GetOperation(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteProject performs a DELETE /api/v1/web/projects/{projectKey} (the `DeleteProject` operationId) request.
+	DeleteProject(ctx context.Context, projectKey string, params *DeleteProjectParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ArchiveProjectWithBody performs a POST /api/v1/web/projects/{projectKey}/archive (the `ArchiveProject` operationId) request,
 	// with any type of body and a specified content type.
@@ -202,7 +208,7 @@ type ClientInterface interface {
 
 	// GetWebStream performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
-	// Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
+	// Fleet invalidations, cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
 	GetWebStream(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetTasks performs a GET /api/v1/web/tasks (the `GetTasks` operationId) request.
@@ -220,6 +226,9 @@ type ClientInterface interface {
 	//
 	// Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit.
 	GetTaskOutcomes(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteTask performs a DELETE /api/v1/web/tasks/{id} (the `DeleteTask` operationId) request.
+	DeleteTask(ctx context.Context, id string, params *DeleteTaskParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetTask performs a GET /api/v1/web/tasks/{id} (the `GetTask` operationId) request.
 	GetTask(ctx context.Context, id string, params *GetTaskParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -514,6 +523,19 @@ func (c *Client) GetSessionEvents(ctx context.Context, id string, params *GetSes
 	return c.Client.Do(req)
 }
 
+// EmptyArchive performs a DELETE /api/v1/web/archive (the `EmptyArchive` operationId) request.
+func (c *Client) EmptyArchive(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEmptyArchiveRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListDirectories performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 func (c *Client) ListDirectories(ctx context.Context, params *ListDirectoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListDirectoriesRequest(c.Server, params)
@@ -588,6 +610,19 @@ func (c *Client) GetLaunchOptions(ctx context.Context, reqEditors ...RequestEdit
 // GetOperation performs a GET /api/v1/web/operations/{operationId} (the `GetOperation` operationId) request.
 func (c *Client) GetOperation(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetOperationRequest(c.Server, operationId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteProject performs a DELETE /api/v1/web/projects/{projectKey} (the `DeleteProject` operationId) request.
+func (c *Client) DeleteProject(ctx context.Context, projectKey string, params *DeleteProjectParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteProjectRequest(c.Server, projectKey, params)
 	if err != nil {
 		return nil, err
 	}
@@ -697,7 +732,7 @@ func (c *Client) StopWork(ctx context.Context, body StopWorkJSONRequestBody, req
 
 // GetWebStream performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 //
-// Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
+// Fleet invalidations, cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
 func (c *Client) GetWebStream(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetWebStreamRequest(c.Server, params)
 	if err != nil {
@@ -756,6 +791,19 @@ func (c *Client) CreateTask(ctx context.Context, body CreateTaskJSONRequestBody,
 // Unfiltered outcome cursors for all tasks with a recorded settlement or workflow exit.
 func (c *Client) GetTaskOutcomes(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetTaskOutcomesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteTask performs a DELETE /api/v1/web/tasks/{id} (the `DeleteTask` operationId) request.
+func (c *Client) DeleteTask(ctx context.Context, id string, params *DeleteTaskParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteTaskRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1701,6 +1749,33 @@ func NewGetSessionEventsRequest(server string, id string, params *GetSessionEven
 	return req, nil
 }
 
+// NewEmptyArchiveRequest constructs an http.Request for the EmptyArchive method
+func NewEmptyArchiveRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/archive"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListDirectoriesRequest constructs an http.Request for the ListDirectories method
 func NewListDirectoriesRequest(server string, params *ListDirectoriesParams) (*http.Request, error) {
 	var err error
@@ -1970,6 +2045,79 @@ func NewGetOperationRequest(server string, operationId string) (*http.Request, e
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteProjectRequest constructs an http.Request for the DeleteProject method
+func NewDeleteProjectRequest(server string, projectKey string, params *DeleteProjectParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "projectKey", projectKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/projects/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Scope != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "scope", *params.Scope, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.StopActive != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "stop_active", *params.StopActive, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2436,6 +2584,67 @@ func NewGetTaskOutcomesRequest(server string) (*http.Request, error) {
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteTaskRequest constructs an http.Request for the DeleteTask method
+func NewDeleteTaskRequest(server string, id string, params *DeleteTaskParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.StopActive != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "stop_active", *params.StopActive, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -3772,6 +3981,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetSessionEventsWithResponse(ctx context.Context, id string, params *GetSessionEventsParams, reqEditors ...RequestEditorFn) (*GetSessionEventsResponse, error)
 
+	// EmptyArchiveWithResponse performs a DELETE /api/v1/web/archive (the `EmptyArchive` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	EmptyArchiveWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*EmptyArchiveResponse, error)
+
 	// ListDirectoriesWithResponse performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -3807,6 +4021,11 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetOperationWithResponse(ctx context.Context, operationId string, reqEditors ...RequestEditorFn) (*GetOperationResponse, error)
+
+	// DeleteProjectWithResponse performs a DELETE /api/v1/web/projects/{projectKey} (the `DeleteProject` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteProjectWithResponse(ctx context.Context, projectKey string, params *DeleteProjectParams, reqEditors ...RequestEditorFn) (*DeleteProjectResponse, error)
 
 	// ArchiveProjectWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/archive (the `ArchiveProject` operationId) request,
 	// with any type of body and a specified content type.
@@ -3845,7 +4064,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 	//
-	// Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
+	// Fleet invalidations, cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetWebStreamWithResponse(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*GetWebStreamResponse, error)
@@ -3871,6 +4090,11 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetTaskOutcomesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetTaskOutcomesResponse, error)
+
+	// DeleteTaskWithResponse performs a DELETE /api/v1/web/tasks/{id} (the `DeleteTask` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteTaskWithResponse(ctx context.Context, id string, params *DeleteTaskParams, reqEditors ...RequestEditorFn) (*DeleteTaskResponse, error)
 
 	// GetTaskWithResponse performs a GET /api/v1/web/tasks/{id} (the `GetTask` operationId) request.
 	//
@@ -4570,6 +4794,61 @@ func (r GetSessionEventsResponse) ContentType() string {
 	return ""
 }
 
+type EmptyArchiveResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTaskDeleteResult
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r EmptyArchiveResponse) GetJSON200() *WebTaskDeleteResult {
+	return r.JSON200
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r EmptyArchiveResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r EmptyArchiveResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r EmptyArchiveResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r EmptyArchiveResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r EmptyArchiveResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r EmptyArchiveResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListDirectoriesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4915,6 +5194,75 @@ func (r GetOperationResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetOperationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteProjectResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTaskDeleteResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebActiveWorkConflict
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteProjectResponse) GetJSON200() *WebTaskDeleteResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DeleteProjectResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteProjectResponse) GetJSON404() *WebCommandError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeleteProjectResponse) GetJSON409() *WebActiveWorkConflict {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DeleteProjectResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteProjectResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteProjectResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteProjectResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteProjectResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -5376,6 +5724,68 @@ func (r GetTaskOutcomesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetTaskOutcomesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteTaskResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WebTaskDeleteResult
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebActiveWorkConflict
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteTaskResponse) GetJSON200() *WebTaskDeleteResult {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteTaskResponse) GetJSON404() *WebCommandError {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeleteTaskResponse) GetJSON409() *WebActiveWorkConflict {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DeleteTaskResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteTaskResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteTaskResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteTaskResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteTaskResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -6981,6 +7391,17 @@ func (c *ClientWithResponses) GetSessionEventsWithResponse(ctx context.Context, 
 	return ParseGetSessionEventsResponse(rsp)
 }
 
+// EmptyArchiveWithResponse performs a DELETE /api/v1/web/archive (the `EmptyArchive` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) EmptyArchiveWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*EmptyArchiveResponse, error) {
+	rsp, err := c.EmptyArchive(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEmptyArchiveResponse(rsp)
+}
+
 // ListDirectoriesWithResponse performs a GET /api/v1/web/directories (the `ListDirectories` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -7051,6 +7472,17 @@ func (c *ClientWithResponses) GetOperationWithResponse(ctx context.Context, oper
 		return nil, err
 	}
 	return ParseGetOperationResponse(rsp)
+}
+
+// DeleteProjectWithResponse performs a DELETE /api/v1/web/projects/{projectKey} (the `DeleteProject` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteProjectWithResponse(ctx context.Context, projectKey string, params *DeleteProjectParams, reqEditors ...RequestEditorFn) (*DeleteProjectResponse, error) {
+	rsp, err := c.DeleteProject(ctx, projectKey, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteProjectResponse(rsp)
 }
 
 // ArchiveProjectWithBodyWithResponse performs a POST /api/v1/web/projects/{projectKey}/archive (the `ArchiveProject` operationId) request,
@@ -7132,7 +7564,7 @@ func (c *ClientWithResponses) StopWorkWithResponse(ctx context.Context, body Sto
 
 // GetWebStreamWithResponse performs a GET /api/v1/web/stream (the `GetWebStream` operationId) request.
 //
-// Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
+// Fleet invalidations, cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetWebStreamWithResponse(ctx context.Context, params *GetWebStreamParams, reqEditors ...RequestEditorFn) (*GetWebStreamResponse, error) {
@@ -7187,6 +7619,17 @@ func (c *ClientWithResponses) GetTaskOutcomesWithResponse(ctx context.Context, r
 		return nil, err
 	}
 	return ParseGetTaskOutcomesResponse(rsp)
+}
+
+// DeleteTaskWithResponse performs a DELETE /api/v1/web/tasks/{id} (the `DeleteTask` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteTaskWithResponse(ctx context.Context, id string, params *DeleteTaskParams, reqEditors ...RequestEditorFn) (*DeleteTaskResponse, error) {
+	rsp, err := c.DeleteTask(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteTaskResponse(rsp)
 }
 
 // GetTaskWithResponse performs a GET /api/v1/web/tasks/{id} (the `GetTask` operationId) request.
@@ -7943,6 +8386,46 @@ func ParseGetSessionEventsResponse(rsp *http.Response) (*GetSessionEventsRespons
 	return response, nil
 }
 
+// ParseEmptyArchiveResponse parses an HTTP response from a EmptyArchiveWithResponse call
+func ParseEmptyArchiveResponse(rsp *http.Response) (*EmptyArchiveResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &EmptyArchiveResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTaskDeleteResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListDirectoriesResponse parses an HTTP response from a ListDirectoriesWithResponse call
 func ParseListDirectoriesResponse(rsp *http.Response) (*ListDirectoriesResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -8191,6 +8674,60 @@ func ParseGetOperationResponse(rsp *http.Response) (*GetOperationResponse, error
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteProjectResponse parses an HTTP response from a DeleteProjectWithResponse call
+func ParseDeleteProjectResponse(rsp *http.Response) (*DeleteProjectResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteProjectResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTaskDeleteResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebActiveWorkConflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest WebCommandError
@@ -8535,6 +9072,53 @@ func ParseGetTaskOutcomesResponse(rsp *http.Response) (*GetTaskOutcomesResponse,
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteTaskResponse parses an HTTP response from a DeleteTaskWithResponse call
+func ParseDeleteTaskResponse(rsp *http.Response) (*DeleteTaskResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteTaskResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WebTaskDeleteResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebActiveWorkConflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

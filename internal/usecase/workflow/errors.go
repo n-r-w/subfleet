@@ -108,6 +108,15 @@ func (s *Service) ReportWorkflowFailure(
 	)
 }
 
+// ForgetDeleted discards diagnostics for deleted sessions or workflow runs.
+func (s *Service) ForgetDeleted(sessionIDs, runIDs []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failures = slices.DeleteFunc(s.failures, func(f operator.WorkflowFailure) bool {
+		return slices.Contains(sessionIDs, f.SessionID.OrEmpty()) || slices.Contains(runIDs, f.RunID.OrEmpty())
+	})
+}
+
 // RecentFailures returns the newest runtime failures first.
 func (s *Service) RecentFailures() []operator.WorkflowFailure {
 	s.mu.Lock()

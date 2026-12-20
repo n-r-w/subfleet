@@ -27,6 +27,8 @@ type actor struct {
 	pending      []command          // Queued owner commands guarded by manager.mu.
 	cancelLoad   context.CancelFunc // Cancels an in-flight cold launch read under manager.mu.
 	wake         chan struct{}      // Signals the actor loop when new commands arrive.
+	deleted      bool               // Requests retirement after storage deletion; guarded by manager.mu.
+	done         chan struct{}      // Closed after the actor and its worker have stopped.
 	events       chan DriverEvent   // Ordered stream of events and barriers from the driver.
 	epoch        uint64             // Current handle fence epoch.
 	turnAttempt  int64              // Last accepted instruction on this handle; admission alone does not replace it.
@@ -56,6 +58,8 @@ func newActor(manager *Service, view delegation.View) *actor {
 		pending:      nil,
 		cancelLoad:   nil,
 		wake:         make(chan struct{}, 1),
+		deleted:      false,
+		done:         make(chan struct{}),
 		events:       make(chan DriverEvent),
 		epoch:        0,
 		turnAttempt:  0,
@@ -77,6 +81,7 @@ func newActor(manager *Service, view delegation.View) *actor {
 // run keeps durability barriers responsive while one worker executes serialized I/O.
 func (a *actor) run(ctx context.Context) {
 	defer a.manager.actors.Done()
+	defer close(a.done)
 	jobs := make(chan func() workerResult, 1)
 	results := make(chan workerResult)
 	workerDone := make(chan struct{})
@@ -96,6 +101,9 @@ func (a *actor) run(ctx context.Context) {
 			default:
 			}
 		}
+		if !a.busy && a.release == nil && a.handle == nil && a.evict(shutdown == nil) {
+			return
+		}
 		if a.release != nil && !a.busy {
 			a.releaseHandle(ctx, jobs)
 		} else if shutdown != nil && a.release == nil {
@@ -103,9 +111,6 @@ func (a *actor) run(ctx context.Context) {
 				a.dispatch(ctx, jobs, cmd)
 				continue
 			}
-		}
-		if !a.busy && a.release == nil && a.handle == nil && a.evict(shutdown == nil) {
-			return
 		}
 		shutdown = a.waitForActivity(ctx, results, shutdown)
 	}
@@ -151,13 +156,18 @@ func (a *actor) waitForActivity(
 // dispatch starts an owned command or reports why no backend can service it.
 func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, cmd command) {
 	switch cmd.kind {
-	case stopCommand:
+	case stopCommand, lifecycleStopCommand:
 		a.stoppedBy = cmd.stoppedBy
 		if a.handle == nil && a.runtime == "" && !a.busy &&
 			(a.view.Status == execution.Suspended || a.view.Status == execution.Error) {
+			fault := a.storageFault()
+			if cmd.kind == lifecycleStopCommand {
+				// With no handle left, an old storage fault is not a release failure.
+				fault = nil
+			}
 			cmd.reply <- commandResult{
 				outcome: a.view.Current().Outcome.OrEmpty(),
-				err:     a.storageFault(),
+				err:     fault,
 			}
 			return
 		}

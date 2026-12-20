@@ -873,6 +873,24 @@ func (e WorkflowRunStatus) Valid() bool {
 	}
 }
 
+// Defines values for DeleteProjectParamsScope.
+const (
+	All      DeleteProjectParamsScope = "all"
+	Archived DeleteProjectParamsScope = "archived"
+)
+
+// Valid indicates whether the value is a known member of the DeleteProjectParamsScope enum.
+func (e DeleteProjectParamsScope) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case Archived:
+		return true
+	default:
+		return false
+	}
+}
+
 // Agent A configured subagent with its backend's current availability.
 type Agent struct {
 	Available        bool     `json:"available"`
@@ -2004,6 +2022,11 @@ type WebStreamSessionMissing struct {
 	SessionId string `json:"session_id"`
 }
 
+// WebStreamTasksDeleted SSE payload for tasks_deleted events, carrying committed deletions to all connected tabs.
+type WebStreamTasksDeleted struct {
+	TaskIds []string `json:"task_ids"`
+}
+
 // WebStreamTranscriptPatches SSE payload for transcript_patches events emitted atomically per committed HistoryEvent.
 type WebStreamTranscriptPatches struct {
 	Patches       []TranscriptPatch  `json:"patches"`
@@ -2068,6 +2091,11 @@ type WebTaskCard struct {
 
 	// Task External means observation only, never a claim about the external client's availability or completion.
 	Task WebTask `json:"task"`
+}
+
+// WebTaskDeleteResult Exact roots permanently deleted by the completed request.
+type WebTaskDeleteResult struct {
+	DeletedIds []string `json:"deleted_ids"`
 }
 
 // WebTaskGroup defines model for WebTaskGroup.
@@ -2352,6 +2380,16 @@ type GetWebFileContentParams struct {
 	Download *bool `form:"download,omitempty" json:"download,omitempty"`
 }
 
+// DeleteProjectParams defines parameters for DeleteProject.
+type DeleteProjectParams struct {
+	// Scope Delete all project tasks by default, or select only archived tasks.
+	Scope      *DeleteProjectParamsScope `form:"scope,omitempty" json:"scope,omitempty"`
+	StopActive *bool                     `form:"stop_active,omitempty" json:"stop_active,omitempty"`
+}
+
+// DeleteProjectParamsScope defines parameters for DeleteProject.
+type DeleteProjectParamsScope string
+
 // GetWebStreamParams defines parameters for GetWebStream.
 type GetWebStreamParams struct {
 	Task        *string `form:"task,omitempty" json:"task,omitempty"`
@@ -2370,6 +2408,11 @@ type GetTasksParams struct {
 	ActiveWorkflow *bool        `form:"active_workflow,omitempty" json:"active_workflow,omitempty"`
 	Limit          *int         `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset         *int         `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// DeleteTaskParams defines parameters for DeleteTask.
+type DeleteTaskParams struct {
+	StopActive *bool `form:"stop_active,omitempty" json:"stop_active,omitempty"`
 }
 
 // GetTaskParams defines parameters for GetTask.

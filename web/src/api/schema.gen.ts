@@ -162,6 +162,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["EmptyArchive"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/directories": {
         parameters: {
             query?: never;
@@ -261,6 +277,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/projects/{projectKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["DeleteProject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/projects/{projectKey}/archive": {
         parameters: {
             query?: never;
@@ -332,7 +364,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state). */
+        /** @description Fleet invalidations, cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state). */
         get: operations["GetWebStream"];
         put?: never;
         post?: never;
@@ -385,7 +417,7 @@ export interface paths {
         get: operations["GetTask"];
         put?: never;
         post?: never;
-        delete?: never;
+        delete: operations["DeleteTask"];
         options?: never;
         head?: never;
         patch: operations["RenameTask"];
@@ -1703,6 +1735,10 @@ export interface components {
         WebStreamSessionMissing: {
             session_id: string;
         };
+        /** @description SSE payload for tasks_deleted events, carrying committed deletions to all connected tabs. */
+        WebStreamTasksDeleted: {
+            task_ids: string[];
+        };
         /** @description SSE payload for transcript_patches events emitted atomically per committed HistoryEvent. */
         WebStreamTranscriptPatches: {
             /** Format: int64 */
@@ -1757,6 +1793,10 @@ export interface components {
             /** @description Membership in the requested grouping, assigned before pagination. */
             group_key: string;
             task: components["schemas"]["WebTask"];
+        };
+        /** @description Exact roots permanently deleted by the completed request. */
+        WebTaskDeleteResult: {
+            deleted_ids: string[];
         };
         WebTaskGroup: {
             /** @description Project key, activity status or feed, according to grouping. */
@@ -2385,6 +2425,44 @@ export interface operations {
             };
         };
     };
+    EmptyArchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskDeleteResult"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
     ListDirectories: {
         parameters: {
             query?: {
@@ -2650,6 +2728,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    DeleteProject: {
+        parameters: {
+            query?: {
+                /** @description Delete all project tasks by default, or select only archived tasks. */
+                scope?: "all" | "archived";
+                stop_active?: boolean;
+            };
+            header?: never;
+            path: {
+                projectKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskDeleteResult"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebActiveWorkConflict"];
                 };
             };
             /** @description Server error */
@@ -3088,6 +3228,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    DeleteTask: {
+        parameters: {
+            query?: {
+                stop_active?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebTaskDeleteResult"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebActiveWorkConflict"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
                 };
             };
         };

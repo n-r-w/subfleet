@@ -58,7 +58,7 @@ func (s *Service) InterruptMember(ctx context.Context, n branch.Node) {
 			r.Disposition = branch.Stopped
 			r.StoppedBy = mo.Some(branch.User)
 		default:
-			err = s.stopDelegated(ctx, n, &r)
+			err = s.stopDelegated(ctx, n, &r, stopCommand)
 		}
 		if err != nil {
 			r.Disposition = branch.Failed
@@ -90,8 +90,8 @@ func (s *Service) cancelPreparation(id string) {
 }
 
 // stopDelegated routes a user-attributed stop to a delegated session and reads its final state.
-func (s *Service) stopDelegated(ctx context.Context, n branch.Node, r *branch.Result) error {
-	cmd := newCommand(stopCommand, "")
+func (s *Service) stopDelegated(ctx context.Context, n branch.Node, r *branch.Result, kind commandKind) error {
+	cmd := newCommand(kind, "")
 	cmd.stoppedBy = branch.User
 	_, err := s.control(ctx, n.Owner, n.Local, cmd)
 	views, readErr := s.views.ReadSessions(ctx, n.Owner, n.Local)

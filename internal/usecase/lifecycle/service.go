@@ -1,4 +1,4 @@
-// Package lifecycle coordinates reversible Workbench archive mutations.
+// Package lifecycle coordinates Workbench archive, restore, and deletion.
 package lifecycle
 
 import (
@@ -15,16 +15,20 @@ type Service struct {
 	store     Store
 	execution Execution
 	live      Live
+	files     Files
+	workflows Workflows
 }
 
 var _ web.LifecycleUsecase = (*Service)(nil)
 
 // New constructs the lifecycle use case.
-func New(store Store, execution Execution, live Live) *Service {
+func New(store Store, execution Execution, live Live, files Files, workflows Workflows) *Service {
 	return &Service{
 		store:     store,
 		execution: execution,
 		live:      live,
+		files:     files,
+		workflows: workflows,
 	}
 }
 
@@ -47,31 +51,37 @@ func (s *Service) ArchiveProject(ctx context.Context, project string, stop bool)
 }
 
 // archive separates admission and conditional commit from unrestricted process teardown.
-func (s *Service) archive(ctx context.Context, selection Selection, stop bool) (_ []string, err error) {
+func (s *Service) archive(ctx context.Context, selection Selection, stop bool) ([]string, error) {
 	admitted, err := s.store.AdmitArchive(ctx, selection, stop)
 	if err != nil {
 		return nil, err
 	}
-	committed := false
-	defer func() {
-		if !committed {
-			err = errors.Join(err, s.store.AbortArchive(context.WithoutCancel(ctx), admitted))
-		}
-	}()
-	// Once admitted, settle all stop records even if the HTTP caller disconnects.
-	ctx = context.WithoutCancel(ctx)
-	if releaseErr := s.execution.ReleaseTasks(ctx, admitted.Members); releaseErr != nil {
-		return nil, releaseErr
-	}
-	ids, err := s.store.FinalizeArchive(ctx, admitted)
+	ids, err := drainAndFinalize(ctx, s, admitted, s.store.FinalizeArchive)
 	if err != nil {
 		return nil, err
 	}
-	committed = true
 	if len(ids) != 0 {
 		s.live.NotifyTasksChanged(ids)
 	}
 	return ids, nil
+}
+
+// drainAndFinalize keeps the admission guard through unlocked teardown and conditional commit.
+func drainAndFinalize[T any](
+	ctx context.Context, s *Service, admitted Admission, finalize func(context.Context, Admission) (T, error),
+) (_ T, err error) {
+	// After admission, settle stops and release guards even if the requester disconnects.
+	ctx = context.WithoutCancel(ctx)
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, s.store.Abort(ctx, admitted))
+		}
+	}()
+	if releaseErr := s.execution.ReleaseTasks(ctx, admitted.Members); releaseErr != nil {
+		var zero T
+		return zero, releaseErr
+	}
+	return finalize(ctx, admitted)
 }
 
 // RestoreTask reactivates a single archived root.

@@ -12,13 +12,16 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/review"
 )
 
-// LifecycleUsecase mutates archive state at task or canonical project scope.
+// LifecycleUsecase manages archived state and deletion at task or canonical project scope.
 type LifecycleUsecase interface {
 	ArchiveTask(context.Context, string, bool) ([]string, error)
 	RestoreTask(context.Context, string) ([]string, error)
 	ProjectSummary(context.Context, string) (LifecycleSummary, error)
 	ArchiveProject(context.Context, string, bool) ([]string, error)
 	RestoreProject(context.Context, string, mo.Option[[]string]) ([]string, error)
+	DeleteTask(context.Context, string, bool) ([]string, error)
+	DeleteProject(context.Context, string, string, bool) ([]string, error)
+	EmptyArchive(context.Context) ([]string, error)
 }
 
 // ActiveWork counts work that requires explicit stop confirmation.

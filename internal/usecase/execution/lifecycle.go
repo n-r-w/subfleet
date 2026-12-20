@@ -9,10 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
-	"github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 )
-
-var _ lifecycle.Execution = (*Service)(nil)
 
 // ReleaseTasks drains a frozen lifecycle admission and waits for all known handles to close.
 func (s *Service) ReleaseTasks(ctx context.Context, nodes []branch.Node) error {
@@ -30,6 +27,34 @@ func (s *Service) ReleaseTasks(ctx context.Context, nodes []branch.Node) error {
 	}
 	group.Wait()
 	return errors.Join(failures...)
+}
+
+// EvictDeleted retires drained actors and settles their mailboxes before observations are cleared.
+func (s *Service) EvictDeleted(sessionIDs []string) {
+	if len(sessionIDs) == 0 {
+		return
+	}
+	var retired []<-chan struct{}
+	s.mu.Lock()
+	// Make any in-flight registry lookup re-read storage before installing a cold actor.
+	s.signalRegistryLocked()
+	for _, id := range sessionIDs {
+		if a := s.resident[id]; a != nil {
+			a.deleted = true
+			if a.cancelLoad != nil {
+				a.cancelLoad()
+			}
+			select {
+			case a.wake <- struct{}{}:
+			default:
+			}
+			retired = append(retired, a.done)
+		}
+	}
+	s.mu.Unlock()
+	for _, done := range retired {
+		<-done
+	}
 }
 
 // hasResident checks for handles that may not be represented by a persisted runtime.
@@ -51,7 +76,7 @@ func (s *Service) releaseTaskMember(ctx context.Context, n branch.Node) error {
 		result.Disposition = branch.Stopped
 		result.StoppedBy = mo.Some(branch.User)
 	default:
-		err = s.stopDelegated(ctx, n, &result)
+		err = s.stopDelegated(ctx, n, &result, lifecycleStopCommand)
 		if err == nil && result.Retained {
 			err = errors.New("delegated session retained its runtime")
 		}

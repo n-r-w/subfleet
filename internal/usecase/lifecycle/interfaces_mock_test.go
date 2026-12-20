@@ -44,18 +44,18 @@ func (m *MockStore) EXPECT() *MockStoreMockRecorder {
 	return m.recorder
 }
 
-// AbortArchive mocks base method.
-func (m *MockStore) AbortArchive(arg0 context.Context, arg1 Admission) error {
+// Abort mocks base method.
+func (m *MockStore) Abort(arg0 context.Context, arg1 Admission) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AbortArchive", arg0, arg1)
+	ret := m.ctrl.Call(m, "Abort", arg0, arg1)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// AbortArchive indicates an expected call of AbortArchive.
-func (mr *MockStoreMockRecorder) AbortArchive(arg0, arg1 any) *gomock.Call {
+// Abort indicates an expected call of Abort.
+func (mr *MockStoreMockRecorder) Abort(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AbortArchive", reflect.TypeOf((*MockStore)(nil).AbortArchive), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Abort", reflect.TypeOf((*MockStore)(nil).Abort), arg0, arg1)
 }
 
 // AdmitArchive mocks base method.
@@ -73,6 +73,21 @@ func (mr *MockStoreMockRecorder) AdmitArchive(arg0, arg1, arg2 any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitArchive", reflect.TypeOf((*MockStore)(nil).AdmitArchive), arg0, arg1, arg2)
 }
 
+// AdmitDelete mocks base method.
+func (m *MockStore) AdmitDelete(arg0 context.Context, arg1 Selection, arg2, arg3 bool) (Admission, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdmitDelete", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(Admission)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AdmitDelete indicates an expected call of AdmitDelete.
+func (mr *MockStoreMockRecorder) AdmitDelete(arg0, arg1, arg2, arg3 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdmitDelete", reflect.TypeOf((*MockStore)(nil).AdmitDelete), arg0, arg1, arg2, arg3)
+}
+
 // FinalizeArchive mocks base method.
 func (m *MockStore) FinalizeArchive(arg0 context.Context, arg1 Admission) ([]string, error) {
 	m.ctrl.T.Helper()
@@ -86,6 +101,21 @@ func (m *MockStore) FinalizeArchive(arg0 context.Context, arg1 Admission) ([]str
 func (mr *MockStoreMockRecorder) FinalizeArchive(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinalizeArchive", reflect.TypeOf((*MockStore)(nil).FinalizeArchive), arg0, arg1)
+}
+
+// FinalizeDelete mocks base method.
+func (m *MockStore) FinalizeDelete(arg0 context.Context, arg1 Admission, arg2 bool) (Deleted, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FinalizeDelete", arg0, arg1, arg2)
+	ret0, _ := ret[0].(Deleted)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FinalizeDelete indicates an expected call of FinalizeDelete.
+func (mr *MockStoreMockRecorder) FinalizeDelete(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinalizeDelete", reflect.TypeOf((*MockStore)(nil).FinalizeDelete), arg0, arg1, arg2)
 }
 
 // ProjectSummary mocks base method.
@@ -142,6 +172,18 @@ func (m *MockExecution) EXPECT() *MockExecutionMockRecorder {
 	return m.recorder
 }
 
+// EvictDeleted mocks base method.
+func (m *MockExecution) EvictDeleted(arg0 []string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "EvictDeleted", arg0)
+}
+
+// EvictDeleted indicates an expected call of EvictDeleted.
+func (mr *MockExecutionMockRecorder) EvictDeleted(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EvictDeleted", reflect.TypeOf((*MockExecution)(nil).EvictDeleted), arg0)
+}
+
 // ReleaseTasks mocks base method.
 func (m *MockExecution) ReleaseTasks(arg0 context.Context, arg1 []branch.Node) error {
 	m.ctrl.T.Helper()
@@ -180,6 +222,18 @@ func (m *MockLive) EXPECT() *MockLiveMockRecorder {
 	return m.recorder
 }
 
+// ForgetTasks mocks base method.
+func (m *MockLive) ForgetTasks(arg0, arg1 []string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "ForgetTasks", arg0, arg1)
+}
+
+// ForgetTasks indicates an expected call of ForgetTasks.
+func (mr *MockLiveMockRecorder) ForgetTasks(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForgetTasks", reflect.TypeOf((*MockLive)(nil).ForgetTasks), arg0, arg1)
+}
+
 // NotifyTasksChanged mocks base method.
 func (m *MockLive) NotifyTasksChanged(arg0 []string) {
 	m.ctrl.T.Helper()
@@ -190,4 +244,76 @@ func (m *MockLive) NotifyTasksChanged(arg0 []string) {
 func (mr *MockLiveMockRecorder) NotifyTasksChanged(arg0 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NotifyTasksChanged", reflect.TypeOf((*MockLive)(nil).NotifyTasksChanged), arg0)
+}
+
+// MockFiles is a mock of Files interface.
+type MockFiles struct {
+	ctrl     *gomock.Controller
+	recorder *MockFilesMockRecorder
+	isgomock struct{}
+}
+
+// MockFilesMockRecorder is the mock recorder for MockFiles.
+type MockFilesMockRecorder struct {
+	mock *MockFiles
+}
+
+// NewMockFiles creates a new mock instance.
+func NewMockFiles(ctrl *gomock.Controller) *MockFiles {
+	mock := &MockFiles{ctrl: ctrl}
+	mock.recorder = &MockFilesMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockFiles) EXPECT() *MockFilesMockRecorder {
+	return m.recorder
+}
+
+// RevokeOrigins mocks base method.
+func (m *MockFiles) RevokeOrigins(arg0, arg1 []string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "RevokeOrigins", arg0, arg1)
+}
+
+// RevokeOrigins indicates an expected call of RevokeOrigins.
+func (mr *MockFilesMockRecorder) RevokeOrigins(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevokeOrigins", reflect.TypeOf((*MockFiles)(nil).RevokeOrigins), arg0, arg1)
+}
+
+// MockWorkflows is a mock of Workflows interface.
+type MockWorkflows struct {
+	ctrl     *gomock.Controller
+	recorder *MockWorkflowsMockRecorder
+	isgomock struct{}
+}
+
+// MockWorkflowsMockRecorder is the mock recorder for MockWorkflows.
+type MockWorkflowsMockRecorder struct {
+	mock *MockWorkflows
+}
+
+// NewMockWorkflows creates a new mock instance.
+func NewMockWorkflows(ctrl *gomock.Controller) *MockWorkflows {
+	mock := &MockWorkflows{ctrl: ctrl}
+	mock.recorder = &MockWorkflowsMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockWorkflows) EXPECT() *MockWorkflowsMockRecorder {
+	return m.recorder
+}
+
+// ForgetDeleted mocks base method.
+func (m *MockWorkflows) ForgetDeleted(arg0, arg1 []string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "ForgetDeleted", arg0, arg1)
+}
+
+// ForgetDeleted indicates an expected call of ForgetDeleted.
+func (mr *MockWorkflowsMockRecorder) ForgetDeleted(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForgetDeleted", reflect.TypeOf((*MockWorkflows)(nil).ForgetDeleted), arg0, arg1)
 }

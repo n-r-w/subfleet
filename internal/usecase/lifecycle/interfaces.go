@@ -29,11 +29,23 @@ type Admission struct {
 	Members []branch.Node
 }
 
+// Deleted contains the exact IDs removed by a committed deletion.
+type Deleted struct {
+	// TaskIDs lists deleted Workbench roots.
+	TaskIDs []string
+	// SessionIDs lists deleted delegated sessions.
+	SessionIDs []string
+	// RunIDs lists deleted workflow runs.
+	RunIDs []string
+}
+
 // Store owns the short writer phases and authoritative project summaries.
 type Store interface {
 	AdmitArchive(context.Context, Selection, bool) (Admission, error)
 	FinalizeArchive(context.Context, Admission) ([]string, error)
-	AbortArchive(context.Context, Admission) error
+	AdmitDelete(context.Context, Selection, bool, bool) (Admission, error)
+	FinalizeDelete(context.Context, Admission, bool) (Deleted, error)
+	Abort(context.Context, Admission) error
 	Restore(context.Context, Selection) ([]string, error)
 	ProjectSummary(context.Context, string) (web.LifecycleSummary, error)
 }
@@ -41,9 +53,21 @@ type Store interface {
 // Execution releases admitted handles without holding the storage writer.
 type Execution interface {
 	ReleaseTasks(context.Context, []branch.Node) error
+	EvictDeleted([]string)
 }
 
 // Live notifies observers of committed lifecycle transitions.
 type Live interface {
 	NotifyTasksChanged([]string)
+	ForgetTasks([]string, []string)
+}
+
+// Files invalidates grants originating from deleted tasks and sessions.
+type Files interface {
+	RevokeOrigins([]string, []string)
+}
+
+// Workflows removes process-local diagnostics for deleted records.
+type Workflows interface {
+	ForgetDeleted([]string, []string)
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
+	"github.com/n-r-w/subfleet/internal/repository/taskroot"
 	"github.com/n-r-w/subfleet/internal/repository/workflow/eventrow"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
@@ -124,12 +125,12 @@ func (s *Service) ReadTaskActivity(
 			err = errors.Join(err, rb)
 		}
 	}()
-	if after != 0 {
-		const check = `SELECT EXISTS(SELECT 1 FROM session_activity WHERE task_id=? AND cursor=?)`
-		var valid bool
-		if err = tx.QueryRowContext(ctx, check, id, after).Scan(&valid); err != nil || !valid {
-			return nil, !valid, err
-		}
+	const check = `WITH ` + taskroot.NavigationCTE + `
+ SELECT EXISTS(SELECT 1 FROM navigation_roots WHERE id=?1) AND
+ (?2=0 OR EXISTS(SELECT 1 FROM session_activity WHERE task_id=?1 AND cursor=?2))`
+	var valid bool
+	if err = tx.QueryRowContext(ctx, check, id, after).Scan(&valid); err != nil || !valid {
+		return nil, !valid, err
 	}
 	rows, _, err := taskSlice(ctx, tx, id, after, limit, true)
 	return rows, false, err

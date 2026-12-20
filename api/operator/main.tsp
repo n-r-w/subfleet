@@ -758,6 +758,11 @@ model WebTaskLifecycleResult {
   archived: boolean;
 }
 
+/** Exact roots permanently deleted by the completed request. */
+model WebTaskDeleteResult {
+  deleted_ids: string[];
+}
+
 model WebActiveWorkConflict {
   error: string;
   running_chats: integer;
@@ -836,6 +841,31 @@ op archiveProject(@path projectKey: string, @body input: WebArchiveRequest):
 @tag("web")
 op restoreProject(@path projectKey: string, @body input: WebProjectRestoreRequest):
   WebTaskLifecycleResult | WebLifecycleNotFound | WebRestoreConflict | WebLifecycleFailure;
+
+@delete
+@route("/api/v1/web/tasks/{id}")
+@operationId("DeleteTask")
+@tag("web")
+op deleteTask(@path id: string, @query stop_active?: boolean):
+  WebTaskDeleteResult | WebLifecycleNotFound | WebArchiveConflict | WebLifecycleFailure;
+
+@delete
+@route("/api/v1/web/projects/{projectKey}")
+@operationId("DeleteProject")
+@tag("web")
+op deleteProject(
+  @path projectKey: string,
+  @doc("Delete all project tasks by default, or select only archived tasks.")
+  @query scope?: "all" | "archived",
+  @query stop_active?: boolean,
+): WebTaskDeleteResult | WebLifecycleNotFound | WebArchiveConflict | WebLifecycleFailure
+  | { @statusCode status: 400; @body detail: WebCommandError; };
+
+@delete
+@route("/api/v1/web/archive")
+@operationId("EmptyArchive")
+@tag("web")
+op emptyArchive(): WebTaskDeleteResult | WebRestoreConflict | WebLifecycleFailure;
 
 /** Compare both cursors to the last viewed snapshot cursor for this task. */
 model WebTaskOutcome {
@@ -1676,6 +1706,11 @@ model WebStreamFleetChanged {
   rev: int64;
 }
 
+/** SSE payload for tasks_deleted events, carrying committed deletions to all connected tabs. */
+model WebStreamTasksDeleted {
+  task_ids: string[];
+}
+
 /** SSE payload for session_missing events when the watched session does not exist. */
 model WebStreamSessionMissing {
   session_id: string;
@@ -1733,7 +1768,7 @@ op getSessionDetail(
 @operationId("GetWebStream")
 @tag("web")
 @tag("streaming")
-@doc("Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).")
+@doc("Fleet invalidations, cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).")
 op getWebStream(
   @query task?: string,
   @query session?: string,

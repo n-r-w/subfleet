@@ -12,6 +12,7 @@ import (
 func taskSignal(kind web.StreamEventKind) web.StreamEvent {
 	return web.StreamEvent{
 		Kind:              kind,
+		DeletedTaskIDs:    nil,
 		FleetRev:          0,
 		Session:           mo.None[web.SessionDetail](),
 		MissingSessionID:  "",

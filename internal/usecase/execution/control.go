@@ -20,9 +20,10 @@ import (
 type commandKind uint8
 
 const (
-	startCommand commandKind = iota // startCommand submits the first prompt of a new conversation.
-	sendCommand                     // sendCommand submits a follow-up.
-	stopCommand                     // stopCommand releases a conversation.
+	startCommand         commandKind = iota // startCommand submits the first prompt of a new conversation.
+	sendCommand                             // sendCommand submits a follow-up.
+	stopCommand                             // stopCommand releases a conversation.
+	lifecycleStopCommand                    // lifecycleStopCommand releases resources even for faulted idle actors.
 )
 
 // command holds one invocation and a reply that never blocks the actor.
@@ -63,7 +64,7 @@ func (c command) wait(ctx context.Context) (execution.Outcome, error) {
 		switch c.kind {
 		case startCommand:
 			return "", delegation.StartOutcomeUnknown.WithCause(ctx.Err())
-		case stopCommand:
+		case stopCommand, lifecycleStopCommand:
 			return "", delegation.StopOutcomeUnknown.WithCause(ctx.Err())
 		case sendCommand:
 			return "", delegation.SendDeliveryUnknown.WithCause(ctx.Err())
@@ -152,7 +153,7 @@ func (s *Service) enqueue(
 			// The reservation can become readable just before Start installs its actor.
 			return mo.Some[<-chan struct{}](s.registryChanged), nil
 		}
-		if cmd.kind == stopCommand && !view.HasRuntime {
+		if cmd.isStop() && !view.HasRuntime {
 			return mo.None[<-chan struct{}](), cmd.finishColdStop(view)
 		}
 		a = newActor(s, view)
@@ -161,7 +162,7 @@ func (s *Service) enqueue(
 		loadCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		a.cancelLoad = cancel
 		go a.loadCold(loadCtx)
-	} else if cmd.kind == stopCommand && a.cancelLoad != nil && !a.view.HasRuntime {
+	} else if cmd.isStop() && a.cancelLoad != nil && !a.view.HasRuntime {
 		// No command can have been admitted yet. Fence this read before allowing
 		// another actor to acquire the same conversation.
 		a.cancelLoad()
@@ -175,6 +176,11 @@ func (s *Service) enqueue(
 	default:
 	}
 	return mo.None[<-chan struct{}](), nil
+}
+
+// isStop reports whether the command may overtake unadmitted sends.
+func (c command) isStop() bool {
+	return c.kind == stopCommand || c.kind == lifecycleStopCommand
 }
 
 // finishColdStop returns the saved result without acquiring a backend.
@@ -206,6 +212,7 @@ func (a *actor) loadCold(ctx context.Context) {
 		a.run(context.WithoutCancel(ctx))
 		return
 	}
+	defer close(a.done)
 	if a.manager.resident[a.view.ID] == a {
 		delete(a.manager.resident, a.view.ID)
 		a.manager.signalRegistryLocked()
@@ -226,11 +233,11 @@ func (a *actor) loadCold(ctx context.Context) {
 func (a *actor) nextCommand() (command, bool) {
 	a.manager.mu.Lock()
 	defer a.manager.mu.Unlock()
-	if len(a.pending) == 0 {
+	if a.deleted || len(a.pending) == 0 {
 		return command{}, false
 	}
 	for i := range a.pending {
-		if a.pending[i].kind != stopCommand {
+		if !a.pending[i].isStop() {
 			continue
 		}
 		pending := a.pending[i]
@@ -263,7 +270,7 @@ func (a *actor) nextCommand() (command, bool) {
 func (a *actor) evict(shutdown bool) bool {
 	a.manager.mu.Lock()
 	defer a.manager.mu.Unlock()
-	if !shutdown &&
+	if !shutdown && !a.deleted &&
 		(len(a.pending) != 0 || a.startReply != nil || a.storageFault() != nil) {
 		return false
 	}
@@ -272,6 +279,9 @@ func (a *actor) evict(shutdown bool) bool {
 			outcome: "",
 			err:     errClosing,
 		}
+	}
+	if a.deleted {
+		a.replyStart(errClosing)
 	}
 	delete(a.manager.resident, a.view.ID)
 	a.manager.signalRegistryLocked()

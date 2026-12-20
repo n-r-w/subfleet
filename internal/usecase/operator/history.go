@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -25,6 +26,8 @@ type history struct {
 	scope Scope
 	// wake receives coalesced commit notifications when live is true.
 	wake <-chan struct{}
+	// checkTail remembers a wake across per-read keepalive deadlines until storage is checked.
+	checkTail bool
 
 	// release unsubscribes wake from the live source when the stream closes.
 	release func()
@@ -55,8 +58,9 @@ func (s *Service) OpenHistory(ctx context.Context, req controller.HistoryRequest
 			Upper: math.MaxInt64,
 			Limit: historyPageSize,
 		},
-		scope: scope,
-		wake:  wake,
+		scope:     scope,
+		wake:      wake,
+		checkTail: false,
 
 		release: release,
 		page:    nil,
@@ -88,6 +92,7 @@ func (h *history) boundary(ctx context.Context) (int64, error) {
 func (h *history) Close() {
 	if h.release != nil {
 		h.release()
+		h.release = nil
 	}
 }
 
@@ -111,6 +116,7 @@ func (h *history) Next(ctx context.Context) (execution.HistoryEvent, error) {
 				return execution.HistoryEvent{}, err
 			}
 			if len(page) != 0 {
+				h.checkTail = false
 				h.page = page
 				continue
 			}
@@ -118,9 +124,24 @@ func (h *history) Next(ctx context.Context) (execution.HistoryEvent, error) {
 		if !h.live {
 			return execution.HistoryEvent{}, io.EOF
 		}
+		if h.checkTail {
+			// A wake without an event can be a deletion or a non-history change.
+			_, err := h.boundary(ctx)
+			if errors.Is(err, controller.ErrUnknownSession) {
+				h.Close()
+				h.live = false
+				h.cursor.Upper = h.cursor.After
+				return execution.HistoryEvent{}, io.EOF
+			}
+			if err != nil {
+				return execution.HistoryEvent{}, err
+			}
+			h.checkTail = false
+		}
 		select {
 		case <-ctx.Done():
 		case <-h.wake:
+			h.checkTail = true
 		}
 	}
 }

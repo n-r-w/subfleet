@@ -398,6 +398,31 @@ paths:
                 $ref: '#/components/schemas/ErrorDetail'
       tags:
         - streaming
+  /api/v1/web/archive:
+    delete:
+      operationId: EmptyArchive
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTaskDeleteResult'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
   /api/v1/web/directories:
     get:
       operationId: ListDirectories
@@ -621,6 +646,64 @@ paths:
                 $ref: '#/components/schemas/WebCommandError'
       tags:
         - web
+  /api/v1/web/projects/{projectKey}:
+    delete:
+      operationId: DeleteProject
+      parameters:
+        - name: projectKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: scope
+          in: query
+          required: false
+          description: Delete all project tasks by default, or select only archived tasks.
+          schema:
+            type: string
+            enum:
+              - all
+              - archived
+          explode: false
+        - name: stop_active
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTaskDeleteResult'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebActiveWorkConflict'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
   /api/v1/web/projects/{projectKey}/archive:
     post:
       operationId: ArchiveProject
@@ -775,7 +858,7 @@ paths:
   /api/v1/web/stream:
     get:
       operationId: GetWebStream
-      description: Fleet invalidations and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
+      description: Fleet invalidations, cursor-free tasks_deleted (WebStreamTasksDeleted), and either session patches or task_activity (WebTaskActivity with cursor ID), task_changed and task_reset (cursor-free, refetch selected state).
       parameters:
         - name: task
           in: query
@@ -964,6 +1047,47 @@ paths:
       tags:
         - web
   /api/v1/web/tasks/{id}:
+    delete:
+      operationId: DeleteTask
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: stop_active
+          in: query
+          required: false
+          schema:
+            type: boolean
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebTaskDeleteResult'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebActiveWorkConflict'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
     patch:
       operationId: RenameTask
       parameters:
@@ -4325,6 +4449,16 @@ components:
         session_id:
           type: string
       description: SSE payload for session_missing events when the watched session does not exist.
+    WebStreamTasksDeleted:
+      type: object
+      required:
+        - task_ids
+      properties:
+        task_ids:
+          type: array
+          items:
+            type: string
+      description: SSE payload for tasks_deleted events, carrying committed deletions to all connected tabs.
     WebStreamTranscriptPatches:
       type: object
       required:
@@ -4447,6 +4581,16 @@ components:
           description: Membership in the requested grouping, assigned before pagination.
         task:
           $ref: '#/components/schemas/WebTask'
+    WebTaskDeleteResult:
+      type: object
+      required:
+        - deleted_ids
+      properties:
+        deleted_ids:
+          type: array
+          items:
+            type: string
+      description: Exact roots permanently deleted by the completed request.
     WebTaskGroup:
       type: object
       required:

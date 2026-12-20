@@ -1,0 +1,58 @@
+//go:build !integration
+
+package live
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+)
+
+// TestForgetTasksDeliversEachBatch verifies independent delivery to two tabs and both history IDs.
+func TestForgetTasksDeliversEachBatch(t *testing.T) {
+	t.Parallel()
+	// Arrange two subscribers and both task and session history tails.
+	svc := New()
+	first, takeFirst, closeFirst := svc.SubscribeDeletedTasks()
+	defer closeFirst()
+	second, takeSecond, closeSecond := svc.SubscribeDeletedTasks()
+	defer closeSecond()
+	task, closeTask := svc.SubscribeHistory("orch-1")
+	defer closeTask()
+	session, closeSession := svc.SubscribeHistory("sf-1")
+	defer closeSession()
+	var taskFault chat.State
+	taskFault.ID = "orch-1"
+	svc.PublishChatFault(taskFault)
+	var sessionFault delegation.View
+	sessionFault.ID = "sf-1"
+	svc.PublishFault(sessionFault)
+	svc.SetAttachHint("sf-1", execution.AttachHint{
+		SocketPath: "/fixture.sock",
+		PaneID:     "%1",
+	})
+	fleet := svc.SubscribeChanges()
+
+	// Act before either subscriber drains the pending deletions.
+	svc.ForgetTasks([]string{"orch-1"}, []string{"sf-1"})
+	svc.ForgetTasks([]string{"orch-2"}, nil)
+
+	// Assert each tab receives both IDs and every affected reader is woken.
+	for _, wake := range []<-chan struct{}{first, second, task, session, fleet} {
+		select {
+		case <-wake:
+		default:
+			t.Fatal("missing change signal")
+		}
+	}
+	require.Equal(t, []string{"orch-1", "orch-2"}, takeFirst())
+	require.Equal(t, []string{"orch-1", "orch-2"}, takeSecond())
+	require.Empty(t, svc.ChatFaults())
+	faults, hints := svc.InspectLiveSessions()
+	require.Empty(t, faults)
+	require.Empty(t, hints)
+}
