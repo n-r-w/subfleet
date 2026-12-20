@@ -66,6 +66,10 @@ func (p *protocol) capabilities() chat.Capabilities {
 			ModelOnly: true,
 		})
 	}
+	commandKind := chat.Standalone
+	if pbc, ok := p.profile.(PromptBoundCommandsProfile); ok && pbc.PromptBoundCommands() {
+		commandKind = chat.PromptBound
+	}
 	for _, cmd := range p.coalescer.Commands(p.sessionID) {
 		if cmd.Name == "" || strings.ContainsAny(cmd.Name, "/ \t\r\n") {
 			continue
@@ -73,7 +77,7 @@ func (p *protocol) capabilities() chat.Capabilities {
 		caps.Commands = append(caps.Commands, chat.Command{
 			Name:        "/" + cmd.Name,
 			Source:      protocolName,
-			Kind:        chat.Standalone,
+			Kind:        commandKind,
 			Description: cmd.Description,
 		})
 	}

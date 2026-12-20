@@ -211,3 +211,9 @@ type ModelThinkingProfile interface {
 type StartupCleaner interface {
 	CleanupStale(ctx context.Context) error
 }
+
+// PromptBoundCommandsProfile optionally marks ACP availableCommands as prompt-bound
+// conversational skills or workflows rather than silent standalone native commands.
+type PromptBoundCommandsProfile interface {
+	PromptBoundCommands() bool
+}

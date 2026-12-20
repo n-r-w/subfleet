@@ -231,6 +231,9 @@ func (m *managedItems) output(progress execution.Progress) (id string, delta boo
 
 // command validates and runs an advertised native slash command outside ordinary turn delivery.
 func (p *protocol) command(ctx context.Context, action chat.Action) error {
+	if pbc, ok := p.profile.(PromptBoundCommandsProfile); ok && pbc.PromptBoundCommands() {
+		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
+	}
 	if !p.sub.Managed || p.sub.Active() || action.CapabilityRevision != p.revision ||
 		!p.coalescer.IsCommand(p.sessionID, action.Text) || chat.Reserved(action.Text) {
 		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}

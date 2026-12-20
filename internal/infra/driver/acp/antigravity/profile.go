@@ -77,13 +77,14 @@ type profile struct {
 }
 
 var (
-	_ acp.CommandProfile           = (*profile)(nil)
-	_ acp.Profile                  = (*profile)(nil)
-	_ acp.ProtectedPathsProfile    = (*profile)(nil)
-	_ acp.ManagedDefinitionProfile = (*profile)(nil)
-	_ acp.OptionFallbackProfile    = (*profile)(nil)
-	_ acp.ModelThinkingProfile     = (*profile)(nil)
-	_ acp.StartupCleaner           = (*profile)(nil)
+	_ acp.CommandProfile             = (*profile)(nil)
+	_ acp.Profile                    = (*profile)(nil)
+	_ acp.ProtectedPathsProfile      = (*profile)(nil)
+	_ acp.ManagedDefinitionProfile   = (*profile)(nil)
+	_ acp.OptionFallbackProfile      = (*profile)(nil)
+	_ acp.ModelThinkingProfile       = (*profile)(nil)
+	_ acp.StartupCleaner             = (*profile)(nil)
+	_ acp.PromptBoundCommandsProfile = (*profile)(nil)
 )
 
 // ProtectedRoots reports environment and flag overrides; ACP has no separate data directory setting.
@@ -200,6 +201,12 @@ func (*profile) SessionMeta(caps handshake.AgentCapabilities, snapshot acp.Launc
 
 // SupportsSteering enables concurrent prompt steering for Antigravity ACP sessions.
 func (*profile) SupportsSteering(_ handshake.AgentCapabilities) bool {
+	return true
+}
+
+// PromptBoundCommands marks Antigravity ACP availableCommands as prompt-bound skills/workflows
+// so they run as visible conversational turns rather than silent standalone commands.
+func (*profile) PromptBoundCommands() bool {
 	return true
 }
 

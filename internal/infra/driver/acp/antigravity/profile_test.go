@@ -120,6 +120,9 @@ func TestRegistrationAndCapabilities(t *testing.T) {
 	require.False(t, caps.FS.WriteTextFile)
 	require.False(t, caps.Terminal)
 	require.True(t, p.SupportsSteering(handshake.AgentCapabilities{}))
+	pbc, ok := p.(acp.PromptBoundCommandsProfile)
+	require.True(t, ok)
+	require.True(t, pbc.PromptBoundCommands())
 	require.True(t, p.PreferResume())
 	require.True(t, p.ReapplyOptionsOnResume())
 

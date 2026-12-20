@@ -348,8 +348,7 @@ details[open] > summary > .sf-chevron,
   border-radius: 50%;
   background: currentColor;
 }
-[data-entity="chat"][data-state="created"],
-.sf-card[data-kind="external"] {
+[data-entity="chat"][data-state="created"] {
   color: var(--sf-text-muted);
 }
 .sf-chat-context {
