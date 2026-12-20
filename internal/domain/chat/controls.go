@@ -294,7 +294,7 @@ func (s State) CheckPrompts(messages []Message) error {
 }
 
 // CanQueue prevents another input from entering a fenced conversation.
-func (s State) CanQueue() bool { return !s.Stopping && s.InFlight() }
+func (s State) CanQueue() bool { return !s.Stopping && (s.InFlight() || s.Status == Starting) }
 
 // CanSteer excludes a pending delivery and an unidentified native turn.
 func (s State) CanSteer() bool {

@@ -233,7 +233,8 @@ func TestSendReadiness(t *testing.T) {
 		require.Equal(t, tc.send, s.CanSelectWorkflow(), tc)
 		require.Equal(t, tc.idle, idle, tc)
 		require.Equal(t, tc.send, resume, tc)
-		require.Equal(t, tc.send || tc.status == Working && !tc.stopping, selected, tc)
+		require.Equal(t, (tc.status == Working || tc.status == Starting) && !tc.stopping, s.CanQueue(), tc)
+		require.Equal(t, tc.send || (tc.status == Working || tc.status == Starting) && !tc.stopping, selected, tc)
 		require.Equal(t, tc.send, claimed, tc)
 	}
 }
