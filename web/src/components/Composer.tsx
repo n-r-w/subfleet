@@ -139,9 +139,7 @@ export function Composer({
       hint:
         working && work.sending[0] === 'steer' && !controls?.steer
           ? 'Steer unavailable here · queues for next turn'
-          : binding && !invalidSkill
-            ? 'Queued as its own turn if busy'
-            : undefined,
+          : undefined,
       intent: `${kind}:${version}:${attempt_id}`,
       issue,
       disabled: disabled || blank || !!issue || (!working && !can_send),
