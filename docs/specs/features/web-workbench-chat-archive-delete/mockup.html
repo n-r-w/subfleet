@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Subfleet — Web Workbench Chat Archive &amp; Delete Conceptual Mockup</title>
+<title>Subfleet — Web Workbench Project &amp; Chat Archive/Delete Conceptual Mockup</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   html, body {
@@ -20,23 +20,25 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 10px;
     max-width: 1080px;
     margin: 0 auto 10px auto;
     font-size: 12px;
     color: #8b949e;
   }
-  .demo-reset {
+  .demo-bar-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .demo-btn {
     border: 1px solid #30363d;
     background: #212830;
     color: #e6edf3;
     font: inherit;
-    font-size: 12px;
-    padding: 4px 10px;
+    font-size: 11.5px;
+    padding: 3px 9px;
     border-radius: 6px;
     cursor: pointer;
   }
-  .demo-reset:hover { background: #2b333d; }
+  .demo-btn:hover { background: #2b333d; }
 
   .sf-mockup {
     --sf-bg: #0d1117;
@@ -73,7 +75,7 @@
     align-items: center;
     justify-content: space-between;
     height: 36px;
-    padding: 0 10px;
+    padding: 0 12px;
     background: var(--sf-surface);
     border-bottom: 1px solid var(--sf-border);
     flex-shrink: 0;
@@ -83,11 +85,10 @@
     font-size: 11px; font-weight: 500; padding: 1px 6px; border-radius: 4px;
     background: rgba(46, 160, 67, 0.16); color: #3fb950; border: 1px solid rgba(46, 160, 67, 0.35);
   }
-  .sf-topbar-hint { font-size: 11px; color: var(--sf-text-muted); }
 
   .sf-body { display: flex; flex: 1; min-height: 0; }
   .sf-sidebar {
-    width: 280px; flex-shrink: 0; display: flex; flex-direction: column;
+    width: 288px; flex-shrink: 0; display: flex; flex-direction: column;
     background: var(--sf-bg); border-right: 1px solid var(--sf-border); min-height: 0;
   }
   .sf-chat-tools {
@@ -107,16 +108,24 @@
   .sf-btn-primary { background: var(--sf-accent); border-color: var(--sf-accent); color: #fff; }
   .sf-btn-danger { background: transparent; border-color: var(--sf-danger); color: #ff7875; }
   .sf-btn-danger-solid { background: var(--sf-danger); border-color: var(--sf-danger); color: #fff; }
-  .sf-btn-text { background: transparent; border-color: transparent; color: var(--sf-text-muted); padding: 0 5px; }
+  .sf-btn-text { background: transparent; border-color: transparent; color: var(--sf-text-muted); padding: 0 6px; }
   .sf-btn-text:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: var(--sf-text); filter: none; }
+  .sf-btn-active { border-color: var(--sf-accent); color: #69b1ff; background: rgba(22, 119, 255, 0.12); }
 
-  .sf-input {
+  .sf-input, .sf-select {
     flex: 1; min-width: 0; height: 24px; padding: 0 8px; font: inherit; font-size: 12px;
     color: var(--sf-text); background: var(--sf-surface); border: 1px solid var(--sf-border);
     border-radius: 5px; outline: none;
   }
-  .sf-input:focus { border-color: var(--sf-accent); }
+  .sf-input:focus, .sf-select:focus { border-color: var(--sf-accent); }
   .sf-input::placeholder { color: var(--sf-text-muted); }
+
+  .sf-filters-panel {
+    display: flex; flex-direction: column; gap: 5px; padding: 6px 8px;
+    background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 6px;
+    font-size: 11.5px; color: var(--sf-text-muted);
+  }
+  .sf-filters-panel label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--sf-text); }
 
   .sf-archive-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
@@ -125,20 +134,46 @@
   .sf-archive-bar-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12px; }
 
   .sf-scroll { flex: 1; overflow-y: auto; padding: 4px 0; }
+
   .sf-group {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 6px 8px 4px 8px; color: var(--sf-text-muted); font-size: 12px; font-weight: 500;
+    display: flex; align-items: center; gap: 2px;
+    padding: 2px 6px; position: sticky; top: 0; z-index: 2;
+    background: var(--sf-bg); color: var(--sf-text-muted); font-size: 12px; font-weight: 600;
   }
-  .sf-group-left { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+  .sf-group-toggle {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px;
+    border: none; background: transparent; color: inherit; font: inherit;
+    padding: 4px 2px; cursor: pointer; text-align: left;
+  }
+  .sf-group-toggle:hover { color: var(--sf-text); }
+  .sf-chevron { display: inline-flex; transition: transform 0.12s; flex-shrink: 0; }
+  .sf-group-toggle[aria-expanded="true"] .sf-chevron { transform: rotate(90deg); }
+  .sf-group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sf-group-indicators {
+    margin-inline-start: auto; display: inline-flex; align-items: center; gap: 4px; flex: none;
+  }
+  .sf-group-actions { display: inline-flex; align-items: center; gap: 1px; flex: none; }
+  .sf-group-actions [data-action="project-menu"] { opacity: 0.55; transition: opacity 0.12s; }
+  .sf-group:hover .sf-group-actions [data-action="project-menu"],
+  .sf-group:focus-within .sf-group-actions [data-action="project-menu"],
+  .sf-group-actions [data-action="project-menu"].active { opacity: 1; }
+  .sf-folder-icon { color: #d29922; display: inline-flex; flex-shrink: 0; }
+
+  .sf-plain-group {
+    display: flex; align-items: center; gap: 6px; padding: 6px 10px 4px 10px;
+    color: var(--sf-text-muted); font-size: 11.5px; font-weight: 600; text-transform: capitalize;
+  }
+
   .sf-count {
-    font-size: 11px; padding: 0 5px; border-radius: 9px;
-    background: var(--sf-surface-hover); color: var(--sf-text-muted);
+    font-size: 11px; font-weight: 500; padding: 0 5px; border-radius: 9px;
+    background: var(--sf-surface-hover); color: var(--sf-text-muted); flex-shrink: 0;
   }
 
   .sf-card-wrap { position: relative; }
+  .sf-card-wrap.indented { padding-left: 14px; }
   .sf-card {
     display: block; width: 100%; text-align: left; border: none; background: transparent;
-    color: var(--sf-text); font: inherit; padding: 6px 10px 6px 18px; cursor: pointer;
+    color: var(--sf-text); font: inherit; padding: 5px 10px; cursor: pointer;
     border-left: 2px solid transparent; transition: background 0.1s;
   }
   .sf-card:hover { background: var(--sf-surface-hover); }
@@ -175,13 +210,25 @@
     display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
     border: none; border-radius: 4px; background: transparent; color: var(--sf-text-muted); cursor: pointer; padding: 0;
   }
-  .sf-icon-btn:hover { background: rgba(255, 255, 255, 0.1); color: var(--sf-text); }
+  .sf-icon-btn:hover, .sf-icon-btn.active { background: rgba(255, 255, 255, 0.1); color: var(--sf-text); }
 
   .sf-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; padding: 0 5px; border-radius: 4px; line-height: 16px; }
   .sf-pill-active { background: rgba(22, 119, 255, 0.18); color: #69b1ff; }
   .sf-pill-failed { background: var(--sf-danger-soft); color: #ff7875; }
   .sf-pill-archived { background: rgba(139, 148, 158, 0.18); color: #b1bac4; border: 1px solid rgba(139, 148, 158, 0.3); }
+  .sf-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sf-accent); display: inline-block; flex-shrink: 0; }
   .sf-workflow { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-workflow); font-size: 11px; }
+
+  .sf-archive-search-hint {
+    margin: 8px 10px 4px 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    width: calc(100% - 20px); padding: 6px 9px;
+    border: 1px dashed var(--sf-border); border-radius: 6px;
+    background: var(--sf-surface); color: var(--sf-text-muted);
+    font: inherit; font-size: 11.5px; cursor: pointer; text-align: left;
+  }
+  .sf-archive-search-hint:hover { border-color: var(--sf-accent); color: var(--sf-text); }
+  .sf-archive-search-hint-left { display: inline-flex; align-items: center; gap: 6px; }
 
   .sf-sidebar-footer { border-top: 1px solid var(--sf-border); padding: 6px 8px; flex-shrink: 0; background: var(--sf-bg); }
   .sf-archive-entry {
@@ -190,14 +237,16 @@
     color: var(--sf-text-muted); font: inherit; font-size: 12px; cursor: pointer;
   }
   .sf-archive-entry:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-archive-entry.danger { color: #ff7875; }
+  .sf-archive-entry.danger:hover { background: var(--sf-danger-soft); color: #ff9c9a; }
   .sf-archive-entry-left { display: inline-flex; align-items: center; gap: 7px; }
 
-  .sf-main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--sf-bg); }
+  .sf-main { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--sf-bg); }
   .sf-task-head { padding: 8px 14px; border-bottom: 1px solid var(--sf-border); background: var(--sf-bg); flex-shrink: 0; }
   .sf-task-head-top { display: flex; align-items: center; gap: 7px; }
   .sf-task-title { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sf-task-head-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
-  .sf-task-meta { margin-top: 2px; font-size: 11.5px; color: var(--sf-text-muted); display: flex; align-items: center; gap: 6px; }
+  .sf-task-meta { margin-top: 2px; font-size: 11.5px; color: var(--sf-text-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
   .sf-transcript { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; user-select: text; }
   .sf-msg { padding: 9px 12px; border-radius: 6px; border: 1px solid var(--sf-border); font-size: 13px; }
@@ -215,8 +264,10 @@
   }
   .sf-composer-input {
     flex: 1; height: 32px; padding: 0 10px; background: var(--sf-bg); border: 1px solid var(--sf-border);
-    border-radius: 6px; color: var(--sf-text-muted); display: flex; align-items: center; font-size: 12.5px;
+    border-radius: 6px; color: var(--sf-text); font: inherit; font-size: 12.5px; outline: none;
   }
+  .sf-composer-input:focus { border-color: var(--sf-accent); }
+  .sf-composer-input::placeholder { color: var(--sf-text-muted); }
   .sf-archived-footer {
     padding: 10px 14px; border-top: 1px solid var(--sf-border); background: var(--sf-surface);
     display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0;
@@ -224,7 +275,7 @@
   .sf-archived-footer-text { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--sf-text-muted); }
 
   .sf-menu {
-    position: absolute; z-index: 40; min-width: 156px; background: #1c2128;
+    position: absolute; z-index: 40; min-width: 176px; background: #1c2128;
     border: 1px solid var(--sf-btn-border); border-radius: 6px; padding: 4px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
   }
@@ -239,7 +290,7 @@
   .sf-menu-sep { height: 1px; background: var(--sf-border); margin: 4px 0; }
 
   .sf-popconfirm {
-    position: absolute; z-index: 50; width: 256px; background: #1c2128;
+    position: absolute; z-index: 50; width: 264px; background: #1c2128;
     border: 1px solid var(--sf-btn-border); border-radius: 8px; padding: 10px 12px;
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
   }
@@ -252,38 +303,46 @@
     display: flex; align-items: center; justify-content: center; padding: 16px;
   }
   .sf-modal {
-    width: 100%; max-width: 400px; background: #1c2128; border: 1px solid var(--sf-btn-border);
+    width: 100%; max-width: 420px; background: #1c2128; border: 1px solid var(--sf-btn-border);
     border-radius: 8px; padding: 16px 18px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7);
   }
   .sf-modal h3 { margin: 0 0 8px 0; font-size: 14.5px; color: var(--sf-text); }
-  .sf-modal p { margin: 0 0 14px 0; font-size: 12.5px; color: var(--sf-text-muted); line-height: 1.5; }
+  .sf-modal p { margin: 0 0 12px 0; font-size: 12.5px; color: var(--sf-text-muted); line-height: 1.5; }
   .sf-modal-warn {
     padding: 8px 10px; border-radius: 6px; background: rgba(210, 153, 34, 0.14);
     border: 1px solid rgba(210, 153, 34, 0.35); color: #e3b341; font-size: 12px; margin-bottom: 12px;
   }
+  .sf-modal-breakdown {
+    padding: 7px 10px; border-radius: 6px; background: var(--sf-bg);
+    border: 1px solid var(--sf-border); color: var(--sf-text); font-size: 12px; margin-bottom: 12px;
+  }
   .sf-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
   .sf-toast {
-    position: absolute; bottom: 60px; right: 16px; z-index: 55;
+    position: absolute; bottom: 58px; right: 16px; z-index: 55;
     display: inline-flex; align-items: center; gap: 10px; padding: 8px 12px;
     background: #212830; border: 1px solid var(--sf-btn-border); border-radius: 6px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); font-size: 12.5px; color: var(--sf-text);
   }
-  .sf-empty-list { padding: 20px 14px; text-align: center; color: var(--sf-text-muted); font-size: 12px; }
+  .sf-empty-list { padding: 20px 14px; text-align: center; color: var(--sf-text-muted); font-size: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .demo-note { max-width: 1080px; margin: 10px auto 0 auto; font-size: 11.5px; color: #8b949e; }
 </style>
 </head>
 <body>
 
 <div class="demo-bar">
-  <span>Conceptual mockup for <strong>RM15: Web Workbench chat archiving and deletion</strong> (Footer Archive, ⋯ row menu, Popconfirm/Modal).</span>
-  <button type="button" class="demo-reset" id="btn-reset">Reset demo</button>
+  <span>Conceptual mockup for <strong>RM15: Web Workbench project, chat &amp; session archiving and deletion</strong>.</span>
+  <div class="demo-bar-actions">
+    <button type="button" class="demo-btn" id="btn-demo-search">Demo Q7: search "audit"</button>
+    <button type="button" class="demo-btn" id="btn-demo-archive">Demo Q8: open Archive</button>
+    <button type="button" class="demo-btn" id="btn-reset">Reset demo</button>
+  </div>
 </div>
 
 <div class="sf-mockup" id="app"></div>
 
 <div class="demo-note">
-  Conceptual mockup fixing user flows, information hierarchy, and key states. Concrete widget implementation and styling use Ant Design primitives (Dropdown, Popconfirm, Modal, message/notification).
+  Conceptual mockup fixing user flows, information hierarchy, and key states (project header ⋯ next to + and collapsed activity indicators, Q7 Archive match hint in search, Q8 Empty archive in Archive footer, instant Undo for idle item/project archive, and Modal stop confirmations with truthful external-CLI wording). Concrete widget implementation and styling use Ant Design primitives (Dropdown, Popconfirm, Modal, notification/message).
 </div>
 
 <script>
@@ -291,6 +350,8 @@ const ICONS = {
   chat: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6l-3 2.5V12H2.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/></svg>`,
   external: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 2.5-3 2.5-7 3.5"/></svg>`,
   folder: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.8 4.2a1 1 0 0 1 1-1h3.2l1.3 1.4h5.9a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V4.2Z"/></svg>`,
+  chevron: `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3.5L10.5 8 6 12.5"/></svg>`,
+  plus: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>`,
   archive: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="3" rx="0.8"/><path d="M3 5.5v7a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-7M6.3 8.5h3.4"/></svg>`,
   restore: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 7.5a5 5 0 1 1 1.5 3.6M3 4.5v3h3"/></svg>`,
   trash: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.8 4.2h10.4M6 4.2V2.8h4v1.4M4.2 4.2l.6 9a1 1 0 0 0 1 .9h4.4a1 1 0 0 0 1-.9l.6-9"/></svg>`,
@@ -302,71 +363,92 @@ const ICONS = {
 function initialItems() {
   return [
     {
-      id: 'ext-1', project: 'agent-rules-improvement', path: '~/dev/nrw/agent-rules-improvement',
-      kind: 'external', title: 'Grade 8 Gemini Helium new-c...', time: '20:18:00',
-      config: '', status: 'finished', activeCount: 0, archived: false,
-      messages: [
-        { role: 'user', time: '20:15:10', text: 'Run benchmark grading for prompt revision 8.' },
-        { role: 'assistant', time: '20:18:00', text: 'Completed grading run across 14 scenarios.' }
-      ]
-    },
-    {
-      id: 'chat-new1', project: 'ideas', path: '~/dev/nrw/ideas',
-      kind: 'managed', title: '', time: '18:36:29',
-      config: 'antigravity', status: 'created', activeCount: 0, archived: false,
-      messages: []
-    },
-    {
-      id: 'chat-hi', project: 'ideas', path: '~/dev/nrw/ideas',
+      id: 'chat-hi', projectKey: 'p_ideas', project: 'ideas', path: '~/dev/nrw/ideas',
       kind: 'managed', title: 'hi', time: '20:38:02',
-      config: 'pi', status: 'finished', activeCount: 0, archived: false,
+      config: 'pi', status: 'finished', activeCount: 0, archived: false, unreadCompleted: false,
       messages: [
         { role: 'user', time: '14:50:13', text: 'hi' },
         { role: 'assistant', time: '14:50:17', text: 'Hi! What would you like to work on?' }
       ]
     },
     {
-      id: 'chat-failed', project: 'ideas', path: '~/dev/nrw/ideas',
+      id: 'chat-new1', projectKey: 'p_ideas', project: 'ideas', path: '~/dev/nrw/ideas',
+      kind: 'managed', title: '', time: '18:36:29',
+      config: 'antigravity', status: 'created', activeCount: 0, archived: false, unreadCompleted: false,
+      messages: []
+    },
+    {
+      id: 'chat-failed', projectKey: 'p_ideas', project: 'ideas', path: '~/dev/nrw/ideas',
       kind: 'managed', title: '', time: '12:28:22',
-      config: 'pi', status: 'failed', activeCount: 0, archived: false,
+      config: 'pi', status: 'failed', activeCount: 0, archived: false, unreadCompleted: false,
       messages: [
         { role: 'assistant', time: '12:28:22', text: 'Could not start the chat: provider process exited during handshake.' }
       ]
     },
     {
-      id: 'ext-active', project: 'subfleet-go', path: '~/dev/nrw/subfleet-go',
-      kind: 'external', title: 'Investigate how Subfleet han...', time: '20:38:33',
-      config: '', status: 'working', activeCount: 1, archived: false,
+      id: 'chat-work', projectKey: 'p_subfleet', project: 'subfleet-go', path: '~/dev/nrw/subfleet-go',
+      kind: 'managed', title: 'Implement archive API', time: '20:39:11',
+      config: 'codex', status: 'working', activeCount: 1, archived: false, unreadCompleted: false,
       messages: [
-        { role: 'user', time: '20:35:00', text: 'Investigate how Subfleet handles session cleanup on daemon restart.' },
-        { role: 'assistant', time: '20:38:33', text: 'Delegated trace to investigator subagent (1 active)...' }
+        { role: 'user', time: '20:34:00', text: 'Add project and chat archive endpoints to TypeSpec and generate code.' },
+        { role: 'assistant', time: '20:39:11', text: 'Running codegen and checking integration tests (1 active subagent)...' }
       ]
     },
     {
-      id: 'ext-wf', project: 'subfleet-go', path: '~/dev/nrw/subfleet-go',
-      kind: 'external', title: 'Fix Pi managed startup (FND....', time: '20:18:00',
-      config: '', status: 'finished', activeCount: 0, workflow: 'coding · implement', archived: false,
+      id: 'ext-active', projectKey: 'p_subfleet', project: 'subfleet-go', path: '~/dev/nrw/subfleet-go',
+      kind: 'external', title: 'Investigate session cleanup', time: '20:38:33',
+      config: '', status: 'external', activeCount: 1, archived: false, unreadCompleted: false,
       messages: [
-        { role: 'user', time: '20:02:00', text: 'Fix Pi managed startup timeout in headless mode.' },
-        { role: 'assistant', time: '20:18:00', text: 'Implemented handshake retry and verified integration tests.' }
+        { role: 'assistant', time: '20:38:33', text: 'External orchestrator delegated trace to investigator subagent (1 active).' }
       ]
     },
     {
-      id: 'arch-1', project: 'ideas', path: '~/dev/nrw/ideas',
+      id: 'ext-wf', projectKey: 'p_subfleet', project: 'subfleet-go', path: '~/dev/nrw/subfleet-go',
+      kind: 'external', title: 'Fix Pi managed startup', time: '20:18:00',
+      config: '', status: 'external', activeCount: 0, workflow: 'coding · implement', archived: false, unreadCompleted: false,
+      messages: [
+        { role: 'assistant', time: '20:18:00', text: 'External session completed workflow stage transition.' }
+      ]
+    },
+    {
+      id: 'ext-collapsed-1', projectKey: 'p_rules', project: 'agent-rules-improvement', path: '~/dev/nrw/agent-rules-improvement',
+      kind: 'external', title: 'Grade prompt revision 8', time: '19:40:00',
+      config: '', status: 'external', activeCount: 0, archived: false, unreadCompleted: true,
+      messages: [
+        { role: 'assistant', time: '19:40:00', text: 'Completed grading run across 14 scenarios.' }
+      ]
+    },
+    {
+      id: 'chat-collapsed-2', projectKey: 'p_rules', project: 'agent-rules-improvement', path: '~/dev/nrw/agent-rules-improvement',
+      kind: 'managed', title: 'Smoke test prompt diff', time: '19:12:00',
+      config: 'claude', status: 'failed', activeCount: 0, archived: false, unreadCompleted: false,
+      messages: [
+        { role: 'assistant', time: '19:12:00', text: 'Turn failed: model quota exceeded.' }
+      ]
+    },
+    {
+      id: 'ext-unknown', projectKey: 'p_unknown', project: 'Unknown project', path: '',
+      kind: 'external', title: 'Standalone workflow check', time: '17:05:10',
+      config: '', status: 'external', activeCount: 0, archived: false, unreadCompleted: false,
+      messages: [
+        { role: 'assistant', time: '17:05:10', text: 'Recorded external call without working directory.' }
+      ]
+    },
+    {
+      id: 'arch-1', projectKey: 'p_ideas', project: 'ideas', path: '~/dev/nrw/ideas',
       kind: 'managed', title: 'Prototype CLI flags for export', time: 'Yesterday',
-      config: 'codex', status: 'finished', activeCount: 0, archived: true,
+      config: 'codex', status: 'finished', activeCount: 0, archived: true, unreadCompleted: false,
       messages: [
         { role: 'user', time: 'Yesterday', text: 'Draft minimal CLI flags for exporting chat transcripts as markdown.' },
         { role: 'assistant', time: 'Yesterday', text: 'Proposed `subfleet export <chat-id> --format md|json --out <path>`.' }
       ]
     },
     {
-      id: 'arch-2', project: 'subfleet-go', path: '~/dev/nrw/subfleet-go',
+      id: 'arch-2', projectKey: 'p_subfleet', project: 'subfleet-go', path: '~/dev/nrw/subfleet-go',
       kind: 'external', title: 'Audit TypeSpec error codes', time: 'Dec 17',
-      config: '', status: 'finished', activeCount: 0, archived: true,
+      config: '', status: 'external', activeCount: 0, archived: true, unreadCompleted: false,
       messages: [
-        { role: 'user', time: 'Dec 17', text: 'Check consistency of HTTP error codes in api/operator/main.tsp.' },
-        { role: 'assistant', time: 'Dec 17', text: 'All 12 endpoints return structured ErrorResponse with code + message.' }
+        { role: 'assistant', time: 'Dec 17', text: 'Verified all Operator API endpoints return structured ErrorResponse.' }
       ]
     }
   ];
@@ -374,7 +456,11 @@ function initialItems() {
 
 const state = {
   view: 'active',
+  grouping: 'project',
   search: '',
+  filtersOpen: false,
+  hideExternal: false,
+  collapsed: ['p_rules'],
   selectedId: 'chat-hi',
   items: initialItems(),
   openMenu: null,
@@ -384,98 +470,410 @@ const state = {
   toastTimer: null
 };
 
-function showToast(text, undoId) {
+function esc(str) {
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function showToast(text, undoIds) {
   if (state.toastTimer) clearTimeout(state.toastTimer);
-  state.toast = { text, undoId };
-  state.toastTimer = setTimeout(() => { state.toast = null; render(); }, 5000);
+  state.toast = { text, undoIds: undoIds && undoIds.length ? undoIds : null };
+  state.toastTimer = setTimeout(() => { state.toast = null; render(); }, 6000);
 }
 function getItem(id) { return state.items.find(i => i.id === id); }
 function isRunning(item) { return item.status === 'working' || item.activeCount > 0; }
-function visibleItems() {
+function matchesSearch(item, q) {
+  if (!q) return true;
+  return (item.title || 'New chat').toLowerCase().includes(q)
+    || item.project.toLowerCase().includes(q)
+    || (item.path || '').toLowerCase().includes(q)
+    || (item.config || '').toLowerCase().includes(q)
+    || (item.workflow || '').toLowerCase().includes(q);
+}
+function visibleItems(mode = state.view) {
   const q = state.search.trim().toLowerCase();
   return state.items.filter(item => {
-    if ((state.view === 'archive') !== item.archived) return false;
-    if (!q) return true;
-    return (item.title || 'New chat').toLowerCase().includes(q)
-      || item.project.toLowerCase().includes(q)
-      || (item.config || '').toLowerCase().includes(q);
+    if ((mode === 'archive') !== item.archived) return false;
+    if (mode === 'active' && state.hideExternal && item.kind === 'external') return false;
+    return matchesSearch(item, q);
   });
 }
-function selectFallbackAfterRemoval(removedId, removedProject) {
-  if (state.selectedId !== removedId) return;
+function projectMeta(projectKey) {
+  const any = state.items.find(i => i.projectKey === projectKey);
+  return any ? { key: projectKey, name: any.project, path: any.path } : { key: projectKey, name: projectKey, path: '' };
+}
+function projectCounts(projectKey) {
+  const all = state.items.filter(i => i.projectKey === projectKey);
+  const active = all.filter(i => !i.archived);
+  const archived = all.filter(i => i.archived);
+  const runningChats = active.filter(i => i.kind === 'managed' && i.status === 'working').length;
+  const activeSubagents = active.reduce((sum, i) => sum + (i.activeCount || 0), 0);
+  const runningItems = active.filter(isRunning).length;
+  const externalActive = active.filter(i => i.kind === 'external' && i.activeCount > 0).length;
+  return { all, active, archived, runningChats, activeSubagents, runningItems, externalActive };
+}
+function selectNeighborAfterRemoval(removedIds, prevOrder, preferredProjectKey) {
+  if (!removedIds.includes(state.selectedId)) return;
   const remaining = visibleItems();
-  const sameProject = removedProject ? remaining.find(i => i.project === removedProject) : undefined;
-  state.selectedId = sameProject?.id ?? remaining[0]?.id ?? null;
+  if (remaining.length === 0) { state.selectedId = null; return; }
+  const remainingIds = new Set(remaining.map(i => i.id));
+  const sameProject = preferredProjectKey
+    ? prevOrder.filter(i => i.projectKey === preferredProjectKey)
+    : [];
+  const idxInProj = sameProject.findIndex(i => i.id === state.selectedId);
+  if (idxInProj !== -1) {
+    for (let i = idxInProj + 1; i < sameProject.length; i++) {
+      if (remainingIds.has(sameProject[i].id)) { state.selectedId = sameProject[i].id; return; }
+    }
+    for (let i = idxInProj - 1; i >= 0; i--) {
+      if (remainingIds.has(sameProject[i].id)) { state.selectedId = sameProject[i].id; return; }
+    }
+  }
+  const idxAll = prevOrder.findIndex(i => i.id === state.selectedId);
+  if (idxAll !== -1) {
+    for (let i = idxAll + 1; i < prevOrder.length; i++) {
+      if (remainingIds.has(prevOrder[i].id)) { state.selectedId = prevOrder[i].id; return; }
+    }
+    for (let i = idxAll - 1; i >= 0; i--) {
+      if (remainingIds.has(prevOrder[i].id)) { state.selectedId = prevOrder[i].id; return; }
+    }
+  }
+  state.selectedId = remaining[0].id;
 }
 
-function requestArchive(id) {
-  state.openMenu = null;
-  state.popconfirm = null;
+function requestArchiveItem(id) {
+  state.openMenu = null; state.popconfirm = null;
   const item = getItem(id);
   if (!item) return;
-  if (isRunning(item)) { state.modal = { type: 'archive', id }; render(); return; }
-  performArchive(id);
+  if (isRunning(item)) { state.modal = { kind: 'item-archive', id }; render(); return; }
+  performArchiveItems([id], `Archived "${item.title || 'New chat'}"`);
 }
-function performArchive(id) {
-  const item = getItem(id);
-  if (!item) return;
-  const proj = item.project;
-  item.archived = true;
-  item.status = item.status === 'working' ? 'stopped' : item.status;
-  item.activeCount = 0;
+function requestArchiveProject(projectKey) {
+  state.openMenu = null; state.popconfirm = null;
+  const counts = projectCounts(projectKey);
+  if (counts.active.length === 0) return;
+  if (counts.runningItems > 0) {
+    state.modal = { kind: 'project-archive', projectKey };
+    render();
+    return;
+  }
+  const meta = projectMeta(projectKey);
+  const ids = counts.active.map(i => i.id);
+  performArchiveItems(ids, `Archived ${ids.length} item${ids.length === 1 ? '' : 's'} in "${meta.name}"`);
+}
+function performArchiveItems(ids, label) {
+  const prevOrder = visibleItems();
+  const first = getItem(ids[0]);
+  const projKey = first?.projectKey;
+  for (const id of ids) {
+    const item = getItem(id);
+    if (!item) continue;
+    item.archived = true;
+    if (item.status === 'working') item.status = 'stopped';
+    item.activeCount = 0;
+  }
   state.modal = null;
-  selectFallbackAfterRemoval(id, proj);
-  showToast(`Archived "${item.title || 'New chat'}"`, id);
+  selectNeighborAfterRemoval(ids, prevOrder, projKey);
+  showToast(label, ids);
   render();
 }
-function performRestore(id) {
+function performRestoreItems(ids, label, activateInWorkspace = true) {
+  const prevOrder = visibleItems();
+  const first = getItem(ids[0]);
+  const projKey = first?.projectKey;
   state.openMenu = null;
-  const item = getItem(id);
-  if (!item) return;
-  const proj = item.project;
-  item.archived = false;
-  if (state.view === 'archive') selectFallbackAfterRemoval(id, proj);
-  showToast(`Restored "${item.title || 'New chat'}"`, null);
+  for (const id of ids) {
+    const item = getItem(id);
+    if (item) item.archived = false;
+  }
+  if (activateInWorkspace) {
+    const keepSelected = ids.includes(state.selectedId) ? state.selectedId : ids[0];
+    state.view = 'active';
+    state.search = '';
+    if (projKey) state.collapsed = state.collapsed.filter(k => k !== projKey);
+    state.selectedId = keepSelected ?? null;
+    state.focusComposer = true;
+  } else if (state.view === 'archive') {
+    selectNeighborAfterRemoval(ids, prevOrder, projKey);
+  }
+  showToast(label, null);
   render();
 }
-function requestDelete(id, rect) {
+function requestDeleteItem(id, rect) {
   const anchorRect = state.openMenu?.anchorRect ?? rect;
   state.openMenu = null;
   const item = getItem(id);
   if (!item) return;
   if (isRunning(item) || !anchorRect) {
     state.popconfirm = null;
-    state.modal = { type: 'delete', id };
+    state.modal = { kind: 'item-delete', id };
   } else {
     const appRect = document.getElementById('app').getBoundingClientRect();
-    const top = Math.min(Math.max(12, anchorRect.bottom - appRect.top + 6), appRect.height - 140);
-    const left = Math.min(Math.max(12, anchorRect.right - appRect.left - 256), appRect.width - 268);
+    const top = Math.min(Math.max(12, anchorRect.bottom - appRect.top + 6), appRect.height - 150);
+    const left = Math.min(Math.max(12, anchorRect.right - appRect.left - 264), appRect.width - 276);
     state.popconfirm = { id, top, left };
   }
   render();
 }
-function performDelete(id) {
-  const item = getItem(id);
-  if (!item) return;
-  const name = item.title || 'New chat';
-  const proj = item.project;
-  state.items = state.items.filter(i => i.id !== id);
-  state.modal = null;
-  state.popconfirm = null;
-  selectFallbackAfterRemoval(id, proj);
-  showToast(`Deleted "${name}"`, null);
+function requestDeleteProject(projectKey, archivedOnly) {
+  state.openMenu = null; state.popconfirm = null;
+  state.modal = { kind: archivedOnly ? 'project-delete-archived' : 'project-delete-all', projectKey };
   render();
+}
+function performDeleteItems(ids, label) {
+  const prevOrder = visibleItems();
+  const first = getItem(ids[0]);
+  const projKey = first?.projectKey;
+  const idSet = new Set(ids);
+  state.items = state.items.filter(i => !idSet.has(i.id));
+  state.modal = null; state.popconfirm = null;
+  selectNeighborAfterRemoval(ids, prevOrder, projKey);
+  showToast(label, null);
+  render();
+}
+
+function summarizeHiddenActivity(items) {
+  let activeCount = 0, failedCount = 0, unreadCompleted = false;
+  for (const t of items) {
+    if (t.activeCount > 0) activeCount += t.activeCount;
+    else if (t.status === 'working') activeCount += 1;
+    if (t.status === 'failed') failedCount += 1;
+    else if (t.unreadCompleted) unreadCompleted = true;
+  }
+  return { activeCount, failedCount, unreadCompleted };
+}
+
+function renderCard(item, indented) {
+  const isSel = item.id === state.selectedId;
+  const isMenuOpen = (state.openMenu?.kind === 'item' && state.openMenu.id === item.id && state.openMenu.anchor === 'card')
+    || state.popconfirm?.id === item.id;
+  const showProject = state.grouping !== 'project';
+  const showMeta = item.config || showProject || item.status === 'failed' || item.status === 'working' || item.activeCount > 0 || item.workflow;
+  return `
+    <div class="sf-card-wrap ${indented ? 'indented' : ''} ${isSel ? 'selected' : ''} ${isMenuOpen ? 'menu-open' : ''}">
+      <button type="button" class="sf-card" data-select="${item.id}" aria-current="${isSel ? 'page' : 'false'}">
+        <div class="sf-card-row">
+          <span style="color:${item.status === 'failed' ? '#ff7875' : item.status === 'working' ? '#69b1ff' : 'var(--sf-text-muted)'};display:inline-flex;">${item.kind === 'managed' ? ICONS.chat : ICONS.external}</span>
+          <span class="sf-card-title ${item.title ? '' : 'untitled'}">${esc(item.title || 'New chat')}</span>
+          ${item.unreadCompleted ? `<span class="sf-dot" title="Completed"></span>` : ''}
+          <span class="sf-card-time">${esc(item.time)}</span>
+        </div>
+        ${showMeta ? `
+          <div class="sf-card-meta">
+            ${item.config ? `<span>${esc(item.config)}</span>` : ''}
+            ${showProject ? `<span>${esc(item.project)}</span>` : ''}
+            ${item.status === 'working' ? `<span class="sf-pill sf-pill-active">working</span>` : ''}
+            ${item.status === 'failed' ? `<span class="sf-pill sf-pill-failed">failed</span>` : ''}
+            ${item.activeCount > 0 ? `<span class="sf-pill sf-pill-active">${item.activeCount} active</span>` : ''}
+            ${item.workflow ? `<span class="sf-workflow">${esc(item.workflow)}</span>` : ''}
+          </div>` : ''}
+      </button>
+      <div class="sf-card-actions">
+        <button type="button" class="sf-icon-btn" data-action="item-menu" data-id="${item.id}" title="More actions" aria-label="More actions">${ICONS.more}</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderList(items) {
+  const archiveMatches = state.view === 'active' && state.search.trim()
+    ? state.items.filter(i => i.archived && matchesSearch(i, state.search.trim().toLowerCase())).length
+    : 0;
+  const archiveHintHtml = archiveMatches > 0
+    ? `<button type="button" class="sf-archive-search-hint" id="btn-search-archive">
+         <span class="sf-archive-search-hint-left">${ICONS.archive} <span>${archiveMatches} match${archiveMatches === 1 ? '' : 'es'} in Archive</span></span>
+         <span>View →</span>
+       </button>`
+    : '';
+
+  if (items.length === 0) {
+    const totalInMode = state.items.filter(i => (state.view === 'archive') === i.archived).length;
+    const msg = totalInMode === 0
+      ? (state.view === 'archive' ? 'Archive is empty' : 'No chats yet')
+      : (state.view === 'archive' ? 'No matching archived items' : 'No matching chats');
+    return `<div class="sf-empty-list">
+      <span>${msg}</span>
+      ${totalInMode > 0 ? `<button type="button" class="sf-btn" id="btn-clear-search">Clear search</button>` : ''}
+    </div>${archiveHintHtml}`;
+  }
+
+  if (state.grouping === 'feed' && state.view === 'active') {
+    return items.map(i => renderCard(i, false)).join('') + archiveHintHtml;
+  }
+  if (state.grouping === 'activity' && state.view === 'active') {
+    const buckets = new Map();
+    for (const item of items) {
+      const k = item.status;
+      if (!buckets.has(k)) buckets.set(k, []);
+      buckets.get(k).push(item);
+    }
+    return [...buckets.entries()].map(([bucket, list]) => `
+      <section>
+        <div class="sf-plain-group"><span>${esc(bucket)}</span>${list.length > 1 ? `<span class="sf-count">${list.length}</span>` : ''}</div>
+        ${list.map(i => renderCard(i, false)).join('')}
+      </section>
+    `).join('') + archiveHintHtml;
+  }
+
+  const groups = new Map();
+  for (const item of items) {
+    if (!groups.has(item.projectKey)) groups.set(item.projectKey, { name: item.project, path: item.path, items: [] });
+    groups.get(item.projectKey).items.push(item);
+  }
+  return [...groups.entries()].map(([projectKey, group]) => {
+    const closed = state.collapsed.includes(projectKey);
+    const hiddenAct = closed ? summarizeHiddenActivity(group.items) : null;
+    const isProjMenuOpen = state.openMenu?.kind === 'project' && state.openMenu.projectKey === projectKey;
+    return `
+      <section>
+        <div class="sf-group">
+          <button type="button" class="sf-group-toggle" data-toggle-project="${projectKey}" aria-expanded="${!closed}" title="${esc(group.path || group.name)}">
+            <span class="sf-chevron">${ICONS.chevron}</span>
+            <span class="sf-folder-icon">${ICONS.folder}</span>
+            <span class="sf-group-name">${esc(group.name)}</span>
+            ${group.items.length > 1 ? `<span class="sf-count">${group.items.length}</span>` : ''}
+            ${hiddenAct && (hiddenAct.activeCount > 0 || hiddenAct.failedCount > 0 || hiddenAct.unreadCompleted) ? `
+              <span class="sf-group-indicators">
+                ${hiddenAct.activeCount > 0 ? `<span class="sf-pill sf-pill-active" title="${hiddenAct.activeCount} active">${hiddenAct.activeCount}</span>` : ''}
+                ${hiddenAct.failedCount > 0 ? `<span class="sf-pill sf-pill-failed" title="${hiddenAct.failedCount} failed">${hiddenAct.failedCount}</span>` : ''}
+                ${hiddenAct.unreadCompleted && hiddenAct.activeCount === 0 ? `<span class="sf-dot" title="Completed"></span>` : ''}
+              </span>
+            ` : ''}
+          </button>
+          <span class="sf-group-actions">
+            ${state.view === 'active' && group.path ? `<button type="button" class="sf-icon-btn" data-action="new-in-project" data-project="${projectKey}" title="New chat in ${esc(group.name)}" aria-label="New chat in ${esc(group.name)}">${ICONS.plus}</button>` : ''}
+            <button type="button" class="sf-icon-btn ${isProjMenuOpen ? 'active' : ''}" data-action="project-menu" data-project="${projectKey}" title="Project actions" aria-label="Project actions for ${esc(group.name)}">${ICONS.more}</button>
+          </span>
+        </div>
+        ${closed ? '' : group.items.map(i => renderCard(i, true)).join('')}
+      </section>
+    `;
+  }).join('') + archiveHintHtml;
+}
+
+function renderModal() {
+  if (!state.modal) return '';
+  if (state.modal.kind === 'item-archive' || state.modal.kind === 'item-delete') {
+    const item = getItem(state.modal.id);
+    if (!item) return '';
+    const isDelete = state.modal.kind === 'item-delete';
+    const isExt = item.kind === 'external';
+    const warnText = isExt
+      ? `This external session has ${item.activeCount} active subagent${item.activeCount === 1 ? '' : 's'} in Subfleet. Active subagents will be stopped first (your external CLI process will not be closed).`
+      : `This chat is currently running${item.activeCount ? ` with ${item.activeCount} active subagent${item.activeCount === 1 ? '' : 's'}` : ''}. Active work will be stopped first.`;
+    return `<div class="sf-modal-backdrop" id="modal-backdrop">
+      <div class="sf-modal" role="dialog" aria-modal="true">
+        <h3>${isDelete ? `Delete "${esc(item.title || 'New chat')}"?` : `Archive active ${isExt ? 'session' : 'chat'} "${esc(item.title || 'New chat')}"?`}</h3>
+        ${isRunning(item) ? `<div class="sf-modal-warn">${warnText}</div>` : ''}
+        <p>${isDelete
+          ? 'History in Subfleet will be removed permanently. Repository files and local changes will not be affected.'
+          : 'It will move to Archive and can be viewed or restored later. Repository files and local changes will not be affected.'}</p>
+        <div class="sf-modal-actions">
+          <button type="button" class="sf-btn" id="modal-cancel">Cancel</button>
+          <button type="button" class="sf-btn ${isDelete ? 'sf-btn-danger-solid' : 'sf-btn-primary'}" id="modal-confirm">${isDelete ? (isRunning(item) ? 'Stop & Delete' : 'Delete') : 'Stop & Archive'}</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  if (state.modal.kind === 'project-archive') {
+    const meta = projectMeta(state.modal.projectKey);
+    const c = projectCounts(state.modal.projectKey);
+    return `<div class="sf-modal-backdrop" id="modal-backdrop">
+      <div class="sf-modal" role="dialog" aria-modal="true">
+        <h3>Archive project "${esc(meta.name)}"?</h3>
+        <div class="sf-modal-warn">
+          This project has active work (${c.runningChats ? `${c.runningChats} running chat${c.runningChats === 1 ? '' : 's'}` : ''}${c.runningChats && c.activeSubagents ? ', ' : ''}${c.activeSubagents ? `${c.activeSubagents} active subagent${c.activeSubagents === 1 ? '' : 's'}` : ''}). Active managed chats and Subfleet subagents will be stopped first${c.externalActive ? ' (external CLI processes will not be closed)' : ''}.
+        </div>
+        <div class="sf-modal-breakdown">All <strong>${c.active.length} active</strong> item${c.active.length === 1 ? '' : 's'} in <strong>${esc(meta.name)}</strong> will move to Archive${c.archived.length ? ` (${c.archived.length} already archived)` : ''}.</div>
+        <p>Archived items can be viewed or restored later. Repository files and local changes will not be affected.</p>
+        <div class="sf-modal-actions">
+          <button type="button" class="sf-btn" id="modal-cancel">Cancel</button>
+          <button type="button" class="sf-btn sf-btn-primary" id="modal-confirm">Stop &amp; Archive (${c.active.length})</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  if (state.modal.kind === 'project-delete-all') {
+    const meta = projectMeta(state.modal.projectKey);
+    const c = projectCounts(state.modal.projectKey);
+    return `<div class="sf-modal-backdrop" id="modal-backdrop">
+      <div class="sf-modal" role="dialog" aria-modal="true">
+        <h3>Delete project "${esc(meta.name)}" permanently?</h3>
+        ${c.runningItems > 0 ? `<div class="sf-modal-warn">Active work in this project (${c.runningChats ? `${c.runningChats} running chat${c.runningChats === 1 ? '' : 's'}` : ''}${c.runningChats && c.activeSubagents ? ', ' : ''}${c.activeSubagents ? `${c.activeSubagents} active subagent${c.activeSubagents === 1 ? '' : 's'}` : ''}) will be stopped first${c.externalActive ? ' (external CLI processes will not be closed)' : ''}.</div>` : ''}
+        <div class="sf-modal-breakdown"><strong>${c.all.length}</strong> total item${c.all.length === 1 ? '' : 's'} will be permanently deleted: <strong>${c.active.length} active</strong>${c.archived.length ? `, <strong>${c.archived.length} archived</strong>` : ''}.</div>
+        <p>All Subfleet history for this project will be removed permanently. Repository files and local changes on disk will not be affected.</p>
+        <div class="sf-modal-actions">
+          <button type="button" class="sf-btn" id="modal-cancel">Cancel</button>
+          <button type="button" class="sf-btn sf-btn-danger-solid" id="modal-confirm">${c.runningItems > 0 ? `Stop & Delete (${c.all.length})` : `Delete project (${c.all.length})`}</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  if (state.modal.kind === 'project-delete-archived') {
+    const meta = projectMeta(state.modal.projectKey);
+    const c = projectCounts(state.modal.projectKey);
+    return `<div class="sf-modal-backdrop" id="modal-backdrop">
+      <div class="sf-modal" role="dialog" aria-modal="true">
+        <h3>Delete archived items in "${esc(meta.name)}"?</h3>
+        <div class="sf-modal-breakdown"><strong>${c.archived.length} archived</strong> item${c.archived.length === 1 ? '' : 's'} will be removed permanently.${c.active.length ? ` ${c.active.length} active item${c.active.length === 1 ? '' : 's'} in this project will not be affected.` : ''}</div>
+        <p>Repository files and local changes on disk will not be affected.</p>
+        <div class="sf-modal-actions">
+          <button type="button" class="sf-btn" id="modal-cancel">Cancel</button>
+          <button type="button" class="sf-btn sf-btn-danger-solid" id="modal-confirm">Delete archived (${c.archived.length})</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  if (state.modal.kind === 'empty-archive') {
+    const archived = state.items.filter(i => i.archived);
+    return `<div class="sf-modal-backdrop" id="modal-backdrop">
+      <div class="sf-modal" role="dialog" aria-modal="true">
+        <h3>Empty archive?</h3>
+        <div class="sf-modal-breakdown">All <strong>${archived.length} archived</strong> item${archived.length === 1 ? '' : 's'} across all projects will be removed permanently.</div>
+        <p>Active chats and repository files on disk will not be affected.</p>
+        <div class="sf-modal-actions">
+          <button type="button" class="sf-btn" id="modal-cancel">Cancel</button>
+          <button type="button" class="sf-btn sf-btn-danger-solid" id="modal-confirm">Empty archive (${archived.length})</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  return '';
+}
+
+function renderMenu() {
+  if (!state.openMenu) return '';
+  if (state.openMenu.kind === 'item') {
+    const item = getItem(state.openMenu.id);
+    if (!item) return '';
+    return `<div class="sf-menu" style="top:${state.openMenu.top}px;left:${state.openMenu.left}px;" role="menu">
+      ${item.kind === 'managed' && !item.archived && state.openMenu.anchor === 'card' ? `<button type="button" class="sf-menu-item" data-menu="rename">${ICONS.pencil} Rename</button>` : ''}
+      ${!item.archived ? `<button type="button" class="sf-menu-item" data-menu="archive" data-id="${item.id}">${ICONS.archive} Archive</button>` : ''}
+      ${item.archived ? `<button type="button" class="sf-menu-item" data-menu="restore" data-id="${item.id}">${ICONS.restore} Restore</button>` : ''}
+      <div class="sf-menu-sep"></div>
+      <button type="button" class="sf-menu-item danger" data-menu="delete" data-id="${item.id}">${ICONS.trash} Delete permanently</button>
+    </div>`;
+  }
+  if (state.openMenu.kind === 'project') {
+    const pk = state.openMenu.projectKey;
+    if (state.view === 'active') {
+      return `<div class="sf-menu" style="top:${state.openMenu.top}px;left:${state.openMenu.left}px;" role="menu">
+        <button type="button" class="sf-menu-item" data-menu="project-archive" data-project="${pk}">${ICONS.archive} Archive project</button>
+        <div class="sf-menu-sep"></div>
+        <button type="button" class="sf-menu-item danger" data-menu="project-delete-all" data-project="${pk}">${ICONS.trash} Delete project permanently</button>
+      </div>`;
+    }
+    return `<div class="sf-menu" style="top:${state.openMenu.top}px;left:${state.openMenu.left}px;" role="menu">
+      <button type="button" class="sf-menu-item" data-menu="project-restore" data-project="${pk}">${ICONS.restore} Restore project</button>
+      <div class="sf-menu-sep"></div>
+      <button type="button" class="sf-menu-item danger" data-menu="project-delete-archived" data-project="${pk}">${ICONS.trash} Delete archived</button>
+    </div>`;
+  }
+  return '';
 }
 
 function render() {
   const app = document.getElementById('app');
   const archivedCount = state.items.filter(i => i.archived).length;
   const items = visibleItems();
-  const groups = new Map();
-  for (const item of items) {
-    if (!groups.has(item.project)) groups.set(item.project, []);
-    groups.get(item.project).push(item);
-  }
   const selected = getItem(state.selectedId);
 
   const archiveBarHtml = state.view === 'archive'
@@ -485,113 +883,104 @@ function render() {
        </div>`
     : '';
 
-  const listHtml = items.length === 0
-    ? `<div class="sf-empty-list">${state.view === 'archive' ? 'Archive is empty' : 'No matching chats'}</div>`
-    : [...groups.entries()].map(([project, list]) => `
-        <section>
-          <div class="sf-group">
-            <span class="sf-group-left">${ICONS.folder} <span>${project}</span> <span class="sf-count">${list.length}</span></span>
-          </div>
-          ${list.map(item => {
-            const isSel = item.id === state.selectedId;
-            const isMenuOpen = (state.openMenu?.id === item.id && state.openMenu.anchor === 'card') || state.popconfirm?.id === item.id;
-            return `
-              <div class="sf-card-wrap ${isSel ? 'selected' : ''} ${isMenuOpen ? 'menu-open' : ''}">
-                <button type="button" class="sf-card" data-select="${item.id}" aria-current="${isSel ? 'page' : 'false'}">
-                  <div class="sf-card-row">
-                    <span style="color:var(--sf-text-muted);display:inline-flex;">${item.kind === 'managed' ? ICONS.chat : ICONS.external}</span>
-                    <span class="sf-card-title ${item.title ? '' : 'untitled'}">${item.title || 'New chat'}</span>
-                    <span class="sf-card-time">${item.time}</span>
-                  </div>
-                  ${(item.config || item.status === 'failed' || item.activeCount > 0 || item.workflow) ? `
-                    <div class="sf-card-meta">
-                      ${item.config ? `<span>${item.config}</span>` : ''}
-                      ${item.status === 'failed' ? `<span class="sf-pill sf-pill-failed">failed</span>` : ''}
-                      ${item.activeCount > 0 ? `<span class="sf-pill sf-pill-active">${item.activeCount} active</span>` : ''}
-                      ${item.workflow ? `<span class="sf-workflow">${item.workflow}</span>` : ''}
-                    </div>` : ''}
-                </button>
-                <div class="sf-card-actions">
-                  <button type="button" class="sf-icon-btn" data-action="menu" data-id="${item.id}" title="More actions" aria-label="More actions">${ICONS.more}</button>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </section>
-      `).join('');
+  const toolsHtml = state.view === 'active'
+    ? `<div class="sf-chat-tools">
+         <div class="sf-row">
+           <button type="button" class="sf-btn sf-btn-primary" id="btn-new">+ New</button>
+           <input class="sf-input" id="search-input" placeholder="Search chats" value="${esc(state.search)}" />
+         </div>
+         <div class="sf-row">
+           <select class="sf-select" id="grouping-select" aria-label="Group chats">
+             <option value="project" ${state.grouping === 'project' ? 'selected' : ''}>Project</option>
+             <option value="activity" ${state.grouping === 'activity' ? 'selected' : ''}>Activity</option>
+             <option value="feed" ${state.grouping === 'feed' ? 'selected' : ''}>Recent first</option>
+           </select>
+           <button type="button" class="sf-btn ${state.filtersOpen || state.hideExternal ? 'sf-btn-active' : ''}" id="btn-filters">Filters${state.hideExternal ? ' (1)' : ''}</button>
+         </div>
+         ${state.filtersOpen ? `<div class="sf-filters-panel">
+           <label><input type="checkbox" id="chk-hide-ext" ${state.hideExternal ? 'checked' : ''} /> Hide external</label>
+         </div>` : ''}
+       </div>`
+    : `<div class="sf-chat-tools">
+         <div class="sf-row">
+           <input class="sf-input" id="search-input" placeholder="Search archive" value="${esc(state.search)}" />
+         </div>
+       </div>`;
 
-  const footerArchiveHtml = state.view === 'active'
+  const footerHtml = state.view === 'active'
     ? `<div class="sf-sidebar-footer">
          <button type="button" class="sf-archive-entry" id="btn-open-archive">
            <span class="sf-archive-entry-left">${ICONS.archive} <span>Archive</span></span>
            <span class="sf-count">${archivedCount}</span>
          </button>
        </div>`
-    : '';
+    : (archivedCount > 0
+        ? `<div class="sf-sidebar-footer">
+             <button type="button" class="sf-archive-entry danger" id="btn-empty-archive">
+               <span class="sf-archive-entry-left">${ICONS.trash} <span>Empty archive</span></span>
+               <span class="sf-count">${archivedCount}</span>
+             </button>
+           </div>`
+        : '');
 
   const mainHtml = !selected
-    ? `<div class="sf-empty-main"><div style="opacity:0.55;">${ICONS.chat}</div><div>Select a chat or start a new one</div></div>`
+    ? `<div class="sf-empty-main"><div style="opacity:0.55;">${ICONS.chat}</div><div>${state.view === 'archive' ? 'Select an archived item to inspect' : 'Choose a chat to inspect its activity'}</div></div>`
     : `
       <header class="sf-task-head">
         <div class="sf-task-head-top">
           <span style="color:var(--sf-text-muted);display:inline-flex;">${selected.kind === 'managed' ? ICONS.chat : ICONS.external}</span>
-          <span class="sf-task-title">${selected.title || 'New chat'}</span>
-          ${selected.kind === 'managed' && !selected.archived ? `<button type="button" class="sf-icon-btn" title="Rename chat" aria-label="Rename">${ICONS.pencil}</button>` : ''}
+          <span class="sf-task-title">${esc(selected.title || 'New chat')}</span>
+          ${selected.kind === 'managed' && !selected.archived ? `<button type="button" class="sf-icon-btn" data-action="inline-rename" title="Rename chat" aria-label="Rename">${ICONS.pencil}</button>` : ''}
           ${selected.archived ? `<span class="sf-pill sf-pill-archived">Archived</span>` : ''}
           <div class="sf-task-head-actions">
-            ${isRunning(selected) ? `<button type="button" class="sf-btn sf-btn-danger">Stop</button>` : ''}
+            ${selected.kind === 'managed' && !selected.archived && isRunning(selected) ? `<button type="button" class="sf-btn sf-btn-danger" data-action="stop-hint">Stop</button>` : ''}
             ${!selected.archived ? `<button type="button" class="sf-icon-btn" data-action="header-menu" data-id="${selected.id}" title="Chat actions" aria-label="Chat actions">${ICONS.more}</button>` : ''}
           </div>
         </div>
         <div class="sf-task-meta">
-          ${[selected.config, selected.path].filter(Boolean).join(' · ')}
+          ${esc([selected.config, selected.path || selected.project].filter(Boolean).join(' · '))}
           ${selected.activeCount > 0 ? `<span class="sf-pill sf-pill-active">${selected.activeCount} active</span>` : ''}
         </div>
       </header>
       <div class="sf-transcript">
         ${selected.messages.length === 0
-          ? `<div class="sf-empty-main"><div>What would you like to work on?</div></div>`
+          ? `<div class="sf-empty-main"><div>${selected.kind === 'managed' ? 'What would you like to work on?' : 'No recorded events'}</div></div>`
           : selected.messages.map(m => `
               <div class="sf-msg ${m.role}">
                 <div class="sf-msg-head">
-                  <span>${m.role === 'user' ? 'You' : (selected.config || 'Orchestrator')}</span>
-                  <span>${m.time}</span>
+                  <span>${m.role === 'user' ? 'You' : esc(selected.config || 'Orchestrator')}</span>
+                  <span>${esc(m.time)}</span>
                 </div>
-                <div>${m.text}</div>
+                <div>${esc(m.text)}</div>
               </div>
             `).join('')
         }
       </div>
       ${selected.archived
         ? `<div class="sf-archived-footer">
-             <span class="sf-archived-footer-text">${ICONS.archive} This chat is archived (read-only). Restore it to continue.</span>
+             <span class="sf-archived-footer-text">${ICONS.archive} ${selected.kind === 'managed' ? 'This chat is archived (read-only). Restore it to continue.' : 'This external session is archived (read-only).'}</span>
              <div class="sf-row">
-               <button type="button" class="sf-btn sf-btn-primary" data-action="restore" data-id="${selected.id}">Restore chat</button>
+               <button type="button" class="sf-btn sf-btn-primary" data-action="restore" data-id="${selected.id}">${selected.kind === 'managed' ? 'Restore chat' : 'Restore session'}</button>
                <button type="button" class="sf-btn sf-btn-danger" data-action="delete" data-id="${selected.id}">Delete</button>
              </div>
            </div>`
-        : `<div class="sf-composer">
-             <div class="sf-composer-input">Write a message…</div>
-             <button type="button" class="sf-btn sf-btn-primary" disabled>Send ↵</button>
-           </div>`
+        : (selected.kind === 'managed'
+            ? `<div class="sf-composer">
+                 <input type="text" class="sf-composer-input" id="composer-input" placeholder="Write a message…" />
+                 <button type="button" class="sf-btn sf-btn-primary" disabled>Send ↵</button>
+               </div>`
+            : '')
       }
+      ${state.toast ? `<div class="sf-toast" role="status">
+          <span>${esc(state.toast.text)}</span>
+          ${state.toast.undoIds ? `<button type="button" class="sf-btn sf-btn-primary" id="toast-undo">Undo</button>` : ''}
+        </div>` : ''}
     `;
-
-  const menuItem = state.openMenu ? getItem(state.openMenu.id) : null;
-  const menuHtml = menuItem
-    ? `<div class="sf-menu" style="top:${state.openMenu.top}px;left:${state.openMenu.left}px;" role="menu">
-         ${menuItem.kind === 'managed' && !menuItem.archived && state.openMenu.anchor === 'card' ? `<button type="button" class="sf-menu-item" data-menu="rename">${ICONS.pencil} Rename</button>` : ''}
-         ${!menuItem.archived ? `<button type="button" class="sf-menu-item" data-menu="archive" data-id="${menuItem.id}">${ICONS.archive} Archive</button>` : ''}
-         ${menuItem.archived ? `<button type="button" class="sf-menu-item" data-menu="restore" data-id="${menuItem.id}">${ICONS.restore} Restore</button>` : ''}
-         <div class="sf-menu-sep"></div>
-         <button type="button" class="sf-menu-item danger" data-menu="delete" data-id="${menuItem.id}">${ICONS.trash} Delete permanently</button>
-       </div>`
-    : '';
 
   const popItem = state.popconfirm ? getItem(state.popconfirm.id) : null;
   const popHtml = popItem
     ? `<div class="sf-popconfirm" style="top:${state.popconfirm.top}px;left:${state.popconfirm.left}px;" role="dialog">
-         <div class="sf-popconfirm-title">Delete "${popItem.title || 'New chat'}"?</div>
+         <div class="sf-popconfirm-title">Delete "${esc(popItem.title || 'New chat')}"?</div>
          <div class="sf-popconfirm-desc">History in Subfleet will be removed permanently. Repository files and local changes will not be affected.</div>
          <div class="sf-popconfirm-actions">
            <button type="button" class="sf-btn" id="pop-cancel">Cancel</button>
@@ -600,79 +989,69 @@ function render() {
        </div>`
     : '';
 
-  const modalItem = state.modal ? getItem(state.modal.id) : null;
-  const modalHtml = modalItem
-    ? `<div class="sf-modal-backdrop" id="modal-backdrop">
-         <div class="sf-modal" role="dialog" aria-modal="true">
-           <h3>${state.modal.type === 'delete' ? `Delete "${modalItem.title || 'New chat'}"?` : `Archive active ${modalItem.kind === 'managed' ? 'chat' : 'session'} "${modalItem.title || 'New chat'}"?`}</h3>
-           ${isRunning(modalItem)
-             ? `<div class="sf-modal-warn">This ${modalItem.kind === 'managed' ? 'chat' : 'session'} is currently running${modalItem.activeCount ? ` (${modalItem.activeCount} active subagent${modalItem.activeCount > 1 ? 's' : ''})` : ''}. Active work will be stopped first.</div>`
-             : ''
-           }
-           <p>
-             ${state.modal.type === 'delete'
-               ? 'History in Subfleet will be removed permanently. Repository files and local changes will not be affected.'
-               : 'It will move to Archive and can be viewed or restored later. Repository files and local changes will not be affected.'
-             }
-           </p>
-           <div class="sf-modal-actions">
-             <button type="button" class="sf-btn" id="modal-cancel">Cancel</button>
-             ${state.modal.type === 'delete'
-               ? `<button type="button" class="sf-btn sf-btn-danger-solid" id="modal-confirm" data-id="${modalItem.id}">${isRunning(modalItem) ? 'Stop & Delete' : 'Delete'}</button>`
-               : `<button type="button" class="sf-btn sf-btn-primary" id="modal-confirm" data-id="${modalItem.id}">Stop & Archive</button>`
-             }
-           </div>
-         </div>
-       </div>`
-    : '';
-
-  const toastHtml = state.toast
-    ? `<div class="sf-toast" role="status">
-         <span>${state.toast.text}</span>
-         ${state.toast.undoId ? `<button type="button" class="sf-btn sf-btn-primary" id="toast-undo" data-id="${state.toast.undoId}">Undo</button>` : ''}
-       </div>`
-    : '';
-
   app.innerHTML = `
     <div class="sf-topbar">
       <div class="sf-topbar-left"><span>Subfleet</span><span class="sf-live-badge">Live</span></div>
-      <span class="sf-topbar-hint">${state.view === 'archive' ? 'Viewing Archive' : 'Active workspace'}</span>
     </div>
     <div class="sf-body">
       <aside class="sf-sidebar">
         ${archiveBarHtml}
-        <div class="sf-chat-tools">
-          <div class="sf-row">
-            ${state.view === 'active' ? `<button type="button" class="sf-btn sf-btn-primary">+ New</button>` : ''}
-            <input class="sf-input" id="search-input" placeholder="${state.view === 'archive' ? 'Search archive' : 'Search chats'}" value="${state.search.replace(/"/g, '&quot;')}" />
-          </div>
-          <div class="sf-row">
-            <button type="button" class="sf-btn" style="flex:1;justify-content:space-between;"><span>Project</span><span style="opacity:0.6;">▾</span></button>
-            <button type="button" class="sf-btn">Filters</button>
-          </div>
-        </div>
-        <div class="sf-scroll">${listHtml}</div>
-        ${footerArchiveHtml}
+        ${toolsHtml}
+        <div class="sf-scroll">${renderList(items)}</div>
+        ${footerHtml}
       </aside>
       <main class="sf-main">${mainHtml}</main>
     </div>
-    ${menuHtml}${popHtml}${modalHtml}${toastHtml}
+    ${renderMenu()}${popHtml}${renderModal()}
   `;
 
   const searchInput = document.getElementById('search-input');
+  if (state.focusComposer) {
+    state.focusComposer = false;
+    document.getElementById('composer-input')?.focus();
+  }
   searchInput?.addEventListener('input', (e) => {
     state.search = e.target.value;
     render();
     const el = document.getElementById('search-input');
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   });
+  document.getElementById('grouping-select')?.addEventListener('change', (e) => {
+    state.grouping = e.target.value; state.openMenu = null; render();
+  });
+  document.getElementById('btn-filters')?.addEventListener('click', () => {
+    state.filtersOpen = !state.filtersOpen; render();
+  });
+  document.getElementById('chk-hide-ext')?.addEventListener('change', (e) => {
+    state.hideExternal = e.target.checked; render();
+  });
+  document.getElementById('btn-clear-search')?.addEventListener('click', () => {
+    state.search = ''; state.hideExternal = false; render();
+  });
+  document.getElementById('btn-search-archive')?.addEventListener('click', () => {
+    state.view = 'archive'; state.openMenu = null; state.popconfirm = null;
+    state.selectedId = visibleItems('archive')[0]?.id ?? null; render();
+  });
   document.getElementById('btn-open-archive')?.addEventListener('click', () => {
     state.view = 'archive'; state.openMenu = null; state.popconfirm = null;
-    state.selectedId = visibleItems()[0]?.id ?? null; render();
+    state.selectedId = visibleItems('archive')[0]?.id ?? null; render();
   });
   document.getElementById('btn-back-active')?.addEventListener('click', () => {
     state.view = 'active'; state.openMenu = null; state.popconfirm = null;
-    state.selectedId = visibleItems()[0]?.id ?? null; render();
+    state.selectedId = visibleItems('active')[0]?.id ?? null; render();
+  });
+  document.getElementById('btn-empty-archive')?.addEventListener('click', () => {
+    state.openMenu = null; state.popconfirm = null;
+    state.modal = { kind: 'empty-archive' }; render();
+  });
+  app.querySelectorAll('[data-toggle-project]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pk = btn.dataset.toggleProject;
+      state.collapsed = state.collapsed.includes(pk)
+        ? state.collapsed.filter(k => k !== pk)
+        : [...state.collapsed, pk];
+      render();
+    });
   });
   app.querySelectorAll('[data-select]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -682,20 +1061,33 @@ function render() {
   app.querySelectorAll('[data-action]').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const { action, id } = btn.dataset;
+      const { action, id, project } = btn.dataset;
       const rect = btn.getBoundingClientRect();
       const appRect = app.getBoundingClientRect();
-      if (action === 'restore') performRestore(id);
-      else if (action === 'delete') requestDelete(id, rect);
-      else if (action === 'menu' || action === 'header-menu') {
-        const anchor = action === 'menu' ? 'card' : 'header';
-        const isSame = state.openMenu?.id === id && state.openMenu.anchor === anchor;
+      if (action === 'restore') {
+        const it = getItem(id);
+        if (it) performRestoreItems([id], `Restored "${it.title || 'New chat'}"`);
+      } else if (action === 'delete') {
+        requestDeleteItem(id, rect);
+      } else if (action === 'item-menu' || action === 'header-menu') {
+        const anchor = action === 'item-menu' ? 'card' : 'header';
+        const isSame = state.openMenu?.kind === 'item' && state.openMenu.id === id && state.openMenu.anchor === anchor;
         state.popconfirm = null;
         if (isSame) state.openMenu = null;
         else {
-          const top = Math.min(rect.bottom - appRect.top + 4, appRect.height - 130);
-          const left = Math.min(Math.max(8, rect.right - appRect.left - 156), appRect.width - 164);
-          state.openMenu = { id, anchor, top, left, anchorRect: rect };
+          const top = Math.min(rect.bottom - appRect.top + 4, appRect.height - 136);
+          const left = Math.min(Math.max(8, rect.right - appRect.left - 176), appRect.width - 184);
+          state.openMenu = { kind: 'item', id, anchor, top, left, anchorRect: rect };
+        }
+        render();
+      } else if (action === 'project-menu') {
+        const isSame = state.openMenu?.kind === 'project' && state.openMenu.projectKey === project;
+        state.popconfirm = null;
+        if (isSame) state.openMenu = null;
+        else {
+          const top = Math.min(rect.bottom - appRect.top + 4, appRect.height - 110);
+          const left = Math.min(Math.max(8, rect.right - appRect.left - 190), appRect.width - 198);
+          state.openMenu = { kind: 'project', projectKey: project, top, left };
         }
         render();
       }
@@ -706,23 +1098,64 @@ function render() {
       e.stopPropagation();
       const act = btn.dataset.menu;
       const id = btn.dataset.id;
+      const pk = btn.dataset.project;
       const rect = btn.getBoundingClientRect();
-      if (act === 'archive') requestArchive(id);
-      else if (act === 'restore') performRestore(id);
-      else if (act === 'delete') requestDelete(id, rect);
-      else if (act === 'rename') { state.openMenu = null; showToast('Inline rename (existing behavior)', null); render(); }
+      if (act === 'archive') requestArchiveItem(id);
+      else if (act === 'restore') {
+        const it = getItem(id);
+        if (it) performRestoreItems([id], `Restored "${it.title || 'New chat'}"`);
+      } else if (act === 'delete') requestDeleteItem(id, rect);
+      else if (act === 'rename') { state.openMenu = null; render(); }
+      else if (act === 'project-archive') requestArchiveProject(pk);
+      else if (act === 'project-delete-all') requestDeleteProject(pk, false);
+      else if (act === 'project-delete-archived') requestDeleteProject(pk, true);
+      else if (act === 'project-restore') {
+        const c = projectCounts(pk);
+        const meta = projectMeta(pk);
+        performRestoreItems(c.archived.map(i => i.id), `Restored ${c.archived.length} item${c.archived.length === 1 ? '' : 's'} in "${meta.name}"`);
+      }
     });
   });
   document.getElementById('pop-cancel')?.addEventListener('click', () => { state.popconfirm = null; render(); });
-  document.getElementById('pop-confirm')?.addEventListener('click', (e) => performDelete(e.currentTarget.dataset.id));
+  document.getElementById('pop-confirm')?.addEventListener('click', (e) => {
+    const id = e.currentTarget.dataset.id;
+    const it = getItem(id);
+    if (it) performDeleteItems([id], `Deleted "${it.title || 'New chat'}"`);
+  });
   document.getElementById('modal-cancel')?.addEventListener('click', () => { state.modal = null; render(); });
   document.getElementById('modal-backdrop')?.addEventListener('click', (e) => { if (e.target.id === 'modal-backdrop') { state.modal = null; render(); } });
-  document.getElementById('modal-confirm')?.addEventListener('click', (e) => {
-    const id = e.currentTarget.dataset.id;
-    if (state.modal?.type === 'delete') performDelete(id);
-    else if (state.modal?.type === 'archive') performArchive(id);
+  document.getElementById('modal-confirm')?.addEventListener('click', () => {
+    const m = state.modal;
+    if (!m) return;
+    if (m.kind === 'item-archive') {
+      const it = getItem(m.id);
+      if (it) performArchiveItems([m.id], `Archived "${it.title || 'New chat'}"`);
+    } else if (m.kind === 'item-delete') {
+      const it = getItem(m.id);
+      if (it) performDeleteItems([m.id], `Deleted "${it.title || 'New chat'}"`);
+    } else if (m.kind === 'project-archive') {
+      const c = projectCounts(m.projectKey);
+      const meta = projectMeta(m.projectKey);
+      performArchiveItems(c.active.map(i => i.id), `Archived ${c.active.length} item${c.active.length === 1 ? '' : 's'} in "${meta.name}"`);
+    } else if (m.kind === 'project-delete-all') {
+      const c = projectCounts(m.projectKey);
+      const meta = projectMeta(m.projectKey);
+      performDeleteItems(c.all.map(i => i.id), `Deleted project "${meta.name}" (${c.all.length})`);
+    } else if (m.kind === 'project-delete-archived') {
+      const c = projectCounts(m.projectKey);
+      const meta = projectMeta(m.projectKey);
+      performDeleteItems(c.archived.map(i => i.id), `Deleted ${c.archived.length} archived item${c.archived.length === 1 ? '' : 's'} in "${meta.name}"`);
+    } else if (m.kind === 'empty-archive') {
+      const ids = state.items.filter(i => i.archived).map(i => i.id);
+      performDeleteItems(ids, `Emptied archive (${ids.length})`);
+    }
   });
-  document.getElementById('toast-undo')?.addEventListener('click', (e) => performRestore(e.currentTarget.dataset.id));
+  document.getElementById('toast-undo')?.addEventListener('click', () => {
+    const ids = state.toast?.undoIds;
+    if (!ids) return;
+    const label = ids.length === 1 ? `Restored "${getItem(ids[0])?.title || 'New chat'}"` : `Restored ${ids.length} items`;
+    performRestoreItems(ids, label);
+  });
 }
 
 document.addEventListener('keydown', (e) => {
@@ -731,15 +1164,23 @@ document.addEventListener('keydown', (e) => {
   }
 });
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('.sf-menu') && !e.target.closest('[data-action="menu"]') && !e.target.closest('[data-action="header-menu"]')) {
+  if (!e.target.closest('.sf-menu') && !e.target.closest('[data-action="item-menu"]') && !e.target.closest('[data-action="header-menu"]') && !e.target.closest('[data-action="project-menu"]')) {
     if (state.openMenu) { state.openMenu = null; render(); }
   }
   if (!e.target.closest('.sf-popconfirm') && !e.target.closest('[data-action="delete"]') && !e.target.closest('[data-menu="delete"]')) {
     if (state.popconfirm) { state.popconfirm = null; render(); }
   }
 });
+document.getElementById('btn-demo-search').addEventListener('click', () => {
+  state.view = 'active'; state.search = 'audit'; state.openMenu = null; state.popconfirm = null; state.modal = null; render();
+});
+document.getElementById('btn-demo-archive').addEventListener('click', () => {
+  state.view = 'archive'; state.search = ''; state.openMenu = null; state.popconfirm = null; state.modal = null;
+  state.selectedId = visibleItems('archive')[0]?.id ?? null; render();
+});
 document.getElementById('btn-reset').addEventListener('click', () => {
-  state.items = initialItems(); state.view = 'active'; state.search = '';
+  state.items = initialItems(); state.view = 'active'; state.grouping = 'project'; state.search = '';
+  state.filtersOpen = false; state.hideExternal = false; state.collapsed = ['p_rules'];
   state.selectedId = 'chat-hi'; state.openMenu = null; state.popconfirm = null;
   state.modal = null; state.toast = null; render();
 });
