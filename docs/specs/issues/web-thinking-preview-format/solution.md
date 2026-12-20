@@ -1,20 +1,15 @@
 # ISS.29: Thinking previews expose Markdown delimiters and flatten line boundaries
 
-[Problem and evidence](problem.md) · Proposed solution · Not approved
+[Problem and evidence](problem.md) · Status: Implemented
 
-## Recommended approach
+## Implemented solution
 
-Use the existing safe Markdown rendering conventions for inline emphasis and code. For a one-line summary, join nonempty lines with a visible separator or show the first meaningful line with a continuation indicator. Preserve ordinary file links.
+Rendered collapsed thinking previews with inline emphasis, collapsed newlines to spaces, and clipped via CSS ellipsis (no "first meaningful line" heuristic); expanded thinking preserves line breaks and inline formatting (`web/src/components/Thinking.tsx`, `TranscriptEntryBody.tsx`, `web/src/utils/format.ts`). Also suppressed internal `event_kind` leakage on empty thinking entries (`EXT.01`).
 
 ## Constraints and alternatives
 
 Keep expanded content readable without changing copied text. Avoid removing Markdown characters with a blanket replacement: filenames, code and literal asterisks must survive. Do not introduce nested interactive controls in disclosure triggers.
 
-## Verification scenarios
+## Verification
 
-- SCN.01: Display bold headings, inline code, a path containing underscores, literal asterisks and a two-line thought. Confirm emphasis renders, the preview stays compact and expansion retains both lines.
-- SCN.02: Compare main history and subagent transcript. Check keyboard disclosure, file links, long lines and whitespace-only input.
-
-## Open questions
-
-QST.01: Should expanded thoughts support full block Markdown or only inline formatting?
+Covered by `web/src/components/History.test.tsx`, `TranscriptView.test.tsx`, and `web/src/utils/format.test.ts`.

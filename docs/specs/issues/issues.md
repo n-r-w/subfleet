@@ -21,20 +21,20 @@
 | ISS.17 | Fixed | [Web Workbench slash-command autocomplete exposes internal source labels (`ACP`, `Subfleet`) and uses loose fuzzy ranking](web-slash-command-autocomplete/problem.md) |
 | ISS.18 | Fixed | [Model switching hides ACP thinking levels while idle and fails to restore previous thinking levels](web-model-thinking-selection/problem.md) |
 | ISS.19 | Fixed | [Sending a message to a cold or starting chat shows no message or progress in the chat stream until backend launch completes](web-cold-send-progress/problem.md) |
-| ISS.20 | Open | [Managed Pi chats cannot steer an active reply](pi-managed-steering/problem.md) · [Proposal](pi-managed-steering/solution.md) |
-| ISS.21 | Open | [The composer does not explain why Steer becomes Queue](web-steer-fallback/problem.md) · [Proposal](web-steer-fallback/solution.md) |
-| ISS.22 | Open | [Related queued messages reach the assistant in separate turns](web-queue-grouped-delivery/problem.md) · [Proposal](web-queue-grouped-delivery/solution.md) |
-| ISS.23 | Open | [Finishing an edit leaves the queue paused](web-queue-edit-pause/problem.md) · [Proposal](web-queue-edit-pause/solution.md) |
-| ISS.24 | Open | [A pending edit prevents opening another message](web-queue-switch-edit/problem.md) · [Proposal](web-queue-switch-edit/solution.md) |
-| ISS.25 | Open | [Save and Cancel scroll out of reach during queue editing](web-queue-edit-actions/problem.md) · [Proposal](web-queue-edit-actions/solution.md) |
-| ISS.26 | Open | [Scrolling hides queue controls and obscures message boundaries](web-queue-list-layout/problem.md) · [Proposal](web-queue-list-layout/solution.md) |
-| ISS.27 | Open | [Back and Stop are adjacent in subagent details](web-session-back-stop/problem.md) · [Proposal](web-session-back-stop/solution.md) |
-| ISS.28 | Open | [Flat thinking rows shift icons, text and timestamps](web-activity-row-alignment/problem.md) · [Proposal](web-activity-row-alignment/solution.md) |
-| ISS.29 | Open | [Thinking previews expose Markdown delimiters and flatten line boundaries](web-thinking-preview-format/problem.md) · [Proposal](web-thinking-preview-format/solution.md) |
-| ISS.30 | Open | [Collapsed tool rows show only a name despite available content](web-tool-preview-fallback/problem.md) · [Proposal](web-tool-preview-fallback/solution.md) |
-| ISS.31 | Open | [A separate failure or stop cannot reliably identify the interrupted answer](web-interrupted-answer-identity/problem.md) · [Proposal](web-interrupted-answer-identity/solution.md) |
-| ISS.32 | Open | [The slash menu omits skills available in the active assistant](web-slash-skill-discovery/problem.md) · [Proposal](web-slash-skill-discovery/solution.md) |
-| ISS.33 | Open | [The /new workspace test intermittently observes the home directory](web-new-chat-workspace-test/problem.md) · [Proposal](web-new-chat-workspace-test/solution.md) |
-| ISS.34 | Open | [Chat stops following the latest message after direct Send but not Queue](web-chat-auto-follow/problem.md) · [Proposal](web-chat-auto-follow/solution.md) |
-| ISS.35 | Open | [Long diff lines extend beyond the right edge](web-diff-word-wrap/problem.md) · [Proposal](web-diff-word-wrap/solution.md) |
-| ISS.36 | Open | [The chat scrollbar track looks cut off at both ends](web-chat-scrollbar/problem.md) · [Proposal](web-chat-scrollbar/solution.md) |
+| ISS.20 | Fixed | [Managed Pi chats cannot steer an active reply](pi-managed-steering/problem.md) |
+| ISS.21 | Fixed | [The composer does not explain why Steer becomes Queue](web-steer-fallback/problem.md) |
+| ISS.22 | Fixed | [Related queued messages reach the assistant in separate turns](web-queue-grouped-delivery/problem.md) |
+| ISS.23 | Fixed | [Finishing an edit leaves the queue paused](web-queue-edit-pause/problem.md) |
+| ISS.24 | Fixed | [A pending edit prevents opening another message](web-queue-switch-edit/problem.md) |
+| ISS.25 | Fixed | [Save and Cancel scroll out of reach during queue editing](web-queue-edit-actions/problem.md) |
+| ISS.26 | Fixed | [Scrolling hides queue controls and obscures message boundaries](web-queue-list-layout/problem.md) |
+| ISS.27 | Fixed | [Back and Stop are adjacent in subagent details](web-session-back-stop/problem.md) |
+| ISS.28 | Fixed | [Flat thinking rows shift icons, text and timestamps](web-activity-row-alignment/problem.md) |
+| ISS.29 | Fixed | [Thinking previews expose Markdown delimiters and flatten line boundaries](web-thinking-preview-format/problem.md) |
+| ISS.30 | Fixed | [Collapsed tool rows show only a name despite available content](web-tool-preview-fallback/problem.md) |
+| ISS.31 | Fixed | [A separate failure or stop cannot reliably identify the interrupted answer](web-interrupted-answer-identity/problem.md) |
+| ISS.32 | Fixed | [The slash menu omits skills available in the active assistant](web-slash-skill-discovery/problem.md) |
+| ISS.33 | Fixed | [The /new workspace test intermittently observes the home directory](web-new-chat-workspace-test/problem.md) |
+| ISS.34 | Fixed | [Chat stops following the latest message after direct Send but not Queue](web-chat-auto-follow/problem.md) |
+| ISS.35 | Fixed | [Long diff lines extend beyond the right edge](web-diff-word-wrap/problem.md) |
+| ISS.36 | Fixed | [The chat scrollbar track looks cut off at both ends](web-chat-scrollbar/problem.md) |

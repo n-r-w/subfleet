@@ -1,4 +1,4 @@
-# Implementation Plan: Open Issues ISS.20–ISS.36 & UI Fixes EXT.01–EXT.02
+# Implementation Plan: Open Issues ISS.20–ISS.36 & UI Fixes EXT.01–EXT.04
 
 Baseline `task check`: **67.02s**, coverage **89.5%** (required 88.0%) on `master` (`d3b80b1`).
 
@@ -8,6 +8,8 @@ All product decisions and visual mockups were approved by the user:
 - **Approved UI mockups:** [ui-mockups.html](ui-mockups.html) (Queue & Composer v3, Session Details Header v3, Skills in Slash Menu).
 - **EXT.01 (`Q4-O2`):** Never leak internal `event_kind` (e.g., `"output"`) into thinking previews; suppress/handle empty thinking entries cleanly.
 - **EXT.02:** Unify sidebar chat title `font-weight` to `500` across managed and external items in `web/src/styles.css`.
+- **EXT.03:** Compact delegation pills in the transcript/history view so they no longer stretch across the row.
+- **EXT.04:** Remove the redundant `Failed outside filter` banner from `web/src/components/Chats.tsx`.
 - **ISS.20:** Implement `ManagedSteerer` for Pi with verified delivery correlation (text + images), capability-revision comparison, and leak-free cleanup.
 - **ISS.21:** Show calm contextual fallback note beside `Queue ↵` when Steer is preferred but unsupported in the active chat.
 - **ISS.22 (`Q5-O1`):** Group pending ordinary messages into one attempt while preserving individual messages and attachment associations in history and submission. Strict FIFO partition in `chat.State`: claim either the maximal contiguous ordinary prefix or a single prompt-bound head (preserving exact submission order `A → S → B`). On host or driver encoded-request overflow, hold the group intact with actionable diagnostics (Resume disabled until corrected; no auto-split; never replay uncertain deliveries).
@@ -41,7 +43,7 @@ All product decisions and visual mockups were approved by the user:
 |---|---|---|---|---|
 | **1A** | `coder` | `ISS.20` (Pi managed steering + delivery proof) | `internal/infra/driver/pi/**`, `tests/**` (Pi steering E2E) | Pi driver tests + E2E fake Pi peer test |
 | **1B** | `coder` | `ISS.28`, `ISS.29`, `ISS.30`, `ISS.34`, `EXT.01` | `web/src/components/History.tsx`, `TranscriptView.tsx`, `TranscriptEntryBody.tsx`, `TaskActivity.tsx`, `web/src/utils/format.ts`, `web/src/workbench.css` + their tests | `npm --prefix web test` + headless Chromium check |
-| **1C** | `coder` | `ISS.27`, `ISS.33`, `ISS.35`, `ISS.36`, `EXT.02` | `web/src/components/SessionHeader.tsx`, `MonitorShell.tsx`, `Changes.tsx`, `Composer.test.tsx`, `web/src/test/workbench.ts`, `web/src/styles.css` + related tests | `npm --prefix web test` + headless Chromium check |
+| **1C** | `coder` | `ISS.27`, `ISS.33`, `ISS.35`, `ISS.36`, `EXT.02`, `EXT.03`, `EXT.04` | `web/src/components/SessionHeader.tsx`, `MonitorShell.tsx`, `Changes.tsx`, `Chats.tsx`, `Composer.test.tsx`, `web/src/test/workbench.ts`, `web/src/styles.css` + related tests | `npm --prefix web test` + headless Chromium check |
 
 *Local commit after Step 1 passes `task lint` + `npm --prefix web test` + targeted Go tests.*
 

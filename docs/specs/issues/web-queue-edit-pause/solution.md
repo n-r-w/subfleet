@@ -1,20 +1,15 @@
 # ISS.23: Finishing an edit leaves the queue paused
 
-[Problem and evidence](problem.md) · Proposed solution · Not approved
+[Problem and evidence](problem.md) · Status: Implemented
 
-## Recommended approach
+## Implemented solution
 
-Remove Resume from ordinary editing. Distinguish an edit-owned pause from a pre-existing or newly imposed recovery hold. Release only the edit pause on successful save or cancel. If idle, dispatch eligible work immediately; otherwise wait for successful settlement. Switching edits must not release the pause.
+Separated edit-owned pause (with an `edit_owner` token and `editing` state) from Stop, failure, and overflow recovery holds in `chat.State`. Only the edit owner's `Save` or `Cancel` (`POST /queue/cancel-edit`) releases an edit-hold; Stop or failure invalidates edit-release authority even when already paused. Edit completion commits update and optional idle claim in one transaction and wakes the actor independently of the edit receipt. Explicit `Resume` is idle-only and disabled while overflow-blocked. Eligible pending work is also claimed and woken after a successful standalone native command completion.
 
-## Constraints and alternatives
+## Constraints
 
-For Stop or failure, prefer an explicit compact send action limited to the held state. Alternatively include held messages with the next manual send after making that behavior clear. Decide how to recover from a closed editing tab without releasing another tab’s hold. Reconcile the idle-only wording with actual behavior.
+Reconciled `FRQ.07.2` in [web-workbench/prd.md](../../features/web-workbench/prd.md). Abandoned or conflicting edits remain held for explicit idle-only `Resume`.
 
-## Verification scenarios
+## Verification
 
-- SCN.01: Save, cancel and remove the final item both during work and after settlement. Check that the ordinary path never needs Resume and that each message is delivered at most once.
-- SCN.02: Stop while editing, fail a save, disconnect a tab and send directly during a pre-existing hold. No stale edit completion may override a newer stop.
-
-## Open questions
-
-QST.01: After a stop or failure, require a dedicated send action or include held messages with the next direct send?
+Covered by domain, execution, app integration, web (`Queue.tsx` / `useWorkbench.ts`), and E2E tests covering Stop-during-edit races and multi-tab edit conflicts.

@@ -1,20 +1,15 @@
 # ISS.31: A separate failure or stop cannot reliably identify the interrupted answer
 
-[Problem and evidence](problem.md) · Proposed solution · Not approved
+[Problem and evidence](problem.md) · Status: Implemented
 
-## Recommended approach
+## Implemented solution
 
-Preserve a reliable answer item reference or content role when the provider supplies one. Carry that fact through settlement, stored history and live updates. Correlate by attempt and item, never by position, timestamp or delivery format alone.
+Emitted `InterruptedAnswerID` in managed Codex only when the provider reports an unfinished `final_answer` item (excluding `commentary`, unphased fallback, and completed answers). Propagated it through failure settlement and Stop drain, persisted it in migration `018_interrupted_answer.sql`, and exposed `interrupted_answer_id` on `WebChatItem`. Reconciled `Partial` attribution in the web client across live updates, reloads, and paginated history without letting empty terminal events erase streamed text.
 
 ## Constraints and alternatives
 
 If the provider cannot establish identity, keep the turn-level failure or stop visible without guessing. Preserve the same semantics on replay and when older pages load. Avoid duplicating the interrupted body in a second row.
 
-## Verification scenarios
+## Verification
 
-- SCN.01: Compare commentary then Stop, an identified answer then Stop, and an identified answer snapshot followed by a diagnostic then failure. Only the two identified answers receive Partial.
-- SCN.02: Replay the same events, retry the turn and complete successfully. Check that the retry does not acquire an old badge and historical text remains intact.
-
-## Open questions
-
-QST.01: Which drivers can provide a trustworthy answer identity before termination?
+Covered by unit, integration, and E2E Codex tests for commentary → Stop, interrupted delta → Stop, snapshot → diagnostic → failure, and completed answer → unrelated failure.

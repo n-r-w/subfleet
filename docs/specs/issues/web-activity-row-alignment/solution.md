@@ -1,20 +1,15 @@
 # ISS.28: Flat thinking rows shift icons, text and timestamps
 
-[Problem and evidence](problem.md) · Proposed solution · Not approved
+[Problem and evidence](problem.md) · Status: Implemented
 
-## Recommended approach
+## Implemented solution
 
-Use the same row geometry for flat and expandable content: disclosure slot, icon, flexible preview and time. Reserve the disclosure width without adding an inert focusable button. Apply outer padding once.
+Aligned flat and expandable activity rows along identical disclosure, icon, preview, and timestamp axes (`web/src/components/History.tsx`, `TranscriptView.tsx`, `TaskActivity.tsx`, `Thinking.tsx`, `web/src/workbench.css`).
 
 ## Constraints and alternatives
 
 Keep the time column fixed while the preview truncates. Compare transcript rows before reusing presentation rules across views. Avoid a per-icon pixel offset that breaks at other zoom levels.
 
-## Verification scenarios
+## Verification
 
-- SCN.01: Render tool, flat thought, expandable thought and tool together. Compare column positions before and after toggling details; the timestamp endpoints should coincide.
-- SCN.02: Repeat with a long path, a failed tool, zoom and a narrow panel. Verify no horizontal overflow or clickable arrow on a flat thought.
-
-## Open questions
-
-QST.01: Which transcript rows represent the same nesting level as the managed activity rows?
+Covered by `web/src/components/History.test.tsx` and `TranscriptView.test.tsx`.
