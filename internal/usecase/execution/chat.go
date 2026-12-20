@@ -105,6 +105,7 @@ func change(r ManagedRecord) ManagedChange {
 		FinishInput:  "",
 		Following:    mo.None[ManagedRecord](),
 		Pending:      mo.None[chat.Message](),
+		Restored:     nil,
 		Remove:       false,
 		ActionResult: "",
 		ActionError:  "",
@@ -126,6 +127,7 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 	}
 	a := m.handles[i.Target]
 	var proof ManagedProof
+	var prepared bool
 	receipt, replayed, err := m.services.Store.ChangeChat(
 		ctx,
 		i.Target,
@@ -146,9 +148,10 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 				if !v.CanOpen() {
 					return ManagedChange{}, unavailable(v)
 				}
-				c, proof = m.openChat(r)
+				c, proof = m.openChat(c)
 			default:
 				admitted, err := m.admit(r, a, i, req, &proof)
+				prepared = admitted.Record.State.Version.AttemptID > r.State.Version.AttemptID
 				admitted.Uploads = req.Images
 				return admitted, err
 			}
@@ -165,15 +168,14 @@ func (s *Service) CommandChat(ctx context.Context, i chat.Intent, req chat.Reque
 		s.startChat(ctx, i.Target, receipt.Epoch, proof)
 	} else {
 		s.live.ExecutionCommitted(i.Target)
-		wakeChat(a, receipt)
+		wakeChat(a, receipt, prepared)
 	}
 	return receipt, nil
 }
 
 // openChat binds both operator opens and eligible recovery opens in the admission transaction.
-func (m *managedRuntime) openChat(r ManagedRecord) (ManagedChange, ManagedProof) {
+func (m *managedRuntime) openChat(c ManagedChange) (ManagedChange, ManagedProof) {
 	proof := m.services.Bindings.IssueBinding()
-	c := change(r)
 	c.Bind = proof.Verifier
 	c.Record.State.Status = chat.Starting
 	c.Record.State.Diagnostic = ""
@@ -181,9 +183,9 @@ func (m *managedRuntime) openChat(r ManagedRecord) (ManagedChange, ManagedProof)
 	return c, proof
 }
 
-// wakeChat nudges a live chat actor when a receipt requires immediate dispatch.
-func wakeChat(a *chatActor, r chat.Receipt) {
-	if a != nil && needsDispatch(r) {
+// wakeChat dispatches committed claims independently of the triggering receipt.
+func wakeChat(a *chatActor, r chat.Receipt, prepared bool) {
+	if a != nil && (prepared || needsDispatch(r)) {
 		a.wake()
 	}
 }
@@ -194,7 +196,7 @@ func needsDispatch(r chat.Receipt) bool {
 		return true
 	}
 	return r.Disposition == chat.Admitted &&
-		(r.Kind == chat.Send || r.Kind == chat.Resume || r.Kind == chat.Steer || r.Kind == chat.Native)
+		(r.Kind == chat.Steer || r.Kind == chat.Native)
 }
 
 // startChat is called under the managed admission lock. A prior generation
@@ -309,7 +311,7 @@ func (s *Service) ResumeChats(ctx context.Context) error {
 				if r.Generation() != pending || !r.canRecover() {
 					return ManagedChange{}, nil
 				}
-				c, binding := m.openChat(r)
+				c, binding := m.openChat(change(r))
 				proof = binding
 				return c, nil
 			},

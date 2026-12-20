@@ -62,10 +62,6 @@ func (s *Service) change(
 		case chat.Send, chat.Resume:
 			if i.Kind == chat.Resume {
 				receipt.Revision = state.Controls.QueueRevision
-				if receipt.ItemID == 0 {
-					// Unpausing during a turn does not start or own an attempt.
-					break
-				}
 			}
 			receipt.Disposition = chat.Admitted
 			receipt.AttemptID = state.Version.AttemptID

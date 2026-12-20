@@ -11,10 +11,32 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
+
+// TestPiGroup checks flat image references and encoded rejection before the barrier.
+func TestPiGroup(t *testing.T) {
+	t.Parallel()
+	// Arrange an image-only second item and a model with a tiny request budget.
+	var input uc.Input
+	input.Text = "first"
+	input.Trailing = []uc.Prompt{{Text: "", Images: []chat.ImageInput{{}}}}
+	var model nativeModel
+	model.Limits.RequestBytes = 1
+	// Act before hitting a transport.
+	body, images := piGroup(input)
+	call, err := newRPCCall(framing.CommandPrompt, body, "", "")
+	require.NoError(t, err)
+	err = call.attach(nil, chat.Capabilities{}, model)
+	// Assert the image range follows the first message and even text alone exceeds the limit.
+	require.Len(t, images, 1)
+	require.Contains(t, body, "first")
+	require.Contains(t, body, "1-1")
+	require.ErrorAs(t, err, new(uc.OverflowError))
+}
 
 // TestManagedSteeringRevision verifies a steering-only change invalidates the previous capability binding.
 func TestManagedSteeringRevision(t *testing.T) {

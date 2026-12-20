@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+// A managed RPC peer with separate raw and encoded budgets and a gated first reply.
+import {spawn} from 'node:child_process';
+import {readFileSync, writeFileSync, watch} from 'node:fs';
+import {createInterface} from 'node:readline';
+
+if (process.argv.includes('--version')) {
+  console.log('1.10.0');
+  process.exit(0);
+}
+const extension = process.argv.find(arg => arg.endsWith('/subfleet.js'));
+const config = JSON.parse(readFileSync(extension, 'utf8').split('\n')[0].slice('const config = '.length,-1));
+const bridge = spawn(process.env.QUEUE_CLIENT,config.args,{stdio:['pipe','pipe','inherit']});
+const replies = createInterface({input:bridge.stdout})[Symbol.asyncIterator]();
+async function call(id,method,params) {
+  bridge.stdin.write(JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n');
+  for (;;) {
+    const reply = JSON.parse((await replies.next()).value);
+    if (reply.id === id) return reply.result;
+  }
+}
+await call(1,'initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'pi',version:'1.10.0'}});
+bridge.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+const tools = (await call(2,'tools/list',{})).tools.map(t=>'mcp__subfleet__'+t.name);
+const line = obj => console.log(JSON.stringify(obj));
+line({type:'extension_ui_request',method:'notify',id:'ready',notifyType:'info',
+  message:JSON.stringify({nonce:config.nonce,tools})});
+const sessionId = process.argv[process.argv.indexOf('--session-id')+1];
+const model = {provider:'local',id:'fixture',input:['text','image'],
+  inputLimits:{images:{maxPerMessage:1},maxRequestBytes:350}};
+const writes = [];
+const gate = watch('.',(_,name)=>{
+  if (name!=='finish') return;
+  gate.close();
+  line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],stopReason:'stop'}});
+  line({type:'agent_settled',aborted:false});
+});
+for await (const input of createInterface({input:process.stdin})) {
+  const req = JSON.parse(input);
+  const reply = data => line({type:'response',id:req.id,command:req.type,success:true,data});
+  switch (req.type) {
+    case 'get_state': reply({model,sessionId,sessionFile:process.cwd()+'/history'}); break;
+    case 'get_available_models': reply({models:[model]}); break;
+    case 'get_available_thinking_levels': reply({levels:[]}); break;
+    case 'get_commands': reply({commands:[]}); break;
+    case 'prompt':
+      writes.push({text:req.message,images:req.images?.length??0});
+      writeFileSync('writes.json',JSON.stringify(writes));
+      reply({disposition:'started'});
+      break;
+    case 'clear_queue': reply({steering:[],followUp:[]}); break;
+    case 'abort': line({type:'agent_settled',aborted:true}); reply(); break;
+    default: throw Error(req.type);
+  }
+}
+gate.close();
+bridge.stdin.end();

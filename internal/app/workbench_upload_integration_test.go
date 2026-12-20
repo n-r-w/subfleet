@@ -54,7 +54,8 @@ func checkReleasedEdit(
 	// Act with an upload exceeding the last advertised limit.
 	released := snapshot().Chat
 	require.True(t, released.CanSend)
-	require.True(t, released.Controls.CanResume)
+	require.False(t, released.Controls.CanResume)
+	require.NotNil(t, released.Controls.Overflow)
 	require.EqualValues(t, 1, released.Controls.Images.MaxCount)
 	sent, err := upload.SendMessage(ctx, t, c, id, operator.WebMessage{
 		OperationId:        "image-send",
@@ -71,6 +72,7 @@ func checkReleasedEdit(
 
 	// Act by confirming the edit hold without a live handle.
 	paused, err := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
+		EditOwner:   "tab",
 		OperationId: "released-hold",
 		ItemId:      item.Id,
 		Revision:    item.Revision,
@@ -82,6 +84,7 @@ func checkReleasedEdit(
 
 	// Act with a replacement, then change only text while keeping all original images.
 	edit := operator.WebEditMessage{
+		EditOwner:   "tab",
 		OperationId: "replace",
 		Text:        "edited",
 		ImageIds:    []string{"", ""},
@@ -105,6 +108,17 @@ func checkReleasedEdit(
 	require.Equal(t, item.Images, controls.Queue[0].Images)
 
 	// Act by removing only the first image while the handle is still released.
+	pauseEdit := func(op string) {
+		p, e := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
+			EditOwner:   "tab",
+			OperationId: op,
+			ItemId:      item.Id,
+			Revision:    controls.Queue[0].Revision,
+		})
+		require.NoError(t, e)
+		require.NotNil(t, p.JSON202)
+	}
+	pauseEdit("hold-remove")
 	edit.OperationId = "remove-first"
 	edit.Revision = controls.Queue[0].Revision
 	edit.ImageIds = []string{item.Images[1].Id, item.Images[2].Id}
@@ -124,15 +138,13 @@ func checkReleasedEdit(
 	}
 	limited, err := c.ResumeQueueWithResponse(ctx, id, req)
 	require.NoError(t, err)
-	require.NotNil(t, limited.JSON202, string(limited.Body))
-	require.Greater(t, limited.JSON202.Epoch, released.Epoch)
-	require.Equal(t, new(item.Id), limited.JSON202.ItemId)
-	require.Equal(t, new(int64(2)), limited.JSON202.AttemptId)
-	require.Equal(t, new("preparing"), limited.JSON202.Delivery)
-	replay, err := c.ResumeQueueWithResponse(ctx, id, req)
+	require.NotNil(t, limited.JSON409)
+	require.False(t, controls.CanResume)
+	// Act by reopening without dispatch to refresh capabilities.
+	opened, err := c.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "open-limited"})
 	require.NoError(t, err)
-	require.Equal(t, limited.JSON202, replay.JSON202)
-	require.Equal(t, "starting", snapshot().Chat.Status)
+	require.NotNil(t, opened.JSON202)
+	require.Greater(t, opened.JSON202.Epoch, released.Epoch)
 	next := connect()
 	watch(0, "ready")
 	require.EqualValues(t, 1, snapshot().Chat.Controls.CapabilityRevision)
@@ -149,6 +161,7 @@ func checkReleasedEdit(
 	require.Nil(t, snapshot().Chat.Controls.Images)
 
 	// Act by editing the caption and removing one more image on the text-only handle.
+	pauseEdit("hold-caption")
 	edit.ImageIds = []string{item.Images[2].Id}
 	edit.OperationId, edit.Text = "caption", "updated caption"
 	edit.Revision = controls.Queue[0].Revision
@@ -160,6 +173,7 @@ func checkReleasedEdit(
 	require.Equal(t, edit.Text, controls.Queue[0].Text)
 	require.Equal(t, item.Images[2:], controls.Queue[0].Images)
 	// Act by trying to add a new image alongside the retained part.
+	pauseEdit("hold-append")
 	edit.OperationId, edit.Revision = "append", controls.Queue[0].Revision
 	edit.ImageIds = append(edit.ImageIds, "")
 	replaced, err = upload.EditQueuedMessage(ctx, t, c, id, item.Id, edit, data.Bytes())
@@ -170,14 +184,13 @@ func checkReleasedEdit(
 	// Act by trying to deliver the edited message.
 	resumed, err := c.ResumeQueueWithResponse(ctx, id, operator.WebResumeQueue{
 		OperationId: "resume",
-		Revision:    controls.QueueRevision,
+		Revision:    snapshot().Chat.Controls.QueueRevision,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, resumed.JSON202)
-	watch(0, "ready")
+	require.NotNil(t, resumed.JSON409)
 	// Assert preflight holds the entire edited message without a second Submit.
 	held := snapshot().Chat
-	require.NotNil(t, held.Error)
+	require.NotNil(t, held.Controls.Overflow)
 	require.True(t, held.Controls.Paused)
 	require.Len(t, held.Controls.Queue, 1)
 	require.Equal(t, controls.Queue[0].Text, held.Controls.Queue[0].Text)
@@ -286,6 +299,7 @@ func TestWorkbenchSlowUpload(t *testing.T) {
 			send := slow(http.MethodPost, "messages", message)
 			queue := slow(http.MethodPost, "queue", message)
 			edit := slow(http.MethodPatch, "queue/1", operator.WebEditMessage{
+				EditOwner:   "tab",
 				OperationId: "edit",
 				Text:        "late",
 				Revision:    1,

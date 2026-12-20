@@ -136,22 +136,35 @@ func checkCodexControls(
 		a = second.Chat
 		require.NotNil(t, steer("finish").JSON202)
 	}
-	after := wait(func(v *operator.WebTaskResponse) bool { return v.Chat.CanSend && *v.Chat.AttemptId == 2 })
+	firstEnd := int64(2)
+	if scenario == "text-only" {
+		firstEnd = 1
+	}
+	after := wait(func(v *operator.WebTaskResponse) bool { return v.Chat.CanSend && *v.Chat.AttemptId == firstEnd })
 	// Assert no fallback, no write to B and native readback only on B.
 	require.NotNil(t, steer("obsolete").JSON409)
 	require.Equal(t, "failed", read("late").Disposition)
 	require.Equal(t, "late", *read("late").Text)
-	if scenario == "clamp" || scenario == "text-only" {
+	switch scenario {
+	case "clamp", "text-only":
 		require.True(t, after.Chat.Controls.Pending)
 		require.True(t, after.Chat.Controls.Paused)
-		require.NotNil(t, after.Chat.Error)
+		if scenario == "text-only" {
+			require.NotNil(t, after.Chat.Controls.Overflow)
+			require.False(t, after.Chat.Controls.CanResume)
+			require.Equal(t, "acknowledged", *after.Chat.Delivery)
+			require.Equal(t, "completed", string(*after.Chat.Outcome))
+		} else {
+			require.NotNil(t, after.Chat.Error)
+			require.Equal(t, "refused", *after.Chat.Delivery)
+		}
 		require.Equal(t, "fixture", after.Chat.Controls.Effective.Model)
 		require.Len(t, after.Chat.Controls.Queue, 1)
 		require.Equal(t, "B", after.Chat.Controls.Queue[0].Text)
 		require.Len(t, after.Chat.Controls.Queue[0].Images, 2)
-		require.Equal(t, "refused", *after.Chat.Delivery)
 		// Assert a tab that missed the failed claim cannot mutate the returned item.
 		stale, err := upload.EditQueuedMessage(ctx, t, c, id, *q.JSON200.ItemId, operator.WebEditMessage{
+			EditOwner:   "tab",
 			ImageIds:    []string{},
 			OperationId: "old-edit",
 			Revision:    *q.JSON200.Revision,
@@ -172,13 +185,13 @@ func checkCodexControls(
 			})
 			require.NoError(t, resumeErr)
 			require.NotNil(t, resumed.JSON202)
-			complete := wait(func(v *operator.WebTaskResponse) bool { return v.Chat.CanSend && *v.Chat.AttemptId == 3 })
-			// Assert the queued message and both original image identities survived the refused claim.
+			complete := wait(func(v *operator.WebTaskResponse) bool { return v.Chat.CanSend && *v.Chat.AttemptId == 2 })
+			// Assert the queued message and both original image identities survived the blocked claim.
 			require.Equal(t, "completed", string(*complete.Chat.Outcome))
 			require.Empty(t, complete.Chat.Controls.Queue)
 			var seen int
 			for _, event := range complete.Timeline {
-				if event.Kind == "input_sent" && event.Chat.AttemptId == 3 {
+				if event.Kind == "input_sent" && event.Chat.AttemptId == 2 {
 					seen++
 					require.Equal(t, after.Chat.Controls.Queue[0].Images, *event.Chat.Images)
 				}

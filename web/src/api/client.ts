@@ -181,6 +181,7 @@ export function pauseQueue(taskId: string, body: PauseQueueBody) {
 export function submit(intent: Intent, operation_id: string) {
   if (intent.kind === 'pause')
     return pauseQueue(intent.task, {
+      edit_owner: operation_id,
       item_id: intent.item.id,
       revision: intent.item.revision,
       operation_id,

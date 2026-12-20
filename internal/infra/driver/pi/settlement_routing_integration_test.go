@@ -158,6 +158,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 		require.NoError(t, launchErr)
 		t.Cleanup(func() { _ = h.Close() })
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
+			Trailing:  nil,
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "hi",

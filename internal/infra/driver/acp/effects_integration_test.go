@@ -125,6 +125,7 @@ done
 	// Act: allow the first grant and refuse the next one under a different attempt on the same handle.
 	for _, id := range []int64{71, 82} {
 		require.NoError(t, h.Submit(ctx, executionuc.Input{
+			Trailing:  nil,
 			AttemptID: id,
 			Images:    nil,
 			Text:      "task",
@@ -142,6 +143,7 @@ done
 
 	// Act: retire the next guided dispatch before it reaches the peer.
 	err = h.Submit(ctx, executionuc.Input{
+		Trailing:  nil,
 		AttemptID: 93,
 		Images:    nil,
 		Text:      "blocked",
@@ -159,6 +161,7 @@ done
 
 	// Act: withhold the next permission ACK until Stop takes over.
 	require.NoError(t, h.Submit(ctx, executionuc.Input{
+		Trailing:  nil,
 		AttemptID: 104,
 		Images:    nil,
 		Text:      "last",

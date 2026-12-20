@@ -120,7 +120,7 @@ func (s *Service) ChangeChat(
 			receipt.Revision = next.Revision
 		}
 		if c.Record.State.Version.AttemptID > r.State.Version.AttemptID {
-			receipt.ItemID = c.Record.Message.ID
+			receipt.ItemID = c.Record.Messages[0].ID
 		}
 		if pending, ok := c.Pending.Get(); ok {
 			receipt.ItemID = pending.ID
@@ -135,30 +135,34 @@ func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, err
 	const query = `SELECT o.physical_cwd,o.managed_epoch,c.settings,coalesce(c.prepared,''),
  coalesce(c.native_id,''),c.provisional_id,
  c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),o.git_common_dir,
- coalesce(msg.id,0),coalesce(msg.revision,0),coalesce(msg.body,''),coalesce(msg.images,'[]'),
  coalesce(a.queued,0),coalesce(a.selection,'{}'),
  coalesce(a.delivery,''),a.outcome,
  EXISTS(SELECT 1 FROM managed_calls t JOIN session_activity e ON e.call_id=t.id AND e.phase='` +
 		string(delegation.ToolEffect) + `' WHERE t.owner=c.owner AND t.attempt_id=c.attempt_id)
  FROM managed_conversations c JOIN orchestrators o ON o.id=c.owner
  LEFT JOIN managed_attempts a ON a.owner=c.owner AND a.id=c.attempt_id
- LEFT JOIN managed_messages msg ON msg.owner=c.owner AND msg.id=a.message_id WHERE c.owner=?`
+ WHERE c.owner=?`
 	var r uc.ManagedRecord
-	var settings, prepared, selection, images []byte
+	var settings, prepared, selection []byte
 	v := &r.State
 	v.ID = id
 	err := tx.QueryRowContext(ctx, query, id).
 		Scan(&r.CWD, &v.Epoch, &settings, &prepared, &r.NativeID, &r.ProvisionalID, &v.Version.Revision, &v.Version.AttemptID,
-			&v.Status, &v.Diagnostic, &r.GitCommonDir, &r.Message.ID, &r.Message.Revision,
-			&r.Message.Text, &images, &r.Queued, &selection, &v.Delivery, &v.Outcome, &r.Evidence)
+			&v.Status, &v.Diagnostic, &r.GitCommonDir, &r.Queued, &selection, &v.Delivery, &v.Outcome, &r.Evidence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, chat.ErrUnknown
 	}
 	if err != nil {
 		return r, err
 	}
-	if decodeErr := json.Unmarshal(images, &r.Message.Images); decodeErr != nil {
-		return r, decodeErr
+	if v.Delivery == execution.Preparing || v.InFlight() || v.Delivery == execution.Dispatching {
+		const members = `SELECT m.id,m.revision,m.body,m.images FROM managed_members g
+ JOIN managed_messages m ON m.owner=g.owner AND m.id=g.message_id
+ WHERE g.owner=? AND g.attempt_id=? ORDER BY g.position`
+		r.Messages, err = viewrow.Messages(ctx, tx, members, id, v.Version.AttemptID)
+		if err != nil {
+			return r, err
+		}
 	}
 	if writeErr := json.Unmarshal(settings, &r.Settings); writeErr != nil {
 		return r, writeErr
@@ -222,36 +226,55 @@ func persistAttempt(ctx context.Context, tx *sql.Tx, prev chat.State, r uc.Manag
 	v := r.State
 	id := v.ID
 	if v.Delivery == execution.Acknowledged && prev.Delivery != execution.Acknowledged {
-		if err := activity.Managed(ctx, tx, id, execution.TurnAccepted, r.Instruction(), ""); err != nil {
+		if err := recordInstructions(ctx, tx, r, execution.TurnAccepted); err != nil {
 			return err
 		}
 		const initialTitle = `UPDATE managed_chats SET title=? WHERE orchestrator_id=? AND title IS NULL`
-		if _, err := tx.ExecContext(ctx, initialTitle, r.Message.Title(), id); err != nil {
+		if _, err := tx.ExecContext(ctx, initialTitle, r.Messages[0].Title(), id); err != nil {
 			return err
 		}
 	}
 	if v.Version.AttemptID > prev.Version.AttemptID {
-		if err := writeMessage(ctx, tx, id, r.Message, false); err != nil {
-			return err
-		}
 		selection, err := json.Marshal(r.Selection)
 		if err != nil {
 			return err
 		}
-		const create = `INSERT INTO managed_attempts(owner,id,message_id,delivery,queued,selection) VALUES(?,?,?,?,?,?)`
-		_, err = tx.ExecContext(
-			ctx, create,
+		const create = `INSERT INTO managed_attempts(owner,id,delivery,queued,selection) VALUES(?,?,?,?,?)`
+		if _, err = tx.ExecContext(
+			ctx,
+			create,
 			id,
 			v.Version.AttemptID,
-			r.Message.ID,
 			v.Delivery,
 			r.Queued,
-			string(selection))
-		return err
+			string(selection),
+		); err != nil {
+			return err
+		}
+		const add = `INSERT INTO managed_members(owner,attempt_id,position,message_id,item_id) VALUES(?,?,?,?,?)`
+		for n, m := range r.Messages {
+			if writeErr := writeMessage(ctx, tx, id, m, false); writeErr != nil {
+				return writeErr
+			}
+			if _, err = tx.ExecContext(ctx, add, id, v.Version.AttemptID, n, m.ID, r.Instruction(n).ID); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	if v.Delivery != prev.Delivery || v.Outcome != prev.Outcome {
 		const update = `UPDATE managed_attempts SET delivery=?,outcome=? WHERE owner=? AND id=?`
 		if _, err := tx.ExecContext(ctx, update, v.Delivery, v.Outcome, id, v.Version.AttemptID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// recordInstructions gives each member its own cursor and matching acceptance key.
+func recordInstructions(ctx context.Context, tx *sql.Tx, r uc.ManagedRecord, kind execution.EventKind) error {
+	for n := range r.Messages {
+		if err := activity.Managed(ctx, tx, r.State.ID, kind, r.Instruction(n), ""); err != nil {
 			return err
 		}
 	}
@@ -298,7 +321,12 @@ func updateConversation(
 	if n, countErr := res.RowsAffected(); countErr != nil || n != 1 {
 		return v, fmt.Errorf("stale chat %s: %w", id, errors.Join(uc.ErrStaleHandle, countErr))
 	}
-	if c.Event != "" {
+	switch {
+	case c.Event == execution.InputSent:
+		if writeErr := recordInstructions(ctx, tx, r, c.Event); writeErr != nil {
+			return v, writeErr
+		}
+	case c.Event != "":
 		var outcome execution.Outcome
 		if c.FinishInput != "" {
 			outcome = r.State.Outcome.OrEmpty()

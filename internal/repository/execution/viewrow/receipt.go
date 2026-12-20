@@ -18,7 +18,7 @@ const ReceiptQuery = `SELECT op.kind,op.target,op.digest,op.owner,op.epoch,coale
  FROM managed_operations op
  LEFT JOIN managed_attempts a ON op.input IS NULL AND a.owner=op.owner AND a.id=op.attempt_id
  LEFT JOIN managed_messages msg ON op.kind='` + chat.Send + `' AND op.disposition='` + chat.Failed + `'
- AND msg.owner=a.owner AND msg.id=a.message_id
+ AND msg.owner=a.owner AND msg.id=op.item_id
  WHERE op.id=?`
 
 // Receipt treats an unclaimed operation as absent, not a rejected command.

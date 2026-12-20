@@ -37,20 +37,27 @@ func Controls(ctx context.Context, tx *sql.Tx, state *chat.State) (err error) {
 		return err
 	}
 	const pending = `SELECT id,revision,body,images FROM managed_messages WHERE owner=? AND pending=1 ORDER BY id`
-	rows, err := tx.QueryContext(ctx, pending, state.ID)
+	state.Queue, err = Messages(ctx, tx, pending, state.ID)
+	return err
+}
+
+// Messages loads ordered message manifests from the caller's snapshot.
+func Messages(ctx context.Context, tx *sql.Tx, query string, args ...any) (messages []chat.Message, err error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
+		var images []byte
 		var m chat.Message
 		if readErr := rows.Scan(&m.ID, &m.Revision, &m.Text, &images); readErr != nil {
-			return readErr
+			return nil, readErr
 		}
 		if decodeErr := json.Unmarshal(images, &m.Images); decodeErr != nil {
-			return decodeErr
+			return nil, decodeErr
 		}
-		state.Queue = append(state.Queue, m)
+		messages = append(messages, m)
 	}
-	return rows.Err()
+	return messages, rows.Err()
 }

@@ -25,7 +25,7 @@ func rejected(v chat.State, field string, cause error) (ManagedChange, error) {
 // requiresActor reports whether a command requires a live actor matching the durable epoch.
 func requiresActor(kind, status string) bool {
 	switch kind {
-	case chat.Edit, chat.Withdraw, chat.Pause:
+	case chat.Edit, chat.CancelEdit, chat.Withdraw, chat.Pause:
 		return false
 	case chat.Send, chat.Resume, chat.Settings, chat.Workflow:
 		return status != chat.Released
@@ -58,7 +58,7 @@ func (m *managedRuntime) admit(
 	}
 	c, err := m.admitControl(r, i, req, images)
 	if err == nil && v.Status == chat.Released && c.Record.State.InFlight() {
-		c, *proof = m.openChat(c.Record)
+		c, *proof = m.openChat(c)
 	}
 	return c, err
 }
@@ -73,8 +73,8 @@ func (m *managedRuntime) admitControl(
 	switch i.Kind {
 	case chat.Send:
 		msg := r.State.NewMessage(req.Text, images)
-		return change(begin(r, msg, false)), nil
-	case chat.Queue, chat.Withdraw, chat.Edit, chat.Pause, chat.Resume:
+		return change(begin(r, []chat.Message{msg}, false)), nil
+	case chat.Queue, chat.Withdraw, chat.Edit, chat.CancelEdit, chat.Pause, chat.Resume:
 		return queueCommand(r, i, req, images)
 	case chat.Settings:
 		if !r.State.Select(req) {
@@ -130,14 +130,14 @@ func (m *managedRuntime) selectWorkflow(r ManagedRecord, req chat.Request) (Mana
 }
 
 // begin advances the record into a new Preparing turn and freezes any pending settings override.
-func begin(r ManagedRecord, msg chat.Message, queued bool) ManagedRecord {
+func begin(r ManagedRecord, msg []chat.Message, queued bool) ManagedRecord {
 	v := &r.State
 	v.Status = chat.Working
 	v.Version.AttemptID++
 	v.Delivery = execution.Preparing
 	v.Outcome = mo.None[execution.Outcome]()
 	v.Diagnostic = ""
-	r.Message = msg
+	r.Messages = msg
 	r.Queued = queued
 	// Readback during reapplication is not proof that this turn used the override.
 	if v.Controls.Pending() {
@@ -258,22 +258,21 @@ func queueCommand(r ManagedRecord, i chat.Intent, req chat.Request, images []cha
 	c := change(r)
 	v := &c.Record.State
 	switch i.Kind {
-	case chat.Queue, chat.Withdraw, chat.Edit, chat.Pause:
+	case chat.Queue, chat.Withdraw, chat.Edit, chat.CancelEdit, chat.Pause:
 		msg, ok := v.MutateQueue(i.Kind, req, images)
 		if !ok {
 			return rejected(*v, "queue", chat.ErrUnavailable)
 		}
-		c.Pending = mo.Some(msg)
+		c.Pending = mo.Some(msg.Item)
+		if len(msg.Claimed) > 0 {
+			c.Record = begin(c.Record, msg.Claimed, true)
+		}
 		c.Remove = i.Kind == chat.Withdraw
 	case chat.Resume:
-		if req.Revision != v.Controls.QueueRevision || !v.CanResume() {
+		if req.Revision != v.Controls.QueueRevision {
 			return rejected(*v, "queue", chat.ErrUnavailable)
 		}
-		if v.InFlight() {
-			v.Controls.Paused = false
-			v.Controls.QueueRevision++
-			break
-		}
+
 		msg, ok := v.Claim(true)
 		if !ok {
 			return rejected(*v, "queue", chat.ErrUnavailable)

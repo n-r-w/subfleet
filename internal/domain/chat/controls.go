@@ -11,20 +11,23 @@ import (
 
 // Managed control operations and unresolved delivery disposition.
 const (
-	Queue     = "queue"
-	Edit      = "edit"
-	Withdraw  = "withdraw"
-	Pause     = "pause"
-	Resume    = "resume"
-	Steer     = "steer"
-	Native    = "command"
-	Settings  = "settings"
-	Workflow  = "workflow"
-	Uncertain = "uncertain"
+	Queue      = "queue"
+	Edit       = "edit"
+	Withdraw   = "withdraw"
+	Pause      = "pause"
+	CancelEdit = "cancel_edit"
+	Resume     = "resume"
+	Steer      = "steer"
+	Native     = "command"
+	Settings   = "settings"
+	Workflow   = "workflow"
+	Uncertain  = "uncertain"
 )
 
 // Request carries the guards specific to a single operation, not a global activity cursor.
 type Request struct {
+	// EditOwner guards a single editing session across tab-local item switches.
+	EditOwner string
 	// Images holds uploaded or retained image parts for the request.
 	Images []ImageInput
 	// Text, Command, Workflow, RunID, and CatalogRevision carry operation-specific input and catalog guards.
@@ -37,6 +40,8 @@ type Request struct {
 
 // Message keeps its identity and position across edits, claims and returns.
 type Message struct {
+	// PromptBound instructions must occupy a turn of their own.
+	PromptBound bool
 	// Images holds metadata for image attachments retained on this message.
 	Images []Image
 	// ID is the chat-local message identifier; Revision increments on every edit or hold return.
@@ -105,7 +110,11 @@ type Capabilities struct {
 type Controls struct {
 	// LastID allocates chat-local message IDs; QueueRevision increments on queue state changes.
 	LastID, QueueRevision int64
-	// Paused holds queued dispatch until explicitly resumed.
+	// EditOwner authorizes only release of the temporary edit hold.
+	EditOwner string
+	// EncodedOverflow records a definitely-unsent rejection until the request changes.
+	EncodedOverflow string
+	// Paused requires explicit recovery, independently of any editor.
 	Paused bool
 	// Capabilities holds the latest snapshot advertised by the live handle.
 	Capabilities Capabilities
@@ -113,6 +122,29 @@ type Controls struct {
 	SettingsRevision, UsedRevision int64
 	// Desired holds the user-selected model and thinking override for subsequent turns.
 	Desired mo.Option[Selection]
+}
+
+// Held includes both recovery and temporary edit holds.
+func (c Controls) Held() bool { return c.Paused || c.EditOwner != "" }
+
+// guardEdit validates ownership before granting or consuming release authority.
+func (c *Controls) guardEdit(kind, owner string) bool {
+	switch kind {
+	case Pause:
+		if strings.TrimSpace(owner) == "" || c.EditOwner != "" && c.EditOwner != owner {
+			return false
+		}
+		c.EditOwner = owner
+	case Edit, CancelEdit:
+		if c.EditOwner == "" || c.EditOwner != owner {
+			return false
+		}
+		c.EditOwner = ""
+	case Withdraw:
+	default:
+		return false
+	}
+	return true
 }
 
 // Pending includes a previously used override that the current handle must reapply.
@@ -184,9 +216,9 @@ func (s State) CanSteer() bool {
 // CanSelectWorkflow permits a durable workflow change between turns.
 func (s State) CanSelectWorkflow() bool { return s.CanSend() }
 
-// CanResume allows a held queue to restart immediately or after the current turn.
+// CanResume permits explicit recovery only between turns.
 func (s State) CanResume() bool {
-	return !s.Blocked && (s.CanSend() || s.CanQueue()) && s.Controls.Paused && len(s.Queue) > 0
+	return !s.Blocked && s.CanSend() && s.Controls.Held() && len(s.Queue) > 0 && s.Overflow() == ""
 }
 
 // Current binds a selection to its originating snapshot.
@@ -202,6 +234,9 @@ func (s *State) Select(r Request) bool {
 		return false
 	}
 	c.SettingsRevision++
+	if s.QueueModel() != r.Choice.Model {
+		c.EncodedOverflow = ""
+	}
 	c.Desired = mo.Some(r.Choice)
 	return true
 }
@@ -210,74 +245,138 @@ func (s *State) Select(r Request) bool {
 func (s *State) NewMessage(text string, images []Image) Message {
 	s.Controls.LastID++
 	return Message{
-		Images:   images,
-		ID:       s.Controls.LastID,
-		Revision: 1,
-		Text:     text,
+		PromptBound: false,
+		Images:      images,
+		ID:          s.Controls.LastID,
+		Revision:    1,
+		Text:        text,
 	}
 }
 
-// MutateQueue returns the affected item; its stable ID orders the pending set.
-func (s *State) MutateQueue(kind string, r Request, images []Image) (Message, bool) {
+// QueueChange describes the touched item and any final claim in one writer decision.
+type QueueChange struct {
+	// Item identifies the mutation for reconciliation.
+	Item Message
+	// Claimed freezes membership after release.
+	Claimed []Message
+}
+
+// MutateQueue applies the item guard before changing either hold.
+func (s *State) MutateQueue(kind string, r Request, images []Image) (QueueChange, bool) {
+	c := &s.Controls
+	var result QueueChange
 	if kind == Queue {
 		if !s.CanQueue() {
-			return Message{}, false
+			return result, false
 		}
-		m := s.NewMessage(r.Text, images)
-		s.Queue = append(slices.Clone(s.Queue), m)
-		s.Controls.QueueRevision++
-		return m, true
+		result.Item = s.NewMessage(r.Text, images)
+		s.Queue = append(slices.Clone(s.Queue), result.Item)
+		c.QueueRevision++
+		return result, true
 	}
 	for n, m := range s.Queue {
 		if m.ID != r.ItemID || m.Revision != r.Revision {
 			continue
 		}
-		s.Controls.QueueRevision++
-		if kind == Pause {
-			s.Controls.Paused = true
-			return m, true
+		if !c.guardEdit(kind, r.EditOwner) {
+			return result, false
 		}
-		m.Revision++
-		s.Queue = slices.Clone(s.Queue)
-		if kind == Withdraw {
-			s.Queue = slices.Delete(s.Queue, n, n+1)
-			if len(s.Queue) == 0 {
-				s.Controls.Paused = false
-			}
-		} else {
-			m.Text = r.Text
-			m.Images = images
-			s.Queue[n] = m
+		c.QueueRevision++
+		if kind == Edit || kind == Withdraw {
+			m = s.updatePending(n, kind, r, images)
 		}
-		return m, true
+		result.Item = m
+		if kind == Edit || kind == CancelEdit {
+			result.Claimed, _ = s.Claim(false)
+		}
+		return result, true
 	}
-	return Message{}, false
+	return result, false
 }
 
-// Claim consumes only the oldest pending item and never implicitly releases a pause.
-func (s *State) Claim(resume bool) (Message, bool) {
+// updatePending invalidates encoded rejection evidence only for a changed head group.
+func (s *State) updatePending(n int, kind string, r Request, images []Image) Message {
+	m := s.Queue[n]
+	if n < len(s.prefix()) && (kind == Withdraw || m.Text != r.Text || !slices.Equal(m.Images, images)) {
+		s.Controls.EncodedOverflow = ""
+	}
+	m.Revision++
+	s.Queue = slices.Clone(s.Queue)
+	if kind == Withdraw {
+		s.Queue = slices.Delete(s.Queue, n, n+1)
+		if len(s.Queue) == 0 {
+			s.Controls.Paused = false
+			s.Controls.EditOwner = ""
+		}
+	} else {
+		m.Text, m.Images = r.Text, images
+		s.Queue[n] = m
+	}
+	return m
+}
+
+// prefix stops at the first prompt boundary, including when it is the head.
+func (s State) prefix() []Message {
+	for i, m := range s.Queue {
+		if m.PromptBound {
+			return s.Queue[:max(i, 1)]
+		}
+	}
+	return s.Queue
+}
+
+// QueueModel selects the model that will receive the next claim.
+func (s State) QueueModel() string {
+	c := s.Controls
+	return c.Desired.OrElse(c.Capabilities.Effective.OrEmpty()).Model
+}
+
+// Overflow combines current host eligibility with native pre-write evidence.
+func (s State) Overflow() string {
+	c := s.Controls
+	if err := c.Capabilities.ImageBudget(Selection{
+		Model:    s.QueueModel(),
+		Thinking: "",
+	}, false).CheckGroup(s.prefix()); err != nil {
+		return err.Error()
+	}
+	return c.EncodedOverflow
+}
+
+// Claim freezes one FIFO turn or imposes a recovery hold without consuming any part.
+func (s *State) Claim(resume bool) ([]Message, bool) {
 	if resume {
-		if !s.CanResume() || s.InFlight() {
-			return Message{}, false
+		if !s.CanResume() {
+			return nil, false
 		}
-	} else if !s.ReadyIdle() || s.Controls.Paused || len(s.Queue) == 0 {
-		return Message{}, false
+	} else if !s.CanSend() || s.Controls.Held() || len(s.Queue) == 0 {
+		return nil, false
 	}
-	m := s.Queue[0]
-	s.Queue = s.Queue[1:]
+	if s.Overflow() != "" {
+		s.Hold(nil)
+		return nil, false
+	}
+	group := s.prefix()
+	s.Queue = s.Queue[len(group):]
 	s.Controls.QueueRevision++
+	s.Controls.EditOwner = ""
 	s.Controls.Paused = false
-	return m, true
+	return slices.Clip(group), true
 }
 
-// Hold puts an unattempted claim back in front. Sent attempts are never retried.
-func (s *State) Hold(unsent mo.Option[Message]) mo.Option[Message] {
-	if m, ok := unsent.Get(); ok {
-		m.Revision++
-		unsent = mo.Some(m)
-		s.Queue = append([]Message{m}, s.Queue...)
+// Hold fences old editors and restores only definitely unsubmitted work.
+func (s *State) Hold(unsent []Message) []Message {
+	returned := slices.Clone(unsent)
+	for i := range returned {
+		returned[i].Revision++
+	}
+	if len(returned) > 0 {
+		s.Queue = slices.Concat(returned, s.Queue)
+	}
+	if len(s.Queue) > 0 {
 		s.Controls.QueueRevision++
 	}
+	s.Controls.EditOwner = ""
 	s.Controls.Paused = len(s.Queue) > 0
-	return unsent
+	return returned
 }

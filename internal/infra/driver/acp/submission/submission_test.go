@@ -48,6 +48,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 
 	// Act by submitting the first prompt.
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		Images:    nil,
 		AttemptID: 71,
 		Text:      "hello",
@@ -65,6 +66,7 @@ func TestSubmitFirstPromptAndRefusalWithoutSteering(t *testing.T) {
 
 	// Act by submitting an overlapping prompt while active without steering.
 	err := st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		Images:    nil,
 		AttemptID: 82,
 		Text:      "overlap",
@@ -110,12 +112,14 @@ func TestConcurrentSteeringLifecycle(t *testing.T) {
 
 	// Act: submit turn 1 (id=1), queue steer (id=2), deliver on step boundary, retire id=1, settle id=2.
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		Images:    nil,
 		AttemptID: 71,
 		Text:      "turn1",
 		Context:   "",
 	}, false))
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		Images:    nil,
 		AttemptID: 82,
 		Text:      "steer2",
@@ -201,12 +205,14 @@ func TestAsyncSteerErrorBeforeDelivery(t *testing.T) {
 	}
 
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		Images:    nil,
 		AttemptID: 71,
 		Text:      "turn1",
 		Context:   "",
 	}, false))
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		Images:    nil,
 		AttemptID: 82,
 		Text:      "steer2",
@@ -282,6 +288,22 @@ func newManagedSteerTestState(supports bool, out *bytes.Buffer, emitted *[]execu
 	}
 }
 
+// TestManagedGroup keeps an image-only member between the two captions.
+func TestManagedGroup(t *testing.T) {
+	t.Parallel()
+	// Arrange an idle managed session.
+	var out bytes.Buffer
+	var events []executionuc.DriverEvent
+	st := newManagedSteerTestState(true, &out, &events)
+	var in executionuc.Input
+	in.Text = "first"
+	in.Trailing = []executionuc.Prompt{{Text: "", Images: []chat.ImageInput{{}}}, {Text: "last", Images: nil}}
+	// Act with a single native prompt.
+	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", in, false))
+	// Assert ordering on the wire.
+	require.Regexp(t, `first.*image.*last`, out.String())
+}
+
 // TestSteerManagedWithImageAndStepBoundary verifies managed steering sends image blocks and correlates ItemID.
 func TestSteerManagedWithImageAndStepBoundary(t *testing.T) {
 	t.Parallel()
@@ -291,6 +313,7 @@ func TestSteerManagedWithImageAndStepBoundary(t *testing.T) {
 	var emitted []executionuc.DriverEvent
 	st := newManagedSteerTestState(true, &out, &emitted)
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		Images:    nil,
 		AttemptID: 7,
 		Text:      "turn1",
@@ -362,6 +385,7 @@ func TestSteerManagedPromotesOnEndTurnWithoutUsageUpdate(t *testing.T) {
 	var emitted []executionuc.DriverEvent
 	st := newManagedSteerTestState(true, &out, &emitted)
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		Images:    nil,
 		AttemptID: 9,
 		Text:      "turn1",
@@ -429,6 +453,7 @@ func TestSteerManagedRefusals(t *testing.T) {
 	// Act & Assert: idle or unsupported states refuse with ErrStaleHandle.
 	unsupported := newManagedSteerTestState(false, &out, &emitted)
 	require.NoError(t, unsupported.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		Images:    nil,
 		AttemptID: 5,
 		Text:      "turn1",
@@ -445,6 +470,7 @@ func TestSteerManagedRefusals(t *testing.T) {
 	// Act & Assert: mismatched attempt and duplicate concurrent steer refuse with ErrStaleHandle.
 	active := newManagedSteerTestState(true, &out, &emitted)
 	require.NoError(t, active.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		Images:    nil,
 		AttemptID: 5,
 		Text:      "turn1",

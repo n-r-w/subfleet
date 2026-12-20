@@ -62,7 +62,7 @@ func readHistory(t *testing.T, db *sql.DB) []schemaVersion {
 
 func requireAppliedMigrations(t *testing.T, history []schemaVersion) {
 	t.Helper()
-	const latest = 16
+	const latest = 17
 	require.Len(t, history, latest+1)
 	for id, version := range history {
 		require.Equal(t, schemaVersion{
@@ -153,6 +153,44 @@ func requireCredential(t *testing.T, db *sql.DB, token, owner string) {
 	require.NoError(t, db.QueryRowContext(t.Context(),
 		`SELECT EXISTS(SELECT 1 FROM orchestrators WHERE token_hash = ?)`, token).Scan(&rawStored))
 	require.False(t, rawStored)
+}
+
+// TestUpgradeManagedMembership preserves the old instruction key and message association.
+func TestUpgradeManagedMembership(t *testing.T) {
+	t.Parallel()
+	// Arrange an accepted input on the last single-message schema.
+	dir := t.TempDir()
+	writer := openMigrationDB(t, dir)
+	provider, err := goose.NewProvider(
+		goose.DialectSQLite3,
+		writer,
+		os.DirFS("../sqlite/migrations"),
+		goose.WithDisableGlobalRegistry(true),
+	)
+	require.NoError(t, err)
+	_, err = provider.UpTo(t.Context(), 16)
+	require.NoError(t, err)
+	seedOrchestrator(t, writer, "orch-1", mo.None[string]())
+	_, err = writer.ExecContext(
+		t.Context(),
+		`INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('orch-1','coding');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('orch-1','{}',1,1,'ready');
+ INSERT INTO managed_messages(owner,id,revision,body,pending) VALUES('orch-1',4,2,'first',0);
+ INSERT INTO managed_attempts(owner,id,delivery,outcome,message_id) VALUES('orch-1',1,'acknowledged','completed',4)`,
+	)
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	// Act through normal startup.
+	db, err := dbstate.New(t.Context(), dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	// Assert the old event key still points to its original edited body.
+	var text string
+	err = db.Reader.QueryRowContext(t.Context(), `SELECT m.body FROM managed_members g
+ JOIN managed_messages m ON g.owner=m.owner AND g.message_id=m.id
+ WHERE g.owner='orch-1' AND g.attempt_id=1 AND g.position=0 AND g.item_id='instruction' AND m.revision=2`).Scan(&text)
+	require.NoError(t, err)
+	require.Equal(t, "first", text)
 }
 
 // TestOpenUpgradesExecutionRevision checks that an existing history remains usable across migration.

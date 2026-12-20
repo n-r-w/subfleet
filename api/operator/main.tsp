@@ -821,12 +821,14 @@ model WebMessage extends WebQueuedMessage {
 }
 
 model WebEditMessage extends WebQueuedMessage {
+  edit_owner: string;
   /** Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all. */
   image_ids: string[];
   revision: int64;
 }
 
 model WebPauseQueue extends WebIntent {
+  edit_owner: string;
   item_id: int64;
   /** Revision of the pending item, not the queue. */
   revision: int64;
@@ -899,6 +901,8 @@ model WebControls {
   queue: WebPendingMessage[];
   queue_revision: int64;
   paused: boolean;
+  editing?: boolean;
+  overflow?: string;
   can_resume: boolean;
   can_queue: boolean;
   can_steer: boolean;
@@ -1135,6 +1139,15 @@ op withdrawMessage(@path id: string, @path item: int64, @query operation_id: str
 @operationId("PauseQueue")
 @tag("web")
 op pauseQueue(@path id: string, @body input: WebPauseQueue): { @statusCode status: 202; @body receipt: WebReceipt; }
+  | { @statusCode status: 400; @body detail: WebCommandError; }
+  | { @statusCode status: 409; @body detail: WebCommandError; }
+  | { @statusCode status: 500; @body detail: WebCommandError; };
+
+@post
+@route("/api/v1/web/tasks/{id}/queue/cancel-edit")
+@operationId("CancelEdit")
+@tag("web")
+op cancelEdit(@path id: string, @body input: WebPauseQueue): { @statusCode status: 202; @body receipt: WebReceipt; }
   | { @statusCode status: 400; @body detail: WebCommandError; }
   | { @statusCode status: 409; @body detail: WebCommandError; }
   | { @statusCode status: 500; @body detail: WebCommandError; };

@@ -1313,6 +1313,48 @@ paths:
             encoding:
               metadata:
                 contentType: application/json
+  /api/v1/web/tasks/{id}/queue/cancel-edit:
+    post:
+      operationId: CancelEdit
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: The request has been accepted for processing, but processing has not yet completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebReceipt'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebCommandError'
+      tags:
+        - web
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebPauseQueue'
   /api/v1/web/tasks/{id}/queue/pause:
     post:
       operationId: PauseQueue
@@ -3084,6 +3126,10 @@ components:
           format: int64
         paused:
           type: boolean
+        editing:
+          type: boolean
+        overflow:
+          type: string
         can_resume:
           type: boolean
         can_queue:
@@ -3181,9 +3227,12 @@ components:
     WebEditMessage:
       type: object
       required:
+        - edit_owner
         - image_ids
         - revision
       properties:
+        edit_owner:
+          type: string
         image_ids:
           type: array
           items:
@@ -3475,9 +3524,12 @@ components:
     WebPauseQueue:
       type: object
       required:
+        - edit_owner
         - item_id
         - revision
       properties:
+        edit_owner:
+          type: string
         item_id:
           type: integer
           format: int64

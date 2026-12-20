@@ -14,6 +14,24 @@ import (
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// piGroup references one-based positions because Pi accepts only a flat images array.
+func piGroup(input uc.Input) (string, []chat.ImageInput) {
+	const imageRange = "\n[Attached images %d-%d]"
+	var body strings.Builder
+	var images []chat.ImageInput
+	for i, m := range input.Prompts() {
+		if i > 0 {
+			body.WriteString("\n\n")
+		}
+		body.WriteString(m.Text)
+		if len(input.Trailing) > 0 && len(m.Images) > 0 {
+			fmt.Fprintf(&body, imageRange, len(images)+1, len(images)+len(m.Images))
+		}
+		images = append(images, m.Images...)
+	}
+	return body.String(), images
+}
+
 // SubmitManaged never sets streamingBehavior. A queued acknowledgement cannot
 // identify a new turn and must not be used to accept or replay a task.
 func (t *Transport) SubmitManaged(ctx context.Context, input uc.Input) error {
@@ -26,12 +44,13 @@ func (t *Transport) SubmitManaged(ctx context.Context, input uc.Input) error {
 	if preflightErr := t.preflight(ctx, state, input); preflightErr != nil {
 		return preflightErr
 	}
-	call, err := newRPCCall(framing.CommandPrompt, input.Text, "", "")
+	body, images := piGroup(input)
+	call, err := newRPCCall(framing.CommandPrompt, body, "", "")
 	if err != nil {
 		return err
 	}
 	call.attemptID = input.AttemptID
-	if attachErr := call.attach(input.Images, t.managed.caps, state.Model); attachErr != nil {
+	if attachErr := call.attach(images, t.managed.caps, state.Model); attachErr != nil {
 		return attachErr
 	}
 	intent := uc.NewBarrierEvent(uc.GuidedInputSent, t.epoch).ForAttempt(input.AttemptID)
@@ -70,34 +89,36 @@ func (t *Transport) preflight(ctx context.Context, state nativeState, input uc.I
 
 // attach validates and encodes image attachments onto the RPC command against model and byte limits.
 func (call *rpcCall) attach(images []chat.ImageInput, caps chat.Capabilities, model nativeModel) error {
-	if len(images) == 0 {
-		return nil
-	}
-	if limit := model.imageCount(); limit == 0 {
-		return fmt.Errorf("selected Pi model %s does not accept images", model.name())
-	} else if len(images) > limit {
-		return fmt.Errorf("selected Pi model %s accepts at most %d images", model.name(), limit)
-	}
-	parts := make([]chat.Image, 0, len(images))
-	for _, part := range images {
-		parts = append(parts, part.Image)
-		call.command.Images = append(call.command.Images, framing.Image{
-			Type: imageBlock,
-			MIME: part.MediaType,
-			Data: part.Data,
-		})
-	}
-	if err := caps.ImageBudget(caps.Effective.OrEmpty(), call.command.Type == commandSteer).Check(parts); err != nil {
-		return err
-	}
-	if limit := model.Limits.RequestBytes; limit > 0 {
-		data, encodeErr := json.Marshal(call.command)
-		if encodeErr != nil {
-			return encodeErr
+	if len(images) > 0 {
+		if limit := model.imageCount(); limit == 0 {
+			return fmt.Errorf("selected Pi model %s does not accept images", model.name())
+		} else if len(images) > limit {
+			return fmt.Errorf("selected Pi model %s accepts at most %d images", model.name(), limit)
 		}
-		if len(data) > limit {
-			return fmt.Errorf("request for Pi model %s exceeds %d bytes", model.name(), limit)
+		parts := make([]chat.Image, 0, len(images))
+		for _, part := range images {
+			parts = append(parts, part.Image)
+			call.command.Images = append(call.command.Images, framing.Image{
+				Type: imageBlock,
+				MIME: part.MediaType,
+				Data: part.Data,
+			})
 		}
+		if err := caps.ImageBudget(caps.Effective.OrEmpty(), call.command.Type == commandSteer).
+			Check(parts); err != nil {
+			return err
+		}
+	}
+	limit := framing.MaxFrameBytes - 1
+	if model.Limits.RequestBytes > 0 {
+		limit = min(limit, model.Limits.RequestBytes)
+	}
+	data, encodeErr := json.Marshal(call.command)
+	if encodeErr != nil {
+		return encodeErr
+	}
+	if len(data) > limit {
+		return uc.OverflowError{Cause: fmt.Errorf("request for Pi model %s exceeds %d bytes", model.name(), limit)}
 	}
 	return nil
 }

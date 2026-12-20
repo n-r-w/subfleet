@@ -124,6 +124,7 @@ func TestManagedPiInterrupt(t *testing.T) {
 	require.NoError(
 		t,
 		h.Submit(ctx, uc.Input{
+			Trailing:  nil,
 			AttemptID: 42,
 			Text:      "  hello\n",
 			Context:   "updated",

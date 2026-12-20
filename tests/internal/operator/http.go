@@ -9,10 +9,14 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/n-r-w/itestkit"
 
@@ -26,6 +30,8 @@ type Request struct {
 	Method string `json:"method"`
 	// Path is the request path appended to the daemon endpoint.
 	Path string `json:"path"`
+	// Task substitutes a task ID resolved by the case from a previous response.
+	Task string `json:"task"`
 	// RawQuery supplies an unencoded query string when Query is nil.
 	RawQuery string `json:"raw_query"`
 	// Query supplies structured query parameters encoded over RawQuery when non-nil.
@@ -34,6 +40,8 @@ type Request struct {
 	Host string `json:"host"`
 	// Headers contains additional request headers applied verbatim.
 	Headers map[string]string `json:"headers"`
+	// Images requests multipart encoding, including an explicit empty file list.
+	Images []string `json:"images"`
 	// Body is the raw JSON request body bytes.
 	Body jsontext.Value `json:"body"`
 }
@@ -105,9 +113,46 @@ func readRecords(body []byte) ([]any, error) {
 	}
 }
 
+// encodeImages builds multipart metadata followed by test PNGs.
+func (in Request) encodeImages(body *bytes.Buffer) (string, error) {
+	writer := multipart.NewWriter(body)
+	if err := writer.WriteField("metadata", string(in.Body)); err != nil {
+		return "", err
+	}
+	for _, name := range in.Images {
+		part, err := writer.CreateFormFile("images", name)
+		if err != nil {
+			return "", err
+		}
+		if err = png.Encode(part, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+			return "", err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return "", err
+	}
+
+	return writer.FormDataContentType(), nil
+}
+
 // open sends a real request and leaves body ownership with its caller.
 func (in Request) open(ctx context.Context, endpoint string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, in.Method, endpoint+in.Path, bytes.NewReader(in.Body))
+	var body bytes.Buffer
+	if in.Images != nil {
+		mimeType, err := in.encodeImages(&body)
+		if err != nil {
+			return nil, err
+		}
+		in.Headers = map[string]string{"Content-Type": mimeType}
+	} else {
+		body.Write(in.Body)
+	}
+	req, err := http.NewRequestWithContext(
+		ctx,
+		in.Method,
+		endpoint+strings.Replace(in.Path, "{task}", url.PathEscape(in.Task), 1),
+		&body,
+	)
 	if err != nil {
 		return nil, err
 	}

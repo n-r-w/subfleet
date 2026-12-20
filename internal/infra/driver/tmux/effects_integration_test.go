@@ -197,6 +197,7 @@ func TestRecoveredDispatch(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, result.Handle.Close()) })
 			input := executionuc.Input{
+				Trailing:  nil,
 				AttemptID: 31,
 				Images:    nil,
 				Text:      "next",

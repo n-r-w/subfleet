@@ -241,6 +241,14 @@ type ClientInterface interface {
 	// with any type of body and a specified content type.
 	QueueMessageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CancelEditWithBody performs a POST /api/v1/web/tasks/{id}/queue/cancel-edit (the `CancelEdit` operationId) request,
+	// with any type of body and a specified content type.
+	CancelEditWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CancelEdit performs a POST /api/v1/web/tasks/{id}/queue/cancel-edit (the `CancelEdit` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CancelEdit(ctx context.Context, id string, body CancelEditJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// PauseQueueWithBody performs a POST /api/v1/web/tasks/{id}/queue/pause (the `PauseQueue` operationId) request,
 	// with any type of body and a specified content type.
 	PauseQueueWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -798,6 +806,34 @@ func (c *Client) OpenTask(ctx context.Context, id string, body OpenTaskJSONReque
 // with any type of body and a specified content type.
 func (c *Client) QueueMessageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewQueueMessageRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CancelEditWithBody performs a POST /api/v1/web/tasks/{id}/queue/cancel-edit (the `CancelEdit` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CancelEditWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelEditRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CancelEdit performs a POST /api/v1/web/tasks/{id}/queue/cancel-edit (the `CancelEdit` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CancelEdit(ctx context.Context, id string, body CancelEditJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelEditRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2618,6 +2654,53 @@ func NewQueueMessageRequestWithBody(server string, id string, contentType string
 	return req, nil
 }
 
+// NewCancelEditRequest calls the generic CancelEdit builder with application/json body
+func NewCancelEditRequest(server string, id string, body CancelEditJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCancelEditRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewCancelEditRequestWithBody constructs an http.Request for the CancelEdit method, with any body, and a specified content type
+func NewCancelEditRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/web/tasks/" + pathParam0 + "/queue/cancel-edit"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewPauseQueueRequest calls the generic PauseQueue builder with application/json body
 func NewPauseQueueRequest(server string, id string, body PauseQueueJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -3459,6 +3542,16 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	QueueMessageWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*QueueMessageResponse, error)
+
+	// CancelEditWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/queue/cancel-edit (the `CancelEdit` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CancelEditWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CancelEditResponse, error)
+
+	// CancelEditWithResponse performs a POST /api/v1/web/tasks/{id}/queue/cancel-edit (the `CancelEdit` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CancelEditWithResponse(ctx context.Context, id string, body CancelEditJSONRequestBody, reqEditors ...RequestEditorFn) (*CancelEditResponse, error)
 
 	// PauseQueueWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/queue/pause (the `PauseQueue` operationId) request,
 	// with any type of body and a specified content type.
@@ -5323,6 +5416,68 @@ func (r QueueMessageResponse) ContentType() string {
 	return ""
 }
 
+type CancelEditResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *WebReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *WebCommandError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WebCommandError
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *WebCommandError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r CancelEditResponse) GetJSON202() *WebReceipt {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CancelEditResponse) GetJSON400() *WebCommandError {
+	return r.JSON400
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CancelEditResponse) GetJSON409() *WebCommandError {
+	return r.JSON409
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CancelEditResponse) GetJSON500() *WebCommandError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r CancelEditResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CancelEditResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CancelEditResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CancelEditResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type PauseQueueResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -6389,6 +6544,28 @@ func (c *ClientWithResponses) QueueMessageWithBodyWithResponse(ctx context.Conte
 		return nil, err
 	}
 	return ParseQueueMessageResponse(rsp)
+}
+
+// CancelEditWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/queue/cancel-edit (the `CancelEdit` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CancelEditWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CancelEditResponse, error) {
+	rsp, err := c.CancelEditWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelEditResponse(rsp)
+}
+
+// CancelEditWithResponse performs a POST /api/v1/web/tasks/{id}/queue/cancel-edit (the `CancelEdit` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CancelEditWithResponse(ctx context.Context, id string, body CancelEditJSONRequestBody, reqEditors ...RequestEditorFn) (*CancelEditResponse, error) {
+	rsp, err := c.CancelEdit(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelEditResponse(rsp)
 }
 
 // PauseQueueWithBodyWithResponse performs a POST /api/v1/web/tasks/{id}/queue/pause (the `PauseQueue` operationId) request,
@@ -7876,6 +8053,53 @@ func ParseQueueMessageResponse(rsp *http.Response) (*QueueMessageResponse, error
 	}
 
 	response := &QueueMessageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest WebReceipt
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest WebCommandError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCancelEditResponse parses an HTTP response from a CancelEditWithResponse call
+func ParseCancelEditResponse(rsp *http.Response) (*CancelEditResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CancelEditResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}

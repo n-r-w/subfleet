@@ -170,7 +170,7 @@ func intent(c web.Command) chat.Intent {
 	switch c.Kind {
 	case chat.Create, chat.Send, chat.Open, chat.Rename:
 	default:
-		for _, v := range []string{c.Command, c.RunID, c.CatalogRevision, c.Choice.Model, c.Choice.Thinking} {
+		for _, v := range []string{c.EditOwner, c.Command, c.RunID, c.CatalogRevision, c.Choice.Model, c.Choice.Thinking} {
 			_, _ = fmt.Fprintf(h, "%d:%s", len(v), v)
 		}
 		_, _ = fmt.Fprintf(h, "%d:%d:%d:%d:%d", c.ItemID, c.Revision, c.AttemptID, c.Epoch, c.CapabilityRevision)

@@ -324,6 +324,9 @@ func (job chatJob) failedSubmission(r ManagedRecord) (ManagedChange, error) {
 		return ManagedChange{}, nil
 	}
 	c := failChat(r, job.err)
+	if _, overflow := errors.AsType[OverflowError](job.err); overflow && len(c.Restored) > 0 {
+		c.Record.State.Controls.EncodedOverflow = job.err.Error()
+	}
 	_, refused := errors.AsType[RefusalError](job.err)
 	if r.State.Delivery == execution.Preparing || refused && c.Record.State.Delivery != execution.Acknowledged {
 		c = c.retainHandle(job.err)
@@ -418,6 +421,8 @@ func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 	}
 	if r.State.Delivery == execution.Preparing {
 		c.Record.State.Status = chat.Working
+	} else if group, ok := c.Record.State.Claim(false); ok {
+		c.Record = begin(c.Record, group, true)
 	}
 	c.FinishOpen = chat.Done
 	return c, nil
@@ -593,12 +598,19 @@ func (a *chatActor) loadImages(ctx context.Context, parts []chat.Image) ([]chat.
 func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle) error {
 	caps := r.State.Controls.Capabilities
 	choice := r.Selection.Choice.OrElse(caps.Effective.OrEmpty())
-	if err := caps.ImageBudget(choice, false).Check(r.Message.Images); err != nil {
+	if err := caps.ImageBudget(choice, false).CheckGroup(r.Messages); err != nil {
 		return err
 	}
-	images, err := a.loadImages(ctx, r.Message.Images)
-	if err != nil {
-		return err
+	prompts := make([]Prompt, len(r.Messages))
+	for i, m := range r.Messages {
+		images, err := a.loadImages(ctx, m.Images)
+		if err != nil {
+			return err
+		}
+		prompts[i] = Prompt{
+			Text:   m.Text,
+			Images: images,
+		}
 	}
 	guidance, err := a.guidance(ctx)
 	if err != nil {
@@ -618,8 +630,9 @@ func (a *chatActor) submit(ctx context.Context, r ManagedRecord, h AgentHandle) 
 	}
 	return h.Submit(ctx, Input{
 		AttemptID: r.State.Version.AttemptID,
-		Text:      r.Message.Text,
-		Images:    images,
+		Text:      prompts[0].Text,
+		Images:    prompts[0].Images,
+		Trailing:  prompts[1:],
 		Context:   guidance,
 	}, false)
 }

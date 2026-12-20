@@ -62,20 +62,35 @@ func writeMessage(ctx context.Context, tx *sql.Tx, id string, m chat.Message, pe
 	return err
 }
 
+// storePending skips messages already written as members of a newly prepared turn.
+func storePending(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, v chat.State) error {
+	item, ok := c.Pending.Get()
+	if !ok {
+		return nil
+	}
+	if c.Remove {
+		const remove = `DELETE FROM managed_messages WHERE owner=? AND id=? AND pending=1`
+		_, err := tx.ExecContext(ctx, remove, v.ID, item.ID)
+		return err
+	}
+	if slices.ContainsFunc(v.Queue, func(m chat.Message) bool { return m.ID == item.ID }) {
+		return writeMessage(ctx, tx, v.ID, item, true)
+	}
+	return nil
+}
+
 // storeControls persists image changes, queue mutations, action completions, and updated chat controls.
 func storeControls(ctx context.Context, tx *sql.Tx, c uc.ManagedChange, prev, v chat.State) error {
 	if err := storeImages(ctx, tx, c, prev); err != nil {
 		return err
 	}
-	if item, ok := c.Pending.Get(); ok {
-		if c.Remove {
-			const remove = `DELETE FROM managed_messages WHERE owner=? AND id=? AND pending=1`
-			if _, err := tx.ExecContext(ctx, remove, v.ID, item.ID); err != nil {
-				return err
-			}
-		} else if err := writeMessage(ctx, tx, v.ID, item, true); err != nil {
+	for _, m := range c.Restored {
+		if err := writeMessage(ctx, tx, v.ID, m, true); err != nil {
 			return err
 		}
+	}
+	if err := storePending(ctx, tx, c, v); err != nil {
+		return err
 	}
 	if c.ActionResult != "" {
 		const finish = `UPDATE managed_operations SET disposition=?,diagnostic=nullif(?,'') WHERE id=? AND owner=?`

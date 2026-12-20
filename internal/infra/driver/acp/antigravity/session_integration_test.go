@@ -260,6 +260,7 @@ done
 
 		// Act: submit the first prompt, triggering startup retry recovery.
 		require.NoError(t, h.Submit(t.Context(), executionuc.Input{
+			Trailing:  nil,
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "hello",
@@ -296,6 +297,7 @@ done
 
 		// Act: submit retries up to MaxAttempts and fails without binding a backend session.
 		err := h.Submit(t.Context(), executionuc.Input{
+			Trailing:  nil,
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "hello",
@@ -325,6 +327,7 @@ done
 
 		// Act: submit runs once and fails immediately without sleeping.
 		err := h.Submit(t.Context(), executionuc.Input{
+			Trailing:  nil,
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "hello",
@@ -353,6 +356,7 @@ done
 
 		// Act: submit retries once after attempt 1's timeout, then fails on attempt 2 without the stale TLS error.
 		err := h.Submit(t.Context(), executionuc.Input{
+			Trailing:  nil,
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "hello",
@@ -386,6 +390,7 @@ done
 
 		// Act: let the real startup timer expire.
 		err := h.Submit(t.Context(), executionuc.Input{
+			Trailing:  nil,
 			AttemptID: 71,
 			Images:    nil,
 			Text:      "hello",
@@ -635,6 +640,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 
 	// Act: submit Turn 1, stream a suppressed failure notice, queue a steer, cross usage_update, then settle Turn 2.
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		AttemptID: 71,
 		Images:    nil,
 		Text:      "turn 1",
@@ -645,6 +651,7 @@ func TestLaunchSessionRawTextResetsOnSteeringBoundary(t *testing.T) {
 			`"content":{"type":"text","text":"⚠ agent executor error: stale turn 1 notice"}}}`,
 	), st.Active())
 	require.NoError(t, st.Submit(t.Context(), t.Context(), "s1", executionuc.Input{
+		Trailing:  nil,
 		AttemptID: 82,
 		Images:    nil,
 		Text:      "steered turn 2",
@@ -769,6 +776,7 @@ done
 	}, events)
 	require.NoError(t, err)
 	require.NoError(t, h1.Submit(t.Context(), executionuc.Input{
+		Trailing:  nil,
 		AttemptID: 71,
 		Images:    nil,
 		Text:      "hi",
@@ -946,6 +954,7 @@ done
 
 	// Act 1: start turn 1 and interrupt it cleanly.
 	require.NoError(t, h.Submit(ctx, executionuc.Input{
+		Trailing:  nil,
 		AttemptID: 1,
 		Images:    nil,
 		Text:      "first",
@@ -962,6 +971,7 @@ done
 
 	// Act 2: submit turn 2 on the exact same handle.
 	require.NoError(t, h.Submit(ctx, executionuc.Input{
+		Trailing:  nil,
 		AttemptID: 2,
 		Images:    nil,
 		Text:      "second",

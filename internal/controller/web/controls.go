@@ -39,7 +39,9 @@ func mapControls(s chat.State) *webapi.WebControls {
 		CapabilityRevision: caps.Revision,
 		Steer:              caps.Steer,
 		Pending:            c.Pending(),
-		Paused:             c.Paused,
+		Paused:             c.Held(),
+		Editing:            new(c.EditOwner != ""),
+		Overflow:           mo.EmptyableToOption(s.Overflow()).ToPointer(),
 		QueueRevision:      c.QueueRevision,
 		SettingsRevision:   c.SettingsRevision,
 		Effective:          mapSelection(caps.Effective),
@@ -114,6 +116,7 @@ func (s *Service) EditQueuedMessage(
 		return webapi.EditQueuedMessage400JSONResponse(uploadError(fieldMetadata, err)), nil
 	}
 	cmd := queueItemCommand(chat.Edit, b.OperationId, req.Id, b.Text, req.Item, b.Revision)
+	cmd.EditOwner = b.EditOwner
 	if issue := cmd.readImages(req.Body, b.ImageIds); issue != nil {
 		return webapi.EditQueuedMessage400JSONResponse(*issue), nil
 	}
@@ -154,14 +157,19 @@ func (s *Service) WithdrawMessage(
 	}
 }
 
+// editGuard binds the tab's token to the versioned edit target.
+func editGuard(kind, id string, b webapi.WebPauseQueue) Command {
+	cmd := queueItemCommand(kind, b.OperationId, id, "", b.ItemId, b.Revision)
+	cmd.EditOwner = b.EditOwner
+	return cmd
+}
+
 // PauseQueue admits one versioned operator request.
 func (s *Service) PauseQueue(
 	ctx context.Context,
 	req webapi.PauseQueueRequestObject,
 ) (webapi.PauseQueueResponseObject, error) {
-	receipt, err := s.workbench.Execute(ctx, queueItemCommand(
-		chat.Pause, req.Body.OperationId, req.Id, "", req.Body.ItemId, req.Body.Revision,
-	))
+	receipt, err := s.workbench.Execute(ctx, editGuard(chat.Pause, req.Id, *req.Body))
 	if err == nil {
 		return webapi.PauseQueue202JSONResponse(mapReceipt(receipt)), nil
 	}
@@ -173,6 +181,26 @@ func (s *Service) PauseQueue(
 		return webapi.PauseQueue409JSONResponse(detail), nil
 	default:
 		return webapi.PauseQueue500JSONResponse(detail), nil
+	}
+}
+
+// CancelEdit admits one versioned operator request.
+func (s *Service) CancelEdit(
+	ctx context.Context,
+	req webapi.CancelEditRequestObject,
+) (webapi.CancelEditResponseObject, error) {
+	receipt, err := s.workbench.Execute(ctx, editGuard(chat.CancelEdit, req.Id, *req.Body))
+	if err == nil {
+		return webapi.CancelEdit202JSONResponse(mapReceipt(receipt)), nil
+	}
+	detail, status := commandError(err)
+	switch status {
+	case http.StatusBadRequest:
+		return webapi.CancelEdit400JSONResponse(detail), nil
+	case http.StatusConflict:
+		return webapi.CancelEdit409JSONResponse(detail), nil
+	default:
+		return webapi.CancelEdit500JSONResponse(detail), nil
 	}
 }
 

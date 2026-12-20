@@ -41,18 +41,37 @@ type Transport struct {
 	toolPolicies map[string]toolPolicy
 }
 
+// nextRequest builds the exact envelope for the next serial transport call.
+func (t *Transport) nextRequest(method string, params any) map[string]any {
+	return map[string]any{
+		framing.RPCVersionKey: framing.RPCVersion,
+		"id":                  t.nextID + 1,
+		framing.RPCMethodKey:  method,
+		"params":              params,
+	}
+}
+
+// CheckRequest verifies the entire encoded line before reserving a managed turn.
+func (t *Transport) CheckRequest(method string, params any) error {
+	data, err := json.Marshal(t.nextRequest(method, params))
+	if err != nil {
+		return err
+	}
+	if len(data) >= framing.MaxRPCFrame {
+		return executionuc.OverflowError{
+			Cause: fmt.Errorf("request for Codex %s exceeds %d bytes", method, framing.MaxRPCFrame),
+		}
+	}
+	return nil
+}
+
 // Call sends one native request and consumes frames in wire order until its matching response.
 func (t *Transport) Call(
 	ctx context.Context, method string, params any, observe func(framing.Envelope) error,
 ) (jsontext.Value, error) {
+	request := t.nextRequest(method, params)
 	t.nextID++
 	id := t.nextID
-	request := map[string]any{
-		framing.RPCVersionKey: framing.RPCVersion,
-		"id":                  id,
-		framing.RPCMethodKey:  method,
-		"params":              params,
-	}
 	if err := t.writeFrame(ctx, method, request, observe); err != nil {
 		return nil, err
 	}

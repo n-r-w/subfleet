@@ -1458,11 +1458,13 @@ type WebControls struct {
 	CapabilityRevision int64              `json:"capability_revision"`
 	Commands           []WebNativeCommand `json:"commands"`
 	Desired            *WebSelection      `json:"desired,omitempty"`
+	Editing            *bool              `json:"editing,omitempty"`
 	Effective          *WebSelection      `json:"effective,omitempty"`
 
 	// Images Available for ordinary input on the desired (otherwise effective) model.
 	Images           *WebImageLimits     `json:"images,omitempty"`
 	Models           []WebModelChoice    `json:"models"`
+	Overflow         *string             `json:"overflow,omitempty"`
 	Paused           bool                `json:"paused"`
 	Pending          bool                `json:"pending"`
 	Queue            []WebPendingMessage `json:"queue"`
@@ -1513,6 +1515,8 @@ type WebDirectoryListing struct {
 
 // WebEditMessage defines model for WebEditMessage.
 type WebEditMessage struct {
+	EditOwner string `json:"edit_owner"`
+
 	// ImageIds Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all.
 	ImageIds    []string `json:"image_ids"`
 	OperationId string   `json:"operation_id"`
@@ -1655,6 +1659,7 @@ type WebNativeCommand struct {
 
 // WebPauseQueue defines model for WebPauseQueue.
 type WebPauseQueue struct {
+	EditOwner   string `json:"edit_owner"`
 	ItemId      int64  `json:"item_id"`
 	OperationId string `json:"operation_id"`
 
@@ -2341,6 +2346,9 @@ type OpenTaskJSONRequestBody = WebIntent
 
 // QueueMessageMultipartRequestBody defines body for QueueMessage for multipart/form-data ContentType.
 type QueueMessageMultipartRequestBody = WebUploadWebQueuedMessage
+
+// CancelEditJSONRequestBody defines body for CancelEdit for application/json ContentType.
+type CancelEditJSONRequestBody = WebPauseQueue
 
 // PauseQueueJSONRequestBody defines body for PauseQueue for application/json ContentType.
 type PauseQueueJSONRequestBody = WebPauseQueue

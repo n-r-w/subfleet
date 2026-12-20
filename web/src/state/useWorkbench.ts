@@ -18,7 +18,7 @@ export type Draft = {
   images: Attachment[];
   command?: { command: string; epoch: number; capability_revision: number };
 };
-export type Edit = Draft & { item: number; revision: number };
+export type Edit = Draft & { item: number; revision: number; owner?: string };
 export function queueEdit({ id, text, images, revision }: PendingMessage): Edit {
   return { item: id, text, images, revision };
 }
@@ -321,7 +321,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
       // later typing, even a cancel/reopen of the same item with identical text.
       if (accepted || receipt.disposition === 'completed' || waiting) {
         if (intent.kind === 'pause' && receipt.disposition === 'completed') {
-          edits[key] = queueEdit(intent.item);
+          edits[key] = { ...queueEdit(intent.item), owner: op.id };
         } else if (intent.kind === 'edit' && edits[key] === op.source) delete edits[key];
         else if (op.source && drafts[key] === op.source) {
           if (intent.kind === 'workflow' && op.source.images.length)

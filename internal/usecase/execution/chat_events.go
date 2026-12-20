@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 
 	"github.com/samber/mo"
 
@@ -214,9 +215,8 @@ func settlementChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 		c.ActionResult = chat.Failed
 		c.ActionError = "turn ended before delivery"
 	}
-	next := c.Record
-	if msg, claimed := next.State.Claim(false); claimed && !r.State.Stopping {
-		c.Following = mo.Some(begin(next, msg, true))
+	if msg, claimed := c.Record.State.Claim(false); claimed {
+		c.Following = mo.Some(begin(c.Record, msg, true))
 	}
 	return c, nil
 }
@@ -238,10 +238,14 @@ func acceptedChat(r ManagedRecord) ManagedChange {
 }
 
 // Instruction identifies the same reserved item at dispatch and on the first promotion.
-func (r ManagedRecord) Instruction() chat.Item {
+func (r ManagedRecord) Instruction(position int) chat.Item {
+	id := instructionItem
+	if position > 0 {
+		id += ":" + strconv.FormatInt(r.Messages[position].ID, 10)
+	}
 	return chat.Item{
 		AttemptID:   r.State.Version.AttemptID,
-		ID:          instructionItem,
+		ID:          id,
 		ToolID:      "",
 		ToolSubject: "",
 		ToolArgs:    nil,
@@ -295,9 +299,9 @@ func (r *ManagedRecord) resolveTerminalInput() bool {
 func (c *ManagedChange) holdQueue() {
 	r := &c.Record
 	if r.Queued && r.State.Delivery == execution.Preparing {
-		c.Pending = mo.Some(r.Message)
+		c.Restored = r.Messages
 	}
-	c.Pending = r.State.Hold(c.Pending)
+	c.Restored = r.State.Hold(c.Restored)
 }
 
 // failChat marks the conversation failed, revokes its binding, and classifies any unfinished turn.
@@ -363,6 +367,9 @@ func (a *chatActor) replaceCapabilities(r ManagedRecord, caps chat.Capabilities)
 		caps = a.available(caps)
 	}
 	c.Record.State.Controls.Capabilities = caps
+	if c.Record.State.QueueModel() != r.State.QueueModel() {
+		c.Record.State.Controls.EncodedOverflow = ""
+	}
 	return c, nil
 }
 
@@ -377,7 +384,7 @@ func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, err
 		(!caps.Supports(choice) || !caps.Confirms(choice)) {
 		return ManagedChange{}, errSelectionChanged
 	}
-	if err := caps.ImageBudget(caps.Effective.OrEmpty(), false).Check(r.Message.Images); err != nil {
+	if err := caps.ImageBudget(caps.Effective.OrEmpty(), false).CheckGroup(r.Messages); err != nil {
 		return ManagedChange{}, errors.Join(errSelectionChanged, err)
 	}
 	if r.NativeID == "" {
@@ -386,7 +393,7 @@ func inputBarrier(r ManagedRecord, target mo.Option[string]) (ManagedChange, err
 		return ManagedChange{}, ErrStaleHandle
 	}
 	c.Event = execution.InputSent
-	c.Item = r.Instruction()
+	c.Item = r.Instruction(0)
 	c.Record.State.Delivery = execution.Dispatching
 	return c, nil
 }

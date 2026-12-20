@@ -21,6 +21,7 @@ func TestPauseQueue(t *testing.T) {
 		item := s.NewMessage("later", nil)
 		s.Queue = []Message{item}
 		var req Request
+		req.EditOwner = "tab"
 		req.ItemID = item.ID
 		// Act with the wrong revision.
 		_, ok := s.MutateQueue(Pause, req, nil)
@@ -34,11 +35,109 @@ func TestPauseQueue(t *testing.T) {
 			_, ok = s.MutateQueue(Pause, req, nil)
 			// Assert each hold invalidates prior resume decisions, not the edit target.
 			require.True(t, ok)
-			require.True(t, s.Controls.Paused)
+			require.True(t, s.Controls.Held())
 			require.Equal(t, rev, s.Controls.QueueRevision)
 			require.Equal(t, []Message{item}, s.Queue)
 		}
 	}
+}
+
+// TestGroup checks atomic FIFO admission and aggregate limits.
+func TestGroup(t *testing.T) {
+	t.Parallel()
+	// Arrange two ordinary items.
+	var s State
+	s.Status = Ready
+	a, b := s.NewMessage("a", nil), s.NewMessage("b", nil)
+	s.Queue = []Message{a, b}
+	// Act at settlement.
+	_, ok := s.Claim(false)
+	// Assert both items leave together.
+	require.True(t, ok)
+	require.Empty(t, s.Queue)
+	// Arrange a pending group over budget.
+	s.Controls.Capabilities.ImageCounts = map[string]int{"": 1}
+	s.Controls.Capabilities.ImageBytes = MaxTotalBytes
+	a.Images, b.Images = []Image{{}}, []Image{{}}
+	s.Queue = []Message{a, b}
+	// Act and assert neither member leaves.
+	_, ok = s.Claim(false)
+	require.False(t, ok)
+	require.True(t, s.Controls.Paused)
+	require.False(t, s.CanResume())
+	require.Len(t, s.Queue, 2)
+	// Act with a byte limit smaller than the sum but sufficient for each message.
+	s.Controls.Capabilities.ImageCounts[""] = 2
+	s.Controls.Capabilities.ImageBytes = 3
+	s.Queue[0].Images[0].Size = 2
+	s.Queue[1].Images[0].Size = 2
+	// Assert explicit recovery remains blocked until aggregate size fits.
+	require.False(t, s.CanResume())
+	s.Controls.Capabilities.ImageBytes = 4
+	require.True(t, s.CanResume())
+}
+
+// TestEditClaim checks ownership, recovery precedence and strict partitioning.
+func TestEditClaim(t *testing.T) {
+	t.Parallel()
+	for _, stop := range []bool{false, true} {
+		// Arrange an edit during a turn.
+		var s State
+		s.Status = Working
+		a, skill, b := s.NewMessage("a", nil), s.NewMessage("skill", nil), s.NewMessage("b", nil)
+		skill.PromptBound = true
+		s.Queue = []Message{a, skill, b}
+		var req Request
+		req.EditOwner, req.ItemID, req.Revision = "left", a.ID, a.Revision
+		_, ok := s.MutateQueue(Pause, req, nil)
+		require.True(t, ok)
+		// Act from another tab.
+		other := req
+		other.EditOwner = "right"
+		_, ok = s.MutateQueue(Pause, other, nil)
+		// Assert the second tab cannot take over.
+		require.False(t, ok)
+		if stop {
+			s.Hold(nil)
+		}
+		s.Status = Ready
+		// Act by canceling after settlement.
+		result, ok := s.MutateQueue(CancelEdit, req, nil)
+		// Assert Stop fences the old owner; otherwise only A starts.
+		require.Equal(t, !stop, ok)
+		if stop {
+			require.True(t, s.CanResume())
+			continue
+		}
+		require.Equal(t, []Message{a}, result.Claimed)
+		for _, want := range []Message{skill, b} {
+			group, claimed := s.Claim(false)
+			require.True(t, claimed)
+			require.Equal(t, []Message{want}, group)
+		}
+	}
+}
+
+// TestReleasedEdit covers idle expiry between queue pause and Save.
+func TestReleasedEdit(t *testing.T) {
+	t.Parallel()
+	// Arrange an editor whose live handle expired after settlement.
+	var s State
+	s.Status = Released
+	item := s.NewMessage("old", nil)
+	s.Queue = []Message{item}
+	var req Request
+	req.EditOwner, req.ItemID, req.Revision = "tab", item.ID, item.Revision
+	_, ok := s.MutateQueue(Pause, req, nil)
+	require.True(t, ok)
+	// Act after the handle was released.
+	req.Text = "new"
+	result, ok := s.MutateQueue(Edit, req, nil)
+	// Assert eligibility matches explicit idle recovery.
+	require.True(t, ok)
+	require.Len(t, result.Claimed, 1)
+	require.Equal(t, "new", result.Claimed[0].Text)
+	require.Empty(t, s.Queue)
 }
 
 // TestSendReadiness distinguishes recoverable sends from controls requiring a live idle handle.
@@ -91,7 +190,7 @@ func TestSendReadiness(t *testing.T) {
 		require.Equal(t, tc.send, send, tc)
 		require.Equal(t, tc.send, s.CanSelectWorkflow(), tc)
 		require.Equal(t, tc.idle, idle, tc)
-		require.Equal(t, tc.send || tc.status == Working && !tc.stopping && !tc.blocked, resume, tc)
+		require.Equal(t, tc.send, resume, tc)
 		require.Equal(t, tc.send || tc.status == Working && !tc.stopping, selected, tc)
 		require.Equal(t, tc.send, claimed, tc)
 	}

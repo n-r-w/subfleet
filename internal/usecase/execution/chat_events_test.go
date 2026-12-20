@@ -47,6 +47,17 @@ func TestReopenedCapabilities(t *testing.T) {
 	require.Empty(t, duplicate)
 	require.EqualValues(t, 50, ready.Record.State.Controls.Capabilities.ImageBytes)
 	require.False(t, ready.Record.State.Controls.Capabilities.Steer)
+
+	// Arrange an edit completed while reopening the idle session.
+	pending := first.Record
+	item := pending.State.NewMessage("waiting", nil)
+	pending.State.Queue = []chat.Message{item}
+	// Act once the new handle becomes ready.
+	ready, err = a.readyChat(pending)
+	// Assert the unheld message starts without a second operator action.
+	require.NoError(t, err)
+	require.Equal(t, []chat.Message{item}, ready.Record.Messages)
+	require.Equal(t, execution.Preparing, ready.Record.State.Delivery)
 }
 
 // TestStopAfterDispatchKeepsProvisionalChatResumable verifies stopping after dispatch
@@ -55,7 +66,7 @@ func TestStopAfterDispatchKeepsProvisionalChatResumable(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a first send past the barrier with a provisional target and no durable native ID.
-	r := begin(ManagedRecord{}, chat.Message{}, false)
+	r := begin(ManagedRecord{}, []chat.Message{{}}, false)
 	sent, err := inputBarrier(r, mo.Some("provisional-1"))
 	require.NoError(t, err)
 	require.Equal(t, execution.Dispatching, sent.Record.State.Delivery)
@@ -78,7 +89,7 @@ func TestNonResumableSettlementKeepsChatOpenable(t *testing.T) {
 	t.Parallel()
 
 	// Arrange an acknowledged turn with a durable native conversation.
-	r := begin(ManagedRecord{}, chat.Message{}, false)
+	r := begin(ManagedRecord{}, []chat.Message{{}}, false)
 	sent, err := inputBarrier(r, mo.Some("native-1"))
 	require.NoError(t, err)
 	sent.Record.acknowledge()
@@ -158,7 +169,7 @@ func TestStopChatRetained(t *testing.T) {
 	t.Parallel()
 
 	// Arrange an acknowledged in-flight turn on a native conversation.
-	r := begin(ManagedRecord{}, chat.Message{}, false)
+	r := begin(ManagedRecord{}, []chat.Message{{}}, false)
 	sent, err := inputBarrier(r, mo.Some("native-1"))
 	require.NoError(t, err)
 	sent.Record.acknowledge()
@@ -187,7 +198,7 @@ func TestSettlementBeforeEvidenceWake(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a committed tool effect while the input is still dispatching.
-	r := begin(ManagedRecord{}, chat.Message{}, false)
+	r := begin(ManagedRecord{}, []chat.Message{{}}, false)
 	sent, err := inputBarrier(r, mo.Some("native"))
 	require.NoError(t, err)
 	sent.Record.Evidence = true

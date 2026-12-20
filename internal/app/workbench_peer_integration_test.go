@@ -205,10 +205,7 @@ func managedPeer(
 	if scenario == "stop-starting" {
 		submissions = 0
 	}
-	if scenario == "fifo" {
-		submissions = 3
-	}
-	if scenario == "pause" {
+	if scenario == "fifo" || scenario == "pause" {
 		submissions = 5
 	}
 	if scenario == "auto-resume" || scenario == "unsent" || scenario == "effect-first" || scenario == "wake-first" {

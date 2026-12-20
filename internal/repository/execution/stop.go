@@ -126,7 +126,7 @@ func (s *Service) Fence(ctx context.Context, i chat.Intent, reviewed branch.Scop
 		}
 		if scope.Target.Session == "" {
 			prev := state
-			state.Hold(mo.None[chat.Message]())
+			state.Hold(nil)
 			if writeErr := storeControls(ctx, tx, uc.ManagedChange{}, prev, state); writeErr != nil {
 				return state, writeErr
 			}

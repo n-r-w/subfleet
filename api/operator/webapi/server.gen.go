@@ -1468,11 +1468,13 @@ type WebControls struct {
 	CapabilityRevision int64              `json:"capability_revision"`
 	Commands           []WebNativeCommand `json:"commands"`
 	Desired            *WebSelection      `json:"desired,omitempty"`
+	Editing            *bool              `json:"editing,omitempty"`
 	Effective          *WebSelection      `json:"effective,omitempty"`
 
 	// Images Available for ordinary input on the desired (otherwise effective) model.
 	Images           *WebImageLimits     `json:"images,omitempty"`
 	Models           []WebModelChoice    `json:"models"`
+	Overflow         *string             `json:"overflow,omitempty"`
 	Paused           bool                `json:"paused"`
 	Pending          bool                `json:"pending"`
 	Queue            []WebPendingMessage `json:"queue"`
@@ -1523,6 +1525,8 @@ type WebDirectoryListing struct {
 
 // WebEditMessage defines model for WebEditMessage.
 type WebEditMessage struct {
+	EditOwner string `json:"edit_owner"`
+
 	// ImageIds Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all.
 	ImageIds    []string `json:"image_ids"`
 	OperationId string   `json:"operation_id"`
@@ -1665,6 +1669,7 @@ type WebNativeCommand struct {
 
 // WebPauseQueue defines model for WebPauseQueue.
 type WebPauseQueue struct {
+	EditOwner   string `json:"edit_owner"`
 	ItemId      int64  `json:"item_id"`
 	OperationId string `json:"operation_id"`
 
@@ -2295,6 +2300,9 @@ type OpenTaskJSONRequestBody = WebIntent
 // QueueMessageMultipartRequestBody defines body for QueueMessage for multipart/form-data ContentType.
 type QueueMessageMultipartRequestBody = WebUploadWebQueuedMessage
 
+// CancelEditJSONRequestBody defines body for CancelEdit for application/json ContentType.
+type CancelEditJSONRequestBody = WebPauseQueue
+
 // PauseQueueJSONRequestBody defines body for PauseQueue for application/json ContentType.
 type PauseQueueJSONRequestBody = WebPauseQueue
 
@@ -2381,6 +2389,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/web/tasks/{id}/queue)
 	QueueMessage(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/web/tasks/{id}/queue/cancel-edit)
+	CancelEdit(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/web/tasks/{id}/queue/pause)
 	PauseQueue(w http.ResponseWriter, r *http.Request, id string)
@@ -3221,6 +3232,32 @@ func (siw *ServerInterfaceWrapper) QueueMessage(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// CancelEdit operation middleware
+func (siw *ServerInterfaceWrapper) CancelEdit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelEdit(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PauseQueue operation middleware
 func (siw *ServerInterfaceWrapper) PauseQueue(w http.ResponseWriter, r *http.Request) {
 
@@ -3622,6 +3659,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/messages", wrapper.SendMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/open", wrapper.OpenTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue", wrapper.QueueMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/cancel-edit", wrapper.CancelEdit)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/pause", wrapper.PauseQueue)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/resume", wrapper.ResumeQueue)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/web/tasks/{id}/queue/{item}", wrapper.WithdrawMessage)
@@ -5074,6 +5112,71 @@ func (response QueueMessage500JSONResponse) VisitQueueMessageResponse(w http.Res
 	return err
 }
 
+type CancelEditRequestObject struct {
+	Id   string `json:"id"`
+	Body *CancelEditJSONRequestBody
+}
+
+type CancelEditResponseObject interface {
+	VisitCancelEditResponse(w http.ResponseWriter) error
+}
+
+type CancelEdit202JSONResponse WebReceipt
+
+func (response CancelEdit202JSONResponse) VisitCancelEditResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelEdit400JSONResponse WebCommandError
+
+func (response CancelEdit400JSONResponse) VisitCancelEditResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelEdit409JSONResponse WebCommandError
+
+func (response CancelEdit409JSONResponse) VisitCancelEditResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelEdit500JSONResponse WebCommandError
+
+func (response CancelEdit500JSONResponse) VisitCancelEditResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PauseQueueRequestObject struct {
 	Id   string `json:"id"`
 	Body *PauseQueueJSONRequestBody
@@ -5649,6 +5752,9 @@ type StrictServerInterface interface {
 
 	// (POST /api/v1/web/tasks/{id}/queue)
 	QueueMessage(ctx context.Context, request QueueMessageRequestObject) (QueueMessageResponseObject, error)
+
+	// (POST /api/v1/web/tasks/{id}/queue/cancel-edit)
+	CancelEdit(ctx context.Context, request CancelEditRequestObject) (CancelEditResponseObject, error)
 
 	// (POST /api/v1/web/tasks/{id}/queue/pause)
 	PauseQueue(ctx context.Context, request PauseQueueRequestObject) (PauseQueueResponseObject, error)
@@ -6318,6 +6424,39 @@ func (sh *strictHandler) QueueMessage(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(QueueMessageResponseObject); ok {
 		if err := validResponse.VisitQueueMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelEdit operation middleware
+func (sh *strictHandler) CancelEdit(w http.ResponseWriter, r *http.Request, id string) {
+	var request CancelEditRequestObject
+
+	request.Id = id
+
+	var body CancelEditJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CancelEdit(ctx, request.(CancelEditRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelEdit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelEditResponseObject); ok {
+		if err := validResponse.VisitCancelEditResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

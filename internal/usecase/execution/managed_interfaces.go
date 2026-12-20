@@ -74,8 +74,8 @@ type ManagedRecord struct {
 	State         chat.State              // Current durable chat state snapshot.
 	CWD, NativeID string                  // Canonical workspace directory and bound native conversation ID.
 	ProvisionalID mo.Option[string]       // Input target, not a resume target until execution is proven.
-	Message       chat.Message            // Active or claimed user message for this attempt.
-	Queued        bool                    // True when Message was claimed from the pending queue.
+	Messages      []chat.Message          // Ordered, frozen attempt membership.
+	Queued        bool                    // True when the attempt was claimed from the pending queue.
 	Selection     NextSettings            // Settings override frozen when the attempt began.
 	Run           mo.Option[workflow.Run] // Active workflow run attached to the conversation.
 	GitCommonDir  mo.Option[string]       // Shared Git common directory, if inside a repository.
@@ -109,7 +109,8 @@ type ManagedChange struct {
 	Item                      chat.Item                // History item payload emitted with Event.
 	FinishOpen, FinishInput   string                   // Terminal dispositions for pending open or input receipts.
 	Following                 mo.Option[ManagedRecord] // Immediately claimed queued record committed in order.
-	Pending                   mo.Option[chat.Message]  // Queued message inserted, updated, held, or removed.
+	Pending                   mo.Option[chat.Message]  // Touched item for receipt and blob reconciliation.
+	Restored                  []chat.Message           // Definitely unsent members returned to pending.
 	Remove                    bool                     // True to delete Pending from the queue.
 	ActionResult, ActionError string                   // Disposition and diagnostic for the active steer/command.
 	Workflow                  mo.Option[workflow.Run]  // Workflow run replacement committed with the change.

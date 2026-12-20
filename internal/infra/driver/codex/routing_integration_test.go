@@ -335,6 +335,7 @@ done
 	t.Cleanup(func() { _ = h.Close() })
 
 	require.NoError(t, h.Submit(t.Context(), executionuc.Input{
+		Trailing:  nil,
 		AttemptID: 17,
 		Images:    nil,
 		Text:      "hello",
@@ -368,6 +369,7 @@ done
 	// Act on the warm handle with a denied commit, cancellation at ACK and a new active turn.
 	submit := func(ctx context.Context, id int64, prompt string) error {
 		return h.Submit(ctx, executionuc.Input{
+			Trailing:  nil,
 			AttemptID: id,
 			Images:    nil,
 			Text:      prompt,
@@ -403,6 +405,7 @@ done
 		peer, launchErr := svc.Launch(t.Context(), resumedV2, req, events)
 		require.NoError(t, launchErr)
 		input := executionuc.Input{
+			Trailing:  nil,
 			AttemptID: 17,
 			Text:      "hold",
 			Images:    nil,

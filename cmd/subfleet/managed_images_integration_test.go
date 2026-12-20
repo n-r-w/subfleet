@@ -90,7 +90,16 @@ func checkImageEdit(t *testing.T, ctx context.Context, c *operator.ClientWithRes
 	verifyPart(t, ctx, c, id, keep, jpegFile)
 	verifyPart(t, ctx, c, "other", keep, nil)
 	// Act on an empty edit, a foreign reference and a duplicate part.
+	paused, err := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
+		EditOwner:   "tab",
+		OperationId: "hold",
+		ItemId:      first.Id,
+		Revision:    first.Revision,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, paused.JSON202)
 	edit := operator.WebEditMessage{
+		EditOwner:   "tab",
 		OperationId: "edit",
 		Revision:    first.Revision,
 		Text:        "",

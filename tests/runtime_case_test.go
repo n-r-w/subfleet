@@ -160,6 +160,22 @@ func observeDelivery(_ context.Context, _ *runtimeCase, in struct {
 	return harness.ObserveDelivery(in.CWD)
 }
 
+// prepareQueuePeer installs the managed peer with the suite's shared bridge executable.
+func prepareQueuePeer(binary func() (harness.ClientExecutable, error)) step[struct{}] {
+	return func(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
+		client, err := binary()
+		if err != nil {
+			return nil, err
+		}
+		return pi.PrepareQueue(h.dir, client.Path)
+	}
+}
+
+// queueWrites exposes the native prompts for JSONC assertions.
+func queueWrites(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
+	return pi.QueueWrites(h.dir)
+}
+
 // preparePi supplies the embedded RPC script to the Pi fixture.
 func preparePi(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return nil, h.pi.Install(piFixture)

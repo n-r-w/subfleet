@@ -11,7 +11,23 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
+	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
+
+// TestGroupedParts preserves the boundary around an image-only message.
+func TestGroupedParts(t *testing.T) {
+	t.Parallel()
+	// Arrange a text message following a screenshot.
+	var in uc.Input
+	in.Images = []chat.ImageInput{{}}
+	in.Trailing = []uc.Prompt{{Text: "last", Images: nil}}
+	// Act at native encoding.
+	parts := groupParts(in)
+	// Assert the image precedes the second message.
+	require.Len(t, parts, 3)
+	require.Equal(t, "image", parts[1].Type)
+	require.Contains(t, parts[2].Text, "last")
+}
 
 // TestStartReplyCannotReuseTurnIdentity verifies that a fresh native turn cannot alias a retired one.
 func TestStartReplyCannotReuseTurnIdentity(t *testing.T) {

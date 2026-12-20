@@ -167,6 +167,7 @@ func TestStalledHandshakeTimeoutStderrAndIdempotentClose(t *testing.T) {
 	// Act: Submit triggers lazy initialize which must fail within the bounded timeout with live stderr.
 	start := time.Now()
 	submitErr := h.Submit(t.Context(), executionuc.Input{
+		Trailing:  nil,
 		AttemptID: 71,
 		Images:    nil,
 		Text:      "hello",
@@ -339,6 +340,7 @@ func TestFlushBeforeProcessExitAndCancelDrain(t *testing.T) {
 
 	// Act: Submit prompt; peer streams one chunk then crashes.
 	require.NoError(t, h.Submit(t.Context(), executionuc.Input{
+		Trailing:  nil,
 		AttemptID: 71,
 		Images:    nil,
 		Text:      "go",

@@ -45,6 +45,7 @@ func submitWork(
 		closeErr:  nil,
 	}
 	input := Input{
+		Trailing:  nil,
 		AttemptID: attemptID,
 		Images:    nil,
 		Text:      cmd.prompt,

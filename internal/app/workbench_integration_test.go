@@ -452,6 +452,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		inject(`DROP TRIGGER reject_write`)
 		// Act from another tab after the failed barrier.
 		edit, e := upload.EditQueuedMessage(ctx, t, client, id, *queued.JSON202.ItemId, operator.WebEditMessage{
+			EditOwner:   "tab",
 			ImageIds:    []string{},
 			OperationId: "late-edit",
 			Text:        "changed",

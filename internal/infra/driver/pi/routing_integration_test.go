@@ -319,6 +319,7 @@ done
 	// Assert v2 operations (launch, confirmResume, submit, observeRecord, interrupt) execute and settle the turn.
 	require.NoError(t, h.ConfirmResume(t.Context(), req))
 	require.NoError(t, h.Submit(t.Context(), executionuc.Input{
+		Trailing:  nil,
 		AttemptID: 17,
 		Images:    nil,
 		Text:      "hello",
@@ -351,6 +352,7 @@ done
 	// Act on the warm handle with a denied commit, cancellation at ACK and a new active turn.
 	submit := func(ctx context.Context, id int64, prompt string) error {
 		return h.Submit(ctx, executionuc.Input{
+			Trailing:  nil,
 			AttemptID: id,
 			Images:    nil,
 			Text:      prompt,

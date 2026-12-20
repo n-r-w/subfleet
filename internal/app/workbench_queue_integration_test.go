@@ -3,8 +3,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
 	"sync"
 	"testing"
 
@@ -27,6 +30,7 @@ func checkWorkingPause(
 	before := snapshot().Chat
 	item := before.Controls.Queue[0]
 	pause := operator.WebPauseQueue{
+		EditOwner:   "tab",
 		OperationId: "hold",
 		ItemId:      item.Id,
 		Revision:    item.Revision - 1,
@@ -51,7 +55,7 @@ func checkWorkingPause(
 	require.Equal(t, "completed", held.JSON202.Disposition)
 	controls := snapshot().Chat.Controls
 	require.True(t, controls.Paused)
-	require.True(t, controls.CanResume)
+	require.False(t, controls.CanResume)
 	require.Equal(t, before.Controls.QueueRevision+1, controls.QueueRevision)
 	require.Equal(t, before.Controls.Queue, controls.Queue)
 
@@ -72,15 +76,20 @@ func checkWorkingPause(
 
 	// Act with a fresh queue revision.
 	resume.Revision++
-	unpaused, err := c.ResumeQueueWithResponse(ctx, id, resume)
+	blocked, err := c.ResumeQueueWithResponse(ctx, id, resume)
+	require.NoError(t, err)
+	require.NotNil(t, blocked.JSON409)
+	// Act by canceling the owning edit instead of resuming.
+	pause.OperationId = "cancel"
+	unpaused, err := c.CancelEditWithResponse(ctx, id, pause)
 	require.NoError(t, err)
 	require.NotNil(t, unpaused.JSON202, string(unpaused.Body))
 	// Assert the receipt is not attached to the running attempt.
 	require.Equal(t, "completed", unpaused.JSON202.Disposition)
 	require.Nil(t, unpaused.JSON202.AttemptId)
 	require.Nil(t, unpaused.JSON202.Delivery)
-	require.Nil(t, unpaused.JSON202.ItemId)
-	require.Equal(t, new(resume.Revision+1), unpaused.JSON202.Revision)
+	require.Equal(t, new(item.Id), unpaused.JSON202.ItemId)
+	require.Equal(t, new(item.Revision), unpaused.JSON202.Revision)
 	after := snapshot().Chat
 	require.False(t, after.Controls.Paused)
 	require.Equal(t, before.AttemptId, after.AttemptId)
@@ -126,6 +135,7 @@ func checkQueue(
 	require.Less(t, remove, d)
 	for _, local := range []string{" /stop ", "/new", "/workflow", ""} {
 		bad, e := upload.EditQueuedMessage(ctx, t, c, id, b, operator.WebEditMessage{
+			EditOwner:   "tab",
 			ImageIds:    []string{},
 			OperationId: "bad",
 			Revision:    1,
@@ -135,11 +145,20 @@ func checkQueue(
 		require.NotNil(t, bad.JSON400)
 	}
 	// Act from two tabs against the same item revision.
+	hold, err := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
+		EditOwner:   "tab",
+		OperationId: "initial-edit",
+		ItemId:      b,
+		Revision:    1,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, hold.JSON202)
 	var wg sync.WaitGroup
 	statuses := make(chan int, 2)
 	for _, op := range []string{"left", "right"} {
 		wg.Go(func() {
 			r, e := upload.EditQueuedMessage(ctx, t, c, id, b, operator.WebEditMessage{
+				EditOwner:   "tab",
 				ImageIds:    []string{},
 				OperationId: op,
 				Text:        "B2",
@@ -180,6 +199,21 @@ func checkQueue(
 		select {
 		case next := <-submitted:
 			require.Equal(t, text, next.Text)
+			if text == "B2" {
+				want := []uc.Prompt{{Text: "D", Images: nil}}
+				if scenario == "pause" {
+					want = append(want, uc.Prompt{
+						Text:   "E",
+						Images: nil,
+					})
+				}
+				require.Equal(t, want, next.Trailing)
+			} else if text == "H" {
+				require.Len(t, next.Trailing, 1)
+				require.Equal(t, "I2", next.Trailing[0].Text)
+				require.Len(t, next.Trailing[0].Images, 1)
+				require.NotEmpty(t, next.Trailing[0].Images[0].Data)
+			}
 			require.NoError(
 				t,
 				uc.NewBarrierEvent(uc.GuidedInputSent, 1).ForAttempt(next.AttemptID).Publish(ctx, open.events),
@@ -224,6 +258,7 @@ func checkQueue(
 	}
 	// Assert settlement and B's claim are inseparable; no late edit can reach the driver.
 	late, e := upload.EditQueuedMessage(ctx, t, c, id, b, operator.WebEditMessage{
+		EditOwner:   "tab",
 		ImageIds:    []string{},
 		OperationId: "late",
 		Revision:    2,
@@ -233,6 +268,7 @@ func checkQueue(
 	require.NotNil(t, late.JSON409)
 	// Act after the head was claimed.
 	tooLate, err := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
+		EditOwner:   "tab",
 		OperationId: "late-pause",
 		ItemId:      b,
 		Revision:    2,
@@ -244,11 +280,21 @@ func checkQueue(
 
 	// Act with a competing save against the next claim. Either ordering must match delivery.
 	active := receive("B2")
+	f := appendItem("F")
+	paused, err := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
+		EditOwner:   "tab",
+		OperationId: "edit-race",
+		ItemId:      f,
+		Revision:    1,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, paused.JSON202)
 	wg.Go(func() {
-		saved, err := upload.EditQueuedMessage(ctx, t, c, id, d, operator.WebEditMessage{
+		saved, err := upload.EditQueuedMessage(ctx, t, c, id, f, operator.WebEditMessage{
+			EditOwner:   "tab",
 			ImageIds:    []string{},
 			OperationId: "race",
-			Text:        "D2",
+			Text:        "F2",
 			Revision:    1,
 		})
 		if err != nil {
@@ -259,13 +305,15 @@ func checkQueue(
 	})
 	finish(active, nil)
 	wg.Wait()
-	expected := map[int]string{202: "D2", 409: "D"}[<-statuses]
-	require.NotEmpty(t, expected)
+	require.Equal(t, 202, <-statuses)
+	expected := "F2"
 	last := receive(expected)
 	if scenario == "pause" {
 		// Act by holding the last queued item before the current turn succeeds.
+		appendItem("G")
 		item := snapshot().Chat.Controls.Queue[0]
 		hold, err := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
+			EditOwner:   "tab",
 			OperationId: "edit-hold",
 			ItemId:      item.Id,
 			Revision:    item.Revision,
@@ -286,9 +334,60 @@ func checkQueue(
 		require.NoError(t, err)
 		require.NotNil(t, resume.JSON202)
 		require.Equal(t, new(item.Id), resume.JSON202.ItemId)
-		finish(receive("E"), nil)
+		finish(receive("G"), nil)
 	} else {
+		// Arrange an idle Save that changes the second member, not the receipt's attempt.
+		publishModel(t, ctx, open, 3, "vision", 1)
+		appendItem("H")
+		i := appendItem("I")
+		hold := operator.WebPauseQueue{
+			EditOwner:   "idle",
+			OperationId: "hold-I",
+			ItemId:      i,
+			Revision:    1,
+		}
+		pausedI, e := c.PauseQueueWithResponse(ctx, id, hold)
+		require.NoError(t, e)
+		require.NotNil(t, pausedI.JSON202)
 		finish(last, nil)
+		var data bytes.Buffer
+		require.NoError(t, png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))))
+		edit := operator.WebEditMessage{
+			EditOwner:   hold.EditOwner,
+			OperationId: "save-I",
+			Text:        "I2",
+			ImageIds:    []string{""},
+			Revision:    1,
+		}
+		// Act twice as if the first response was lost.
+		for range 2 {
+			saved, saveErr := upload.EditQueuedMessage(ctx, t, c, id, i, edit, data.Bytes())
+			require.NoError(t, saveErr)
+			// Assert the edit stays complete independently of native delivery.
+			require.NotNil(t, saved.JSON202, string(saved.Body))
+			require.Equal(t, new(i), saved.JSON202.ItemId)
+			require.Equal(t, new(int64(2)), saved.JSON202.Revision)
+			require.Nil(t, saved.JSON202.AttemptId)
+			require.Equal(t, "completed", saved.JSON202.Disposition)
+		}
+		next := receive("H")
+		require.Empty(t, snapshot().Chat.Controls.Queue)
+		// Arrange a second idle release with no content mutation.
+		hold.ItemId, hold.OperationId, hold.EditOwner = appendItem("J"), "hold-J", "cancel-owner"
+		p, e := c.PauseQueueWithResponse(ctx, id, hold)
+		require.NoError(t, e)
+		require.NotNil(t, p.JSON202)
+		finish(next, nil)
+		// Act by canceling and replaying the release.
+		hold.OperationId = "cancel-J"
+		for range 2 {
+			canceled, cancelErr := c.CancelEditWithResponse(ctx, id, hold)
+			require.NoError(t, cancelErr)
+			require.NotNil(t, canceled.JSON202)
+			require.Nil(t, canceled.JSON202.AttemptId)
+		}
+		// Assert only the new message starts.
+		finish(receive("J"), nil)
 	}
 	view := snapshot()
 	require.True(t, view.Chat.CanSend)
@@ -302,7 +401,8 @@ func checkQueue(
 		}
 	}
 	require.Equal(t, "B2", byID[b])
-	require.Equal(t, expected, byID[d])
+	require.Equal(t, "D", byID[d])
+	require.Equal(t, expected, byID[f])
 	require.NotContains(t, byID, remove)
 }
 

@@ -44,6 +44,7 @@ function QueueEdit({
       item: edit.item,
       images: files,
       body: {
+        edit_owner: edit.owner ?? '',
         revision: edit.revision,
         text: edit.text,
         image_ids: edit.images.map((img) => ('file' in img ? '' : img.id)),

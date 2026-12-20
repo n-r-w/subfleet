@@ -455,6 +455,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/tasks/{id}/queue/cancel-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CancelEdit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/tasks/{id}/queue/pause": {
         parameters: {
             query?: never;
@@ -1182,6 +1198,8 @@ export interface components {
             /** Format: int64 */
             queue_revision: number;
             paused: boolean;
+            editing?: boolean;
+            overflow?: string;
             can_resume: boolean;
             can_queue: boolean;
             can_steer: boolean;
@@ -1223,6 +1241,7 @@ export interface components {
             entries: components["schemas"]["WebDirectoryEntry"][];
         };
         WebEditMessage: {
+            edit_owner: string;
             /** @description Final order: an existing part ID of this item or "" for the next uploaded file. [] removes all. */
             image_ids: string[];
             /** Format: int64 */
@@ -1348,6 +1367,7 @@ export interface components {
             source: string;
         };
         WebPauseQueue: {
+            edit_owner: string;
             /** Format: int64 */
             item_id: number;
             /**
@@ -3256,6 +3276,59 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["WebUpload<WebQueuedMessage>"];
+            };
+        };
+        responses: {
+            /** @description The request has been accepted for processing, but processing has not yet completed. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebReceipt"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCommandError"];
+                };
+            };
+        };
+    };
+    CancelEdit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebPauseQueue"];
             };
         };
         responses: {

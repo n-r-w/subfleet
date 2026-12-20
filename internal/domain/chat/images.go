@@ -72,6 +72,15 @@ func (limits ImageLimits) Check(images []Image) error {
 	return nil
 }
 
+// CheckGroup applies one image allowance across all members.
+func (limits ImageLimits) CheckGroup(group []Message) error {
+	var images []Image
+	for _, m := range group {
+		images = append(images, m.Images...)
+	}
+	return limits.Check(images)
+}
+
 // ResolveImages resolves edit references only against the specified pending item.
 func (s State) ResolveImages(kind string, r Request) ([]Image, error) {
 	if len(r.Images) == 0 {

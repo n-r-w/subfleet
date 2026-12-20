@@ -13,6 +13,15 @@ import (
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
+// groupParts preserves per-message image order within one user item.
+func groupParts(input executionuc.Input) []inputPart {
+	parts := make([]inputPart, 0, 1+len(input.Trailing)+len(input.Images))
+	for _, m := range input.Prompts() {
+		parts = append(parts, inputParts(m.Text, m.Images)...)
+	}
+	return parts
+}
+
 // SubmitManaged never infers steering from a busy thread. The RPC reply gives
 // the turn ID; the user item proves which client message actually entered it.
 func (s *State) SubmitManaged(handleCtx, ctx context.Context, input executionuc.Input) error {
@@ -29,7 +38,7 @@ func (s *State) SubmitManaged(handleCtx, ctx context.Context, input executionuc.
 	delivery := userDelivery{
 		AttemptID: input.AttemptID,
 		ClientID:  client.String(),
-		Content:   inputParts(input.Text, input.Images),
+		Content:   groupParts(input),
 	}
 	method, params := s.turnRequest(delivery, "")
 	const application = "application"
@@ -37,10 +46,8 @@ func (s *State) SubmitManaged(handleCtx, ctx context.Context, input executionuc.
 	params["additionalContext"] = map[string]any{
 		launch.ServerName: map[string]string{"kind": application, "value": input.Context},
 	}
-	if len(input.Images) > 0 {
-		if decodeErr := checkFrame(params); decodeErr != nil {
-			return decodeErr
-		}
+	if checkErr := s.Transport.CheckRequest(method, params); checkErr != nil {
+		return checkErr
 	}
 	// A fresh thread may have no rollout yet. Save its identity before a tool
 	// can run, but let execution evidence authorize continuation.

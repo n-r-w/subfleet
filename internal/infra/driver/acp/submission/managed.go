@@ -2,6 +2,7 @@ package submission
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -26,21 +27,36 @@ func (s *State) submitManaged(ctx context.Context, sessionID string, input execu
 	if contextText != "" {
 		blocks = append(blocks, textBlock(fmt.Sprintf(instructionsFormat, contextText)))
 	}
-	if input.Text != "" {
-		blocks = append(blocks, textBlock(input.Text))
+	for _, m := range input.Prompts() {
+		if m.Text != "" {
+			blocks = append(blocks, textBlock(m.Text))
+		}
+		blocks = appendImageBlocks(blocks, m.Images)
 	}
-	blocks = appendImageBlocks(blocks, input.Images)
+	id := s.NextID()
+	params := promptParams{
+		SessionID: sessionID,
+		Prompt:    blocks,
+	}
+	request := framing.Request{
+		Version: framing.RPCVersion,
+		ID:      id,
+		Method:  framing.MethodSessionPrompt,
+		Params:  params,
+	}
+	data, encodeErr := json.Marshal(request)
+	if encodeErr != nil {
+		return encodeErr
+	}
+	if len(data) >= framing.MaxRPCFrame {
+		return executionuc.OverflowError{Cause: fmt.Errorf("ACP prompt exceeds %d bytes", framing.MaxRPCFrame)}
+	}
 	barrier := executionuc.NewBarrierEvent(executionuc.GuidedInputSent, s.Epoch).ForAttempt(input.AttemptID)
 	if err := s.Emit(ctx, barrier); err != nil {
 		return err
 	}
 	s.BeforeTurn()
 	s.Coalescer.Reset()
-	id := s.NextID()
-	params := promptParams{
-		SessionID: sessionID,
-		Prompt:    blocks,
-	}
 	if err := framing.WriteRequest(ctx, s.Write, id, framing.MethodSessionPrompt, params); err != nil {
 		return err
 	}

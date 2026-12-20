@@ -162,7 +162,9 @@ func taskSlice(
  LEFT JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id
  LEFT JOIN managed_operations op ON m.kind='` + string(execution.TurnSteered) + `'
  AND op.id=m.item_id AND op.owner=m.owner
- LEFT JOIN managed_messages msg ON msg.owner=i.owner AND msg.id=i.message_id
+ LEFT JOIN managed_members g ON m.kind='input_sent' AND g.owner=m.owner
+ AND g.attempt_id=m.attempt_id AND g.item_id=m.item_id
+ LEFT JOIN managed_messages msg ON msg.owner=g.owner AND msg.id=g.message_id
  LEFT JOIN managed_calls t ON t.id=a.call_id
  WHERE a.task_id=? AND ((a.call_id IS NOT NULL AND (? OR a.phase='tool_call' OR t.tool NOT IN ` + verifiedTools + `))
  OR m.id IS NOT NULL OR a.run_id IS NOT NULL OR x.kind IN ` + settlementKinds + `

@@ -241,6 +241,8 @@ func TestRuntimeCases(t *testing.T) {
 		"ObserveCodex":               bindTo(codexFixture, (*codex.Fixture).Observe),
 		"ObserveCodexProbes":         bindTo(codexFixture, (*codex.Fixture).ObserveProbes),
 		"PreparePi":                  bind(preparePi),
+		"PrepareQueuePeer":           bind(prepareQueuePeer(binary)),
+		"QueueWrites":                bind(queueWrites),
 		"PreparePiIntent":            bindTo(piFixture, (*pi.Fixture).PrepareIntent),
 		"AwaitWorkflowRead":          bindTo(piFixture, (*pi.Fixture).AwaitWorkflowRead),
 		"AwaitMCPProgress":           bindTo(clients, (*mcp.Clients).AwaitProgress),

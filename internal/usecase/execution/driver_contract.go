@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
@@ -112,12 +113,47 @@ type LaunchRequest struct {
 	Observation string // Last persisted observation cursor for continuation.
 }
 
+// Prompt associates one message body with its ordered attachments.
+type Prompt struct {
+	Text   string            // Operator text, possibly empty.
+	Images []chat.ImageInput // Only this message's images.
+}
+
+// OverflowError guarantees a native size rejection before dispatch.
+type OverflowError struct {
+	Cause error // Original encoder diagnostic.
+}
+
+// Error exposes the native diagnostic.
+func (e OverflowError) Error() string { return e.Cause.Error() }
+
+// Unwrap retains the original error chain.
+func (e OverflowError) Unwrap() error { return e.Cause }
+
 // Input keeps task context separate until the backend recognizes native commands.
 type Input struct {
+	Trailing  []Prompt          // Remaining messages after Text and Images, in FIFO order.
 	Images    []chat.ImageInput // Image attachments resolved for managed inputs.
 	AttemptID int64             // Attempt identifier for correlating driver barriers.
 	Text      string            // User or caller prompt body.
 	Context   string            // Workflow guidance prepended for non-command prompts.
+}
+
+// Prompts marks grouped boundaries even where the following member has no text.
+func (in Input) Prompts() []Prompt {
+	const label = "Message %d:\n%s"
+	group := make([]Prompt, 1, len(in.Trailing)+1)
+	group[0] = Prompt{
+		Text:   in.Text,
+		Images: in.Images,
+	}
+	group = append(group, in.Trailing...)
+	if len(group) > 1 {
+		for i := range group {
+			group[i].Text = fmt.Sprintf(label, i+1, group[i].Text)
+		}
+	}
+	return group
 }
 
 // Message pairs the wire text with the input barrier that records whether it includes task context.

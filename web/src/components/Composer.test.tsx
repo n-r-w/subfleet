@@ -205,7 +205,12 @@ describe('Managed composer', () => {
         expect(posts).toEqual([
           [
             'tasks/orch-alpha/queue/pause',
-            { operation_id: expect.any(String), item_id: 5, revision: 7 },
+            {
+              operation_id: expect.any(String),
+              edit_owner: expect.any(String),
+              item_id: 5,
+              revision: 7,
+            },
           ],
         ]),
       );
@@ -300,7 +305,13 @@ describe('Managed composer', () => {
     await waitFor(() =>
       expect(mutations[0]).toEqual([
         'tasks/orch-alpha/queue/5',
-        { operation_id: expect.any(String), text: 'Edit', revision: 8, image_ids: ['a/b'] },
+        {
+          operation_id: expect.any(String),
+          edit_owner: '',
+          text: 'Edit',
+          revision: 8,
+          image_ids: ['a/b'],
+        },
       ]),
     );
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Remove' })[0]).toBeEnabled());
@@ -357,6 +368,7 @@ describe('Managed composer', () => {
       expect(sent[0]).toEqual({
         operation_id: expect.any(String),
         text: 'Replace',
+        edit_owner: '',
         revision: 7,
         image_ids: ['a/b', ''],
       }),
