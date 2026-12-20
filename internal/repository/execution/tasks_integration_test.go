@@ -376,7 +376,8 @@ func TestNestedWaitHistory(t *testing.T) {
 			SessionID: mo.Some(parent.ID),
 			Token:     token,
 		},
-		Binding: mo.None[delegation.ManagedBinding](),
+		Binding:    mo.None[delegation.ManagedBinding](),
+		WaitPolicy: delegation.WaitPolicy{},
 	}
 	seedOperatorSession(t, writer, "done", "reviewer", "/child", execution.Idle, time.Now())
 	seedOperatorSession(t, writer, "busy", "reviewer", "/child", execution.Running, time.Now())
@@ -423,7 +424,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	req := mcpcontroller.WaitRequest{
 		LocalIDs: []string{"sf-2", "sf-1"},
 		Any:      true,
-		Timeout:  time.Second,
+		Timeout:  mo.Some(time.Second),
 	}
 	var observed bool
 	result, err := tools.WaitSubagents(ctx, creds, req, func(_ context.Context, _ mcpcontroller.WaitProgress) {
@@ -479,7 +480,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	}
 	readUpdates(2)
 	// Act with an expired observation; a later target change must not rewrite either return.
-	req.Any, req.Timeout = false, time.Nanosecond
+	req.Any, req.Timeout = false, mo.Some(time.Nanosecond)
 	result, err = tools.WaitSubagents(ctx, creds, req, nil)
 	require.NoError(t, err)
 	require.True(t, result.TimedOut)
@@ -540,7 +541,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.Empty(t, marks)
 
 	// Act with a verified but invalid target after draining the stream.
-	req.LocalIDs, req.Timeout = []string{"sf-999"}, time.Second
+	req.LocalIDs, req.Timeout = []string{"sf-999"}, mo.Some(time.Second)
 	_, err = tools.WaitSubagents(ctx, creds, req, nil)
 	require.Error(t, err)
 	readUpdates(6)

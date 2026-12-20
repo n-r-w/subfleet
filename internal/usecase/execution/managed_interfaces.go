@@ -3,6 +3,7 @@ package execution
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/samber/mo"
 
@@ -23,6 +24,11 @@ type ManagedDriver interface {
 	ValidateSaved(PreparedLaunch) error
 	PrepareResume(context.Context, PreparedLaunch, string) (PreparedLaunch, error)
 	OpenManaged(context.Context, PreparedLaunch, ManagedOpen, chan<- DriverEvent) (AgentHandle, error)
+}
+
+// WaitLimitedDriver optionally declares a safe timeout for waits on a managed bridge.
+type WaitLimitedDriver interface {
+	ManagedWaitLimit(prepared PreparedLaunch) mo.Option[time.Duration]
 }
 
 // ManagedOpen supplies the proof only to the scoped bridge, never to the prompt.

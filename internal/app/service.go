@@ -74,7 +74,7 @@ const (
 
 // Service owns the listener, optional dedicated web listener, MCP server and SQLite state for one daemon run.
 //
-//go:generate go tool mockgen -destination=managed_mock_test.go -package=app -build_constraint=integration github.com/n-r-w/subfleet/internal/usecase/execution ManagedDriver,AgentHandle,ManagedCommander,ManagedSelector,ManagedRetainable
+//go:generate go tool mockgen -destination=managed_mock_test.go -package=app -build_constraint=integration github.com/n-r-w/subfleet/internal/usecase/execution ManagedDriver,AgentHandle,ManagedCommander,ManagedSelector,ManagedRetainable,WaitLimitedDriver
 type Service struct {
 	executor *executionuc.Service
 	// listener is the bound primary IPv4 loopback TCP listener.

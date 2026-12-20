@@ -28,7 +28,8 @@ func TestServiceDelegation(t *testing.T) {
 			SessionID: mo.None[string](),
 			Token:     "sfo_tok",
 		},
-		Binding: mo.None[delegation.ManagedBinding](),
+		Binding:    mo.None[delegation.ManagedBinding](),
+		WaitPolicy: delegation.WaitPolicy{},
 	}
 	actor := testStandaloneActor()
 
@@ -113,6 +114,33 @@ func TestServiceDelegation(t *testing.T) {
 		assert.Equal(t, views, gotViews)
 	})
 
+	t.Run("over-limit wait does not start a journal entry", func(t *testing.T) {
+		t.Parallel()
+		// Arrange a verified managed caller with a finite observation window.
+		m := newTestMocks(t)
+		caller := mcpcontroller.Caller{
+			Credentials: delegation.Credentials{
+				SessionID: mo.None[string](),
+				Token:     managedMarker,
+			},
+			Binding: mo.Some(delegation.ManagedBinding{
+				Owner: "orch-1",
+				Epoch: 1,
+			}),
+			WaitPolicy: delegation.NewWaitPolicy(mo.Some(150 * time.Second)),
+		}
+
+		// Act by requesting just over the host ceiling.
+		_, err := m.service.WaitSubagents(t.Context(), caller, mcpcontroller.WaitRequest{
+			LocalIDs: []string{"local-1"},
+			Any:      false,
+			Timeout:  mo.Some(150*time.Second + time.Nanosecond),
+		}, nil)
+
+		// Assert the policy rejection without a journal or status call.
+		require.ErrorIs(t, err, delegation.WaitTimeoutError{Policy: caller.WaitPolicy})
+	})
+
 	t.Run("wait subagents translates progress callback", func(t *testing.T) {
 		t.Parallel()
 		// Arrange verified actor and a wait call that emits progress.
@@ -120,11 +148,16 @@ func TestServiceDelegation(t *testing.T) {
 		req := mcpcontroller.WaitRequest{
 			LocalIDs: []string{"local-1"},
 			Any:      false,
-			Timeout:  time.Second,
+			Timeout:  mo.None[time.Duration](),
 		}
 		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds.Credentials).Return(actor, nil)
 		var invocationID string
-		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), Invocation{
+			Tool:     delegation.Wait,
+			LocalIDs: req.LocalIDs,
+			Any:      req.Any,
+			Timeout:  30 * time.Minute,
+		}).
 			Do(func(_ context.Context, _ CallOwner, id string, _ Invocation) { invocationID = id })
 		m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Cond(func(id string) bool {
 			return id != "" && id == invocationID
@@ -132,7 +165,11 @@ func TestServiceDelegation(t *testing.T) {
 			return completion.Wait.IsSome() && !completion.Canceled && completion.Diagnostic == ""
 		}))
 		m.signals.EXPECT().CallCommitted("orch-1").Times(2)
-		m.status.EXPECT().Wait(gomock.Any(), "orch-1", WaitRequest(req), gomock.Not(gomock.Nil())).
+		m.status.EXPECT().Wait(gomock.Any(), "orch-1", WaitRequest{
+			LocalIDs: req.LocalIDs,
+			Any:      req.Any,
+			Timeout:  30 * time.Minute,
+		}, gomock.Not(gomock.Nil())).
 			DoAndReturn(func(
 				ctx context.Context,
 				_ string,
@@ -259,11 +296,15 @@ func TestServiceDelegation(t *testing.T) {
 				req := mcpcontroller.WaitRequest{
 					LocalIDs: []string{"local-1"},
 					Any:      false,
-					Timeout:  time.Second,
+					Timeout:  mo.Some(time.Second),
 				}
 				m.orchestrators.EXPECT().VerifyOrchestrator(ctx, creds.Credentials).Return(actor, nil)
 				m.calls.EXPECT().BeginCall(ctx, gomock.Any(), gomock.Any(), gomock.Any())
-				m.status.EXPECT().Wait(ctx, "orch-1", WaitRequest(req), gomock.Nil()).DoAndReturn(
+				m.status.EXPECT().Wait(ctx, "orch-1", WaitRequest{
+					LocalIDs: req.LocalIDs,
+					Any:      req.Any,
+					Timeout:  time.Second,
+				}, gomock.Nil()).DoAndReturn(
 					func(_ context.Context, _ string, _ WaitRequest, _ func(context.Context, WaitProgress)) (WaitResult, error) {
 						if tc.cancelWith != nil {
 							cancel(tc.cancelWith)

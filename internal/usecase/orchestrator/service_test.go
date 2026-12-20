@@ -227,8 +227,13 @@ func TestRetiredDiscovery(t *testing.T) {
 		HasSessions: false,
 		HasRuns:     false,
 	}, nil).Times(2)
+	// Act by setting the ceiling on the initial live listing before any retry.
+	limit := mo.Some(150 * time.Second)
+	issued.SetWaitLimit(limit)
 	abandoned, err := service.VerifyBinding(t.Context(), issued.Proof)
+	// Assert the authenticated attempt receives its ceiling.
 	require.NoError(t, err)
+	require.Equal(t, limit, abandoned.MaxWait)
 	// Act by replacing the bridge while its authenticated listing is in flight.
 	replacement, ok := issued.RetryProof()
 	require.True(t, ok)
@@ -243,8 +248,10 @@ func TestRetiredDiscovery(t *testing.T) {
 	require.Error(t, err)
 	caller, err := service.VerifyBinding(t.Context(), replacement)
 	require.NoError(t, err)
-	// Act by releasing before the SDK has finished listing.
+	require.Equal(t, limit, caller.MaxWait)
+	// Act by releasing before the SDK has finished listing and sending late updates.
 	issued.Retire()
+	issued.SetWaitLimit(mo.Some(time.Minute))
 	caller.ToolsListed([]string{"init"})
 	// Assert neither readiness nor verification survives release.
 	select {
@@ -277,6 +284,9 @@ func TestRetryProofAfterDiscoveryRotatesAttempt(t *testing.T) {
 	firstCaller, err := service.VerifyBinding(t.Context(), issued.Proof)
 	require.NoError(t, err)
 	firstCaller.ToolsListed([]string{"init"})
+	// Set a ceiling after discovery has already cleared the one-shot callback.
+	limit := mo.Some(150 * time.Second)
+	issued.SetWaitLimit(limit)
 	select {
 	case <-issued.Ready:
 	default:
@@ -301,6 +311,7 @@ func TestRetryProofAfterDiscoveryRotatesAttempt(t *testing.T) {
 	// Act by completing discovery on attempt #2 with the rotated proof.
 	secondCaller, err := service.VerifyBinding(t.Context(), replacement)
 	require.NoError(t, err)
+	require.Equal(t, limit, secondCaller.MaxWait)
 	secondCaller.ToolsListed([]string{"init", "workflow_find"})
 
 	// Assert attempt #2 inventory is returned without panicking on the already-closed Ready channel.

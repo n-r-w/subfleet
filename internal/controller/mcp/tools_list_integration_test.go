@@ -564,6 +564,7 @@ func TestListToolsAnnotationsAndWaitSchema(t *testing.T) {
 		HasRuns:     false,
 		HasSessions: false,
 		ToolsListed: func([]string) {},
+		WaitPolicy:  delegation.WaitPolicy{},
 	}, nil).AnyTimes()
 
 	service := New(usecase, "v0.2.0")
@@ -665,7 +666,7 @@ func TestListToolsAnnotationsAndWaitSchema(t *testing.T) {
 	require.Equal(t, 1, schema.Properties.SessionIDs.MinItems)
 	require.Equal(t, []string{waitAll, waitAny}, schema.Properties.Mode.Enum)
 	require.Equal(t, waitAll, schema.Properties.Mode.Default)
-	require.Equal(t, defaultWaitSeconds, schema.Properties.TimeoutSeconds.Default)
+	require.Equal(t, 1800, schema.Properties.TimeoutSeconds.Default)
 	require.NotNil(t, schema.Properties.TimeoutSeconds.ExclusiveMinimum)
 	require.Zero(t, *schema.Properties.TimeoutSeconds.ExclusiveMinimum)
 }

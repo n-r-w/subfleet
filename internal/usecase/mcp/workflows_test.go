@@ -27,7 +27,8 @@ func TestServiceWorkflowsDisabled(t *testing.T) {
 			SessionID: mo.None[string](),
 			Token:     "sfo_tok",
 		},
-		Binding: mo.None[delegation.ManagedBinding](),
+		Binding:    mo.None[delegation.ManagedBinding](),
+		WaitPolicy: delegation.WaitPolicy{},
 	}
 	m.catalog.EXPECT().WorkflowCatalog().Return(testWorkflowCatalog(false)).Times(6)
 
@@ -68,14 +69,16 @@ func TestServiceWorkflowOperations(t *testing.T) {
 			SessionID: mo.None[string](),
 			Token:     "sfo_tok",
 		},
-		Binding: mo.None[delegation.ManagedBinding](),
+		Binding:    mo.None[delegation.ManagedBinding](),
+		WaitPolicy: delegation.WaitPolicy{},
 	}
 	delegatedCreds := mcpcontroller.Caller{
 		Credentials: delegation.Credentials{
 			SessionID: delegated.SessionID,
 			Token:     "",
 		},
-		Binding: mo.None[delegation.ManagedBinding](),
+		Binding:    mo.None[delegation.ManagedBinding](),
+		WaitPolicy: delegation.WaitPolicy{},
 	}
 
 	t.Run("list workflows uses single catalog snapshot", func(t *testing.T) {

@@ -95,7 +95,8 @@ func TestInitFormatsEmbeddedCatalogsAndEmptyArrays(t *testing.T) {
 					SessionID: tc.boundID,
 					Token:     "",
 				},
-				Binding: mo.None[delegation.ManagedBinding](),
+				Binding:    mo.None[delegation.ManagedBinding](),
+				WaitPolicy: delegation.WaitPolicy{},
 			}, mo.None[string]()).Return(tc.initResult, nil)
 
 			service := New(usecase, "v0.2.0")

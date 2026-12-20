@@ -24,6 +24,22 @@ const (
 	discoveryTool = "init"
 )
 
+// ManagedWaitLimit reads the ceiling from the profile that owns the prepared launch.
+func (s *Service) ManagedWaitLimit(prepared executionuc.PreparedLaunch) mo.Option[time.Duration] {
+	snapshot, err := decodeLaunchSnapshot(prepared.Snapshot)
+	if err != nil {
+		return mo.None[time.Duration]()
+	}
+	reg, err := s.lookupProfile(snapshot.Profile)
+	if err != nil {
+		return mo.None[time.Duration]()
+	}
+	if limited, ok := reg.Profile.(WaitLimitedProfile); ok {
+		return limited.ManagedWaitLimit()
+	}
+	return mo.None[time.Duration]()
+}
+
 // OpenManaged starts the protocol without user input. An empty inherited binding
 // suppresses installed hooks and rejects unrelated bridges: only the injected
 // session server receives the actual proof and can satisfy discovery.

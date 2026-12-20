@@ -32,7 +32,7 @@ type Invocation struct {
 	LocalIDs []string
 	// Any reports whether a wait call returns on the first settled session.
 	Any bool
-	// Timeout is the requested wait duration, if applicable.
+	// Timeout is the effective wait duration, if applicable.
 	Timeout time.Duration
 }
 
@@ -83,6 +83,8 @@ type VerifiedBinding struct {
 	HasRuns bool
 	// ToolsListed records the tool names exposed during MCP tools/list discovery.
 	ToolsListed func([]string)
+	// MaxWait is the optional host ceiling of the live bridge.
+	MaxWait mo.Option[time.Duration]
 }
 
 // SessionCall identifies the owner and the verified invocation, if journaled.

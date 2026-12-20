@@ -51,7 +51,8 @@ func TestConnectionBinding(t *testing.T) {
 						SessionID: boundID,
 						Token:     "",
 					},
-					Binding: mo.None[delegation.ManagedBinding](),
+					Binding:    mo.None[delegation.ManagedBinding](),
+					WaitPolicy: delegation.WaitPolicy{},
 				}, mo.None[string]()).Return(Initialization{
 					Token:     token,
 					Subagents: nil,
@@ -154,6 +155,7 @@ func TestManagedPrincipalBinding(t *testing.T) {
 			HasRuns:     false,
 			HasSessions: false,
 			ToolsListed: func([]string) {},
+			WaitPolicy:  delegation.WaitPolicy{},
 		}, nil).AnyTimes()
 	}
 	service := New(usecase, "test")

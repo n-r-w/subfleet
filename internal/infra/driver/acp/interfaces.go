@@ -6,6 +6,8 @@ import (
 	"encoding/json/jsontext"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
@@ -179,6 +181,11 @@ type SessionOpener interface {
 // TurnRetrier is an optional capability on Session that decides whether a failed turn should retry in place.
 type TurnRetrier interface {
 	PlanTurnRetry(req submission.TurnRetryRequest) submission.TurnRetryDecision
+}
+
+// WaitLimitedProfile optionally declares a safe timeout for waits on the injected bridge.
+type WaitLimitedProfile interface {
+	ManagedWaitLimit() mo.Option[time.Duration]
 }
 
 // ManagedDefinitionProfile is an optional capability implemented by ACP profiles that

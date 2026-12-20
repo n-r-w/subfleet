@@ -3,6 +3,9 @@ package orchestrator
 import (
 	"context"
 	"crypto/rand"
+	"time"
+
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -15,6 +18,8 @@ type bridgeListing struct {
 	verifier string
 	// publish records the discovered tool inventory once and is cleared afterward.
 	publish func([]string)
+	// maxWait holds the host ceiling for this live attempt.
+	maxWait mo.Option[time.Duration]
 }
 
 // attemptDiscovery holds the readiness signal and discovered tool names for one launch attempt.
@@ -37,9 +42,10 @@ func (s *Service) IssueBinding() executionuc.ManagedProof {
 		ready: make(chan struct{}),
 		tools: nil,
 	}
-	makeListing := func(state *attemptDiscovery) bridgeListing {
+	makeListing := func(state *attemptDiscovery, maxWait mo.Option[time.Duration]) bridgeListing {
 		return bridgeListing{
 			verifier: verifier,
+			maxWait:  maxWait,
 			publish: func(names []string) {
 				state.tools = names
 				close(state.ready)
@@ -51,7 +57,7 @@ func (s *Service) IssueBinding() executionuc.ManagedProof {
 		}
 	}
 	s.mu.Lock()
-	s.listings[attempt] = makeListing(current)
+	s.listings[attempt] = makeListing(current, mo.None[time.Duration]())
 	s.mu.Unlock()
 	return executionuc.ManagedProof{
 		Proof:    proof,
@@ -62,7 +68,8 @@ func (s *Service) IssueBinding() executionuc.ManagedProof {
 			defer s.mu.Unlock()
 			// Serialize replacement with discovery and retirement. Keep the handle
 			// secret intact for driver redaction; the nonce only correlates attempts.
-			if _, live := s.listings[attempt]; !live {
+			old, live := s.listings[attempt]
+			if !live {
 				return "", false
 			}
 			next := proof + "." + rand.Text()
@@ -72,8 +79,16 @@ func (s *Service) IssueBinding() executionuc.ManagedProof {
 				ready: make(chan struct{}),
 				tools: nil,
 			}
-			s.listings[attempt] = makeListing(current)
+			s.listings[attempt] = makeListing(current, old.maxWait)
 			return next, true
+		},
+		SetWaitLimit: func(limit mo.Option[time.Duration]) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if listing, live := s.listings[attempt]; live {
+				listing.maxWait = limit
+				s.listings[attempt] = listing
+			}
 		},
 		ListedTools: func(ctx context.Context) ([]string, error) {
 			s.mu.Lock()
@@ -126,6 +141,7 @@ func (s *Service) VerifyBinding(ctx context.Context, proof string) (mcp.Verified
 		Binding:     owner.Binding,
 		HasSessions: owner.HasSessions,
 		HasRuns:     owner.HasRuns,
+		MaxWait:     listing.maxWait,
 		ToolsListed: func(names []string) { s.toolsListed(attempt, names) },
 	}, nil
 }

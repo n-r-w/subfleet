@@ -3,6 +3,9 @@ package pi
 
 import (
 	"context"
+	"time"
+
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	"github.com/n-r-w/subfleet/internal/domain/config"
@@ -58,7 +61,14 @@ var (
 	_ discovery.AvailabilityChecker = (*Service)(nil)
 	_ executionuc.Driver            = (*Service)(nil)
 	_ executionuc.ManagedDriver     = (*Service)(nil)
+	_ executionuc.WaitLimitedDriver = (*Service)(nil)
 )
+
+// ManagedWaitLimit leaves one minute for overhead before the managed bridge deadline.
+func (*Service) ManagedWaitLimit(executionuc.PreparedLaunch) mo.Option[time.Duration] {
+	const safeWait = 3540 * time.Second
+	return mo.Some(safeWait)
+}
 
 // New constructs the Pi adapter with its production CLI compatibility routes.
 func New() *Service { return newWithCompatibility(defaultCompatibility()) }

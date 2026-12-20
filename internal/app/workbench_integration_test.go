@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator"
 	"github.com/n-r-w/subfleet/internal/domain/branch"
@@ -215,11 +216,24 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	require.NoError(t, err)
 	require.NoError(t, os.CopyFS(cfg.StateDir, os.DirFS(empty)))
 	peer, opened, submitted, submittedDone := managedPeer(t, dir, scenario)
+	var managed uc.ManagedDriver = peer
+	if scenario == "tool" {
+		// Declare a ceiling smaller than the universal default before the bridge discovers tools.
+		limit := NewMockWaitLimitedDriver(gomock.NewController(t))
+		limit.EXPECT().ManagedWaitLimit(gomock.Any()).Return(mo.Some(150 * time.Second))
+		managed = struct {
+			*MockManagedDriver
+			*MockWaitLimitedDriver
+		}{
+			MockManagedDriver:     peer,
+			MockWaitLimitedDriver: limit,
+		}
+	}
 	var beforeServe func(*Service)
 	start := func() (*Service, *operator.ClientWithResponses, func()) {
 		daemon, e := New(ctx, cfg, load, new(slog.LevelVar), "test")
 		require.NoError(t, e)
-		daemon.executor.RegisterManaged(driver.CodexAppServer, peer)
+		daemon.executor.RegisterManaged(driver.CodexAppServer, managed)
 		if beforeServe != nil {
 			beforeServe(daemon)
 		}
@@ -987,6 +1001,13 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	exerciseManagedCalls(t, ctx, scenario, dir, open, snapshot, barrier)
 	const delayed = "delayed-send"
 	if scenario == "tool" {
+		// Assert the omitted waits through the SDK recorded the smaller host default.
+		var attempts, bounded int
+		const timeouts = `SELECT count(*), count(CASE WHEN timeout_ns=? THEN 1 END) FROM managed_calls WHERE tool=?`
+		require.NoError(t, daemon.db.Reader.QueryRowContext(ctx, timeouts, 150*time.Second, delegation.Wait).
+			Scan(&attempts, &bounded))
+		require.Equal(t, 2, attempts)
+		require.Equal(t, attempts, bounded)
 		checkManagedActions(t, ctx, daemon.db, id, delayed, snapshot().Chat.Epoch)
 		require.True(t, snapshot().Task.Waiting)
 	}

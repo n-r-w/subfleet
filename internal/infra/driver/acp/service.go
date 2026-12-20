@@ -35,6 +35,7 @@ var (
 	_ usecasecatalog.AvailabilityChecker = (*Service)(nil)
 	_ executionuc.Driver                 = (*Service)(nil)
 	_ executionuc.ManagedDriver          = (*Service)(nil)
+	_ executionuc.WaitLimitedDriver      = (*Service)(nil)
 	_ daemon.ManagedAgentManager         = (*Service)(nil)
 )
 

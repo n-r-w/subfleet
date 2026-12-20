@@ -90,7 +90,8 @@ func caller(ctx context.Context, token string) Caller {
 			SessionID: boundSession(ctx),
 			Token:     token,
 		},
-		Binding: mo.TupleToOption(principal.Binding, ok),
+		Binding:    mo.TupleToOption(principal.Binding, ok),
+		WaitPolicy: principal.WaitPolicy,
 	}
 }
 

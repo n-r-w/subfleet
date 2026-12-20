@@ -17,6 +17,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/require"
 
+	configenv "github.com/n-r-w/subfleet/internal/config/env"
 	"github.com/n-r-w/subfleet/internal/testutil/testfs"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
@@ -24,8 +25,11 @@ import (
 // managedPIDFile records the managed app-server process in the private fixture directory.
 const managedPIDFile = "managed-codex.pid"
 
+// managedProofFile lets the public MCP probe reuse the case-local native bridge binding.
+const managedProofFile = "managed-codex.proof"
+
 // InstallManaged configures an isolated app-server and real bound MCP client.
-func (h *Fixture) InstallManaged(client string) (any, error) {
+func (h *Fixture) InstallManaged(client string, withWorker bool) (any, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -33,19 +37,37 @@ func (h *Fixture) InstallManaged(client string) (any, error) {
 	const wrapper = `#!/bin/sh
 if [ "$1" = --version ]; then echo 'codex-cli 0.178.0'; exit; fi
 printf '%%s\n' "$$" > %q
+if [ %t = true ]; then (umask 077; printf '%%s' "$%s" > %q); fi
 GORACE=atexit_sleep_ms=0 CODEX_FIXTURE_PEER=1 exec %q -test.run='^TestCodexFixturePeer$' -- "$@"
 `
-	if err = testfs.WriteExecutable(filepath.Join(h.dir, "managed-codex"),
-		fmt.Appendf(nil, wrapper, filepath.Join(h.dir, managedPIDFile), exe)); err != nil {
+	script := fmt.Appendf(nil, wrapper, filepath.Join(h.dir, managedPIDFile),
+		withWorker, configenv.ManagedProofEnv, filepath.Join(h.dir, managedProofFile), exe)
+	if err = testfs.WriteExecutable(filepath.Join(h.dir, "managed-codex"), script); err != nil {
 		return nil, err
 	}
 	const config = `server: {port: 0, state_dir: state}
 backends:
   root: {type: codex, bin: ./managed-codex, codex_home: %q, env: {MANAGED_CLIENT: %q}}
-orchestrator:
+%sorchestrator:
   managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
-`
-	return map[string]string{"cwd": h.dir}, harness.WriteConfig(h.dir, fmt.Sprintf(config, h.dir, client))
+%s`
+	const workerBackend = "  pi: {type: pi, bin: ./pi-fixture, session_dir: native}\n"
+	const workerRole = "  agents: [worker]\nagents: {worker: {backend: pi, description: Test worker}}\n"
+	var backend, role string
+	if withWorker {
+		backend, role = workerBackend, workerRole
+	}
+	err = harness.WriteConfig(h.dir, fmt.Sprintf(config, h.dir, client, backend, role))
+	return map[string]string{"cwd": h.dir}, err
+}
+
+// ManagedBridgeEnv configures a test bridge for the native launch's verified binding.
+func (h *Fixture) ManagedBridgeEnv() (string, error) {
+	raw, err := os.ReadFile(filepath.Join(h.dir, managedProofFile))
+	if err != nil {
+		return "", err
+	}
+	return configenv.ManagedProofEnv + "=" + string(raw), nil
 }
 
 // ObserveManagedProcess checks whether the last managed app-server process has exited.

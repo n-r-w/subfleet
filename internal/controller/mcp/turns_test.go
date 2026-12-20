@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,8 +21,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
-// TestWaitDefaultsToAllForThirtyMinutes checks the observation options when neither is supplied.
-func TestWaitDefaultsToAllForThirtyMinutes(t *testing.T) {
+// TestWaitPreservesOmission checks that the controller leaves the timeout decision to the caller policy.
+func TestWaitPreservesOmission(t *testing.T) {
 	t.Parallel()
 	// Arrange a wait for two sessions without timing or mode options.
 	owner := discoveryInput{
@@ -37,13 +38,53 @@ func TestWaitDefaultsToAllForThirtyMinutes(t *testing.T) {
 	// Act by building the wait request.
 	request, err := in.validate()
 
-	// Assert the wait uses the documented defaults and keeps both session IDs.
+	// Assert mode defaults to all and the timeout stays unspecified.
 	require.NoError(t, err)
 	require.Equal(t, WaitRequest{
 		LocalIDs: in.IDs,
 		Any:      false,
-		Timeout:  30 * time.Minute,
+		Timeout:  mo.None[time.Duration](),
 	}, request)
+}
+
+// TestWaitDurationConversion rounds up positive fractional nanoseconds and rejects invalid seconds.
+func TestWaitDurationConversion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		seconds float64
+		want    time.Duration
+	}{
+		{"sub-nanosecond", 1e-12, time.Nanosecond},
+		{"just above the ceiling", 150.0000000001, 150*time.Second + time.Nanosecond},
+		{"zero", 0, 0},
+		{"negative", -1, 0},
+		{"not a number", math.NaN(), 0},
+		{"infinite", math.Inf(1), 0},
+		{"overflow", float64(math.MaxInt64) / float64(time.Second), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange an explicit timeout in seconds.
+			in := waitInput{
+				discoveryInput: discoveryInput{},
+				IDs:            []string{"sf-1"},
+				Mode:           nil,
+				Seconds:        &tc.seconds,
+			}
+			// Act by building the wait request.
+			request, err := in.validate()
+
+			// Assert valid requests round up and unrepresentable or nonpositive inputs fail.
+			if tc.want == 0 {
+				var invalid invalidToolArgumentError
+				require.ErrorAs(t, err, &invalid)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, mo.Some(tc.want), request.Timeout)
+		})
+	}
 }
 
 // TestWaitPreservesCompletedTurnAfterExitDiagnosticFault separates a settled result from the session fault.

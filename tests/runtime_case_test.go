@@ -165,14 +165,20 @@ func observeDelivery(_ context.Context, _ *runtimeCase, in struct {
 	return harness.ObserveDelivery(in.CWD)
 }
 
+// managedCodexRequest configures the native peer and optional delegated test worker.
+type managedCodexRequest struct {
+	// WithWorker enables a Pi worker and a probe for the managed bridge binding.
+	WithWorker bool `json:"with_worker"`
+}
+
 // prepareManagedCodex supplies the case-local app-server with the shared bridge executable.
-func prepareManagedCodex(binary func() (harness.ClientExecutable, error)) step[struct{}] {
-	return func(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
+func prepareManagedCodex(binary func() (harness.ClientExecutable, error)) step[managedCodexRequest] {
+	return func(_ context.Context, h *runtimeCase, in managedCodexRequest) (any, error) {
 		client, err := binary()
 		if err != nil {
 			return nil, err
 		}
-		return h.codex.InstallManaged(client.Path)
+		return h.codex.InstallManaged(client.Path, in.WithWorker)
 	}
 }
 

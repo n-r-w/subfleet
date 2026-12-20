@@ -6,6 +6,9 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
+	"time"
+
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/catalog"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
@@ -79,6 +82,7 @@ type profile struct {
 var (
 	_ acp.CommandProfile             = (*profile)(nil)
 	_ acp.Profile                    = (*profile)(nil)
+	_ acp.WaitLimitedProfile         = (*profile)(nil)
 	_ acp.ProtectedPathsProfile      = (*profile)(nil)
 	_ acp.ManagedDefinitionProfile   = (*profile)(nil)
 	_ acp.OptionFallbackProfile      = (*profile)(nil)
@@ -86,6 +90,12 @@ var (
 	_ acp.StartupCleaner             = (*profile)(nil)
 	_ acp.PromptBoundCommandsProfile = (*profile)(nil)
 )
+
+// ManagedWaitLimit leaves 30 seconds for overhead before the native 180-second MCP deadline.
+func (*profile) ManagedWaitLimit() mo.Option[time.Duration] {
+	const safeWait = 150 * time.Second
+	return mo.Some(safeWait)
+}
 
 // ProtectedRoots reports environment and flag overrides; ACP has no separate data directory setting.
 func (*profile) ProtectedRoots(_ []byte, env map[string]string, args []string) []string {

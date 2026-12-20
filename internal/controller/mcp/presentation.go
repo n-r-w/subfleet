@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -202,6 +203,14 @@ const (
 func toolErrorMessage(tool string, cause error) string {
 	if invalid, ok := errors.AsType[invalidToolArgumentError](cause); ok {
 		return string(invalid)
+	}
+	if invalid, ok := errors.AsType[delegation.WaitTimeoutError](cause); ok {
+		const bounded = "timeout_seconds must be greater than 0 and at most %g; omit it to use the default."
+		const unbounded = "timeout_seconds must be greater than 0; omit it to use the default."
+		if ceiling, boundedPolicy := invalid.Policy.Max().Get(); boundedPolicy {
+			return fmt.Sprintf(bounded, ceiling.Seconds())
+		}
+		return unbounded
 	}
 	if errors.Is(cause, workflow.ErrWorkflowsUnavailable) {
 		const unavailable = "Workflows are unavailable."

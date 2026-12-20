@@ -64,6 +64,7 @@ func (s *Service) listTools(
 	if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
 		principal, managed := admitted.Value(managedKey{}).(ManagedPrincipal)
 		list.Tools = filterTools(list.Tools, access, managedByHooks(admitted), principal)
+		projectWaitSchema(list.Tools, principal.WaitPolicy)
 		if managed {
 			principal.ToolsListed(lo.Map(list.Tools, func(tool *mcp.Tool, _ int) string { return tool.Name }))
 		}

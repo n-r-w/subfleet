@@ -58,7 +58,8 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 			SessionID: mo.None[string](),
 			Token:     token,
 		},
-		Binding: mo.None[delegation.ManagedBinding](),
+		Binding:    mo.None[delegation.ManagedBinding](),
+		WaitPolicy: delegation.WaitPolicy{},
 	}
 	view := reserveSession(t, repo)
 	answerFirstPrompt(t, repo, view, mo.None[string]())
@@ -113,7 +114,7 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	wait, err := tools.WaitSubagents(ctx, creds, mcpcontroller.WaitRequest{
 		LocalIDs: []string{view.LocalID},
 		Any:      false,
-		Timeout:  time.Second,
+		Timeout:  mo.Some(time.Second),
 	}, func(observation context.Context, progress mcpcontroller.WaitProgress) {
 		if progress.Settled == 0 {
 			output := uc.NewBarrierEvent(uc.Output, epoch)

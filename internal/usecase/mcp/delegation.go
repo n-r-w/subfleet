@@ -104,11 +104,15 @@ func (s *Service) WaitSubagents(
 	if err != nil {
 		return mcpcontroller.WaitResult{}, err
 	}
+	timeout, err := creds.WaitPolicy.Resolve(req.Timeout)
+	if err != nil {
+		return mcpcontroller.WaitResult{}, err
+	}
 	call, err := s.beginCall(ctx, &actor, creds.Binding, Invocation{
 		Tool:     delegation.Wait,
 		LocalIDs: req.LocalIDs,
 		Any:      req.Any,
-		Timeout:  req.Timeout,
+		Timeout:  timeout,
 	})
 	if err != nil {
 		return mcpcontroller.WaitResult{}, err
@@ -121,7 +125,11 @@ func (s *Service) WaitSubagents(
 			onProgress(progressCtx, mcpcontroller.WaitProgress(update))
 		}
 	}
-	result, err = s.status.Wait(ctx, call.Owner, WaitRequest(req), progress)
+	result, err = s.status.Wait(ctx, call.Owner, WaitRequest{
+		LocalIDs: req.LocalIDs,
+		Any:      req.Any,
+		Timeout:  timeout,
+	}, progress)
 	if err != nil {
 		return mcpcontroller.WaitResult{}, err
 	}

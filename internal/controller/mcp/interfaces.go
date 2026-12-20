@@ -51,6 +51,8 @@ type Caller struct {
 	Credentials delegation.Credentials
 	// Binding carries the verified managed bridge binding when present.
 	Binding mo.Option[delegation.ManagedBinding]
+	// WaitPolicy is the effective wait policy of the admitted connection.
+	WaitPolicy delegation.WaitPolicy
 }
 
 // ManagedPrincipal is the immutable principal attached to a verified SDK request.
@@ -63,6 +65,8 @@ type ManagedPrincipal struct {
 	HasRuns bool
 	// ToolsListed records the tool names advertised to this managed caller.
 	ToolsListed func([]string)
+	// WaitPolicy is the effective wait policy for this managed bridge.
+	WaitPolicy delegation.WaitPolicy
 }
 
 // ToolAccess reports which MCP tool families a caller may discover.
@@ -149,8 +153,8 @@ type WaitRequest struct {
 	LocalIDs []string
 	// Any returns as soon as at least one session finishes when true.
 	Any bool
-	// Timeout caps how long the call waits before returning partial results.
-	Timeout time.Duration
+	// Timeout is the explicit observation duration, if supplied.
+	Timeout mo.Option[time.Duration]
 }
 
 // WaitProgress describes committed changes observed in an owned batch.

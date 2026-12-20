@@ -5,11 +5,15 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
@@ -34,8 +38,8 @@ const (
 		"Do not retry work with stopped_by=user unless the operator asks. " +
 		"Already-finished sessions return immediately, so after a timeout or a mode=any return, " +
 		"pass only the remaining session_ids. Do not poll subagent_status or other tools."
-	// defaultWaitSeconds is the default wait timeout when timeout_seconds is omitted.
-	defaultWaitSeconds = 1800
+	// waitTimeoutProperty is the duration argument advertised per caller.
+	waitTimeoutProperty = "timeout_seconds"
 	// waitAll waits for every requested session to settle.
 	waitAll = "all"
 	// waitAny returns as soon as at least one requested session settles.
@@ -111,9 +115,46 @@ const waitInputSchema = `{
     "orchestrator_token": {"type": "string", "description": "Orchestrator token from init or session context."},
     "session_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "One or more subagent session IDs under this orchestrator_token."},
     "mode": {"type": "string", "enum": ["all", "any"], "default": "all", "description": "all (default): wait until every requested session finishes; any: return as soon as at least one is finished (may return multiple finished results)."},
-    "timeout_seconds": {"type": "number", "default": 1800, "exclusiveMinimum": 0, "description": "Positive wait limit in seconds (default 1800). Omit unless you need a different limit. A timeout does not stop work."}
+    "timeout_seconds": {"type": "number", "exclusiveMinimum": 0}
   }
 }`
+
+// projectWaitSchema replaces the wait tool in the caller's filtered inventory, including continuation grants.
+func projectWaitSchema(tools []*mcp.Tool, policy delegation.WaitPolicy) {
+	for i, tool := range tools {
+		if tool.Name == toolWait {
+			tools[i] = advertiseWaitPolicy(tool, policy)
+			return
+		}
+	}
+}
+
+// advertiseWaitPolicy copies the registered tool and annotates the discovery schema only.
+func advertiseWaitPolicy(tool *mcp.Tool, policy delegation.WaitPolicy) *mcp.Tool {
+	const (
+		bounded   = "Positive wait limit in seconds (default %g, max %g)."
+		unbounded = "Positive wait limit in seconds (default %g)."
+		guidance  = " Omit unless you need a different limit. A timeout does not stop work."
+	)
+	// Registration normalizes the static input into a typed schema. Keep its validation unchanged.
+	registered := tool.InputSchema.(*jsonschema.Schema)
+	schema := *registered
+	schema.Properties = maps.Clone(registered.Properties)
+	timeout := *registered.Properties[waitTimeoutProperty]
+	def := policy.Default().Seconds()
+	const secondsBitSize = 64
+	timeout.Default = strconv.AppendFloat(nil, def, 'f', -1, secondsBitSize)
+	timeout.Description = fmt.Sprintf(unbounded, def) + guidance
+	if ceiling, ok := policy.Max().Get(); ok {
+		seconds := ceiling.Seconds()
+		timeout.Maximum = &seconds
+		timeout.Description = fmt.Sprintf(bounded, def, seconds) + guidance
+	}
+	schema.Properties[waitTimeoutProperty] = &timeout
+	listed := *tool
+	listed.InputSchema = &schema
+	return &listed
+}
 
 // waitInput selects a batch and its observation deadline.
 type waitInput struct {
@@ -294,7 +335,7 @@ func (in waitInput) validate() (WaitRequest, error) {
 		blankID     invalidToolArgumentError = "session_ids must not contain blank IDs"
 		invalidMode invalidToolArgumentError = "mode must be all or any"
 		badTimeout  invalidToolArgumentError = "timeout_seconds is out of range. " +
-			"Use a positive number of seconds or omit it for the 1800-second default."
+			"Use a representable positive number of seconds or omit it for the default."
 	)
 	if len(in.IDs) == 0 {
 		return WaitRequest{}, emptyIDs
@@ -311,17 +352,20 @@ func (in waitInput) validate() (WaitRequest, error) {
 	if mode != waitAll && mode != waitAny {
 		return WaitRequest{}, invalidMode
 	}
-	seconds := float64(defaultWaitSeconds)
+	var timeout mo.Option[time.Duration]
 	if in.Seconds != nil {
-		seconds = *in.Seconds
-	}
-	if seconds <= 0 || seconds >= float64(math.MaxInt64)/float64(time.Second) {
-		return WaitRequest{}, badTimeout
+		seconds := *in.Seconds
+		// Rounding up keeps positive sub-nanosecond requests positive and avoids truncating at a ceiling.
+		nanos := math.Ceil(seconds * float64(time.Second))
+		if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 || nanos >= float64(math.MaxInt64) {
+			return WaitRequest{}, badTimeout
+		}
+		timeout = mo.Some(time.Duration(nanos))
 	}
 	return WaitRequest{
 		LocalIDs: in.IDs,
 		Any:      mode == waitAny,
-		Timeout:  max(time.Nanosecond, time.Duration(seconds*float64(time.Second))),
+		Timeout:  timeout,
 	}, nil
 }
 

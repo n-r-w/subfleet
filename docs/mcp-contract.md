@@ -106,7 +106,7 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
 - `orchestrator_token` (string): Orchestrator token from init or session context.
 - `session_ids` (nonempty array of strings, `minItems: 1`): One or more subagent session IDs under this orchestrator_token.
 - `mode` (optional string, `enum: ["all", "any"]`, `default: "all"`): `all` (default): wait until every requested session finishes; `any`: return as soon as at least one is finished (may return multiple finished results).
-- `timeout_seconds` (optional positive number, `exclusiveMinimum: 0`, `default: 1800`): Positive wait limit in seconds (default `1800`). Omit unless you need a different limit. A timeout does not stop work.
+- `timeout_seconds` (optional positive number, `exclusiveMinimum: 0`): Wait limit in seconds. Omit it to use `1800` seconds or the host maximum, whichever is lower. Check `tools/list` for your connection’s `default` and, when present, `maximum`. Values above the maximum are rejected, not clamped. A timeout does not stop work.
 
 **Input:** `{"orchestrator_token":"<token>","session_ids":["sf-1","sf-2","sf-3"],"mode":"all"}`
 

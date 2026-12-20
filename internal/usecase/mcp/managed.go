@@ -16,7 +16,16 @@ const managedMarker = "managed"
 // VerifyBinding authenticates each transport request before SDK session lookup.
 func (s *Service) VerifyBinding(ctx context.Context, proof string) (mcpcontroller.ManagedPrincipal, error) {
 	verified, err := s.orchestrators.VerifyBinding(ctx, proof)
-	return mcpcontroller.ManagedPrincipal(verified), err
+	if err != nil {
+		return mcpcontroller.ManagedPrincipal{}, err
+	}
+	return mcpcontroller.ManagedPrincipal{
+		Binding:     verified.Binding,
+		HasSessions: verified.HasSessions,
+		HasRuns:     verified.HasRuns,
+		ToolsListed: verified.ToolsListed,
+		WaitPolicy:  delegation.NewWaitPolicy(verified.MaxWait),
+	}, nil
 }
 
 // verifyOwner never consults a model-selected bearer on a managed connection.

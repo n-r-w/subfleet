@@ -59,6 +59,7 @@ type BindingIssuer interface {
 type ManagedProof struct {
 	Proof, Verifier string                                  // Raw bridge proof and persisted verifier.
 	RetryProof      func() (string, bool)                   // Rotates the bridge proof for a retry open.
+	SetWaitLimit    func(mo.Option[time.Duration])          // Sets the live bridge wait ceiling.
 	Ready           <-chan struct{}                         // Closed after the first bound tool listing.
 	ListedTools     func(context.Context) ([]string, error) // Lists tools on the bound MCP connection.
 	Retire          func()                                  // Invalidates the proof on open error or exit.
