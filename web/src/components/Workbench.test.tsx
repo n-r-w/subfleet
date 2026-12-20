@@ -18,7 +18,7 @@ describe('Managed workbench', () => {
     created_at: PRIOR_DAY_ISO,
     chat: { attempt_id: attempt, item_id: item, text, delta },
   });
-  // A leaf requires confirmation, with receipts surviving the removal of its Stop control.
+  // A leaf requires confirmation; retained stop feedback survives an unconfirmed parent read.
   it('stops only a managed leaf, recovers a lost reply and exposes retained work for explicit retry', async () => {
     // Arrange a leaf with a lost first response.
     const posts: Record<string, string>[] = [];
@@ -39,9 +39,12 @@ describe('Managed workbench', () => {
       retained: false,
     };
     let failed = false;
+    let parentUnavailable = false;
     peer((path, body) => {
       if (path === 'tasks/orch-alpha')
-        return Response.json({ ...managed, sessions: [session, sibling] });
+        return parentUnavailable
+          ? Response.json({ error: 'Parent temporarily unavailable' }, { status: 503 })
+          : Response.json({ ...managed, sessions: [session, sibling] });
       if (!path)
         return Response.json({ session, entries: [], last_event_seq: 1, subagent_roles: {} });
       if (path === 'tasks/orch-alpha/stop-scope?session_id=sf-2')
@@ -151,10 +154,37 @@ describe('Managed workbench', () => {
       /Lead.*still be running/i,
     );
     expect(posts).toHaveLength(1);
-    fireEvent.click(restored.getByRole('button', { name: 'Retry stop' }));
+
+    // Act: lose confirmation of the already mounted parent chat.
+    parentUnavailable = true;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    await screen.findByText('Parent temporarily unavailable');
+    // Assert the retained warning remains visible but cannot authorize another stop.
+    expect(restored.getByText(/may still be running/)).toBeVisible();
+    const retry = restored.getByRole('button', { name: 'Retry stop' });
+    expect(retry).toBeDisabled();
+    fireEvent.click(retry);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(posts).toHaveLength(1);
+
+    // Act: switch sessions with the parent still unconfirmed.
+    const restoredInspector = within(screen.getByRole('complementary', { name: 'Activity' }));
+    fireEvent.click(restoredInspector.getByRole('button', { name: /Sibling/ }));
+    // Assert the sibling does not inherit the retained warning.
+    await restored.findByText('Sibling', { selector: 'strong' });
+    expect(restored.queryByText(/may still be running/)).toBeNull();
+
+    // Act: recover the parent snapshot and return to the original leaf to retry explicitly.
+    parentUnavailable = false;
+    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    fireEvent.click(restoredInspector.getByRole('button', { name: /Lead/ }));
+    const recoveredRetry = await restored.findByRole('button', { name: 'Retry stop' });
+    await waitFor(() => expect(recoveredRetry).toBeEnabled());
+    fireEvent.click(recoveredRetry);
     fireEvent.click(
       within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Stop' }),
     );
+    // Assert the retry creates a fresh operation and the final feedback stays below the header.
     const feedback = await restored.findByText(/stopped by you/i);
     expect(feedback.closest('.sf-stop-status')?.previousElementSibling).toHaveClass(
       'sf-detail-head',

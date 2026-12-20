@@ -42,6 +42,7 @@ function BranchHeader({
   sessionId,
   task,
   chat,
+  current,
   detail,
   snapshot,
   homePath,
@@ -51,7 +52,10 @@ function BranchHeader({
 }: {
   sessionId: string;
   task: string;
+  /** Mounted managed chat used to identify stop feedback. */
   chat?: Chat;
+  /** Whether the latest parent snapshot authorizes stop mutations. */
+  current: boolean;
   detail?: SessionDetailCache;
   snapshot?: TaskState;
   homePath?: string;
@@ -59,7 +63,7 @@ function BranchHeader({
   onSelect: (id: string) => void;
   onBack: () => void;
 }) {
-  const stop = useStop(work, task, onSelect, chat, sessionId);
+  const stop = useStop(work, task, onSelect, chat, sessionId, current);
   const session = detail?.session;
   return (
     <>
@@ -199,9 +203,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     }
   }, [positions, sessionId]);
   const reconcileMissing = useEffectEvent((missing: string) => reconcileDeleted([missing]));
+  const taskNotFound = task.error instanceof ApiError && task.error.status === 404;
   useEffect(() => {
-    if (id && task.error instanceof ApiError && task.error.status === 404) reconcileMissing(id);
-  }, [id, task.error]);
+    if (id && taskNotFound) reconcileMissing(id);
+  }, [id, taskNotFound]);
   const failures = [...unseen.values()].filter((label) => label === 'Failed').length;
   const route = useReview(id, sessionId);
   const reviewing = !!sessionId || !!route.path;
@@ -251,8 +256,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
   });
+  // A transient read failure revokes mutation permission, not the mounted branch's feedback.
   const branchChat =
-    confirmed &&
+    mounted &&
+    !taskNotFound &&
     snapshot?.task.kind === 'managed' &&
     !snapshot.task.archived &&
     owner === snapshot.task.id &&
@@ -428,6 +435,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   sessionId={sessionId}
                   task={id ?? ''}
                   chat={wrongOwner ? undefined : branchChat}
+                  current={confirmed}
                   detail={detailNotFound || wrongOwner ? undefined : sessionDetail}
                   snapshot={snapshot}
                   homePath={homePath}

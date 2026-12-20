@@ -626,7 +626,8 @@
   white-space: nowrap;
 }
 .sf-rename-form {
-  flex-wrap: nowrap;
+  flex: 1 1 max-content;
+  flex-wrap: wrap;
 }
 .sf-rename-form .ant-input {
   height: 26px;
@@ -636,6 +637,10 @@
 .sf-task-head > .sf-row {
   flex-wrap: nowrap;
   min-height: 26px;
+}
+/* Pack the rename controls before placing the nonshrinking action group. */
+.sf-task-head > .sf-row:has(.sf-rename-form) {
+  flex-wrap: wrap;
 }
 .sf-task-head-actions {
   margin-inline-start: auto;
@@ -701,8 +706,15 @@
   padding: 5px 8px;
   border-radius: 5px;
 }
-.ant-dropdown-menu .ant-dropdown-menu-item.ant-dropdown-menu-item-danger {
+.ant-dropdown
+  .ant-dropdown-menu
+  .ant-dropdown-menu-item.ant-dropdown-menu-item-danger:not(.ant-dropdown-menu-item-disabled) {
   color: var(--sf-hl-keyword);
+
+  &:hover {
+    color: var(--sf-hl-keyword);
+    background: var(--sf-surface-hover);
+  }
 }
 .ant-dropdown-menu
   .ant-dropdown-menu-item:not(.ant-dropdown-menu-item-disabled):is(
@@ -732,11 +744,12 @@ body .ant-popover.ant-popconfirm {
   padding: 10px 12px;
   font-size: 12px;
 }
-.ant-popover :is(.ant-popover-content, .ant-popover-title, .ant-popconfirm-title),
+.ant-popover :is(.ant-popover-content, .ant-popover-title),
+.ant-popover.ant-popconfirm .ant-popconfirm-message .ant-popconfirm-title,
 .ant-modal :is(.ant-modal-title, .ant-modal-close) {
   color: var(--sf-text);
 }
-.ant-popover .ant-popconfirm-description {
+.ant-popover.ant-popconfirm .ant-popconfirm-message .ant-popconfirm-description {
   color: var(--sf-text-muted);
 }
 .ant-modal .ant-modal-header {

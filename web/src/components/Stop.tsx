@@ -17,13 +17,14 @@ const cancelLabel = 'Cancel';
 const retryStopLabel = 'Retry stop';
 const leafStopTitle = 'Stop this subagent?';
 
-// Coordinates the scope preview, explicit review, and operation receipts for one stop target.
+// Coordinates stop review and receipts for one target; a mounted chat can outlive mutation permission.
 export function useStop(
   work: Workbench,
   task: string,
   onSelect: (id: string) => void,
   chat?: Chat,
   session?: string,
+  current = true,
 ) {
   const client = useQueryClient();
   const key = stopKey(task, session);
@@ -92,7 +93,8 @@ export function useStop(
   });
   // A retained failure still blocks chat commands, but not an explicit Stop retry.
   const stopping = preview?.stopping || results.some((r) => r.data?.disposition === 'stopping');
-  const blocked = !chat || !work.enabled || !!pending || !!stopping || !!scope.error;
+  const canMutate = current && work.enabled;
+  const blocked = !chat || !canMutate || !!pending || !!stopping || !!scope.error;
   const available = preview?.available && (!!session || !chat?.can_open || preview.descendants > 0);
   const disabled = blocked || !available;
   function close() {
@@ -100,6 +102,7 @@ export function useStop(
     work.report(key);
   }
   function submit(scope: StopScope, fromCommand: boolean) {
+    if (blocked) return;
     close();
     void work.run({
       kind: 'stop',
@@ -226,7 +229,7 @@ export function useStop(
             {pending.error && (
               <Button
                 size="small"
-                disabled={!work.enabled}
+                disabled={!canMutate}
                 onClick={() => void work.run(pending.intent, pending)}
               >
                 Retry original request
