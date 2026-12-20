@@ -26,6 +26,10 @@ const (
 	TurnInterrupt = "turn/interrupt"
 	// AgentDelta appends text to a single live assistant item.
 	AgentDelta = "item/agentMessage/delta"
+	// ReasoningSummaryDelta appends reasoning summary text to a live reasoning item.
+	ReasoningSummaryDelta = "item/reasoning/summaryTextDelta"
+	// ReasoningTextDelta appends raw reasoning text to a live reasoning item.
+	ReasoningTextDelta = "item/reasoning/textDelta"
 	// ItemStarted reports native tool execution beginning.
 	ItemStarted = "item/started"
 	// ItemCompleted reports completed assistant and tool output.

@@ -28,6 +28,7 @@ func (t *ObservedTurn) managedProgress(
 ) error {
 	var p execution.Progress
 	var id string
+	var delta bool
 	switch frame.Method {
 	case framing.AgentDelta:
 		var part struct {
@@ -36,8 +37,10 @@ func (t *ObservedTurn) managedProgress(
 		}
 		if json.Unmarshal(frame.Params, &part) == nil && part.ID != "" && part.Text != "" &&
 			!t.items[part.ID].completed {
-			id, p.Kind, p.Text = part.ID, execution.Text, part.Text
+			id, p.Kind, p.Text, delta = part.ID, execution.Text, part.Text, true
 		}
+	case framing.ReasoningSummaryDelta, framing.ReasoningTextDelta:
+		id, p, delta = t.reasoningDelta(frame)
 	case framing.ItemStarted, framing.ItemCompleted:
 		var item nativeItem
 		if json.Unmarshal(n.Item, &item) == nil && item.ID != "" {
@@ -51,8 +54,47 @@ func (t *ObservedTurn) managedProgress(
 		return nil
 	}
 	event := executionuc.NewOutputEvent(epoch, p).ForAttempt(t.attempt)
-	event.ItemID, event.Delta = id, frame.Method == framing.AgentDelta
+	event.ItemID, event.Delta = id, delta
 	return emit(ctx, event)
+}
+
+// reasoningDelta decodes a Codex reasoning delta and separates distinct summary or content sections with a newline.
+func (t *ObservedTurn) reasoningDelta(frame framing.Envelope) (string, execution.Progress, bool) {
+	var part struct {
+		ID           string `json:"itemId"`
+		Text         string `json:"delta"`
+		SummaryIndex int64  `json:"summaryIndex"`
+		ContentIndex int64  `json:"contentIndex"`
+	}
+	if json.Unmarshal(frame.Params, &part) != nil || part.ID == "" || part.Text == "" ||
+		t.items[part.ID].completed {
+		return "", execution.Progress{}, false
+	}
+	idx := part.SummaryIndex
+	if frame.Method == framing.ReasoningTextDelta {
+		idx = part.ContentIndex
+	}
+	cursor := reasoningCursor{
+		method: frame.Method,
+		index:  idx,
+	}
+	text := part.Text
+	if prev, ok := t.reasoning[part.ID]; ok && prev != cursor {
+		text = "\n" + text
+	}
+	if t.reasoning == nil {
+		t.reasoning = make(map[string]reasoningCursor)
+	}
+	t.reasoning[part.ID] = cursor
+	return part.ID, execution.Progress{
+		Kind:    execution.Thinking,
+		Text:    text,
+		Tool:    "",
+		ToolID:  "",
+		Subject: "",
+		Args:    nil,
+		Failed:  false,
+	}, true
 }
 
 // managedAnswer returns only the final answer item because managed history already holds prior items.

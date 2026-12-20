@@ -211,6 +211,7 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 		proof:           proof,
 		events:          make(chan DriverEvent),
 		deltas:          chatDeltas{},
+		thinking:        thinkingStream{},
 		barriers:        nil,
 		input:           make(chan struct{}, 1),
 		done:            make(chan struct{}),

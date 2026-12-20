@@ -47,6 +47,16 @@ type ObservedTurn struct {
 	terminalOnly bool
 	// items maps item IDs to the owning segment and whether completion was observed.
 	items map[string]itemObservation
+	// reasoning tracks the latest streaming reasoning section per live item to insert section breaks.
+	reasoning map[string]reasoningCursor
+}
+
+// reasoningCursor records the latest reasoning stream section emitted for one live item.
+type reasoningCursor struct {
+	// method distinguishes summaryTextDelta from textDelta.
+	method string
+	// index is summaryIndex or contentIndex within that stream.
+	index int64
 }
 
 // itemObservation remembers the prompt owning an item and suppresses duplicate completions.
@@ -89,6 +99,7 @@ func (t *ObservedTurn) StartTurn(id string) {
 		partitioned:  false,
 		terminalOnly: false,
 		items:        nil,
+		reasoning:    nil,
 	}
 }
 

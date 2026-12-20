@@ -3,6 +3,7 @@
 package execution
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -47,4 +48,35 @@ func TestIndependentManagedFlush(t *testing.T) {
 	// Assert the second pump completes independently.
 	require.NoError(t, <-other)
 	require.Empty(t, done)
+}
+
+// TestThinkingNormalization verifies streaming and snapshot thinking normalization across chunk boundaries.
+func TestThinkingNormalization(t *testing.T) {
+	t.Parallel()
+
+	// Arrange chunks with leading/trailing blank lines, multi-chunk newline bursts, and preserved indentation.
+	chunks := []string{
+		"  \n\n\t",
+		"First",
+		" line ",
+		"end   \r\n",
+		"   \n",
+		"\n\n",
+		"  indented",
+		"\nnext\n\n   ",
+	}
+
+	// Act by streaming chunks through thinkingStream and normalizing the joined text as a snapshot.
+	var stream thinkingStream
+	var streamed strings.Builder
+	for _, chunk := range chunks {
+		streamed.WriteString(stream.push(chunk))
+	}
+	snapshot := normalizeThinking(strings.Join(chunks, ""))
+
+	// Assert both streaming and snapshot normalization yield identical clean output.
+	want := "First line end\n\n  indented\nnext"
+	require.Equal(t, want, streamed.String())
+	require.Equal(t, want, snapshot)
+	require.Empty(t, normalizeThinking("  \n\r\n\t  "))
 }

@@ -84,9 +84,10 @@ func (p *earlyNotifications) collect(frame framing.Envelope) error {
 	return p.appendFrame(frame)
 }
 
-// collectManaged buffers streaming agent deltas in addition to standard turn notifications.
+// collectManaged buffers streaming assistant and reasoning deltas in addition to standard turn notifications.
 func (p *earlyNotifications) collectManaged(frame framing.Envelope) error {
-	if frame.Method == framing.AgentDelta {
+	switch frame.Method {
+	case framing.AgentDelta, framing.ReasoningSummaryDelta, framing.ReasoningTextDelta:
 		return p.appendFrame(frame)
 	}
 	return p.collect(frame)

@@ -245,6 +245,7 @@ func TestAnswerSelectionPrefersExplicitFinal(t *testing.T) {
 		partitioned:  false,
 		terminalOnly: false,
 		items:        nil,
+		reasoning:    nil,
 	}
 	terminal := framing.NativeTurn{
 		ID:        turn.id,
@@ -484,4 +485,58 @@ func TestAsyncDeliverySettlementPreservation(t *testing.T) {
 		})
 		require.Equal(t, "Segment 1 answer", got)
 	})
+}
+
+// TestManagedReasoningDeltas verifies Codex reasoning summary/text deltas stream live and stop after completion.
+func TestManagedReasoningDeltas(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a managed turn receiving reasoning summary deltas across sections, raw text delta, and completion.
+	var turn ObservedTurn
+	turn.StartManagedTurn("turn-r", 7)
+	var emitted []uc.DriverEvent
+	emit := func(_ context.Context, e uc.DriverEvent) error {
+		emitted = append(emitted, e)
+		return nil
+	}
+	notify := func(method, params string) {
+		frame := framing.Envelope{
+			Version: framing.RPCVersion,
+			ID:      nil,
+			Method:  method,
+			Params:  jsontext.Value(params),
+			Result:  nil,
+			Error:   nil,
+		}
+		var n framing.Notification
+		_ = json.Unmarshal(frame.Params, &n)
+		require.NoError(t, turn.managedProgress(t.Context(), 1, frame, n, emit))
+	}
+
+	// Act by feeding summary deltas (index 0 and 1), content delta, item completion, and a late delta.
+	notify(framing.ReasoningSummaryDelta, `{"turnId":"turn-r","itemId":"rs-1","summaryIndex":0,"delta":"Check "}`)
+	notify(framing.ReasoningSummaryDelta, `{"turnId":"turn-r","itemId":"rs-1","summaryIndex":0,"delta":"files"}`)
+	notify(framing.ReasoningSummaryDelta, `{"turnId":"turn-r","itemId":"rs-1","summaryIndex":1,"delta":"Next step"}`)
+	notify(framing.ReasoningTextDelta, `{"turnId":"turn-r","itemId":"rs-1","contentIndex":0,"delta":"Raw detail"}`)
+	notify(
+		framing.ItemCompleted,
+		`{"turnId":"turn-r","item":{"id":"rs-1","type":"reasoning",`+
+			`"summary":["Check files","Next step"],"content":["Raw detail"]}}`,
+	)
+	notify(framing.ReasoningSummaryDelta, `{"turnId":"turn-r","itemId":"rs-1","summaryIndex":1,"delta":"late"}`)
+
+	// Assert live deltas stream with section newlines and final completion replaces without late deltas.
+	require.Len(t, emitted, 5)
+	for i := range 4 {
+		require.True(t, emitted[i].Delta)
+		require.Equal(t, "rs-1", emitted[i].ItemID)
+		require.Equal(t, int64(7), emitted[i].AttemptID)
+		require.Equal(t, execution.Thinking, emitted[i].Progress.OrEmpty().Kind)
+	}
+	require.Equal(t, "Check ", emitted[0].Progress.OrEmpty().Text)
+	require.Equal(t, "files", emitted[1].Progress.OrEmpty().Text)
+	require.Equal(t, "\nNext step", emitted[2].Progress.OrEmpty().Text)
+	require.Equal(t, "\nRaw detail", emitted[3].Progress.OrEmpty().Text)
+	require.False(t, emitted[4].Delta)
+	require.Equal(t, "Check files\nNext step\nRaw detail", emitted[4].Progress.OrEmpty().Text)
 }
