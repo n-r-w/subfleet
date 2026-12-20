@@ -325,10 +325,20 @@ details[open] > summary > .sf-chevron,
 }
 .sf-card strong,
 .sf-card-meta span:not(.sf-pill),
-.sf-group-toggle span:last-child {
+.sf-group-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sf-group-name {
+  min-width: 0;
+}
+.sf-group-indicators {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
 }
 [data-grouping="project"] > .sf-card {
   width: calc(100% - 16px);

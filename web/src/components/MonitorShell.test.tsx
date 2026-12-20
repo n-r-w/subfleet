@@ -626,6 +626,56 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await waitFor(() => expect(screen.getByText('Start chat').closest('button')).toBeEnabled());
   });
 
+  // Verifies project headers surface compact active/failed indicators only when matching tasks are hidden.
+  it('shows compact activity indicators on collapsed projects and hidden Show more items', async () => {
+    // Arrange a project with 7 tasks: visible active/failed cards and one hidden active card under Show more.
+    localStorage.clear();
+    const items = [
+      {
+        group_key: 'a',
+        task: { ...task, id: 't-1', active_count: 2, status: 'external' as const },
+      },
+      { group_key: 'a', task: { ...task, id: 't-2', active_count: 0, status: 'failed' as const } },
+      ...Array.from({ length: 4 }, (_, i) => ({
+        group_key: 'a',
+        task: { ...task, id: `t-${i + 3}`, active_count: 0, status: 'finished' as const },
+      })),
+      { group_key: 'a', task: { ...task, id: 't-7', active_count: 0, status: 'working' as const } },
+    ];
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.includes('/tasks/t-1')) return Response.json(detail);
+      return Response.json({
+        ...page,
+        tasks: items,
+        groups: [{ key: 'a', count: 7 }],
+        matching: 7,
+        total: 7,
+      });
+    });
+
+    // Act by opening the project list while expanded with 1 hidden working task under Show more.
+    browse('/tasks/t-1');
+    const toggle = await screen.findByRole('button', { name: /alpha-repo 7/ });
+
+    // Assert only the hidden working task is counted while expanded.
+    expect(within(toggle).getByTitle('1 active')).toHaveTextContent('1');
+    expect(within(toggle).queryByTitle(/failed/i)).toBeNull();
+
+    // Act by expanding Show more so all 7 tasks are visible.
+    fireEvent.click(screen.getByText('Show more (1)'));
+    expect(within(toggle).queryByTitle(/active/i)).toBeNull();
+    expect(within(toggle).queryByTitle(/failed/i)).toBeNull();
+
+    // Act by collapsing the project so all 7 tasks are hidden.
+    fireEvent.click(toggle);
+
+    // Assert combined active (2 + 1 = 3) and failed (1) indicators appear on the collapsed header.
+    expect(within(toggle).getByTitle('3 active')).toHaveTextContent('3');
+    expect(within(toggle).getByTitle('1 failed')).toHaveTextContent('1');
+  });
+
   it('keeps server group membership and totals across page overlap and refresh', async () => {
     localStorage.clear();
     let refreshed = false;

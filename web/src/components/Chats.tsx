@@ -99,6 +99,27 @@ function Card({
   );
 }
 
+// Summarize active, failed, and unread completion state across hidden tasks in a project group.
+function summarizeHiddenActivity(items: TaskCard[], unseen: Map<string, string>) {
+  let activeCount = 0;
+  let failedCount = 0;
+  let unreadCompleted = false;
+  for (const task of items) {
+    if (task.active_count > 0) {
+      activeCount += task.active_count;
+    } else if (task.status === 'working' || task.waiting) {
+      activeCount += 1;
+    }
+    const outcome = unseen.get(task.id);
+    if (task.status === 'failed' || outcome === 'Failed') {
+      failedCount += 1;
+    } else if (outcome === 'Completed') {
+      unreadCompleted = true;
+    }
+  }
+  return { activeCount, failedCount, unreadCompleted };
+}
+
 function toggle(keys: string[], key: string) {
   return keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key];
 }
@@ -186,7 +207,14 @@ export function Chats({
       const current = items.find((task) => task.id === selected);
       if (current && !visible.includes(current)) visible[projectLimit - 1] = current;
     }
-    return { key, project, closed, extra, more, visible };
+    const hidden = closed
+      ? items
+      : visible.length < items.length
+        ? items.filter((task) => !visible.includes(task))
+        : [];
+    const hiddenActivity =
+      grouped && hidden.length > 0 ? summarizeHiddenActivity(hidden, unseen) : undefined;
+    return { key, project, closed, extra, more, visible, hiddenActivity };
   });
   const active = [filters.project, filters.active_workflow, filters.hide_external].filter(
     Boolean,
@@ -313,7 +341,7 @@ export function Chats({
             </Button>
           </div>
         )}
-        {sections.map(({ key, project, closed, extra, more, visible }) => (
+        {sections.map(({ key, project, closed, extra, more, visible, hiddenActivity }) => (
           <section key={key} data-grouping={filters.grouping}>
             {project ? (
               <div className="sf-group">
@@ -326,10 +354,44 @@ export function Chats({
                 >
                   <Chevron />
                   <EntityIcon kind="project" />
-                  <span>{project.name}</span>{' '}
+                  <span className="sf-group-name">{project.name}</span>{' '}
                   {(totals.get(key) ?? 0) > 1 && (
                     <span className="sf-count">{totals.get(key)}</span>
                   )}
+                  {hiddenActivity &&
+                    (hiddenActivity.activeCount > 0 ||
+                      hiddenActivity.failedCount > 0 ||
+                      hiddenActivity.unreadCompleted) && (
+                      <span className="sf-group-indicators">
+                        {hiddenActivity.activeCount > 0 && (
+                          <span
+                            className="sf-pill sf-running"
+                            data-state="active"
+                            title={`${hiddenActivity.activeCount} active`}
+                          >
+                            {hiddenActivity.activeCount}
+                          </span>
+                        )}
+                        {hiddenActivity.failedCount > 0 && (
+                          <span
+                            className="sf-pill"
+                            data-state="failed"
+                            title={`${hiddenActivity.failedCount} failed`}
+                          >
+                            {hiddenActivity.failedCount}
+                          </span>
+                        )}
+                        {hiddenActivity.unreadCompleted && hiddenActivity.activeCount === 0 && (
+                          <span
+                            className="sf-chat-dot"
+                            role="img"
+                            data-state="active"
+                            title="Completed"
+                            aria-label="Completed"
+                          />
+                        )}
+                      </span>
+                    )}
                 </button>
                 {project.path && (
                   <Button
