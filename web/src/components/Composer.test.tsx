@@ -159,7 +159,7 @@ describe('Managed composer', () => {
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(/3 active/));
     expect(stops).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Stop chat' }));
-    await screen.findByText(/Paused · 2/);
+    await screen.findByText('Paused');
     expect(stops).toEqual(
       ['first', 'updated'].map((scope_token) => ({
         scope_token,
@@ -172,10 +172,13 @@ describe('Managed composer', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
   });
 
+  // Acquire before editing and reuse the same owner across a switch and cancel.
   it.each([202, 409])(
     'confirms a pause before editing and refreshes on conflict (%i)',
     async (status) => {
+      // Arrange a delayed response for the initial acquisition.
       let paused = false;
+      let owner = '';
       let requests = 0;
       let finish!: (response: Response) => void;
       const reply = new Promise<Response>((resolve) => {
@@ -187,11 +190,17 @@ describe('Managed composer', () => {
           requests++;
           return Response.json({
             ...managed,
-            chat: { ...working, controls: { ...controls, paused, can_resume: paused } },
+            chat: {
+              ...working,
+              controls: { ...controls, paused, editing: false, can_resume: paused },
+            },
           });
         }
         if (body.operation_id) {
           posts.push([path, body]);
+          if (path.endsWith('/cancel-edit'))
+            return Response.json({ task_id: task.id, disposition: 'completed' });
+          owner = String(body.edit_owner);
           return reply;
         }
       });
@@ -199,7 +208,9 @@ describe('Managed composer', () => {
       await connect();
       const edit = () => screen.getAllByRole('button', { name: 'Edit' })[0] as HTMLElement;
       await waitFor(() => expect(edit()).toBeEnabled());
+      // Act: open a row before its pause receipt arrives.
       fireEvent.click(edit());
+      // Assert no unprotected editor opens.
       expect(screen.queryByLabelText('Queued message')).toBeNull();
       await waitFor(() =>
         expect(posts).toEqual([
@@ -231,13 +242,77 @@ describe('Managed composer', () => {
         return;
       }
       expect(await screen.findByLabelText('Queued message')).toBeVisible();
-      const resume = screen.getByRole('button', { name: 'Resume queue' });
-      expect(resume).toBeDisabled();
+      // Assert a snapshot predating pause cannot revoke the newly acknowledged hold.
+      expect(screen.getByRole('button', { name: /Save/ })).toBeEnabled();
+      // Act: switch in place without releasing ownership.
+      expect(screen.queryByText('Resume')).toBeNull();
+      typeText(screen.getByLabelText('Queued message'), 'Unsaved');
+      fireEvent.click(screen.getByLabelText('Remove image 1'));
+      fireEvent.click(edit());
+      // Assert B is focused and saved A is unchanged.
+      expect(screen.getByLabelText('Queued message')).toHaveTextContent('Later');
+      expect(screen.getByLabelText('Queued message')).toHaveFocus();
+      expect(screen.getByText('Review')).toBeVisible();
+      expect(screen.queryByLabelText('Remove image 1')).toBeNull();
+      // Act: cancel B under the original hold.
       fireEvent.click(screen.getByText('Cancel'));
-      expect(resume).toBeEnabled();
+      // Assert there was no intervening release or blind resume.
+      await waitFor(() => expect(screen.queryByLabelText('Queued message')).toBeNull());
+      expect(posts).toHaveLength(2);
+      expect(posts[1]).toEqual([
+        'tasks/orch-alpha/queue/cancel-edit',
+        { operation_id: expect.any(String), edit_owner: owner, item_id: 6, revision: 7 },
+      ]);
     },
   );
+  // A stop can revoke authority while the local editor is still open.
+  it('discards a revoked edit without restarting stopped work', async () => {
+    // Arrange a hold that will be superseded after opening the editor.
+    let stopped = false;
+    const posts: string[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...ready,
+            controls: {
+              ...controls,
+              paused: true,
+              editing: !stopped,
+              queue_revision: stopped ? 11 : 9,
+              can_queue: false,
+              can_resume: true,
+            },
+          },
+        });
+      if (body.operation_id) {
+        posts.push(path);
+        if (stopped) return Response.json({ error: 'Hold revoked' }, { status: 409 });
+        return Response.json({ task_id: task.id, disposition: 'completed' });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const button = screen.getAllByRole('button', { name: 'Edit' })[0] as HTMLElement;
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await screen.findByLabelText('Queued message');
+    // Act: Stop wins the race against cancellation.
+    stopped = true;
+    changed();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled());
+    fireEvent.click(screen.getByText('Cancel'));
+    // Assert the draft closes, leaving recovery to an explicit action.
+    await waitFor(() => expect(screen.queryByLabelText('Queued message')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
+    expect(posts).toEqual(['tasks/orch-alpha/queue/pause', 'tasks/orch-alpha/queue/cancel-edit']);
+  });
+
+  // Exercise edit conflicts, empty messages and retained image IDs across capability loss.
   it('keeps queue edits inline and versioned, rejecting a stale edit from another tab', async () => {
+    // Arrange a recovery hold that requires an independent edit owner.
+    let owner = '';
     let version = 7;
     let stopped = false;
     const mutations: unknown[] = [];
@@ -258,7 +333,8 @@ describe('Managed composer', () => {
           },
         });
       if (body.operation_id || path.includes('?operation_id=')) {
-        mutations.push([path, body]);
+        if (path.endsWith('/pause')) owner = String(body.edit_owner);
+        else if (!path.endsWith('/cancel-edit')) mutations.push([path, body]);
         return Response.json({
           task_id: task.id,
           disposition: 'completed',
@@ -273,27 +349,32 @@ describe('Managed composer', () => {
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Edit' })[0]).toBeEnabled());
     edit();
     expect(screen.getByText('Later')).toBeVisible();
-    const field = screen.getByLabelText('Queued message');
+    const field = await screen.findByLabelText('Queued message');
+    // Act: invalidate the target from another tab.
     typeText(field, 'Replace');
     version++;
     changed();
     expect(await screen.findByText(/changed in another tab/i)).toBeVisible();
     fireEvent.keyDown(field, { key: 'Enter' });
+    // Assert a stale revision cannot be saved.
     expect(mutations).toHaveLength(0);
     fireEvent.keyDown(field, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByLabelText('Queued message')).toBeNull());
     edit();
-    const second = screen.getByLabelText('Queued message');
+    const second = await screen.findByLabelText('Queued message');
     typeText(second, '');
     fireEvent.click(screen.getByLabelText('Remove image 1'));
     expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
     fireEvent.keyDown(second, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByLabelText('Queued message')).toBeNull());
 
     // Stop removes the live upload capability, not the queued image.
     stopped = true;
     changed();
     await waitFor(() => expect(screen.queryByText('Working')).toBeNull());
     edit();
-    const third = screen.getByLabelText('Queued message');
+    const third = await screen.findByLabelText('Queued message');
+    expect(owner).not.toBe('');
     typeText(third, 'Edit');
     fireEvent.paste(third, {
       clipboardData: { files: [new File(['new'], 'new.png', { type: 'image/png' })] },
@@ -307,7 +388,7 @@ describe('Managed composer', () => {
         'tasks/orch-alpha/queue/5',
         {
           operation_id: expect.any(String),
-          edit_owner: '',
+          edit_owner: owner,
           text: 'Edit',
           revision: 8,
           image_ids: ['a/b'],
@@ -324,12 +405,15 @@ describe('Managed composer', () => {
     );
   });
 
-  it('blocks reopening an edit during a slow image upload and releases the cancelled preview', async () => {
+  // A pending save blocks switching and cancelling until its receipt arrives.
+  it('blocks switching during a slow image upload and releases the saved preview', async () => {
+    // Arrange a delayed upload and track local preview cleanup.
     let finish!: (value: Response) => void;
     const reply = new Promise<Response>((resolve) => {
       finish = resolve;
     });
     const sent: unknown[] = [];
+    let owner = '';
     const revoke = vi.fn();
     class BlobURLs extends URL {
       static createObjectURL() {
@@ -345,6 +429,10 @@ describe('Managed composer', () => {
           chat: { ...working, controls: { ...controls, paused: true } },
         });
       if (body.operation_id) {
+        if (path.endsWith('/pause')) {
+          owner = String(body.edit_owner);
+          return Response.json({ task_id: task.id, disposition: 'completed' });
+        }
         sent.push(body);
         return reply;
       }
@@ -354,8 +442,9 @@ describe('Managed composer', () => {
     const edit = () => screen.getAllByRole('button', { name: 'Edit' })[0] as HTMLElement;
     await waitFor(() => expect(edit()).toBeEnabled());
     fireEvent.click(edit());
-    const field = screen.getByLabelText('Queued message');
+    const field = await screen.findByLabelText('Queued message');
     typeText(field, 'Replace');
+    // Act: attach an image and submit after measurement.
     const pngHeader = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
     const file = new File([pngHeader], 'test.png', { type: 'image/png' });
     fireEvent.paste(field, { clipboardData: { files: [file] } });
@@ -368,18 +457,20 @@ describe('Managed composer', () => {
       expect(sent[0]).toEqual({
         operation_id: expect.any(String),
         text: 'Replace',
-        edit_owner: '',
+        edit_owner: owner,
         revision: 7,
         image_ids: ['a/b', ''],
       }),
     );
+    // Assert Escape cannot release the hold mid-save.
     fireEvent.keyDown(field, { key: 'Escape' });
-    expect(revoke).toHaveBeenCalledWith('blob:upload');
+    expect(screen.getByText('Cancel').closest('button')).toBeDisabled();
     expect(edit()).toBeDisabled();
     finish(Response.json({ task_id: task.id, disposition: 'completed', kind: 'edit' }));
     await waitFor(() => expect(edit()).toBeEnabled());
     fireEvent.click(edit());
-    typeText(screen.getByLabelText('Queued message'), 'Other');
+    expect(revoke).toHaveBeenCalledWith('blob:upload');
+    typeText(await screen.findByLabelText('Queued message'), 'Other');
     expect(screen.getByLabelText('Queued message').textContent).toBe('Other');
     expect(screen.queryByRole('img', { name: 'Attachment 2' })).toBeNull();
   });
@@ -572,18 +663,18 @@ describe('Managed composer', () => {
     await connect();
     const field = await screen.findByLabelText('Instruction');
     typeText(field, 'Fix');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume queue' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled());
     fireEvent.keyDown(field, { key: 'Enter' });
     await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
-    expect(screen.getByRole('button', { name: 'Resume queue' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeDisabled();
     typeText(field, 'Append');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Queue ↵' })).toBeEnabled());
     fireEvent.keyDown(field, { key: 'Enter' });
     await waitFor(() => expect(sent).toHaveLength(2));
     active = false;
     changed();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume queue' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Resume queue' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
     await waitFor(() =>
       expect(sent).toEqual([
         'tasks/orch-alpha/messages',
@@ -593,7 +684,9 @@ describe('Managed composer', () => {
     );
   });
 
+  // A preferred mode applies again after remount and adapts to live capability changes.
   it('remembers the preferred mode and falls back only for unsupported sessions', async () => {
+    // Arrange a chat that initially supports steering.
     let supported = true;
     peer((path) =>
       path === 'tasks/orch-alpha'
@@ -613,10 +706,43 @@ describe('Managed composer', () => {
     browse('/tasks/orch-alpha');
     await connect();
     await screen.findByText('Steer ↵');
+    // Act: lose support while the preference remains Steer.
     supported = false;
     changed();
     await screen.findByText('Queue ↵');
+    // Assert only the ordinary fallback action explains its timing.
     expect(screen.queryByText('Steer ↵')).toBeNull();
+    expect(screen.getByRole('note')).toBeVisible();
+    typeText(screen.getByLabelText('Instruction'), '/new');
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  // Overflow keeps recovery unavailable even if a stale snapshot still advertises Resume.
+  it('pins the group diagnostic and blocks resume', async () => {
+    // Arrange a blocked queue.
+    peer((path) =>
+      path === 'tasks/orch-alpha'
+        ? Response.json({
+            ...managed,
+            chat: {
+              ...ready,
+              controls: {
+                ...controls,
+                paused: true,
+                can_queue: false,
+                can_resume: true,
+                overflow: 'Reduce group size',
+              },
+            },
+          })
+        : undefined,
+    );
+    // Act: connect and inspect the queue.
+    browse('/tasks/orch-alpha');
+    await connect();
+    // Assert recovery cannot dispatch the oversized group.
+    expect(await screen.findByText('Reduce group size')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeDisabled();
   });
 
   it.each(['Queue', 'Steer'])(

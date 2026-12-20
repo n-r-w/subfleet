@@ -178,6 +178,7 @@ export function pauseQueue(taskId: string, body: PauseQueueBody) {
   });
 }
 
+// Dispatch a journaled request without changing its idempotency key.
 export function submit(intent: Intent, operation_id: string) {
   if (intent.kind === 'pause')
     return pauseQueue(intent.task, {
@@ -219,6 +220,7 @@ export function submit(intent: Intent, operation_id: string) {
     create: '',
     rename: '',
     open: '/open',
+    cancel_edit: '/queue/cancel-edit',
     resume: '/queue/resume',
     settings: '/settings',
     workflow: '/workflow',

@@ -18,9 +18,24 @@ export type Draft = {
   images: Attachment[];
   command?: { command: string; epoch: number; capability_revision: number };
 };
-export type Edit = Draft & { item: number; revision: number; owner?: string };
-export function queueEdit({ id, text, images, revision }: PendingMessage): Edit {
-  return { item: id, text, images, revision };
+// Local draft bound to a single saved revision under a queue-wide hold.
+export type Edit = Draft & {
+  // Pending message ID.
+  item: number;
+  // Version displayed when selecting the row.
+  revision: number;
+  // Successful pause operation, retained across local row switches.
+  owner: string;
+  // Queue snapshot at acquisition, before the pause advanced the queue revision.
+  beforePause: number;
+};
+// Start from saved content, never from another row's unsaved draft.
+export function queueEdit(
+  { id, text, images, revision }: PendingMessage,
+  owner: string,
+  beforePause: number,
+): Edit {
+  return { item: id, text, images, revision, owner, beforePause };
 }
 type Typing = {
   id: string;
@@ -251,22 +266,17 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
     [save],
   );
 
-  function edit(id: string, value?: Edit) {
+  function edit(id: string, value: Edit) {
     const state = current.current;
-    const edits = { ...state.edits };
-    if (value) edits[id] = value;
-    else delete edits[id];
     void save(
-      { ...state, edits },
-      value
-        ? {
-            id,
-            text: value.text,
-            item: value.item,
-            revision: value.revision,
-            parts: value.images.map((img) => img.id),
-          }
-        : undefined,
+      { ...state, edits: { ...state.edits, [id]: value } },
+      {
+        id,
+        text: value.text,
+        item: value.item,
+        revision: value.revision,
+        parts: value.images.map((img) => img.id),
+      },
     );
   }
 
@@ -321,8 +331,12 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
       // later typing, even a cancel/reopen of the same item with identical text.
       if (accepted || receipt.disposition === 'completed' || waiting) {
         if (intent.kind === 'pause' && receipt.disposition === 'completed') {
-          edits[key] = { ...queueEdit(intent.item), owner: op.id };
-        } else if (intent.kind === 'edit' && edits[key] === op.source) delete edits[key];
+          edits[key] = queueEdit(intent.item, op.id, intent.beforePause);
+        } else if (
+          (intent.kind === 'edit' || intent.kind === 'cancel_edit') &&
+          edits[key] === op.source
+        )
+          delete edits[key];
         else if (op.source && drafts[key] === op.source) {
           if (intent.kind === 'workflow' && op.source.images.length)
             drafts[key] = { text: '', images: op.source.images };
@@ -421,7 +435,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
       return;
     const source = retry
       ? retry.source
-      : intent.kind === 'edit'
+      : intent.kind === 'edit' || intent.kind === 'cancel_edit'
         ? current.current.edits[key]
         : intent.kind === 'stop' && intent.command
           ? current.current.drafts[intent.task]
@@ -451,18 +465,29 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
       const state = current.current;
       if (state.pending[op.id] !== op) return;
       const pending = { ...state.pending };
+      let edits = state.edits;
       let failed = state.failed;
       if (error instanceof ApiError && (error.status === 400 || error.status === 409)) {
         delete pending[op.id];
         if (intent.kind === 'stop') {
           report(key, error);
           void client.invalidateQueries({ queryKey: ['stopScope', intent.task] });
+        } else if (intent.kind === 'cancel_edit' && error.status === 409) {
+          // A revoked hold cannot be released. Honor the discard locally and refresh recovery.
+          if (state.edits[key] === op.source) {
+            edits = { ...state.edits };
+            delete edits[key];
+          }
+          report(key, error);
         } else if (intent.kind === 'pause' && error.status === 409)
           report(
             key,
-            new Error('This message changed or was already sent. Check the queue.', {
-              cause: error,
-            }),
+            new Error(
+              'This message changed, was already sent, or the queue is being edited elsewhere. Check the queue.',
+              {
+                cause: error,
+              },
+            ),
           );
         else if (op.source) failed = failures(state, key, { ...op, error: error.message }, true);
         else report(key, error);
@@ -470,7 +495,7 @@ export function useWorkbench(live: boolean, snapshot?: TaskState) {
           queryKey: ['task', intent.kind === 'stop' ? intent.task : key],
         });
       } else pending[op.id] = { ...op, error: String(error) };
-      void save({ ...state, pending, failed });
+      void save({ ...state, edits, pending, failed });
     } finally {
       sending.current.delete(op.id);
     }

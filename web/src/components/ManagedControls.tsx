@@ -7,6 +7,7 @@ import type { Operation, Workbench } from '../state/useWorkbench';
 import { Attachments } from './Attachments';
 import { DisclosureSummary } from './Disclosure';
 
+// Delayed status captions for outstanding workbench operations.
 const progress: Record<Operation['intent']['kind'], string> = {
   create: 'Starting chat',
   open: 'Opening chat',
@@ -14,6 +15,7 @@ const progress: Record<Operation['intent']['kind'], string> = {
   send: 'Sending message',
   queue: 'Queuing message',
   pause: 'Pausing queue',
+  cancel_edit: 'Cancelling edit',
   edit: 'Saving message',
   withdraw: 'Removing message',
   resume: 'Resuming queue',
@@ -38,7 +40,8 @@ function Recovery({
   reported?: boolean;
 }) {
   const { intent, source, receipt: failed } = operation;
-  const original = intent.kind === 'edit' ? work.local.edits[id] : work.local.drafts[id];
+  const queueEdit = intent.kind === 'edit' || intent.kind === 'cancel_edit';
+  const original = queueEdit ? work.local.edits[id] : work.local.drafts[id];
   const recoverable = source && source !== original && failed?.delivery !== 'acknowledged';
   if (reported && !recoverable) return null;
   return (
@@ -68,7 +71,7 @@ function Recovery({
           <DisclosureSummary>Original message</DisclosureSummary>
           <pre className="sf-plain-text">{source.text}</pre>
           <Attachments task={id} images={source.images} />
-          {!pending && !original && intent.kind !== 'edit' && (
+          {!pending && !original && !queueEdit && (
             <Button size="small" onClick={() => work.consume(id, operation, true)}>
               Restore draft
             </Button>

@@ -16,7 +16,10 @@ import type { useStop } from './Stop';
 import { WorkflowPicker } from './WorkflowPicker';
 
 const empty: Draft = { text: '', images: [] };
+// The single effective submission route for the current draft.
 interface Action {
+  // Non-blocking explanation when the preferred delivery mode is unsupported.
+  hint?: string;
   label: string;
   intent: string;
   disabled: boolean;
@@ -128,6 +131,10 @@ export function Composer({
     const kind = working ? 'queue' : 'send';
     return {
       label: working ? 'Queue' : 'Send',
+      hint:
+        working && work.sending[0] === 'steer' && !controls?.steer
+          ? 'Steer unavailable here · queues for next turn'
+          : undefined,
       intent: `${kind}:${version}:${attempt_id}`,
       issue,
       disabled: disabled || blank || !!issue || (!working && !can_send),
@@ -137,12 +144,14 @@ export function Composer({
   const action = primary();
   return (
     <section className="sf-composer">
-      <OperationStatus work={work} id={id} chat={chat} current={current} />
-      {action.issue && (
-        <div role="alert">
-          {action.label}: {action.issue}
-        </div>
-      )}
+      <div className="sf-composer-status">
+        <OperationStatus work={work} id={id} chat={chat} current={current} />
+        {action.issue && (
+          <div role="alert">
+            {action.label}: {action.issue}
+          </div>
+        )}
+      </div>
       <div className="sf-composer-box">
         {controls && <Queue work={work} id={id} controls={controls} disabled={disabled} />}
         {images.previews}
@@ -227,6 +236,7 @@ export function Composer({
             />
           )}
           <div className="sf-submit">
+            {action.hint && <span role="note">{action.hint}</span>}
             <IntentButton
               key={action.intent}
               intent={action.intent}

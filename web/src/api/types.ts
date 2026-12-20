@@ -19,8 +19,10 @@ export type ImageLimits = components['schemas']['WebImageLimits'];
 type Body<T extends keyof components['schemas']> = Omit<components['schemas'][T], 'operation_id'>;
 export type StopScope = components['schemas']['WebStopScope'];
 export type PauseQueueBody = components['schemas']['WebPauseQueue'];
+// Journaled requests, replayed with their original operation IDs.
 export type Intent =
-  | { kind: 'pause'; task: string; item: PendingMessage }
+  | { kind: 'cancel_edit'; task: string; body: Body<'WebPauseQueue'> }
+  | { kind: 'pause'; task: string; item: PendingMessage; beforePause: number }
   | {
       kind: 'stop';
       task: string;

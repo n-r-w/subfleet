@@ -562,7 +562,7 @@ describe('Managed workbench', () => {
     expect(screen.getByLabelText('Model')).toBeEnabled();
     expect(screen.getByLabelText('Thinking')).toBeEnabled();
     expect(screen.getByLabelText('Attach images')).toBeEnabled();
-    expect(screen.getByText('Resume queue')).toBeVisible();
+    expect(screen.getByText('Resume')).toBeVisible();
     typeText(field, '/workflow');
     expect(screen.getByRole('button', { name: /Choose workflow/ })).toBeEnabled();
     expect(screen.queryByText('Resume chat')).toBeNull();

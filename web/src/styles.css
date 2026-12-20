@@ -436,10 +436,17 @@ details[open] > summary > .sf-chevron,
 .sf-composer {
   padding: 6px 14px 10px;
   background: var(--sf-bg);
-  max-height: 48%;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  max-height: 60%;
   flex-shrink: 0;
-  grid-template-columns: minmax(0, 1fr);
+}
+.sf-composer-status {
+  overflow: auto;
+  max-height: 12vh;
+}
+.sf-composer-status:empty {
+  display: none;
 }
 .sf-composer-box {
   background: var(--sf-surface);
@@ -447,7 +454,8 @@ details[open] > summary > .sf-chevron,
   border-radius: 10px;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  min-height: 0;
+  overflow: clip;
   transition: border-color 0.12s ease;
 }
 .sf-composer-box:focus-within {
@@ -455,7 +463,7 @@ details[open] > summary > .sf-chevron,
 }
 .sf-composer-body {
   display: grid;
-  min-height: 0;
+  min-height: 40px;
   overflow: auto;
   gap: 6px;
   grid-template-columns: minmax(0, 1fr);
@@ -463,19 +471,57 @@ details[open] > summary > .sf-chevron,
   padding: 6px 6px 2px 10px;
 }
 .sf-queue {
-  max-height: 18vh;
-  overflow: auto;
-  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   border-bottom: 1px solid var(--sf-border);
   background: color-mix(in srgb, var(--sf-accent) 6%, transparent);
+  font-size: 13px;
 }
-.sf-queue .sf-row {
-  padding-block: 3px;
+.sf-queue-head,
+.sf-queue-row {
+  display: flex;
+  gap: 8px;
+  padding: 6px 10px;
+}
+.sf-queue-head {
+  flex: none;
+  align-items: center;
+  font-size: 12px;
+  background: var(--sf-surface-active);
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-queue-head > :last-child:not(strong) {
+  margin-left: auto;
+}
+.sf-queue-paused,
+.sf-queue-warning {
+  color: light-dark(#855000, #f3c46b);
+  background: color-mix(in srgb, #e5a93c 12%, transparent);
+  font-size: 12px;
+}
+.sf-queue-paused {
+  padding: 1px 6px;
+  border-radius: 9px;
+}
+.sf-queue-warning {
+  padding: 5px 10px;
+}
+.sf-queue-list {
+  max-height: min(25vh, 175px);
+  min-height: 36px;
+  overflow-y: auto;
+}
+.sf-queue-row {
+  align-items: flex-start;
+  line-height: 1.5;
+}
+.sf-queue-row + .sf-queue-row {
+  border-top: 1px solid var(--sf-btn-border);
 }
 .sf-queue-actions {
   display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex-shrink: 0;
 }
 .sf-queue-body {
@@ -484,12 +530,11 @@ details[open] > summary > .sf-chevron,
   white-space: pre-wrap;
 }
 .sf-queue-edit {
-  padding: 4px;
-  background: var(--sf-surface-hover);
+  margin: 5px 8px;
+  padding: 4px 8px 8px;
+  background: var(--sf-surface);
+  border: 1px solid var(--sf-accent);
   border-radius: 6px;
-}
-.sf-queue-edit input {
-  max-width: 100%;
 }
 .sf-toolbar {
   padding: 4px 8px 7px;
@@ -509,10 +554,26 @@ details[open] > summary > .sf-chevron,
   margin-left: auto;
   flex-wrap: nowrap;
 }
+.sf-submit [role="note"] {
+  color: var(--sf-text-secondary);
+  font-size: 12px;
+  line-height: 1.35;
+  text-wrap: balance;
+  text-align: right;
+}
+.sf-toolbar:has([role="note"]) {
+  container-type: inline-size;
+}
+@container (max-width: 550px) {
+  .sf-submit:has([role="note"]) {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
 .sf-submit .ant-btn-primary {
   min-width: 80px;
 }
-.sf-toolbar:has(.sf-settings) {
+.sf-toolbar:has(.sf-settings):not(:has([role="note"])) {
   flex-wrap: nowrap;
 }
 .sf-settings {
@@ -552,6 +613,8 @@ details[open] > summary > .sf-chevron,
   position: relative;
 }
 .sf-composer-box > .sf-images {
+  max-height: 12vh;
+  overflow-y: auto;
   padding: 12px 12px 4px;
   gap: 10px;
 }
@@ -566,6 +629,10 @@ details[open] > summary > .sf-chevron,
   height: 54px;
   border: 1px solid var(--sf-border);
   border-radius: 4px;
+}
+:where(.sf-queue) .sf-images img {
+  width: 52px;
+  height: 39px;
 }
 .sf-preview-remove.ant-btn {
   position: absolute;
@@ -646,6 +713,10 @@ details[open] > summary > .sf-chevron,
   max-height: min(22vh, 140px);
   scrollbar-width: thin;
   scrollbar-color: var(--sf-scroll) transparent;
+}
+.sf-queue-edit .sf-draft .cm-editor .cm-scroller {
+  max-height: none;
+  overflow: visible;
 }
 .sf-draft .cm-editor .cm-scroller::-webkit-scrollbar {
   width: 6px;
