@@ -197,6 +197,35 @@ func TestReopenedEncodedOverflow(t *testing.T) {
 	}
 }
 
+// TestReadinessPausesQueuedImagesWithoutDiscovery ensures missing capability discovery still pauses queued images.
+func TestReadinessPausesQueuedImagesWithoutDiscovery(t *testing.T) {
+	t.Parallel()
+	// Arrange a starting chat with a pending direct turn and a queued image, with no capability event buffered.
+	var r ManagedRecord
+	r.State.Status = chat.Starting
+	r.State.Delivery = execution.Preparing
+	r.State.Queue = []chat.Message{
+		r.State.NewMessage("queued shot", []chat.Image{
+			{
+				ID:        "img-1",
+				MediaType: chat.PNG,
+				Size:      100,
+				Width:     10,
+				Height:    10,
+			},
+		}),
+	}
+	a := &chatActor{}
+
+	// Act at readiness with no capability snapshot announced by the handle.
+	ready, err := a.readyChat(r)
+	// Assert strict zero image budget applies once Ready, establishing a persisted recovery pause.
+	require.NoError(t, err)
+	require.Equal(t, chat.Working, ready.Record.State.Status)
+	require.True(t, ready.Record.State.Controls.Paused)
+	require.NotEmpty(t, ready.Record.State.Overflow())
+}
+
 // TestStopAfterDispatchKeepsProvisionalChatResumable verifies stopping after dispatch
 // without a durable native ID keeps the chat resumable and preserves ProvisionalID.
 func TestStopAfterDispatchKeepsProvisionalChatResumable(t *testing.T) {

@@ -418,8 +418,8 @@ func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 	} else {
 		c.Record.State.Controls.Capabilities = chat.Capabilities{}
 	}
-	c.Record.State.PauseOnOverflow()
 	c.Record.State.Status = chat.Ready
+	c.Record.State.PauseOnOverflow()
 	if r.NativeID == "" {
 		c.Record.ProvisionalID = mo.None[string]()
 	}
