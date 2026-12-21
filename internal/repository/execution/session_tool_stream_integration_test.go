@@ -196,7 +196,12 @@ func TestSessionStreamWaitResponses(t *testing.T) {
 // openWaitSSE connects to the caller's session after its only native event.
 func openWaitSSE(t *testing.T, ctx context.Context, client *operator.ClientWithResponses) *http.Response {
 	t.Helper()
-	params := operator.GetWebStreamParams{Task: nil, Session: new("caller"), AfterSeq: nil, LastEventID: new("1")}
+	params := operator.GetWebStreamParams{
+		Task:        nil,
+		Session:     new("caller"),
+		AfterSeq:    nil,
+		LastEventID: new("1"),
+	}
 	accept := func(_ context.Context, req *http.Request) error {
 		req.Header.Set("Accept", "text/event-stream")
 		return nil

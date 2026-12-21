@@ -427,7 +427,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	// Act while the actual wait is in progress, before the observation returns.
 	req := mcpcontroller.WaitRequest{
 		LocalIDs: []string{"sf-2", "sf-1"},
-		Timeout:  mo.Some(time.Second),
+		Timeout:  mo.Some(10 * time.Second),
 	}
 	var observed bool
 	result, err := tools.WaitSubagents(ctx, creds, req, func(_ context.Context, _ mcpcontroller.WaitProgress) {

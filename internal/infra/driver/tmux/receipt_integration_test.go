@@ -36,6 +36,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
+	"github.com/n-r-w/subfleet/internal/usecase/status"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
@@ -64,7 +65,7 @@ func TestStopDuringPaneCreation(t *testing.T) {
 			return driverService.Launch(ctx, prepared, req, events)
 		},
 	).AnyTimes()
-	sessions, queries := receiptExecution(t, f.launchSettings(nil), adapter)
+	sessions, queries, statuses := receiptExecution(t, f.launchSettings(nil), adapter)
 	const owner = "orch-1"
 	actor := delegation.Identity{
 		Agent:          config.Orchestrator,
@@ -89,6 +90,15 @@ func TestStopDuringPaneCreation(t *testing.T) {
 	outcome, err := sessions.Stop(ctx, owner, id)
 	require.NoError(t, err)
 	require.Equal(t, execution.Completed, outcome)
+	delivered, err := statuses.Wait(ctx, owner, mcp.WaitRequest{
+		LocalIDs: []string{id},
+		Timeout:  time.Second,
+	}, nil)
+	require.NoError(t, err)
+	require.False(t, delivered.TimedOut)
+	require.Len(t, delivered.Results, 1)
+	require.Equal(t, execution.Completed, delivered.Results[0].Outcome.OrEmpty())
+	require.Equal(t, "original", delivered.Results[0].WaitResponse().OrEmpty())
 	require.NoError(t, os.WriteFile(filepath.Join(f.dir, "hold"), nil, 0o600))
 
 	// Act after the server created the pane but before the client produced its stdout.
@@ -241,7 +251,7 @@ func receiptDriver(t *testing.T, ctrl *gomock.Controller, dir string) *Service {
 // receiptExecution assembles real admission, storage and inspection around the controlled terminal.
 func receiptExecution(
 	t *testing.T, settings executionuc.LaunchSettings, adapter executionuc.Driver,
-) (*executionuc.Service, *inspection.Service) {
+) (*executionuc.Service, *inspection.Service, *status.Service) {
 	t.Helper()
 	db, err := sqlite.New(t.Context(), t.TempDir())
 	require.NoError(t, err)
@@ -279,10 +289,12 @@ func receiptExecution(
 		ServerDriverSettings: map[driver.Kind][]byte{driver.TmuxSession: settings.ServerSettings},
 	}, nil)
 	dirs, runs, observations := projectdir.New(), runstore.New(db), live.New()
+	execStore := store.New(db, runs)
 	queries := inspection.New(db.Reader)
 	workflows := workflow.New(runs, observations, dirs, roles, workflow.ActivationText{})
-	sessions := executionuc.New(store.New(db, runs), queries, dirs, roles, workflows, observations,
+	sessions := executionuc.New(execStore, queries, dirs, roles, workflows, observations,
 		map[driver.Kind]executionuc.Driver{driver.TmuxSession: adapter})
 	t.Cleanup(func() { require.NoError(t, sessions.Close(t.Context())) })
-	return sessions, queries
+	statuses := status.New(queries, execStore, observations, sessions.Shutdown(), time.Now)
+	return sessions, queries, statuses
 }

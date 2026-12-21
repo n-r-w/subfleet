@@ -88,7 +88,10 @@ func sessionActions(history *SessionHistory) []web.SessionAction {
 		if action.Tool == delegation.Wait && len(history.WaitResponses) != 0 {
 			responses = sessionWaitResponses(action.Targets, history.WaitResponses)
 		}
-		actions[i] = web.SessionAction{Action: *action, TargetResponses: responses}
+		actions[i] = web.SessionAction{
+			Action:          *action,
+			TargetResponses: responses,
+		}
 	}
 	return actions
 }
@@ -103,7 +106,10 @@ func sessionWaitResponses(targets []delegation.Target, history map[WaitTargetKey
 		if !hasID || !hasAttempt || target.Outcome.OrEmpty() != execution.Completed {
 			continue
 		}
-		if response, ok := history[WaitTargetKey{SessionID: id, Attempt: attempt}]; ok {
+		if response, ok := history[WaitTargetKey{
+			SessionID: id,
+			Attempt:   attempt,
+		}]; ok {
 			if responses == nil {
 				responses = make(map[int]string)
 			}

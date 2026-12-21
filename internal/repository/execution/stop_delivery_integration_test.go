@@ -87,19 +87,28 @@ func TestParentStopDelivery(t *testing.T) {
 		},
 		{
 			name: "live failed", terminal: mo.Some(execution.Settlement{
-				Response: "", Failure: failure, Stopped: false, NonResumable: false,
+				Response:     "",
+				Failure:      failure,
+				Stopped:      false,
+				NonResumable: false,
 			}), stopErr: nil, outcome: execution.Failed, inactive: true, idle: false, releaseFault: false,
 			handoff: true, closeErr: nil,
 		},
 		{
 			name: "live failed with close error", terminal: mo.Some(execution.Settlement{
-				Response: "", Failure: failure, Stopped: false, NonResumable: false,
+				Response:     "",
+				Failure:      failure,
+				Stopped:      false,
+				NonResumable: false,
 			}), stopErr: nil, outcome: execution.Failed, inactive: false, idle: false, releaseFault: false,
 			handoff: true, closeErr: closeFailure,
 		},
 		{
 			name: "live completed", terminal: mo.Some(execution.Settlement{
-				Response: "answer", Failure: nil, Stopped: false, NonResumable: false,
+				Response:     "answer",
+				Failure:      nil,
+				Stopped:      false,
+				NonResumable: false,
 			}), stopErr: nil, outcome: execution.Completed, inactive: false, idle: false, releaseFault: false,
 			handoff: true, closeErr: nil,
 		},
@@ -161,7 +170,10 @@ func TestParentStopDelivery(t *testing.T) {
 				}
 				// The earlier live result must take precedence over a later drain terminal.
 				return []uc.DriverEvent{uc.NewSettlementEvent(epoch, execution.Settlement{
-					Response: "later drain", Failure: nil, Stopped: false, NonResumable: false,
+					Response:     "later drain",
+					Failure:      nil,
+					Stopped:      false,
+					NonResumable: false,
 				})}, nil
 			}
 			if !tc.idle {
