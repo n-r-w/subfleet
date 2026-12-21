@@ -71,17 +71,19 @@ function Recovery({
           <DisclosureSummary>Original message</DisclosureSummary>
           <pre className="sf-plain-text">{source.text}</pre>
           <Attachments task={id} images={source.images} />
-          {!pending && !original && !queueEdit && (
+        </details>
+      )}
+      {!pending && (
+        <div className="sf-recovery-actions">
+          {recoverable && !original && !queueEdit && (
             <Button size="small" onClick={() => work.consume(id, operation, true)}>
               Restore draft
             </Button>
           )}
-        </details>
-      )}
-      {!pending && (
-        <Button size="small" onClick={() => work.consume(id, operation, false)}>
-          Dismiss
-        </Button>
+          <Button size="small" onClick={() => work.consume(id, operation, false)}>
+            Dismiss
+          </Button>
+        </div>
       )}
     </>
   );

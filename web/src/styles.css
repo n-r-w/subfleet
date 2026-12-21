@@ -520,7 +520,14 @@ details[open] > summary > .sf-chevron,
 }
 .sf-composer-status {
   overflow: auto;
-  max-height: 12vh;
+  max-height: 30vh;
+  padding-bottom: 6px;
+}
+.sf-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
 }
 .sf-composer-status:empty {
   display: none;

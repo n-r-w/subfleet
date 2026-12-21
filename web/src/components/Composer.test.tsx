@@ -715,13 +715,14 @@ describe('Managed composer', () => {
     fireEvent.click(await screen.findByText('Technical details'));
     expect(screen.getAllByText(error)).toHaveLength(1);
     const summary = await screen.findByText('Original message');
+    expect(screen.getByRole('button', { name: 'Restore draft' })).toBeVisible();
     fireEvent.click(summary);
     const original = within(summary.parentElement as HTMLElement);
     expect(original.getByText('First')).toBeVisible();
     expect(original.getByRole('img', { name: 'Attachment 1' })).toBeVisible();
 
     // Act: restore the input, then either correct it on the live handle or reopen the chat.
-    fireEvent.click(original.getByRole('button', { name: 'Restore draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
     expect(await screen.findByRole('img', { name: 'Attachment 1' })).toBeVisible();
     expect(screen.getByLabelText('Instruction')).toHaveTextContent('First');
     if (status === 'failed') {
