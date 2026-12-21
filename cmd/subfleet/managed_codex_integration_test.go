@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pelletier/go-toml/v2"
@@ -32,13 +31,16 @@ import (
 // TestWorkbenchCodex exercises the generated client, daemon and bound stdio bridge against an app-server peer.
 func TestWorkbenchCodex(t *testing.T) {
 	t.Parallel()
+	// Arrange one migrated database for the isolated Workbench scenarios.
+	seed := managedStateSeed(t)
+	// Act and assert each scenario against its own daemon and native peer.
 	for _, scenario := range []string{
 		"tool-disconnect", "confirmation", "controls", "clamp", "resume", "wrong-thread", "inventory", "policy",
 		"policy-reload", "approval", "steer-disconnect", "text-only", "refusal", "wrong-client", "interrupted",
 		"active", "lost-reply", "catalog-hidden",
 		"failed", "aborted", "switch", "initial-clamp", "internal", "malformed", "contradiction", "catalog-malformed",
 	} {
-		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchCodex(t, scenario) })
+		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchCodex(t, scenario, seed) })
 	}
 }
 
@@ -46,6 +48,8 @@ func TestWorkbenchCodex(t *testing.T) {
 //
 //nolint:paralleltest // These cases capture the process-wide default logger.
 func TestCodexModelDiscovery(t *testing.T) {
+	// Arrange a migrated database before exercising the catalog failures.
+	seed := managedStateSeed(t)
 	for _, scenario := range []string{"catalog-unsupported", "catalog-failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			// Arrange a captured daemon log and a peer with a failing model/list.
@@ -55,7 +59,7 @@ func TestCodexModelDiscovery(t *testing.T) {
 			t.Cleanup(func() { slog.SetDefault(previous) })
 
 			// Act by opening and qualifying a thread without a model catalog.
-			checkWorkbenchCodex(t, scenario)
+			checkWorkbenchCodex(t, scenario, seed)
 
 			// Assert only actual provider failures retain a diagnostic, without credential values.
 			if scenario == "catalog-unsupported" {
@@ -71,12 +75,12 @@ func TestCodexModelDiscovery(t *testing.T) {
 	}
 }
 
-func checkWorkbenchCodex(t *testing.T, scenario string) {
+// checkWorkbenchCodex runs a Codex scenario against an isolated daemon and peer.
+func checkWorkbenchCodex(t *testing.T, scenario, seed string) {
 	t.Helper()
 	// Arrange an isolated installation, an actual delegated process and a permitted initial workflow.
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
 	dir := t.TempDir()
+	require.NoError(t, os.CopyFS(dir, os.DirFS(seed)))
 	flows, worker := managedFixtures(t, dir)
 	require.NoError(t, os.Link(filepath.Join(flows, "review.yaml"), filepath.Join(flows, "build.yaml")))
 	exe, err := os.Executable()
@@ -116,15 +120,19 @@ orchestrator:
 		writeConfig("worker")
 	}
 	load := func() (config.Config, error) { return app.LoadConfig(cfgPath) }
+	ctx, cancel := context.WithTimeout(t.Context(), managedScenarioTimeout)
+	defer cancel()
 	start := func() (*operator.ClientWithResponses, func()) {
 		cfg, e := load()
 		require.NoError(t, e)
-		daemon, e := app.New(ctx, cfg, load, new(slog.LevelVar), "test")
+		startup, cancelStartup := context.WithTimeout(ctx, managedOperationTimeout)
+		defer cancelStartup()
+		daemon, e := app.New(startup, cfg, load, new(slog.LevelVar), "test")
 		require.NoError(t, e)
 		serving, stop := context.WithCancel(ctx)
 		done := make(chan error, 1)
 		go func() { done <- daemon.Serve(serving) }()
-		client, e := operator.NewClientWithResponses("http://" + daemon.Addr())
+		client, e := managedOperatorClient("http://" + daemon.Addr())
 		require.NoError(t, e)
 		return client, func() { stop(); require.NoError(t, <-done) }
 	}

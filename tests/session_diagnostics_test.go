@@ -4,6 +4,7 @@ package tests
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 
@@ -40,6 +41,14 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 		WHEN NEW.kind = 'turn_accepted' BEGIN SELECT RAISE(ABORT, 'fixture rejected acceptance'); END`
 	const codexTrigger = `CREATE TRIGGER reject_binding BEFORE INSERT ON session_events
 		WHEN NEW.kind = 'backend_session_bound' BEGIN SELECT RAISE(ABORT, 'fixture rejected Codex binding!'); END`
+	const setupTimeout = 12 * time.Second
+	// Migrate once and close both pools before copying the seed to the isolated cases.
+	seed := t.TempDir()
+	seedCtx, cancelSeed := context.WithTimeout(t.Context(), setupTimeout)
+	db, err := sqlite.New(seedCtx, seed)
+	cancelSeed()
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
 	for _, tc := range []struct {
 		fixture string
 		trigger string
@@ -52,13 +61,14 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 		t.Run(tc.fixture, func(t *testing.T) {
 			t.Parallel()
 			// Arrange the controlled peer, real SQLite repository and a trigger at the selected barrier.
-			ctx, cancel := context.WithTimeout(t.Context(), harness.Timeout)
-			defer cancel()
+			setup, cancelSetup := context.WithTimeout(t.Context(), setupTimeout)
+			defer cancelSetup()
 			h := newRuntimeCase(t, "")
-			cwd := prepareDiagnosticPeer(t, ctx, h, tc.fixture)
+			cwd := prepareDiagnosticPeer(t, setup, h, tc.fixture)
 			cfg, err := h.daemon.LoadConfig()
 			require.NoError(t, err)
-			db, err := sqlite.New(ctx, cfg.StateDir)
+			require.NoError(t, os.CopyFS(cfg.StateDir, os.DirFS(seed)))
+			db, err := sqlite.New(setup, cfg.StateDir)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, db.Close()) })
 			repo := executionrepo.New(db, nil)
@@ -81,21 +91,23 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			orchestrators := orchestrator.New(registration.New(db), dirs, observations, time.Now)
 			statusSvc := statusuc.New(queries, observations, sessions.Shutdown(), time.Now)
 			access := mo.None[string]()
-			token, _, err := orchestrators.Initialize(ctx, access, mo.None[string]())
+			token, _, err := orchestrators.Initialize(setup, access, mo.None[string]())
 			require.NoError(t, err)
-			actor, err := orchestrators.VerifyOrchestrator(ctx, delegation.Credentials{
+			actor, err := orchestrators.VerifyOrchestrator(setup, delegation.Credentials{
 				SessionID: access,
 				Token:     token,
 			})
 			require.NoError(t, err)
-			_, err = h.daemon.ExecSQLite(ctx, struct {
+			_, err = h.daemon.ExecSQLite(setup, struct {
 				SQL string `json:"sql"`
 			}{SQL: tc.trigger})
 			require.NoError(t, err)
 
 			// Act through the session use case and read both live and committed state after the failed start.
 			ownerID := actor.OrchestratorID.MustGet()
-			id, startErr := sessions.Start(ctx, mcp.SessionCall{
+			action, cancelAction := context.WithTimeout(t.Context(), harness.Timeout)
+			defer cancelAction()
+			id, startErr := sessions.Start(action, mcp.SessionCall{
 				Owner: ownerID,
 				ID:    mo.None[string](),
 			}, actor, mcp.StartRequest{
@@ -104,10 +116,16 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 				Description: "rollback",
 				Prompt:      "test prompt",
 			})
-			live, err := statusSvc.Status(ctx, ownerID, "sf-1")
-			require.NoError(t, err)
-			committed, err := queries.ReadSessions(ctx, "orch-1", "sf-1")
-			require.NoError(t, err)
+			cancelAction()
+			statusCtx, cancelStatus := context.WithTimeout(t.Context(), harness.Timeout)
+			defer cancelStatus()
+			live, err := statusSvc.Status(statusCtx, ownerID, "sf-1")
+			require.NoError(t, err, "read live status after start returned %v", startErr)
+			cancelStatus()
+			committedCtx, cancelCommitted := context.WithTimeout(t.Context(), harness.Timeout)
+			defer cancelCommitted()
+			committed, err := queries.ReadSessions(committedCtx, "orch-1", "sf-1")
+			require.NoError(t, err, "read committed state after start returned %v", startErr)
 
 			// Assert the rejected event did not advance SQLite and the live view retains the original error.
 			require.Error(t, startErr)

@@ -195,6 +195,9 @@ func TestManagedPiInterrupt(t *testing.T) {
 // TestWorkbenchPi uses an RPC peer to run the launch extension, stdio bridge and daemon together.
 func TestWorkbenchPi(t *testing.T) {
 	t.Parallel()
+	// Arrange one migrated database for the isolated Workbench scenarios.
+	seed := managedStateSeed(t)
+	// Act and assert each scenario against its own daemon and native peer.
 	for _, scenario := range []string{
 		"resume", "alias", "inline", "inline-switch", "missing", "inventory", "extra-tool", "nonce", "refused", "handled",
 		"steering", "queued", "unknown", "failed", "startup-close", "shortened",
@@ -202,7 +205,7 @@ func TestWorkbenchPi(t *testing.T) {
 	} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
-			checkWorkbenchPi(t, scenario)
+			checkWorkbenchPi(t, scenario, seed)
 		})
 	}
 }
@@ -220,26 +223,23 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 		view = current.JSON200
 		require.True(check, view.Chat.Controls.CanSteer)
 	}, 5*time.Second, 10*time.Millisecond)
+	small := [][]byte{screenshot(t, "png")}
 	for _, step := range []struct {
 		op, text, want string
-		width, height  int
+		parts          [][]byte
 	}{
-		{"refuse", "refuse", "failed", 0, 0},
-		{"handled", "handled", "failed", 0, 0},
-		{"text", "correction", "completed", 0, 0},
+		{"refuse", "refuse", "failed", nil},
+		{"handled", "handled", "failed", nil},
+		{"text", "correction", "completed", nil},
 		// The peer checks the exact seven writes: neither oversized input may reach it.
-		{"wide", "check", "failed", 2560, 1440},
-		{"tall", "", "failed", 1440, 2560},
-		{"wrong", "same", "uncertain", 2, 1},
-		{"both", "same", "completed", 2, 1},
-		{"image", "", "completed", 2, 1},
-		{"late", "late", "failed", 0, 0},
+		{"wide", "check", "failed", [][]byte{wideSteeringScreenshot}},
+		{"tall", "", "failed", [][]byte{tallSteeringScreenshot}},
+		{"wrong", "same", "uncertain", small},
+		{"both", "same", "completed", small},
+		{"image", "", "completed", small},
+		{"late", "late", "failed", nil},
 	} {
 		// Act with a distinct operation against the original attempt.
-		var parts [][]byte
-		if step.width > 0 {
-			parts = append(parts, sizedScreenshot(t, "png", step.width, step.height))
-		}
 		sent, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
 			Binding:            nil,
 			OperationId:        step.op,
@@ -248,7 +248,7 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 			Epoch:              &view.Chat.Epoch,
 			CapabilityRevision: &view.Chat.Controls.CapabilityRevision,
 			SteerAttempt:       view.Chat.AttemptId,
-		}, parts...)
+		}, step.parts...)
 		require.NoError(t, err)
 		require.NotNil(t, sent.JSON202, string(sent.Body))
 		// Assert only confirmed consumption completes an operation.
@@ -303,12 +303,12 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 	require.Equal(t, []int{0, 1, 1}, counts)
 }
 
-func checkWorkbenchPi(t *testing.T, scenario string) {
+// checkWorkbenchPi runs a Pi scenario against an isolated daemon and peer.
+func checkWorkbenchPi(t *testing.T, scenario, seed string) {
 	t.Helper()
 	// Arrange a real Workbench stack with an isolated native directory, provider and workflow.
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
 	dir := t.TempDir()
+	require.NoError(t, os.CopyFS(dir, os.DirFS(seed)))
 	flows, _ := managedFixtures(t, dir)
 	bin := piRPCFixture(t, dir)
 	path := filepath.Join(dir, "config.yaml")
@@ -337,6 +337,8 @@ orchestrator:
   managed: {coding: {backend: root, %s instructions: Shared}}
 `, flows, dir, bin, dir, extra, scenario, selector), 0o600))
 	load := func() (config.Config, error) { return app.LoadConfig(path) }
+	ctx, cancel := context.WithTimeout(t.Context(), managedScenarioTimeout)
+	defer cancel()
 	var client, local *operator.ClientWithResponses
 	start := func() func() {
 		cfg, e := load()
@@ -347,19 +349,21 @@ orchestrator:
 				Port: mo.Some(0),
 			}
 		}
-		d, e := app.New(ctx, cfg, load, new(slog.LevelVar), "test")
+		startup, cancelStartup := context.WithTimeout(ctx, managedOperationTimeout)
+		defer cancelStartup()
+		d, e := app.New(startup, cfg, load, new(slog.LevelVar), "test")
 		require.NoError(t, e)
 		serving, stop := context.WithCancel(ctx)
 		done := make(chan error, 1)
 		go func() { done <- d.Serve(serving) }()
-		local, e = operator.NewClientWithResponses("http://" + d.Addr())
+		local, e = managedOperatorClient("http://" + d.Addr())
 		require.NoError(t, e)
 		client = local
 		if scenario == "interrupt" {
 			// Arrange a browser on the dedicated LAN listener; the injected MCP bridge stays local.
 			_, port, err := net.SplitHostPort(d.WebAddr())
 			require.NoError(t, err)
-			client, err = operator.NewClientWithResponses("http://"+net.JoinHostPort(config.Loopback, port),
+			client, err = managedOperatorClient("http://"+net.JoinHostPort(config.Loopback, port),
 				operator.WithRequestEditorFn(func(ctx context.Context, req *http.Request) error {
 					req.Host = net.JoinHostPort("192.168.1.42", port)
 					req.Header.Set("Origin", "http://"+req.Host)

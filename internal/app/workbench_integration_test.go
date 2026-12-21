@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -205,11 +206,12 @@ func TestManagedFirstTurn(t *testing.T) {
 	}
 }
 
+// checkManagedTurn runs a single managed-turn scenario through the real daemon.
 func checkManagedTurn(t *testing.T, scenario, empty string) {
 	t.Helper()
+	const operationTimeout = 10 * time.Second
+	const scenarioWatchdog = 35 * time.Second
 	// Arrange an isolated state directory, a real MCP child process fixture and a managed peer.
-	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
-	defer cancel()
 	dir, flows, cfgPath := managedWorkspace(t)
 	load := func() (cfg config.Config, err error) { return LoadConfig(cfgPath) }
 	cfg, err := load()
@@ -229,9 +231,13 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 			MockWaitLimitedDriver: limit,
 		}
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), scenarioWatchdog)
+	defer cancel()
 	var beforeServe func(*Service)
 	start := func() (*Service, *operator.ClientWithResponses, func()) {
-		daemon, e := New(ctx, cfg, load, new(slog.LevelVar), "test")
+		startup, cancelStartup := context.WithTimeout(ctx, operationTimeout)
+		defer cancelStartup()
+		daemon, e := New(startup, cfg, load, new(slog.LevelVar), "test")
 		require.NoError(t, e)
 		daemon.executor.RegisterManaged(driver.CodexAppServer, managed)
 		if beforeServe != nil {
@@ -240,7 +246,14 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		serving, stop := context.WithCancel(ctx)
 		done := make(chan error, 1)
 		go func() { done <- daemon.Serve(serving) }()
-		client, e := operator.NewClientWithResponses("http://" + daemon.Addr())
+		client, e := operator.NewClientWithResponses("http://"+daemon.Addr(),
+			operator.WithHTTPClient(&http.Client{
+				Transport:     nil,
+				CheckRedirect: nil,
+				Jar:           nil,
+				Timeout:       operationTimeout,
+			}),
+		)
 		require.NoError(t, e)
 		return daemon, client, func() { stop(); require.NoError(t, <-done) }
 	}
@@ -308,6 +321,8 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		return r.JSON200
 	}
 	connect := func() fixtureOpen {
+		ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+		defer cancel()
 		var o fixtureOpen
 		select {
 		case o = <-opened:
@@ -346,6 +361,8 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	require.NotNil(t, early.JSON409)
 	// Act by listing tools and observing readiness on the task stream before Send.
 	watch := func(after int64, status string) {
+		ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+		defer cancel()
 		resp, reader := openSSEStream(
 			t,
 			ctx,
@@ -438,12 +455,19 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	conflict, err := upload.SendMessage(ctx, t, client, id, message)
 	require.NoError(t, err)
 	require.NotNil(t, conflict.JSON409)
-	var input uc.Input
-	select {
-	case input = <-submitted:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	receiveSubmission := func() uc.Input {
+		t.Helper()
+		submission, cancel := context.WithTimeout(ctx, operationTimeout)
+		defer cancel()
+		var input uc.Input
+		select {
+		case input = <-submitted:
+		case <-submission.Done():
+			t.Fatalf("waiting for managed peer submission: %v", submission.Err())
+		}
+		return input
 	}
+	input := receiveSubmission()
 	require.Equal(t, "  Hello\n\n**world**\n", input.Text)
 	require.NotEmpty(t, input.Context)
 	barrier := func(kind uc.DriverEventKind) error {
@@ -451,6 +475,8 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		if kind == uc.GuidedInputSent && provisionalTarget(scenario) {
 			event.BackendID = mo.Some("native")
 		}
+		ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+		defer cancel()
 		return event.Publish(ctx, open.events)
 	}
 	if scenario == "storage" {
@@ -884,13 +910,9 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		open = connect()
 		require.Equal(t, "native", open.request.Request.BackendID)
 		require.EqualValues(t, next.JSON202.Epoch, open.request.Request.Epoch)
-		select {
-		case input = <-submitted:
-			require.Equal(t, message.Text, input.Text)
-			require.EqualValues(t, 2, input.AttemptID)
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
+		input = receiveSubmission()
+		require.Equal(t, message.Text, input.Text)
+		require.EqualValues(t, 2, input.AttemptID)
 		require.NoError(t, barrier(uc.GuidedInputSent))
 		finish()
 		require.Equal(t, new(operator.WebSessionOutcomeCompleted), snapshot().Chat.Outcome)

@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/base64"
 	"image"
 	"image/jpeg"
@@ -17,16 +18,21 @@ import (
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
 )
 
+// wideSteeringScreenshot crosses Pi's resize boundary on the width axis (2560 × 1440).
+//
+//go:embed testdata/steering-wide.png
+var wideSteeringScreenshot []byte
+
+// tallSteeringScreenshot crosses Pi's resize boundary on the height axis (1440 × 2560).
+//
+//go:embed testdata/steering-tall.png
+var tallSteeringScreenshot []byte
+
+// screenshot encodes a tiny image accepted by the managed drivers.
 func screenshot(t *testing.T, format string) []byte {
 	t.Helper()
-	return sizedScreenshot(t, format, 2, 1)
-}
-
-// sizedScreenshot encodes an upload with the requested pixel dimensions.
-func sizedScreenshot(t *testing.T, format string, width, height int) []byte {
-	t.Helper()
 	var b bytes.Buffer
-	src := image.NewRGBA(image.Rect(0, 0, width, height))
+	src := image.NewRGBA(image.Rect(0, 0, 2, 1))
 	if format == "png" {
 		require.NoError(t, png.Encode(&b, src))
 	} else {

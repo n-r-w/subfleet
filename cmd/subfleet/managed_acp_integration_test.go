@@ -26,6 +26,9 @@ import (
 // TestWorkbenchACP drives a real managed launch, tool evidence and native continuation through the public API.
 func TestWorkbenchACP(t *testing.T) {
 	t.Parallel()
+	// Arrange one migrated database for the isolated Workbench scenarios.
+	seed := managedStateSeed(t)
+	// Act and assert each scenario against its own daemon and native peer.
 	for _, scenario := range []string{
 		"tool", "discovery", "disconnect", "refusal", "late-tool", "controls", "clamp", "load", "wrong-id",
 		"approval", "empty", "limit", "missing-readback", "unsupported", "ignored",
@@ -33,20 +36,23 @@ func TestWorkbenchACP(t *testing.T) {
 		"fixed", "generic-controls", "generic-approval", "generic-ignored", "generic-load",
 		"steer", "startup-retry", "startup-late", "startup-listed", "startup-cancel",
 	} {
-		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario) })
+		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario, seed) })
 	}
 }
 
+// startACPDaemon bounds construction independently of the daemon's serving lifetime.
 func startACPDaemon(t *testing.T, ctx context.Context, path string) (*operator.ClientWithResponses, func()) {
 	t.Helper()
 	load := func() (config.Config, error) { return app.LoadConfig(path) }
 	cfg, err := load()
 	require.NoError(t, err)
+	startup, cancelStartup := context.WithTimeout(ctx, managedOperationTimeout)
+	defer cancelStartup()
+	daemon, err := app.New(startup, cfg, load, new(slog.LevelVar), "test")
+	require.NoError(t, err)
+	client, err := managedOperatorClient("http://" + daemon.Addr())
+	require.NoError(t, err)
 	serving, cancel := context.WithCancel(ctx)
-	daemon, err := app.New(ctx, cfg, load, new(slog.LevelVar), "test")
-	require.NoError(t, err)
-	client, err := operator.NewClientWithResponses("http://" + daemon.Addr())
-	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- daemon.Serve(serving) }()
 	return client, func() {
@@ -244,12 +250,12 @@ func checkACPHistory(t *testing.T, timeline []operator.WebTaskActivity) {
 	require.Equal(t, "done", finalText)
 }
 
-func checkWorkbenchACP(t *testing.T, scenario string) {
+// checkWorkbenchACP runs an ACP scenario against an isolated daemon and peer.
+func checkWorkbenchACP(t *testing.T, scenario, seed string) {
 	t.Helper()
 	// Arrange the real daemon, fresh persistent store and a controllable peer replacing only the external CLI.
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
 	dir := t.TempDir()
+	require.NoError(t, os.CopyFS(dir, os.DirFS(seed)))
 	flows, worker := managedFixtures(t, dir)
 	require.NoError(t, os.Link(filepath.Join(flows, "review.yaml"), filepath.Join(flows, "build.yaml")))
 	exe, err := os.Executable()
@@ -288,6 +294,8 @@ orchestrator:
   workflows: [review, build]
   managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
 `, flows, dir, worker, profile, bin, scenario), 0o600))
+	ctx, cancel := context.WithTimeout(t.Context(), managedScenarioTimeout)
+	defer cancel()
 	client, stop := startACPDaemon(t, ctx, path)
 	defer func() {
 		if stop != nil {
