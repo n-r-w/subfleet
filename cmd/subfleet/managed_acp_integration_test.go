@@ -270,6 +270,11 @@ if [ "$1" = models ]; then exit 1; fi
 	signal, err := os.OpenFile(gate, os.O_RDWR|syscall.O_NONBLOCK, 0)
 	require.NoError(t, err)
 	defer func() { _ = signal.Close() }()
+	peerReadyPath := filepath.Join(dir, "peer-ready")
+	require.NoError(t, syscall.Mkfifo(peerReadyPath, 0o600))
+	peerReady, err := os.OpenFile(peerReadyPath, os.O_RDWR|syscall.O_NONBLOCK, 0)
+	require.NoError(t, err)
+	defer func() { _ = peerReady.Close() }()
 	scenario, generic := strings.CutPrefix(scenario, "generic-")
 	profile := "antigravity"
 	switch {
@@ -363,12 +368,20 @@ orchestrator:
 		require.NotNil(t, stopResult.JSON202, string(stopResult.Body))
 	}
 	if scenario == "ignored" || scenario == "startup-late" {
-		// Assert capabilities alone cannot enable input, even after an abandoned bridge tried to list.
-		pending := wait(
-			func(v *operator.WebTaskResponse) bool { return settled(v) || len(v.Chat.Controls.Commands) > 0 },
-		)
+		// Assert capabilities alone remain unpublished before bound tool listing completes,
+		// even after an abandoned bridge tried to list.
+		require.NoError(t, peerReady.SetReadDeadline(time.Now().Add(10*time.Second)))
+		_, err = peerReady.Read(make([]byte, 1))
+		require.NoError(t, err)
+		current, getErr := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})
+		require.NoError(t, getErr)
+		require.NotNil(t, current.JSON200)
+		pending := current.JSON200
 		require.Equal(t, "starting", pending.Chat.Status)
-		require.False(t, pending.Chat.CanSend)
+		require.Empty(t, pending.Chat.Controls.Commands)
+		require.Empty(t, pending.Chat.Controls.Models)
+		require.True(t, pending.Chat.CanSend)
+		require.False(t, pending.Chat.Controls.CanQueue)
 		// Act by releasing the peer to discover through its replacement bridge or disconnect.
 		_, err = signal.WriteString("x")
 		require.NoError(t, err)

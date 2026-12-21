@@ -29,7 +29,12 @@ const managedPIDFile = "managed-codex.pid"
 const managedProofFile = "managed-codex.proof"
 
 // InstallManaged configures an isolated app-server and real bound MCP client.
-func (h *Fixture) InstallManaged(client string, withWorker bool) (any, error) {
+func (h *Fixture) InstallManaged(client string, withWorker, gateCatalog bool) (any, error) {
+	if gateCatalog {
+		if err := h.openCatalogGate(); err != nil {
+			return nil, err
+		}
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -117,7 +122,7 @@ func RunManagedPeer(t *testing.T) {
 		case "initialized":
 		case "config/read":
 			reply(map[string]any{"config": config})
-		case "thread/start":
+		case "thread/start", "thread/resume":
 			var err error
 			client, err = sdk.Connect(
 				t.Context(),
@@ -140,7 +145,7 @@ func RunManagedPeer(t *testing.T) {
 				"reasoningEffort": "high",
 			})
 		case "model/list":
-			reply(map[string]any{"data": []any{}})
+			reply(managedCatalog(t))
 		case "mcpServerStatus/list":
 			tools := map[string]any{}
 			for tool, err := range client.Tools(t.Context(), nil) {

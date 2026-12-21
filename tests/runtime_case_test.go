@@ -169,6 +169,8 @@ func observeDelivery(_ context.Context, _ *runtimeCase, in struct {
 type managedCodexRequest struct {
 	// WithWorker enables a Pi worker and a probe for the managed bridge binding.
 	WithWorker bool `json:"with_worker"`
+	// GateCatalog makes the native peer wait for an explicit discovery reply.
+	GateCatalog bool `json:"gate_catalog"`
 }
 
 // prepareManagedCodex supplies the case-local app-server with the shared bridge executable.
@@ -178,7 +180,7 @@ func prepareManagedCodex(binary func() (harness.ClientExecutable, error)) step[m
 		if err != nil {
 			return nil, err
 		}
-		return h.codex.InstallManaged(client.Path, in.WithWorker)
+		return h.codex.InstallManaged(client.Path, in.WithWorker, in.GateCatalog)
 	}
 }
 

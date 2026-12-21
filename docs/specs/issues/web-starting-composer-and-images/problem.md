@@ -1,6 +1,6 @@
 # ISS.40: Pasting images during chat startup fails with "Images unavailable" and exposes internal startup state in the composer
 
-[Issue register](../issues.md)
+[Issue register](../issues.md) · [Requirements](prd.md) · [Technical solution](solution.md)
 
 ## Key definitions and abbreviations
 

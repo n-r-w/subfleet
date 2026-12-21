@@ -239,12 +239,14 @@ func TestWorkbenchACPPeer(t *testing.T) {
 			}
 			reply(map[string]any{"configOptions": options()})
 			if replacement != nil {
+				require.NoError(t, os.WriteFile("peer-ready", []byte("x"), 0o600))
 				wait()
 				client = connectACPBridge(t, replacement)
 				require.Contains(t, inventory(t, t.Context(), client), "subagent_start")
 				replacement = nil
 			}
 			if scenario == "ignored" {
+				require.NoError(t, os.WriteFile("peer-ready", []byte("x"), 0o600))
 				wait()
 				os.Exit(1)
 			}

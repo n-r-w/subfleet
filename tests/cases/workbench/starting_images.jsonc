@@ -1,0 +1,58 @@
+{
+  "name": "Workbench starting chat admits images and replaces capabilities on reopen",
+  "steps": [
+    // Arrange a managed peer whose model catalog is blocked until explicitly released.
+    {"id":"peer","kind":"prepare","handler":"PrepareManagedCodex","request":{"gate_catalog":true}},
+    {"id":"start","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenHistory","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    // Act by creating a chat before the first catalog is available.
+    {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
+    // Assert a first Send is available immediately, with host image limits and no live catalog.
+    {"id":"created","kind":"verify","handler":"Verify","request":{"actual":"{{steps.create.response}}","mode":"partial","expected":{"status":202,"body":{"task_id":{"$not_empty":true}}}}},
+    {"id":"initial","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
+    {"id":"initial-controls","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial.response}}","mode":"partial","expected":{"status":200,"body":{"chat":{"status":"starting","can_send":true,"controls":{"can_queue":false,"can_steer":false,"steer":false,"models":[],"commands":[],"images":{"max_count":4,"max_bytes":5242880,"max_total_bytes":12582912,"max_pixels":24000000,"media_types":["image/png","image/jpeg"]}}}}}}},
+
+    // Act by sending a first PNG through the multipart messages endpoint while the gate is closed.
+    {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","images":["first.png"],"body":{"operation_id":"first-image","text":"First screenshot"}}},
+    // Assert admission does not advance readiness, but switches the composer from Send to Queue.
+    {"id":"sent","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send.response}}","mode":"partial","expected":{"status":202,"body":{"operation_id":"first-image","delivery":"preparing","attempt_id":{"$present":true}}}}},
+    {"id":"pending","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
+    {"id":"pending-controls","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pending.response}}","mode":"partial","expected":{"status":200,"body":{"chat":{"status":"starting","delivery":"preparing","attempt_id":"{{steps.send.response.body.attempt_id}}","can_send":false,"controls":{"can_queue":true,"can_steer":false,"models":[],"images":"{{steps.initial.response.body.chat.controls.images}}"}}}}}},
+
+    // Act by queuing a distinct PNG while the first Send still waits for discovery.
+    {"id":"queue","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/queue","task":"{{steps.create.response.body.task_id}}","images":["follow-up.png"],"image_width":2,"body":{"operation_id":"follow-up-image","text":"Follow-up screenshot"}}},
+    // Assert the follow-up is pending with its image and can only be claimed after discovery.
+    {"id":"queued","kind":"verify","handler":"Verify","request":{"actual":"{{steps.queue.response}}","mode":"partial","expected":{"status":202,"body":{"operation_id":"follow-up-image","item_id":{"$present":true}}}}},
+    {"id":"queue-state","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
+    {"id":"queued-image","kind":"verify","handler":"Verify","request":{"actual":"{{steps.queue-state.response}}","mode":"partial","expected":{"status":200,"body":{"chat":{"status":"starting","delivery":"preparing","controls":{"can_resume":false,"paused":false,"overflow":{"$absent":true},"queue":[{"id":"{{steps.queue.response.body.item_id}}","text":"Follow-up screenshot","images":[{"id":{"$not_empty":true},"media_type":"image/png","size":79,"width":2,"height":1}]}]}}}}}},
+
+    // Act by revealing a text-only model; wait for settlement via fleet notifications.
+    {"id":"publish-text-catalog","kind":"publish","handler":"ReleaseManagedCodexCatalog","request":{}},
+    // Assert rejection leaves the handle ready, the follow-up paused, and the original receipt recoverable.
+    {"id":"refused","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready","epoch":"{{steps.pending.response.body.chat.epoch}}","delivery":"refused","can_send":true,"controls":{"steer":true,"can_steer":false,"models":[{"model":"fixture","thinking":["high"],"images":false}],"images":{"$absent":true},"paused":true,"overflow":{"$not_empty":true},"queue":"{{steps.queue-state.response.body.chat.controls.queue}}"}}}}}},
+    {"id":"receipt","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/operations/first-image"}},
+    {"id":"failed-receipt","kind":"verify","handler":"Verify","request":{"actual":"{{steps.receipt.response}}","mode":"partial","expected":{"status":200,"body":{"operation_id":"first-image","attempt_id":"{{steps.send.response.body.attempt_id}}","disposition":"failed","delivery":"refused","text":"First screenshot","error":{"$not_empty":true},"images":[{"id":{"$not_empty":true},"media_type":"image/png","size":75,"width":1,"height":1}]}}}},
+    // Assert the receipt and pending item point to both original PNG byte sequences in committed storage.
+    {"id":"image-bytes","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT hex(b.content) FROM managed_messages m JOIN json_each(m.images) p JOIN managed_image_blobs b ON b.owner=m.owner AND b.part_id=json_extract(p.value,'$.ID') WHERE (m.pending=0 AND m.body='First screenshot') OR (m.pending=1 AND m.body='Follow-up screenshot') ORDER BY m.pending","expected":{"values":["89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C4890000001249444154789C000500FAFF02000000000300000F000342A7F50E0000000049454E44AE426082","89504E470D0A1A0A0000000D4948445200000002000000010806000000F4227F8A0000001649444154789C000900F6FF0200000000000000000300001B00032BE0B50F0000000049454E44AE426082"]}}},
+
+    // Arrange a restart over the same database to release the idle handle.
+    {"id":"disconnect","kind":"prepare","handler":"DisconnectHistory","request":{"name":"fleet"}},
+    {"id":"stop","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+    {"id":"new-fleet","kind":"prepare","handler":"OpenHistory","request":{"name":"new-fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    // Assert the released chat retains the prior model and steering capability and the pending image.
+    {"id":"released","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
+    {"id":"released-controls","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","mode":"partial","expected":{"status":200,"body":{"chat":{"status":"released","controls":{"steer":true,"models":"{{steps.refused.response.body.chat.controls.models}}","queue":"{{steps.queue-state.response.body.chat.controls.queue}}"}}}}}},
+    // Act by reopening while the next catalog is still gated.
+    {"id":"open","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/open","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"reopen"},"headers":{"Content-Type":"application/json"}}},
+    // Assert the new epoch exposes no stale effective selection, catalog, or steering permission.
+    {"id":"opened","kind":"verify","handler":"Verify","request":{"actual":"{{steps.open.response}}","mode":"partial","expected":{"status":202,"body":{"operation_id":"reopen","epoch":{"$present":true}}}}},
+    {"id":"reopening","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
+    {"id":"no-stale-controls","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reopening.response}}","mode":"partial","expected":{"status":200,"body":{"chat":{"status":"starting","epoch":"{{steps.open.response.body.epoch}}","can_send":true,"controls":{"can_queue":false,"can_steer":false,"steer":false,"models":[],"commands":[],"capability_revision":0,"effective":{"$absent":true},"images":"{{steps.initial.response.body.chat.controls.images}}"}}}}}},
+    // Act by releasing a vision-capable catalog; the next readiness snapshot must show the new capabilities.
+    {"id":"publish-vision-catalog","kind":"publish","handler":"ReleaseManagedCodexCatalog","request":{"vision":true}},
+    {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"new-fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready","epoch":"{{steps.open.response.body.epoch}}"}}}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"ready","response_mode":"partial","response":{"status":200,"body":{"chat":{"can_send":true,"controls":{"steer":true,"can_steer":false,"models":[{"model":"fixture","thinking":["high"],"images":true}],"images":{"$not_empty":true}}}}}}
+}

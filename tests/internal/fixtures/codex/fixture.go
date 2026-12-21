@@ -22,13 +22,16 @@ type Fixture struct {
 	t *testing.T
 	// dir is the physical case directory holding native state and project folders.
 	dir string
+	// catalogGate holds the FIFO open so a release can arrive before the peer reads it.
+	catalogGate *os.File
 }
 
 // New prepares the paths without installing the peer.
 func New(t *testing.T, dir string) *Fixture {
 	return &Fixture{
-		t:   t,
-		dir: dir,
+		t:           t,
+		dir:         dir,
+		catalogGate: nil,
 	}
 }
 
