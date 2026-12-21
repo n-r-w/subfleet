@@ -40,8 +40,10 @@ type chatActor struct {
 	fault           error               // Pinned storage fault terminating the actor pump.
 	jobs            chan chatJob        // Completion channel for the single background worker job.
 	busy            bool                // True while a background open, submit, action, or setting job runs.
-	discovered      bool                // The stored capabilities came from this handle, not a prior epoch.
 	appliedSettings int64               // Settings revision already applied or skipped for this handle generation.
+
+	// pendingCaps holds the latest capability announcement awaiting handle readiness.
+	pendingCaps mo.Option[chat.Capabilities]
 }
 
 // chatJob reports the outcome of one background managed actor operation.
@@ -213,6 +215,7 @@ func (a *chatActor) checkReady(ctx context.Context, listing <-chan struct{}) err
 	if err := a.apply(ctx, a.readyChat); err != nil {
 		return err
 	}
+	a.pendingCaps = mo.None[chat.Capabilities]()
 	a.appliedSettings = a.record.State.Controls.SettingsRevision
 	if a.record.State.Status == chat.Working {
 		a.wake()
@@ -404,17 +407,18 @@ func (a *chatActor) expire(ctx context.Context) bool {
 	}) == nil
 }
 
-// readyChat finalizes the open receipt and moves the conversation to Ready or Working.
+// readyChat publishes filtered capabilities and checks queue recovery before dispatch can begin.
 func (a *chatActor) readyChat(r ManagedRecord) (ManagedChange, error) {
 	if r.State.Stopping {
 		return ManagedChange{}, nil
 	}
 	c := change(r)
-	if a.discovered {
-		c.Record.State.Controls.Capabilities = a.available(r.State.Controls.Capabilities)
+	if pending, ok := a.pendingCaps.Get(); ok {
+		c.Record.State.ApplyCapabilities(a.available(pending))
 	} else {
 		c.Record.State.Controls.Capabilities = chat.Capabilities{}
 	}
+	c.Record.State.PauseOnOverflow()
 	c.Record.State.Status = chat.Ready
 	if r.NativeID == "" {
 		c.Record.ProvisionalID = mo.None[string]()

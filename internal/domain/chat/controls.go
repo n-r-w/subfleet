@@ -143,6 +143,8 @@ type Controls struct {
 	EditOwner string
 	// EncodedOverflow records a definitely-unsent rejection until the request changes.
 	EncodedOverflow string
+	// EncodedOverflowModel is the model that rejected the head group; an empty name is valid.
+	EncodedOverflowModel string
 	// Paused requires explicit recovery, independently of any editor.
 	Paused bool
 	// Capabilities holds the latest snapshot advertised by the live handle.
@@ -151,6 +153,11 @@ type Controls struct {
 	SettingsRevision, UsedRevision int64
 	// Desired holds the user-selected model and thinking override for subsequent turns.
 	Desired mo.Option[Selection]
+}
+
+// clearEncodedOverflow forgets rejection evidence for the previous model or head group.
+func (c *Controls) clearEncodedOverflow() {
+	c.EncodedOverflow, c.EncodedOverflowModel = "", ""
 }
 
 // Held includes both recovery and temporary edit holds.
@@ -293,20 +300,22 @@ func (s State) CheckPrompts(messages []Message) error {
 	return nil
 }
 
-// CanQueue prevents another input from entering a fenced conversation.
-func (s State) CanQueue() bool { return !s.Stopping && (s.InFlight() || s.Status == Starting) }
+// CanQueue allows follow-ups only when a direct turn is pending or active.
+func (s State) CanQueue() bool { return !s.Stopping && (s.InFlight() || s.pendingStart()) }
 
-// CanSteer excludes a pending delivery and an unidentified native turn.
+// CanSteer requires an acknowledged running turn with no other native action in progress.
 func (s State) CanSteer() bool {
-	return s.CanQueue() && s.Delivery == execution.Acknowledged && s.Controls.Capabilities.Steer && s.Active.IsNone()
+	return !s.Stopping && s.InFlight() && s.Delivery == execution.Acknowledged &&
+		s.Controls.Capabilities.Steer && s.Active.IsNone()
 }
 
 // CanSelectWorkflow permits a durable workflow change between turns.
 func (s State) CanSelectWorkflow() bool { return s.CanSend() }
 
-// CanResume permits explicit recovery only between turns.
+// CanResume permits explicit queue recovery between turns once startup is no longer pending.
 func (s State) CanResume() bool {
-	return !s.Blocked && s.CanSend() && s.Controls.Held() && len(s.Queue) > 0 && s.Overflow() == ""
+	return s.Status != Starting && !s.Blocked && s.CanSend() && s.Controls.Held() && len(s.Queue) > 0 &&
+		s.Overflow() == ""
 }
 
 // Current binds a selection to its originating snapshot.
@@ -323,7 +332,7 @@ func (s *State) Select(r Request) bool {
 	}
 	c.SettingsRevision++
 	if s.QueueModel() != r.Choice.Model {
-		c.EncodedOverflow = ""
+		c.clearEncodedOverflow()
 	}
 	c.Desired = mo.Some(r.Choice)
 	return true
@@ -386,7 +395,7 @@ func (s *State) MutateQueue(kind string, r Request, images []Image) (QueueChange
 func (s *State) updatePending(n int, kind string, r Request, images []Image) Message {
 	m := s.Queue[n]
 	if n < len(s.prefix()) && (kind == Withdraw || m.Text != r.Text || !slices.Equal(m.Images, images)) {
-		s.Controls.EncodedOverflow = ""
+		s.Controls.clearEncodedOverflow()
 	}
 	m.Revision++
 	s.Queue = slices.Clone(s.Queue)
@@ -423,19 +432,32 @@ func (s State) QueueModel() string {
 func (s *State) RecordOverflow(model, diagnostic string) {
 	if model == s.QueueModel() {
 		s.Controls.EncodedOverflow = diagnostic
+		s.Controls.EncodedOverflowModel = model
 	}
 }
 
-// Overflow combines current host eligibility with native pre-write evidence.
+// ApplyCapabilities installs a snapshot and drops encoded overflow for a different queue model.
+func (s *State) ApplyCapabilities(caps Capabilities) {
+	s.Controls.Capabilities = caps
+	if caps.Revision > 0 && s.Controls.EncodedOverflowModel != s.QueueModel() {
+		s.Controls.clearEncodedOverflow()
+	}
+}
+
+// Overflow combines the current image budget with native pre-write evidence for the head group.
 func (s State) Overflow() string {
-	c := s.Controls
-	if err := c.Capabilities.ImageBudget(Selection{
-		Model:    s.QueueModel(),
-		Thinking: "",
-	}, false).CheckGroup(s.prefix()); err != nil {
+	if err := s.ImageBudget(false).CheckGroup(s.prefix()); err != nil {
 		return err.Error()
 	}
-	return c.EncodedOverflow
+	return s.Controls.EncodedOverflow
+}
+
+// PauseOnOverflow freezes recovery without disturbing the current editor or queue membership.
+func (s *State) PauseOnOverflow() {
+	if len(s.Queue) > 0 && !s.Controls.Paused && s.Overflow() != "" {
+		s.Controls.Paused = true
+		s.Controls.QueueRevision++
+	}
 }
 
 // Claim freezes one FIFO turn or imposes a recovery hold without consuming any part.
@@ -444,12 +466,14 @@ func (s *State) Claim(resume bool) ([]Message, bool) {
 		if !s.CanResume() {
 			return nil, false
 		}
-	} else if !s.CanSend() || s.Controls.Held() || len(s.Queue) == 0 {
-		return nil, false
-	}
-	if s.Overflow() != "" {
-		s.Hold(nil)
-		return nil, false
+	} else {
+		if s.Status == Starting || !s.CanSend() || s.Controls.Held() || len(s.Queue) == 0 {
+			return nil, false
+		}
+		s.PauseOnOverflow()
+		if s.Controls.Paused {
+			return nil, false
+		}
 	}
 	group := s.prefix()
 	s.Queue = s.Queue[len(group):]

@@ -360,24 +360,26 @@ func (a *chatActor) available(caps chat.Capabilities) chat.Capabilities {
 	return caps
 }
 
-// replaceCapabilities updates discovered capabilities while stripping reserved command names.
+// replaceCapabilities accepts newer announcements but publishes them only once the handle can filter them.
 func (a *chatActor) replaceCapabilities(r ManagedRecord, caps chat.Capabilities) (ManagedChange, error) {
-	if caps.Revision <= 0 || a.discovered && caps.Revision <= r.State.Controls.Capabilities.Revision {
+	if caps.Revision <= 0 {
 		return ManagedChange{}, nil
 	}
-	a.discovered = true
 	caps.Commands = slices.DeleteFunc(
 		slices.Clone(caps.Commands),
 		func(cmd chat.Command) bool { return chat.Reserved(cmd.Name) },
 	)
+	if r.State.Status == chat.Starting {
+		if pending, ok := a.pendingCaps.Get(); !ok || pending.Revision < caps.Revision {
+			a.pendingCaps = mo.Some(caps)
+		}
+		return ManagedChange{}, nil
+	}
+	if caps.Revision <= r.State.Controls.Capabilities.Revision {
+		return ManagedChange{}, nil
+	}
 	c := change(r)
-	if r.State.Status != chat.Starting {
-		caps = a.available(caps)
-	}
-	c.Record.State.Controls.Capabilities = caps
-	if c.Record.State.QueueModel() != r.State.QueueModel() {
-		c.Record.State.Controls.EncodedOverflow = ""
-	}
+	c.Record.State.ApplyCapabilities(a.available(caps))
 	return c, nil
 }
 

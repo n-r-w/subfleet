@@ -57,8 +57,14 @@ func (m *managedRuntime) admit(
 		return rejected(v, "images", err)
 	}
 	c, err := m.admitControl(r, i, req, images)
-	if err == nil && v.Status == chat.Released && c.Record.State.InFlight() {
-		c, *proof = m.openChat(c)
+	if err == nil && c.Record.State.InFlight() {
+		switch v.Status {
+		case chat.Released:
+			c, *proof = m.openChat(c)
+		case chat.Starting:
+			// The current handle must finish startup before dispatching the admitted turn.
+			c.Record.State.Status = chat.Starting
+		}
 	}
 	return c, err
 }

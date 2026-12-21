@@ -63,9 +63,13 @@ type State struct {
 	Active mo.Option[Action]
 }
 
-// CanSend permits direct corrections without releasing a held queue.
+// pendingStart identifies an admitted direct turn waiting for its handle to become ready.
+func (s State) pendingStart() bool { return s.Status == Starting && s.Delivery == execution.Preparing }
+
+// CanSend permits a direct turn without releasing a held queue, including during idle startup.
 func (s State) CanSend() bool {
-	return !s.Stopping && s.Active.IsNone() && (s.Status == Ready || s.Status == Released && !s.Blocked)
+	return !s.Stopping && s.Active.IsNone() &&
+		(s.Status == Ready || !s.Blocked && (s.Status == Released || s.Status == Starting && !s.pendingStart()))
 }
 
 // ReadyIdle requires a live idle handle, not just a recoverable chat.

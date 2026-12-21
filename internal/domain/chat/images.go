@@ -81,7 +81,28 @@ func (limits ImageLimits) CheckGroup(group []Message) error {
 	return limits.Check(images)
 }
 
-// ResolveImages resolves edit references only against the specified pending item.
+// HostImageLimits bounds provisional uploads before a model is known.
+func HostImageLimits() ImageLimits {
+	return ImageLimits{
+		Count: MaxImages,
+		Bytes: MaxTotalBytes,
+	}
+}
+
+// ImageBudget uses host limits for non-steering input while startup is still discovering capabilities.
+func (s State) ImageBudget(steer bool) ImageLimits {
+	caps := s.Controls.Capabilities
+	if !steer && s.Status == Starting && caps.Revision == 0 {
+		return HostImageLimits()
+	}
+	choice := caps.Effective.OrEmpty()
+	if !steer {
+		choice = s.Controls.Desired.OrElse(choice)
+	}
+	return caps.ImageBudget(choice, steer)
+}
+
+// ResolveImages resolves item-scoped edit references and validates new uploads against the admission budget.
 func (s State) ResolveImages(kind string, r Request) ([]Image, error) {
 	if len(r.Images) == 0 {
 		return nil, nil
@@ -114,13 +135,8 @@ func (s State) ResolveImages(kind string, r Request) ([]Image, error) {
 	if kind == Edit && !hasUploads {
 		return parts, nil
 	}
-	caps := s.Controls.Capabilities
-	choice := caps.Effective.OrEmpty()
 	if kind == Native {
 		return nil, errors.New("native commands do not accept images")
 	}
-	if kind != Steer {
-		choice = s.Controls.Desired.OrElse(choice)
-	}
-	return parts, caps.ImageBudget(choice, kind == Steer).Check(parts)
+	return parts, s.ImageBudget(kind == Steer).Check(parts)
 }

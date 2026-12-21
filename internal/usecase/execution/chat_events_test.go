@@ -14,7 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
-// TestReopenedCapabilities keeps the last snapshot for display but only trusts this handle at readiness.
+// TestReopenedCapabilities publishes only the latest supported capabilities from the new handle.
 func TestReopenedCapabilities(t *testing.T) {
 	t.Parallel()
 	// Arrange a previously active handle with a higher discovery revision.
@@ -31,26 +31,49 @@ func TestReopenedCapabilities(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, ready.Record.State.Controls.Capabilities)
 
-	// Act with a lower first revision followed by a duplicate from the same handle.
+	// Arrange a new epoch with a lower revision than the previous handle.
 	a := &chatActor{}
 	var caps chat.Capabilities
-	caps.Revision = 1
 	caps.ImageBytes = 50
 	caps.Steer = true
-	first, err := a.replaceCapabilities(released, caps)
+	caps.Models = []chat.Model{{Name: "vision", Thinking: nil, ModelOnly: true}}
+	caps.Commands = []chat.Command{
+		{Name: "/stop", Source: "peer", Kind: chat.PromptBound, Description: ""},
+		{Name: "/native", Source: "peer", Kind: chat.Standalone, Description: ""},
+		{Name: "/skill", Source: "peer", Kind: chat.PromptBound, Description: ""},
+	}
+	// Act with a revision-zero announcement.
+	zero, err := a.replaceCapabilities(released, caps)
 	require.NoError(t, err)
-	caps.ImageBytes = 10
-	duplicate, err := a.replaceCapabilities(first.Record, caps)
+	ready, err = a.readyChat(released)
+	// Assert an announcement without a revision is not a real snapshot.
 	require.NoError(t, err)
-	ready, err = a.readyChat(first.Record)
-	// Assert the first revision wins and unsupported steering is removed.
+	require.Empty(t, zero)
+	require.Empty(t, ready.Record.State.Controls.Capabilities)
+
+	// Act with a valid announcement, then stale and duplicate revisions.
+	for _, rev := range []int64{2, 1, 2, 0} {
+		caps.Revision = rev
+		changed, replaceErr := a.replaceCapabilities(released, caps)
+		// Assert no announcement is published during startup.
+		require.NoError(t, replaceErr)
+		require.Empty(t, changed)
+		if rev == 2 {
+			caps.ImageBytes = 10
+		}
+	}
+	ready, err = a.readyChat(released)
+	// Assert readiness uses the latest accepted snapshot filtered against the live interfaces.
 	require.NoError(t, err)
-	require.Empty(t, duplicate)
-	require.EqualValues(t, 50, ready.Record.State.Controls.Capabilities.ImageBytes)
-	require.False(t, ready.Record.State.Controls.Capabilities.Steer)
+	current := ready.Record.State.Controls.Capabilities
+	require.EqualValues(t, 2, current.Revision)
+	require.EqualValues(t, 50, current.ImageBytes)
+	require.False(t, current.Steer)
+	require.Empty(t, current.Models)
+	require.Equal(t, caps.Commands[2:], current.Commands)
 
 	// Arrange an edit completed while reopening the idle session.
-	pending := first.Record
+	pending := released
 	item := pending.State.NewMessage("waiting", nil)
 	pending.State.Queue = []chat.Message{item}
 	// Act once the new handle becomes ready.
@@ -59,6 +82,119 @@ func TestReopenedCapabilities(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []chat.Message{item}, ready.Record.Messages)
 	require.Equal(t, execution.Preparing, ready.Record.State.Delivery)
+}
+
+// TestReadinessQueueOverflow pauses the intact FIFO head even when it cannot be claimed.
+func TestReadinessQueueOverflow(t *testing.T) {
+	t.Parallel()
+	for _, editing := range []bool{false, true} {
+		// Arrange either an admitted first turn or an editor holding the head during startup.
+		var r ManagedRecord
+		if editing {
+			r.State.Controls.EditOwner = "tab"
+		} else {
+			r = begin(r, []chat.Message{r.State.NewMessage("first", nil)}, false)
+		}
+		r.State.Status = chat.Starting
+		head := r.State.NewMessage("head", []chat.Image{
+			{ID: "image", MediaType: chat.PNG, Size: 1, Width: 1, Height: 1},
+		})
+		tail := r.State.NewMessage("tail", nil)
+		r.State.Queue = []chat.Message{head, tail}
+		a := &chatActor{}
+		var caps chat.Capabilities
+		caps.Revision = 1
+		_, err := a.replaceCapabilities(r, caps)
+		require.NoError(t, err)
+		require.Empty(t, r.State.Overflow())
+
+		// Act when the handle is ready with no image support.
+		result, err := a.readyChat(r)
+		// Assert the recovery pause leaves every item and the editor intact.
+		require.NoError(t, err)
+		s := result.Record.State
+		require.True(t, s.Controls.Paused)
+		require.Equal(t, r.State.Controls.QueueRevision+1, s.Controls.QueueRevision)
+		require.Equal(t, r.State.Controls.EditOwner, s.Controls.EditOwner)
+		require.Equal(t, r.State.Queue, s.Queue)
+		require.NotEmpty(t, s.Overflow())
+		require.False(t, s.CanResume())
+		if !editing {
+			require.Equal(t, chat.Working, s.Status)
+			require.Equal(t, r.Messages, result.Record.Messages)
+			continue
+		}
+
+		// Act by removing the incompatible image with the original editor guard.
+		var edit chat.Request
+		edit.ItemID, edit.Revision, edit.EditOwner, edit.Text = head.ID, head.Revision, "tab", "corrected"
+		mutated, ok := s.MutateQueue(chat.Edit, edit, nil)
+		// Assert correcting the item does not clear the recovery pause or auto-dispatch.
+		require.True(t, ok)
+		require.Empty(t, mutated.Claimed)
+		require.True(t, s.Controls.Paused)
+		require.True(t, s.CanResume())
+
+		// Act by explicitly resuming the corrected queue.
+		group, ok := s.Claim(true)
+		// Assert both members are still grouped in FIFO order.
+		require.True(t, ok)
+		require.Equal(t, []chat.Message{mutated.Item, tail}, group)
+	}
+}
+
+// TestReopenedEncodedOverflow keeps evidence only for the same effective queue model.
+func TestReopenedEncodedOverflow(t *testing.T) {
+	t.Parallel()
+	for _, model := range []string{"", "vision"} {
+		for _, next := range []string{model, "different"} {
+			// Arrange pre-write evidence on the prior handle.
+			var r ManagedRecord
+			r.State.Controls.Capabilities.Effective = mo.Some(chat.Selection{
+				Model:    model,
+				Thinking: "",
+			})
+			item := r.State.NewMessage("head", nil)
+			r.State.Queue = []chat.Message{item}
+			r.State.RecordOverflow(model, "encoded overflow")
+			require.Equal(t, model, r.State.Controls.EncodedOverflowModel)
+			r.State.Status = chat.Starting
+			r.State.Controls.Capabilities = chat.Capabilities{}
+			a := &chatActor{}
+			var caps chat.Capabilities
+			caps.Revision = 1
+			caps.Effective = mo.Some(chat.Selection{
+				Model:    next,
+				Thinking: "",
+			})
+			_, err := a.replaceCapabilities(r, caps)
+			require.NoError(t, err)
+
+			// Act at readiness after rediscovery.
+			ready, err := a.readyChat(r)
+			// Assert whether the queue stays paused or dispatches on the new model.
+			require.NoError(t, err)
+			s := ready.Record.State
+			require.Equal(t, next == model, s.Controls.Paused)
+			if next != model {
+				require.Empty(t, s.Overflow())
+				require.Empty(t, s.Controls.EncodedOverflowModel)
+				require.Equal(t, []chat.Message{item}, ready.Record.Messages)
+				continue
+			}
+			require.Equal(t, "encoded overflow", s.Overflow())
+			require.Equal(t, []chat.Message{item}, s.Queue)
+
+			// Act by withdrawing the original head.
+			var edit chat.Request
+			edit.ItemID, edit.Revision = item.ID, item.Revision
+			_, ok := s.MutateQueue(chat.Withdraw, edit, nil)
+			// Assert evidence does not survive a changed head.
+			require.True(t, ok)
+			require.Empty(t, s.Overflow())
+			require.Empty(t, s.Controls.EncodedOverflowModel)
+		}
+	}
 }
 
 // TestStopAfterDispatchKeepsProvisionalChatResumable verifies stopping after dispatch

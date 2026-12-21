@@ -193,7 +193,8 @@ func TestSendReadiness(t *testing.T) {
 		{Released, false, false, false, true, false},
 		{Released, true, false, false, false, false},
 		{Failed, false, false, false, false, false},
-		{Starting, false, false, false, false, false},
+		{Starting, false, false, false, true, false},
+		{Starting, true, false, false, false, false},
 		{Working, false, false, false, false, false},
 		{Working, false, true, false, false, false},
 		{Working, true, false, false, false, false},
@@ -232,9 +233,36 @@ func TestSendReadiness(t *testing.T) {
 		require.Equal(t, tc.send, send, tc)
 		require.Equal(t, tc.send, s.CanSelectWorkflow(), tc)
 		require.Equal(t, tc.idle, idle, tc)
-		require.Equal(t, tc.send, resume, tc)
-		require.Equal(t, (tc.status == Working || tc.status == Starting) && !tc.stopping, s.CanQueue(), tc)
-		require.Equal(t, tc.send || (tc.status == Working || tc.status == Starting) && !tc.stopping, selected, tc)
-		require.Equal(t, tc.send, claimed, tc)
+		require.Equal(t, tc.send && tc.status != Starting, resume, tc)
+		require.Equal(t, tc.status == Working && !tc.stopping, s.CanQueue(), tc)
+		require.Equal(t, tc.send || tc.status == Working && !tc.stopping, selected, tc)
+		require.Equal(t, tc.send && tc.status != Starting, claimed, tc)
 	}
+}
+
+// TestStartingQueue verifies that startup defers claims and never permits steering.
+func TestStartingQueue(t *testing.T) {
+	t.Parallel()
+	// Arrange an idle starting chat with an existing unheld queue.
+	var s State
+	s.Status = Starting
+	s.Controls.Capabilities.Steer = true
+	s.Delivery = execution.Acknowledged
+	item := s.NewMessage("waiting", nil)
+	s.Queue = []Message{item}
+
+	// Act by attempting an automatic claim before readiness.
+	_, claimed := s.Claim(false)
+	// Assert startup does not consume any queue entries or allow steering.
+	require.False(t, claimed)
+	require.False(t, s.CanSteer())
+	require.Equal(t, []Message{item}, s.Queue)
+
+	// Act with a direct turn waiting for startup.
+	s.Delivery = execution.Preparing
+	// Assert follow-ups can queue but cannot replace or steer the pending turn.
+	require.True(t, s.CanQueue())
+	require.False(t, s.CanSend())
+	require.False(t, s.CanSteer())
+	require.False(t, s.CanResume())
 }

@@ -195,7 +195,8 @@ func TestManagedFirstTurn(t *testing.T) {
 		"stop-followup", "stop-fault", "stop-retained", "stop-tool", "stop-tool-observed",
 		"stop-unproven", "provisional-ok", "non-resumable",
 		"archive-stopped", "archive-drain", "archive-idle", "archive-idle-close-error", "archive-interrupt-error",
-		"archive-restart",
+		"archive-restart", "starting-text", "starting-images", "starting-refusal", "starting-failure", "starting-restart",
+		"starting-overflow-same", "starting-overflow-unnamed", "starting-overflow-different",
 	} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario) })
 	}
@@ -212,7 +213,15 @@ func checkManagedTurn(t *testing.T, scenario string) {
 	cfg, err := load()
 	require.NoError(t, err)
 	stateSeed.Copy(t, cfg.StateDir)
-	peer, opened, submitted, submittedDone := managedPeer(t, dir, scenario)
+	var peer *MockManagedDriver
+	var opened chan fixtureOpen
+	var submitted chan uc.Input
+	var submittedDone chan error
+	if strings.HasPrefix(scenario, "starting-") {
+		peer, opened, submitted, submittedDone = startingUploadPeer(t, dir, scenario)
+	} else {
+		peer, opened, submitted, submittedDone = managedPeer(t, dir, scenario)
+	}
 	var managed uc.ManagedDriver = peer
 	if scenario == "tool" {
 		// Declare a ceiling smaller than the universal default before the bridge discovers tools.
@@ -315,7 +324,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.NotNil(t, r.JSON200, string(r.Body))
 		return r.JSON200
 	}
-	connect := func() fixtureOpen {
+	receiveOpen := func() fixtureOpen {
 		ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 		defer cancel()
 		var o fixtureOpen
@@ -327,6 +336,9 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.Equal(t, id, o.request.Request.ID)
 		require.NotEmpty(t, o.request.Proof)
 		require.Equal(t, "http://"+daemon.Addr(), o.request.DaemonURL)
+		return o
+	}
+	listTools := func(o fixtureOpen) {
 		if o.request.Request.BackendID != "" {
 			switch scenario {
 			case "auto-resume":
@@ -339,6 +351,10 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		defer func() { _ = session.Close() }()
 		_, e := session.ListTools(ctx, nil)
 		require.NoError(t, e)
+	}
+	connect := func() fixtureOpen {
+		o := receiveOpen()
+		listTools(o)
 		return o
 	}
 	require.Len(t, snapshot().Workflows, 1)
@@ -351,10 +367,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		CapabilityRevision: nil,
 		Text:               "  Hello\n\n**world**\n",
 	}
-	early, err := upload.SendMessage(ctx, t, client, id, message)
-	require.NoError(t, err)
-	require.NotNil(t, early.JSON409)
-	// Act by listing tools and observing readiness on the task stream before Send.
+	// Observe lifecycle changes on the task stream without racing readiness.
 	watch := func(after int64, status string) {
 		ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 		defer cancel()
@@ -373,6 +386,19 @@ func checkManagedTurn(t *testing.T, scenario string) {
 				return
 			}
 		}
+	}
+	if strings.HasPrefix(scenario, "starting-") {
+		restart := func() {
+			crashDir := t.TempDir()
+			saveCrashImage(t, ctx, cfg.StateDir, crashDir)
+			stop()
+			cfg.StateDir = crashDir
+			stop = nil
+			daemon, client, stop = start()
+		}
+		checkStartingUpload(t, ctx, scenario, id, message, func() *operator.ClientWithResponses { return client },
+			snapshot, receiveOpen, listTools, watch, restart, submitted, submittedDone)
+		return
 	}
 	if scenario == "prepare" {
 		// Assert failed launch preserves the initial run and can be retried without input.
@@ -885,6 +911,7 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.True(t, snapshot().Chat.Controls.Pending)
 
 		// Act without a separate Open and replay before native readiness.
+		desired := snapshot().Chat.Controls.Desired
 		message.OperationId, message.Text = "continue", "follow up"
 		next, e := upload.SendMessage(ctx, t, client, id, message)
 		require.NoError(t, e)
@@ -895,11 +922,10 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.NoError(t, e)
 		require.Equal(t, next.JSON202, replay.JSON202)
 
-		// Assert selectors remain visible while reconnecting, before the next discovery.
-		starting := snapshot().Chat
-		require.Equal(t, "starting", starting.Status)
-		require.Equal(t, known.Models, starting.Controls.Models)
-		require.Equal(t, known.CapabilityRevision, starting.Controls.CapabilityRevision)
+		// Assert the new epoch exposes only provisional controls before discovery.
+		assertStartingControls(t, snapshot().Chat, true)
+		require.NotNil(t, desired)
+		require.Equal(t, desired, snapshot().Chat.Controls.Desired)
 
 		// Assert a single resumed handle dispatches and settles the new attempt.
 		open = connect()
@@ -1038,6 +1064,8 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		require.NotNil(t, pending.JSON202)
 	}
 	if scenario == "non-resumable" {
+		// Arrange a known prior-epoch catalog before the live handle fails.
+		publishModel(t, ctx, open, 1, "vision", 1)
 		require.NoError(t, barrier(uc.TurnAccepted))
 		submittedDone <- nil
 		require.NoError(t, uc.NewSettlementEvent(1, execution.Settlement{
@@ -1050,9 +1078,13 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		failed := snapshot().Chat
 		require.True(t, failed.CanOpen)
 		require.Equal(t, new("poisoned turn"), failed.Error)
+		require.EqualValues(t, 1, failed.Controls.CapabilityRevision)
+		// Act by explicitly reopening the failed chat.
 		resumed, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
 		require.NoError(t, e)
 		require.NotNil(t, resumed.JSON202)
+		// Assert the failed epoch is no longer projected before readiness.
+		assertStartingControls(t, snapshot().Chat, false)
 		require.Equal(t, "native", connect().request.Request.BackendID)
 		watch(0, "ready")
 		return
@@ -1208,9 +1240,12 @@ func checkManagedTurn(t *testing.T, scenario string) {
 	}
 	if scenario == "restart" {
 		cancelResume()
+		// Act by reopening the recovered chat without submitting input.
 		resumed, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "resume"})
 		require.NoError(t, e)
 		require.NotNil(t, resumed.JSON202)
+		// Assert the idle composer does not offer Queue before an attempt is pending.
+		assertStartingControls(t, snapshot().Chat, false)
 		next := connect()
 		require.Equal(t, "native", next.request.Request.BackendID)
 		require.NotEqual(t, open.request.Proof, next.request.Proof)

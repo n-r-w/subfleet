@@ -191,11 +191,12 @@ func (m *managedRuntime) checkCommand(v chat.State, kind string) error {
 	return nil
 }
 
-// openChat binds both operator opens and eligible recovery opens in the admission transaction.
+// openChat binds operator and recovery opens to a fresh handle epoch in the admission transaction.
 func (m *managedRuntime) openChat(c ManagedChange) (ManagedChange, ManagedProof) {
 	proof := m.services.Bindings.IssueBinding()
 	c.Bind = proof.Verifier
 	c.Record.State.Status = chat.Starting
+	c.Record.State.Controls.Capabilities = chat.Capabilities{}
 	c.Record.State.Diagnostic = ""
 	c.Record.State.Blocked = false
 	return c, proof
@@ -238,7 +239,7 @@ func (s *Service) startChat(ctx context.Context, id string, epoch int64, proof M
 		fault:           nil,
 		jobs:            make(chan chatJob, 1),
 		busy:            false,
-		discovered:      false,
+		pendingCaps:     mo.None[chat.Capabilities](),
 		appliedSettings: 0,
 		stop:            make(chan stopRequest, 1),
 		forceClosing:    false,

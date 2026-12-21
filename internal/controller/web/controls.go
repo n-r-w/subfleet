@@ -54,10 +54,9 @@ func mapSelection(value mo.Option[chat.Selection]) *webapi.WebSelection {
 func mapControls(s chat.State) *webapi.WebControls {
 	c := s.Controls
 	caps := c.Capabilities
-	effective := caps.Effective.OrEmpty()
 	return &webapi.WebControls{
-		Images:             imageLimits(caps.ImageBudget(c.Desired.OrElse(effective), false)),
-		SteerImages:        imageLimits(caps.ImageBudget(effective, true)),
+		Images:             imageLimits(s.ImageBudget(false)),
+		SteerImages:        imageLimits(s.ImageBudget(true)),
 		ActiveOperation:    mo.EmptyableToOption(s.Active.OrEmpty().ID).ToPointer(),
 		CanQueue:           s.CanQueue(),
 		CanResume:          s.CanResume(),
