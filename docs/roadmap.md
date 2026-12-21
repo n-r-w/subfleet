@@ -77,3 +77,7 @@ Add end-to-end `itestkit` coverage in `tests/` for Web Workbench and managed cha
 ## RM18[implemented]: Skill discovery and invocation in the Web Workbench slash menu
 
 Show skills advertised by the active assistant alongside slash commands in a unified `/` palette (`Skills` and `Commands` sections with descriptions). Preserve the assistant's native invocation semantics: selecting a skill inserts its driver-published invocation token (for example, Pi's `/skill:<name>`) into the draft as a prompt-bound turn supporting task text and images, isolated in strict FIFO queue order (never merged into ordinary groups) and preflight-checked for skill file availability and catalog freshness. See [ISS.32](specs/issues/web-slash-skill-discovery/solution.md).
+
+## RM19[planned]: Any-only `subagent_wait` and single-delivery result semantics
+
+Remove the `mode` (`all` / `any`) parameter from `subagent_wait` so callers always receive settled results as soon as any requested active session finishes, and enforce durable single-delivery semantics per settled turn: once a turn result is returned, later `subagent_wait` calls referencing that session do not replay the result and instead return a normal, concise inactive notice (while still waiting for any active sessions in a mixed batch). See [prd.md](specs/features/subagent-wait-any-and-single-delivery/prd.md).
