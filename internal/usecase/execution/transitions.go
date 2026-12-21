@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
@@ -11,11 +12,29 @@ import (
 func (a *actor) applyEvent(ctx context.Context, ev DriverEvent) {
 	err := ErrStaleHandle
 	if a.epoch == ev.HandleEpoch || a.acceptStopObservation(ev) {
-		err = a.applyCurrent(ctx, ev)
+		err = nil
+		if !a.bufferStopHandoff(ev) {
+			err = a.applyCurrent(ctx, ev)
+		}
 	}
 	if ev.Ack != nil {
 		ev.Ack <- err
 	}
+}
+
+// bufferStopHandoff defers a parent stop's terminal and subsequent observations until cleanup is known.
+func (a *actor) bufferStopHandoff(ev DriverEvent) bool {
+	r := a.release
+	if r == nil || r.reason != releaseStop || a.stoppedBy != branch.Parent ||
+		ev.HandleEpoch != a.saved.Request.Epoch || !a.isStopObservation(ev) {
+		return false
+	}
+	if ev.Kind != TurnSettled && len(r.handoff) == 0 {
+		return false
+	}
+	// Acknowledge receipt now so the driver can finish closing; replay does not acknowledge again.
+	r.handoff = append(r.handoff, ev)
+	return true
 }
 
 // acceptStopObservation keeps final observations from the retiring handle until its drain takes over.

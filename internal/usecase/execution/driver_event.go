@@ -60,7 +60,7 @@ type DriverEvent struct {
 	Kind          DriverEventKind                 // Event variant on the actor stream.
 	HandleEpoch   uint64                          // Generation epoch of the publishing handle.
 	AttemptID     int64                           // Required for candidate and active barriers, not observations.
-	Ack           chan error                      // Optional durability barrier channel awaited by Publish.
+	Ack           chan error                      // Optional barrier awaited by Publish.
 	BackendID     mo.Option[string]               // Native backend conversation identifier when bound.
 	Binding       PreparedLaunch                  // Driver binding saved on LaunchBound events.
 	Progress      mo.Option[execution.Progress]   // Single normalized progress item for Output events.
@@ -195,7 +195,8 @@ func newDriverFailure(kind DriverEventKind, epoch uint64, cause error) DriverEve
 	}
 }
 
-// Publish sends an event and waits for the commit when this is a durability barrier.
+// Publish sends an event and waits for its barrier, if present.
+// A stop handoff acknowledges receipt before replay to let the driver finish closing.
 func (ev DriverEvent) Publish(ctx context.Context, events chan<- DriverEvent) error {
 	select {
 	case events <- ev:

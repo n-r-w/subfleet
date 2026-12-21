@@ -869,6 +869,7 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		reply:           nil,
 		loss:            nil,
 		writeFault:      nil,
+		handoff:         nil,
 	}
 	a.finishRelease(t.Context(), workerResult{
 		attemptID: a.view.Version.AttemptID,

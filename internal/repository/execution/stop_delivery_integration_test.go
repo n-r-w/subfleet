@@ -27,6 +27,7 @@ func TestParentStopDelivery(t *testing.T) {
 	t.Parallel()
 	failure := errors.New("fixture turn failure")
 	interrupt := errors.New("fixture interrupt returned no terminal event")
+	closeFailure := errors.New("fixture handle could not be closed")
 	for _, tc := range []struct {
 		name         string
 		terminal     mo.Option[execution.Settlement]
@@ -35,10 +36,13 @@ func TestParentStopDelivery(t *testing.T) {
 		inactive     bool
 		idle         bool
 		releaseFault bool
+		handoff      bool
+		closeErr     error
 	}{
 		{
 			name: "active", terminal: mo.None[execution.Settlement](), stopErr: nil,
 			outcome: execution.Stopped, inactive: true, idle: false, releaseFault: false,
+			handoff: false, closeErr: nil,
 		},
 		{
 			name: "drained failed", terminal: mo.Some(execution.Settlement{
@@ -47,6 +51,7 @@ func TestParentStopDelivery(t *testing.T) {
 				Stopped:      false,
 				NonResumable: false,
 			}), stopErr: nil, outcome: execution.Failed, inactive: true, idle: false, releaseFault: false,
+			handoff: false, closeErr: nil,
 		},
 		{
 			name: "drained completed", terminal: mo.Some(execution.Settlement{
@@ -55,10 +60,12 @@ func TestParentStopDelivery(t *testing.T) {
 				Stopped:      false,
 				NonResumable: false,
 			}), stopErr: nil, outcome: execution.Completed, inactive: false, idle: false, releaseFault: false,
+			handoff: false, closeErr: nil,
 		},
 		{
 			name: "interrupt error", terminal: mo.None[execution.Settlement](), stopErr: interrupt,
 			outcome: execution.Failed, inactive: false, idle: false, releaseFault: false,
+			handoff: false, closeErr: nil,
 		},
 		{
 			name: "idle failure", terminal: mo.Some(execution.Settlement{
@@ -67,6 +74,7 @@ func TestParentStopDelivery(t *testing.T) {
 				Stopped:      false,
 				NonResumable: false,
 			}), stopErr: nil, outcome: execution.Failed, inactive: true, idle: true, releaseFault: false,
+			handoff: false, closeErr: nil,
 		},
 		{
 			name: "drained failed then storage fault", terminal: mo.Some(execution.Settlement{
@@ -75,6 +83,25 @@ func TestParentStopDelivery(t *testing.T) {
 				Stopped:      false,
 				NonResumable: false,
 			}), stopErr: nil, outcome: execution.Failed, inactive: true, idle: false, releaseFault: true,
+			handoff: false, closeErr: nil,
+		},
+		{
+			name: "live failed", terminal: mo.Some(execution.Settlement{
+				Response: "", Failure: failure, Stopped: false, NonResumable: false,
+			}), stopErr: nil, outcome: execution.Failed, inactive: true, idle: false, releaseFault: false,
+			handoff: true, closeErr: nil,
+		},
+		{
+			name: "live failed with close error", terminal: mo.Some(execution.Settlement{
+				Response: "", Failure: failure, Stopped: false, NonResumable: false,
+			}), stopErr: nil, outcome: execution.Failed, inactive: false, idle: false, releaseFault: false,
+			handoff: true, closeErr: closeFailure,
+		},
+		{
+			name: "live completed", terminal: mo.Some(execution.Settlement{
+				Response: "answer", Failure: nil, Stopped: false, NonResumable: false,
+			}), stopErr: nil, outcome: execution.Completed, inactive: false, idle: false, releaseFault: false,
+			handoff: true, closeErr: nil,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,11 +127,12 @@ func TestParentStopDelivery(t *testing.T) {
 			reads, observations := inspection.New(db.Reader), live.New()
 			ctrl := gomock.NewController(t)
 			drv, retained, handle := NewMockDriver(ctrl), NewMockRetainedDriver(ctrl), NewMockAgentHandle(ctrl)
-			drv.EXPECT().ValidateSaved(gomock.Any()).Return(nil)
+			drv.EXPECT().ValidateSaved(gomock.Any()).Return(nil).MinTimes(1)
 			var epoch uint64
+			var events chan<- uc.DriverEvent
 			retained.EXPECT().Recover(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-				func(_ context.Context, req uc.RecoveryRequest, _ chan<- uc.DriverEvent) (uc.RecoveredHandle, error) {
-					epoch = req.Epoch
+				func(_ context.Context, req uc.RecoveryRequest, out chan<- uc.DriverEvent) (uc.RecoveredHandle, error) {
+					epoch, events = req.Epoch, out
 					return uc.RecoveredHandle{
 						Handle:           handle,
 						Activate:         func(context.Context) {},
@@ -117,15 +145,43 @@ func TestParentStopDelivery(t *testing.T) {
 					}, nil
 				},
 			)
-			if !tc.idle {
-				handle.EXPECT().Interrupt(gomock.Any()).DoAndReturn(func(context.Context) ([]uc.DriverEvent, error) {
-					if terminal, ok := tc.terminal.Get(); ok {
-						return []uc.DriverEvent{uc.NewSettlementEvent(epoch, terminal)}, nil
-					}
+			publishTerminal := func(ctx context.Context) ([]uc.DriverEvent, error) {
+				terminal, ok := tc.terminal.Get()
+				if !ok {
 					return nil, tc.stopErr
-				})
+				}
+				ev := uc.NewSettlementEvent(epoch, terminal)
+				if !tc.handoff {
+					return []uc.DriverEvent{ev}, nil
+				}
+				// A barrier signals that the actor accepted the handoff before close.
+				ev.Ack = make(chan error, 1)
+				if err := ev.Publish(ctx, events); err != nil {
+					return nil, err
+				}
+				// The earlier live result must take precedence over a later drain terminal.
+				return []uc.DriverEvent{uc.NewSettlementEvent(epoch, execution.Settlement{
+					Response: "later drain", Failure: nil, Stopped: false, NonResumable: false,
+				})}, nil
 			}
-			handle.EXPECT().Close().Return(nil)
+			if !tc.idle {
+				handle.EXPECT().Interrupt(gomock.Any()).DoAndReturn(publishTerminal)
+			}
+			closing, allowClose := make(chan struct{}), make(chan struct{})
+			handle.EXPECT().Close().DoAndReturn(func() error {
+				if tc.handoff {
+					close(closing)
+					select {
+					case <-allowClose:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				return tc.closeErr
+			})
+			if tc.closeErr != nil {
+				retained.EXPECT().ReleaseResource(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+			}
 			svc := uc.New(repo, reads, nil, nil, nil, observations, map[driver.Kind]uc.Driver{
 				driver.ACP: struct {
 					*MockDriver
@@ -176,9 +232,28 @@ func TestParentStopDelivery(t *testing.T) {
 					t.Fatal(ctx.Err())
 				}
 			}
+			if tc.handoff {
+				// Act by holding close after the actor acknowledges the live terminal.
+				// Assert the terminal is not yet claimable while the release decision is pending.
+				go func() {
+					defer close(allowClose)
+					select {
+					case <-closing:
+					case <-ctx.Done():
+						t.Error(ctx.Err())
+						return
+					}
+					current, readErr := parent.Status(ctx, "orch-1", view.LocalID)
+					if readErr != nil || len(current) != 1 || current[0].Outcome.IsSome() {
+						t.Errorf("terminal became visible before close: %v, %v", current, readErr)
+					}
+				}()
+			}
 			outcome, err := svc.Stop(ctx, "orch-1", view.LocalID)
 			if tc.releaseFault {
 				require.ErrorContains(t, err, "secondary release rejected")
+			} else if tc.closeErr != nil {
+				require.ErrorIs(t, err, tc.closeErr)
 			} else {
 				require.ErrorIs(t, err, tc.stopErr)
 			}
@@ -203,6 +278,18 @@ func TestParentStopDelivery(t *testing.T) {
 				require.Empty(t, wait.InactiveLocalIDs)
 				require.Len(t, wait.Results, 1)
 				require.Equal(t, tc.outcome, wait.Results[0].Outcome.OrEmpty())
+				if terminal, ok := tc.terminal.Get(); ok && tc.outcome == execution.Completed {
+					require.Equal(t, terminal.Response, wait.Results[0].WaitResponse().OrEmpty())
+				}
+			}
+			if tc.handoff {
+				// Act by waiting again after the original call reaches its delivery boundary.
+				replay, replayErr := parent.Wait(ctx, "orch-1", request, nil)
+				// Assert no handoff outcome is ever replayed.
+				require.NoError(t, replayErr)
+				require.False(t, replay.TimedOut)
+				require.Empty(t, replay.Results)
+				require.Equal(t, request.LocalIDs, replay.InactiveLocalIDs)
 			}
 		})
 	}

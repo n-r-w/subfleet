@@ -146,6 +146,7 @@ func (a *actor) waitForActivity(
 			reply:           nil,
 			loss:            nil,
 			writeFault:      nil,
+			handoff:         nil,
 		}
 	case <-shutdown:
 		shutdown = nil
@@ -201,6 +202,7 @@ func (a *actor) dispatchStop(ctx context.Context, cmd command) {
 		loss:            nil,
 		writeFault:      nil,
 		lateHandle:      nil,
+		handoff:         nil,
 	}
 	a.fenceHandle()
 	if a.cancelSubmit != nil {
@@ -400,6 +402,7 @@ func (a *actor) detach() {
 			reply:           nil,
 			loss:            nil,
 			writeFault:      nil,
+			handoff:         nil,
 		}
 	}
 }
@@ -417,6 +420,7 @@ func (a *actor) beginShutdown() {
 		reply:           nil,
 		loss:            nil,
 		writeFault:      nil,
+		handoff:         nil,
 	}
 	a.detach()
 }

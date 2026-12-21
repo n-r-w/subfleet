@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/samber/mo"
@@ -32,6 +33,7 @@ type releaseRequest struct {
 	writeFault      error              // Storage error encountered during stop release.
 	consumeOnCommit bool               // Whether the release may deliver its terminal outcome atomically.
 	consumed        bool               // Whether a turn commit already delivered the release outcome.
+	handoff         []DriverEvent      // Live terminal and later observations pending the cleanup decision.
 }
 
 // releaseHandle schedules interruption and cleanup of the exact owned handle.
@@ -97,10 +99,11 @@ func (a *actor) finishRelease(ctx context.Context, result workerResult) {
 	a.handle = nil
 	// Known cleanup or observation errors prevent delivery in the settlement commit.
 	request.consumeOnCommit = request.reason == releaseStop && a.stoppedBy == branch.Parent &&
-		request.loss == nil && result.err == nil && result.closeErr == nil && a.storageFault() == nil
+		request.loss == nil && result.err == nil && result.closeErr == nil && a.storageFault() == nil &&
+		!slices.ContainsFunc(request.handoff, isHandleLoss)
 	var drainErr error
 	if a.storageFault() == nil {
-		drainErr = a.applyDrain(ctx, current, result.drained)
+		drainErr = a.applyDrain(ctx, current, append(request.handoff, result.drained...))
 	}
 	err := joinDistinct(request.loss, result.err)
 	err = joinDistinct(err, result.closeErr)
@@ -163,7 +166,7 @@ func (a *actor) applyDrain(ctx context.Context, epoch uint64, events []DriverEve
 	for i := range events {
 		ev := &events[i]
 		if ev.HandleEpoch != epoch || !a.isStopObservation(*ev) ||
-			((ev.Kind == ProcessExit || ev.Kind == ObservationLost) && sameLoss(a.release.loss, ev.Cause)) {
+			(isHandleLoss(*ev) && sameLoss(a.release.loss, ev.Cause)) {
 			continue
 		}
 		if err := a.applyCurrent(ctx, *ev); err != nil {
@@ -171,6 +174,11 @@ func (a *actor) applyDrain(ctx context.Context, epoch uint64, events []DriverEve
 		}
 	}
 	return nil
+}
+
+// isHandleLoss reports whether the event carries a lost runtime or observation stream.
+func isHandleLoss(ev DriverEvent) bool {
+	return ev.Kind == ProcessExit || ev.Kind == ObservationLost
 }
 
 // sameLoss checks whether the actor and worker observed the same underlying fault.

@@ -206,6 +206,7 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 		reply:           stop.reply,
 		loss:            nil,
 		writeFault:      nil,
+		handoff:         nil,
 	}
 	progress := execution.Progress{
 		ToolServer: "",
