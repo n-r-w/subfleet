@@ -574,6 +574,9 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 		"/assets",
 		"/assets/",
 		"/assets/missing.js",
+		"/assets/app.js.br",
+		"/tmp/../index.html.GZ",
+		"/found.BR",
 		"/assets/../mcp",
 		"/foo/../health",
 	} {
@@ -588,6 +591,22 @@ func TestSplitRoutingStaticSPA405And404(t *testing.T) {
 	svc.ServeHTTP(recPostRoot, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody))
 	require.Equal(t, http.StatusMethodNotAllowed, recPostRoot.Code)
 	require.Equal(t, "GET, HEAD", recPostRoot.Header().Get("Allow"))
+
+	// Act by using HEAD and POST on a sidecar-like route that would otherwise fall back to the SPA.
+	recHeadSidecar := httptest.NewRecorder()
+	svc.ServeHTTP(
+		recHeadSidecar,
+		httptest.NewRequestWithContext(t.Context(), http.MethodHead, "/index.html.br", http.NoBody),
+	)
+	recPostSidecar := httptest.NewRecorder()
+	svc.ServeHTTP(
+		recPostSidecar,
+		httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/index.html.br", http.NoBody),
+	)
+	// Assert method checks precede sidecar blocking.
+	require.Equal(t, http.StatusNotFound, recHeadSidecar.Code)
+	require.Equal(t, http.StatusMethodNotAllowed, recPostSidecar.Code)
+	require.Equal(t, "GET, HEAD", recPostSidecar.Header().Get("Allow"))
 
 	// Assert / and /index.html serve index directly via http.ServeContent (200, NO 301 redirect) with no-cache.
 	for _, target := range []string{"/", "/index.html", "/projects/p_123/sessions/sf-1"} {

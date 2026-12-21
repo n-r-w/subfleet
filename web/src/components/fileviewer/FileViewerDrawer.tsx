@@ -1,20 +1,36 @@
 import { useQuery } from '@tanstack/react-query';
-import { Button, Drawer, Spin } from 'antd';
-import { useState } from 'react';
+import { Button, Drawer, Space, Spin } from 'antd';
+import { lazy, Suspense, useState } from 'react';
 import { fetchTask, fetchWebFile, WebFileApiError } from '../../api/client';
 import type { SessionDetailCache, TaskSnapshot, TranscriptFileLink } from '../../api/types';
 import { itemKey, type TaskState } from '../../state/taskHistory';
 import type { Review } from '../../state/useReview';
-import { FileViewer } from './FileViewer';
+import { ChunkErrorBoundary, ChunkLoading } from '../ChunkErrorBoundary';
 
+// Defer viewer code until the open drawer has a resolved file grant.
+const FileViewer = lazy(() =>
+  import('./FileViewer').then(({ FileViewer }) => ({ default: FileViewer })),
+);
+
+// Navigation actions available independently of viewer code.
+const BACK = 'Back';
+const CLOSE = 'Close';
+
+// DrawerProps supplies the source context for resolving file references.
 interface DrawerProps {
+  /** Query-backed drawer location and navigation. */
   review: Review;
+  /** Current managed task for task-origin file links. */
   task?: TaskState;
+  /** Transcript cache for session-origin file links. */
   session?: SessionDetailCache;
+  /** Session that owns the originating transcript. */
   sessionId?: string;
+  /** Refreshes transcript links to recover an expired grant. */
   refetch: () => Promise<{ data?: SessionDetailCache; isError: boolean }>;
 }
 
+// FileViewerDrawer resolves file links and keeps dismissal independent of the lazy viewer.
 export function FileViewerDrawer({ review, session, task, sessionId, refetch }: DrawerProps) {
   const [positions] = useState(() => new Map<string, number>());
   const { query, files } = review;
@@ -65,6 +81,18 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
     retry: false,
   });
   const back = files.length > 1 || review.inTask ? review.back : undefined;
+  const navigation = (
+    <Space>
+      {back && (
+        <Button size="small" onClick={back}>
+          {BACK}
+        </Button>
+      )}
+      <Button size="small" onClick={review.closeFiles}>
+        {CLOSE}
+      </Button>
+    </Space>
+  );
   return (
     <Drawer
       open={!!files.length}
@@ -75,26 +103,28 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
       destroyOnHidden
       styles={{ body: { padding: 0, overflow: 'hidden' } }}
     >
-      {data ? (
-        <FileViewer
-          key={key}
-          positions={positions}
-          token={data.token}
-          lineStart={data.line_start}
-          lineEnd={data.line_end}
-          onClose={review.closeFiles}
-          onBack={back}
-          onNavigateFile={review.nestedFile}
-          recoverGrant={async (signal) => (await resolve(signal, files.length === 1)).token}
-        />
-      ) : (
-        <div className="sf-empty-pad">
-          <Button size="small" onClick={back ?? review.closeFiles}>
-            {back ? 'Back' : 'Close'}
-          </Button>
-          {error ? <div role="alert">{error.message}</div> : <Spin />}
-        </div>
-      )}
+      {files.length > 0 &&
+        (data ? (
+          <ChunkErrorBoundary key={key} navigation={navigation}>
+            <Suspense fallback={<ChunkLoading navigation={navigation} />}>
+              <FileViewer
+                positions={positions}
+                token={data.token}
+                lineStart={data.line_start}
+                lineEnd={data.line_end}
+                onClose={review.closeFiles}
+                onBack={back}
+                onNavigateFile={review.nestedFile}
+                recoverGrant={async (signal) => (await resolve(signal, files.length === 1)).token}
+              />
+            </Suspense>
+          </ChunkErrorBoundary>
+        ) : (
+          <div className="sf-empty-pad">
+            {navigation}
+            {error ? <div role="alert">{error.message}</div> : <Spin />}
+          </div>
+        ))}
     </Drawer>
   );
 }

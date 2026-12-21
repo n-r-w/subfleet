@@ -141,6 +141,11 @@ func (in Request) encodeImages(body *bytes.Buffer) (string, error) {
 
 // open sends a real request and leaves body ownership with its caller.
 func (in Request) open(ctx context.Context, endpoint string) (*http.Response, error) {
+	return in.openWithClient(ctx, endpoint, http.DefaultClient)
+}
+
+// openWithClient sends a request using the wire behavior selected by the caller.
+func (in Request) openWithClient(ctx context.Context, endpoint string, client *http.Client) (*http.Response, error) {
 	var body bytes.Buffer
 	if in.Images != nil {
 		mimeType, err := in.encodeImages(&body)
@@ -165,5 +170,5 @@ func (in Request) open(ctx context.Context, endpoint string) (*http.Response, er
 	for name, value := range in.Headers {
 		req.Header.Set(name, value)
 	}
-	return http.DefaultClient.Do(req)
+	return client.Do(req)
 }

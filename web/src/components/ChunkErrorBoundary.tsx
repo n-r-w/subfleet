@@ -1,0 +1,62 @@
+import { Alert, Button, Flex, Spin } from 'antd';
+import { Component, type ReactNode } from 'react';
+
+// Recovery copy for an unavailable viewer chunk.
+const VIEWER_LOAD_ERROR = 'The file viewer could not be loaded.';
+const RELOAD_PAGE = 'Reload page';
+
+// Avoid flashing a spinner for already-cached chunks.
+const SPINNER_DELAY_MS = 150;
+
+// ChunkErrorBoundaryProps keeps caller-owned navigation available in the recovery state.
+interface ChunkErrorBoundaryProps {
+  /** Navigation out of the unavailable viewer. */
+  navigation: ReactNode;
+  /** The lazy viewer subtree, including its Suspense boundary. */
+  children: ReactNode;
+}
+
+// ChunkErrorBoundaryState tracks whether React could render the viewer subtree.
+interface ChunkErrorBoundaryState {
+  /** Failure is sticky until the viewer is unmounted or the page is reloaded. */
+  failed: boolean;
+}
+
+// ChunkErrorBoundary contains viewer failures without reloading the workbench automatically.
+export class ChunkErrorBoundary extends Component<
+  ChunkErrorBoundaryProps,
+  ChunkErrorBoundaryState
+> {
+  /** Optimistically starts with the normal viewer subtree. */
+  state = { failed: false };
+
+  /** Switches to the recovery surface after a failed import or render. */
+  static getDerivedStateFromError(): ChunkErrorBoundaryState {
+    return { failed: true };
+  }
+
+  /** Renders the viewer or an inline recovery prompt with independent navigation. */
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <Flex className="sf-empty-pad" vertical gap="small">
+        <div>{this.props.navigation}</div>
+        <Alert
+          type="error"
+          title={VIEWER_LOAD_ERROR}
+          action={<Button onClick={() => location.reload()}>{RELOAD_PAGE}</Button>}
+        />
+      </Flex>
+    );
+  }
+}
+
+// ChunkLoading shows the same navigation while the viewer code is still downloading.
+export function ChunkLoading({ navigation }: Pick<ChunkErrorBoundaryProps, 'navigation'>) {
+  return (
+    <Flex className="sf-empty-pad" vertical gap="small" align="start">
+      {navigation}
+      <Spin delay={SPINNER_DELAY_MS} />
+    </Flex>
+  );
+}

@@ -54,8 +54,6 @@ type Service struct {
 	files     FileUsecase
 	reloader  ReloadUsecase
 	assets    fs.FS
-	// indexHTML caches the embedded SPA entry page for fallback routing.
-	indexHTML []byte
 	// keepAliveInterval sets the pause between SSE keepalive comments.
 	keepAliveInterval time.Duration
 	// writeTimeout bounds each SSE frame write and flush.
@@ -97,9 +95,12 @@ func newWithAssets(
 	lifecycle LifecycleUsecase,
 	assets fs.FS,
 ) *Service {
-	indexHTML, err := fs.ReadFile(assets, indexFileName)
+	index, err := fs.Stat(assets, indexFileName)
 	if err != nil {
 		panic(fmt.Errorf("read embedded %s: %w", indexFileName, err))
+	}
+	if index.IsDir() {
+		panic(fmt.Errorf("embedded %s is a directory", indexFileName))
 	}
 	apiMux := http.NewServeMux()
 	s := &Service{
@@ -113,7 +114,6 @@ func newWithAssets(
 		files:             files,
 		reloader:          reloader,
 		assets:            assets,
-		indexHTML:         indexHTML,
 		keepAliveInterval: defaultKeepAlive,
 		writeTimeout:      defaultWriteTimeout,
 	}

@@ -209,6 +209,7 @@ func TestRuntimeCases(t *testing.T) {
 		"BeginMCP":                bindTo(clients, (*mcp.Clients).Begin),
 		"JoinMCP":                 bind(joinMCP),
 		"HTTP":                    bind(callHTTP),
+		"ProbeWebWire":            bind(probeWebWire),
 		"LinkWorkspace":           bindTo(daemon, (*harness.Daemon).LinkWorkspace),
 		"OpenHistory":             bind(openHistory),
 		"ReadHistory":             bindTo(history, (*operator.Streams).Read),

@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { theme as antdTheme, ConfigProvider } from 'antd';
-import { useMemo } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { lazy, Suspense, useMemo } from 'react';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
+import { ChunkErrorBoundary, ChunkLoading } from './components/ChunkErrorBoundary';
 import { FeedbackProvider } from './components/FeedbackProvider';
-import { FileViewerPage } from './components/fileviewer/FileViewerPage';
 import { MonitorShell } from './components/MonitorShell';
 import { useThemeMode } from './state/theme';
 
@@ -11,6 +11,33 @@ const SYSTEM_FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const MONO_FONT_STACK =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+
+// Standalone viewer code is only requested when its route matches.
+const FileViewerPage = lazy(() =>
+  import('./components/fileviewer/FileViewerPage').then(({ FileViewerPage }) => ({
+    default: FileViewerPage,
+  })),
+);
+
+// The standalone route also needs a safe exit when opened directly in a new tab.
+const WORKBENCH_PATH = '/';
+const BACK_TO_WORKBENCH = 'Back to workbench';
+
+// Keeps an exit to the workbench available even before the viewer chunk arrives.
+function LazyFileViewerRoute() {
+  const navigation = (
+    <Link className="sf-file-link" to={WORKBENCH_PATH}>
+      {BACK_TO_WORKBENCH}
+    </Link>
+  );
+  return (
+    <ChunkErrorBoundary navigation={navigation}>
+      <Suspense fallback={<ChunkLoading navigation={navigation} />}>
+        <FileViewerPage />
+      </Suspense>
+    </ChunkErrorBoundary>
+  );
+}
 
 // Composes the workbench and standalone viewer under the same providers.
 export function App() {
@@ -56,7 +83,7 @@ export function App() {
                 path="/sessions/:sessionId"
                 element={<MonitorShell themeMode={mode} onToggleTheme={toggleTheme} />}
               />
-              <Route path="/files/:token" element={<FileViewerPage />} />
+              <Route path="/files/:token" element={<LazyFileViewerRoute />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </BrowserRouter>
