@@ -20,9 +20,9 @@ type SettlementResult struct {
 
 // SettlementCallbacks decouples RPC stream dispatch from the selected settlement implementation.
 type SettlementCallbacks struct {
-	Reset   func()                                             // Clears per-turn state on acceptance.
-	Observe func(record framing.Envelope) []execution.Progress // Extracts progress from a record.
-	Settle  func(aborted *bool) SettlementResult               // Computes final turn outcome.
+	Reset   func()                                                           // Clears per-turn state on acceptance.
+	Observe func(record framing.Envelope, managed bool) []execution.Progress // Extracts progress for the stream mode.
+	Settle  func(aborted *bool) SettlementResult                             // Computes final turn outcome.
 }
 
 // Stream owns observation state and orders acknowledgments before progress.
@@ -129,7 +129,7 @@ func (s *Stream) ObserveRecord(ctx context.Context, t *Transport, record framing
 	}
 	switch record.Type {
 	case framing.EventMessageEnd:
-		outputs := s.settlement.Observe(record)
+		outputs := s.settlement.Observe(record, false)
 		for i := range outputs {
 			if err := s.emit(ctx, t, executionuc.NewOutputEvent(t.epoch, outputs[i])); err != nil {
 				return err

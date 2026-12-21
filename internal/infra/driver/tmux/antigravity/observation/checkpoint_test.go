@@ -19,7 +19,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	var c checkpoint
 	var progress []execution.Progress
 
-	// Act by emitting a single run_command at step 36 that transitions to background at step 37.
+	// Act by emitting a lazy MCP call at step 36 that transitions to background at step 37.
 	_, err := c.applyRecord(recordBody{
 		StepIndex: new(int64(36)),
 		Type:      "PLANNER_RESPONSE",
@@ -32,7 +32,8 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 			Name string         `json:"name"`
 			Args jsontext.Value `json:"args"`
 		}{
-			{Name: "run_command", Args: jsontext.Value(`{"CommandLine":"sleep 30"}`)},
+			{Name: "call_mcp_tool", Args: jsontext.Value(`{"ServerName":"subfleet","ToolName":"workflow_inspect",` +
+				`"Arguments":{"toolSummary":"Inspect workflow"}}`)},
 		},
 	}, 100, &progress)
 	require.NoError(t, err)
@@ -58,6 +59,10 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	require.Equal(t, "100:0", c.BackgroundTasks[0].ToolID)
 	require.Len(t, progress, 1)
 	require.Equal(t, execution.ToolCall, progress[0].Kind)
+	require.Equal(t, "subfleet", progress[0].ToolServer)
+	require.Equal(t, "workflow_inspect", progress[0].Tool)
+	require.Equal(t, map[string]any{"toolSummary": "Inspect workflow"}, progress[0].Args)
+	require.Equal(t, "Inspect workflow", progress[0].Subject)
 
 	// Act by emitting two parallel foreground calls at step 38 whose GENERIC records arrive out of order (40 before 39).
 	progress = nil
@@ -73,7 +78,11 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 			Name string         `json:"name"`
 			Args jsontext.Value `json:"args"`
 		}{
-			{Name: "read_file", Args: jsontext.Value(`{"Path":"exists.go"}`)},
+			{
+				Name: "call_mcp_tool",
+				Args: jsontext.Value(`{"ServerName":"pi-workflows","ToolName":"mcp_pi-workflows_workflow_transition",` +
+					`"Arguments":{"to":"verify"}}`),
+			},
 			{Name: "read_file", Args: jsontext.Value(`{"Path":"missing.go"}`)},
 			{Name: "run_command", Args: jsontext.Value(`{"CommandLine":"halted"}`)},
 		},
@@ -97,7 +106,7 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 		Type:      "GENERIC",
 		Source:    "MODEL",
 		Thinking:  "",
-		Content:   jsontext.Value(`"package ok"`),
+		Content:   jsontext.Value(`"stage advanced"`),
 		Error:     nil,
 		Status:    "DONE",
 		Calls:     nil,
@@ -116,7 +125,11 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	}, 600, &progress)
 	require.NoError(t, err)
 
-	// Assert each ToolResult pairs to its exact step-indexed tool_id and CANCELED falls back to status text.
+	// Assert the foreign wrapper supplies explicit identity and each result pairs to its exact tool_id.
+	require.Equal(t, execution.ToolCall, progress[0].Kind)
+	require.Equal(t, "pi-workflows", progress[0].ToolServer)
+	require.Equal(t, "workflow_transition", progress[0].Tool)
+	require.Equal(t, map[string]any{"to": "verify"}, progress[0].Args)
 	var results []execution.Progress
 	for _, p := range progress {
 		if p.Kind == execution.ToolResult {
@@ -129,7 +142,9 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	require.Equal(t, "file does not exist", results[0].Text)
 	require.Equal(t, "300:0", results[1].ToolID)
 	require.False(t, results[1].Failed)
-	require.Equal(t, "package ok", results[1].Text)
+	require.Equal(t, "stage advanced", results[1].Text)
+	require.Equal(t, "pi-workflows", results[1].ToolServer)
+	require.Equal(t, "workflow_transition", results[1].Tool)
 	require.Equal(t, "300:2", results[2].ToolID)
 	require.True(t, results[2].Failed)
 	require.Equal(t, "CANCELED", results[2].Text)
@@ -176,6 +191,8 @@ func TestStepIndexedToolTrackingAndBackgroundLifecycle(t *testing.T) {
 	require.Equal(t, execution.ToolResult, progress[0].Kind)
 	require.Equal(t, "100:0", progress[0].ToolID)
 	require.True(t, progress[0].Failed)
+	require.Equal(t, "subfleet", progress[0].ToolServer)
+	require.Equal(t, "workflow_inspect", progress[0].Tool)
 	require.Contains(t, progress[0].Text, "code 2")
 	require.Contains(t, progress[0].Text, "build failed: original detail  ")
 }
@@ -188,8 +205,8 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 	var c checkpoint
 	var progress []execution.Progress
 	c.BackgroundTasks = []backgroundTask{
-		{TaskID: "conv-1/task-10", ToolID: "10:0"},
-		{TaskID: "conv-1/task-11", ToolID: "11:0"},
+		{TaskID: "conv-1/task-10", ToolID: "10:0", ToolServer: "subfleet", Tool: "workflow_inspect"},
+		{TaskID: "conv-1/task-11", ToolID: "11:0", ToolServer: "pi-workflows", Tool: "workflow_transition"},
 	}
 
 	// Act by emitting manage_task(Action=kill, TaskId=task-10) and its DONE record.
@@ -225,16 +242,19 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 	// Assert task-10 closed by suffix match while task-11 stays active.
 	require.Len(t, c.BackgroundTasks, 1)
 	require.Equal(t, "conv-1/task-11", c.BackgroundTasks[0].TaskID)
-	var toolResults []string
-	for _, p := range progress {
-		if p.Kind == execution.ToolResult {
-			toolResults = append(toolResults, p.ToolID)
-		}
-	}
-	require.Equal(t, []string{"1000:0", "10:0"}, toolResults)
+	require.Len(t, progress, 3)
+	require.Equal(t, execution.ToolResult, progress[1].Kind)
+	require.Equal(t, "1000:0", progress[1].ToolID)
+	require.Equal(t, "manage_task", progress[1].Tool)
+	require.Equal(t, execution.ToolResult, progress[2].Kind)
+	require.Equal(t, "10:0", progress[2].ToolID)
+	require.Equal(t, "subfleet", progress[2].ToolServer)
+	require.Equal(t, "workflow_inspect", progress[2].Tool)
 
 	// Act by interrupting without summary Progressed while task-11 is still in BackgroundTasks.
-	c.PendingCalls = []pendingCall{{ToolID: "99:0", Tool: "read_file", StepIndex: new(int64(50)), KillTaskID: ""}}
+	c.PendingCalls = []pendingCall{{
+		ToolID: "99:0", ToolServer: "", Tool: "read_file", StepIndex: new(int64(50)), KillTaskID: "",
+	}}
 	c.Interrupted = true
 	res, ok := c.settle(true).Get()
 
@@ -244,6 +264,8 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 	require.Len(t, res.Progress, 1)
 	require.Equal(t, execution.ToolResult, res.Progress[0].Kind)
 	require.Equal(t, "11:0", res.Progress[0].ToolID)
+	require.Equal(t, "pi-workflows", res.Progress[0].ToolServer)
+	require.Equal(t, "workflow_transition", res.Progress[0].Tool)
 	require.False(t, res.Progress[0].Failed)
 	require.Len(t, c.BackgroundTasks, 1)
 
@@ -268,6 +290,8 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 	require.Empty(t, c.BackgroundTasks)
 	require.Len(t, progress, 1)
 	require.Equal(t, "11:0", progress[0].ToolID)
+	require.Equal(t, "pi-workflows", progress[0].ToolServer)
+	require.Equal(t, "workflow_transition", progress[0].Tool)
 }
 
 // TestFailureClassificationAndFormatting verifies poisoned-session and VALIDATION_REQUIRED formatting rules.

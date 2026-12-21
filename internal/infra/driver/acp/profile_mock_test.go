@@ -138,10 +138,10 @@ func (mr *MockProfileMockRecorder) NormalizeToolCall(payload any) *gomock.Call {
 }
 
 // NormalizeToolResult mocks base method.
-func (m *MockProfile) NormalizeToolResult(raw jsontext.Value) string {
+func (m *MockProfile) NormalizeToolResult(raw jsontext.Value) updates.NormalizedToolResult {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "NormalizeToolResult", raw)
-	ret0, _ := ret[0].(string)
+	ret0, _ := ret[0].(updates.NormalizedToolResult)
 	return ret0
 }
 
@@ -618,10 +618,10 @@ func (mr *MockProtectedPathsProfileMockRecorder) NormalizeToolCall(payload any) 
 }
 
 // NormalizeToolResult mocks base method.
-func (m *MockProtectedPathsProfile) NormalizeToolResult(raw jsontext.Value) string {
+func (m *MockProtectedPathsProfile) NormalizeToolResult(raw jsontext.Value) updates.NormalizedToolResult {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "NormalizeToolResult", raw)
-	ret0, _ := ret[0].(string)
+	ret0, _ := ret[0].(updates.NormalizedToolResult)
 	return ret0
 }
 

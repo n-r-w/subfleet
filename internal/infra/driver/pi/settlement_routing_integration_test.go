@@ -49,7 +49,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 		var resets, obs int
 		return submission.SettlementCallbacks{
 			Reset: func() { resets++ },
-			Observe: func(framing.Envelope) []execution.Progress {
+			Observe: func(framing.Envelope, bool) []execution.Progress {
 				obs++
 				return []execution.Progress{{
 					Kind: execution.Text, Text: fmt.Sprintf("h%d-r%d-o%d", inst, resets, obs),

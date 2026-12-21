@@ -57,9 +57,10 @@ emit_text() {
     "$1\"}}}}"
 }
 emit_tool() {
-  printf '%s%s\n' \
+  printf '%s%s%s\n' \
     '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":' \
-    '{"sessionUpdate":"tool_call","toolCallId":"tc-1","title":"read_file","status":"completed","rawOutput":"ok"}}}'
+    '{"sessionUpdate":"tool_call","toolCallId":"tc-1","title":"Run mcp_subfleet_workflow_inspect",' \
+    '"status":"completed","rawOutput":{"content":[{"type":"text","text":"not found"}],"isError":true}}}}'
 }
 while IFS= read -r line; do
   id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -245,6 +246,7 @@ done
 		result execution.Settlement
 		diags  []string
 		kinds  []executionuc.DriverEventKind
+		tools  []execution.Progress
 	}
 
 	startCollector := func(events <-chan executionuc.DriverEvent) <-chan collectedTurn {
@@ -256,9 +258,13 @@ done
 					ev.Ack <- nil
 				}
 				out.kinds = append(out.kinds, ev.Kind)
-				if ev.Kind == executionuc.Output {
-					if prog, ok := ev.Progress.Get(); ok && prog.Kind == execution.Diagnostic {
+				if prog, ok := ev.Progress.Get(); ok && ev.Kind == executionuc.Output {
+					switch prog.Kind {
+					case execution.Diagnostic:
 						out.diags = append(out.diags, prog.Text)
+					case execution.ToolCall, execution.ToolResult:
+						out.tools = append(out.tools, prog)
+					case execution.Text, execution.Thinking:
 					}
 				}
 				if ev.Kind == executionuc.TurnSettled {
@@ -311,6 +317,17 @@ done
 		require.False(t, got.result.Stopped)
 		require.False(t, got.result.NonResumable)
 		require.Equal(t, "step 1 done\nstep 2 done", got.result.Response)
+		require.Len(t, got.tools, 2)
+		require.Equal(t, execution.ToolCall, got.tools[0].Kind)
+		require.Equal(t, execution.ToolResult, got.tools[1].Kind)
+		for _, tool := range got.tools {
+			require.Equal(t, "subfleet", tool.ToolServer)
+			require.Equal(t, "workflow_inspect", tool.Tool)
+		}
+		require.Equal(t, got.tools[0].ToolID, got.tools[1].ToolID)
+		require.True(t, got.tools[1].Failed)
+		require.JSONEq(t, `{"content":[{"type":"text","text":"not found"}],"isError":true}`, got.tools[1].Text)
+		require.Equal(t, "not found", got.tools[1].ToolOutput)
 		require.Len(t, got.diags, 1)
 		require.Contains(t, got.diags[0], "attempt 1/2")
 		prompts := readPrompts(t, promptsFile)

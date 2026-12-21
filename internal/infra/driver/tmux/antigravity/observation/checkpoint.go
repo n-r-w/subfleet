@@ -10,6 +10,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/antigravity/mcptool"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux/antigravity/status"
@@ -195,21 +196,20 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]execution.
 				killTaskID, _ = args[manageTaskIDKey].(string)
 			}
 		}
+		server, tool, subject, args := plannerTool(call.Name, args)
 		c.PendingCalls = append(c.PendingCalls, pendingCall{
 			ToolID:     id,
-			Tool:       call.Name,
+			ToolServer: server,
+			Tool:       tool,
 			StepIndex:  expectedStep,
 			KillTaskID: killTaskID,
 		})
-		subject := common.ToolSubject(args,
-			"CommandLine", "command", "Path", "file_path", "path", "symbol_query", "query", "url", "ToolName",
-		)
 		*progress = append(*progress, execution.Progress{
-			ToolServer: "",
+			ToolServer: server,
 			ToolOutput: "",
 			Kind:       execution.ToolCall,
 			Text:       "",
-			Tool:       call.Name,
+			Tool:       tool,
 			ToolID:     id,
 			Subject:    subject,
 			Args:       args,
@@ -236,6 +236,24 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]execution.
 		}
 	}
 	return c.Answer != "", nil
+}
+
+// plannerTool normalizes MCP invocation data without changing native tool argument summaries.
+func plannerTool(name string, args map[string]any) (server, tool, subject string, flat map[string]any) {
+	if lazyServer, lazyTool, lazyArgs, ok := mcptool.UnwrapLazy(name, args); ok {
+		return lazyServer, lazyTool, mcptool.Subject(lazyArgs), lazyArgs
+	}
+	if title, ok := strings.CutPrefix(name, mcptool.LazyTitlePrefix); ok {
+		return "", strings.TrimSpace(title), mcptool.Subject(args), args
+	}
+	if eagerServer, eagerTool, ok := mcptool.EagerIdentity(name); ok {
+		args = mcptool.NormalizeArgs(args)
+		return eagerServer, eagerTool, mcptool.Subject(args), args
+	}
+	subject = common.ToolSubject(args,
+		"CommandLine", "command", "Path", "file_path", "path", "symbol_query", "query", "url", "ToolName",
+	)
+	return "", name, subject, args
 }
 
 // applySystemError emits retry notices immediately and records terminal errors for settlement finalization.

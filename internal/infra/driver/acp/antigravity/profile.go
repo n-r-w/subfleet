@@ -240,8 +240,8 @@ func (*profile) NormalizeToolCall(payload updates.ToolCallPayload) updates.ToolC
 	return normalizeToolCall(payload)
 }
 
-// NormalizeToolResult normalizes Antigravity structured rawOutput objects (combinedOutput/exitCode).
-func (*profile) NormalizeToolResult(raw jsontext.Value) string {
+// NormalizeToolResult preserves Antigravity diagnostics and interprets MCP result envelopes.
+func (*profile) NormalizeToolResult(raw jsontext.Value) updates.NormalizedToolResult {
 	return normalizeToolResult(raw)
 }
 

@@ -16,16 +16,21 @@ import (
 func TestToolResultContent(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, fields, want string
+		name, fields, output, server, tool string
+		failed                             bool
 	}{
-		{"bodyless", "", ""},
-		{"empty", `,"content":[]`, ""},
-		{"text", `,"content":[{"type":"text","text":" one "},{"type":"text","text":"two"}]`, " one \ntwo"},
+		{"bodyless", "", "", "", "", false},
+		{"empty", `,"content":[]`, "", "", "", false},
+		{"text", `,"content":[{"type":"text","text":" one "},{"type":"text","text":"two"}]`, " one \ntwo", "", "", false},
+		{"annotated", `,"content":[{"type":"text","text":"ok","extra":false}]`, "ok", "", "", false},
+		{"opaque details", `,"details":{"exitCode":0}`, "", "", "", false},
 		{
-			"annotated", `,"content":[{"type":"text","text":"ok","extra":false}]`,
-			`{"content":[{"type":"text","text":"ok","extra":false}]}`,
+			"nested payload", `,"toolName":"mcp__other__workflow_exit","content":[{"type":"text","text":"fallback"}],` +
+				`"details":{"structuredContent":{"n":9007199254740993},"server":"subfleet","tool":"workflow_inspect"}`,
+			`{"n":9007199254740993}`, "subfleet", "workflow_inspect", false,
 		},
-		{"details", `,"details":{"exitCode":0}`, `{"details":{"exitCode":0}}`},
+		{"native and nested error", `,"details":{"error":"denied"},"isError":true`, "denied", "", "", true},
+		{"structured payload", `,"structuredContent":{"runs":[]}`, `{"runs":[]}`, "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -34,13 +39,17 @@ func TestToolResultContent(t *testing.T) {
 			record := finalMessage(`{"role":"toolResult","toolCallId":17` + tc.fields + "}")
 
 			// Act on its final message.
-			progress := turn.Observe(record)
+			progress := turn.Observe(record, false)
 
 			// Assert the result belongs to that call, not the turn answer.
 			require.Len(t, progress, 1)
 			require.Equal(t, execution.ToolResult, progress[0].Kind)
 			require.Equal(t, "17", progress[0].ToolID)
-			require.Equal(t, tc.want, progress[0].Text)
+			require.Equal(t, string(record.Message), progress[0].Text)
+			require.Equal(t, tc.output, progress[0].ToolOutput)
+			require.Equal(t, tc.server, progress[0].ToolServer)
+			require.Equal(t, tc.tool, progress[0].Tool)
+			require.Equal(t, tc.failed, progress[0].Failed)
 			require.Empty(t, turn.Settle(nil).Settlement.Response)
 		})
 	}
@@ -57,17 +66,92 @@ func TestObservationDiscardsFailedAttemptText(t *testing.T) {
 		`"content":[{"type":"thinking","thinking":"progress"},{"type":"toolCall","id":"call","name":"read"}]}`)
 
 	// Act on the failed attempt and assert its original diagnostic.
-	turn.Observe(failed)
+	turn.Observe(failed, false)
 	require.EqualError(t, turn.failure, "original failure\nmore")
 
 	// Act on the later successful attempt.
-	progress := turn.Observe(recovered)
+	progress := turn.Observe(recovered, false)
 	// Assert old text does not survive recovery and block order is retained.
 	require.NoError(t, turn.failure)
 	require.Empty(t, turn.text)
 	require.Len(t, progress, 2)
 	require.Equal(t, execution.Thinking, progress[0].Kind)
 	require.Equal(t, execution.ToolCall, progress[1].Kind)
+}
+
+// TestDelegatedToolLifecycle verifies message-only tool identity, settlement and reset with reused IDs.
+func TestDelegatedToolLifecycle(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, server, tool string }{
+		{"mcp__subfleet__workflow_exit", "subfleet", "workflow_exit"},
+		{"mcp__other__workflow_exit", "other", "workflow_exit"},
+		{"mcp____workflow_exit", "", "mcp____workflow_exit"},
+		{"mcp__other__", "", "mcp__other__"},
+		{"mcp__other__extra__workflow_exit", "", "mcp__other__extra__workflow_exit"},
+		{"workflow_exit", "", "workflow_exit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange an assistant call followed by Pi's final tool message without a repeated name.
+			var turn Observation
+			call := finalMessage(`{"role":"assistant","stopReason":"toolUse",` +
+				`"content":[{"type":"toolCall","id":"reused","name":"` + tc.name + `","arguments":{"path":"notes.md"}}]}`)
+			result := finalMessage(
+				`{"role":"toolResult","toolCallId":"reused","content":[{"type":"text","text":"done"}]}`,
+			)
+
+			// Act and assert that both phases share the same identity and are emitted once.
+			started := turn.Observe(call, false)
+			require.Len(t, started, 1)
+			require.Equal(t, execution.ToolCall, started[0].Kind)
+			require.Equal(t, "notes.md", started[0].Subject)
+			finished := turn.Observe(result, false)
+			require.Len(t, finished, 1)
+			require.Equal(t, execution.ToolResult, finished[0].Kind)
+			for _, p := range []execution.Progress{started[0], finished[0]} {
+				require.Equal(t, "reused", p.ToolID)
+				require.Equal(t, tc.server, p.ToolServer)
+				require.Equal(t, tc.tool, p.Tool)
+			}
+			require.Empty(t, turn.Observe(result, false))
+
+			// Act after a turn reset without repeating the original call.
+			turn.Reset()
+			finished = turn.Observe(result, false)
+			// Assert neither previous identity nor settled state was retained.
+			require.Len(t, finished, 1)
+			require.Empty(t, finished[0].ToolServer)
+			require.Empty(t, finished[0].Tool)
+		})
+	}
+}
+
+// TestFailedAssistantToolClosure verifies that an unexecuted tool is closed with its original identity.
+func TestFailedAssistantToolClosure(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"aborted", "error"} {
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a failed assistant message containing an unexecuted MCP tool.
+			var turn Observation
+			record := finalMessage(`{"role":"assistant","stopReason":"` + reason + `",` +
+				`"content":[{"type":"toolCall","id":"call","name":"mcp__subfleet__workflow_find"}]}`)
+
+			// Act on the failed assistant message.
+			progress := turn.Observe(record, false)
+
+			// Assert the synthetic failure closes the canonical pending call.
+			require.Len(t, progress, 3)
+			require.Equal(t, execution.ToolCall, progress[0].Kind)
+			require.Equal(t, execution.ToolResult, progress[1].Kind)
+			require.True(t, progress[1].Failed)
+			for _, p := range progress[:2] {
+				require.Equal(t, "call", p.ToolID)
+				require.Equal(t, "subfleet", p.ToolServer)
+				require.Equal(t, "workflow_find", p.Tool)
+			}
+		})
+	}
 }
 
 // finalMessage wraps an assistant or tool result in Pi's final message event.
@@ -88,7 +172,7 @@ func finalMessage(body string) framing.Envelope {
 		ToolCallID:    "",
 		ToolName:      "",
 		Result:        nil,
-		PartialResult: nil,
+		Args:          nil,
 		IsError:       false,
 	}
 }

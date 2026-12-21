@@ -217,8 +217,8 @@ func (*profile) NormalizeToolCall(payload updates.ToolCallPayload) updates.ToolC
 }
 
 // NormalizeToolResult leaves standard ACP tool result payloads unchanged.
-func (*profile) NormalizeToolResult(_ jsontext.Value) string {
-	return ""
+func (*profile) NormalizeToolResult(_ jsontext.Value) updates.NormalizedToolResult {
+	return updates.NormalizedToolResult{}
 }
 
 // launchSession implements stateless standard ACP launch arguments and turn hooks.

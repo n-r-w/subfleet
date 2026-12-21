@@ -34,69 +34,10 @@ type Result struct {
 
 // Observation keeps response candidates until Pi emits its settlement marker.
 type Observation struct {
-	text         string // Latest non-empty assistant answer text.
-	failure      error  // Non-abort assistant failure retained until recovery.
-	cancellation error  // Assistant-reported abort cause retained until recovery.
-}
-
-// message contains the final assistant or tool-result fields used by the adapter.
-type message struct {
-	Role         string         `json:"role"`         // Message sender role (assistant or toolResult).
-	StopReason   string         `json:"stopReason"`   // Assistant stop reason classification.
-	ErrorMessage string         `json:"errorMessage"` // Native error message on failed attempts.
-	toolOutput                  // Embedded content and details payload.
-	ToolCallID   jsontext.Value `json:"toolCallId"` // Raw JSON tool call identifier (string or number).
-	IsError      bool           `json:"isError"`    // Whether a toolResult represents a tool failure.
-}
-
-// toolOutput retains Pi's content and optional details independently of the message envelope.
-type toolOutput struct {
-	Content jsontext.Value `json:"content,omitzero"` // Raw content block array JSON.
-	Details jsontext.Value `json:"details,omitzero"` // Optional structured tool metadata JSON.
-}
-
-// text joins plain text blocks and leaves structured or annotated output as JSON.
-func (r toolOutput) text() string {
-	if len(r.Details) != 0 && r.Details.Kind() != jsontext.KindNull {
-		return r.structuredText()
-	}
-	if len(r.Content) == 0 || r.Content.Kind() == jsontext.KindNull {
-		return ""
-	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if err := json.Unmarshal(r.Content, &blocks, json.RejectUnknownMembers(true)); err != nil {
-		return r.structuredText()
-	}
-	parts := make([]string, 0, len(blocks))
-	for _, b := range blocks {
-		if b.Type != blockText {
-			return r.structuredText()
-		}
-		parts = append(parts, b.Text)
-	}
-	return strings.Join(parts, "\n")
-}
-
-// structuredText keeps the native block boundaries and details together for the operator.
-func (r toolOutput) structuredText() string {
-	encoded, err := json.Marshal(r)
-	if err != nil {
-		return string(r.Content) + "\n" + string(r.Details)
-	}
-	return string(encoded)
-}
-
-// block is one Pi message content record.
-type block struct {
-	Type      string         `json:"type"`      // Content block kind (text, thinking, toolCall).
-	Text      string         `json:"text"`      // Plain text payload for text blocks.
-	Thinking  string         `json:"thinking"`  // Reasoning text for thinking blocks.
-	ID        string         `json:"id"`        // Tool invocation identifier for toolCall blocks.
-	Name      string         `json:"name"`      // Tool name for toolCall blocks.
-	Arguments jsontext.Value `json:"arguments"` // Raw JSON arguments for toolCall blocks.
+	text         string               // Latest non-empty assistant answer text.
+	failure      error                // Non-abort assistant failure retained until recovery.
+	cancellation error                // Assistant-reported abort cause retained until recovery.
+	calls        map[string]toolState // Tool identity and whether a turn has emitted its final result.
 }
 
 // Reset clears the turn observation state for a newly accepted or steered turn.
@@ -104,27 +45,24 @@ func (o *Observation) Reset() {
 	*o = Observation{}
 }
 
-// Observe normalizes tool execution snapshots and final messages in block order.
-func (o *Observation) Observe(record framing.Envelope) []execution.Progress {
-	if record.Type == framing.EventToolEnd || record.Type == framing.EventToolUpdate {
-		data := record.Result
-		if record.Type == framing.EventToolUpdate {
-			data = record.PartialResult
-		}
+// Observe normalizes tool execution boundaries and final messages without settling partial updates.
+func (o *Observation) Observe(record framing.Envelope, managed bool) []execution.Progress {
+	switch record.Type {
+	case framing.EventToolStart:
+		return o.startTool(record.ToolCallID, record.ToolName, record.Args)
+	case framing.EventToolEnd:
 		var result toolOutput
-		if json.Unmarshal(data, &result) != nil {
-			return nil
+		if json.Unmarshal(record.Result, &result) != nil {
+			result = toolOutput{}
 		}
-		return []execution.Progress{{
-			Kind: execution.ToolResult, ToolID: record.ToolCallID, Tool: record.ToolName,
-			Text: result.text(), Failed: record.IsError, Subject: "", Args: nil, ToolServer: "", ToolOutput: "",
-		}}
+		return o.finishTool(record.ToolCallID, record.ToolName, string(record.Result), result, record.IsError)
+	case framing.EventMessageEnd:
+		var m message
+		if json.Unmarshal(record.Message, &m) == nil {
+			return o.observeMessage(m, string(record.Message), managed)
+		}
 	}
-	var m message
-	if err := json.Unmarshal(record.Message, &m); err != nil {
-		return nil
-	}
-	return o.observeMessage(m)
+	return nil
 }
 
 // Settle computes the terminal turn outcome from accumulated observations and the agent_settled flag.
@@ -150,35 +88,24 @@ func (o *Observation) Settle(flag *bool) Result {
 }
 
 // observeMessage normalizes final messages in block order and tracks assistant retries.
-func (o *Observation) observeMessage(m message) []execution.Progress {
+func (o *Observation) observeMessage(m message, raw string, managed bool) []execution.Progress {
 	switch m.Role {
 	case roleToolResult:
-		var id string
-		if err := json.Unmarshal(m.ToolCallID, &id); err != nil && m.ToolCallID.Kind() == '0' {
-			id = string(m.ToolCallID)
+		id := m.toolID()
+		if _, tracked := o.calls[id]; managed && tracked {
+			// The execution stream owns a managed invocation once its start or end has arrived.
+			return nil
 		}
-		return []execution.Progress{
-			{
-				Kind:       execution.ToolResult,
-				Text:       m.text(),
-				Tool:       "",
-				ToolID:     id,
-				Subject:    "",
-				Args:       nil,
-				Failed:     m.IsError,
-				ToolServer: "",
-				ToolOutput: "",
-			},
-		}
+		return o.finishTool(id, m.ToolName, raw, m.toolOutput, false)
 	case roleAssistant:
-		return o.observeAssistant(m)
+		return o.observeAssistant(m, managed)
 	default:
 		return nil
 	}
 }
 
 // observeAssistant clears failed-attempt text when a later successful message establishes recovery.
-func (o *Observation) observeAssistant(m message) []execution.Progress {
+func (o *Observation) observeAssistant(m message, managed bool) []execution.Progress {
 	var blocks []block
 	if len(m.Content) != 0 && json.Unmarshal(m.Content, &blocks) != nil {
 		return nil
@@ -221,35 +148,7 @@ func (o *Observation) observeAssistant(m message) []execution.Progress {
 			)
 		case blockToolCall:
 			tools = true
-			args := common.ToolArguments(b.Arguments)
-			subject := common.DefaultToolSubject(args)
-			progress = append(progress, execution.Progress{
-				ToolServer: "",
-				ToolOutput: "",
-				Kind:       execution.ToolCall,
-				Text:       "",
-				Tool:       b.Name,
-				ToolID:     b.ID,
-				Subject:    subject,
-				Args:       args,
-				Failed:     false,
-			})
-			if m.failed() {
-				progress = append(
-					progress,
-					execution.Progress{
-						ToolServer: "",
-						ToolOutput: "",
-						Kind:       execution.ToolResult,
-						Text:       "Pi did not execute the tool",
-						Tool:       "",
-						ToolID:     b.ID,
-						Subject:    "",
-						Args:       nil,
-						Failed:     true,
-					},
-				)
-			}
+			progress = append(progress, o.observeToolBlock(b, managed, m.failed())...)
 		default:
 			valid = false
 		}
@@ -288,10 +187,106 @@ func (o *Observation) observeAssistant(m message) []execution.Progress {
 	return progress
 }
 
+// observeToolBlock handles calls that have no separate execution-start notification.
+func (o *Observation) observeToolBlock(b block, managed, failed bool) []execution.Progress {
+	// Successful managed calls start at execution, with the actual arguments.
+	if managed && !failed {
+		return nil
+	}
+	progress := o.startTool(b.ID, b.Name, b.Arguments)
+	if failed {
+		const unexecutedTool = "Pi did not execute the tool"
+		progress = append(progress, o.finishTool(b.ID, b.Name, unexecutedTool, toolOutput{}, true)...)
+	}
+	return progress
+}
+
+// startTool records and emits the first observation of a tool invocation.
+func (o *Observation) startTool(id, name string, rawArgs jsontext.Value) []execution.Progress {
+	if _, seen := o.calls[id]; seen {
+		return nil
+	}
+	state := toolStateFromName(name)
+	o.rememberTool(id, state)
+	args := common.ToolArguments(rawArgs)
+	return []execution.Progress{{
+		Kind: execution.ToolCall, ToolID: id, ToolServer: state.server, Tool: state.tool,
+		Args: args, Subject: common.DefaultToolSubject(args), Text: "", ToolOutput: "", Failed: false,
+	}}
+}
+
+// finishTool settles a tool once and retains raw evidence alongside any normalized payload.
+func (o *Observation) finishTool(id, name, raw string, result toolOutput, failed bool) []execution.Progress {
+	state := o.calls[id]
+	if state.settled {
+		return nil
+	}
+	details := result.decodeDetails()
+	switch {
+	case details.Server != "" && details.Tool != "":
+		state.server, state.tool = details.Server, details.Tool
+	case state.server == "":
+		fallback := toolStateFromName(name)
+		if fallback.server != "" || state.tool == "" {
+			state = fallback
+		}
+	}
+	state.settled = true
+	o.rememberTool(id, state)
+	output := result.payload(details)
+	if output == raw {
+		output = ""
+	}
+	return []execution.Progress{{
+		Kind: execution.ToolResult, ToolID: id, ToolServer: state.server, Tool: state.tool,
+		Text: raw, ToolOutput: output, Failed: failed || result.IsError, Subject: "", Args: nil,
+	}}
+}
+
+// rememberTool retains state only when Pi supplied an invocation identifier.
+func (o *Observation) rememberTool(id string, state toolState) {
+	if id == "" {
+		return
+	}
+	if o.calls == nil {
+		o.calls = make(map[string]toolState)
+	}
+	o.calls[id] = state
+}
+
+// message contains the final assistant or tool-result fields used by the adapter.
+type message struct {
+	Role         string         `json:"role"`         // Message sender role (assistant or toolResult).
+	StopReason   string         `json:"stopReason"`   // Assistant stop reason classification.
+	ErrorMessage string         `json:"errorMessage"` // Native error message on failed attempts.
+	toolOutput                  // Embedded content and details payload.
+	ToolCallID   jsontext.Value `json:"toolCallId"` // Raw JSON tool call identifier (string or number).
+	ToolName     string         `json:"toolName"`   // Native tool name when repeated on a result message.
+}
+
+// toolID retains string and numeric invocation identifiers without converting through float64.
+func (m message) toolID() string {
+	var id string
+	if err := json.Unmarshal(m.ToolCallID, &id); err != nil && m.ToolCallID.Kind() == jsontext.KindNumber {
+		return string(m.ToolCallID)
+	}
+	return id
+}
+
 // failed reports that this assistant message ended unsuccessfully.
 func (m message) failed() bool { return m.StopReason == reasonError || m.StopReason == reasonAborted }
 
 // recovers reports that this message proves the backend continued after a failed attempt.
 func (m message) recovers(valid, tools bool) bool {
 	return valid && m.ErrorMessage == "" && (m.StopReason == reasonStop || (m.StopReason == reasonToolUse && tools))
+}
+
+// block is one Pi message content record.
+type block struct {
+	Type      string         `json:"type"`      // Content block kind (text, thinking, toolCall).
+	Text      string         `json:"text"`      // Plain text payload for text blocks.
+	Thinking  string         `json:"thinking"`  // Reasoning text for thinking blocks.
+	ID        string         `json:"id"`        // Tool invocation identifier for toolCall blocks.
+	Name      string         `json:"name"`      // Tool name for toolCall blocks.
+	Arguments jsontext.Value `json:"arguments"` // Raw JSON arguments for toolCall blocks.
 }

@@ -99,16 +99,23 @@ func TestNativeToolProgressKeepsStatus(t *testing.T) {
 func TestChangeArguments(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a structured change kind with a number beyond float64 precision.
+	// Arrange a file change with escaped paths and a precise numeric operation descriptor.
 	var item nativeItem
-	require.NoError(t, json.Unmarshal([]byte(`{"changes":[{"path":"notes","kind":{"id":9007199254740993}}]}`), &item))
+	require.NoError(t, json.Unmarshal([]byte(`{"type":"fileChange","changes":[`+
+		`{"path":"docs/\"notes\".md","kind":{"id":9007199254740993}},`+
+		`{"path":"src/one\\two.go","diff":"not an argument"}]}`), &item))
 
-	// Act by encoding the arguments as journal data.
-	data, err := json.Marshal(item.changeArguments())
+	// Act on the started item and encode its arguments as journal data.
+	started := item.progress(true)
+	data, err := json.Marshal(started.Args)
 
-	// Assert the number survives without rounding or quoting.
+	// Assert canonical paths and operation metadata survive without including diffs or rounding numbers.
+	require.Equal(t, execution.ToolCall, started.Kind)
+	require.Equal(t, []string{`docs/"notes".md`, `src/one\two.go`}, started.Args["paths"])
 	require.NoError(t, err)
+	require.Contains(t, string(data), `"changes":[`)
 	require.Contains(t, string(data), `"id":9007199254740993`)
+	require.NotContains(t, string(data), `"diff"`)
 }
 
 // TestChangeCompletion associates each supplied diff with its path even on failure.
@@ -157,8 +164,9 @@ func TestSearchProgress(t *testing.T) {
 			`{"action":{"type":"openPage","url":"https://example.org"}}`, "[]",
 		},
 		{
-			"opaque results", `"query":"q","action":{"type":"search","queries":["q","r"]},"results":[{"n":9007199254740993}]`,
-			`{"query":"q","action":{"type":"search","queries":["q","r"]}}`, `[{"n":9007199254740993}]`,
+			"opaque results", `"query":"q","action":{"type":"search","queries":["q","r"]},` +
+				`"results":[{"n":9007199254740993,"isError":true}],"result":{"isError":true}`,
+			`{"query":"q","action":{"type":"search","queries":["q","r"]}}`, `[{"n":9007199254740993,"isError":true}]`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -175,6 +183,9 @@ func TestSearchProgress(t *testing.T) {
 			require.Equal(t, item.Query, start.Text)
 			require.Equal(t, item.Query, result.Subject)
 			require.Equal(t, tc.text, result.Text)
+			require.False(t, result.Failed)
+			require.Empty(t, result.ToolServer)
+			require.Empty(t, result.ToolOutput)
 			require.Equal(t, start.Args, result.Args)
 			args, err := json.Marshal(result.Args)
 			require.NoError(t, err)
@@ -187,21 +198,28 @@ func TestSearchProgress(t *testing.T) {
 func TestMCPCompletion(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, status, result, want string
+		name, server, status, result, nativeError, output string
+		failed                                            bool
 	}{
-		{"bodyless", "completed", "null", ""},
+		{"bodyless", "subfleet", "completed", "null", "", "", false},
+		{"native error only", "subfleet", "completed", "null", "problem", "", true},
+		{"foreign", "other", "completed", `{"content":[{"type":"text","text":"first"},` +
+			`{"type":"image","data":"AA=="},{"type":"text","text":"second"}]}`, "", "first\nsecond", false},
 		{
-			"failed", "failed", `{"content":[{"type":"text","text":"problem"}]}`,
-			`{"content":[{"type":"text","text":"problem"}]}`,
+			"MCP error", "subfleet", "completed", `{"content":[{"type":"text","text":"problem"}],"isError":true}`,
+			"", "problem", true,
 		},
+		{"native error and raw result", "subfleet", "failed", `{"content":[{"type":"text","text":"problem"}],` +
+			`"isError":true,"_meta":{"source":"server"}}`, "native failure", "problem", true},
 		{
-			"structured", "completed", `{"structuredContent":{"n":9007199254740993},"_meta":{"flag":false}}`,
-			`{"structuredContent":{"n":9007199254740993},"_meta":{"flag":false}}`,
+			"structured", "subfleet", "completed", `{"structuredContent":{"n":9007199254740993},"_meta":{"flag":false}}`,
+			"", `{"n":9007199254740993}`, false,
 		},
+		{"unwrapped result stays raw", "other", "completed", `{"opaque":true}`, "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			// Arrange a native completion and its repeated notification.
+			// Arrange a native item whose tool name may also occur on a foreign server.
 			var turn ObservedTurn
 			n := framing.Notification{
 				ThreadID:  "thread",
@@ -210,18 +228,35 @@ func TestMCPCompletion(t *testing.T) {
 				Error:     framing.TurnError{},
 				WillRetry: false,
 				Item: jsontext.Value(
-					`{"type":"mcpToolCall","id":"query","status":"` + tc.status + `","result":` + tc.result + "}",
+					`{"type":"mcpToolCall","id":"query","server":"` + tc.server + `","tool":"subagent_start",` +
+						`"status":"` + tc.status + `","result":` + tc.result +
+						`,"error":{"message":"` + tc.nativeError + `"}}`,
 				),
 			}
 
-			// Act on both notifications.
+			// Act on start, completion and a repeated completion.
+			start, _ := turn.progress(n, framing.ItemStarted)
 			result, _ := turn.progress(n, framing.ItemCompleted)
 			repeat, _ := turn.progress(n, framing.ItemCompleted)
 
-			// Assert each item supplies at most one result and the status survives intact.
+			// Assert canonical identity, original evidence and at most one normalized result.
+			require.Equal(t, execution.ToolCall, start.Kind)
+			require.Equal(t, tc.server, start.ToolServer)
+			require.Equal(t, "subagent_start", start.Tool)
 			require.Equal(t, execution.ToolResult, result.Kind)
-			require.Equal(t, tc.want, result.Text)
-			require.Equal(t, tc.status == "failed", result.Failed)
+			require.Equal(t, tc.server, result.ToolServer)
+			require.Equal(t, start.Tool, result.Tool)
+			var raw string
+			if tc.result != "null" && tc.nativeError != "" {
+				raw = tc.nativeError + "\n" + tc.result
+			} else if tc.result != "null" {
+				raw = tc.result
+			} else {
+				raw = tc.nativeError
+			}
+			require.Equal(t, raw, result.Text)
+			require.Equal(t, tc.output, result.ToolOutput)
+			require.Equal(t, tc.failed, result.Failed)
 			require.Empty(t, repeat.Kind)
 		})
 	}

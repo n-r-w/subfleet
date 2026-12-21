@@ -3,28 +3,17 @@ package antigravity
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"maps"
 	"strings"
 
+	"github.com/n-r-w/subfleet/internal/infra/antigravity/mcptool"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/updates"
 	"github.com/n-r-w/subfleet/internal/infra/driver/common"
 )
 
-// Canonical tool payload keys, kinds, and title prefixes used during normalization.
+// Antigravity ACP tool kinds that require title fallback handling.
 const (
-	keyCommand         = "command"
-	keyWorkingDir      = "working_dir"
-	keyOutput          = "output"
-	keyExitCode        = "exit_code"
-	keyToolSummary     = "toolSummary"
-	keyServerName      = "ServerName"
-	keyToolName        = "ToolName"
-	keyArguments       = "Arguments"
-	kindExecute        = "execute"
-	kindOther          = "other"
-	runTitlePrefix     = "Run "
-	mcpToolTitlePrefix = "MCP Tool "
-	mcpToolNamePrefix  = "mcp_"
+	kindExecute = "execute"
+	kindOther   = "other"
 )
 
 // rawToolMeta extracts title, kind, and update type from a raw ACP tool_call object.
@@ -40,11 +29,25 @@ type rawToolMeta struct {
 // normalizeToolCall rewrites Antigravity mixed-case tool keys to snake_case and resolves tool name and subject.
 func normalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload {
 	meta := decodeRawToolMeta(payload.Raw)
-	if unwrapped, ok := unwrapLazyMCP(payload, meta); ok {
+	if server, tool, args, ok := mcptool.UnwrapLazy(meta.Title, payload.Args); ok {
+		payload.ToolServer, payload.Tool, payload.Args = server, tool, args
+		payload.Subject = mcptool.Subject(args)
+		return payload
+	}
+	if unwrapped, ok := unwrapLazyMCPTitle(payload, meta); ok {
 		return unwrapped
 	}
 	if len(payload.Args) > 0 {
-		payload.Args = normalizeArgs(payload.Args)
+		payload.Args = mcptool.NormalizeArgs(payload.Args)
+	}
+	if strings.HasPrefix(meta.Title, mcptool.RunPrefix) && payload.Tool == meta.Title {
+		if server, tool, ok := mcptool.EagerIdentity(meta.Title); ok {
+			payload.ToolServer, payload.Tool = server, tool
+			if payload.Subject == "" {
+				payload.Subject = mcptool.Subject(payload.Args)
+			}
+			return payload
+		}
 	}
 	if payload.Subject == "" {
 		payload.Subject = common.DefaultToolSubject(payload.Args)
@@ -55,55 +58,9 @@ func normalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload 
 	return applyTitleFallback(payload, meta.Title, meta.Kind)
 }
 
-// unwrapLazyMCP normalizes Antigravity's lazy call_mcp_tool wrapper to match eager MCP tool calls.
-func unwrapLazyMCP(payload updates.ToolCallPayload, meta rawToolMeta) (updates.ToolCallPayload, bool) {
-	if unwrapped, ok := unwrapLazyMCPArgs(payload, meta.Title); ok {
-		return unwrapped, true
-	}
-	return unwrapLazyMCPTitle(payload, meta)
-}
-
-// unwrapLazyMCPArgs extracts the canonical MCP tool name and arguments from a call_mcp_tool payload.
-func unwrapLazyMCPArgs(payload updates.ToolCallPayload, title string) (updates.ToolCallPayload, bool) {
-	toolName, ok := payload.Args[keyToolName].(string)
-	toolName = strings.TrimSpace(toolName)
-	if !ok || toolName == "" {
-		return payload, false
-	}
-	serverName, hasServer := payload.Args[keyServerName].(string)
-	_, hasArgs := payload.Args[keyArguments]
-	if !hasServer && !hasArgs && !strings.HasPrefix(title, mcpToolTitlePrefix) {
-		return payload, false
-	}
-	serverName = strings.TrimSpace(serverName)
-	canonical := toolName
-	if serverName != "" && !strings.HasPrefix(toolName, mcpToolNamePrefix+serverName+"_") {
-		canonical = mcpToolNamePrefix + serverName + "_" + toolName
-	}
-	payload.Tool = canonical
-	payload.Args = flattenLazyArguments(payload.Args[keyArguments])
-	payload.Subject = common.DefaultToolSubject(payload.Args)
-	if payload.Subject == "" {
-		payload.Subject = strings.TrimSpace(common.ToolSubject(payload.Args, keyToolSummary))
-	}
-	return payload, true
-}
-
-// flattenLazyArguments converts a lazy MCP Arguments object into normalized snake_case keys.
-func flattenLazyArguments(raw any) map[string]any {
-	rawArgs, ok := raw.(map[string]any)
-	if !ok {
-		return nil
-	}
-	if len(rawArgs) == 0 {
-		return map[string]any{}
-	}
-	return normalizeArgs(rawArgs)
-}
-
 // unwrapLazyMCPTitle strips the MCP Tool prefix from lazy MCP call titles.
 func unwrapLazyMCPTitle(payload updates.ToolCallPayload, meta rawToolMeta) (updates.ToolCallPayload, bool) {
-	after, ok := strings.CutPrefix(meta.Title, mcpToolTitlePrefix)
+	after, ok := strings.CutPrefix(meta.Title, mcptool.LazyTitlePrefix)
 	if !ok {
 		return payload, false
 	}
@@ -122,9 +79,9 @@ func unwrapLazyMCPTitle(payload updates.ToolCallPayload, meta rawToolMeta) (upda
 // normalizeOther preserves the tool name for kind="other" calls and falls back to toolSummary for Subject.
 func normalizeOther(payload updates.ToolCallPayload, title string) updates.ToolCallPayload {
 	if payload.Subject == "" {
-		payload.Subject = strings.TrimSpace(common.ToolSubject(payload.Args, keyToolSummary))
+		payload.Subject = mcptool.Subject(payload.Args)
 	}
-	stripped := strings.TrimSpace(strings.TrimPrefix(title, runTitlePrefix))
+	stripped := strings.TrimSpace(strings.TrimPrefix(title, mcptool.RunPrefix))
 	if stripped != "" && payload.Tool == title {
 		payload.Tool = stripped
 	}
@@ -147,48 +104,40 @@ func applyTitleFallback(payload updates.ToolCallPayload, title, kind string) upd
 	return payload
 }
 
-// normalizeToolResult rewrites structured rawOutput objects into lowercase snake_case JSON, leaving strings untouched.
-func normalizeToolResult(raw jsontext.Value) string {
+// normalizeToolResult keeps diagnostic text apart from the optional unwrapped MCP result.
+func normalizeToolResult(raw jsontext.Value) updates.NormalizedToolResult {
+	output, failed := mcptool.Result(raw)
+	text := normalizedResultText(raw)
+	if text == "" && output != "" && raw.Kind() == jsontext.KindString {
+		// Use the decoded envelope as the comparison text for string-encoded MCP results.
+		_ = json.Unmarshal(raw, &text)
+	}
+	if output == text {
+		output = ""
+	}
+	return updates.NormalizedToolResult{
+		Text:   text,
+		Output: output,
+		Failed: failed,
+	}
+}
+
+// normalizedResultText formats Antigravity object keys only when no diagnostic member would be dropped.
+func normalizedResultText(raw jsontext.Value) string {
 	obj := common.ToolArguments(raw)
 	if len(obj) == 0 {
 		return ""
 	}
-	normalized := normalizeArgs(obj)
+	normalized := mcptool.NormalizeArgs(obj)
+	// Alias promotion changes the number of keys only when two names compete for one slot.
+	if len(normalized) != len(obj) {
+		return string(raw)
+	}
 	encoded, err := json.Marshal(normalized, json.Deterministic(true))
 	if err != nil {
 		return ""
 	}
 	return string(encoded)
-}
-
-// normalizeArgs maps Antigravity's mixed-case command, working directory, output, and exit code keys.
-func normalizeArgs(in map[string]any) map[string]any {
-	out := make(map[string]any, len(in))
-	maps.Copy(out, in)
-	promoteKey(out, keyCommand, "CommandLine", "command_line", "commandLine")
-	promoteKey(out, keyWorkingDir, "Cwd", "WorkingDirectory")
-	promoteKey(out, keyOutput, "combinedOutput", "combined_output")
-	promoteKey(out, keyExitCode, "exitCode")
-	return out
-}
-
-// promoteKey copies the first present alias into target (when target is absent) and removes alias keys.
-func promoteKey(args map[string]any, target string, aliases ...string) {
-	_, hasTarget := args[target]
-	for _, alias := range aliases {
-		if alias == target {
-			continue
-		}
-		val, ok := args[alias]
-		if !ok {
-			continue
-		}
-		if !hasTarget {
-			args[target] = val
-			hasTarget = true
-		}
-		delete(args, alias)
-	}
 }
 
 // decodeRawToolMeta reads sessionUpdate, title, and kind from the raw tool_call JSON object.

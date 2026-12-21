@@ -517,22 +517,16 @@ func (i nativeItem) toolProgress(start bool) execution.Progress {
 		}
 		p.Tool, p.Text = i.Type, strings.Join(paths, ", ")
 		if start {
-			p.Subject, p.Args = p.Text, map[string]any{"changes": i.changeArguments()}
+			const (
+				pathsKey   = "paths"
+				changesKey = "changes"
+			)
+			p.Subject, p.Args = p.Text, map[string]any{pathsKey: paths, changesKey: i.changeArguments()}
 		} else {
 			p.Text = i.changeResult(p.Text)
 		}
 	case mcpTool:
-		p.Tool = i.Tool
-		if i.Server != "" {
-			p.Tool = i.Server + "/" + i.Tool
-		}
-		if start {
-			p.Text = i.Error.Text()
-			p.Args = common.ToolArguments(i.Arguments)
-			p.Subject = common.DefaultToolSubject(p.Args)
-		} else {
-			p.Text = i.mcpResult()
-		}
+		p = i.mcpProgress(start)
 	case searchTool:
 		p.Tool, p.Text = i.Type, i.Query
 		p.Subject, p.Args = i.Query, i.searchArguments()
@@ -545,7 +539,7 @@ func (i nativeItem) toolProgress(start bool) execution.Progress {
 	p.ToolID, p.Kind = i.ID, execution.ToolCall
 	if !start {
 		p.Kind = execution.ToolResult
-		p.Failed = i.Status == failed || i.Status == declined || i.ExitCode != 0 || i.Error.Text() != ""
+		p.Failed = p.Failed || i.Status == failed || i.Status == declined || i.ExitCode != 0 || i.Error.Text() != ""
 	}
 	return p
 }
@@ -576,6 +570,25 @@ func (i nativeItem) searchResult() string {
 		return i.Query
 	}
 	return string(i.Results)
+}
+
+// mcpProgress retains canonical identity and keeps display payload separate from raw evidence.
+func (i nativeItem) mcpProgress(start bool) execution.Progress {
+	var p execution.Progress
+	p.ToolServer, p.Tool = i.Server, i.Tool
+	if start {
+		p.Text = i.Error.Text()
+		p.Args = common.ToolArguments(i.Arguments)
+		p.Subject = common.DefaultToolSubject(p.Args)
+		return p
+	}
+	p.Text = i.mcpResult()
+	output, failed := normalizeMCPResult(i.Result)
+	p.Failed = failed
+	if output != p.Text {
+		p.ToolOutput = output
+	}
+	return p
 }
 
 // mcpResult keeps the entire result object alongside any independent item error.

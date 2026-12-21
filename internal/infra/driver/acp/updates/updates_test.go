@@ -188,11 +188,15 @@ func TestCoalescerToolResultNormalizer(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a coalescer with a result normalizer that formats JSON objects and leaves strings untouched.
-	norm := func(raw jsontext.Value) string {
+	norm := func(raw jsontext.Value) updates.NormalizedToolResult {
 		if raw.Kind() != jsontext.KindBeginObject {
-			return ""
+			return updates.NormalizedToolResult{}
 		}
-		return "normalized-obj:" + string(raw)
+		return updates.NormalizedToolResult{
+			Text:   "normalized-obj:" + string(raw),
+			Output: "",
+			Failed: false,
+		}
 	}
 	c := updates.NewCoalescer(nil, norm, nil)
 

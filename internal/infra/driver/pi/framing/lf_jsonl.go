@@ -97,8 +97,8 @@ type Envelope struct {
 	Update        AssistantUpdate `json:"assistantMessageEvent"` // Partial assistant delta payload.
 	ToolCallID    string          `json:"toolCallId"`            // Tool call identifier for execution events.
 	ToolName      string          `json:"toolName"`              // Invoked tool name for execution events.
+	Args          jsontext.Value  `json:"args"`                  // Tool arguments on execution start.
 	Result        jsontext.Value  `json:"result"`                // Final tool execution result JSON.
-	PartialResult jsontext.Value  `json:"partialResult"`         // Intermediate tool execution result JSON.
 	IsError       bool            `json:"isError"`               // Whether the tool execution ended in error.
 }
 

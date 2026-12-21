@@ -109,7 +109,7 @@ func newBaselineMockProfile(t *testing.T) *MockProfile {
 	p.EXPECT().NormalizeToolCall(gomock.Any()).DoAndReturn(
 		func(in updates.ToolCallPayload) updates.ToolCallPayload { return in },
 	).AnyTimes()
-	p.EXPECT().NormalizeToolResult(gomock.Any()).Return("").AnyTimes()
+	p.EXPECT().NormalizeToolResult(gomock.Any()).Return(updates.NormalizedToolResult{}).AnyTimes()
 	return p
 }
 

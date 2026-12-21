@@ -1,12 +1,14 @@
 package observation
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/antigravity/mcptool"
 )
 
 // Tool statuses, background task control keys, and system message envelope markers.
@@ -47,6 +49,7 @@ var (
 // pendingCall tracks one foreground tool call awaiting its matching GENERIC record.
 type pendingCall struct {
 	ToolID     string `json:"tool_id"`                // ToolID is the synthetic identifier emitted on ToolCall.
+	ToolServer string `json:"tool_server,omitempty"`  // ToolServer is the canonical MCP server when known.
 	Tool       string `json:"tool"`                   // Tool is the invoked tool name.
 	StepIndex  *int64 `json:"step_index,omitempty"`   // StepIndex is the expected matching GENERIC step index.
 	KillTaskID string `json:"kill_task_id,omitempty"` // KillTaskID names the background task targeted by kill.
@@ -54,8 +57,25 @@ type pendingCall struct {
 
 // backgroundTask links an active Antigravity background task_id to its emitted synthetic tool_id.
 type backgroundTask struct {
-	TaskID string `json:"task_id"` // TaskID is the native background task identifier.
-	ToolID string `json:"tool_id"` // ToolID is the synthetic ToolCall identifier awaiting closure.
+	TaskID     string `json:"task_id"`               // TaskID is the native background task identifier.
+	ToolID     string `json:"tool_id"`               // ToolID is the synthetic ToolCall identifier awaiting closure.
+	ToolServer string `json:"tool_server,omitempty"` // ToolServer is the canonical MCP server when known.
+	Tool       string `json:"tool"`                  // Tool is the invoked tool name.
+}
+
+// result closes the tracked tool invocation with its original identity.
+func (task backgroundTask) result(text string, failed bool) execution.Progress {
+	return execution.Progress{
+		ToolServer: task.ToolServer,
+		ToolOutput: "",
+		Kind:       execution.ToolResult,
+		Text:       text,
+		Tool:       task.Tool,
+		ToolID:     task.ToolID,
+		Subject:    "",
+		Args:       nil,
+		Failed:     failed,
+	}
 }
 
 // closingBackgroundProgress builds settlement-only ToolResult entries for still-open backgrounded calls.
@@ -65,17 +85,7 @@ func (c *checkpoint) closingBackgroundProgress() []execution.Progress {
 	}
 	entries := make([]execution.Progress, 0, len(c.BackgroundTasks))
 	for _, task := range c.BackgroundTasks {
-		entries = append(entries, execution.Progress{
-			ToolServer: "",
-			ToolOutput: "",
-			Kind:       execution.ToolResult,
-			Text:       backgroundSettledNote,
-			Tool:       "",
-			ToolID:     task.ToolID,
-			Subject:    "",
-			Args:       nil,
-			Failed:     false,
-		})
+		entries = append(entries, task.result(backgroundSettledNote, false))
 	}
 	return entries
 }
@@ -96,8 +106,10 @@ func (c *checkpoint) applyGeneric(r recordBody, progress *[]execution.Progress) 
 	if r.Status == statusRunning {
 		taskID := extractBackgroundTaskID(content, r.StepIndex, matched.ToolID)
 		c.BackgroundTasks = append(c.BackgroundTasks, backgroundTask{
-			TaskID: taskID,
-			ToolID: matched.ToolID,
+			TaskID:     taskID,
+			ToolID:     matched.ToolID,
+			ToolServer: matched.ToolServer,
+			Tool:       matched.Tool,
 		})
 		return
 	}
@@ -110,12 +122,21 @@ func (c *checkpoint) applyGeneric(r recordBody, progress *[]execution.Progress) 
 	if detail != "" && content != "" {
 		detail += "\n"
 	}
+	// Keep both native fields in Text even when one contains an MCP envelope.
+	text := detail + content
+	contentOutput, contentFailed := mcptool.Result(r.Content)
+	errorOutput, errorFailed := mcptool.Result(r.Error)
+	output := cmp.Or(contentOutput, errorOutput)
+	if output == text {
+		output = ""
+	}
+	failed = failed || contentFailed || errorFailed
 	*progress = append(*progress, execution.Progress{
-		ToolServer: "",
-		ToolOutput: "",
+		ToolServer: matched.ToolServer,
+		ToolOutput: output,
 		Kind:       execution.ToolResult,
-		Text:       detail + content,
-		Tool:       "",
+		Text:       text,
+		Tool:       matched.Tool,
 		ToolID:     matched.ToolID,
 		Subject:    "",
 		Args:       nil,
@@ -180,17 +201,7 @@ func (c *checkpoint) applySystemMessage(r recordBody, progress *[]execution.Prog
 	}
 	if sender == systemSenderName && bulkTasksStoppedPattern.MatchString(body) {
 		for _, task := range c.BackgroundTasks {
-			*progress = append(*progress, execution.Progress{
-				ToolServer: "",
-				ToolOutput: "",
-				Kind:       execution.ToolResult,
-				Text:       "",
-				Tool:       "",
-				ToolID:     task.ToolID,
-				Subject:    "",
-				Args:       nil,
-				Failed:     false,
-			})
+			*progress = append(*progress, task.result("", false))
 		}
 		c.BackgroundTasks = nil
 		return
@@ -208,17 +219,7 @@ func (c *checkpoint) resolveBackgroundTask(target string, failed bool, text stri
 		task := c.BackgroundTasks[i]
 		if task.TaskID == target || strings.HasSuffix(task.TaskID, "/"+target) {
 			c.BackgroundTasks = slices.Delete(c.BackgroundTasks, i, i+1)
-			*progress = append(*progress, execution.Progress{
-				ToolServer: "",
-				ToolOutput: "",
-				Kind:       execution.ToolResult,
-				Text:       text,
-				Tool:       "",
-				ToolID:     task.ToolID,
-				Subject:    "",
-				Args:       nil,
-				Failed:     failed,
-			})
+			*progress = append(*progress, task.result(text, failed))
 			return
 		}
 	}
