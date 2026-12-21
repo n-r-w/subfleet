@@ -84,7 +84,6 @@ func mapTranscriptEntry(e *transcript.Entry) viewdata.Entry {
 	out := viewdata.Entry{
 		Kind:         viewdata.PlainEntry,
 		Title:        "",
-		ToolServer:   e.ToolServer,
 		Settlement:   e.Settlement,
 		Detail:       e.Detail,
 		Result:       e.Result,
@@ -217,20 +216,8 @@ func mapWorkflowCall(value mo.Option[subfleetmcp.WorkflowCall]) mo.Option[viewda
 		Runs:         runs,
 		Workflows:    definitions,
 		ErrorText:    call.ErrorText,
-		RawResult:    workflowReadFallback(&call),
+		RawResult:    call.RawResult,
 	})
-}
-
-// workflowReadFallback keeps plain result text but leaves opaque mechanics in diagnostic history.
-func workflowReadFallback(call *subfleetmcp.WorkflowCall) string {
-	const runIDKey, revisionKey = "run_id", "revision"
-	const unsupportedResult = "The workflow returned an unrecognized result."
-	raw := call.RawResult
-	if strings.Contains(raw, runIDKey) || strings.Contains(raw, revisionKey) ||
-		(call.RunID != "" && strings.Contains(raw, call.RunID)) {
-		return unsupportedResult
-	}
-	return raw
 }
 
 // mapEntryStatus translates a transcript entry status into the corresponding viewdata status.

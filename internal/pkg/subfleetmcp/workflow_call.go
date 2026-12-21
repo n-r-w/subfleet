@@ -3,10 +3,13 @@ package subfleetmcp
 
 import (
 	"cmp"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
 
 	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/pkg/toolresult"
 )
 
 // WorkflowCallOp names a read-only Subfleet workflow operation.
@@ -83,7 +86,7 @@ type WorkflowCall struct {
 	Workflows []WorkflowCallDefinition
 	// ErrorText is the clean failure text or the raw diagnostic when no error field is present.
 	ErrorText string
-	// RawResult preserves successful output that could not be decoded in the expected shape.
+	// RawResult holds displayable successful output that could not be decoded in the expected shape.
 	RawResult string
 }
 
@@ -120,7 +123,7 @@ func ParseWorkflowCall(
 	case Failed:
 		call.ErrorText = cmp.Or(ToolErrorMessage(payloadText), payloadText)
 	case Succeeded:
-		if !call.readResult([]byte(payloadText)) {
+		if !call.readResult([]byte(payloadText)) && !hasWorkflowCoordinates(payloadText) {
 			call.RawResult = payloadText
 		}
 	}
@@ -170,6 +173,24 @@ func (c *WorkflowCall) readResult(payload []byte) bool {
 		return false
 	}
 	return true
+}
+
+// hasWorkflowCoordinates identifies internal JSON member names even in a truncated result.
+func hasWorkflowCoordinates(payload string) bool {
+	decoder := jsontext.NewDecoder(strings.NewReader(payload))
+	for {
+		kind, index := decoder.StackIndex(decoder.StackDepth())
+		token, err := decoder.ReadToken()
+		if err != nil {
+			return false
+		}
+		if kind == jsontext.KindBeginObject && index%2 == 0 && token.Kind() == jsontext.KindString {
+			switch token.String() {
+			case workflowRunIDArg, workflowRevisionArg:
+				return true
+			}
+		}
+	}
 }
 
 // inspectResult reads the subset of workflow_inspect output relevant to operators.
@@ -238,28 +259,18 @@ type listedWorkflow struct {
 
 // ToolErrorMessage reads the error field of a normalized Subfleet result without interpreting raw envelopes.
 func ToolErrorMessage(payload string) string {
-	var result errorResult
-	if json.Unmarshal([]byte(payload), &result) != nil {
-		return ""
-	}
-	return result.Error
+	return toolresult.ErrorMessage(payload)
 }
 
-// DisplayToolFailure prefers a clean diagnostic from a canonical tool's normalized output.
-func DisplayToolFailure(server, tool, output, text string) string {
-	if IsSubfleet(server) && tool != "" && output != "" {
-		return cmp.Or(ToolErrorMessage(output), text)
+// DisplayToolResult prefers normalized output and unwraps canonical Subfleet failures.
+func DisplayToolResult(server, tool, output, text string, state WorkflowCallState) string {
+	if state == Failed && IsSubfleet(server) && tool != "" && output != "" {
+		return cmp.Or(ToolErrorMessage(output), output)
 	}
-	return text
+	return cmp.Or(output, text)
 }
 
 // ContainsToolDiagnostic matches a complete diagnostic on line boundaries, not a partial phrase.
 func ContainsToolDiagnostic(text, diagnostic string) bool {
 	return strings.Contains("\n"+strings.TrimSpace(text)+"\n", "\n"+strings.TrimSpace(diagnostic)+"\n")
-}
-
-// errorResult reads a clean failure from a Subfleet result.
-type errorResult struct {
-	// Error holds the diagnostic message from the tool.
-	Error string `json:"error"`
 }

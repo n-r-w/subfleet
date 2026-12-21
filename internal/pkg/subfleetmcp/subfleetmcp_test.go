@@ -63,7 +63,10 @@ func TestParseWorkflowCall(t *testing.T) {
 	result := ParseWorkflowCall(Inspect, Succeeded, args, payload)
 	failed := ParseWorkflowCall(Inspect, Failed, args, `{"error":"revision conflict"}`)
 	rawFailure := ParseWorkflowCall(Inspect, Failed, nil, "raw error")
-	rawSuccess := ParseWorkflowCall(Inspect, Succeeded, nil, "not JSON")
+	rawSuccess := ParseWorkflowCall(Inspect, Succeeded, nil, `See "revision" notes.`)
+	truncated := ParseWorkflowCall(Inspect, Succeeded, nil, `{"run_id":"opaque","revision":23,`)
+	unrecognized := ParseWorkflowCall(Find, Succeeded, nil, `{"metadata":{"revision":23}}`)
+	nonCoordinate := ParseWorkflowCall(Inspect, Succeeded, nil, `{"message":"revision"}`)
 	// Assert argument fallback, structured results, and non-overlapping diagnostics.
 	require.Equal(t, Inspect, pending.Op)
 	require.Equal(t, Pending, pending.State)
@@ -84,7 +87,10 @@ func TestParseWorkflowCall(t *testing.T) {
 	require.Empty(t, failed.RawResult)
 	require.Equal(t, "old", failed.RunID)
 	require.Equal(t, "raw error", rawFailure.ErrorText)
-	require.Equal(t, "not JSON", rawSuccess.RawResult)
+	require.Equal(t, `See "revision" notes.`, rawSuccess.RawResult)
+	require.Empty(t, truncated.RawResult)
+	require.Empty(t, unrecognized.RawResult)
+	require.JSONEq(t, `{"message":"revision"}`, nonCoordinate.RawResult)
 }
 
 // TestParseWorkflowCollections distinguishes omitted collections, empty lists and invalid payloads.
@@ -287,6 +293,29 @@ func TestMatchInvocationPermutations(t *testing.T) {
 		}
 		slices.Reverse(calls)
 	}
+}
+
+// TestDisplayToolArgs hides only canonical workflow coordinates and removes nested credentials.
+func TestDisplayToolArgs(t *testing.T) {
+	t.Parallel()
+	// Arrange coordinate-shaped arguments and a nested credential.
+	args := map[string]any{
+		"run_id":   "run",
+		"revision": 4,
+		"nested":   map[string]any{"orchestrator_token": "credential"},
+	}
+
+	// Act on canonical, unrecognized, and foreign calls.
+	mutation := DisplayToolArgs("subfleet", "workflow_transition", args)
+	read := DisplayToolArgs("subfleet", "workflow_inspect", args)
+	unknown := DisplayToolArgs("subfleet", "workflow_delete", args)
+	foreign := DisplayToolArgs("other", "workflow_inspect", args)
+
+	// Assert workflow coordinates are only hidden on the canonical operations.
+	require.Equal(t, map[string]any{"nested": map[string]any{}}, mutation)
+	require.Equal(t, mutation, read)
+	require.Equal(t, map[string]any{"run_id": "run", "revision": 4, "nested": map[string]any{}}, unknown)
+	require.Equal(t, unknown, foreign)
 }
 
 // TestSanitizeToolArgs strips only credential keys and leaves the input intact.

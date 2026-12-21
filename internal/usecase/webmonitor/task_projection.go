@@ -153,7 +153,7 @@ func observedToolState(kind execution.EventKind, failed bool) subfleetmcp.Workfl
 func distinctDiagnostic(item *chat.Item, diagnostic string) bool {
 	detail := strings.TrimSpace(diagnostic)
 	payload := cmp.Or(item.ToolOutput, item.Text)
-	display := subfleetmcp.DisplayToolFailure(item.ToolServer, item.Tool, item.ToolOutput, item.Text)
+	display := subfleetmcp.DisplayToolResult(item.ToolServer, item.Tool, item.ToolOutput, item.Text, subfleetmcp.Failed)
 	return detail != strings.TrimSpace(item.Diagnostic) && detail != strings.TrimSpace(item.Text) &&
 		detail != strings.TrimSpace(payload) && detail != strings.TrimSpace(subfleetmcp.ToolErrorMessage(payload)) &&
 		!subfleetmcp.ContainsToolDiagnostic(display, detail)
@@ -205,12 +205,11 @@ func applyNativeToolProjection(row *web.TaskActivity, c *chat.Item, attempt atte
 	if detail, found := attempt.diagnostics[row.Cursor]; found {
 		c.Diagnostic = detail
 	}
+	state := observedToolState(row.Kind, c.ToolFailed)
 	if op := subfleetmcp.WorkflowReadOp(c.ToolServer, c.Tool); op != "" {
-		call := subfleetmcp.ParseWorkflowCall(
-			op, observedToolState(row.Kind, c.ToolFailed), c.ToolArgs, cmp.Or(c.ToolOutput, c.Text),
-		)
+		call := subfleetmcp.ParseWorkflowCall(op, state, c.ToolArgs, cmp.Or(c.ToolOutput, c.Text))
 		row.WorkflowCall = mapWorkflowCall(mo.Some(call))
-	} else if c.ToolFailed && row.Kind == execution.EventKind(execution.ToolResult) {
-		c.Text = subfleetmcp.DisplayToolFailure(c.ToolServer, c.Tool, c.ToolOutput, c.Text)
+	} else {
+		c.Text = subfleetmcp.DisplayToolResult(c.ToolServer, c.Tool, c.ToolOutput, c.Text, state)
 	}
 }

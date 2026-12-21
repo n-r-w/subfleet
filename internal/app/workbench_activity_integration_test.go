@@ -260,7 +260,7 @@ func checkActionReplay(
 
 func assertPublicTool(t *testing.T, view *operator.WebTaskResponse, native execution.Progress) {
 	t.Helper()
-	// Assert the public diagnostic carries the original native metadata, not a verified wait.
+	// Assert the public diagnostic uses normalized text and carries native metadata, not a verified wait.
 	require.False(t, view.Task.Waiting)
 	var found bool
 	for _, ev := range view.Timeline {
@@ -269,7 +269,7 @@ func assertPublicTool(t *testing.T, view *operator.WebTaskResponse, native execu
 			require.Equal(t, native.Args, ev.Chat.ToolArgs)
 			require.Equal(t, native.Subject, *ev.Chat.ToolSubject)
 			require.Equal(t, &native.ToolServer, ev.Chat.ToolServer)
-			require.Equal(t, &native.Text, ev.Chat.Text)
+			require.Equal(t, &native.ToolOutput, ev.Chat.Text)
 			require.True(t, *ev.Chat.ToolFailed)
 			found = true
 		}
@@ -279,17 +279,12 @@ func assertPublicTool(t *testing.T, view *operator.WebTaskResponse, native execu
 
 func assertNativeTool(t *testing.T, ctx context.Context, db *sqlite.Service, id string, native execution.Progress) {
 	t.Helper()
-	// Assert that the raw observation survives inspection without manufacturing a wait.
-	monitor := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "")
-	observed, e := monitor.GetTask(ctx, web.TaskQuery{
-		ID:     id,
-		Before: mo.None[int64](),
-		Limit:  100,
-	})
-	require.NoError(t, e)
-	require.False(t, observed.Task.Waiting)
+	// Assert that raw observation survives inspection before Workbench applies display selection.
+	observed, gap, err := inspection.New(db.Reader).ReadTaskActivity(ctx, id, 0, 100)
+	require.NoError(t, err)
+	require.False(t, gap)
 	var found bool
-	for _, event := range observed.Timeline {
+	for _, event := range observed.Rows {
 		if event.Kind != execution.EventKind(execution.ToolResult) {
 			continue
 		}

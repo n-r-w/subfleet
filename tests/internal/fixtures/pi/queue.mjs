@@ -43,9 +43,11 @@ function mcpStart(tool, args = {}, server = 'subfleet', toolCallId = tool) {
   const details = {server,tool};
   line({type:'tool_execution_start',toolCallId,toolName,args});
   return (payload, isError) => {
-    const content = [{type:'text',text:JSON.stringify(payload)}];
+    const plain = typeof payload === 'string';
+    const content = [{type:'text',text:plain ? payload : JSON.stringify(payload)}];
+    const structured = plain ? {} : {structuredContent:payload};
     line({type:'tool_execution_end',toolCallId,toolName,
-      result:{content,details,structuredContent:{content,structuredContent:payload,isError}}});
+      result:{content,details,structuredContent:{content,...structured,isError}}});
     line({type:'message_end',message:{role:'toolResult',toolCallId,toolName,content,details,isError}});
   };
 }
@@ -122,6 +124,8 @@ for await (const input of createInterface({input:process.stdin})) {
       if (req.message === 'inspect workflow results') {
         mcpStart('workflow_find')({runs:[]}, false);
         mcpStart('workflow_inspect')({error:'Run unavailable.'}, true);
+        mcpStart('workflow_inspect', {}, 'subfleet', 'truncated')('{"run_id":"opaque","revision":23,', false);
+        mcpStart('workflow_inspect', {}, 'subfleet', 'prose')('See the revision notes.', false);
         settle();
       } else if (req.message === 'correlate workflow tools') {
         correlateTools();

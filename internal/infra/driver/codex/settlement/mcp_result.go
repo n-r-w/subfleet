@@ -1,11 +1,12 @@
 package settlement
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
 
-	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
+	"github.com/n-r-w/subfleet/internal/pkg/toolresult"
 )
 
 // normalizeMCPResult extracts a display payload and the MCP failure flag from a native MCP result.
@@ -34,28 +35,21 @@ func normalizeMCPResult(raw jsontext.Value) (string, bool) {
 	return strings.Join(parts, "\n"), result.IsError
 }
 
-// mergeMCPFailure keeps native and decoded causes together without copying the raw envelope.
-func mergeMCPFailure(server, native, output string) string {
-	canonical := subfleetmcp.IsSubfleet(server)
-	decoded := output
-	if canonical {
-		if detail := subfleetmcp.ToolErrorMessage(output); detail != "" {
-			decoded = detail
+// mergeMCPFailure keeps distinct native and decoded diagnostic lines without copying the raw envelope.
+func mergeMCPFailure(native, output string) string {
+	// Unwrap only a standalone error so foreign structured results keep any other data.
+	decoded := cmp.Or(toolresult.ErrorMessage(output, json.RejectUnknownMembers(true)), output)
+	seen := make(map[string]struct{})
+	var lines []string
+	for _, cause := range []string{native, decoded} {
+		for line := range strings.SplitSeq(cause, "\n") {
+			line = strings.TrimSpace(line)
+			if _, duplicate := seen[line]; line == "" || duplicate {
+				continue
+			}
+			seen[line] = struct{}{}
+			lines = append(lines, line)
 		}
 	}
-	message := native
-	switch {
-	case subfleetmcp.ContainsToolDiagnostic(decoded, native):
-		message = decoded
-	case !subfleetmcp.ContainsToolDiagnostic(native, decoded):
-		message += "\n" + decoded
-	}
-	if canonical {
-		// Subfleet projections consume the normalized error field, not native protocol data.
-		const errorKey = "error"
-		if encoded, err := json.Marshal(map[string]string{errorKey: message}); err == nil {
-			return string(encoded)
-		}
-	}
-	return message
+	return strings.Join(lines, "\n")
 }

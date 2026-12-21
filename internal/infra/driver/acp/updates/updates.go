@@ -50,12 +50,8 @@ type ToolCallPayload struct {
 // ToolNormalizer allows a profile to normalize vendor-specific tool payloads.
 type ToolNormalizer func(ToolCallPayload) ToolCallPayload
 
-// ToolResultPayload gives the result normalizer the latest raw output and tracked invocation identity.
+// ToolResultPayload gives the result normalizer raw output and MCP evidence.
 type ToolResultPayload struct {
-	// Tool is the latest known name of the invocation.
-	Tool string
-	// ToolServer identifies the canonical MCP server when known.
-	ToolServer string
 	// MCP records profile evidence that the invocation belongs to MCP.
 	MCP bool
 	// Raw is the most recently supplied rawOutput JSON.
@@ -516,10 +512,8 @@ func (c *Coalescer) formatRawOutput(st *toolState) NormalizedToolResult {
 	var normalized NormalizedToolResult
 	if c.normalizeResult != nil && len(st.rawOutput) != 0 {
 		normalized = c.normalizeResult(ToolResultPayload{
-			Tool:       st.name,
-			ToolServer: st.toolServer,
-			MCP:        st.mcp,
-			Raw:        st.rawOutput,
+			MCP: st.mcp,
+			Raw: st.rawOutput,
 		})
 	}
 	if normalized.Text == "" {

@@ -23,7 +23,6 @@ func TestRenderToolEntrySanitizesANSIAndExpandsArgs(t *testing.T) {
 	entry := viewdata.Entry{
 		Kind:         viewdata.ToolEntry,
 		Title:        "×  inspect failed",
-		ToolServer:   "",
 		WorkflowCall: mo.None[viewdata.WorkflowCall](),
 		Settlement:   "",
 		Detail:       "subject\nfull command",
@@ -69,7 +68,6 @@ func TestRenderWorkflowAndSubagentEntries(t *testing.T) {
 		Detail:       "",
 		Result:       "",
 		Args:         nil,
-		ToolServer:   "",
 		WorkflowCall: mo.None[viewdata.WorkflowCall](),
 		Workflow: mo.Some(viewdata.WorkflowEvent{
 			RunID:      "run-1",
@@ -103,7 +101,6 @@ func TestRenderWorkflowAndSubagentEntries(t *testing.T) {
 		Detail:       "",
 		Result:       "",
 		Args:         nil,
-		ToolServer:   "",
 		WorkflowCall: mo.None[viewdata.WorkflowCall](),
 		Workflow:     mo.None[viewdata.WorkflowEvent](),
 		Subagent: mo.Some(viewdata.SubagentCall{

@@ -95,7 +95,7 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
       <TranscriptView sessionId="sf-1" entries={entries} subagentRoles={{}} />
     </>,
   );
-  const inspected = screen.getByText('coding · Inspected · implement');
+  const inspected = screen.getByText('coding · Inspected · replaced');
   expect(screen.getByText('Workflows · None active').closest('.sf-entry-panel')).toHaveClass(
     'sf-entry-static',
   );

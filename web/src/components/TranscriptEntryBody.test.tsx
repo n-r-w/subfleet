@@ -233,14 +233,25 @@ describe('transcript file links', () => {
     // Assert complete values are unchanged and keys or ungranted command text never link.
     const rows = [...container.querySelectorAll('dl dd')];
     expect(rows.map((r) => r.textContent)).toEqual([0, 1, 4, 3, 2].map((i) => tool_args[i]?.value));
-    expect(rows.map((r) => r.querySelectorAll('a').length)).toEqual([1, 5, 0, 1, 1]);
+    expect(
+      rows.map((r) => [...r.querySelectorAll('a')].map((link) => link.getAttribute('href'))),
+    ).toEqual([
+      ['/files/a'],
+      ['/files/b', '/files/b', '/files/a', '/files/a', '/files/a'],
+      [],
+      ['/files/a'],
+      ['/files/a'],
+    ]);
     // Act on the canonical path's granted link after the display sort.
     const canonical = rows.at(-1)?.querySelector('a');
     if (!canonical) throw new Error('missing canonical path');
     fireEvent.click(canonical);
     // Assert the grant still refers to the original argument index.
     expect(onOpenFile).toHaveBeenCalledWith(
-      expect.objectContaining({ sourceRef: { entryIndex: 7, toolArgIndex: 2, rawTarget: path } }),
+      expect.objectContaining({
+        token: 'a',
+        sourceRef: { entryIndex: 7, toolArgIndex: 2, rawTarget: path },
+      }),
     );
   });
 });

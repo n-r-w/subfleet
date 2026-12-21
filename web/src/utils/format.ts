@@ -233,7 +233,10 @@ export function workflowCallPreview(call: WorkflowCall): { title: string; detail
   switch (call.op) {
     case 'workflow_inspect':
       if (call.workflow_id) {
-        const stage = call.run_status === 'exited' ? call.run_status : call.stage_id;
+        const stage =
+          call.run_status === 'exited' || call.run_status === 'replaced'
+            ? call.run_status
+            : call.stage_id;
         return {
           title: [call.workflow_id, 'Inspected', stage].filter(Boolean).join(' · '),
           detail: singleLine(call.reason || call.stage_summary),

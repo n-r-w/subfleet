@@ -1,13 +1,10 @@
 package subfleetmcp
 
-import "strings"
-
 // omittedToolArgToken identifies the credential excluded from display arguments.
 const omittedToolArgToken = "orchestrator_token"
 
 // Workflow invocation coordinates are internal to Subfleet, not user-facing arguments.
 const (
-	workflowToolPrefix  = "workflow_"
 	workflowRunIDArg    = "run_id"
 	workflowRevisionArg = "revision"
 )
@@ -15,7 +12,7 @@ const (
 // DisplayToolArgs copies tool arguments without credentials or internal Subfleet workflow coordinates.
 func DisplayToolArgs(server, tool string, args map[string]any) map[string]any {
 	cleaned := SanitizeToolArgs(args)
-	if IsSubfleet(server) && strings.HasPrefix(tool, workflowToolPrefix) {
+	if WorkflowMutationOp(server, tool) != "" || WorkflowReadOp(server, tool) != "" {
 		delete(cleaned, workflowRunIDArg)
 		delete(cleaned, workflowRevisionArg)
 	}

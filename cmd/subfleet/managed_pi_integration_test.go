@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"net"
@@ -655,7 +656,7 @@ orchestrator:
 			toolCall = true
 		}
 		if event.Kind == "tool_result" && event.Chat.Text != nil &&
-			*event.Chat.Text == `{"content":[{"type":"text","text":"result"}]}` {
+			*event.Chat.Text == "result" {
 			toolResult = true
 		}
 		if event.Kind == "input_sent" {
@@ -678,6 +679,14 @@ orchestrator:
 		}
 	}
 	require.True(t, toolCall && toolResult)
+	// Assert the native result envelope is durable separately from the display text.
+	db, err := sql.Open("sqlite", filepath.Join(dir, "subfleet.db"))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	var raw string
+	require.NoError(t, db.QueryRowContext(ctx,
+		"SELECT body FROM managed_events WHERE owner = ? AND kind = 'tool_result'", id).Scan(&raw))
+	require.JSONEq(t, `{"content":[{"type":"text","text":"result"}]}`, raw)
 	require.Equal(t, 1, count)
 	require.NotEmpty(t, deltaID)
 	require.Equal(t, deltaID, finalID)

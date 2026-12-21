@@ -198,18 +198,17 @@ it('shows compact managed workflow reads and ordinary foreign tools', async () =
   ]);
   // Act by waiting for virtual rows and opening the completed workflow.
   expect((await findByText('Workflow · Inspecting…')).closest('details')).toBeNull();
-  const summary = await findByText('coding · Inspected · implement');
+  const summary = await findByText('coding · Inspected · replaced');
+  const disclosure = summary.closest('details');
+  expect(disclosure).not.toHaveAttribute('open');
   fireEvent.click(summary);
-  // Assert the details and foreign name are present without opaque fields.
-  expect(container.querySelector('.sf-workflow-call-detail')).toHaveTextContent(
-    'Apply the changes.',
-  );
+  // Assert opening the row reveals its details without exposing opaque fields.
+  expect(disclosure).toHaveAttribute('open');
+  expect(disclosure).toHaveTextContent('Apply the changes.');
   expect(container.querySelector('summary:has([aria-label="Tool"])')).toHaveTextContent(
     'other/workflow_transition',
   );
-  expect(container.querySelector('.sf-workflow-call-detail')).toHaveTextContent(
-    /replaced.*Switched workflows/,
-  );
+  expect(disclosure).toHaveTextContent(/replaced.*Switched workflows/);
   expect(container).not.toHaveTextContent(/private-run|private-successor|run_id|revision|23871/);
 });
 

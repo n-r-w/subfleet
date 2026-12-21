@@ -11,14 +11,20 @@
     {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"inspect","text":"inspect workflow results"},"headers":{"Content-Type":"application/json"},"images":[]}},
     {"id":"settled","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","expected":{"values":["completed"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
     // Assert one durable tool result per invocation, with distinct raw and normalized data.
-    {"id":"stored","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT tool || ':' || tool_failed || ':' || (json_type(body, '$.structuredContent.content') = 'array') || ':' || tool_output FROM managed_events WHERE kind='tool_result' ORDER BY id","expected":{"values":["workflow_find:0:1:{\"runs\":[]}","workflow_inspect:1:1:{\"error\":\"Run unavailable.\"}"]}}},
+    {"id":"stored","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT tool || ':' || tool_failed || ':' || (json_type(body, '$.structuredContent.content') = 'array') || ':' || tool_output FROM managed_events WHERE kind='tool_result' ORDER BY id","expected":{"values":["workflow_find:0:1:{\"runs\":[]}","workflow_inspect:1:1:{\"error\":\"Run unavailable.\"}","workflow_inspect:0:1:{\"run_id\":\"opaque\",\"revision\":23,","workflow_inspect:0:1:See the revision notes."]}}},
     // Act by reading the managed timeline through Workbench pagination.
     {"id":"cursors","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT a.cursor+1 FROM session_activity a JOIN managed_events e ON e.id=a.managed_event WHERE e.kind='tool_result' ORDER BY a.cursor"}},
     {"id":"search-page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.cursors.response.values.0}}"]}}},
     {"id":"empty-search","kind":"verify","handler":"Verify","request":{"actual":"{{steps.search-page.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"state":"succeeded","runs":[],"raw_result":{"$absent":true}}}},
     {"id":"inspect-page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.cursors.response.values.1}}"]}}},
-    {"id":"failed-inspect","kind":"verify","handler":"Verify","request":{"actual":"{{steps.inspect-page.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"state":"failed","error_text":"Run unavailable."}}}
+    {"id":"failed-inspect","kind":"verify","handler":"Verify","request":{"actual":"{{steps.inspect-page.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"state":"failed","error_text":"Run unavailable."}}},
+    // Act by reading the two successful but unparseable workflow results through the same endpoint.
+    {"id":"truncated-page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.cursors.response.values.2}}"]}}},
+    {"id":"prose-page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.cursors.response.values.3}}"]}}},
+    // Assert display data withholds the coordinates but retains useful fallback prose.
+    {"id":"truncated-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.truncated-page.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"state":"succeeded","raw_result":{"$absent":true}}}},
+    {"id":"prose-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.prose-page.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"state":"succeeded","raw_result":"See the revision notes."}}}
   ],
-  // Assert the task is still readable after the two tool outcomes and a successful turn.
+  // Assert the task is still readable after the tool outcomes and a successful turn.
   "assert":{"code":"OK","response_from_step":"inspect-page","response_mode":"partial","response":{"status":200,"body":{"chat":{"outcome":"completed"}}}}
 }

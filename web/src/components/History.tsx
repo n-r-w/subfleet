@@ -100,7 +100,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Histor
         {hasWorkflowCallBody(call) ? (
           <details className="sf-step">
             <DisclosureSummary className="sf-row">{heading}</DisclosureSummary>
-            <div className="sf-workflow-call-detail">
+            <div>
               <WorkflowCallBody call={call} />
             </div>
           </details>

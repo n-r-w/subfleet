@@ -2079,6 +2079,19 @@ details[open] > summary > .sf-chevron,
     gap: 3px;
   }
 
+  .sf-viewer-return {
+    max-width: 12cqw;
+  }
+
+  .sf-viewer-return > :first-child {
+    flex-shrink: 0;
+  }
+
+  .sf-viewer-return > :last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .sf-download-label {
     display: none;
   }

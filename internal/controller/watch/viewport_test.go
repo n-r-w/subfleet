@@ -22,7 +22,6 @@ func TestHistoryViewportIncrementalAndReflow(t *testing.T) {
 		Entries: []viewdata.Entry{{
 			Kind:         viewdata.ToolEntry,
 			Title:        "○  read_file",
-			ToolServer:   "",
 			WorkflowCall: mo.None[viewdata.WorkflowCall](),
 			Settlement:   "",
 			Detail:       "main.go",

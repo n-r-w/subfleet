@@ -394,4 +394,19 @@ func TestHistoryWorkflowReadRendering(t *testing.T) {
 		require.NotContains(t, frame, revision)
 		require.NotContains(t, frame, "raw envelope")
 	}
+
+	// Act by rendering distinct inspect replies with malformed JSON and useful fallback prose.
+	truncated := testToolHistoryEvent(5, execution.ToolResult, "workflow_inspect", "truncated", "",
+		`{"run_id":"`+runID+`","revision":`+revision+`,`, mo.Some(false), at)
+	prose := testToolHistoryEvent(6, execution.ToolResult, "workflow_inspect", "prose", "",
+		"See the revision notes.", mo.Some(false), at)
+	h.Apply(&truncated)
+	h.Apply(&prose)
+	expanded = renderTestHistory(t, &h, 110, true)
+
+	// Assert only the useful fallback and genuine failure display.
+	require.Contains(t, expanded, "See the revision notes.")
+	require.Contains(t, expanded, "definitions unavailable")
+	require.NotContains(t, expanded, runID)
+	require.NotContains(t, expanded, revision)
 }

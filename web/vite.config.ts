@@ -39,17 +39,15 @@ function compressedAssets(): Plugin {
   return {
     name: 'subfleet-precompressed-assets',
     apply: 'build',
-    async writeBundle(options, bundle) {
+    async writeBundle(options) {
       if (!options.dir) throw new Error('Cannot compress web assets without an output directory');
       const directory = resolve(options.dir);
-      const files = new Set(Object.keys(bundle).map((name) => resolve(directory, name)));
-      // Vite copies public assets directly to disk, outside the Rolldown bundle.
-      for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
-        if (entry.isFile()) files.add(resolve(entry.parentPath, entry.name));
-      }
+      // Listing the written output includes Vite's copied public assets.
+      const entries = await readdir(directory, { recursive: true, withFileTypes: true });
       await Promise.all(
-        Array.from(files, async (filename) => {
-          if (!COMPRESSIBLE_EXTENSIONS.has(extname(filename))) return;
+        entries.map(async (entry) => {
+          if (!entry.isFile() || !COMPRESSIBLE_EXTENSIONS.has(extname(entry.name))) return;
+          const filename = resolve(entry.parentPath, entry.name);
           const original = await readFile(filename);
           if (original.length < MIN_COMPRESS_BYTES) return;
 

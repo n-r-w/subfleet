@@ -355,7 +355,6 @@ func watchTestAnswerEntry(answer string) viewdata.Entry {
 	return viewdata.Entry{
 		Kind:         viewdata.AnswerEntry,
 		Title:        "●  Assistant",
-		ToolServer:   "",
 		WorkflowCall: mo.None[viewdata.WorkflowCall](),
 		Settlement:   "",
 		Detail:       answer,

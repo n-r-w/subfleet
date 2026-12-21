@@ -35,6 +35,11 @@
       {"session_id":"sf-1","seq":9,"prompt_number":1,"kind":"output","created_at":{"$rfc3339":true},"payload":{"kind":"text","text":"ARCHIVED_REPLY","is_error":false}},
       {"session_id":"sf-1","seq":10,"prompt_number":1,"kind":"turn_finished","created_at":{"$rfc3339":true},"payload":{"outcome":"completed","response":"ARCHIVED_REPLY","is_error":false}}
     ]}},
+    // Act by reading the same session through Workbench.
+    {"id":"web-transcript","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert the two Workbench tool rows use clean results while their raw evidence remains above.
+    {"id":"web-success","kind":"verify","handler":"Verify","request":{"actual":"{{steps.web-transcript.response.body.entries.2}}","mode":"partial","expected":{"tool_name":"InspectNotes","tool_state":"succeeded","result":"PI_SUCCESS"}}},
+    {"id":"web-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.web-transcript.response.body.entries.3}}","mode":"partial","expected":{"tool_name":"CheckReport","tool_state":"failed","result":"PI_ERROR\nPI_ERROR_DETAIL"}}},
     // Act by opening watch through an alias of a nested directory in the project's checkout.
     {"id":"watch","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"orchestrator"}},
     {"id":"replay","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY","observe":["ARCHIVED_REPLY","project session","foreign session","FOREIGN_MARKER","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","×  InspectNotes failed","✓  CheckReport","×  Tool failed","RECORDED_QUESTION","printf archived","notes/report.md","REPLAY_MCP_DETAIL"]}},
@@ -43,8 +48,8 @@
     {"id":"replay-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response}}","expected":{"seen":["ARCHIVED_REPLY","project session","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","RECORDED_QUESTION","printf archived","notes/report.md"]}}},
     // Act by expanding both replayed calls before the first tool ID is reused.
     {"id":"details","kind":"action","handler":"ReadWatch","request":{"key":"p","until":"PI_SUCCESS","observe":["PI_SUCCESS","sfo_pi_owner","PI_ERROR_DETAIL","\"revision\": 9007199254740993","0.1234567890123456789"]}},
-    // Assert the result data stays attached to the original calls.
-    {"id":"details-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.details.response}}","expected":{"seen":["PI_SUCCESS","sfo_pi_owner","PI_ERROR_DETAIL","\"revision\": 9007199254740993","0.1234567890123456789"]}}},
+    // Assert clean result data stays attached to the original calls; raw details belong to the Operator response.
+    {"id":"details-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.details.response}}","expected":{"seen":["PI_SUCCESS","PI_ERROR_DETAIL","\"revision\": 9007199254740993","0.1234567890123456789"]}}},
     // Act by returning to the folded view.
     {"id":"fold","kind":"action","handler":"ReadWatch","request":{"key":"p","until":"printf archived"}},
     // Act by sending another turn while watch is already following the open stream.

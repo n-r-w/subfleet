@@ -92,10 +92,6 @@ export type WebStreamSessionMissing = components['schemas']['WebStreamSessionMis
 export type WebStreamTranscriptPatches = components['schemas']['WebStreamTranscriptPatches'];
 // Generated workflow read projections and lifecycle events.
 export type WorkflowCall = components['schemas']['WorkflowCall'];
-export type WorkflowCallOp = components['schemas']['WorkflowCallOp'];
-export type WorkflowCallState = components['schemas']['WorkflowCallState'];
-export type WorkflowCallRun = components['schemas']['WorkflowCallRun'];
-export type WorkflowCallDefinition = components['schemas']['WorkflowCallDefinition'];
 export type WorkflowEvent = components['schemas']['WorkflowEvent'];
 export type WorkflowEventKind = components['schemas']['WorkflowEventKind'];
 export type WorkflowStage = components['schemas']['WorkflowStage'];

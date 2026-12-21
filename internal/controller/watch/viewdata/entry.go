@@ -175,8 +175,6 @@ type Entry struct {
 	Kind EntryKind
 	// Title is the entry heading line.
 	Title string
-	// ToolServer holds the canonical MCP server when known.
-	ToolServer string
 	// Settlement holds an optional completion or outcome label for card headings.
 	Settlement string
 	// Detail carries the primary prose, subject, or message body.

@@ -215,10 +215,8 @@ func TestNormalizeResult(t *testing.T) {
 
 	normalize := func(raw jsontext.Value) updates.NormalizedToolResult {
 		return normalizeToolResult(updates.ToolResultPayload{
-			Tool:       "execute",
-			ToolServer: "",
-			MCP:        false,
-			Raw:        raw,
+			MCP: false,
+			Raw: raw,
 		})
 	}
 

@@ -11,7 +11,6 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
-	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -77,6 +76,16 @@ func TestManagedToolEvents(t *testing.T) {
 	distinct, same := events[3].Progress.MustGet(), events[4].Progress.MustGet()
 	require.Equal(t, "native failure\n"+structured, distinct.Text)
 	require.Equal(t, "denied\n"+structured, same.Text)
-	require.Equal(t, "native failure\ndenied", subfleetmcp.ToolErrorMessage(distinct.ToolOutput))
-	require.Equal(t, "denied", subfleetmcp.ToolErrorMessage(same.ToolOutput))
+	require.Equal(t, "native failure\ndenied", distinct.ToolOutput)
+	require.Equal(t, "denied", same.ToolOutput)
+
+	// Act on a failure whose native and decoded causes share only one line.
+	const overlap = `{"structuredContent":{"error":"shared\nretry later"},"isError":true}`
+	observe(framing.ItemCompleted,
+		read+`,"id":"overlap","result":`+overlap+`,"error":{"message":"native failure\n shared "}}`)
+
+	// Assert each diagnostic line appears once without changing raw evidence.
+	merged := events[5].Progress.MustGet()
+	require.Equal(t, "native failure\n shared \n"+overlap, merged.Text)
+	require.Equal(t, "native failure\nshared\nretry later", merged.ToolOutput)
 }

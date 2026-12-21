@@ -43,18 +43,18 @@ func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled
 	if facts.ToolArgs != nil {
 		meta.args = facts.ToolArgs
 	}
-	entry.ToolState = ToolPending
-	state := subfleetmcp.Pending
-	if settled {
-		entry.ToolState, state = ToolSucceeded, subfleetmcp.Succeeded
-		if facts.Failed.OrEmpty() {
-			entry.ToolState, state = ToolFailed, subfleetmcp.Failed
-		}
+	switch {
+	case !settled:
+		entry.ToolState = ToolPending
+	case facts.Failed.OrEmpty():
+		entry.ToolState = ToolFailed
+	default:
+		entry.ToolState = ToolSucceeded
 	}
 	if isCorrelationTool(entry.ToolServer, meta.name) {
 		meta.fields = subfleetmcp.InvocationFields(meta.name, meta.args, cmp.Or(facts.ToolOutput.OrEmpty(), text))
 	}
-	rolesChanged := p.classifyTool(&entry, &meta, facts, state, text)
+	rolesChanged := p.classifyTool(&entry, &meta, facts, invocationState(entry.ToolState), text)
 	op := PatchUpdate
 	if update {
 		p.entries[index], p.meta[index] = entry, meta
@@ -109,11 +109,9 @@ func (p *Projector) classifyTool(
 		entry.Detail, entry.Result, entry.ToolArgs = "", "", nil
 		return p.recordSubagentRoles(&call)
 	}
-	if state == subfleetmcp.Failed {
-		text = subfleetmcp.DisplayToolFailure(entry.ToolServer, meta.name, facts.ToolOutput.OrEmpty(), text)
-	}
+	result := subfleetmcp.DisplayToolResult(entry.ToolServer, meta.name, facts.ToolOutput.OrEmpty(), text, state)
 	args := subfleetmcp.DisplayToolArgs(entry.ToolServer, meta.name, meta.args)
-	setGenericTool(entry, args, facts, state, text)
+	setGenericTool(entry, args, facts, state, result)
 	return false
 }
 

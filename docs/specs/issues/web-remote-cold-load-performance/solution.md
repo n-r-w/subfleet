@@ -71,7 +71,7 @@ Confine all changes to `internal/controller/web/static.go`, `internal/controller
      - On `GET` with a `Range` header: if `identity` is acceptable (evaluated via the exact same negotiation rules), select `identity` and pass `r` to `http.ServeContent` (standard `206`/`416` byte ranges); if `identity` is disallowed (`q=0`), strip `Range` on a shallow request clone and serve the full acceptable encoded representation.
    - **Serving via `http.ServeContent`**:
      - Delegate BOTH `identity` and encoded (`br`/`gzip`) responses through `http.ServeContent` on a fresh seekable `io.ReadSeeker` using the logical filename so conditional requests (`If-None-Match: *` -> `304`, `If-Match` -> `412`) follow one consistent HTTP precondition engine.
-     - For encoded representations (`br`/`gzip`), wrap the `http.ResponseWriter` with a tiny status-aware header guard (or commit `Content-Encoding`, exact encoded `Content-Length`, and success `Cache-Control` only on `200 OK` in `WriteHeader`) so `304 Not Modified`, `412 Precondition Failed`, and error statuses (`404`/`405`/`406`/`416`/`500`) NEVER leak `Content-Encoding`, encoded `Content-Length`, or `immutable` caching!
+     - For encoded representations (`br`/`gzip`), use a status-aware `http.ResponseWriter`. A `304 Not Modified` retains the asset cache policy and `Vary` but drops `Content-Encoding` and `Content-Length`; error responses drop both encoded body headers and the asset cache policy.
    - **Scope isolation**: `/api/*`, SSE streams (`/api/v1/web/stream`, `/api/v1/sessions/{id}/events`), `/api/v1/web/files/{token}/content`, images, and `/mcp` remain completely untouched.
 
 ## Performance and Resource Considerations
