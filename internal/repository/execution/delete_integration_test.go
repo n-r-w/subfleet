@@ -70,7 +70,7 @@ func TestDeleteStandaloneLinks(t *testing.T) {
 			require.Empty(t, result.SessionIDs)
 			page, gap, err := inspection.New(db.Reader).ReadTaskActivity(ctx, tc.deleted[0], 0, 10)
 			require.NoError(t, err)
-			require.Empty(t, page)
+			require.Empty(t, page.Rows)
 			require.True(t, gap)
 			rows, err := db.Reader.QueryContext(ctx, `SELECT id,successor_id IS NULL FROM workflow_runs ORDER BY id`)
 			require.NoError(t, err)

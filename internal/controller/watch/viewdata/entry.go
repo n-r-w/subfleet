@@ -154,12 +154,29 @@ type SubagentCall struct {
 	StopOutcome string
 }
 
+// WorkflowCall holds the user-facing result of a read-only workflow invocation.
+type WorkflowCall struct {
+	Op, State                         string             // Canonical operation and observed lifecycle state.
+	WorkflowID, StageID, StageSummary string             // Workflow and current stage labels.
+	RunStatus, Reason, CWD            string             // Reported state and context.
+	Runs                              []WorkflowReadItem // Matching runs, or nil if no run list was parsed.
+	Workflows                         []WorkflowReadItem // Available definitions, or nil if no list was parsed.
+	ErrorText, RawResult              string             // Diagnostic and result fallback, respectively.
+}
+
+// WorkflowReadItem holds the display fields of a run or an available definition.
+type WorkflowReadItem struct {
+	WorkflowID, StageID, CWD, Description string // Labels, directory and authored description.
+}
+
 // Entry represents one projected semantic transcript item.
 type Entry struct {
 	// Kind selects how the entry is formatted.
 	Kind EntryKind
 	// Title is the entry heading line.
 	Title string
+	// ToolServer holds the canonical MCP server when known.
+	ToolServer string
 	// Settlement holds an optional completion or outcome label for card headings.
 	Settlement string
 	// Detail carries the primary prose, subject, or message body.
@@ -170,6 +187,8 @@ type Entry struct {
 	Args []ToolArgument
 	// Workflow carries the structured payload for WorkflowEntry items.
 	Workflow mo.Option[WorkflowEvent]
+	// WorkflowCall carries the read-only invocation for WorkflowEntry items.
+	WorkflowCall mo.Option[WorkflowCall]
 	// Subagent carries the structured payload for SubagentEntry items.
 	Subagent mo.Option[SubagentCall]
 	// Hidden suppresses the entry from display without dropping it from the snapshot.

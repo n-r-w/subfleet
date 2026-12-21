@@ -46,22 +46,6 @@ func (m *MockSessionQueryRepository) EXPECT() *MockSessionQueryRepositoryMockRec
 	return m.recorder
 }
 
-// GetWebSession mocks base method.
-func (m *MockSessionQueryRepository) GetWebSession(ctx context.Context, sessionID string) (SessionRecord, bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetWebSession", ctx, sessionID)
-	ret0, _ := ret[0].(SessionRecord)
-	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
-}
-
-// GetWebSession indicates an expected call of GetWebSession.
-func (mr *MockSessionQueryRepositoryMockRecorder) GetWebSession(ctx, sessionID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWebSession", reflect.TypeOf((*MockSessionQueryRepository)(nil).GetWebSession), ctx, sessionID)
-}
-
 // ListOutcomeRows mocks base method.
 func (m *MockSessionQueryRepository) ListOutcomeRows(arg0 context.Context) ([]OutcomeRow, error) {
 	m.ctrl.T.Helper()
@@ -155,10 +139,10 @@ func (mr *MockSessionQueryRepositoryMockRecorder) ReadTask(arg0, arg1 any) *gomo
 }
 
 // ReadTaskActivity mocks base method.
-func (m *MockSessionQueryRepository) ReadTaskActivity(arg0 context.Context, arg1 string, arg2 int64, arg3 int) ([]ActivityRow, bool, error) {
+func (m *MockSessionQueryRepository) ReadTaskActivity(arg0 context.Context, arg1 string, arg2 int64, arg3 int) (ActivityPage, bool, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ReadTaskActivity", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].([]ActivityRow)
+	ret0, _ := ret[0].(ActivityPage)
 	ret1, _ := ret[1].(bool)
 	ret2, _ := ret[2].(error)
 	return ret0, ret1, ret2

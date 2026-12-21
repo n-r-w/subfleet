@@ -101,7 +101,7 @@ func taskTimeline(
 	ctx context.Context,
 	tx *sql.Tx,
 	q webmonitor.TaskRead,
-) (_ []webmonitor.ActivityRow, _ bool, err error) {
+) (webmonitor.ActivityPage, error) {
 	return taskSlice(ctx, tx, q.ID, q.Before.OrElse(math.MaxInt64), q.Limit, false)
 }
 
@@ -112,13 +112,13 @@ func (s *Service) ReadTaskActivity(
 	id string,
 	after int64,
 	limit int,
-) (_ []webmonitor.ActivityRow, _ bool, err error) {
+) (_ webmonitor.ActivityPage, _ bool, err error) {
 	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{
 		Isolation: sql.LevelDefault,
 		ReadOnly:  true,
 	})
 	if err != nil {
-		return nil, false, err
+		return webmonitor.ActivityPage{}, false, err
 	}
 	defer func() {
 		if rb := tx.Rollback(); rb != nil && !errors.Is(rb, sql.ErrTxDone) {
@@ -130,10 +130,10 @@ func (s *Service) ReadTaskActivity(
  (?2=0 OR EXISTS(SELECT 1 FROM session_activity WHERE task_id=?1 AND cursor=?2))`
 	var valid bool
 	if err = tx.QueryRowContext(ctx, check, id, after).Scan(&valid); err != nil || !valid {
-		return nil, !valid, err
+		return webmonitor.ActivityPage{}, !valid, err
 	}
-	rows, _, err := taskSlice(ctx, tx, id, after, limit, true)
-	return rows, false, err
+	page, err := taskSlice(ctx, tx, id, after, limit, true)
+	return page, false, err
 }
 
 // taskSlice reads one bounded page of task activity before or after boundary and enriches verified delegation actions.
@@ -144,12 +144,13 @@ func taskSlice(
 	boundary int64,
 	limit int,
 	forward bool,
-) (_ []webmonitor.ActivityRow, _ bool, err error) {
+) (_ webmonitor.ActivityPage, err error) {
 	const query = `SELECT a.cursor,a.session_id,a.seq,coalesce(x.prompt_number,a.prompt_number),
  coalesce(a.phase,m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
  ` + "coalesce(m.outcome," + settlementOutcome + `),
  case when m.outcome='stopped' then 'user' else json_extract(x.payload_json,'$.stopped_by') end,
- m.id,coalesce(o.physical_cwd,''),coalesce(t.attempt_id,m.attempt_id,0),coalesce(a.call_id,m.item_id,''),
+ m.id,coalesce(o.physical_cwd,''),coalesce(t.attempt_id,m.attempt_id,0),
+ coalesce(a.call_id,m.item_id,''),coalesce(w.attempt_id,0),
  coalesce(CASE WHEN m.kind='input_sent' THEN msg.body ELSE m.body END,''),
  CASE WHEN m.kind='input_sent' THEN msg.id ELSE 0 END,
  CASE WHEN m.kind='input_sent' THEN msg.images ELSE op.images END,
@@ -157,14 +158,16 @@ func taskSlice(
  SELECT 1 FROM managed_events u WHERE u.owner=m.owner AND u.attempt_id=m.attempt_id
  AND u.item_id=m.item_id AND u.kind='turn_accepted') THEN 'dispatching'
  WHEN m.kind IN ('input_sent','turn_accepted','turn_finished') THEN coalesce(i.delivery,'')
- ELSE '' END,coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,''),
+ ELSE '' END,coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,started.tool,''),
  coalesce(t.target_id,''),coalesce(a.diagnostic,m.diagnostic,''),
- coalesce(m.tool_id,''),coalesce(m.tool_subject,''),m.tool_args,coalesce(m.tool_failed,0),
- m.interrupted_answer_id,coalesce(m.tool_server,''),coalesce(m.tool_output,''),` + eventrow.Columns + `
+ coalesce(m.tool_id,''),coalesce(m.tool_subject,started.tool_subject,''),
+ coalesce(m.tool_args,started.tool_args),coalesce(m.tool_failed,0),
+ m.interrupted_answer_id,coalesce(m.tool_server,started.tool_server,''),coalesce(m.tool_output,''),
+ ` + eventrow.Columns + `
  FROM session_activity a
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
- LEFT JOIN managed_events m ON m.id=a.managed_event
+ LEFT JOIN managed_events m ON m.id=a.managed_event` + nativeStartJoin + `
  LEFT JOIN orchestrators o ON o.id=m.owner
  LEFT JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id
  LEFT JOIN managed_operations op ON m.kind='` + string(execution.TurnSteered) + `'
@@ -173,7 +176,14 @@ func taskSlice(
  AND g.attempt_id=m.attempt_id AND g.item_id=m.item_id
  LEFT JOIN managed_messages msg ON msg.owner=g.owner AND msg.id=g.message_id
  LEFT JOIN managed_calls t ON t.id=a.call_id
- WHERE a.task_id=? AND ((a.call_id IS NOT NULL AND (? OR a.phase='tool_call' OR t.tool NOT IN ` + verifiedTools + `))
+ LEFT JOIN session_activity eff ON ` + workflowEffectPosition + ` AND eff.phase='tool_effect'
+ LEFT JOIN managed_calls w ON w.id=eff.call_id AND w.target_id=a.run_id AND w.owner=a.task_id
+ WHERE a.task_id=? AND (
+ (a.call_id IS NOT NULL AND t.tool IN ` + verifiedTools + ` AND (? OR a.phase='tool_call'))
+ OR (a.call_id IS NOT NULL AND t.tool NOT IN ` + verifiedTools + `
+ AND a.phase='tool_result'
+ AND a.diagnostic IS NOT NULL AND a.diagnostic!='' AND NOT EXISTS (
+ SELECT 1 FROM session_activity effect WHERE effect.call_id=a.call_id AND effect.phase='tool_effect'))
  OR m.id IS NOT NULL OR a.run_id IS NOT NULL OR x.kind IN ` + settlementKinds + `
  OR (x.kind IN ('` + string(execution.SessionCreated) + `','` + string(execution.TurnAccepted) + `',
  '` + string(execution.TurnSteered) + `') AND NOT EXISTS (
@@ -190,7 +200,7 @@ func taskSlice(
 	}
 	rows, err := tx.QueryContext(ctx, query+order, id, forward, boundary, limit+1)
 	if err != nil {
-		return nil, false, fmt.Errorf("query task timeline: %w", err)
+		return webmonitor.ActivityPage{}, fmt.Errorf("query task timeline: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	var timeline []webmonitor.ActivityRow
@@ -216,6 +226,7 @@ func taskSlice(
 			&eventID, &item.ManagedCWD,
 			&fact.AttemptID,
 			&fact.ID,
+			&item.AttemptID,
 			&fact.Text, &fact.MessageID, &images,
 			&fact.Delivery,
 			&fact.Delta,
@@ -226,19 +237,22 @@ func taskSlice(
 			&fact.ToolServer, &fact.ToolOutput,
 		)
 		if scanErr != nil {
-			return nil, false, fmt.Errorf("scan task activity: %w", scanErr)
+			return webmonitor.ActivityPage{}, fmt.Errorf("scan task activity: %w", scanErr)
 		}
 		item.CreatedAt = time.UnixMilli(ms).UTC()
 		item.Workflow = event
 		if len(images) > 0 {
 			if decodeErr := json.Unmarshal(images, &fact.Images); decodeErr != nil {
-				return nil, false, decodeErr
+				return webmonitor.ActivityPage{}, decodeErr
 			}
 		}
 		if len(toolArgs) > 0 {
 			if decodeErr := json.Unmarshal(toolArgs, &fact.ToolArgs, jsonopts.PreserveNumbers()); decodeErr != nil {
-				return nil, false, decodeErr
+				return webmonitor.ActivityPage{}, decodeErr
 			}
+		}
+		if fact.AttemptID != 0 {
+			item.AttemptID = fact.AttemptID
 		}
 		item.Chat = mo.TupleToOption(fact, eventID.IsSome() || fact.CallID != "")
 		timeline = append(timeline, item)
@@ -247,7 +261,15 @@ func taskSlice(
 		slices.Reverse(timeline)
 	}
 	if readErr := errors.Join(rows.Err(), rows.Close()); readErr != nil {
-		return nil, false, readErr
+		return webmonitor.ActivityPage{}, readErr
 	}
-	return timeline, more, projectActions(ctx, tx, timeline, forward)
+	if actionErr := projectActions(ctx, tx, timeline, forward); actionErr != nil {
+		return webmonitor.ActivityPage{}, actionErr
+	}
+	attempts, err := taskAttemptEvidence(ctx, tx, id, timeline)
+	return webmonitor.ActivityPage{
+		Rows:     timeline,
+		Attempts: attempts,
+		More:     more,
+	}, err
 }

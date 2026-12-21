@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
 // GetTasks returns matching tasks, group counts and an independent project selector.
@@ -185,12 +186,15 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 	}
 	var entry *webapi.WebChatItem
 	if c, ok := item.Chat.Get(); ok {
+		toolRow := item.Kind == execution.EventKind(execution.ToolCall) ||
+			item.Kind == execution.EventKind(execution.ToolResult)
+		toolFailed := mo.TupleToOption(c.ToolFailed, toolRow || c.ToolFailed)
 		entry = &webapi.WebChatItem{
 			FileLinks:           mapFileLinks(item.FileLinks),
 			ToolId:              optionalStringPtr(c.ToolID),
 			ToolSubject:         optionalStringPtr(c.ToolSubject),
 			ToolArgs:            c.ToolArgs,
-			ToolFailed:          mo.EmptyableToOption(c.ToolFailed).ToPointer(),
+			ToolFailed:          toolFailed.ToPointer(),
 			Images:              optionalImages(c.Images),
 			AttemptId:           c.AttemptID,
 			MessageId:           mo.EmptyableToOption(c.MessageID).ToPointer(),
@@ -218,7 +222,7 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 		Outcome:      mapOutcome(item.Outcome),
 		StoppedBy:    item.StoppedBy.ToPointer(),
 		Workflow:     event,
-		WorkflowCall: nil,
-		Hidden:       nil,
+		WorkflowCall: mapWorkflowCall(item.WorkflowCall),
+		Hidden:       mo.TupleToOption(item.Hidden, item.Hidden || item.Update).ToPointer(),
 	}
 }

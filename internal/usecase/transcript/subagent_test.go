@@ -5,6 +5,7 @@ package transcript
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +26,9 @@ func makeToolEvent(
 	f := emptyFacts()
 	f.OutputKind = mo.Some(outKind)
 	f.ToolName = mo.Some(tool)
+	if tool == "init" || strings.HasPrefix(tool, "subagent_") {
+		f.ToolServer = mo.Some("subfleet")
+	}
 	f.ToolCallID = mo.Some(toolID)
 	f.ToolSubject = mo.Some(subject)
 	f.Text = mo.Some(text)
@@ -39,9 +43,9 @@ func TestSubagentInitLeavesRawResultEmptyAndParsesLists(t *testing.T) {
 
 	// Arrange an init call and a rich result containing orchestrator_token, subagents, and workflows.
 	var p Projector
-	call := makeToolEvent(1, 1, execution.ToolCall, "mcp_subfleet_init", "c-init", "", "", nil, mo.None[bool]())
+	call := makeToolEvent(1, 1, execution.ToolCall, "init", "c-init", "", "", nil, mo.None[bool]())
 	resEv := makeToolEvent(
-		2, 1, execution.ToolResult, "mcp_subfleet_init", "c-init", "",
+		2, 1, execution.ToolResult, "init", "c-init", "",
 		`{"orchestrator_token":"sfo_opaque_secret",`+
 			`"subagents":[{"name":"coder","description":"Writes code"}],`+
 			`"workflows":[{"id":"coding","description":"Coding flow"}]}`,
@@ -96,10 +100,10 @@ func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
 
 	// Act 1: subagent_list.
 	p.Apply(
-		makeToolEvent(1, 1, execution.ToolCall, "mcp_subfleet_subagent_list", "c-list", "", "", nil, mo.None[bool]()),
+		makeToolEvent(1, 1, execution.ToolCall, "subagent_list", "c-list", "", "", nil, mo.None[bool]()),
 	)
 	listOut := p.Apply(makeToolEvent(
-		2, 1, execution.ToolResult, "mcp_subfleet_subagent_list", "c-list", "",
+		2, 1, execution.ToolResult, "subagent_list", "c-list", "",
 		`{"subagents":[{"name":"reviewer","description":"Reviews diffs"}]}`,
 		nil, mo.Some(false),
 	))
@@ -111,26 +115,22 @@ func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
 	require.NotEmpty(t, listCall.RawResult)
 	require.False(t, listOut.RolesChanged)
 
-	// Act 2: subagent_start with nested Arguments envelope teaches session_id -> role and bumps revisions.
+	// Act 2: canonical subagent_start teaches session_id -> role and bumps revisions.
 	startArgs := map[string]any{
-		"ServerName": "subfleet",
-		"ToolName":   "subagent_start",
-		"Arguments": map[string]any{
-			"orchestrator_token": "sfo_hidden",
-			"subagent":           "coder",
-			"cwd":                "/repo/work",
-			"description":        "Implement step 1",
-			"prompt":             "Build projector\r\nnow",
-		},
+		"orchestrator_token": "sfo_hidden",
+		"subagent":           "coder",
+		"cwd":                "/repo/work",
+		"description":        "Implement step 1",
+		"prompt":             "Build projector\r\nnow",
 	}
 	p.Apply(
 		makeToolEvent(
 			3,
 			1,
 			execution.ToolCall,
-			"execute",
+			"subagent_start",
 			"c-start",
-			"MCP Tool subagent_start",
+			"",
 			"",
 			startArgs,
 			mo.None[bool](),
@@ -139,7 +139,7 @@ func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
 	revBeforeRole := p.Revision()
 	reflowBeforeRole := p.ReflowRevision()
 	startOut := p.Apply(makeToolEvent(
-		4, 1, execution.ToolResult, "execute", "c-start", "",
+		4, 1, execution.ToolResult, "subagent_start", "c-start", "",
 		`{"session_id":"sf-child-1"}`,
 		nil, mo.Some(false),
 	))
@@ -271,43 +271,36 @@ func TestSubagentOrphanResultAndInitServerFilter(t *testing.T) {
 	require.Equal(t, Subagent, orphanOut.Patches[0].Entry.Kind)
 	require.Equal(t, map[string]string{"sf-orphan": "analyst"}, p.SubagentRoles())
 
-	// Act 2: apply an execute call targeting another MCP server's init tool vs subfleet's init tool.
-	otherOut := p.Apply(makeToolEvent(
-		2, 1, execution.ToolCall, "execute", "c-other", "", "",
-		map[string]any{"ServerName": "other", "ToolName": "init"},
-		mo.None[bool](),
-	))
-	subfleetOut := p.Apply(makeToolEvent(
-		3, 1, execution.ToolCall, "execute", "c-sf", "", "",
-		map[string]any{"ServerName": "subfleet", "ToolName": "init"},
-		mo.None[bool](),
-	))
+	// Act 2: project the same canonical init name from two different servers.
+	other := makeToolEvent(2, 1, execution.ToolCall, "init", "c-other", "", "", nil, mo.None[bool]())
+	other.Facts.ToolServer = mo.Some("other")
+	otherOut := p.Apply(other)
+	subfleetOut := p.Apply(makeToolEvent(3, 1, execution.ToolCall, "init", "c-sf", "", "", nil, mo.None[bool]()))
 
 	// Assert only subfleet's init matches Subagent entry; other server's init stays generic Tool.
 	require.Equal(t, Tool, otherOut.Patches[0].Entry.Kind)
 	require.Equal(t, Subagent, subfleetOut.Patches[0].Entry.Kind)
 }
 
-// TestSubagentDoubleUnderscoreInitRecognizedAndOmitsToken verifies mcp__subfleet__init is recognized for both
-// paired and orphan results, omits orchestrator_token, and still rejects unrelated *_init tool names.
-func TestSubagentDoubleUnderscoreInitRecognizedAndOmitsToken(t *testing.T) {
+// TestSubagentCanonicalInitOmitsToken verifies both paired and orphan init results hide the token.
+func TestSubagentCanonicalInitOmitsToken(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a projector and a double-underscore mcp__subfleet__init call + result with orchestrator_token.
+	// Arrange a projector and a canonical init call + result with orchestrator_token.
 	var p Projector
 	initPayload := `{"orchestrator_token":"sfo_secret_double_underscore",` +
 		`"subagents":[{"name":"coder","description":"Writes code"}],` +
 		`"workflows":[{"id":"coding","description":"Coding flow"}]}`
 
-	// Act 1: apply paired mcp__subfleet__init call and result.
+	// Act 1: apply paired init call and result.
 	callOut := p.Apply(makeToolEvent(
-		1, 1, execution.ToolCall, "mcp__subfleet__init", "c-init-du", "", "", nil, mo.None[bool](),
+		1, 1, execution.ToolCall, "init", "c-init-du", "", "", nil, mo.None[bool](),
 	))
 	resOut := p.Apply(makeToolEvent(
-		2, 1, execution.ToolResult, "mcp__subfleet__init", "c-init-du", "", initPayload, nil, mo.Some(false),
+		2, 1, execution.ToolResult, "init", "c-init-du", "", initPayload, nil, mo.Some(false),
 	))
 
-	// Assert paired mcp__subfleet__init is projected as SubagentOpInit with structured lists and no token leak.
+	// Assert paired init is projected as SubagentOpInit with structured lists and no token leak.
 	require.Len(t, callOut.Patches, 1)
 	require.Equal(t, Subagent, callOut.Patches[0].Entry.Kind)
 	require.Len(t, resOut.Patches, 1)
@@ -327,12 +320,12 @@ func TestSubagentDoubleUnderscoreInitRecognizedAndOmitsToken(t *testing.T) {
 	require.NotContains(t, string(encodedPaired), "orchestrator_token")
 	require.NotContains(t, string(encodedPaired), "sfo_secret_double_underscore")
 
-	// Act 2: apply an orphan mcp__subfleet__init result.
+	// Act 2: apply an orphan init result.
 	orphanOut := p.Apply(makeToolEvent(
-		3, 1, execution.ToolResult, "mcp__subfleet__init", "c-init-du-orphan", "", initPayload, nil, mo.Some(false),
+		3, 1, execution.ToolResult, "init", "c-init-du-orphan", "", initPayload, nil, mo.Some(false),
 	))
 
-	// Assert orphan mcp__subfleet__init is appended as SubagentOpInit without leaking orchestrator_token.
+	// Assert orphan init is appended as SubagentOpInit without leaking orchestrator_token.
 	require.Len(t, orphanOut.Patches, 1)
 	require.Equal(t, PatchAppend, orphanOut.Patches[0].Op)
 	orphanEntry := orphanOut.Patches[0].Entry
@@ -362,280 +355,29 @@ func TestSubagentDoubleUnderscoreInitRecognizedAndOmitsToken(t *testing.T) {
 	require.Equal(t, Tool, otherSingle.Patches[0].Entry.Kind)
 }
 
-// TestSubagentNativeMCPEnvelopesAndRoleLearning verifies Codex structuredContent and Pi details/content envelopes
-// populate structured fields, learn subagent roles, avoid false-empty Parsed flags, and handle envelope errors.
-func TestSubagentNativeMCPEnvelopesAndRoleLearning(t *testing.T) {
+// TestSubagentNormalizedPayloadUsesDriverFacts separates normalized payload from raw envelopes.
+func TestSubagentNormalizedPayloadUsesDriverFacts(t *testing.T) {
 	t.Parallel()
+	// Arrange a canonical status observation and normalized result, with an unrelated raw envelope.
+	var p Projector
+	start := makeToolEvent(1, 1, execution.ToolCall, "subagent_status", "status", "", "", nil, mo.None[bool]())
+	result := makeToolEvent(2, 1, execution.ToolResult, "subagent_status", "status", "",
+		`{"details":{"sessions":[{"session_id":"ignored","subagent":"raw"}]},"isError":true}`, nil, mo.Some(false))
+	result.Facts.ToolOutput = mo.Some(`{"sessions":[{"session_id":"sf-1","subagent":"reviewer"}]}`)
+	// Act by projecting the raw and normalized fields together.
+	p.Apply(start)
+	out := p.Apply(result)
+	// Assert the normalized payload and driver finality are authoritative.
+	call := out.Patches[0].Entry.Subagent.MustGet()
+	require.True(t, call.StatusParsed)
+	require.Equal(t, SubagentSucceeded, call.State)
+	require.Equal(t, map[string]string{"sf-1": "reviewer"}, p.SubagentRoles())
 
-	// Arrange a projector for Codex structuredContent envelopes.
-	var codexProj Projector
-
-	// Act 1: Codex structuredContent for init, list, start, status, wait, and stop.
-	codexProj.Apply(makeToolEvent(
-		1, 1, execution.ToolCall, "mcp__subfleet__init", "cx-init", "", "", nil, mo.None[bool](),
-	))
-	cxInitOut := codexProj.Apply(makeToolEvent(
-		2, 1, execution.ToolResult, "mcp__subfleet__init", "cx-init", "",
-		`{"content":[{"type":"text","text":"initialized"}],`+
-			`"structuredContent":{"orchestrator_token":"sfo_cx_secret",`+
-			`"subagents":[{"name":"coder","description":"Codes"}],`+
-			`"workflows":[{"id":"fix","description":"Fixes bugs"}]},"isError":false}`,
-		nil, mo.Some(false),
-	))
-
-	codexProj.Apply(makeToolEvent(
-		3, 1, execution.ToolCall, "mcp__subfleet__subagent_list", "cx-list", "", "", nil, mo.None[bool](),
-	))
-	cxListOut := codexProj.Apply(makeToolEvent(
-		4, 1, execution.ToolResult, "mcp__subfleet__subagent_list", "cx-list", "",
-		`{"content":[{"type":"text","text":"listed"}],`+
-			`"structuredContent":{"subagents":[{"name":"reviewer","description":"Reviews"}]}}`,
-		nil, mo.Some(false),
-	))
-
-	codexProj.Apply(makeToolEvent(
-		5, 1, execution.ToolCall, "mcp__subfleet__subagent_start", "cx-start", "", "",
-		map[string]any{"subagent": "coder", "description": "Start coder"},
-		mo.None[bool](),
-	))
-	cxStartOut := codexProj.Apply(makeToolEvent(
-		6, 1, execution.ToolResult, "mcp__subfleet__subagent_start", "cx-start", "",
-		`{"content":[{"type":"text","text":"started"}],`+
-			`"structuredContent":{"session_id":"sf-cx-1"}}`,
-		nil, mo.Some(false),
-	))
-
-	codexProj.Apply(makeToolEvent(
-		7, 1, execution.ToolCall, "mcp__subfleet__subagent_status", "cx-status", "", "", nil, mo.None[bool](),
-	))
-	cxStatusOut := codexProj.Apply(makeToolEvent(
-		8, 1, execution.ToolResult, "mcp__subfleet__subagent_status", "cx-status", "",
-		`{"content":[{"type":"text","text":"status"}],`+
-			`"structuredContent":{"sessions":[{"session_id":"sf-cx-2","subagent":"investigator",`+
-			`"description":"Investigate","status":"running","outcome":""}]}}`,
-		nil, mo.Some(false),
-	))
-
-	codexProj.Apply(makeToolEvent(
-		9, 1, execution.ToolCall, "mcp__subfleet__subagent_wait", "cx-wait", "", "", nil, mo.None[bool](),
-	))
-	cxWaitOut := codexProj.Apply(makeToolEvent(
-		10, 1, execution.ToolResult, "mcp__subfleet__subagent_wait", "cx-wait", "",
-		`{"content":[{"type":"text","text":"waited"}],`+
-			`"structuredContent":{"timed_out":true,`+
-			`"results":[{"session_id":"sf-cx-1","outcome":"completed","response":"done"}]}}`,
-		nil, mo.Some(false),
-	))
-
-	codexProj.Apply(makeToolEvent(
-		11, 1, execution.ToolCall, "mcp__subfleet__subagent_stop", "cx-stop", "", "", nil, mo.None[bool](),
-	))
-	cxStopOut := codexProj.Apply(makeToolEvent(
-		12, 1, execution.ToolResult, "mcp__subfleet__subagent_stop", "cx-stop", "",
-		`{"content":[{"type":"text","text":"stopped"}],`+
-			`"structuredContent":{"outcome":"stopped"}}`,
-		nil, mo.Some(false),
-	))
-
-	// Assert Codex structuredContent unwraps all six ops and learns roles.
-	cxInitSub, ok := cxInitOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.Empty(t, cxInitSub.RawResult)
-	require.Equal(t, []SubagentListItem{{Name: "coder", Description: "Codes"}}, cxInitSub.InitSubagents)
-	require.Equal(t, []SubagentWorkflowItem{{ID: "fix", Description: "Fixes bugs"}}, cxInitSub.AvailableWorkflows)
-
-	cxListSub, ok := cxListOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.True(t, cxListSub.ListParsed)
-	require.Equal(t, []SubagentListItem{{Name: "reviewer", Description: "Reviews"}}, cxListSub.ListItems)
-
-	cxStartSub, ok := cxStartOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.Equal(t, "sf-cx-1", cxStartSub.StartedID)
-	require.True(t, cxStartOut.RolesChanged)
-
-	cxStatusSub, ok := cxStatusOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.True(t, cxStatusSub.StatusParsed)
-	require.True(t, cxStatusOut.RolesChanged)
-	require.Equal(t, []SubagentStatusSession{{
-		ID:          "sf-cx-2",
-		Subagent:    "investigator",
-		Description: "Investigate",
-		Status:      "running",
-		Outcome:     "",
-	}}, cxStatusSub.Sessions)
-	require.Equal(t, map[string]string{
-		"sf-cx-1": "coder",
-		"sf-cx-2": "investigator",
-	}, codexProj.SubagentRoles())
-
-	cxWaitSub, ok := cxWaitOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.True(t, cxWaitSub.WaitParsed)
-	require.True(t, cxWaitSub.WaitTimeout)
-	require.Equal(t, []SubagentWaitResult{{
-		ID:       "sf-cx-1",
-		Outcome:  "completed",
-		Response: mo.Some("done"),
-	}}, cxWaitSub.WaitResults)
-
-	cxStopSub, ok := cxStopOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.Equal(t, "stopped", cxStopSub.StopOutcome)
-
-	// Arrange a projector for Pi details + content text-block envelopes.
-	var piProj Projector
-
-	// Act 2: Pi envelopes with content text JSON and non-null details (both metadata details and payload details).
-	piProj.Apply(makeToolEvent(
-		1, 1, execution.ToolCall, "mcp__subfleet__init", "pi-init", "", "", nil, mo.None[bool](),
-	))
-	piInitOut := piProj.Apply(makeToolEvent(
-		2, 1, execution.ToolResult, "mcp__subfleet__init", "pi-init", "",
-		`{"content":[{"type":"text","text":"{\"orchestrator_token\":\"sfo_pi_secret\",`+
-			`\"subagents\":[{\"name\":\"extractor\",\"description\":\"Extracts\"}],`+
-			`\"workflows\":[{\"id\":\"check\",\"description\":\"Checks\"}]}"}],"details":{"durationMs":15}}`,
-		nil, mo.Some(false),
-	))
-
-	piProj.Apply(makeToolEvent(
-		3, 1, execution.ToolCall, "mcp__subfleet__subagent_list", "pi-list", "", "", nil, mo.None[bool](),
-	))
-	piListOut := piProj.Apply(makeToolEvent(
-		4, 1, execution.ToolResult, "mcp__subfleet__subagent_list", "pi-list", "",
-		`{"content":[{"type":"text","text":"{\"subagents\":[{\"name\":\"coder\",\"description\":\"Codes\"}]}"}],`+
-			`"details":{"source":"mcp"}}`,
-		nil, mo.Some(false),
-	))
-
-	piProj.Apply(makeToolEvent(
-		5, 1, execution.ToolCall, "mcp__subfleet__subagent_start", "pi-start", "", "",
-		map[string]any{"subagent": "extractor"},
-		mo.None[bool](),
-	))
-	piStartOut := piProj.Apply(makeToolEvent(
-		6, 1, execution.ToolResult, "mcp__subfleet__subagent_start", "pi-start", "",
-		`{"content":[{"type":"text","text":"{\"session_id\":\"sf-pi-1\"}"}],"details":{"durationMs":8}}`,
-		nil, mo.Some(false),
-	))
-
-	piProj.Apply(makeToolEvent(
-		7, 1, execution.ToolCall, "mcp__subfleet__subagent_status", "pi-status", "", "", nil, mo.None[bool](),
-	))
-	piStatusOut := piProj.Apply(makeToolEvent(
-		8, 1, execution.ToolResult, "mcp__subfleet__subagent_status", "pi-status", "",
-		`{"content":[{"type":"text","text":"ok"}],`+
-			`"details":{"sessions":[{"session_id":"sf-pi-2","subagent":"reviewer",`+
-			`"description":"Review","status":"idle","outcome":"completed"}]}}`,
-		nil, mo.Some(false),
-	))
-
-	piProj.Apply(makeToolEvent(
-		9, 1, execution.ToolCall, "mcp__subfleet__subagent_wait", "pi-wait", "", "", nil, mo.None[bool](),
-	))
-	piWaitOut := piProj.Apply(makeToolEvent(
-		10, 1, execution.ToolResult, "mcp__subfleet__subagent_wait", "pi-wait", "",
-		`{"content":[{"type":"text","text":"{\"timed_out\":false,`+
-			`\"results\":[{\"session_id\":\"sf-pi-1\",\"outcome\":\"completed\",\"response\":\"ok\"}]}"}],`+
-			`"details":{"durationMs":20}}`,
-		nil, mo.Some(false),
-	))
-
-	piProj.Apply(makeToolEvent(
-		11, 1, execution.ToolCall, "mcp__subfleet__subagent_stop", "pi-stop", "", "", nil, mo.None[bool](),
-	))
-	piStopOut := piProj.Apply(makeToolEvent(
-		12, 1, execution.ToolResult, "mcp__subfleet__subagent_stop", "pi-stop", "",
-		`{"content":[{"type":"text","text":"{\"outcome\":\"already_stopped\"}"}],"details":{"durationMs":3}}`,
-		nil, mo.Some(false),
-	))
-
-	// Assert Pi envelopes unwrap all six ops and learn roles from start and status.
-	piInitSub, ok := piInitOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.Empty(t, piInitSub.RawResult)
-	require.Equal(t, []SubagentListItem{{Name: "extractor", Description: "Extracts"}}, piInitSub.InitSubagents)
-	require.Equal(t, []SubagentWorkflowItem{{ID: "check", Description: "Checks"}}, piInitSub.AvailableWorkflows)
-
-	piListSub, ok := piListOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.True(t, piListSub.ListParsed)
-	require.Equal(t, []SubagentListItem{{Name: "coder", Description: "Codes"}}, piListSub.ListItems)
-
-	piStartSub, ok := piStartOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.Equal(t, "sf-pi-1", piStartSub.StartedID)
-	require.True(t, piStartOut.RolesChanged)
-
-	piStatusSub, ok := piStatusOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.True(t, piStatusSub.StatusParsed)
-	require.True(t, piStatusOut.RolesChanged)
-	require.Equal(t, map[string]string{
-		"sf-pi-1": "extractor",
-		"sf-pi-2": "reviewer",
-	}, piProj.SubagentRoles())
-
-	piWaitSub, ok := piWaitOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.True(t, piWaitSub.WaitParsed)
-	require.False(t, piWaitSub.WaitTimeout)
-	require.Equal(t, []SubagentWaitResult{{
-		ID:       "sf-pi-1",
-		Outcome:  "completed",
-		Response: mo.Some("ok"),
-	}}, piWaitSub.WaitResults)
-
-	piStopSub, ok := piStopOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.Equal(t, "already_stopped", piStopSub.StopOutcome)
-
-	// Act 3: envelopes missing expected keys keep Parsed flags false; isError envelopes mark call failed.
-	var edgeProj Projector
-	edgeProj.Apply(makeToolEvent(1, 1, execution.ToolCall, "subagent_list", "e-list", "", "", nil, mo.None[bool]()))
-	unparsedList := edgeProj.Apply(makeToolEvent(
-		2, 1, execution.ToolResult, "subagent_list", "e-list", "",
-		`{"content":[{"type":"text","text":"plain text without json"}]}`,
-		nil, mo.Some(false),
-	))
-	edgeProj.Apply(makeToolEvent(3, 1, execution.ToolCall, "subagent_wait", "e-wait", "", "", nil, mo.None[bool]()))
-	unparsedWait := edgeProj.Apply(makeToolEvent(
-		4, 1, execution.ToolResult, "subagent_wait", "e-wait", "",
-		`{"content":[{"type":"text","text":"{\"unexpected\":true}"}]}`,
-		nil, mo.Some(false),
-	))
-	edgeProj.Apply(makeToolEvent(5, 1, execution.ToolCall, "subagent_status", "e-status", "", "", nil, mo.None[bool]()))
-	unparsedStatus := edgeProj.Apply(makeToolEvent(
-		6, 1, execution.ToolResult, "subagent_status", "e-status", "",
-		`{"details":{"unrelated":1}}`,
-		nil, mo.Some(false),
-	))
-	edgeProj.Apply(makeToolEvent(7, 1, execution.ToolCall, "subagent_stop", "e-err", "", "", nil, mo.None[bool]()))
-	envErrOut := edgeProj.Apply(makeToolEvent(
-		8, 1, execution.ToolResult, "subagent_stop", "e-err", "",
-		`{"content":[{"type":"text","text":"{\"error\":\"session not found\"}"}],"isError":true}`,
-		nil, mo.Some(false),
-	))
-
-	// Assert Parsed flags remain false when expected keys are missing, and isError envelope fails cleanly.
-	unparsedListSub, ok := unparsedList.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.False(t, unparsedListSub.ListParsed)
-
-	unparsedWaitSub, ok := unparsedWait.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.False(t, unparsedWaitSub.WaitParsed)
-
-	unparsedStatusSub, ok := unparsedStatus.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.False(t, unparsedStatusSub.StatusParsed)
-
-	envErrSub, ok := envErrOut.Patches[0].Entry.Subagent.Get()
-	require.True(t, ok)
-	require.Equal(t, SubagentFailed, envErrSub.State)
-	require.Equal(t, "session not found", envErrSub.ErrorText)
-	require.Equal(t, StatusFailure, envErrOut.Patches[0].Entry.Status)
+	// Act on a canonical list with an envelope but no normalized payload.
+	list := p.Apply(makeToolEvent(3, 1, execution.ToolResult, "subagent_list", "list", "",
+		`{"structuredContent":{"subagents":[]}}`, nil, mo.Some(false)))
+	// Assert the projector does not parse a client envelope.
+	require.False(t, list.Patches[0].Entry.Subagent.MustGet().ListParsed)
 }
 
 // TestSubagentWaitTimeoutSecondsPreservedNumber verifies floatArg parses jsontext.Value numbers decoded

@@ -11,6 +11,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
 func makeWorkflowEvent(seq, prompt int64, kind workflow.EventKind) execution.HistoryEvent {
@@ -47,15 +48,19 @@ func TestWorkflowMultiPatchSuppressesToolAndAppendsCard(t *testing.T) {
 	// Arrange a workflow_transition tool call followed by the matching EventWorkflow.
 	var p Projector
 	call := makeToolEvent(
-		1, 1, execution.ToolCall, "mcp_subfleet_workflow_transition", "tc-1", "", "", nil, mo.None[bool](),
+		1, 1, execution.ToolCall, "workflow_transition", "tc-1", "", "", nil, mo.None[bool](),
 	)
+	call.Facts.ToolServer = mo.Some("subfleet")
 	p.Apply(call)
+	foreign := makeToolEvent(2, 1, execution.ToolCall, "workflow_transition", "foreign", "", "", nil, mo.None[bool]())
+	foreign.Facts.ToolServer = mo.Some("other")
+	p.Apply(foreign)
 	reflowBefore := p.ReflowRevision()
 
 	// Act by applying EventWorkflow(EventTransition).
-	res := p.Apply(makeWorkflowEvent(2, 1, workflow.EventTransition))
+	res := p.Apply(makeWorkflowEvent(3, 1, workflow.EventTransition))
 
-	// Assert two patches: update index 0 with Hidden=true, then append index 1 as Workflow.
+	// Assert only the canonical Subfleet call is hidden and the workflow card is appended.
 	require.Len(t, res.Patches, 2)
 	require.Equal(t, PatchUpdate, res.Patches[0].Op)
 	require.Equal(t, 0, res.Patches[0].Entry.Index)
@@ -63,7 +68,8 @@ func TestWorkflowMultiPatchSuppressesToolAndAppendsCard(t *testing.T) {
 	require.True(t, res.Patches[0].Entry.Hidden)
 
 	require.Equal(t, PatchAppend, res.Patches[1].Op)
-	require.Equal(t, 1, res.Patches[1].Entry.Index)
+	require.Equal(t, 2, res.Patches[1].Entry.Index)
+	require.False(t, p.Entries()[1].Hidden)
 	require.Equal(t, Workflow, res.Patches[1].Entry.Kind)
 	require.Equal(t, StatusInfo, res.Patches[1].Entry.Status)
 	require.False(t, res.Patches[1].Entry.Hidden)
@@ -82,10 +88,11 @@ func TestOrphanWorkflowToolResultEmitsSingleHiddenPatch(t *testing.T) {
 
 	// Act by applying an orphan OutputToolResult for workflow_exit with no prior ToolCall.
 	orphan := makeToolEvent(
-		2, 1, execution.ToolResult, "mcp_subfleet_workflow_exit", "orphan-id", "", "ok",
+		2, 1, execution.ToolResult, "workflow_exit", "orphan-id", "", "ok",
 		map[string]any{"orchestrator_token": "sfo_drop_me", "reason": "done"},
 		mo.Some(false),
 	)
+	orphan.Facts.ToolServer = mo.Some("subfleet")
 	res := p.Apply(orphan)
 
 	// Assert a single PatchAppend with final Hidden=true and orchestrator_token stripped.
@@ -95,4 +102,76 @@ func TestOrphanWorkflowToolResultEmitsSingleHiddenPatch(t *testing.T) {
 	require.Equal(t, Tool, res.Patches[0].Entry.Kind)
 	require.True(t, res.Patches[0].Entry.Hidden)
 	require.Equal(t, []ToolArgument{{Key: "reason", Value: "done"}}, res.Patches[0].Entry.ToolArgs)
+}
+
+// TestWorkflowLateFailureReassigns verifies a tentative match is revoked and reassigned in the same patch batch.
+func TestWorkflowLateFailureReassigns(t *testing.T) {
+	t.Parallel()
+	// Arrange a committed effect followed by two compatible native observations.
+	var p Projector
+	p.Apply(makeWorkflowEvent(1, 1, workflow.EventTransition))
+	for i, id := range []string{"first", "second"} {
+		call := makeToolEvent(int64(i)+2, 1, execution.ToolCall, "workflow_transition", id, "", "",
+			map[string]any{"run_id": "run-1", "to": "done", "revision": 1}, mo.None[bool]())
+		call.Facts.ToolServer = mo.Some("subfleet")
+		p.Apply(call)
+	}
+	require.True(t, p.Entries()[1].Hidden)
+	require.False(t, p.Entries()[2].Hidden)
+
+	// Act by settling the originally matched call as failed while the other is still pending.
+	failed := p.Apply(makeToolEvent(4, 1, execution.ToolResult, "", "first", "", "stale revision", nil, mo.Some(true)))
+	// Assert both updates share the original stable indices and only the other call is hidden.
+	require.Len(t, failed.Patches, 2)
+	require.Equal(t, PatchUpdate, failed.Patches[0].Op)
+	require.Equal(t, 2, failed.Patches[0].Entry.Index)
+	require.True(t, failed.Patches[0].Entry.Hidden)
+	require.Equal(t, 1, failed.Patches[1].Entry.Index)
+	require.False(t, failed.Patches[1].Entry.Hidden)
+	require.Equal(t, "stale revision", failed.Patches[1].Entry.Result)
+
+	// Act by settling the remaining matched call successfully.
+	settled := p.Apply(makeToolEvent(5, 1, execution.ToolResult, "", "second", "", "ok", nil, mo.Some(false)))
+	// Assert no extra entry is appended and the result preserves its matched visibility.
+	require.Len(t, settled.Patches, 1)
+	require.Equal(t, 2, settled.Patches[0].Entry.Index)
+	require.True(t, settled.Patches[0].Entry.Hidden)
+}
+
+// TestWorkflowReadLateIdentity verifies a normalized result reclassifies an unknown call in place.
+func TestWorkflowReadLateIdentity(t *testing.T) {
+	t.Parallel()
+	// Arrange a call with arguments but no canonical server and a result with identity but no arguments.
+	var p Projector
+	call := makeToolEvent(1, 1, execution.ToolCall, "read", "read", "", "",
+		map[string]any{"cwd": "/repo"}, mo.None[bool]())
+	result := makeToolEvent(
+		2,
+		1,
+		execution.ToolResult,
+		"workflow_find",
+		"read",
+		"",
+		"raw envelope",
+		nil,
+		mo.Some(false),
+	)
+	result.Facts.ToolServer = mo.Some("subfleet")
+	result.Facts.ToolOutput = mo.Some(`{"runs":[]}`)
+	// Act by applying the call and settling it with the late identity.
+	first := p.Apply(call)
+	out := p.Apply(result)
+	// Assert the normalized payload is used and the argument and index survive reclassification.
+	require.Equal(t, Tool, first.Patches[0].Entry.Kind)
+	require.Len(t, out.Patches, 1)
+	patch := out.Patches[0]
+	require.Equal(t, PatchUpdate, patch.Op)
+	require.Equal(t, first.Patches[0].Entry.Index, patch.Entry.Index)
+	require.Equal(t, Workflow, patch.Entry.Kind)
+	require.Equal(t, StatusInfo, patch.Entry.Status)
+	read := patch.Entry.WorkflowCall.MustGet()
+	require.Equal(t, subfleetmcp.Succeeded, read.State)
+	require.NotNil(t, read.Runs)
+	require.Empty(t, read.Runs)
+	require.Equal(t, "/repo", read.CWD)
 }

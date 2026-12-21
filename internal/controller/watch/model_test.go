@@ -353,15 +353,17 @@ func watchTestSession(id string, seq int64) viewdata.Session {
 // watchTestAnswerEntry supplies a projected assistant answer entry for model tests.
 func watchTestAnswerEntry(answer string) viewdata.Entry {
 	return viewdata.Entry{
-		Kind:       viewdata.AnswerEntry,
-		Title:      "●  Assistant",
-		Settlement: "",
-		Detail:     answer,
-		Result:     "",
-		Args:       nil,
-		Workflow:   mo.None[viewdata.WorkflowEvent](),
-		Subagent:   mo.None[viewdata.SubagentCall](),
-		Hidden:     false,
-		Status:     viewdata.StatusAssistant,
+		Kind:         viewdata.AnswerEntry,
+		Title:        "●  Assistant",
+		ToolServer:   "",
+		WorkflowCall: mo.None[viewdata.WorkflowCall](),
+		Settlement:   "",
+		Detail:       answer,
+		Result:       "",
+		Args:         nil,
+		Workflow:     mo.None[viewdata.WorkflowEvent](),
+		Subagent:     mo.None[viewdata.SubagentCall](),
+		Hidden:       false,
+		Status:       viewdata.StatusAssistant,
 	}
 }

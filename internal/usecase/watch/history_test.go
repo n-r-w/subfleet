@@ -65,7 +65,8 @@ func TestHistoryRevisionsAndTokenRedaction(t *testing.T) {
 	var call execution.HistoryEvent
 	call.Kind, call.PromptNumber = execution.Output, 1
 	call.Facts.OutputKind = mo.Some(execution.ToolCall)
-	call.Facts.ToolName = mo.Some("mcp_subfleet_workflow_transition")
+	call.Facts.ToolName = mo.Some("workflow_transition")
+	call.Facts.ToolServer = mo.Some("subfleet")
 	call.Facts.ToolCallID = mo.Some("t-1")
 	call.Facts.ToolArgs = map[string]any{
 		"orchestrator_token": "sfo_secret",

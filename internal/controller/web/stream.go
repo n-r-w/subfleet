@@ -162,7 +162,11 @@ func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 	switch event.Kind {
 	case StreamEventTaskActivity:
 		item := event.Activity.OrEmpty()
-		return formatSSEFrame(strconv.FormatInt(item.Cursor, 10), string(event.Kind), mapTaskActivity(&item))
+		id := ""
+		if !item.Update {
+			id = strconv.FormatInt(item.Cursor, 10)
+		}
+		return formatSSEFrame(id, string(event.Kind), mapTaskActivity(&item))
 	case StreamEventTaskChanged, StreamEventTaskReset:
 		return formatSSEFrame("", string(event.Kind), struct{}{})
 	case StreamEventTasksDeleted:

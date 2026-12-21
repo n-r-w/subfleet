@@ -14,6 +14,7 @@ import (
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
@@ -26,23 +27,25 @@ func sessionOrigin(id string) webcontroller.FileOrigin {
 
 func fileEntry(kind transcript.EntryKind, body string, args []transcript.ToolArgument) transcript.Entry {
 	return transcript.Entry{
-		Index:      0,
-		Kind:       kind,
-		Hidden:     false,
-		TurnNumber: 1,
-		CreatedAt:  time.Time{},
-		Settlement: "",
-		EventKind:  "",
-		Outcome:    "",
-		ToolName:   "",
-		ToolState:  "",
-		Text:       body,
-		Detail:     "",
-		Result:     "",
-		ToolArgs:   args,
-		Workflow:   mo.None[workflow.Event](),
-		Subagent:   mo.None[transcript.SubagentCall](),
-		Status:     transcript.StatusSuccess,
+		Index:        0,
+		Kind:         kind,
+		Hidden:       false,
+		TurnNumber:   1,
+		CreatedAt:    time.Time{},
+		Settlement:   "",
+		EventKind:    "",
+		Outcome:      "",
+		ToolName:     "",
+		ToolServer:   "",
+		WorkflowCall: mo.None[subfleetmcp.WorkflowCall](),
+		ToolState:    "",
+		Text:         body,
+		Detail:       "",
+		Result:       "",
+		ToolArgs:     args,
+		Workflow:     mo.None[workflow.Event](),
+		Subagent:     mo.None[transcript.SubagentCall](),
+		Status:       transcript.StatusSuccess,
 	}
 }
 
@@ -175,7 +178,7 @@ func TestToolLinks(t *testing.T) {
 	entry := fileEntry(transcript.Tool, "", []transcript.ToolArgument{
 		{Key: "File_Path", Value: "50%20report.md:5"},
 		{Key: "target-files", Value: "[\n \"x\", \"/z\", \"x\"\n]"},
-		{Key: "changes", Value: `[{"kind":"change","path":"new.go#L2"},{"path":"*.go"}]`},
+		{Key: "paths", Value: `["new.go#L2","with \"quotes\".go"]`},
 		{Key: "Query", Value: "file:///x%20y"},
 		{Key: "path", Value: "[id]/page.tsx"},
 		{Key: "file", Value: "[notes].md"},
@@ -193,10 +196,10 @@ func TestToolLinks(t *testing.T) {
 		{Key: "path", Value: "javascript:x"},
 		{Key: "path", Value: "/trailing\n"},
 		{Key: "filepaths", Value: `["","\r","*","https://example.org"]`},
-		{Key: "changes", Value: `[{"path":false},{"kind":"edit"}]`},
+		{Key: "changes", Value: `[{"path":"ignored.go"},{"kind":"edit"}]`},
 	})
 	for _, path := range []string{
-		"/cwd/50%20report.md", "/cwd/x", "/z", "/cwd/new.go", "/x y",
+		"/cwd/50%20report.md", "/cwd/x", "/z", "/cwd/new.go", `/cwd/with "quotes".go`, "/x y",
 		"/cwd/[id]/page.tsx", "/cwd/[notes].md", "/cwd/[bad",
 	} {
 		grants.EXPECT().IssueGrant(sessionOrigin("s"), path).Return(path)
@@ -214,7 +217,9 @@ func TestToolLinks(t *testing.T) {
 	}
 	require.Equal(t, mo.Some(5), got.ToolArgs[0].FileLinks[0].LineStart)
 	require.Len(t, got.ToolArgs[1].FileLinks, 2)
+	require.Len(t, got.ToolArgs[2].FileLinks, 2)
 	require.Equal(t, "new.go#L2", got.ToolArgs[2].FileLinks[0].RawTarget)
+	require.Equal(t, `with "quotes".go`, got.ToolArgs[2].FileLinks[1].RawTarget)
 	require.Equal(t, "/x y", got.ToolArgs[3].FileLinks[0].Token)
 	for i, path := range []string{"[id]/page.tsx", "[notes].md", "[bad"} {
 		require.Len(t, got.ToolArgs[i+4].FileLinks, 1)

@@ -18,6 +18,93 @@ const (
 	workflowReplaceArrow = " → "
 )
 
+// workflowCall renders a workflow read without exposing internal run identity or revision.
+func workflowCall(p *theme.Theme, call *viewdata.WorkflowCall, width int, expand bool) []string {
+	const (
+		pending        = "pending"
+		failed         = "failed"
+		runCount       = "%d matching runs"
+		singleRun      = "1 matching run"
+		workflowCount  = "%d available workflows"
+		singleWorkflow = "1 available workflow"
+	)
+	label := workflowIcon + theme.SingleLine(call.Op)
+	tone := theme.ToneAccent
+	switch call.State {
+	case pending:
+		label += workflowStageSep + pending
+	case failed:
+		label += workflowStageSep + failed
+		tone = theme.ToneFailure
+	default:
+		switch {
+		case len(call.Runs) == 1:
+			label += workflowStageSep + singleRun
+		case call.Runs != nil:
+			label += workflowStageSep + fmt.Sprintf(runCount, len(call.Runs))
+		case len(call.Workflows) == 1:
+			label += workflowStageSep + singleWorkflow
+		case call.Workflows != nil:
+			label += workflowStageSep + fmt.Sprintf(workflowCount, len(call.Workflows))
+		case call.WorkflowID != "":
+			label += workflowStageSep + theme.SingleLine(call.WorkflowID)
+		}
+	}
+	rows := []string{" " + theme.Bold(p.Tint(label, tone))}
+	if expand {
+		rows = append(rows, workflowCallDetails(p, call, width, tone)...)
+	}
+	for i, line := range rows {
+		rows[i] = p.Fill(line, width, theme.ToneToolBackground)
+	}
+	return rows
+}
+
+// workflowCallDetails lists only actionable stage, directory, result and diagnostic information.
+func workflowCallDetails(p *theme.Theme, call *viewdata.WorkflowCall, width int, tone theme.Tone) []string {
+	const stagePrefix, directoryPrefix, reasonPrefix = "Stage: ", "Directory: ", "Reason: "
+	rows := p.DetailRows(theme.Clean(call.ErrorText), width, tone)
+	if call.StageID != "" {
+		stage := theme.SingleLine(call.StageID)
+		if call.StageSummary != "" {
+			stage += workflowStageSep + theme.SingleLine(call.StageSummary)
+		}
+		rows = append(rows, p.DetailRows(stagePrefix+stage, width, theme.ToneText)...)
+	}
+	if call.RunStatus != "" {
+		rows = append(rows, p.DetailRows(theme.SingleLine(call.RunStatus), width, theme.ToneMuted)...)
+	}
+	if call.Reason != "" {
+		rows = append(rows, p.DetailRows(reasonPrefix+theme.Clean(call.Reason), width, theme.ToneText)...)
+	}
+	if call.CWD != "" {
+		rows = append(rows, p.DetailRows(directoryPrefix+theme.SingleLine(call.CWD), width, theme.ToneMuted)...)
+	}
+	rows = append(rows, workflowReadItems(p, call.Runs, width)...)
+	rows = append(rows, workflowReadItems(p, call.Workflows, width)...)
+	if call.RawResult != "" {
+		rows = append(rows, p.DetailRows(theme.Clean(call.RawResult), width, theme.ToneText)...)
+	}
+	return rows
+}
+
+// workflowReadItems presents candidates and definitions using their user-facing labels.
+func workflowReadItems(p *theme.Theme, items []viewdata.WorkflowReadItem, width int) []string {
+	rows := make([]string, 0, len(items))
+	for _, item := range items {
+		var line strings.Builder
+		line.WriteString(theme.SingleLine(item.WorkflowID))
+		for _, detail := range []string{item.StageID, item.Description, item.CWD} {
+			if detail != "" {
+				line.WriteString(workflowStageSep)
+				line.WriteString(theme.SingleLine(detail))
+			}
+		}
+		rows = append(rows, p.DetailRows(line.String(), width, theme.ToneText)...)
+	}
+	return rows
+}
+
 // workflowEventTone maps a workflow lifecycle kind to a palette tone.
 func workflowEventTone(kind viewdata.WorkflowEventKind) theme.Tone {
 	switch kind {

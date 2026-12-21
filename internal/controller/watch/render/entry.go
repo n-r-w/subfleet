@@ -53,6 +53,9 @@ func Entry(
 		}
 		return rows
 	case viewdata.WorkflowEntry:
+		if call, ok := e.WorkflowCall.Get(); ok {
+			return workflowCall(p, &call, width, expand)
+		}
 		ev, ok := e.Workflow.Get()
 		if !ok {
 			return nil

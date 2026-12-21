@@ -17,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
@@ -70,7 +71,7 @@ func makeHistoryFacts(
 	toolArgs map[string]any,
 ) execution.HistoryFacts {
 	return execution.HistoryFacts{
-		ToolServer:       mo.None[string](),
+		ToolServer:       mo.TupleToOption("subfleet", toolName.OrEmpty() == "subagent_status"),
 		ToolOutput:       mo.None[string](),
 		StoppedBy:        mo.None[string](),
 		BackendID:        mo.None[string](),
@@ -260,7 +261,7 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 				HasMore:        false,
 				Sessions: []SessionRecord{
 					{
-						Waiting: false, LegacyToolSeq: 0,
+						Waiting: false,
 						View: makeSessionView(
 							"sf-1", "loc-1", "coder", "task 1", execution.Running, 3, false,
 							mo.None[execution.Outcome](), mo.None[string](), mo.Some(committedErr),
@@ -286,7 +287,7 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 						Launch:             driver.SavedLaunch{},
 					},
 					{
-						Waiting: false, LegacyToolSeq: 0,
+						Waiting: false,
 						View: makeSessionView(
 							"sf-2", "loc-2", "reviewer", "task 2", execution.Idle, 2, false,
 							mo.Some(execution.Completed), mo.None[string](), mo.None[execution.FailureError](),
@@ -378,8 +379,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 		},
 		Actions: nil,
 		Record: SessionRecord{
-			Waiting:       false,
-			LegacyToolSeq: 3,
+			Waiting: false,
 			View: makeSessionView(
 				"sf-1", "loc-1", "coder", "implement feature", execution.Idle, 3, true,
 				mo.Some(execution.Completed), mo.Some(""), mo.None[execution.FailureError](),
@@ -440,7 +440,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 			CreatedAt:    now.Add(-8 * time.Second),
 			Facts: makeHistoryFacts(
 				mo.None[string](), mo.Some(execution.ToolCall),
-				mo.None[string](), mo.Some("subagent_start"), mo.Some("tc-1"),
+				mo.None[string](), mo.Some("subagent_status"), mo.Some("tc-1"),
 				map[string]any{
 					"subagent":           "investigator",
 					"description":        "inspect",
@@ -463,7 +463,8 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 			CreatedAt:    now.Add(-7 * time.Second),
 			Facts: makeHistoryFacts(
 				mo.None[string](), mo.Some(execution.ToolResult),
-				mo.Some(`{"session_id":"sf-child-1"}`), mo.Some("subagent_start"), mo.Some("tc-1"), nil,
+				mo.Some(`{"sessions":[{"session_id":"sf-child-1","subagent":"investigator","status":"running"}]}`),
+				mo.Some("subagent_status"), mo.Some("tc-1"), nil,
 			),
 		},
 	}, nil)
@@ -508,7 +509,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	require.Equal(t, "hello world file:///notes.md ~/home.md", detail.Entries[0].Text)
 	require.Equal(t, "subagent", detail.Entries[1].Kind)
 	require.True(t, detail.Entries[1].Subagent.IsSome())
-	require.Equal(t, "sf-child-1", detail.Entries[1].Subagent.MustGet().StartedID)
+	require.Equal(t, "sf-child-1", detail.Entries[1].Subagent.MustGet().Sessions[0].ID)
 }
 
 // TestMapTranscriptEntryPreservesAllSubagentAndToolFields verifies full mapping of tool args and 24 subagent fields.
@@ -517,21 +518,23 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 	// Arrange a transcript.Entry with tool args and all SubagentCall collections populated.
 	now := time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC)
 	src := transcript.Entry{
-		Index:      4,
-		Kind:       transcript.Subagent,
-		Hidden:     false,
-		TurnNumber: 2,
-		CreatedAt:  now,
-		Settlement: transcript.SettlementInterrupted,
-		EventKind:  execution.Output,
-		Outcome:    execution.Stopped,
-		ToolName:   "subagent_wait",
-		ToolState:  transcript.ToolSucceeded,
-		Text:       "text",
-		Detail:     "detail",
-		Result:     "result",
-		ToolArgs:   []transcript.ToolArgument{{Key: "mode", Value: "all"}},
-		Workflow:   mo.None[workflow.Event](),
+		Index:        4,
+		Kind:         transcript.Subagent,
+		Hidden:       false,
+		TurnNumber:   2,
+		CreatedAt:    now,
+		Settlement:   transcript.SettlementInterrupted,
+		EventKind:    execution.Output,
+		Outcome:      execution.Stopped,
+		ToolName:     "subagent_wait",
+		ToolServer:   "",
+		WorkflowCall: mo.None[subfleetmcp.WorkflowCall](),
+		ToolState:    transcript.ToolSucceeded,
+		Text:         "text",
+		Detail:       "detail",
+		Result:       "result",
+		ToolArgs:     []transcript.ToolArgument{{Key: "mode", Value: "all"}},
+		Workflow:     mo.None[workflow.Event](),
 		Subagent: mo.Some(transcript.SubagentCall{
 			Op:              transcript.SubagentOpWait,
 			State:           transcript.SubagentSucceeded,
@@ -608,8 +611,7 @@ func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 
 	// Act by inspecting launch on a corrupted record and calling ListProjects on repo error.
 	sel := svc.inspectLaunch(t.Context(), &SessionRecord{
-		Waiting:       false,
-		LegacyToolSeq: 0,
+		Waiting: false,
 		View: makeSessionView(
 			"sf-bad", "", "", "", execution.Idle, 0, false,
 			mo.None[execution.Outcome](), mo.None[string](), mo.None[execution.FailureError](),

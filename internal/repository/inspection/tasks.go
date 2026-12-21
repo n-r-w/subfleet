@@ -166,7 +166,7 @@ func (s *Service) ReadTask(
 	if err != nil {
 		return webmonitor.TaskRecord{}, false, err
 	}
-	timeline, more, err := taskTimeline(ctx, tx, query)
+	timeline, err := taskTimeline(ctx, tx, query)
 	if err != nil {
 		return webmonitor.TaskRecord{}, false, err
 	}
@@ -175,7 +175,6 @@ func (s *Service) ReadTask(
 		Sessions:  sessions,
 		Workflows: runs,
 		Timeline:  timeline,
-		HasMore:   more,
 	}, true, nil
 }
 

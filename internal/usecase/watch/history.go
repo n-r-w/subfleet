@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/watch/viewdata"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
@@ -81,16 +82,18 @@ func (h *history) Apply(event *execution.HistoryEvent) {
 // mapTranscriptEntry converts one semantic transcript entry into a watch viewdata entry.
 func mapTranscriptEntry(e *transcript.Entry) viewdata.Entry {
 	out := viewdata.Entry{
-		Kind:       viewdata.PlainEntry,
-		Title:      "",
-		Settlement: e.Settlement,
-		Detail:     e.Detail,
-		Result:     e.Result,
-		Args:       nil,
-		Workflow:   mo.None[viewdata.WorkflowEvent](),
-		Subagent:   mo.None[viewdata.SubagentCall](),
-		Hidden:     e.Hidden,
-		Status:     mapEntryStatus(e.Status),
+		Kind:         viewdata.PlainEntry,
+		Title:        "",
+		ToolServer:   e.ToolServer,
+		Settlement:   e.Settlement,
+		Detail:       e.Detail,
+		Result:       e.Result,
+		Args:         nil,
+		Workflow:     mo.None[viewdata.WorkflowEvent](),
+		WorkflowCall: mo.None[viewdata.WorkflowCall](),
+		Subagent:     mo.None[viewdata.SubagentCall](),
+		Hidden:       e.Hidden,
+		Status:       mapEntryStatus(e.Status),
 	}
 	switch e.Kind {
 	case transcript.Prompt:
@@ -111,6 +114,7 @@ func mapTranscriptEntry(e *transcript.Entry) viewdata.Entry {
 	case transcript.Workflow:
 		out.Kind = viewdata.WorkflowEntry
 		out.Workflow = mapDomainWorkflowOption(e.Workflow)
+		out.WorkflowCall = mapWorkflowCall(e.WorkflowCall)
 	case transcript.Thinking,
 		transcript.Diagnostic,
 		transcript.SessionStarted,
@@ -156,16 +160,77 @@ func mapPlainEntryContent(e *transcript.Entry) (title, detail string) {
 
 // formatToolTitle formats the tool row heading according to its execution state.
 func formatToolTitle(e *transcript.Entry) string {
+	const qualifiedTool = "%s/%s"
+	name := e.ToolName
+	if e.ToolServer != "" && !subfleetmcp.IsSubfleet(e.ToolServer) {
+		name = fmt.Sprintf(qualifiedTool, e.ToolServer, name)
+	}
 	switch e.ToolState {
 	case transcript.ToolSucceeded:
-		return fmt.Sprintf(toolSucceeded, e.ToolName)
+		return fmt.Sprintf(toolSucceeded, name)
 	case transcript.ToolFailed:
-		return fmt.Sprintf(toolFailed, e.ToolName)
+		return fmt.Sprintf(toolFailed, name)
 	case transcript.ToolPending:
-		return fmt.Sprintf(toolWaiting, e.ToolName)
-	default:
-		return fmt.Sprintf(toolWaiting, e.ToolName)
+		return fmt.Sprintf(toolWaiting, name)
 	}
+	return fmt.Sprintf(toolWaiting, name)
+}
+
+// mapWorkflowCall passes only user-facing structured fields to the terminal renderer.
+func mapWorkflowCall(value mo.Option[subfleetmcp.WorkflowCall]) mo.Option[viewdata.WorkflowCall] {
+	call, ok := value.Get()
+	if !ok {
+		return mo.None[viewdata.WorkflowCall]()
+	}
+	var runs, definitions []viewdata.WorkflowReadItem
+	if call.Runs != nil {
+		runs = make([]viewdata.WorkflowReadItem, 0, len(call.Runs))
+		for _, run := range call.Runs {
+			runs = append(runs, viewdata.WorkflowReadItem{
+				WorkflowID:  run.WorkflowID,
+				StageID:     run.StageID,
+				CWD:         run.CWD,
+				Description: run.Description,
+			})
+		}
+	}
+	if call.Workflows != nil {
+		definitions = make([]viewdata.WorkflowReadItem, 0, len(call.Workflows))
+		for _, def := range call.Workflows {
+			definitions = append(definitions, viewdata.WorkflowReadItem{
+				WorkflowID:  def.ID,
+				StageID:     "",
+				CWD:         "",
+				Description: def.Description,
+			})
+		}
+	}
+	return mo.Some(viewdata.WorkflowCall{
+		Op:           string(call.Op),
+		State:        string(call.State),
+		WorkflowID:   call.WorkflowID,
+		StageID:      call.StageID,
+		StageSummary: call.StageSummary,
+		RunStatus:    call.RunStatus,
+		Reason:       call.Reason,
+		CWD:          call.CWD,
+		Runs:         runs,
+		Workflows:    definitions,
+		ErrorText:    call.ErrorText,
+		RawResult:    workflowReadFallback(&call),
+	})
+}
+
+// workflowReadFallback keeps plain result text but leaves opaque mechanics in diagnostic history.
+func workflowReadFallback(call *subfleetmcp.WorkflowCall) string {
+	const runIDKey, revisionKey = "run_id", "revision"
+	const unsupportedResult = "The workflow returned an unrecognized result."
+	raw := call.RawResult
+	if strings.Contains(raw, runIDKey) || strings.Contains(raw, revisionKey) ||
+		(call.RunID != "" && strings.Contains(raw, call.RunID)) {
+		return unsupportedResult
+	}
+	return raw
 }
 
 // mapEntryStatus translates a transcript entry status into the corresponding viewdata status.

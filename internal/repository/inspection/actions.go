@@ -79,6 +79,7 @@ func actionAt(action delegation.Action, cursor int64) delegation.Action {
 	if action.Effect.OrEmpty() > cursor {
 		action.Effect = mo.None[int64]()
 		action.TargetID = mo.None[string]()
+		action.TargetLocalID = mo.None[string]()
 		action.TargetAttempt = mo.None[int64]()
 	}
 	if action.TargetCursor.OrEmpty() > cursor {
@@ -104,13 +105,15 @@ func actionAt(action delegation.Action, cursor int64) delegation.Action {
 }
 
 // selected is a fixed ID lookup, either the current page or the acting session.
-func readActions(ctx context.Context, tx *sql.Tx, selected, arg string) (_ []delegation.Action, err error) {
+func readActions(ctx context.Context, tx *sql.Tx, selected string, args ...any) (_ []delegation.Action, err error) {
 	const query = `SELECT t.id,t.owner,t.tool,t.caller_session,coalesce(t.caller_attempt,t.attempt_id),t.caller_prompt,
- i.cursor,i.created_at_ms,e.cursor,r.cursor,t.target_id,t.target_attempt,x.prompt_number,x.seq,h.cursor,t.wait_any,
+ i.cursor,i.created_at_ms,e.cursor,r.cursor,t.target_id,s.local_session_id,t.target_attempt,
+ x.prompt_number,x.seq,h.cursor,t.wait_any,
  t.timeout_ns,t.timed_out,t.canceled,r.diagnostic,g.local_id,g.session_id,g.attempt,g.outcome,g.stopped_by,g.diagnostic
  FROM managed_calls t JOIN session_activity i ON i.call_id=t.id AND i.phase='tool_call'
  LEFT JOIN session_activity e ON e.call_id=t.id AND e.phase='tool_effect'
  LEFT JOIN session_activity r ON r.call_id=t.id AND r.phase='tool_result'
+ LEFT JOIN sessions s ON s.id=t.target_id
  LEFT JOIN execution_attempts p ON p.session_id=t.target_id AND p.attempt_id=t.target_attempt
  LEFT JOIN session_events x ON x.session_id=p.session_id AND x.seq=p.evidence_seq
  AND x.kind IN ('` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `')
@@ -118,7 +121,7 @@ func readActions(ctx context.Context, tx *sql.Tx, selected, arg string) (_ []del
  LEFT JOIN call_targets g ON g.call_id=t.id
  WHERE t.tool IN ` + verifiedTools + ` AND t.id IN (`
 	const order = `) ORDER BY i.cursor,g.ordinal`
-	rows, err := tx.QueryContext(ctx, query+selected+order, arg)
+	rows, err := tx.QueryContext(ctx, query+selected+order, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query verified actions: %w", err)
 	}
@@ -141,6 +144,7 @@ func readActions(ctx context.Context, tx *sql.Tx, selected, arg string) (_ []del
 			&a.Effect,
 			&a.Returned,
 			&a.TargetID,
+			&a.TargetLocalID,
 			&a.TargetAttempt,
 			&a.TargetPrompt,
 			&a.TargetSeq,

@@ -261,18 +261,21 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Equal(t, snapshot.Timeline[1].Cursor, marks[0].Cursor)
 	require.Equal(t, snapshot.Timeline[0].Cursor, marks[0].FailureCursor.MustGet())
 
-	// Act across the native-tool cutover. The migrated call stays structured,
-	// while later tools with identical names are not evidence of delegation.
+	// Act by reading migrated history alongside a new call with canonical server identity.
 	_, err = db.ExecContext(ctx, `INSERT INTO session_events VALUES
- ('parent',6,2,'output','{"kind":"tool_call","tool":"subagent_wait","tool_id":"new"}',90);
+ ('parent',6,2,'output','{"kind":"tool_call","tool_server":"subfleet","tool":"subagent_status","tool_id":"new"}',90);
  INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','orch-1','parent',6);
  UPDATE sessions SET last_event_seq=6 WHERE id='parent'`)
 	require.NoError(t, err)
 	detail, err := monitor.GetSessionDetail(ctx, "parent")
-	// Assert each entry retains its durable position across the upgrade.
+	// Assert the obsolete column is gone, old tools remain generic, and canonical identity drives new cards.
 	require.NoError(t, err)
-	require.True(t, detail.Entries[len(detail.Entries)-2].Subagent.IsSome())
-	require.True(t, detail.Entries[len(detail.Entries)-1].Subagent.IsNone())
+	var legacyColumns int
+	require.NoError(t, db.QueryRowContext(ctx,
+		`SELECT count(*) FROM pragma_table_info('sessions') WHERE name='legacy_tool_seq'`).Scan(&legacyColumns))
+	require.Zero(t, legacyColumns)
+	require.True(t, detail.Entries[len(detail.Entries)-2].Subagent.IsNone())
+	require.True(t, detail.Entries[len(detail.Entries)-1].Subagent.IsSome())
 	require.Equal(t, detail.Cursor, detail.History[len(detail.History)-1].Cursor)
 
 	// Arrange rejected, stopped-before-acceptance and unconfirmed steering candidates after completion.

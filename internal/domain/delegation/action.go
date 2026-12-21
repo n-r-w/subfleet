@@ -33,6 +33,8 @@ type Action struct {
 	Effect, Returned mo.Option[int64]
 	// TargetID holds the global ID of the targeted session for start or send actions.
 	TargetID mo.Option[string]
+	// TargetLocalID is the caller-visible ID of the resolved target.
+	TargetLocalID mo.Option[string]
 	// TargetAttempt holds the attempt number assigned to the target operation.
 	TargetAttempt mo.Option[int64]
 	// TargetPrompt, TargetSeq, and TargetCursor bind an accepted attempt to its transcript position.

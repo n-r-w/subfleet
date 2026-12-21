@@ -654,7 +654,8 @@ orchestrator:
 		if event.Kind == "tool_call" && event.Chat.Tool != nil && *event.Chat.Tool == "read" {
 			toolCall = true
 		}
-		if event.Kind == "tool_result" && event.Chat.Text != nil && *event.Chat.Text == "result" {
+		if event.Kind == "tool_result" && event.Chat.Text != nil &&
+			*event.Chat.Text == `{"content":[{"type":"text","text":"result"}]}` {
 			toolResult = true
 		}
 		if event.Kind == "input_sent" {

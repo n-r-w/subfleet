@@ -345,7 +345,7 @@ func scanWebSession(rows *sql.Rows) (webmonitor.SessionRecord, bool, error) {
 		&record.HasWriteFault,
 		&matched,
 		&record.Launch.Snapshot,
-		&record.Launch.HasManagedAgent, &record.LegacyToolSeq, &record.Waiting,
+		&record.Launch.HasManagedAgent, &record.Waiting,
 	)
 	if err != nil {
 		return webmonitor.SessionRecord{}, false, err

@@ -1,164 +1,117 @@
 package transcript
 
 import (
-	"strings"
+	"cmp"
+	"slices"
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/client"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
-const (
-	// workflowOpActivate identifies the workflow_activate MCP tool.
-	workflowOpActivate = "workflow_activate"
-	// workflowOpTransition identifies the workflow_transition MCP tool.
-	workflowOpTransition = "workflow_transition"
-	// workflowOpExit identifies the workflow_exit MCP tool.
-	workflowOpExit = "workflow_exit"
-
-	// Backend title prefixes stripped when canonicalizing recorded MCP tool names.
-	workflowMCPTitlePrefix  = "MCP Tool "
-	workflowRunTitlePrefix  = "Run "
-	workflowExecuteToolName = "execute"
-)
-
-// workflowEventOp maps a server workflow event kind to the MCP tool that triggered it, if any.
-func workflowEventOp(kind workflow.EventKind) string {
-	switch kind {
-	case workflow.EventActivate, workflow.EventReplace:
-		return workflowOpActivate
-	case workflow.EventTransition:
-		return workflowOpTransition
-	case workflow.EventExit:
-		return workflowOpExit
-	case workflow.EventInitialWorkflow:
-		return ""
-	default:
-		return ""
-	}
-}
-
-// workflowToolOp identifies mutating subfleet workflow MCP tool calls across backends and MCP modes.
-func workflowToolOp(tool, subject string) string {
-	return matchMCPToolOp(tool, subject, []string{workflowOpActivate, workflowOpTransition, workflowOpExit})
-}
-
-// canonicalMCPToolName strips backend execution prefixes from a recorded MCP tool name.
-func canonicalMCPToolName(tool, subject string) string {
-	candidate := strings.TrimSpace(strings.TrimPrefix(collapseWhitespace(tool), workflowRunTitlePrefix))
-	if candidate == workflowExecuteToolName {
-		trimmed := strings.TrimSpace(collapseWhitespace(subject))
-		if after, ok := strings.CutPrefix(trimmed, workflowMCPTitlePrefix); ok {
-			candidate = strings.TrimSpace(after)
+// SetVerifiedActions enables journal-backed delegation matching and updates every affected prompt.
+func (p *Projector) SetVerifiedActions(actions []delegation.Action) []Patch {
+	byPrompt := make(map[int64][]delegation.Action)
+	for i := range actions {
+		action := &actions[i]
+		if prompt, ok := action.CallerPrompt.Get(); ok &&
+			subfleetmcp.IsVerifiedDelegation(client.SubfleetServerKey, action.Tool) {
+			byPrompt[prompt] = append(byPrompt[prompt], *action)
 		}
 	}
-	return candidate
-}
-
-// matchMCPToolOp resolves a canonical Subfleet MCP tool name across backend naming conventions and MCP modes.
-func matchMCPToolOp(tool, subject string, ops []string) string {
-	candidate := canonicalMCPToolName(tool, subject)
-	for _, op := range ops {
-		if matchesToolOp(candidate, op) {
-			return op
-		}
-	}
-	return ""
-}
-
-// matchesToolOp reports whether name equals op or ends with a separator followed by op.
-func matchesToolOp(name, op string) bool {
-	if name == op {
-		return true
-	}
-	if !strings.HasSuffix(name, op) || len(name) <= len(op) {
-		return false
-	}
-	sep := name[len(name)-len(op)-1]
-	return sep == '_' || sep == ':' || sep == '/' || sep == '.'
-}
-
-// workflowEvent appends a structured workflow lifecycle entry and hides any matching raw MCP workflow tool call.
-func (p *Projector) workflowEvent(ev *execution.HistoryEvent, wf *workflow.Event) ApplyResult {
-	if wf == nil {
-		return ApplyResult{}
-	}
-	prompt := ev.PromptNumber
-	op := workflowEventOp(wf.Kind)
+	old := p.verified.OrEmpty()
+	p.verified = mo.Some(byPrompt)
 	var patches []Patch
-	matched := false
-	if op != "" {
-		for i := len(p.entries) - 1; i >= 0; i-- {
-			candidate := &p.entries[i]
-			meta := &p.meta[i]
-			if meta.prompt != prompt {
-				continue
-			}
-			if candidate.Kind == Tool && meta.workflowOp == op &&
-				candidate.Status != StatusFailure && !meta.matched {
-				candidate.Hidden = true
-				meta.matched = true
-				matched = true
-				p.markMutated()
-				patches = append(patches, Patch{
-					Op:    PatchUpdate,
-					Entry: *candidate,
-				})
-				break
-			}
+	for prompt := range old {
+		if _, present := byPrompt[prompt]; !present {
+			patches = append(patches, p.matchPrompt(prompt, -1)...)
 		}
 	}
-	patches = append(patches, p.appendEntry(Entry{
-		Index:      0,
-		Kind:       Workflow,
-		Hidden:     false,
-		TurnNumber: prompt,
-		CreatedAt:  ev.CreatedAt,
-		Settlement: "",
-		EventKind:  ev.Kind,
-		Outcome:    "",
-		ToolName:   "",
-		ToolState:  "",
-		Text:       "",
-		Detail:     "",
-		Result:     "",
-		ToolArgs:   nil,
-		Workflow:   mo.Some(*wf),
-		Subagent:   mo.None[SubagentCall](),
-		Status:     workflowEntryStatus(wf.Kind),
-	}, entryMeta{
-		prompt:     prompt,
-		workflowOp: op,
-		matched:    matched,
-	}))
+	for prompt := range byPrompt {
+		patches = append(patches, p.matchPrompt(prompt, -1)...)
+	}
+	slices.SortFunc(patches, func(a, b Patch) int { return cmp.Compare(a.Entry.Index, b.Entry.Index) })
+	return patches
+}
+
+// isCorrelationTool identifies canonical operations that can overlap journal entries.
+func isCorrelationTool(server, name string) bool {
+	return subfleetmcp.WorkflowMutationOp(server, name) != "" || subfleetmcp.IsVerifiedDelegation(server, name)
+}
+
+// workflowEvent projects a lifecycle event and recomputes the containing prompt's tool matches.
+func (p *Projector) workflowEvent(ev *execution.HistoryEvent, wf *workflow.Event) ApplyResult {
+	entry := newEntry(Workflow, ev.PromptNumber, ev.CreatedAt, ev.Kind, "", "", workflowEntryStatus(wf.Kind))
+	entry.Workflow = mo.Some(*wf)
+	added := p.appendEntry(entry, entryMeta{})
+	patches := p.matchPrompt(ev.PromptNumber, added.Entry.Index)
 	return ApplyResult{
-		Patches:      patches,
+		Patches:      append(patches, added),
 		RolesChanged: false,
 	}
 }
 
-// suppressMatchingTool hides a completed workflow MCP tool call when an unmatched workflow card already exists.
-func (p *Projector) suppressMatchingTool(index int) {
-	call := &p.entries[index]
-	callMeta := &p.meta[index]
-	if callMeta.workflowOp == "" || call.Hidden || callMeta.matched {
-		return
+// matchPrompt applies correlation to the whole turn; skip is the index the caller will emit separately.
+func (p *Projector) matchPrompt(prompt int64, skip int) []Patch {
+	var invocations []subfleetmcp.InvocationFact
+	var counterparts []subfleetmcp.CounterpartFact
+	actions := p.verified.OrEmpty()[prompt]
+	for i := range actions {
+		counterparts = append(counterparts, subfleetmcp.DelegationCounterpart(&actions[i]))
 	}
-	for i := len(p.entries) - 1; i >= 0; i-- {
-		candidate := &p.entries[i]
-		meta := &p.meta[i]
-		if meta.prompt != callMeta.prompt {
+	for _, i := range p.groups[prompt] {
+		entry, meta := &p.entries[i], &p.meta[i]
+		if event, ok := entry.Workflow.Get(); ok {
+			counterparts = append(counterparts, subfleetmcp.WorkflowCounterpart(event))
 			continue
 		}
-		if candidate.Kind == Workflow && meta.workflowOp == callMeta.workflowOp && !meta.matched {
-			call.Hidden = true
-			callMeta.matched = true
-			meta.matched = true
+		op := subfleetmcp.WorkflowMutationOp(entry.ToolServer, meta.name)
+		if p.verified.IsSome() && subfleetmcp.IsVerifiedDelegation(entry.ToolServer, meta.name) {
+			op = meta.name
+		}
+		if op == "" {
+			continue
+		}
+		invocations = append(invocations, subfleetmcp.InvocationFact{
+			Index:  i,
+			Op:     op,
+			State:  invocationState(entry.ToolState),
+			Fields: meta.fields,
+		})
+	}
+	matched := subfleetmcp.MatchInvocations(invocations, counterparts)
+	var patches []Patch
+	for _, i := range p.groups[prompt] {
+		entry := &p.entries[i]
+		if entry.Hidden != matched[i] {
+			entry.Hidden = matched[i]
 			p.markMutated()
-			return
+			if i != skip {
+				patches = append(patches, Patch{
+					Op:    PatchUpdate,
+					Entry: *entry,
+				})
+			}
 		}
 	}
+	return patches
+}
+
+// invocationState maps an observed tool lifecycle to the shared matcher vocabulary.
+func invocationState(state ToolState) subfleetmcp.WorkflowCallState {
+	switch state {
+	case ToolFailed:
+		return subfleetmcp.Failed
+	case ToolSucceeded:
+		return subfleetmcp.Succeeded
+	case ToolPending:
+		return subfleetmcp.Pending
+	}
+	return subfleetmcp.Pending
 }
 
 // workflowEntryStatus maps workflow exits to StatusSuccess and all other transitions to StatusInfo.

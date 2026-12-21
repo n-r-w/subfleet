@@ -1,12 +1,23 @@
 package webmonitor
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/client"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
+
+// managedToolKey identifies a native invocation or journal call across activity pages.
+type managedToolKey struct {
+	attempt int64  // Owning managed attempt.
+	id      string // Native tool ID within that attempt.
+}
 
 // taskSignal constructs a StreamEvent carrying only the given event kind.
 func taskSignal(kind web.StreamEventKind) web.StreamEvent {
@@ -35,16 +46,114 @@ func (s *transcriptStream) readTask(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.drainTask = len(page) == historyPageSize
+	s.drainTask = page.More
 	if gap {
+		clear(s.observedTools)
+		clear(s.pendingDiagnostics)
 		s.pending = append(s.pending, taskSignal(web.StreamEventTaskReset))
 		return nil
 	}
-	for i := range page {
-		event := taskSignal(web.StreamEventTaskActivity)
-		event.Activity = mo.Some(s.service.taskActivity(s.task, &page[i]))
-		s.cursor = page[i].Cursor
-		s.pending = append(s.pending, event)
+	rows, attempts := s.service.projectTaskPage(s.task, page)
+	s.queueToolCorrections(attempts)
+	for i := range rows {
+		row := &rows[i]
+		s.observeTaskTool(row)
+		s.queueTaskActivity(row)
+		s.cursor = row.Cursor
 	}
 	return nil
+}
+
+// queueToolCorrections updates previously sent rows without advancing the resumable cursor.
+func (s *transcriptStream) queueToolCorrections(attempts map[int64]attemptProjection) {
+	var changed []*web.TaskActivity
+	for key := range s.observedTools {
+		attempt, ok := attempts[key.attempt]
+		if !ok {
+			continue
+		}
+		row := s.observedTools[key]
+		hidden := attempt.hidden(key.id, row.Cursor)
+		if hidden == row.Hidden {
+			continue
+		}
+		row.Hidden = hidden
+		s.observedTools[key] = row
+		row.Update = true
+		changed = append(changed, &row)
+	}
+	for key := range s.pendingDiagnostics {
+		if attempts[key.attempt].failedJournal[key.id] {
+			row := s.pendingDiagnostics[key]
+			row.Hidden, row.Update = true, true
+			changed = append(changed, &row)
+			delete(s.pendingDiagnostics, key)
+		}
+	}
+	slices.SortFunc(changed, func(a, b *web.TaskActivity) int { return cmp.Compare(a.Cursor, b.Cursor) })
+	for _, row := range changed {
+		s.queueTaskActivity(row)
+	}
+}
+
+// observeTaskTool retains invocations and diagnostics whose visibility can still change in a later batch.
+func (s *transcriptStream) observeTaskTool(row *web.TaskActivity) {
+	c, ok := row.Chat.Get()
+	if !ok {
+		return
+	}
+	if row.Kind == execution.TurnFinished {
+		s.releaseTaskObservations(c.AttemptID)
+		return
+	}
+	if c.CallID != "" && c.ToolFailed && !row.Hidden && c.Diagnostic != "" && c.AttemptID != 0 &&
+		subfleetmcp.WorkflowMutationOp(client.SubfleetServerKey, c.Tool) != "" {
+		if s.pendingDiagnostics == nil {
+			s.pendingDiagnostics = make(map[managedToolKey]web.TaskActivity)
+		}
+		s.pendingDiagnostics[managedToolKey{
+			attempt: c.AttemptID,
+			id:      c.CallID,
+		}] = *row
+	}
+	if c.ToolID == "" {
+		return
+	}
+	key := managedToolKey{
+		attempt: c.AttemptID,
+		id:      c.ToolID,
+	}
+	if c.ToolFailed {
+		delete(s.observedTools, key)
+		return
+	}
+	if subfleetmcp.WorkflowMutationOp(c.ToolServer, c.Tool) == "" &&
+		!subfleetmcp.IsVerifiedDelegation(c.ToolServer, c.Tool) {
+		return
+	}
+	if s.observedTools == nil {
+		s.observedTools = make(map[managedToolKey]web.TaskActivity)
+	}
+	s.observedTools[key] = *row
+}
+
+// releaseTaskObservations drops rows after the journaled turn boundary ends their correlation window.
+func (s *transcriptStream) releaseTaskObservations(attempt int64) {
+	for key := range s.observedTools {
+		if key.attempt == attempt {
+			delete(s.observedTools, key)
+		}
+	}
+	for key := range s.pendingDiagnostics {
+		if key.attempt == attempt {
+			delete(s.pendingDiagnostics, key)
+		}
+	}
+}
+
+// queueTaskActivity stages a new task fact or a keyed visibility correction.
+func (s *transcriptStream) queueTaskActivity(row *web.TaskActivity) {
+	event := taskSignal(web.StreamEventTaskActivity)
+	event.Activity = mo.Some(*row)
+	s.pending = append(s.pending, event)
 }

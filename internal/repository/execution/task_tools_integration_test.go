@@ -1,0 +1,190 @@
+//go:build integration
+
+package execution_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/api/operator"
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/usecase/live"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+)
+
+// TestManagedToolProjection verifies pagination and live changes against the same SQLite evidence.
+func TestManagedToolProjection(t *testing.T) {
+	t.Parallel()
+	// Arrange a task with one pending workflow call and its server-side admission.
+	repo, writer := openOperatorRepo(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	seedOrchestrator(t, writer, "managed", mo.None[string]())
+	const pending = `INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('managed','Review');
+ INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('managed','{}',1,1,'working');
+ INSERT INTO managed_attempts(owner,id,delivery) VALUES('managed',1,'acknowledged');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool_server,tool,tool_args)
+ VALUES(1,'managed',1,'tool_call','native','native','subfleet','workflow_activate','{"workflow_id":"review"}');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,body) VALUES(10,'managed',1,'text','note','Earlier note');
+ INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool,target_id)
+ VALUES('activate','managed',0,1,'workflow_activate','run');
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',1,10),('managed',2,1);
+ INSERT INTO session_activity(task_id,created_at_ms,call_id,phase) VALUES('managed',2,'activate','tool_call');`
+	_, err := writer.ExecContext(ctx, pending)
+	require.NoError(t, err)
+	source := live.New()
+	monitor := webmonitor.New(repo, source, nil, nil, "")
+	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
+		TaskID:    mo.Some("managed"),
+		SessionID: mo.None[string](),
+		AfterSeq:  0,
+	})
+	require.NoError(t, err)
+	t.Cleanup(stream.Close)
+
+	// Act by opening the live task stream before the effect exists.
+	note := nextManagedActivity(t, ctx, stream)
+	first := nextManagedActivity(t, ctx, stream)
+	// Assert the native call is visible and the admission does not appear as a journal row.
+	require.Equal(t, "native", first.Chat.MustGet().ToolID)
+	require.False(t, first.Hidden)
+
+	// Act by committing the workflow event together with its effect, without a native result.
+	const effect = `INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,
+ definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms,orchestrator_id)
+ VALUES('run','review','managed','/project','/project','{}','[]','[]','plan',1,'active',3,3,'managed');
+ INSERT INTO workflow_events(run_id,revision,kind,workflow_id,to_stage_id,to_stage_summary,created_at_ms)
+ VALUES('run',1,'activate','review','plan','Plan',3);
+ INSERT INTO session_activity(task_id,created_at_ms,call_id,phase) VALUES('managed',3,'activate','tool_effect');
+ INSERT INTO session_activity(task_id,created_at_ms,run_id,revision,workflow_subms_ns) VALUES('managed',3,'run',1,0);
+ INSERT INTO session_activity(task_id,created_at_ms,call_id,phase) VALUES('managed',4,'activate','tool_result');`
+	_, err = writer.ExecContext(ctx, effect)
+	require.NoError(t, err)
+	source.CallCommitted("managed")
+	correction := nextManagedActivity(t, ctx, stream)
+	card := nextManagedActivity(t, ctx, stream)
+	// Assert the old position retracts and the next durable row is the workflow event.
+	require.True(t, correction.Hidden)
+	require.True(t, correction.Update)
+	require.Equal(t, first.Cursor, correction.Cursor)
+	require.Equal(t, "native", correction.Chat.MustGet().ToolID)
+	require.Equal(t, execution.WorkflowEvent, card.Kind)
+
+	// Act by paging back from the workflow card with a limit of one.
+	older, err := monitor.GetTask(ctx, web.TaskQuery{
+		ID:     "managed",
+		Limit:  1,
+		Before: mo.Some(card.Cursor),
+	})
+	// Assert the hidden invocation keeps its cursor but does not force an empty visible page.
+	require.NoError(t, err)
+	require.Len(t, older.Timeline, 2)
+	require.Equal(t, note.Cursor, older.Timeline[0].Cursor)
+	require.False(t, older.Timeline[0].Hidden)
+	require.True(t, older.Timeline[1].Hidden)
+	require.False(t, older.HasMore)
+
+	// Act by recording two workflow journal failures, only one of which has a native echo.
+	const failures = `INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool)
+ VALUES('no-echo','managed',0,1,'workflow_exit'),('with-echo','managed',0,1,'workflow_transition');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool_server,tool,tool_subject,tool_args)
+ VALUES(2,'managed',1,'tool_call','failed','failed','subfleet','workflow_transition','advance',
+ '{"to":"done","orchestrator_token":"redact-me"}');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,body,tool_failed)
+ VALUES(3,'managed',1,'tool_result','failed','failed','native rejection',1);
+ INSERT INTO session_activity(task_id,created_at_ms,call_id,phase,diagnostic) VALUES
+ ('managed',5,'no-echo','tool_call',NULL),('managed',6,'no-echo','tool_result','unobserved rejection'),
+ ('managed',7,'with-echo','tool_call',NULL);
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',8,2);
+ INSERT INTO session_activity(task_id,created_at_ms,call_id,phase,diagnostic)
+ VALUES('managed',9,'with-echo','tool_result','operator rejection');
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',10,3);`
+	_, err = writer.ExecContext(ctx, failures)
+	require.NoError(t, err)
+	for _, limit := range []int{1, 2} {
+		// Act by fetching a page that excludes the failing invocation's start.
+		snapshot, readErr := monitor.GetTask(ctx, web.TaskQuery{
+			ID:     "managed",
+			Limit:  limit,
+			Before: mo.None[int64](),
+		})
+		// Assert the failed echo retains its identity, redacted request and distinct original diagnostic.
+		require.NoError(t, readErr)
+		require.True(t, snapshot.HasMore)
+		require.Len(t, snapshot.Timeline, limit)
+		result := snapshot.Timeline[limit-1]
+		echo := result.Chat.MustGet()
+		require.False(t, result.Hidden)
+		require.True(t, echo.ToolFailed)
+		require.Equal(t, "subfleet", echo.ToolServer)
+		require.Equal(t, "workflow_transition", echo.Tool)
+		require.Equal(t, "advance", echo.ToolSubject)
+		require.Equal(t, map[string]any{"to": "done"}, echo.ToolArgs)
+		require.Equal(t, "operator rejection", echo.Diagnostic)
+		if limit == 2 {
+			require.True(t, snapshot.Timeline[0].Hidden)
+		}
+	}
+
+	// Act across the full snapshot and across a forward page with more than one visible row.
+	all, err := monitor.GetTask(ctx, web.TaskQuery{
+		ID:     "managed",
+		Limit:  30,
+		Before: mo.None[int64](),
+	})
+	page, gap, pageErr := repo.ReadTaskActivity(ctx, "managed", 0, 1)
+	// Assert only meaningful rows and one unmatched operator diagnostic remain, with an accurate drain flag.
+	require.NoError(t, err)
+	require.Len(t, all.Timeline, 7)
+	require.True(t, all.Timeline[1].Hidden)
+	require.Equal(t, "unobserved rejection", all.Timeline[3].Chat.MustGet().Diagnostic)
+	require.False(t, all.Timeline[3].Hidden)
+	require.NoError(t, pageErr)
+	require.False(t, gap)
+	require.True(t, page.More)
+
+	// Arrange a normalized workflow search result, with a different raw diagnostic body.
+	const read = `INSERT INTO managed_events(
+ id,owner,attempt_id,kind,item_id,tool_id,tool_server,tool,body,tool_output)
+ VALUES(11,'managed',1,'tool_result','search','search','subfleet','workflow_find','raw envelope','{"runs":[]}');
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',11,11);`
+	_, err = writer.ExecContext(ctx, read)
+	require.NoError(t, err)
+
+	// Act by requesting task activity through the generated HTTP contract.
+	handler := web.New("local", "", monitor, nil, nil, nil, nil, nil)
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/web/tasks/managed?limit=1", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	parsed, err := operator.ParseGetTaskResponse(response.Result())
+	// Assert canonical identity, an explicit success flag, and a parsed empty list are present on the wire.
+	require.NoError(t, err)
+	require.NotNil(t, parsed.JSON200, string(parsed.Body))
+	require.Len(t, parsed.JSON200.Timeline, 1)
+	result := parsed.JSON200.Timeline[0]
+	require.NotNil(t, result.Chat)
+	require.Equal(t, new("subfleet"), result.Chat.ToolServer)
+	require.Equal(t, new(false), result.Chat.ToolFailed)
+	require.NotNil(t, result.WorkflowCall)
+	require.Equal(t, "succeeded", string(result.WorkflowCall.State))
+	require.Equal(t, new([]operator.WorkflowCallRun{}), result.WorkflowCall.Runs)
+}
+
+// nextManagedActivity ignores notification-only frames while collecting task activity.
+func nextManagedActivity(t *testing.T, ctx context.Context, stream web.TranscriptStream) web.TaskActivity {
+	t.Helper()
+	for {
+		event, err := stream.ReadNext(ctx)
+		require.NoError(t, err)
+		if activity, ok := event.Activity.Get(); ok {
+			return activity
+		}
+	}
+}

@@ -2,244 +2,144 @@ package transcript
 
 import (
 	"cmp"
+	"maps"
 
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
-	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
-// toolOps classifies a recorded tool call when native inference is enabled for ev.Seq.
-func (p *Projector) toolOps(ev *execution.HistoryEvent, name, detail string) (agent SubagentOp, workflowOp string) {
-	if seq, ok := p.legacyToolSeq.Get(); ok && ev.Seq > seq {
-		return "", ""
-	}
-	return subagentToolOp(name, detail, ev.Facts.ToolArgs), workflowToolOp(name, detail)
+// appendToolCall records the pending entry and correlates it with effects that may have arrived first.
+func (p *Projector) appendToolCall(ev *execution.HistoryEvent, text string) ApplyResult {
+	return p.projectTool(ev, text, false)
 }
 
-// appendToolCall records a pending tool or subagent call entry and indexes it for result pairing.
-func (p *Projector) appendToolCall(ev *execution.HistoryEvent, text string) Patch {
+// setToolResult settles the original entry or appends a result observed without a call.
+func (p *Projector) setToolResult(ev *execution.HistoryEvent, text string) ApplyResult {
+	return p.projectTool(ev, text, true)
+}
+
+// projectTool folds driver observations at a stable index before recomputing the prompt's matches.
+func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled bool) ApplyResult {
 	facts := &ev.Facts
-	prompt := ev.PromptNumber
-	if id := facts.ToolCallID.OrEmpty(); id != "" {
+	key := toolCallKey{
+		prompt: ev.PromptNumber,
+		id:     facts.ToolCallID.OrEmpty(),
+	}
+	index, update := p.calls[key]
+	update = settled && update
+	entry := newEntry(Tool, ev.PromptNumber, ev.CreatedAt, ev.Kind, "", "", StatusInfo)
+	meta := entryMeta{}
+	if update {
+		entry, meta = p.entries[index], p.meta[index]
+	}
+	// The result may supply the first canonical identity; don't let a later unqualified label overwrite it.
+	if entry.ToolServer == "" || facts.ToolServer.IsSome() {
+		entry.ToolServer = cmp.Or(facts.ToolServer.OrEmpty(), entry.ToolServer)
+		meta.name = cmp.Or(facts.ToolName.OrEmpty(), meta.name)
+	}
+	entry.ToolName = cmp.Or(collapseWhitespace(meta.name), defaultToolName)
+	if len(facts.ToolArgs) > 0 {
+		args := make(map[string]any, len(meta.args)+len(facts.ToolArgs))
+		maps.Copy(args, meta.args)
+		maps.Copy(args, facts.ToolArgs)
+		meta.args = args
+	}
+	entry.ToolState = ToolPending
+	state := subfleetmcp.Pending
+	if settled {
+		entry.ToolState, state = ToolSucceeded, subfleetmcp.Succeeded
+		if facts.Failed.OrEmpty() {
+			entry.ToolState, state = ToolFailed, subfleetmcp.Failed
+		}
+	}
+	if isCorrelationTool(entry.ToolServer, meta.name) {
+		meta.fields = subfleetmcp.InvocationFields(meta.name, meta.args, cmp.Or(facts.ToolOutput.OrEmpty(), text))
+	}
+	rolesChanged := p.classifyTool(&entry, &meta, facts, state, text)
+	op := PatchUpdate
+	if update {
+		p.entries[index], p.meta[index] = entry, meta
+		p.markMutated()
+	} else {
+		index = p.appendEntry(entry, meta).Entry.Index
+		op = PatchAppend
+	}
+	// Retain the identity for corrections, including a failure reported after tentative settlement.
+	if key.id != "" {
 		if p.calls == nil {
 			p.calls = make(map[toolCallKey]int)
 		}
-		p.calls[toolCallKey{
-			prompt: prompt,
-			id:     id,
-		}] = len(p.entries)
+		p.calls[key] = index
 	}
-	name := cmp.Or(collapseWhitespace(facts.ToolName.OrEmpty()), defaultToolName)
-	detail := collapseWhitespace(facts.ToolSubject.OrEmpty())
-	op, wfOp := p.toolOps(ev, name, detail)
-	if op != "" {
-		sub := newSubagentCall(op, facts.ToolArgs)
-		return p.appendEntry(Entry{
-			Index:      0,
-			Kind:       Subagent,
-			Hidden:     false,
-			TurnNumber: prompt,
-			CreatedAt:  ev.CreatedAt,
-			Settlement: "",
-			EventKind:  ev.Kind,
-			Outcome:    "",
-			ToolName:   "",
-			ToolState:  "",
-			Text:       "",
-			Detail:     "",
-			Result:     "",
-			ToolArgs:   nil,
-			Workflow:   mo.None[workflow.Event](),
-			Subagent:   mo.Some(sub),
-			Status:     subagentEntryStatus(&sub),
-		}, entryMeta{
-			prompt:     prompt,
-			workflowOp: "",
-			matched:    false,
-		})
-	}
-	args := readToolArgs(facts.ToolArgs)
-	if detail == "" {
-		detail = cmp.Or(summarizeToolArgs(args), text)
-	}
-	return p.appendEntry(Entry{
-		Index:      0,
-		Kind:       Tool,
-		Hidden:     false,
-		TurnNumber: prompt,
-		CreatedAt:  ev.CreatedAt,
-		Settlement: "",
-		EventKind:  ev.Kind,
-		Outcome:    "",
-		ToolName:   name,
-		ToolState:  ToolPending,
-		Text:       "",
-		Detail:     normalizeNewlines(detail),
-		Result:     "",
-		ToolArgs:   args,
-		Workflow:   mo.None[workflow.Event](),
-		Subagent:   mo.None[SubagentCall](),
-		Status:     StatusInfo,
-	}, entryMeta{
-		prompt:     prompt,
-		workflowOp: wfOp,
-		matched:    false,
+	patches := p.matchPrompt(ev.PromptNumber, index)
+	patches = append(patches, Patch{
+		Op:    op,
+		Entry: p.entries[index],
 	})
+	return ApplyResult{
+		Patches:      patches,
+		RolesChanged: rolesChanged,
+	}
 }
 
-// setToolResult updates the original row when its prompt and call ID match the result, or appends an orphan row.
-func (p *Projector) setToolResult(ev *execution.HistoryEvent, text string) ApplyResult {
-	facts := &ev.Facts
-	prompt := ev.PromptNumber
-	failed := facts.Failed.OrEmpty()
-	state, status := ToolSucceeded, StatusSuccess
-	if failed {
-		state, status = ToolFailed, StatusFailure
-	}
-	key := toolCallKey{
-		prompt: prompt,
-		id:     facts.ToolCallID.OrEmpty(),
-	}
-	i, found := p.calls[key]
-	if !found {
-		return p.appendOrphanToolResult(ev, text, failed, state, status)
-	}
-	delete(p.calls, key)
-	call := &p.entries[i]
-	if call.Kind == Subagent {
-		if sub, ok := call.Subagent.Get(); ok {
-			if facts.ToolArgs != nil {
-				applySubagentArgs(&sub, facts.ToolArgs)
-			}
-			applySubagentResult(&sub, text, failed)
-			rolesChanged := p.recordSubagentRoles(&sub)
-			call.Subagent = mo.Some(sub)
-			call.Status = subagentEntryStatus(&sub)
-			p.markMutated()
-			return ApplyResult{
-				Patches: []Patch{{
-					Op:    PatchUpdate,
-					Entry: *call,
-				}},
-				RolesChanged: rolesChanged,
-			}
+// classifyTool interprets only canonical identities, without changing generic raw result text.
+func (p *Projector) classifyTool(
+	entry *Entry, meta *entryMeta, facts *execution.HistoryFacts, state subfleetmcp.WorkflowCallState, text string,
+) bool {
+	entry.Kind, entry.Status = Tool, StatusInfo
+	entry.Subagent = mo.None[SubagentCall]()
+	entry.WorkflowCall = mo.None[subfleetmcp.WorkflowCall]()
+	payload := cmp.Or(facts.ToolOutput.OrEmpty(), text)
+	if op := subfleetmcp.WorkflowReadOp(entry.ToolServer, meta.name); op != "" {
+		entry.Kind = Workflow
+		entry.WorkflowCall = mo.Some(subfleetmcp.ParseWorkflowCall(op, state, meta.args, payload))
+		entry.Detail, entry.Result, entry.ToolArgs = "", "", nil
+		if state == subfleetmcp.Failed {
+			entry.Status = StatusFailure
 		}
+		return false
 	}
-	call.ToolState = state
-	call.Status = status
-	setToolEntryResult(call, facts, text, failed)
-	if failed {
-		call.Hidden = false
-	} else {
-		p.suppressMatchingTool(i)
-	}
-	p.markMutated()
-	return singlePatch(Patch{
-		Op:    PatchUpdate,
-		Entry: *call,
-	})
-}
-
-// appendOrphanToolResult appends a settled tool or subagent entry when no prior call matched the result.
-func (p *Projector) appendOrphanToolResult(
-	ev *execution.HistoryEvent,
-	text string,
-	failed bool,
-	state ToolState,
-	status EntryStatus,
-) ApplyResult {
-	facts := &ev.Facts
-	prompt := ev.PromptNumber
-	name := cmp.Or(collapseWhitespace(facts.ToolName.OrEmpty()), defaultToolName)
-	subject := collapseWhitespace(facts.ToolSubject.OrEmpty())
-	op, wfOp := p.toolOps(ev, name, subject)
-	if op != "" {
-		sub := newSubagentCall(op, facts.ToolArgs)
-		applySubagentResult(&sub, text, failed)
-		rolesChanged := p.recordSubagentRoles(&sub)
-		patch := p.appendEntry(Entry{
-			Index:      0,
-			Kind:       Subagent,
-			Hidden:     false,
-			TurnNumber: prompt,
-			CreatedAt:  ev.CreatedAt,
-			Settlement: "",
-			EventKind:  ev.Kind,
-			Outcome:    "",
-			ToolName:   "",
-			ToolState:  "",
-			Text:       "",
-			Detail:     "",
-			Result:     "",
-			ToolArgs:   nil,
-			Workflow:   mo.None[workflow.Event](),
-			Subagent:   mo.Some(sub),
-			Status:     subagentEntryStatus(&sub),
-		}, entryMeta{
-			prompt:     prompt,
-			workflowOp: "",
-			matched:    false,
-		})
-		return ApplyResult{
-			Patches:      []Patch{patch},
-			RolesChanged: rolesChanged,
+	if op := subagentToolOp(entry.ToolServer, meta.name); op != "" &&
+		(p.verified.IsNone() || !subfleetmcp.IsVerifiedDelegation(entry.ToolServer, meta.name)) {
+		call := newSubagentCall(op, meta.args)
+		if state != subfleetmcp.Pending {
+			applySubagentResult(&call, payload, state == subfleetmcp.Failed)
 		}
+		entry.Kind, entry.Status = Subagent, subagentEntryStatus(&call)
+		entry.Subagent = mo.Some(call)
+		entry.Detail, entry.Result, entry.ToolArgs = "", "", nil
+		return p.recordSubagentRoles(&call)
 	}
-	entry := Entry{
-		Index:      0,
-		Kind:       Tool,
-		Hidden:     false,
-		TurnNumber: prompt,
-		CreatedAt:  ev.CreatedAt,
-		Settlement: "",
-		EventKind:  ev.Kind,
-		Outcome:    "",
-		ToolName:   name,
-		ToolState:  state,
-		Text:       "",
-		Detail:     "",
-		Result:     "",
-		ToolArgs:   nil,
-		Workflow:   mo.None[workflow.Event](),
-		Subagent:   mo.None[SubagentCall](),
-		Status:     status,
-	}
-	setToolEntryResult(&entry, facts, text, failed)
-	p.appendEntry(entry, entryMeta{
-		prompt:     prompt,
-		workflowOp: wfOp,
-		matched:    false,
-	})
-	idx := len(p.entries) - 1
-	if !failed {
-		p.suppressMatchingTool(idx)
-	}
-	// Emit one PatchAppend with the final Hidden state after suppression checks.
-	return singlePatch(Patch{
-		Op:    PatchAppend,
-		Entry: p.entries[idx],
-	})
+	setGenericTool(entry, meta.args, facts, state, text)
+	return false
 }
 
-// setToolEntryResult applies final call facts and keeps failure text in the result body.
-func setToolEntryResult(e *Entry, facts *execution.HistoryFacts, text string, failed bool) {
+// setGenericTool preserves the existing preview, argument and raw result presentation.
+func setGenericTool(
+	entry *Entry, args map[string]any, facts *execution.HistoryFacts, state subfleetmcp.WorkflowCallState, text string,
+) {
 	subject := facts.ToolSubject.OrEmpty()
 	preview := collapseWhitespace(subject)
-	if facts.ToolArgs != nil {
-		e.ToolArgs = readToolArgs(facts.ToolArgs)
-		e.Detail = normalizeNewlines(cmp.Or(preview, summarizeToolArgs(e.ToolArgs)))
-	} else if e.Detail == "" {
-		e.Detail = preview
+	entry.ToolArgs = readToolArgs(args)
+	if facts.ToolArgs != nil || entry.Detail == "" {
+		entry.Detail = normalizeNewlines(cmp.Or(preview, summarizeToolArgs(entry.ToolArgs)))
 	}
-	e.Result = normalizeNewlines(text)
-	if failed {
+	entry.Result = ""
+	if state == subfleetmcp.Pending {
+		entry.Detail = cmp.Or(entry.Detail, normalizeNewlines(text))
 		return
 	}
-	if e.Detail == "" {
-		e.Detail, e.Result = e.Result, ""
-	} else if text == subject && e.Detail == preview {
-		// The subject already displays this result, including as a typed argument when supplied.
-		e.Result = ""
+	entry.Result = normalizeNewlines(text)
+	if state == subfleetmcp.Failed {
+		entry.Status = StatusFailure
+		return
+	}
+	entry.Status = StatusSuccess
+	if entry.Detail == "" {
+		entry.Detail, entry.Result = entry.Result, ""
+	} else if text == subject && entry.Detail == preview {
+		entry.Result = ""
 	}
 }

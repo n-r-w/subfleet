@@ -5,14 +5,12 @@ import (
 	"strings"
 
 	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
 // Tool argument and MCP response payload field names inspected when projecting subagent calls.
 const (
-	subagentArgServerName     = "ServerName"
-	subagentServerName        = "subfleet"
-	subagentArgToolName       = "ToolName"
-	subagentArgArguments      = "Arguments"
 	subagentArgSubagent       = "subagent"
 	subagentArgAgent          = "agent"
 	subagentArgSessionID      = "session_id"
@@ -25,76 +23,28 @@ const (
 	subagentArgMode           = "mode"
 	subagentArgTimeoutSeconds = "timeout_seconds"
 
-	subagentFieldSubagents         = "subagents"
-	subagentFieldWorkflows         = "workflows"
-	subagentFieldName              = "name"
-	subagentFieldID                = "id"
-	subagentFieldTimedOut          = "timed_out"
-	subagentFieldResults           = "results"
-	subagentFieldOutcome           = "outcome"
-	subagentFieldResponse          = "response"
-	subagentFieldSessions          = "sessions"
-	subagentFieldStatus            = "status"
-	subagentFieldError             = "error"
-	subagentFieldStructuredContent = "structuredContent"
-	subagentFieldDetails           = "details"
-	subagentFieldContent           = "content"
-	subagentFieldType              = "type"
-	subagentFieldText              = "text"
-	subagentFieldIsError           = "isError"
-	subagentBlockTypeText          = "text"
+	subagentFieldSubagents = "subagents"
+	subagentFieldWorkflows = "workflows"
+	subagentFieldName      = "name"
+	subagentFieldID        = "id"
+	subagentFieldTimedOut  = "timed_out"
+	subagentFieldResults   = "results"
+	subagentFieldOutcome   = "outcome"
+	subagentFieldResponse  = "response"
+	subagentFieldSessions  = "sessions"
+	subagentFieldStatus    = "status"
 )
 
-// subagentToolOp identifies init and the six subagent_* MCP tools across backends and MCP modes.
-func subagentToolOp(tool, subject string, args map[string]any) SubagentOp {
-	ops := []string{
-		string(SubagentOpList),
-		string(SubagentOpStart),
-		string(SubagentOpSend),
-		string(SubagentOpWait),
-		string(SubagentOpStatus),
-		string(SubagentOpStop),
-	}
-	if op := matchMCPToolOp(tool, subject, ops); op != "" {
-		return SubagentOp(op)
-	}
-	if matchesInitTool(tool, subject, args) {
-		return SubagentOpInit
-	}
-	if name := stringArg(args, subagentArgToolName); name != "" {
-		return SubagentOp(matchMCPToolOp(name, "", ops))
-	}
-	return ""
-}
-
-// matchesInitTool matches Subfleet's init tool without false-positiving on unrelated *_init tools.
-func matchesInitTool(tool, subject string, args map[string]any) bool {
-	if matchesInitName(canonicalMCPToolName(tool, subject)) {
-		return true
-	}
-	name := collapseWhitespace(stringArg(args, subagentArgToolName))
-	if name == "" {
-		return false
-	}
-	server := collapseWhitespace(stringArg(args, subagentArgServerName))
-	if server != "" && server != subagentServerName {
-		return false
-	}
-	return matchesInitName(name)
-}
-
-// matchesInitName reports whether name is Subfleet's init tool name with an optional server prefix.
-func matchesInitName(name string) bool {
-	const initName = string(SubagentOpInit)
-	if name == initName {
-		return true
-	}
-	for _, sep := range []string{"__", "_", "/", ":", "."} {
-		if strings.HasSuffix(name, subagentServerName+sep+initName) {
-			return true
+// subagentToolOp classifies exact canonical Subfleet delegation operations.
+func subagentToolOp(server, tool string) SubagentOp {
+	if subfleetmcp.IsSubfleet(server) {
+		switch op := SubagentOp(tool); op {
+		case SubagentOpInit, SubagentOpList, SubagentOpStart, SubagentOpSend,
+			SubagentOpWait, SubagentOpStatus, SubagentOpStop:
+			return op
 		}
 	}
-	return false
+	return ""
 }
 
 // newSubagentCall initializes a pending structured subagent tool call from recorded arguments.
@@ -134,9 +84,6 @@ func applySubagentArgs(c *SubagentCall, args map[string]any) {
 	if len(args) == 0 {
 		return
 	}
-	if nested, ok := args[subagentArgArguments].(map[string]any); ok {
-		args = nested
-	}
 	c.TargetRole = cmp.Or(
 		collapseWhitespace(stringArg(args, subagentArgSubagent)),
 		collapseWhitespace(stringArg(args, subagentArgAgent)),
@@ -162,7 +109,7 @@ func applySubagentResult(c *SubagentCall, text string, failed bool) {
 	}
 	if failed {
 		c.State = SubagentFailed
-		c.ErrorText = extractSubagentError(text)
+		c.ErrorText = extractSubagentError(text, c.Op)
 		return
 	}
 	c.State = SubagentSucceeded
@@ -171,20 +118,12 @@ func applySubagentResult(c *SubagentCall, text string, failed bool) {
 	if trimmed == "" {
 		return
 	}
-	outer, ok := decodeJSONObject([]byte(trimmed))
-	if !ok {
-		return
+	if payload, ok := decodeJSONObject([]byte(trimmed)); ok {
+		applySubagentPayload(c, payload)
 	}
-	if boolArg(outer, subagentFieldIsError) {
-		c.State = SubagentFailed
-		c.ErrorText = extractSubagentError(text)
-		return
-	}
-	obj := unwrapSubagentPayload(outer, c.Op)
-	applySubagentPayload(c, obj)
 }
 
-// applySubagentPayload populates operation-specific structured fields from an unwrapped JSON payload.
+// applySubagentPayload populates operation-specific structured fields from a normalized JSON payload.
 func applySubagentPayload(c *SubagentCall, obj map[string]any) {
 	switch c.Op {
 	case SubagentOpInit:
@@ -211,73 +150,6 @@ func applySubagentPayload(c *SubagentCall, obj map[string]any) {
 	case SubagentOpStop:
 		c.StopOutcome = collapseWhitespace(stringArg(obj, subagentFieldOutcome))
 	case SubagentOpSend:
-	}
-}
-
-// unwrapSubagentPayload extracts the structured Subfleet payload from a direct JSON object
-// or native MCP response envelope (structuredContent, details, or content text blocks).
-func unwrapSubagentPayload(obj map[string]any, op SubagentOp) map[string]any {
-	if hasExpectedSubagentPayloadKey(obj, op) {
-		return obj
-	}
-	if sc, ok := obj[subagentFieldStructuredContent].(map[string]any); ok {
-		if hasExpectedSubagentPayloadKey(sc, op) {
-			return sc
-		}
-	}
-	if details, ok := obj[subagentFieldDetails].(map[string]any); ok {
-		if hasExpectedSubagentPayloadKey(details, op) {
-			return details
-		}
-		if sc, hasSC := details[subagentFieldStructuredContent].(map[string]any); hasSC {
-			if hasExpectedSubagentPayloadKey(sc, op) {
-				return sc
-			}
-		}
-	}
-	for _, block := range objectSliceArg(obj, subagentFieldContent) {
-		if stringArg(block, subagentFieldType) != subagentBlockTypeText {
-			continue
-		}
-		blockText := strings.TrimSpace(stringArg(block, subagentFieldText))
-		if blockText == "" {
-			continue
-		}
-		if inner, ok := decodeJSONObject([]byte(blockText)); ok {
-			if hasExpectedSubagentPayloadKey(inner, op) {
-				return inner
-			}
-		}
-	}
-	return obj
-}
-
-// hasExpectedSubagentPayloadKey reports whether obj contains a payload key expected for op.
-func hasExpectedSubagentPayloadKey(obj map[string]any, op SubagentOp) bool {
-	switch op {
-	case SubagentOpInit:
-		_, hasSubagents := obj[subagentFieldSubagents]
-		_, hasWorkflows := obj[subagentFieldWorkflows]
-		return hasSubagents || hasWorkflows
-	case SubagentOpList:
-		_, ok := obj[subagentFieldSubagents]
-		return ok
-	case SubagentOpStart:
-		_, ok := obj[subagentArgSessionID]
-		return ok
-	case SubagentOpWait:
-		_, ok := obj[subagentFieldResults]
-		return ok
-	case SubagentOpStatus:
-		_, ok := obj[subagentFieldSessions]
-		return ok
-	case SubagentOpStop:
-		_, ok := obj[subagentFieldOutcome]
-		return ok
-	case SubagentOpSend:
-		return false
-	default:
-		return false
 	}
 }
 
@@ -365,54 +237,19 @@ func collectSubagentRoles(c *SubagentCall, visit func(sessionID, role string)) {
 	}
 }
 
-// extractSubagentError unwraps Subfleet's {"error": "..."} envelope or MCP error content blocks when present.
-func extractSubagentError(text string) string {
-	trimmed := strings.TrimSpace(text)
-	if trimmed != "" {
-		if obj, ok := decodeJSONObject([]byte(trimmed)); ok {
-			if errText := extractErrorFieldFromEnvelope(obj); errText != "" {
-				return normalizeNewlines(errText)
-			}
+// extractSubagentError reads a canonical error field or retains the normalized diagnostic.
+func extractSubagentError(text string, op SubagentOp) string {
+	if detail := subfleetmcp.ToolErrorMessage(text); strings.TrimSpace(detail) != "" {
+		return normalizeNewlines(detail)
+	}
+	if op == SubagentOpInit {
+		// An init object or array may carry the issued credential; only its typed error belongs in the card.
+		trimmed := strings.TrimSpace(text)
+		if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+			return ""
 		}
 	}
 	return normalizeNewlines(text)
-}
-
-// extractErrorFieldFromEnvelope searches common MCP error envelopes and text blocks for an error message.
-func extractErrorFieldFromEnvelope(obj map[string]any) string {
-	if errText := stringArg(obj, subagentFieldError); strings.TrimSpace(errText) != "" {
-		return errText
-	}
-	if sc, ok := obj[subagentFieldStructuredContent].(map[string]any); ok {
-		if errText := stringArg(sc, subagentFieldError); strings.TrimSpace(errText) != "" {
-			return errText
-		}
-	}
-	if details, ok := obj[subagentFieldDetails].(map[string]any); ok {
-		if errText := stringArg(details, subagentFieldError); strings.TrimSpace(errText) != "" {
-			return errText
-		}
-	}
-	var plainParts []string
-	for _, block := range objectSliceArg(obj, subagentFieldContent) {
-		if stringArg(block, subagentFieldType) != subagentBlockTypeText {
-			continue
-		}
-		blockText := strings.TrimSpace(stringArg(block, subagentFieldText))
-		if blockText == "" {
-			continue
-		}
-		if inner, ok := decodeJSONObject([]byte(blockText)); ok {
-			if errText := stringArg(inner, subagentFieldError); strings.TrimSpace(errText) != "" {
-				return errText
-			}
-		}
-		plainParts = append(plainParts, blockText)
-	}
-	if len(plainParts) > 0 {
-		return strings.Join(plainParts, "\n")
-	}
-	return ""
 }
 
 // recordSubagentRoles remembers session_id -> role mappings learned from subagent_start and subagent_status calls.

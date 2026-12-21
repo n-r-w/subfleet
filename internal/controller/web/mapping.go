@@ -173,7 +173,7 @@ func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 		EventKind:    optionalStringPtr(e.EventKind),
 		Outcome:      optionalStringPtr(e.Outcome),
 		ToolName:     optionalStringPtr(e.ToolName),
-		ToolServer:   nil,
+		ToolServer:   optionalStringPtr(e.ToolServer),
 		ToolState:    toolState,
 		Text:         optionalStringPtr(e.Text),
 		Detail:       optionalStringPtr(e.Detail),
@@ -181,7 +181,7 @@ func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 		ToolArgs:     toolArgs,
 		FileLinks:    mapFileLinks(e.FileLinks),
 		Workflow:     wf,
-		WorkflowCall: nil,
+		WorkflowCall: mapWorkflowCall(e.WorkflowCall),
 		Subagent:     sub,
 	}
 }

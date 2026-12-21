@@ -21,11 +21,13 @@ func TestRenderToolEntrySanitizesANSIAndExpandsArgs(t *testing.T) {
 	// Arrange a failed tool entry carrying multiline detail, structured arguments, and a terminal clear sequence.
 	colors := testRenderTheme(t)
 	entry := viewdata.Entry{
-		Kind:       viewdata.ToolEntry,
-		Title:      "×  inspect failed",
-		Settlement: "",
-		Detail:     "subject\nfull command",
-		Result:     "failed!\x1b[2J",
+		Kind:         viewdata.ToolEntry,
+		Title:        "×  inspect failed",
+		ToolServer:   "",
+		WorkflowCall: mo.None[viewdata.WorkflowCall](),
+		Settlement:   "",
+		Detail:       "subject\nfull command",
+		Result:       "failed!\x1b[2J",
 		Args: []viewdata.ToolArgument{
 			{Key: "query", Value: "final"},
 			{Key: "scope", Value: "all"},
@@ -61,12 +63,14 @@ func TestRenderWorkflowAndSubagentEntries(t *testing.T) {
 	colors := testRenderTheme(t)
 	ts := time.Date(2026, 12, 14, 15, 4, 5, 0, time.UTC)
 	wfEntry := viewdata.Entry{
-		Kind:       viewdata.WorkflowEntry,
-		Title:      "",
-		Settlement: "",
-		Detail:     "",
-		Result:     "",
-		Args:       nil,
+		Kind:         viewdata.WorkflowEntry,
+		Title:        "",
+		Settlement:   "",
+		Detail:       "",
+		Result:       "",
+		Args:         nil,
+		ToolServer:   "",
+		WorkflowCall: mo.None[viewdata.WorkflowCall](),
 		Workflow: mo.Some(viewdata.WorkflowEvent{
 			RunID:      "run-1",
 			WorkflowID: "review",
@@ -93,13 +97,15 @@ func TestRenderWorkflowAndSubagentEntries(t *testing.T) {
 		Status:   viewdata.StatusInfo,
 	}
 	subEntry := viewdata.Entry{
-		Kind:       viewdata.SubagentEntry,
-		Title:      "",
-		Settlement: "",
-		Detail:     "",
-		Result:     "",
-		Args:       nil,
-		Workflow:   mo.None[viewdata.WorkflowEvent](),
+		Kind:         viewdata.SubagentEntry,
+		Title:        "",
+		Settlement:   "",
+		Detail:       "",
+		Result:       "",
+		Args:         nil,
+		ToolServer:   "",
+		WorkflowCall: mo.None[viewdata.WorkflowCall](),
+		Workflow:     mo.None[viewdata.WorkflowEvent](),
 		Subagent: mo.Some(viewdata.SubagentCall{
 			Op:             viewdata.SubagentOpSend,
 			State:          viewdata.SubagentSucceeded,

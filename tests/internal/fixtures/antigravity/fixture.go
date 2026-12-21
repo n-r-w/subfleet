@@ -496,8 +496,8 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 		const calls = `{"type":"PLANNER_RESPONSE","source":"MODEL","tool_calls":[` +
 			`{"name":"run_command","args":{"CommandLine":"printf AGY_COMMAND","Cwd":"/fixture"}},` +
 			`{"name":"read_file","args":{"Path":"docs/agy.md","StartLine":3}},` +
-			`{"name":"mcp_fixture_lookup","args":{"ToolName":"lookup_record",` +
-			`"Arguments":{"enabled":false,"id":47,"filters":["AGY_NESTED",null],` +
+			`{"name":"mcp_fixture_lookup","args":{"ServerName":"fixture","ToolName":"lookup_record",` +
+			`"Arguments":{"toolSummary":"lookup_record","enabled":false,"id":47,"filters":["AGY_NESTED",null],` +
 			`"orchestrator_token":"%s"}}},` +
 			`{"name":"no_args"},{"name":"empty_args","args":{}}]}`
 		return nil, appendAgyRecord(path, fmt.Sprintf(calls+"\n", token))

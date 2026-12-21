@@ -50,7 +50,6 @@ type ProjectSessionsQuery struct {
 
 // SessionRecord holds durable session metadata together with its resolved root project and hierarchy identity.
 type SessionRecord struct {
-	LegacyToolSeq      int64                // Sequence threshold after which tool calls are verified.
 	Waiting            bool                 // Reports whether the session is waiting on external input or tools.
 	View               delegation.View      // Durable execution and delegation view snapshot.
 	Owner              string               // Direct owning orchestrator identifier.
@@ -118,6 +117,7 @@ type RunRow struct {
 // ActivityRow describes one observed task event at its committed position.
 type ActivityRow struct {
 	ManagedCWD   string                       // Canonical working directory of the managed task.
+	AttemptID    int64                        // Managed attempt associated with native or journal activity.
 	Action       mo.Option[delegation.Action] // Optional delegation action recorded at this position.
 	Seq          mo.Option[int64]             // Optional underlying session history sequence number.
 	Chat         mo.Option[chat.Item]         // Optional managed chat item payload.
@@ -129,6 +129,35 @@ type ActivityRow struct {
 	Outcome      mo.Option[execution.Outcome] // Settlement outcome, when the event closes a turn.
 	StoppedBy    mo.Option[string]            // Identity that stopped the turn, when stopped.
 	Workflow     mo.Option[workflow.Event]    // Workflow lifecycle event payload, when present.
+}
+
+// AttemptNativeTool holds native observations for correlation across page boundaries.
+type AttemptNativeTool struct {
+	Cursor int64               // Stable position of the tool observation.
+	Kind   execution.EventKind // Call or result phase.
+	Item   chat.Item           // Original tool facts, enriched from the paired call when needed.
+}
+
+// AttemptCall holds journal facts without interpreting native counterparts.
+type AttemptCall struct {
+	ID, Tool   string                    // Journal identity and tool name.
+	Effect     mo.Option[workflow.Event] // Workflow event associated with a committed effect, when available.
+	Committed  bool                      // Reports whether a tool_effect was recorded.
+	Diagnostic string                    // Failed result diagnostic when there is no effect.
+}
+
+// AttemptEvidence holds the observations used to project visibility within one managed attempt.
+type AttemptEvidence struct {
+	Native      []AttemptNativeTool // Native observations in chronological order.
+	Calls       []AttemptCall       // Workflow journal calls in chronological order.
+	Delegations []delegation.Action // Verified delegation calls in chronological order.
+}
+
+// ActivityPage groups a bounded page with evidence for its attempts.
+type ActivityPage struct {
+	Rows     []ActivityRow             // Bounded page in chronological order.
+	Attempts map[int64]AttemptEvidence // Evidence keyed by attempt ID within the task.
+	More     bool                      // Whether another page exists in the same direction.
 }
 
 // TaskRead selects the latest or a preceding timeline page.
@@ -144,8 +173,7 @@ type TaskRecord struct {
 	Task      TaskRow         // Task navigation metadata row.
 	Sessions  []SessionRecord // Sessions associated with the task.
 	Workflows []RunRow        // Workflow runs associated with the task.
-	Timeline  []ActivityRow   // Page of task timeline events.
-	HasMore   bool            // Reports whether older timeline events exist before this page.
+	Timeline  ActivityPage    // Page of task timeline events and attempt evidence.
 }
 
 // OutcomeRow keeps the latest failure noticeable even when another child finishes later.
@@ -172,13 +200,12 @@ type SessionHistory struct {
 // SessionQueryRepository queries canonical project summaries, paginated sessions, session detail, and history pages.
 type SessionQueryRepository interface {
 	ReadSessionHistory(context.Context, string) (SessionHistory, bool, error)
-	ReadTaskActivity(context.Context, string, int64, int) ([]ActivityRow, bool, error)
+	ReadTaskActivity(context.Context, string, int64, int) (ActivityPage, bool, error)
 	ListTaskRows(context.Context, []FaultOverride) ([]TaskRow, error)
 	ListOutcomeRows(context.Context) ([]OutcomeRow, error)
 	ReadTask(context.Context, TaskRead) (TaskRecord, bool, error)
 	ListProjects(ctx context.Context, faults []FaultOverride) ([]ProjectRow, error)
 	ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsResult, error)
-	GetWebSession(ctx context.Context, sessionID string) (SessionRecord, bool, error)
 	ReadWebEventPage(ctx context.Context, query WebEventQuery) ([]execution.HistoryEvent, error)
 }
 

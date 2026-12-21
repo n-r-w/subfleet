@@ -77,6 +77,21 @@ func codexPhases(t *testing.T, thread, id, scenario string) {
 	}
 }
 
+// watchWorkflowRead emits a normalized read candidate with intentionally opaque wire metadata.
+func watchWorkflowRead(t *testing.T, thread, id string) {
+	t.Helper()
+	const runID = "watch-opaque-run"
+	call := map[string]any{
+		"type": "mcpToolCall", "id": "watch-workflow", "server": "subfleet", "tool": "workflow_inspect",
+		"arguments": map[string]any{"run_id": runID},
+	}
+	codexItem(t, "item/started", thread, id, call)
+	call["status"] = "completed"
+	call["result"] = jsontext.Value(`{"structuredContent":{"run_id":"` + runID +
+		`","workflow_id":"review","revision":73991,"status":"active","stage":{"id":"plan","goal":"Plan work"}}}`)
+	codexItem(t, "item/completed", thread, id, call)
+}
+
 // codexSteer varies RPC and delivery ordering without changing the native turn ID.
 func codexSteer(t *testing.T, thread, id, scenario, message, clientID string, ack func()) {
 	t.Helper()
@@ -134,6 +149,7 @@ func codexSteer(t *testing.T, thread, id, scenario, message, clientID string, ac
 		codexItem(t, "item/started", thread, id, label)
 		label["query"] = "QUERY_ONLY"
 		codexItem(t, end, thread, id, label)
+		watchWorkflowRead(t, thread, id)
 		codexAssistant(t, thread, id, codexMessage("watch-answer", "CODEX_TOOL_ANSWER", "final_answer"))
 		codexSnapshot(t, thread, id, "notLoaded")
 	case "no-correlation":

@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
@@ -40,6 +41,9 @@ type transcriptStream struct {
 	fleetRev         int64           // Monotonic revision emitted on fleet_changed events.
 
 	pending []webcontroller.StreamEvent // Queued events ready to return before polling again.
+
+	observedTools      map[managedToolKey]webcontroller.TaskActivity // Calls and results awaiting final correlation.
+	pendingDiagnostics map[managedToolKey]webcontroller.TaskActivity // Journal failures awaiting a possible native echo.
 }
 
 var _ webcontroller.TranscriptStream = (*transcriptStream)(nil)
@@ -57,6 +61,8 @@ func (s *Service) OpenStream(
 		hasSession:            false,
 		task:                  req.TaskID.OrEmpty(),
 		drainTask:             req.TaskID.IsSome(),
+		observedTools:         nil,
+		pendingDiagnostics:    nil,
 		cursor:                req.AfterSeq,
 		projector:             transcript.Projector{},
 		historyWake:           nil,
@@ -91,7 +97,7 @@ func (s *Service) OpenStream(
 	stream.sessionID = sessionID
 	stream.historyWake, stream.releaseHistory = s.source.SubscribeHistory(sessionID)
 
-	record, found, err := s.repo.GetWebSession(ctx, sessionID)
+	history, found, err := s.repo.ReadSessionHistory(ctx, sessionID)
 	if err != nil {
 		stream.Close()
 		return nil, err
@@ -102,13 +108,13 @@ func (s *Service) OpenStream(
 		return stream, nil
 	}
 
-	stream.projector.VerifiedAfter(record.LegacyToolSeq)
+	stream.projector.SetVerifiedActions(history.Actions)
 	if replayErr := stream.replaySilently(ctx, req.AfterSeq); replayErr != nil {
 		stream.Close()
 		return nil, replayErr
 	}
 
-	stream.sessionCWD = record.PhysicalCWD
+	stream.sessionCWD = history.Record.PhysicalCWD
 	stream.hasSession = true
 	stream.initialSummaryPending = true
 	return stream, nil
@@ -120,20 +126,8 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 		if err := ctx.Err(); err != nil {
 			return webcontroller.StreamEvent{}, err
 		}
-		if err := s.drainActivity(ctx); err != nil {
-			return webcontroller.StreamEvent{}, err
-		}
-		if len(s.pending) > 0 {
-			return s.popPending(), nil
-		}
-		if s.hasSession {
-			ev, ready, err := s.nextTranscriptOrInitialSummary(ctx)
-			if err != nil {
-				return webcontroller.StreamEvent{}, err
-			}
-			if ready {
-				return ev, nil
-			}
+		if ev, ready, err := s.nextReady(ctx); ready || err != nil {
+			return ev, err
 		}
 
 		timerCh := s.throttleChannel()
@@ -144,7 +138,10 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 			return webcontroller.StreamEvent{}, ctx.Err()
 
 		case <-s.historyWake:
-			// Loop to drain newly committed session events without disturbing throttle state.
+			// A journaled action can change visibility without adding a session event.
+			if err := s.refreshSessionActions(ctx); err != nil {
+				return webcontroller.StreamEvent{}, err
+			}
 
 		case <-s.deletionWake:
 			s.queueDeleted()
@@ -164,6 +161,20 @@ func (s *transcriptStream) ReadNext(ctx context.Context) (webcontroller.StreamEv
 			}
 		}
 	}
+}
+
+// nextReady prioritizes queued output and durable history over waiting for notifications.
+func (s *transcriptStream) nextReady(ctx context.Context) (webcontroller.StreamEvent, bool, error) {
+	if err := s.drainActivity(ctx); err != nil {
+		return webcontroller.StreamEvent{}, false, err
+	}
+	if len(s.pending) > 0 {
+		return s.popPending(), true, nil
+	}
+	if s.hasSession {
+		return s.nextTranscriptOrInitialSummary(ctx)
+	}
+	return webcontroller.StreamEvent{}, false, nil
 }
 
 // queueDeleted stages the lossless deletion batch independently of fleet throttling.
@@ -337,9 +348,33 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 	return nil
 }
 
-// refreshWatchedSession reloads the watched session and emits an update only when its summary changed.
+// refreshSessionActions catches up verified actions before applying newly committed observations.
+func (s *transcriptStream) refreshSessionActions(ctx context.Context) error {
+	history, found, err := s.service.repo.ReadSessionHistory(ctx, s.sessionID)
+	if err == nil && found {
+		s.queueActionPatches(history.Actions)
+	}
+	return err
+}
+
+// queueActionPatches emits updates at the current session cursor, since actions do not advance that cursor.
+func (s *transcriptStream) queueActionPatches(actions []delegation.Action) {
+	patches := s.projector.SetVerifiedActions(actions)
+	if len(patches) == 0 {
+		return
+	}
+	event := taskSignal(webcontroller.StreamEventTranscriptPatches)
+	event.TranscriptPatches = mo.Some(webcontroller.TranscriptPatchesEvent{
+		Seq:           s.cursor,
+		Patches:       s.service.mapTranscriptPatches(patches, s.sessionID, s.sessionCWD),
+		SubagentRoles: nil,
+	})
+	s.pending = append(s.pending, event)
+}
+
+// refreshWatchedSession updates verified actions and reports changes to the watched summary.
 func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontroller.StreamEvent, bool, error) {
-	detail, _, found, err := s.service.loadSessionDetail(ctx, s.sessionID)
+	history, found, err := s.service.repo.ReadSessionHistory(ctx, s.sessionID)
 	if err != nil {
 		return webcontroller.StreamEvent{}, false, err
 	}
@@ -348,6 +383,8 @@ func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontro
 		return missingSessionEvent(s.sessionID), true, nil
 	}
 
+	s.queueActionPatches(history.Actions)
+	detail, _ := s.service.sessionDetail(ctx, &history.Record)
 	summary := normalizeSessionSummary(&detail)
 	if prev, ok := s.lastSummary.Get(); ok && prev == summary {
 		return webcontroller.StreamEvent{}, false, nil

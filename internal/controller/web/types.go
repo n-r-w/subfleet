@@ -397,6 +397,8 @@ type TranscriptEntry struct {
 	Outcome string
 	// ToolName is the invoked tool name for tool entries.
 	ToolName string
+	// ToolServer holds the canonical MCP server when known.
+	ToolServer string
 	// ToolState is the current lifecycle state for tool entries.
 	ToolState string
 	// Text is the primary display text.
@@ -409,6 +411,8 @@ type TranscriptEntry struct {
 	ToolArgs []TranscriptToolArgument
 	// Workflow carries workflow event metadata when applicable.
 	Workflow mo.Option[workflow.Event]
+	// WorkflowCall holds a structured workflow read invocation.
+	WorkflowCall mo.Option[WorkflowCall]
 	// Subagent carries structured delegation call data when applicable.
 	Subagent mo.Option[TranscriptSubagentCall]
 	// Status is the entry display status.

@@ -68,7 +68,7 @@ func TestOpenStreamMissingSessionEmitsMissingAndKeepsFleetLive(t *testing.T) {
 	released := false
 	source.EXPECT().SubscribeChanges().Return(changes1)
 	source.EXPECT().SubscribeHistory("sf-gone").Return(make(chan struct{}, 1), func() { released = true })
-	repo.EXPECT().GetWebSession(gomock.Any(), "sf-gone").Return(SessionRecord{}, false, nil)
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-gone").Return(SessionHistory{}, false, nil)
 	source.EXPECT().SubscribeChanges().Return(changes2)
 
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
@@ -125,8 +125,7 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 
 	now := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
 	baseRec := SessionRecord{
-		Waiting:       false,
-		LegacyToolSeq: 10,
+		Waiting: false,
 		View: makeSessionView(
 			"sf-live", "loc-live", "coder", "", execution.Running, 2, false,
 			mo.None[execution.Outcome](), mo.None[string](), mo.None[execution.FailureError](),
@@ -160,7 +159,12 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 
 	source.EXPECT().SubscribeChanges().Return(changes1)
 	source.EXPECT().SubscribeHistory("sf-live").Return(historyWake, func() { released = true })
-	repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(baseRec, true, nil)
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-live").Return(SessionHistory{
+		Record:    baseRec,
+		Cursor:    0,
+		Positions: nil,
+		Actions:   nil,
+	}, true, nil)
 
 	// Silent replay of 1..1.
 	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
@@ -231,7 +235,12 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 			},
 		}, nil
 	}).AnyTimes()
-	repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(baseRec, true, nil)
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-live").Return(SessionHistory{
+		Record:    baseRec,
+		Cursor:    0,
+		Positions: nil,
+		Actions:   nil,
+	}, true, nil)
 	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{})
 
 	// After seq 3, ReadNext reads empty page before waiting for throttle timer.
@@ -257,11 +266,21 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	)
 	gomock.InOrder(
 		source.EXPECT().SubscribeChanges().Return(changes2),
-		repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(faultRec, true, nil),
+		repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-live").Return(SessionHistory{
+			Record:    faultRec,
+			Cursor:    0,
+			Positions: nil,
+			Actions:   nil,
+		}, true, nil),
 		source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{"sf-live": faultView}),
 		// Throttle fires #2: state unchanged -> fleet_changed ONLY, no duplicate session_updated!
 		source.EXPECT().SubscribeChanges().Return(changes3),
-		repo.EXPECT().GetWebSession(gomock.Any(), "sf-live").Return(faultRec, true, nil),
+		repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-live").Return(SessionHistory{
+			Record:    faultRec,
+			Cursor:    0,
+			Positions: nil,
+			Actions:   nil,
+		}, true, nil),
 		source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{"sf-live": faultView}),
 	)
 
@@ -299,6 +318,14 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	cancelTimeout()
 	require.ErrorIs(t, timeoutErr, context.DeadlineExceeded)
 
+	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-live").Return(
+		SessionHistory{
+			Record:    baseRec,
+			Cursor:    0,
+			Positions: nil,
+			Actions:   nil,
+		}, true, nil,
+	)
 	seq3Committed.Store(true)
 	historyWake <- struct{}{}
 	evLivePatch, err := stream.ReadNext(t.Context())

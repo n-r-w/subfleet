@@ -150,7 +150,7 @@ func (s *Service) GetSessionDetail(
 
 	detail, key := s.sessionDetail(ctx, &history.Record)
 	var projector transcript.Projector
-	projector.VerifiedAfter(history.Record.LegacyToolSeq)
+	projector.SetVerifiedActions(history.Actions)
 	var timeline []webcontroller.SessionActivity
 	after := int64(0)
 	upper := detail.LastEventSeq
@@ -195,22 +195,6 @@ func (s *Service) GetSessionDetail(
 		Entries:       entries,
 		SubagentRoles: roles,
 	}, nil
-}
-
-// loadSessionDetail fetches one session record and builds its detail view and project key.
-func (s *Service) loadSessionDetail(
-	ctx context.Context,
-	sessionID string,
-) (detail webcontroller.SessionDetail, key string, found bool, err error) {
-	record, found, err := s.repo.GetWebSession(ctx, sessionID)
-	if err != nil {
-		return webcontroller.SessionDetail{}, "", false, err
-	}
-	if !found {
-		return webcontroller.SessionDetail{}, "", false, nil
-	}
-	detail, key = s.sessionDetail(ctx, &record)
-	return detail, key, true, nil
 }
 
 // sessionDetail overlays live faults and saved launch metadata onto a session record.

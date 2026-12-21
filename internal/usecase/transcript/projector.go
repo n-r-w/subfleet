@@ -8,8 +8,10 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
 const (
@@ -19,14 +21,14 @@ const (
 	daemonShutdownDetail = "daemon_shutdown" // daemonShutdownDetail is the journal reason for daemon shutdown.
 )
 
-// entryMeta holds internal projection bookkeeping paired by index with Projector.entries.
+// entryMeta retains original tool arguments and identity for settlement and matching.
 type entryMeta struct {
-	prompt     int64  // prompt is the turn number used for matching workflow events and tool calls.
-	workflowOp string // workflowOp records the mutating workflow MCP operation name, if any.
-	matched    bool   // matched reports whether a tool call and workflow event were already paired.
+	name   string                  // Exact canonical tool name before display formatting.
+	args   map[string]any          // Observed request arguments, not display strings.
+	fields subfleetmcp.MatchFields // Evidence for correlation.
 }
 
-// toolCallKey identifies a pending tool entry by the recorded prompt and native call ID.
+// toolCallKey identifies a tool entry by the recorded prompt and native call ID.
 type toolCallKey struct {
 	prompt int64  // prompt is the turn number where the tool call was emitted.
 	id     string // id is the backend-provided native tool call identifier.
@@ -35,22 +37,19 @@ type toolCallKey struct {
 // Projector projects committed session history events into semantic entries and incremental patches.
 // The zero value is ready for use.
 type Projector struct {
-	legacyToolSeq  mo.Option[int64]    // legacyToolSeq caps native tool inference to history up to this sequence number.
-	entries        []Entry             // entries stores projected transcript entries in arrival order.
-	meta           []entryMeta         // meta stores per-entry bookkeeping aligned by index with entries.
-	revision       uint64              // revision increments on every append, in-place entry update, or role change.
-	reflowRevision uint64              // reflowRevision increments on in-place mutations or learned role changes.
-	answerPrompt   int64               // answerPrompt is the prompt number currently accumulating streamed answer text.
-	answer         []string            // answer holds streamed text chunks observed for answerPrompt.
-	promptRows     map[int64]int       // promptRows maps accepted prompt numbers to their index in entries.
-	queued         map[int64]string    // queued holds prompt text waiting for acceptance or cancellation.
-	calls          map[toolCallKey]int // calls maps pending tool calls to their index in entries.
-	subagentRoles  map[string]string   // subagentRoles maps learned child session IDs to their subagent role names.
+	verified       mo.Option[map[int64][]delegation.Action] // Journaled actions grouped by caller prompt when enabled.
+	entries        []Entry                                  // Entries in arrival order.
+	meta           []entryMeta                              // Bookkeeping aligned with entries.
+	groups         map[int64][]int                          // Tool and workflow entry indices per prompt.
+	revision       uint64                                   // Counts changes to entries or roles.
+	reflowRevision uint64                                   // Counts in-place edits or learned role changes.
+	answerPrompt   int64                                    // Prompt accumulating streamed answer text.
+	answer         []string                                 // Observed answer chunks for answerPrompt.
+	promptRows     map[int64]int                            // Accepted prompt numbers mapped to entry indices.
+	queued         map[int64]string                         // Prompt text waiting for acceptance or cancellation.
+	calls          map[toolCallKey]int                      // Native call identities mapped to entry indices.
+	subagentRoles  map[string]string                        // Learned child session IDs mapped to role names.
 }
-
-// VerifiedAfter limits native tool inference to history preceding verified actions.
-// Uncorrelated observations after the cutover remain ordinary diagnostic tool entries.
-func (p *Projector) VerifiedAfter(seq int64) { p.legacyToolSeq = mo.Some(seq) }
 
 // Entries returns a copy of all projected entries in arrival order.
 func (p *Projector) Entries() []Entry {
@@ -160,7 +159,7 @@ func (p *Projector) output(ev *execution.HistoryEvent) ApplyResult {
 			entryMeta{},
 		))
 	case execution.ToolCall:
-		return singlePatch(p.appendToolCall(ev, text))
+		return p.appendToolCall(ev, text)
 	case execution.ToolResult:
 		return p.setToolResult(ev, text)
 	default:
@@ -257,23 +256,25 @@ func newEntry(
 	status EntryStatus,
 ) Entry {
 	return Entry{
-		Index:      0,
-		Kind:       kind,
-		Hidden:     false,
-		TurnNumber: turnNumber,
-		CreatedAt:  createdAt,
-		Settlement: "",
-		EventKind:  eventKind,
-		Outcome:    "",
-		ToolName:   "",
-		ToolState:  "",
-		Text:       normalizeNewlines(text),
-		Detail:     normalizeNewlines(detail),
-		Result:     "",
-		ToolArgs:   nil,
-		Workflow:   mo.None[workflow.Event](),
-		Subagent:   mo.None[SubagentCall](),
-		Status:     status,
+		Index:        0,
+		Kind:         kind,
+		Hidden:       false,
+		TurnNumber:   turnNumber,
+		CreatedAt:    createdAt,
+		Settlement:   "",
+		EventKind:    eventKind,
+		Outcome:      "",
+		ToolName:     "",
+		ToolServer:   "",
+		ToolState:    "",
+		Text:         normalizeNewlines(text),
+		Detail:       normalizeNewlines(detail),
+		Result:       "",
+		ToolArgs:     nil,
+		Workflow:     mo.None[workflow.Event](),
+		WorkflowCall: mo.None[subfleetmcp.WorkflowCall](),
+		Subagent:     mo.None[SubagentCall](),
+		Status:       status,
 	}
 }
 
@@ -282,6 +283,12 @@ func (p *Projector) appendEntry(entry Entry, meta entryMeta) Patch {
 	entry.Index = len(p.entries)
 	p.entries = append(p.entries, entry)
 	p.meta = append(p.meta, meta)
+	if entry.Workflow.IsSome() || entry.ToolState != "" {
+		if p.groups == nil {
+			p.groups = make(map[int64][]int)
+		}
+		p.groups[entry.TurnNumber] = append(p.groups[entry.TurnNumber], entry.Index)
+	}
 	p.revision++
 	return Patch{
 		Op:    PatchAppend,

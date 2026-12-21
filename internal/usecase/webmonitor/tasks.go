@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
@@ -267,6 +268,10 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	for i := range record.Sessions {
 		sessions[i] = buildSessionSummary(&record.Sessions[i], faults)
 	}
+	timeline, more, err := s.visibleTaskPage(ctx, query, record.Timeline, faults)
+	if err != nil {
+		return web.TaskSnapshot{}, err
+	}
 	applyChatFault(&record.Task, s.source.ChatFaults())
 	return web.TaskSnapshot{
 		Chat:      record.Task.Chat,
@@ -274,10 +279,38 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 		Cursor:    record.Task.Cursor,
 		Sessions:  sessions,
 		Workflows: lo.Map(record.Workflows, func(r RunRow, _ int) web.TaskWorkflow { return taskWorkflow(&r) }),
-		Timeline: lo.Map(
-			record.Timeline,
-			func(a ActivityRow, _ int) web.TaskActivity { return s.taskActivity(query.ID, &a) },
-		),
-		HasMore: record.HasMore,
+		Timeline:  timeline,
+		HasMore:   more,
 	}, nil
 }
+
+// visibleTaskPage keeps older pages navigable even when native duplicates occupy the full requested page.
+func (s *Service) visibleTaskPage(
+	ctx context.Context, query web.TaskQuery, page ActivityPage, faults map[string]delegation.View,
+) ([]web.TaskActivity, bool, error) {
+	timeline, _ := s.projectTaskPage(query.ID, page)
+	for page.More && len(timeline) != 0 && !slices.ContainsFunc(timeline, visibleActivity) {
+		record, found, err := s.repo.ReadTask(ctx, TaskRead{
+			ID:     query.ID,
+			Limit:  query.Limit,
+			Before: mo.Some(timeline[0].Cursor),
+			Faults: buildFaultOverrides(faults),
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		if !found {
+			return nil, false, fmt.Errorf("%w: %q", web.ErrUnknownTask, query.ID)
+		}
+		page = record.Timeline
+		older, _ := s.projectTaskPage(query.ID, page)
+		if len(older) == 0 {
+			break
+		}
+		timeline = append(older, timeline...)
+	}
+	return timeline, page.More, nil
+}
+
+// visibleActivity identifies rows not suppressed by correlation.
+func visibleActivity(row web.TaskActivity) bool { return !row.Hidden }

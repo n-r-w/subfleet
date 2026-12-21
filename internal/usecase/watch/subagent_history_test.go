@@ -19,13 +19,17 @@ func testSubagentEvent(
 	args map[string]any,
 	isError mo.Option[bool],
 ) execution.HistoryEvent {
+	facts := testToolFacts(kind, tool, toolID, subject, text, args, isError)
+	if tool != "git_init" {
+		facts.ToolServer = mo.Some("subfleet")
+	}
 	return execution.HistoryEvent{
 		SessionID:    "orch-1",
 		Seq:          seq,
 		PromptNumber: 1,
 		Kind:         execution.Output,
 		CreatedAt:    time.Date(2026, 12, 14, 15, 4, 5, 0, time.UTC),
-		Facts:        testToolFacts(kind, tool, toolID, subject, text, args, isError),
+		Facts:        facts,
 	}
 }
 
@@ -37,7 +41,7 @@ func TestSubagentInitRendering(t *testing.T) {
 	// Arrange an in-progress init call.
 	var h history
 	const token = "sfo_a1b2c3d4e5f60718"
-	call := testSubagentEvent(1, execution.ToolCall, "mcp_subfleet_init", "c-init", "", "", nil, mo.None[bool]())
+	call := testSubagentEvent(1, execution.ToolCall, "init", "c-init", "", "", nil, mo.None[bool]())
 
 	// Act by rendering the pending call.
 	h.Apply(&call)
@@ -51,7 +55,7 @@ func TestSubagentInitRendering(t *testing.T) {
 	res := testSubagentEvent(
 		2,
 		execution.ToolResult,
-		"mcp_subfleet_init",
+		"init",
 		"c-init",
 		"",
 		`{"orchestrator_token":"`+token+`"}`,
@@ -73,11 +77,11 @@ func TestSubagentInitRendering(t *testing.T) {
 
 	// Arrange an init call returning subagents and workflows alongside orchestrator_token.
 	var richHist history
-	richCall := testSubagentEvent(1, execution.ToolCall, "mcp_subfleet_init", "c-rich", "", "", nil, mo.None[bool]())
+	richCall := testSubagentEvent(1, execution.ToolCall, "init", "c-rich", "", "", nil, mo.None[bool]())
 	richRes := testSubagentEvent(
 		2,
 		execution.ToolResult,
-		"mcp_subfleet_init",
+		"init",
 		"c-rich",
 		"",
 		`{"orchestrator_token":"`+token+`",`+
@@ -140,7 +144,7 @@ func TestSubagentInitRendering(t *testing.T) {
 	wfCall := testSubagentEvent(
 		2,
 		execution.ToolCall,
-		"mcp_subfleet_workflow_activate",
+		"workflow_activate",
 		"c-wf",
 		"",
 		"",
@@ -181,7 +185,7 @@ func TestSubagentListRendering(t *testing.T) {
 	call := testSubagentEvent(
 		1,
 		execution.ToolCall,
-		"mcp_subfleet_subagent_list",
+		"subagent_list",
 		"c-list",
 		"",
 		"",
@@ -201,7 +205,7 @@ func TestSubagentListRendering(t *testing.T) {
 	res := testSubagentEvent(
 		2,
 		execution.ToolResult,
-		"mcp_subfleet_subagent_list",
+		"subagent_list",
 		"c-list",
 		"",
 		`{"subagents":[`+
@@ -277,7 +281,7 @@ func TestSubagentStartRendering(t *testing.T) {
 	call := testSubagentEvent(
 		1,
 		execution.ToolCall,
-		"mcp_subfleet_subagent_start",
+		"subagent_start",
 		"c-start",
 		"",
 		"",
@@ -300,7 +304,7 @@ func TestSubagentStartRendering(t *testing.T) {
 	res := testSubagentEvent(
 		2,
 		execution.ToolResult,
-		"mcp_subfleet_subagent_start",
+		"subagent_start",
 		"c-start",
 		"",
 		`{"session_id":"sf-1"}`,
@@ -373,7 +377,7 @@ func TestSubagentSendAndStopRoleEnrichment(t *testing.T) {
 	sendCall := testSubagentEvent(
 		3,
 		execution.ToolCall,
-		"mcp_subfleet_subagent_send",
+		"subagent_send",
 		"c-send",
 		"",
 		"",
@@ -387,21 +391,21 @@ func TestSubagentSendAndStopRoleEnrichment(t *testing.T) {
 	sendRes := testSubagentEvent(
 		4,
 		execution.ToolResult,
-		"mcp_subfleet_subagent_send",
+		"subagent_send",
 		"c-send",
 		"",
 		`{}`,
 		nil,
 		mo.None[bool](),
 	)
-	stopCall := testSubagentEvent(5, execution.ToolCall, "subfleet/subagent_stop", "c-stop", "", "", map[string]any{
+	stopCall := testSubagentEvent(5, execution.ToolCall, "subagent_stop", "c-stop", "", "", map[string]any{
 		"orchestrator_token": token,
 		"session_id":         "sf-1",
 	}, mo.None[bool]())
 	stopRes := testSubagentEvent(
 		6,
 		execution.ToolResult,
-		"subfleet/subagent_stop",
+		"subagent_stop",
 		"c-stop",
 		"",
 		`{"outcome":"stopped"}`,
@@ -479,7 +483,7 @@ func TestSubagentWaitRendering(t *testing.T) {
 	call := testSubagentEvent(
 		1,
 		execution.ToolCall,
-		"mcp_subfleet_subagent_wait",
+		"subagent_wait",
 		"c-wait",
 		"",
 		"",
@@ -499,7 +503,7 @@ func TestSubagentWaitRendering(t *testing.T) {
 	res := testSubagentEvent(
 		2,
 		execution.ToolResult,
-		"mcp_subfleet_subagent_wait",
+		"subagent_wait",
 		"c-wait",
 		"",
 		`{"results":[`+
@@ -578,7 +582,7 @@ func TestSubagentStatusRendering(t *testing.T) {
 	singleCall := testSubagentEvent(
 		1,
 		execution.ToolCall,
-		"mcp_subfleet_subagent_status",
+		"subagent_status",
 		"st-1",
 		"",
 		"",
@@ -591,7 +595,7 @@ func TestSubagentStatusRendering(t *testing.T) {
 	singleRes := testSubagentEvent(
 		2,
 		execution.ToolResult,
-		"mcp_subfleet_subagent_status",
+		"subagent_status",
 		"st-1",
 		"",
 		`{"sessions":[{"session_id":"sf-1","subagent":"extractor","description":"Scan scripts","status":"running"}]}`,
@@ -644,91 +648,26 @@ func TestSubagentStatusRendering(t *testing.T) {
 	require.NotContains(t, expanded, token)
 }
 
-// TestSubagentToolNameVariants verifies identical rendering across Pi, Codex, and Antigravity eager/lazy tool names.
-func TestSubagentToolNameVariants(t *testing.T) {
+// TestSubagentCanonicalServerRendering verifies only the canonical server receives a Subagent card.
+func TestSubagentCanonicalServerRendering(t *testing.T) {
 	t.Parallel()
-
-	// Arrange equivalent subagent_start calls using every backend naming convention.
-	variants := []struct {
-		name    string
-		tool    string
-		subject string
-		args    map[string]any
+	for _, tc := range []struct {
+		server, tool, heading string
 	}{
-		{
-			name:    "plain pi name",
-			tool:    "subagent_start",
-			subject: "",
-			args:    map[string]any{"subagent": "extractor", "description": "Read files"},
-		},
-		{
-			name:    "antigravity eager",
-			tool:    "mcp_subfleet_subagent_start",
-			subject: "",
-			args:    map[string]any{"subagent": "extractor", "description": "Read files"},
-		},
-		{
-			name:    "antigravity run prefix",
-			tool:    "Run mcp_subfleet_subagent_start",
-			subject: "",
-			args:    map[string]any{"subagent": "extractor", "description": "Read files"},
-		},
-		{
-			name:    "codex server slash",
-			tool:    "subfleet/subagent_start",
-			subject: "",
-			args:    map[string]any{"subagent": "extractor", "description": "Read files"},
-		},
-		{
-			name:    "antigravity lazy execute subject",
-			tool:    "execute",
-			subject: "MCP Tool mcp_subfleet_subagent_start",
-			args:    map[string]any{"subagent": "extractor", "description": "Read files"},
-		},
-		{
-			name:    "antigravity lazy call_mcp_tool wrapper",
-			tool:    "call_mcp_tool",
-			subject: "",
-			args: map[string]any{
-				"ServerName": "subfleet",
-				"ToolName":   "subagent_start",
-				"Arguments": map[string]any{
-					"subagent":    "extractor",
-					"description": "Read files",
-				},
-			},
-		},
-	}
-
-	var baseline string
-	for _, tc := range variants {
-		// Act by replaying call + result for each naming variant.
+		{server: "subfleet", tool: "subagent_start", heading: "◆  subagent_start · extractor"},
+		{server: "catalog", tool: "subagent_start", heading: "○  catalog/subagent_start"},
+		{server: "", tool: "subagent_start", heading: "○  subagent_start"},
+		{server: "", tool: "mcp_subfleet_subagent_start", heading: "○  mcp_subfleet_subagent_start"},
+	} {
+		// Arrange a native tool call whose name alone is not authoritative.
 		var h history
-		call := testSubagentEvent(1, execution.ToolCall, tc.tool, "c-1", tc.subject, "", tc.args, mo.None[bool]())
-		res := testSubagentEvent(
-			2,
-			execution.ToolResult,
-			tc.tool,
-			"c-1",
-			"",
-			`{"session_id":"sf-1"}`,
-			nil,
-			mo.None[bool](),
-		)
+		call := testSubagentEvent(1, execution.ToolCall, tc.tool, "c-1", "", "",
+			map[string]any{"subagent": "extractor"}, mo.None[bool]())
+		call.Facts.ToolServer = mo.EmptyableToOption(tc.server)
+		// Act by rendering the pending call.
 		h.Apply(&call)
-		h.Apply(&res)
-		rendered := renderTestHistory(t, &h, 100, false)
-
-		// Assert native observations are identified as unverified, independently of the backend prefix.
-		require.Contains(t, rendered, "Unverified", tc.name)
-		require.Contains(t, rendered, "◆  subagent_start · extractor (sf-1)", tc.name)
-		require.Contains(t, rendered, "Read files", tc.name)
-		require.NotContains(t, rendered, "mcp_subfleet_", tc.name)
-		require.NotContains(t, rendered, "subfleet/", tc.name)
-		if baseline == "" {
-			baseline = rendered
-		} else {
-			require.Equal(t, baseline, rendered, tc.name)
-		}
+		frame := renderTestHistory(t, &h, 100, false)
+		// Assert the canonical identity determines the displayed row.
+		require.Contains(t, frame, tc.heading)
 	}
 }

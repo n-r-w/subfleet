@@ -5,6 +5,8 @@ import (
 	"encoding/json/v2"
 	"strings"
 
+	"github.com/samber/mo"
+
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
@@ -59,6 +61,9 @@ func (s *Service) taskActivity(taskID string, row *ActivityRow) webcontroller.Ta
 		Outcome:      row.Outcome,
 		StoppedBy:    row.StoppedBy,
 		Workflow:     row.Workflow,
+		WorkflowCall: mo.None[webcontroller.WorkflowCall](),
+		Hidden:       false,
+		Update:       false,
 	}
 }
 
@@ -101,7 +106,6 @@ const (
 	argFilePaths       = "filepaths"
 	argFiles           = "files"
 	argTargetFiles     = "targetfiles"
-	argChanges         = "changes"
 )
 
 // argumentValues parses raw tool argument strings into candidate file paths for allowlisted keys or file URIs.
@@ -132,18 +136,6 @@ func argumentValues(key, raw string) []string {
 		if !multiline && !data.IsValid() {
 			return []string{value}
 		}
-	case argChanges:
-		var changes []map[string]any
-		if !strings.HasPrefix(value, "[") || json.Unmarshal([]byte(value), &changes) != nil {
-			return nil
-		}
-		paths := make([]string, 0, len(changes))
-		for _, change := range changes {
-			if path, ok := change[argPath].(string); ok {
-				paths = append(paths, path)
-			}
-		}
-		return paths
 	}
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
 // EntryKind selects the explicit semantic category of a projected transcript entry.
@@ -20,7 +21,7 @@ const (
 	Thinking            EntryKind = "thinking"             // Thinking holds assistant reasoning output.
 	Tool                EntryKind = "tool"                 // Tool holds a tool call and its correlated result.
 	Subagent            EntryKind = "subagent"             // Subagent holds a structured init or subagent_* MCP call.
-	Workflow            EntryKind = "workflow"             // Workflow holds a server-recorded workflow lifecycle event.
+	Workflow            EntryKind = "workflow"             // Workflow holds a lifecycle or read event.
 	Diagnostic          EntryKind = "diagnostic"           // Diagnostic holds a backend diagnostic output record.
 	SessionStarted      EntryKind = "session_started"      // SessionStarted marks initial session creation.
 	SessionSuspended    EntryKind = "session_suspended"    // SessionSuspended marks conversation handle release.
@@ -150,23 +151,25 @@ type SubagentCall struct {
 
 // Entry represents one projected semantic transcript item with stable index and consumer-neutral fields.
 type Entry struct {
-	Index      int                       // Index is the entry's stable zero-based position in the transcript.
-	Kind       EntryKind                 // Kind identifies the semantic category of this entry.
-	Hidden     bool                      // Hidden hides redundant tool rows suppressed by a workflow card.
-	TurnNumber int64                     // TurnNumber is the recorded prompt number associated with this entry.
-	CreatedAt  time.Time                 // CreatedAt is the timestamp of the originating history event.
-	Settlement string                    // Settlement annotates stopped prompts (interrupted or canceled).
-	EventKind  execution.EventKind       // EventKind preserves the originating history event kind.
-	Outcome    execution.Outcome         // Outcome records the turn outcome on TurnFinished entries.
-	ToolName   string                    // ToolName is the display name for generic tool entries.
-	ToolState  ToolState                 // ToolState tracks pending, succeeded, or failed generic tool calls.
-	Text       string                    // Text holds primary prompt, answer, thinking, or diagnostic text.
-	Detail     string                    // Detail holds secondary summary or failure diagnostic text.
-	Result     string                    // Result holds the body of a generic tool result when not promoted.
-	ToolArgs   []ToolArgument            // ToolArgs holds formatted arguments for generic tool calls.
-	Workflow   mo.Option[workflow.Event] // Workflow holds the structured payload for Workflow entries.
-	Subagent   mo.Option[SubagentCall]   // Subagent holds the structured payload for Subagent entries.
-	Status     EntryStatus               // Status conveys consumer-neutral severity or actor role.
+	Index        int                                 // Index is the entry's stable zero-based position in the transcript.
+	Kind         EntryKind                           // Kind identifies the semantic category of this entry.
+	Hidden       bool                                // Hidden hides redundant tool rows suppressed by a workflow card.
+	TurnNumber   int64                               // Containing prompt number.
+	CreatedAt    time.Time                           // CreatedAt is the timestamp of the originating history event.
+	Settlement   string                              // Settlement annotates stopped prompts (interrupted or canceled).
+	EventKind    execution.EventKind                 // EventKind preserves the originating history event kind.
+	Outcome      execution.Outcome                   // Outcome records the turn outcome on TurnFinished entries.
+	ToolName     string                              // ToolName is the tool's unqualified display name.
+	ToolServer   string                              // ToolServer is the canonical MCP server when known.
+	ToolState    ToolState                           // ToolState tracks pending, succeeded, or failed generic tool calls.
+	Text         string                              // Text holds primary prompt, answer, thinking, or diagnostic text.
+	Detail       string                              // Detail holds secondary summary or failure diagnostic text.
+	Result       string                              // Result holds the body of a generic tool result when not promoted.
+	ToolArgs     []ToolArgument                      // ToolArgs holds formatted arguments for generic tool calls.
+	Workflow     mo.Option[workflow.Event]           // Workflow holds the structured lifecycle event.
+	WorkflowCall mo.Option[subfleetmcp.WorkflowCall] // Read-only workflow invocation.
+	Subagent     mo.Option[SubagentCall]             // Subagent holds the structured payload for Subagent entries.
+	Status       EntryStatus                         // Status conveys consumer-neutral severity or actor role.
 }
 
 // PatchOp identifies whether a transcript patch appends a new entry or updates an existing one in place.

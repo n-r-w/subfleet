@@ -20,11 +20,13 @@ func TestHistoryViewportIncrementalAndReflow(t *testing.T) {
 	colors := testWatchTheme(t)
 	snap := viewdata.HistorySnapshot{
 		Entries: []viewdata.Entry{{
-			Kind:       viewdata.ToolEntry,
-			Title:      "○  read_file",
-			Settlement: "",
-			Detail:     "main.go",
-			Result:     "",
+			Kind:         viewdata.ToolEntry,
+			Title:        "○  read_file",
+			ToolServer:   "",
+			WorkflowCall: mo.None[viewdata.WorkflowCall](),
+			Settlement:   "",
+			Detail:       "main.go",
+			Result:       "",
 			Args: []viewdata.ToolArgument{
 				{Key: "lines", Value: "1-10"},
 				{Key: "path", Value: "main.go"},

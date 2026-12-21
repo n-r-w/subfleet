@@ -204,6 +204,12 @@ type TaskActivity struct {
 	StoppedBy mo.Option[string]
 	// Workflow carries workflow event details when workflow-scoped.
 	Workflow mo.Option[workflow.Event]
+	// WorkflowCall holds a structured workflow read invocation.
+	WorkflowCall mo.Option[WorkflowCall]
+	// Hidden marks a redundant native observation or journal diagnostic.
+	Hidden bool
+	// Update marks a visibility correction for an already emitted cursor, not a new stream position.
+	Update bool
 }
 
 // TaskSnapshot combines the current tree with a page from the same committed history.

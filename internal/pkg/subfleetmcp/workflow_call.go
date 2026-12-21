@@ -117,11 +117,7 @@ func ParseWorkflowCall(
 	case Pending:
 		// Pending rows have request context but no settled result.
 	case Failed:
-		var result errorResult
-		call.ErrorText = payloadText
-		if err := json.Unmarshal([]byte(payloadText), &result); err == nil {
-			call.ErrorText = cmp.Or(result.Error, payloadText)
-		}
+		call.ErrorText = cmp.Or(ToolErrorMessage(payloadText), payloadText)
 	case Succeeded:
 		if !call.readResult([]byte(payloadText)) {
 			call.RawResult = payloadText
@@ -237,6 +233,15 @@ type listedWorkflow struct {
 	ID string `json:"id"`
 	// Description holds the authored display label.
 	Description string `json:"description"`
+}
+
+// ToolErrorMessage reads the error field of a normalized Subfleet result without interpreting raw envelopes.
+func ToolErrorMessage(payload string) string {
+	var result errorResult
+	if json.Unmarshal([]byte(payload), &result) != nil {
+		return ""
+	}
+	return result.Error
 }
 
 // errorResult reads a clean failure from a Subfleet result.
