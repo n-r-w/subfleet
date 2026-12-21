@@ -31,13 +31,13 @@ const (
   "type":"object","additionalProperties":false,"required":["workflow_id"],
   "properties":{
     "orchestrator_token":{"type":"string","description":
-      "Orchestrator token from init or session context. Required for non-delegated sessions; omit when running as a delegated subagent."},
+      "Orchestrator token from init or session context."},
     "workflow_id":{"type":"string","description":
       "ID of an available workflow. For replacement, choose a different workflow."},
     "cwd":{"type":"string","description":
-      "Existing absolute task directory for a new non-delegated run; omit when replacing or in delegated subagent sessions."},
+      "Existing absolute task directory for a new run; omit when replacing."},
     "description":{"type":"string","description":
-      "Optional short description of the task. When replacing, omit to keep the existing description."},
+      "Short task description. When replacing, omit to keep the existing description."},
     "run_id":{"type":"string","description":
       "Only when replacing an active run: ID of the active run to end."},
     "revision":{"type":"integer","description":"Only when replacing an active run: latest revision returned for that run."}
@@ -47,13 +47,13 @@ const (
   "type":"object","additionalProperties":false,"required":["run_id","revision","to","basis"],
   "properties":{
     "orchestrator_token":{"type":"string","description":
-      "Orchestrator token from init or session context. Required for non-delegated sessions; omit when running as a delegated subagent."},
+      "Orchestrator token from init or session context."},
     "run_id":{"type":"string","description":"ID of the target workflow run (for example, from workflow_activate, workflow_find, or session context)."},
     "revision":{"type":"integer","description":"Use the latest revision returned for this run."},
     "to":{"type":"string","description":"Destination stage ID (to) from stage.transitions."},
     "ground":{"type":"string","description":
       "If the transition has multiple grounds, supply one of their IDs. Otherwise omit."},
-    "basis":{"type":"string","description":"Explain what you completed or why you need to go back."}
+    "basis":{"type":"string","description":"Explain why this transition applies (for example, what was completed or why you are returning)."}
   }
  }`
 )
@@ -61,8 +61,7 @@ const (
 // workflowAuth carries the orchestrator credential required for non-delegated workflow operations.
 type workflowAuth struct {
 	// Token is the orchestrator credential for non-delegated sessions.
-	//nolint:lll // Struct tag carries the exact MCP parameter description.
-	Token string `json:"orchestrator_token,omitempty" jsonschema:"Orchestrator token from init or session context. Required for non-delegated sessions; omit when running as a delegated subagent."`
+	Token string `json:"orchestrator_token,omitempty" jsonschema:"Orchestrator token from init or session context."`
 }
 
 // credentials pairs the optional standalone orchestrator token with the admitted bridge context.
@@ -88,9 +87,8 @@ type activateInput struct {
 // findInput selects the non-delegated orchestrator (optionally filtered by directory) or the delegated session.
 type findInput struct {
 	workflowAuth
-	// CWD optionally filters non-delegated runs to an exact absolute directory.
-	//nolint:lll // Struct tag carries the exact MCP parameter description.
-	CWD string `json:"cwd,omitempty" jsonschema:"Optional exact absolute directory filter for non-delegated runs. Omit to search all directories or when running as a delegated subagent."`
+	// CWD optionally filters standalone runs to an exact absolute directory.
+	CWD string `json:"cwd,omitempty" jsonschema:"Exact absolute directory filter. Omit to search all directories."`
 }
 
 // inspectInput identifies one run under the verified owner.
@@ -164,9 +162,9 @@ func (s *Service) registerWorkflows() {
 	const (
 		list     = "List workflows you can start."
 		activate = "Start a workflow and return its run_id, revision, and initial stage " +
-			"(at most one active run per orchestrator or delegated session). " +
-			"If a start response is lost, check workflow_find before starting again. " +
-			"To replace an active run, supply its run_id and revision instead; " +
+			"(at most one active run at a time). " +
+			"If a start result is uncertain, check workflow_find before retrying. " +
+			"To replace an active run, supply its run_id and revision; " +
 			"if replacement is uncertain, call workflow_inspect on the original run_id before retrying."
 		find = "List your active workflow runs without revision or instructions; " +
 			"pass a returned run_id to workflow_inspect before acting."

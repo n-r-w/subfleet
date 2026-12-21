@@ -39,10 +39,9 @@ const (
 
 	// initDescription explains how to use the returned credential and embedded catalogs.
 	initDescription = "Initialize your Subfleet session and return orchestrator_token " +
-		"with your currently available subagents and workflows, " +
-		"so you do not need to call subagent_list or workflow_list afterward. " +
-		"Reuse orchestrator_token for subagent_* and non-delegated workflow_* calls that accept it; " +
-		"calling init again creates a separate session that cannot access earlier subagents or workflow runs."
+		"along with your currently available subagents and workflows (no separate list call needed). " +
+		"Reuse orchestrator_token for tools that accept it; " +
+		"calling init again starts a separate session that cannot access earlier work."
 
 	// shuttingDown is the admission rejection reason once closing starts.
 	shuttingDown = "daemon is shutting down"
@@ -100,9 +99,8 @@ type managedByHooksKey struct{}
 
 // initInput carries optional workspace context for standalone orchestrator initialization.
 type initInput struct {
-	// CWD is the optional absolute workspace directory for external standalone sessions.
-	//nolint:lll // Struct tag carries the exact MCP parameter description.
-	CWD string `json:"cwd,omitempty" jsonschema:"Optional absolute workspace directory for external standalone sessions; omit in delegated or managed sessions."`
+	// CWD is the optional absolute workspace directory for standalone sessions.
+	CWD string `json:"cwd,omitempty" jsonschema:"Absolute workspace directory."`
 }
 
 // initOutput is the public structured result of init.
@@ -322,6 +320,29 @@ func (s *Service) initialize(
 	}, nil
 }
 
+// managedPrincipal resolves the verified managed binding from request token info or context.
+func managedPrincipal(ctx context.Context, req mcp.Request) (ManagedPrincipal, bool) {
+	if req != nil {
+		if extra := req.GetExtra(); extra != nil && extra.TokenInfo != nil {
+			if principal, ok := extra.TokenInfo.Extra[managedPrincipalKey].(ManagedPrincipal); ok {
+				return principal, true
+			}
+		}
+	}
+	principal, ok := ctx.Value(managedKey{}).(ManagedPrincipal)
+	return principal, ok
+}
+
+// requestShape derives the caller's schema projection shape from connection context and request auth.
+func requestShape(ctx context.Context, req mcp.Request) callerShape {
+	id, _ := ctx.Value(connectionKey{}).(mo.Option[string])
+	principal, managed := managedPrincipal(ctx, req)
+	return callerShape{
+		delegated: id.IsSome(),
+		managed:   managed && principal.Binding.Owner != "",
+	}
+}
+
 // admitTool tracks an initialized tool or prompt request until its handler releases it.
 func (s *Service) admitTool(ctx context.Context, req mcp.Request) (context.Context, func(), error) {
 	if _, ok := ctx.Value(connectionKey{}).(mo.Option[string]); !ok ||
@@ -335,10 +356,8 @@ func (s *Service) admitTool(ctx context.Context, req mcp.Request) (context.Conte
 	}
 	// The SDK session context is pinned at initialize. Only RequestExtra carries
 	// the current request's ownership facts after delegation or workflow activation.
-	if extra := req.GetExtra(); extra != nil && extra.TokenInfo != nil {
-		if principal, ok := extra.TokenInfo.Extra[managedPrincipalKey].(ManagedPrincipal); ok {
-			ctx = context.WithValue(ctx, managedKey{}, principal)
-		}
+	if principal, ok := managedPrincipal(ctx, req); ok {
+		ctx = context.WithValue(ctx, managedKey{}, principal)
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	s.calls[&cancel] = struct{}{}

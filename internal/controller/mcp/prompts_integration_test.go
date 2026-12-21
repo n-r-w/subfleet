@@ -17,6 +17,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
@@ -167,4 +168,56 @@ func TestFilteredPromptPages(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	require.NoError(t, json.Unmarshal(body, &errReply))
 	require.NotNil(t, errReply.Error)
+}
+
+// TestManagedPromptPreview verifies prompts/get succeeds on an authenticated managed chat session.
+func TestManagedPromptPreview(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a managed principal with one permitted workflow preview.
+	const proof = "managed-prompt-proof"
+	var def workflow.Definition
+	def.ID = "review"
+	def.Description = "Review changes"
+	mocks := gomock.NewController(t)
+	usecase := NewMockUsecase(mocks)
+	usecase.EXPECT().VerifyBinding(gomock.Any(), proof).Return(ManagedPrincipal{
+		Binding: delegation.ManagedBinding{
+			Owner: "orch-1",
+			Epoch: 1,
+		},
+		HasRuns:     false,
+		HasSessions: false,
+		ToolsListed: func([]string) {},
+		WaitPolicy:  delegation.WaitPolicy{},
+	}, nil).AnyTimes()
+	usecase.EXPECT().GetWorkflowPreview(gomock.Any(), mo.None[string](), "review").Return(
+		mo.Some(WorkflowPreview{
+			Definition: def,
+			Delegated:  false,
+		}),
+		nil,
+	)
+
+	service := New(usecase, "v0.2.0")
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	headers := initManagedTestMCPSession(t, ctx, server, proof)
+
+	// Act by requesting the workflow preview through prompts/get.
+	const call = `{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"review"}}`
+	status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, call)
+
+	// Assert prompts/get returns the workflow description and one user message.
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var reply struct {
+		Result mcp.GetPromptResult `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(body, &reply))
+	require.Equal(t, def.Description, reply.Result.Description)
+	require.Len(t, reply.Result.Messages, 1)
 }

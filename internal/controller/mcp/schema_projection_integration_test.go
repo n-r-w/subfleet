@@ -1,0 +1,237 @@
+//go:build integration
+
+package mcp
+
+import (
+	"context"
+	"encoding/json/v2"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/mo"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
+)
+
+// TestListToolsProjectsCallerSchemas checks that tools/list tailors init and workflow schemas per caller mode
+// without mutating shared registered schemas across concurrent or sequential sessions.
+func TestListToolsProjectsCallerSchemas(t *testing.T) {
+	t.Parallel()
+
+	// Arrange one shared MCP server serving managed, delegated, and external sessions with full tool access.
+	const proof = "managed-proof"
+	mocks := gomock.NewController(t)
+	usecase := NewMockUsecase(mocks)
+	fullAccess := ToolAccess{
+		Subagents: true,
+		Workflows: true,
+		Init:      true,
+	}
+	usecase.EXPECT().ToolAccess(gomock.Any(), gomock.Any()).Return(fullAccess, nil).AnyTimes()
+	usecase.EXPECT().VerifyBinding(gomock.Any(), proof).Return(ManagedPrincipal{
+		Binding: delegation.ManagedBinding{
+			Owner: "orch-1",
+			Epoch: 1,
+		},
+		HasRuns:     false,
+		HasSessions: false,
+		ToolsListed: func([]string) {},
+		WaitPolicy:  delegation.WaitPolicy{},
+	}, nil).AnyTimes()
+
+	service := New(usecase, "v0.2.0")
+	server := httptest.NewServer(service)
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	// Act by listing tools for managed first, delegated second, and external third on the same server.
+	managedHeaders := initManagedTestMCPSession(t, ctx, server, proof)
+	managedTools := fetchListedTools(t, ctx, server, managedHeaders)
+
+	delegatedHeaders := initTestMCPSession(t, ctx, server, mo.Some("sf-1"), false)
+	delegatedTools := fetchListedTools(t, ctx, server, delegatedHeaders)
+
+	externalHeaders := initTestMCPSession(t, ctx, server, mo.None[string](), false)
+	externalTools := fetchListedTools(t, ctx, server, externalHeaders)
+
+	// Assert managed callers omit cwd from init, workflow_activate, and workflow_find, and require orchestrator_token.
+	assertListedToolSchema(t, managedTools, toolInit, nil, nil)
+	assertListedToolSchema(
+		t,
+		managedTools,
+		toolActivate,
+		[]string{"description", "orchestrator_token", "revision", "run_id", "workflow_id"},
+		[]string{"orchestrator_token", "workflow_id"},
+	)
+	assertListedToolSchema(
+		t,
+		managedTools,
+		toolFind,
+		[]string{"orchestrator_token"},
+		[]string{"orchestrator_token"},
+	)
+	assertListedToolSchema(
+		t,
+		managedTools,
+		toolInspect,
+		[]string{"orchestrator_token", "run_id"},
+		[]string{"orchestrator_token", "run_id"},
+	)
+	assertListedToolSchema(
+		t,
+		managedTools,
+		toolTransition,
+		[]string{"basis", "ground", "orchestrator_token", "revision", "run_id", "to"},
+		[]string{"orchestrator_token", "run_id", "revision", "to", "basis"},
+	)
+	assertListedToolSchema(
+		t,
+		managedTools,
+		toolExit,
+		[]string{"orchestrator_token", "reason", "revision", "run_id"},
+		[]string{"orchestrator_token", "run_id", "revision", "reason"},
+	)
+
+	// Assert delegated callers omit cwd from init and omit orchestrator_token and cwd from workflow tools.
+	assertListedToolSchema(t, delegatedTools, toolInit, nil, nil)
+	assertListedToolSchema(
+		t,
+		delegatedTools,
+		toolActivate,
+		[]string{"description", "revision", "run_id", "workflow_id"},
+		[]string{"workflow_id"},
+	)
+	assertListedToolSchema(t, delegatedTools, toolFind, nil, nil)
+	assertListedToolSchema(t, delegatedTools, toolInspect, []string{"run_id"}, []string{"run_id"})
+	assertListedToolSchema(
+		t,
+		delegatedTools,
+		toolTransition,
+		[]string{"basis", "ground", "revision", "run_id", "to"},
+		[]string{"run_id", "revision", "to", "basis"},
+	)
+	assertListedToolSchema(
+		t,
+		delegatedTools,
+		toolExit,
+		[]string{"reason", "revision", "run_id"},
+		[]string{"run_id", "revision", "reason"},
+	)
+
+	// Assert external callers still receive cwd and required orchestrator_token after earlier projections.
+	assertListedToolSchema(t, externalTools, toolInit, []string{"cwd"}, nil)
+	assertListedToolSchema(
+		t,
+		externalTools,
+		toolActivate,
+		[]string{"cwd", "description", "orchestrator_token", "revision", "run_id", "workflow_id"},
+		[]string{"orchestrator_token", "workflow_id"},
+	)
+	assertListedToolSchema(
+		t,
+		externalTools,
+		toolFind,
+		[]string{"cwd", "orchestrator_token"},
+		[]string{"orchestrator_token"},
+	)
+	assertListedToolSchema(
+		t,
+		externalTools,
+		toolInspect,
+		[]string{"orchestrator_token", "run_id"},
+		[]string{"orchestrator_token", "run_id"},
+	)
+	assertListedToolSchema(
+		t,
+		externalTools,
+		toolTransition,
+		[]string{"basis", "ground", "orchestrator_token", "revision", "run_id", "to"},
+		[]string{"orchestrator_token", "run_id", "revision", "to", "basis"},
+	)
+	assertListedToolSchema(
+		t,
+		externalTools,
+		toolExit,
+		[]string{"orchestrator_token", "reason", "revision", "run_id"},
+		[]string{"orchestrator_token", "run_id", "revision", "reason"},
+	)
+}
+
+// initManagedTestMCPSession opens an initialized MCP session authenticated with a managed bridge proof.
+func initManagedTestMCPSession(
+	t *testing.T,
+	ctx context.Context,
+	server *httptest.Server,
+	proof string,
+) http.Header {
+	t.Helper()
+	headers := make(http.Header)
+	headers.Set(mcpwire.AuthorizationHeader, mcpwire.BridgeMarker)
+	headers.Set(mcpwire.ManagedProofHeader, proof)
+	const handshake = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` +
+		`{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+	status, reply, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, handshake)
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	headers.Set(sessionHeader, reply.Get(sessionHeader))
+	const initialized = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
+	status, _, body = sendMCPRequest(t, ctx, server, http.MethodPost, headers, initialized)
+	require.Equal(t, http.StatusAccepted, status, "%s", body)
+	return headers
+}
+
+// fetchListedTools requests tools/list on an initialized session and indexes tools by name.
+func fetchListedTools(
+	t *testing.T,
+	ctx context.Context,
+	server *httptest.Server,
+	headers http.Header,
+) map[string]mcp.Tool {
+	t.Helper()
+	const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
+	status, _, body := sendMCPRequest(t, ctx, server, http.MethodPost, headers, listTools)
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var listed struct {
+		Result struct {
+			Tools []mcp.Tool `json:"tools"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(body, &listed), "%s", body)
+	out := make(map[string]mcp.Tool, len(listed.Result.Tools))
+	for i := range listed.Result.Tools {
+		tool := listed.Result.Tools[i]
+		out[tool.Name] = tool
+	}
+	return out
+}
+
+// assertListedToolSchema verifies property keys and required fields of one advertised tool schema.
+func assertListedToolSchema(
+	t *testing.T,
+	tools map[string]mcp.Tool,
+	name string,
+	wantKeys, wantRequired []string,
+) {
+	t.Helper()
+	tool, ok := tools[name]
+	require.True(t, ok, "missing tool %s", name)
+	raw, err := json.Marshal(tool.InputSchema)
+	require.NoError(t, err)
+	var schema struct {
+		Properties map[string]any `json:"properties"`
+		Required   []string       `json:"required"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &schema), "%s", raw)
+	require.Equal(t, wantKeys, slices.Sorted(maps.Keys(schema.Properties)), "properties for %s", name)
+	require.Equal(t, wantRequired, schema.Required, "required for %s", name)
+}

@@ -10,8 +10,9 @@
     {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
     {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready"}}}}},
     {"id":"connect","kind":"prepare","handler":"ConnectManagedCodexMCP","request":{"client":"managed"}},
-    // Act and assert: a newly bound client discovers the ceiling before it has children.
+    // Act and assert: a newly bound client discovers the ceiling before it has children and omits cwd from init.
     {"id":"initial-tools","kind":"action","handler":"ListTools","request":{"client":"managed"}},
+    {"id":"initial-init","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial-tools.response.init}}","expected":{"type":"object","additionalProperties":false}}},
     {"id":"initial-limit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial-tools.response.subagent_wait.properties.timeout_seconds}}","expected":{"type":"number","default":1800,"maximum":3540,"exclusiveMinimum":0}}},
     // Arrange an accepted parent turn and a child that completes without any external model.
     {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","images":[],"body":{"operation_id":"turn","text":"delta"}}},

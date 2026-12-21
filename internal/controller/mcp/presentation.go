@@ -99,7 +99,7 @@ func (s *Service) presentSDKToolErrors(next mcp.MethodHandler) mcp.MethodHandler
 			s.mu.Lock()
 			input := s.inputs[tool]
 			s.mu.Unlock()
-			message := input.advice(tool, call.Params.Arguments)
+			message := input.forCaller(tool, requestShape(ctx, call)).advice(tool, call.Params.Arguments)
 			// SDK validation errors can quote argument values. Only the operator gets the diagnostic.
 			logToolFailure(ctx, tool, reply.GetError())
 			return errorOutput{Error: message}.result(reply.GetError()), nil
@@ -184,8 +184,8 @@ func (payload errorOutput) result(cause error) *mcp.CallToolResult {
 
 const (
 	// uncertainSendAdvice tells the orchestrator how to handle unconfirmed delivery.
-	uncertainSendAdvice = "Could not confirm message delivery. Check the session with subagent_status. " +
-		"Retry only if you can confirm the message was not processed."
+	uncertainSendAdvice = "Could not confirm message delivery. " +
+		"Check the session with subagent_status before retrying to avoid duplicate messages."
 	// uncertainStartAdvice covers lost acknowledgments and submissions that may already have taken effect.
 	uncertainStartAdvice = "Could not confirm the start. Use subagent_status to check your sessions. " +
 		"Do not repeat the task unless you can rule out duplicate work."
@@ -249,7 +249,7 @@ func rejectionAgentAdvice(reason delegation.RejectionReason) string {
 		unreadResult = "This message was not sent because the session has an unread result. " +
 			"Call subagent_wait before sending a follow-up."
 
-		invalidSession = "This delegated session is unavailable. Ask the parent to check its status."
+		invalidSession = "This session is unavailable. Ask the parent to check its status."
 		pendingSession = "Task acceptance is pending. Wait briefly, then retry this call."
 	)
 	advice := [...]string{

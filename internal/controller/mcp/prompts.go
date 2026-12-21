@@ -64,6 +64,10 @@ func (s *Service) listTools(
 	if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
 		principal, managed := admitted.Value(managedKey{}).(ManagedPrincipal)
 		list.Tools = filterTools(list.Tools, access, managedByHooks(admitted), principal)
+		projectCallerSchemas(list.Tools, callerShape{
+			delegated: boundSession(admitted).IsSome(),
+			managed:   managed && principal.Binding.Owner != "",
+		})
 		projectWaitSchema(list.Tools, principal.WaitPolicy)
 		if managed {
 			principal.ToolsListed(lo.Map(list.Tools, func(tool *mcp.Tool, _ int) string { return tool.Name }))
@@ -93,9 +97,10 @@ func filterTools(tools []*mcp.Tool, access ToolAccess, hideDiscovery bool, princ
 				continue
 			}
 			if principal.Binding.Owner != "" {
-				const description = "Return your orchestrator_token and currently available subagents and workflows. " +
+				const description = "Return your orchestrator_token along with your currently available " +
+					"subagents and workflows (no separate list call needed). " +
 					"Safe to call again to refresh catalogs without losing access to existing work. " +
-					"Pass orchestrator_token to subagent_* and workflow_* calls that accept it; " +
+					"Pass orchestrator_token to tools that accept it; " +
 					"where available, use subagent_status or workflow_find to recover existing work."
 				initTool := *tool
 				initTool.Description = description
@@ -175,10 +180,10 @@ func (s *Service) getPrompt(
 	const (
 		unavailable = "Prompt unavailable. If prompts are listed, choose one and omit arguments."
 		userRole    = "user"
-		preview     = "%s\nTo start a new run, call workflow_activate with workflow_id=%q. %s"
-		standalone  = "Supply orchestrator_token (from init or session context) " +
+		preview     = "%s\nTo start a new run, call workflow_activate with workflow_id=%q.%s"
+		standalone  = " Supply orchestrator_token (from init or session context) " +
 			"and the existing absolute task directory as cwd."
-		delegated = "Omit orchestrator_token and cwd to use your delegated workspace."
+		managed = " Supply orchestrator_token (from init or session context)."
 	)
 	admitted, release, err := s.admitTool(ctx, req)
 	if err != nil {
@@ -195,8 +200,11 @@ func (s *Service) getPrompt(
 		return nil, protocolAdvice(jsonrpc.CodeInvalidParams, unavailable)
 	}
 	guidance := standalone
-	if item.Delegated {
-		guidance = delegated
+	switch {
+	case item.Delegated:
+		guidance = ""
+	case requestShape(admitted, req).managed:
+		guidance = managed
 	}
 	text := fmt.Sprintf(preview, item.Definition.Description, item.Definition.ID, guidance)
 	//nolint:exhaustruct_v5 // The SDK defaults optional metadata and multi-round-trip fields.

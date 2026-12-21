@@ -13,16 +13,15 @@ const (
 	toolSend = "subagent_send"
 	// toolStop releases an owned conversation.
 	toolStop = "subagent_stop"
-	// sendDescription summarizes subagent_send usage and lost-response recovery.
+	// sendDescription summarizes subagent_send usage and uncertain-result recovery.
 	sendDescription = "Send a follow-up message to an idle, suspended, or running session in the background. " +
-		"Read any unread result with subagent_wait before sending a follow-up. Running sessions can be steered. " +
-		"If this call's response is lost, repeat only if you can confirm the message was not processed."
+		"Read any unread result with subagent_wait first. " +
+		"If the result is uncertain, check subagent_status before retrying to avoid duplicate messages."
 	// stopDescription summarizes subagent_stop behavior and session reuse after stopping.
 	stopDescription = "Stop work in a subagent session and return its outcome without response text. " +
 		"A successful stop consumes stopped or failed outcomes; use subagent_wait for an unread completed result. " +
-		"If this call's response is lost, check subagent_status. " +
-		"Stopped sessions remain available for follow-ups with subagent_send " +
-		"unless an error prevented clean release."
+		"If the result is uncertain, check subagent_status. " +
+		"Stopped sessions remain available for follow-ups with subagent_send."
 )
 
 // controlInput selects an owned conversation.

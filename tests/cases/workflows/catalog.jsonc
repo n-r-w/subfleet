@@ -26,12 +26,12 @@
       "subagent_status": {"$present":true},
       "subagent_stop": {"$present":true},
       "subagent_wait": {"$present":true},
-      "workflow_activate": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"workflow_id":{"type":"string"},"cwd":{"type":"string"},"description":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"}},"required":["workflow_id"]},
-      "workflow_exit": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"},"reason":{"type":"string"}},"required":["run_id","revision","reason"]},
-      "workflow_find": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"cwd":{"type":"string"}}},
-      "workflow_inspect": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"run_id":{"type":"string"}},"required":["run_id"]},
+      "workflow_activate": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"workflow_id":{"type":"string"},"cwd":{"type":"string"},"description":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"}},"required":["orchestrator_token","workflow_id"]},
+      "workflow_exit": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"},"reason":{"type":"string"}},"required":["orchestrator_token","run_id","revision","reason"]},
+      "workflow_find": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"cwd":{"type":"string"}},"required":["orchestrator_token"]},
+      "workflow_inspect": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"run_id":{"type":"string"}},"required":["orchestrator_token","run_id"]},
       "workflow_list": {"type":"object","additionalProperties":false},
-      "workflow_transition": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"},"to":{"type":"string"},"basis":{"type":"string"},"ground":{"type":"string"}},"required":["run_id","revision","to","basis"]}
+      "workflow_transition": {"type":"object","additionalProperties":false,"properties":{"orchestrator_token":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"},"to":{"type":"string"},"basis":{"type":"string"},"ground":{"type":"string"}},"required":["orchestrator_token","run_id","revision","to","basis"]}
     }}},
     // Act and assert a delegated role with neither agent nor workflow grants receives an empty tool list.
     {"id":"none-tools","kind":"action","handler":"ListTools","request":{"client":"none"}},
@@ -98,6 +98,16 @@
     {"id":"release","kind":"action","handler":"ReleasePi","request":{"cwd":"{{steps.dir-child.response.cwd}}","command":"accept"}},
     {"id":"start-child","kind":"action","handler":"FinishMCP","request":{"client":"host"}},
     {"id":"check-start-child","kind":"verify","handler":"Verify","request":{"actual":"{{steps.start-child.response}}","expected":{"is_error":false,"structured":{"session_id":"sf-2"}}}},
+    // Act and assert: a delegated role with workflow grants sees workflow schemas without orchestrator_token or cwd.
+    {"id":"child-tools","kind":"action","handler":"ListTools","request":{"client":"child"}},
+    {"id":"check-child-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.child-tools.response}}","expected":{
+      "workflow_activate": {"type":"object","additionalProperties":false,"properties":{"workflow_id":{"type":"string"},"description":{"type":"string"},"run_id":{"type":"string"},"revision":{"type":"integer"}},"required":["workflow_id"]},
+      "workflow_exit": {"type":"object","additionalProperties":false,"properties":{"run_id":{"type":"string"},"revision":{"type":"integer"},"reason":{"type":"string"}},"required":["run_id","revision","reason"]},
+      "workflow_find": {"type":"object","additionalProperties":false},
+      "workflow_inspect": {"type":"object","additionalProperties":false,"properties":{"run_id":{"type":"string"}},"required":["run_id"]},
+      "workflow_list": {"type":"object","additionalProperties":false},
+      "workflow_transition": {"type":"object","additionalProperties":false,"properties":{"run_id":{"type":"string"},"revision":{"type":"integer"},"to":{"type":"string"},"basis":{"type":"string"},"ground":{"type":"string"}},"required":["run_id","revision","to","basis"]}
+    }}},
     {"id":"child-defs","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_list","arguments":{}}},
     {"id":"check-child-defs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.child-defs.response}}","expected":{"is_error":false,"structured":{"workflows":[{"id":"beta","description":"Simple"}]}}}},
     // Assert current grants and prompt discovery on separate delegated bridges.

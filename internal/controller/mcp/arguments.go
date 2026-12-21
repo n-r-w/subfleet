@@ -11,6 +11,20 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// Caller-scoped schema property names adjusted per connection mode.
+const (
+	argOrchestratorToken = "orchestrator_token"
+	argCWD               = "cwd"
+)
+
+// callerShape describes which caller-scoped arguments a session can supply.
+type callerShape struct {
+	// delegated reports whether requests are bound to a delegated subagent session.
+	delegated bool
+	// managed reports whether requests are authenticated as a managed chat session.
+	managed bool
+}
+
 // argumentSchema retains the SDK's input contract for diagnosing rejected calls only.
 type argumentSchema struct {
 	// schema is the same object supplied to the typed SDK handler.
@@ -41,6 +55,88 @@ func toolSchema[In any](tool *mcp.Tool) *argumentSchema {
 		schema: schema,
 		names:  slices.Sorted(maps.Keys(schema.Properties)),
 	}
+}
+
+// forCaller projects the registered schema to the arguments advertised to shape.
+func (a *argumentSchema) forCaller(tool string, shape callerShape) *argumentSchema {
+	if a == nil {
+		return nil
+	}
+	projected := projectInputSchema(tool, a.schema, shape)
+	if projected == a.schema {
+		return a
+	}
+	return &argumentSchema{
+		schema: projected,
+		names:  slices.Sorted(maps.Keys(projected.Properties)),
+	}
+}
+
+// projectCallerSchemas replaces caller-dependent tool schemas in tools/list without mutating the registry.
+func projectCallerSchemas(tools []*mcp.Tool, shape callerShape) {
+	for i, tool := range tools {
+		registered, ok := tool.InputSchema.(*jsonschema.Schema)
+		if !ok {
+			continue
+		}
+		projected := projectInputSchema(tool.Name, registered, shape)
+		if projected == registered {
+			continue
+		}
+		listed := *tool
+		listed.InputSchema = projected
+		tools[i] = &listed
+	}
+}
+
+// projectInputSchema removes inapplicable arguments and tightens required fields for the caller mode.
+func projectInputSchema(tool string, base *jsonschema.Schema, shape callerShape) *jsonschema.Schema {
+	if base == nil {
+		return nil
+	}
+	switch tool {
+	case toolInit:
+		if shape.delegated || shape.managed {
+			return cloneInputSchema(base, []string{argCWD}, false)
+		}
+	case toolActivate, toolFind:
+		switch {
+		case shape.delegated:
+			return cloneInputSchema(base, []string{argOrchestratorToken, argCWD}, false)
+		case shape.managed:
+			return cloneInputSchema(base, []string{argCWD}, true)
+		default:
+			return cloneInputSchema(base, nil, true)
+		}
+	case toolInspect, toolTransition, toolExit:
+		if shape.delegated {
+			return cloneInputSchema(base, []string{argOrchestratorToken}, false)
+		}
+		return cloneInputSchema(base, nil, true)
+	}
+	return base
+}
+
+// cloneInputSchema returns a shallow copy of base with selected properties omitted and token requirement applied.
+func cloneInputSchema(base *jsonschema.Schema, omit []string, requireToken bool) *jsonschema.Schema {
+	schema := *base
+	props := maps.Clone(base.Properties)
+	for _, name := range omit {
+		delete(props, name)
+	}
+	if len(props) == 0 {
+		props = nil
+	}
+	schema.Properties = props
+
+	required := slices.DeleteFunc(slices.Clone(base.Required), func(name string) bool {
+		return slices.Contains(omit, name)
+	})
+	if requireToken && !slices.Contains(required, argOrchestratorToken) {
+		required = append([]string{argOrchestratorToken}, required...)
+	}
+	schema.Required = required
+	return &schema
 }
 
 // advice explains all identifiable corrections without quoting arbitrary keys, values or SDK diagnostics.

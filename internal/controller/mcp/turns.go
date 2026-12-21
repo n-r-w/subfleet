@@ -26,18 +26,19 @@ const (
 	toolStatus = "subagent_status"
 	// toolWait observes owner-scoped results.
 	toolWait = "subagent_wait"
-	// startDescription summarizes subagent_start behavior and lost-response recovery.
+	// startDescription summarizes subagent_start behavior and uncertain-result recovery.
 	startDescription = "Start a subagent on a task in the background and return its session_id. " +
-		"If this call's response is lost, call subagent_status without session_id before retrying " +
+		"If the result is uncertain, call subagent_status without session_id before retrying " +
 		"to avoid duplicate sessions."
 	// statusDescription clarifies that subagent_status returns metadata rather than responses.
 	statusDescription = "Show summary status and outcome for one session or all your sessions. " +
 		"Does not return subagent responses; use subagent_wait to wait for and read results."
 	// waitDescription explains incremental delivery and how to continue waiting.
-	waitDescription = "Wait until at least one requested active session settles, then return all available results. " +
-		"Each result is returned once. Inactive sessions do not block the wait. " +
-		"Wait again only for sessions still running; do not poll other tools. " +
-		"Do not retry work stopped by the user unless the operator asks."
+	waitDescription = "Wait until at least one requested active session settles, " +
+		"then return all available results once; " +
+		"inactive sessions return immediately without blocking. " +
+		"Continue waiting with subagent_wait for sessions still running instead of polling subagent_status. " +
+		"Retry work stopped by the user only if the user asks."
 	// waitTimeoutProperty is the duration argument advertised per caller.
 	waitTimeoutProperty = "timeout_seconds"
 	// waitInactiveNotice explains why inactive targets will not return another result.

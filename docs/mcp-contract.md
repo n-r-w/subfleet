@@ -2,19 +2,21 @@
 
 Subfleet exposes seven delegation tools and up to six [workflow tools](#workflow-tools). Use `tools/list` for the current descriptions and input schemas. All input fields are required unless marked optional. Examples show the JSON payload without the MCP transport envelope. Treat descriptions and guidance as explanatory text, not strings to match.
 
+All agent-facing surfaces (tool and parameter descriptions, input schemas, prompts, tool replies, and tool errors) apply minimal sufficiency and rely only on facts visible to the calling agent. They omit internal Subfleet connection-mode terminology (such as `external standalone`, `managed`, `delegated`, or `non-delegated`). Instead of explaining in prose when a parameter does not apply to a caller, `tools/list` projects caller-scoped schemas that include only applicable arguments and mark `orchestrator_token` as required when that caller must supply it.
+
 Connect through [the stdio bridge](operation.md#connect-a-client). It keeps the same external, delegated or managed context on reconnect. Tools take no session credential. Omit extra arguments.
 
 A delegated client may connect and list tools during startup. Acting or previewing workflows requires acceptance of its first task. If acceptance is pending, wait briefly and retry on the same connection. A failed or stopped first submission does not grant access.
 
 ## `init`
 
-> Initialize your Subfleet session and return orchestrator_token with your currently available subagents and workflows, so you do not need to call subagent_list or workflow_list afterward. Reuse orchestrator_token for subagent_* and non-delegated workflow_* calls that accept it; calling init again creates a separate session that cannot access earlier subagents or workflow runs.
+> Initialize your Subfleet session and return orchestrator_token along with your currently available subagents and workflows (no separate list call needed). Reuse orchestrator_token for tools that accept it; calling init again starts a separate session that cannot access earlier work.
 
-**Input:** `{}` or `{"cwd":"/abs/path"}` for external standalone sessions (optional absolute workspace directory); `{}` in delegated or managed sessions (`cwd` is omitted).
+**Input:** `{}` or `{"cwd":"/abs/path"}` for external standalone sessions (`cwd` is advertised in `tools/list` only for external standalone sessions); `{}` in delegated or managed sessions (`cwd` is omitted from `tools/list`).
 
 **Output:** `{"orchestrator_token":"<token>","subagents":[{"name":"reviewer","description":"Reviews code changes."}],"workflows":[{"id":"review","description":"Review a change"}]}`. For external and delegated clients, each call creates an independent owner (`orch-N`). Keep its token private and out of prompts to children. `subagents` and `workflows` match what `subagent_list` and `workflow_list` return for the caller at that moment, and are always present as arrays (`[]` when the caller lacks access to that family, has reached `max_depth`, or when the workflow catalog is disabled). All six `subagent_*` tools require this token in the same context (external for a top-level owner, or the same delegated session for a nested owner). Standalone top-level `workflow_*` operations (except `workflow_list`) also require this token; delegated sessions omit it because they are already identified by their bound session. Reuse the token after reconnecting to manage existing children and standalone workflow runs, even after the role loses its grants or is removed. New discovery and launches require current permission and available depth.
 
-In a managed chat, call `init` with `{}` to rediscover the current catalogs. Repeated calls keep the same owner and workspace. Pass the returned `managed` marker wherever a token is required. It authorizes nothing outside that chat's bound connection. Use `subagent_status` and `workflow_find` to recover existing work. Removing grants disables new starts and replacements, but the chat retains access to its children and saved runs, even with the workflow catalog disabled. Refresh the tool list after a configuration change.
+In a managed chat, `tools/list` advertises `init` as read-only without `cwd`; call `init` with `{}` to rediscover the current catalogs. Repeated calls keep the same owner and workspace. Pass the returned `managed` marker wherever a token is required. It authorizes nothing outside that chat's bound connection. Use `subagent_status` and `workflow_find` to recover existing work. Removing grants disables new starts and replacements, but the chat retains access to its children and saved runs, even with the workflow catalog disabled. Refresh the tool list after a configuration change.
 
 ## `subagent_list`
 
@@ -30,7 +32,7 @@ In a managed chat, call `init` with `{}` to rediscover the current catalogs. Rep
 
 ## `subagent_start`
 
-> Start a subagent on a task in the background and return its session_id. If this call's response is lost, call subagent_status without session_id before retrying to avoid duplicate sessions.
+> Start a subagent on a task in the background and return its session_id. If the result is uncertain, call subagent_status without session_id before retrying to avoid duplicate sessions.
 
 **Input fields:**
 
@@ -60,7 +62,7 @@ After confirmed delivery, use the supplied run ID with `workflow_inspect` before
 
 ## `subagent_send`
 
-> Send a follow-up message to an idle, suspended, or running session in the background. Read any unread result with subagent_wait before sending a follow-up. Running sessions can be steered. If this call's response is lost, repeat only if you can confirm the message was not processed.
+> Send a follow-up message to an idle, suspended, or running session in the background. Read any unread result with subagent_wait first. If the result is uncertain, check subagent_status before retrying to avoid duplicate messages.
 
 **Input fields:**
 
@@ -77,7 +79,7 @@ If a resumable session has an unread result, the message is rejected. Call `suba
 If delivery cannot be confirmed, the tool returns an error with this payload:
 
 ```json
-{"error":"Could not confirm message delivery. Check the session with subagent_status. Retry only if you can confirm the message was not processed."}
+{"error":"Could not confirm message delivery. Check the session with subagent_status before retrying to avoid duplicate messages."}
 ```
 
 ## `subagent_status`
@@ -101,9 +103,9 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
 
 ## `subagent_wait`
 
-> Wait until at least one requested active session settles, then return all available results. Each result is returned once. Inactive sessions do not block the wait. Wait again only for sessions still running; do not poll other tools. Do not retry work stopped by the user unless the operator asks.
+> Wait until at least one requested active session settles, then return all available results once; inactive sessions return immediately without blocking. Continue waiting with subagent_wait for sessions still running instead of polling subagent_status. Retry work stopped by the user only if the user asks.
 
-A session that settled before the call can return its result immediately. Do not retry work with `stopped_by: "user"` unless the operator asks.
+A session that settled before the call can return its result immediately. Retry work with `stopped_by: "user"` only if the user asks.
 
 **Input fields:**
 
@@ -139,7 +141,7 @@ For another wait, pass only the sessions that did not return a result and were n
 
 ## `subagent_stop`
 
-> Stop work in a subagent session and return its outcome without response text. A successful stop consumes stopped or failed outcomes; use subagent_wait for an unread completed result. If this call's response is lost, check subagent_status. Stopped sessions remain available for follow-ups with subagent_send unless an error prevented clean release.
+> Stop work in a subagent session and return its outcome without response text. A successful stop consumes stopped or failed outcomes; use subagent_wait for an unread completed result. If the result is uncertain, check subagent_status. Stopped sessions remain available for follow-ups with subagent_send.
 
 **Input fields:**
 
@@ -156,7 +158,13 @@ A stop from the Web UI or Operator API is different: `subagent_wait` returns the
 
 ## Workflow tools
 
-`workflow_list` requires no `orchestrator_token`. For top-level standalone clients, `workflow_activate`, `workflow_find`, `workflow_inspect`, `workflow_transition`, and `workflow_exit` require the `orchestrator_token` returned by `init`; runs are isolated strictly to that orchestrator (`orch-N`), with at most one active standalone run per orchestrator. Delegated sessions omit `orchestrator_token` because ownership is bound to their session (`sf-N`), with at most one active run per session. A run ID selects work but does not authorize access.
+`workflow_list` takes no arguments. In `tools/list`, the remaining five workflow tools (`workflow_activate`, `workflow_find`, `workflow_inspect`, `workflow_transition`, and `workflow_exit`) project caller-scoped schemas:
+
+- External standalone clients see `orchestrator_token` as required on all five tools and `cwd` on `workflow_activate` and `workflow_find`. Runs are isolated strictly to that orchestrator (`orch-N`), with at most one active run at a time.
+- Managed chats see `orchestrator_token` as required on all five tools and omit `cwd` on `workflow_activate` and `workflow_find` because their workspace is already bound.
+- Delegated sessions omit `orchestrator_token` on all five tools and omit `cwd` on `workflow_activate` and `workflow_find` because ownership and workspace are bound to their session (`sf-N`), with at most one active run at a time.
+
+A run ID selects work but does not authorize access.
 
 ### `workflow_list`
 
@@ -194,7 +202,7 @@ Choose a run explicitly, even for one match. Call `workflow_inspect` with `{"orc
 
 ### `workflow_transition` and `workflow_exit`
 
-To change stage, select `to` from the current `stage.transitions` and give a nonblank `basis` explaining what you completed or why rework is needed (include `orchestrator_token` for standalone runs):
+To change stage, select `to` from the current `stage.transitions` and give a nonblank `basis` explaining why the transition applies (include `orchestrator_token` for non-delegated runs):
 
 ```json
 {"orchestrator_token":"<token>","run_id":"<run>","revision":1,"to":"verify","basis":"Checked all changed callers."}
@@ -218,6 +226,6 @@ A tool-level failure returns `isError: true` and a payload with one string field
 
 Base guidance on the task, tool inputs and results the calling agent can see. Name the correction it can make, without referring to connection settings, operators, logs or diagnostic APIs. For example, a blank prompt returns `{"error":"prompt must not be blank"}`, and requests that violate constraints in the static registered schema (such as empty `session_ids`, an unknown argument, or non-positive `timeout_seconds` on `subagent_wait`) are rejected by schema validation before reaching the handler, while a caller-specific `maximum` on `timeout_seconds` is enforced server-side. If there is no corrective action, report the failure without speculating about its cause or recommending a retry. For example, a failed workflow lookup returns `{"error":"Could not read the workflow."}`.
 
-For invalid tool arguments, report the corrections together. Use only argument names and constraints from the tool's input schema, never unrecognized keys or submitted values. For a case mismatch, give the correctly spelled name. For other extra arguments, list the accepted names. If a violation cannot be identified, give general guidance rather than quoting the validator.
+For invalid tool arguments, report the corrections together. Use only argument names and constraints from the caller's projected input schema, never unrecognized keys or submitted values. For a case mismatch, give the correctly spelled name. For other extra arguments, list the accepted names. If a violation cannot be identified, give general guidance rather than quoting the validator.
 
 Do not add `code`, `uncertain`, `retry_guidance`, backend or process names, exit status, stderr, or storage diagnostics to the tool reply. See [logs and saved state](operation.md#logs-and-saved-state) for the operator's original evidence. This separation applies to daemon-generated messages; it does not rewrite workflow content or a subagent's answer.
