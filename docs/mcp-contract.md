@@ -60,7 +60,7 @@ After confirmed delivery, use the supplied run ID with `workflow_inspect` before
 
 ## `subagent_send`
 
-> Send a follow-up message to an idle, suspended, or running session in the background; use subagent_wait for the new result. If this call's response is lost, repeat only if you can confirm the message was not processed.
+> Send a follow-up message to an idle, suspended, or running session in the background. Read any unread result with subagent_wait before sending a follow-up. Running sessions can be steered. If this call's response is lost, repeat only if you can confirm the message was not processed.
 
 **Input fields:**
 
@@ -101,7 +101,9 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
 
 ## `subagent_wait`
 
-Wait until at least one requested active session settles. The call returns all requested results that are ready and have not yet been delivered. A session that settled before the call can return its result immediately. Do not retry work with `stopped_by: "user"` unless the operator asks.
+> Wait until at least one requested active session settles, then return all available results. Each result is returned once. Inactive sessions do not block the wait. Wait again only for sessions still running; do not poll other tools. Do not retry work stopped by the user unless the operator asks.
+
+A session that settled before the call can return its result immediately. Do not retry work with `stopped_by: "user"` unless the operator asks.
 
 **Input fields:**
 
@@ -137,7 +139,7 @@ For another wait, pass only the sessions that did not return a result and were n
 
 ## `subagent_stop`
 
-> Stop work in a subagent session and return its outcome without response text. If this call's response is lost, check subagent_status. Stopped sessions remain available for follow-ups with subagent_send unless an error prevented clean release.
+> Stop work in a subagent session and return its outcome without response text. A successful stop consumes stopped or failed outcomes; use subagent_wait for an unread completed result. If this call's response is lost, check subagent_status. Stopped sessions remain available for follow-ups with subagent_send unless an error prevented clean release.
 
 **Input fields:**
 

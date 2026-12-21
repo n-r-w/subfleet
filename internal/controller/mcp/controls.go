@@ -14,7 +14,7 @@ const (
 	// toolStop releases an owned conversation.
 	toolStop = "subagent_stop"
 	// sendDescription summarizes subagent_send usage and lost-response recovery.
-	sendDescription = "Send a follow-up message to an idle, suspended, or running session in the background; " +
+	sendDescription = "Send a follow-up message to an idle, suspended, or running session in the background. " +
 		"Read any unread result with subagent_wait before sending a follow-up. Running sessions can be steered. " +
 		"If this call's response is lost, repeat only if you can confirm the message was not processed."
 	// stopDescription summarizes subagent_stop behavior and session reuse after stopping.

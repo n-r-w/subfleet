@@ -2,7 +2,6 @@ import { Descriptions, Tag } from 'antd';
 import type { TranscriptSubagentCall } from '../api/types';
 import {
   attributed,
-  formatElapsed,
   nativeWaitStatus,
   nativeWaitTargetIDs,
   subagentOperation,
@@ -66,13 +65,6 @@ export function SubagentCallBody({ call, subagentRoles, compactWait }: SubagentC
 
   if (call.cwd) {
     metaItems.push({ key: 'cwd', label: 'Working dir', children: <code>{call.cwd}</code> });
-  }
-  if (typeof call.timeout_seconds === 'number') {
-    metaItems.push({
-      key: 'timeout',
-      label: 'Timeout',
-      children: formatElapsed(call.timeout_seconds * 1000),
-    });
   }
   if (call.stop_outcome) {
     metaItems.push({
@@ -159,18 +151,6 @@ export function SubagentCallBody({ call, subagentRoles, compactWait }: SubagentC
                 — {sess.description}
               </li>
             ))}
-          </ul>
-        </div>
-      ) : null}
-
-      {call.session_ids && call.session_ids.length > 0 ? (
-        <div className="sf-section">
-          <div className="sf-section-label">Targets</div>
-          <ul className="sf-structured-list">
-            {call.session_ids.map((id) => {
-              const role = subagentRoles[id];
-              return <li key={id}>{role ? <Tag>{role}</Tag> : <code>{id}</code>}</li>;
-            })}
           </ul>
         </div>
       ) : null}

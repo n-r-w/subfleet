@@ -30,7 +30,7 @@ export function WaitDetails({
   inactive: WaitTarget[];
 }) {
   return (
-    <div className="sf-structured-body sf-wait-details">
+    <div className="sf-structured-body">
       <dl className="sf-wait-scalars">
         <dt>{waitLabels.timeout}</dt>
         <dd>
