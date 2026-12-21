@@ -217,7 +217,8 @@ func renderSubagentWaitExpanded(
 	if call.WaitTimeout {
 		rows = append(rows, renderSubagentField(p, subagentLabelTimedOut, subagentYes, width, theme.ToneActivity)...)
 	}
-	if inactive := waitSessionNames(call.WaitInactiveSessionIDs, roles); inactive != "" {
+	sessionName := waitSessionNamer(call, roles)
+	if inactive := waitSessionNames(call.WaitInactiveSessionIDs, sessionName); inactive != "" {
 		rows = append(rows, renderSubagentField(p, subagentLabelInactive, inactive, width, theme.ToneMuted)...)
 	}
 	if !call.WaitParsed {
@@ -227,7 +228,7 @@ func renderSubagentWaitExpanded(
 		return rows
 	}
 	for _, item := range call.WaitResults {
-		rows = append(rows, renderSubagentWaitResult(p, item, roles, width)...)
+		rows = append(rows, renderSubagentWaitResult(p, item, sessionName, width)...)
 	}
 	return rows
 }
@@ -236,10 +237,10 @@ func renderSubagentWaitExpanded(
 func renderSubagentWaitResult(
 	p *theme.Theme,
 	item viewdata.SubagentWaitResult,
-	roles map[string]string,
+	sessionName func(string) string,
 	width int,
 ) []string {
-	rows := p.DetailRows(waitResultLabel(item, roles), width, subagentOutcomeTone(theme.SingleLine(item.Outcome)))
+	rows := p.DetailRows(waitResultLabel(item, sessionName), width, subagentOutcomeTone(theme.SingleLine(item.Outcome)))
 	rawResp, ok := item.Response.Get()
 	if !ok {
 		return rows

@@ -1,4 +1,4 @@
-// Watch renders the wait facts recorded by a Pi session without showing its legacy arguments.
+// Watch renders recorded Pi wait facts, distinguishing same-role sessions and omitting legacy arguments.
 {
   "name": "Watch renders inactive waits and operator stop attribution",
   "steps": [
@@ -14,12 +14,12 @@
     {"id":"native-waits","kind":"action","handler":"ReleasePi","request":{"cwd":"{{steps.project.response.cwd}}","command":"wait-history"}},
     {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.start.response.structured.session_id}}"],"timeout_seconds":2}}},
     {"id":"terminal","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
-    // Assert the collapsed transcript distinguishes an operator stop from an inactive follow-up wait.
-    {"id":"collapsed","kind":"await","handler":"CheckWatchScreen","request":{"contains":["WAIT_HISTORY_READY","sf-stopped: stopped by user","sf-stopped: inactive"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Assert the collapsed transcript distinguishes the operator stop, unknown ID, and same-role siblings.
+    {"id":"collapsed","kind":"await","handler":"CheckWatchScreen","request":{"contains":["WAIT_HISTORY_READY","sf-stopped: stopped by user","sf-stopped: inactive","sf-2 (coder): completed · inactive: sf-1 (coder)"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by expanding tool details.
     {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
-    // Assert the visible details include attribution and inactive IDs, without displaying the old mode.
-    {"id":"expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["sf-stopped: stopped by user","Inactive: sf-stopped"],"absent":["Mode:"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}}
+    // Assert expanded details still identify the completed and inactive sessions without displaying the old mode.
+    {"id":"expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["sf-stopped: stopped by user","Inactive: sf-stopped","sf-2 (coder): completed","Inactive: sf-1 (coder)"],"absent":["Mode:","sf-2 (coder): completed · inactive:"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}}
   ],
   // Assert the fixture turn itself returned a successful answer.
   "assert":{"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"WAIT_HISTORY_READY"}]}}}

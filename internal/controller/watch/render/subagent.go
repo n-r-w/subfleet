@@ -186,7 +186,8 @@ func subagentWaitSummary(call *viewdata.SubagentCall, roles map[string]string) s
 	if call.State == viewdata.SubagentFailed || !call.WaitParsed {
 		return formatSessionList(call.SessionIDs, roles)
 	}
-	inactive := waitSessionNames(call.WaitInactiveSessionIDs, roles)
+	sessionName := waitSessionNamer(call, roles)
+	inactive := waitSessionNames(call.WaitInactiveSessionIDs, sessionName)
 	var parts []string
 	if call.WaitTimeout {
 		if inactive == "" && len(call.WaitResults) == 0 {
@@ -199,7 +200,7 @@ func subagentWaitSummary(call *viewdata.SubagentCall, roles map[string]string) s
 	if len(call.WaitResults) > 0 {
 		results := make([]string, 0, len(call.WaitResults))
 		for _, item := range call.WaitResults {
-			results = append(results, waitResultLabel(item, roles))
+			results = append(results, waitResultLabel(item, sessionName))
 		}
 		parts = append(parts, strings.Join(results, ", "))
 	}
@@ -216,32 +217,62 @@ func subagentWaitSummary(call *viewdata.SubagentCall, roles map[string]string) s
 }
 
 // waitResultLabel presents the settled target and attributes stops without changing their outcome.
-func waitResultLabel(item viewdata.SubagentWaitResult, roles map[string]string) string {
+func waitResultLabel(item viewdata.SubagentWaitResult, sessionName func(string) string) string {
 	outcome := cmp.Or(theme.SingleLine(item.Outcome), subagentOutcomeDone)
 	if by := theme.SingleLine(item.StoppedBy.OrEmpty()); outcome == subagentOutcomeStopped && by != "" {
 		outcome = fmt.Sprintf(subagentWaitStoppedBy, by)
 	}
-	if name := waitSessionName(item.ID, roles); name != "" {
+	if name := sessionName(item.ID); name != "" {
 		return fmt.Sprintf(subagentWaitLabel, name, outcome)
 	}
 	return outcome
 }
 
-// waitSessionNames uses learned roles in the result summary, falling back to session IDs.
-func waitSessionNames(ids []string, roles map[string]string) string {
+// waitSessionNames joins the nonempty labels for a list of wait targets.
+func waitSessionNames(ids []string, sessionName func(string) string) string {
 	names := make([]string, 0, len(ids))
 	for _, id := range ids {
-		if name := waitSessionName(id, roles); name != "" {
+		if name := sessionName(id); name != "" {
 			names = append(names, name)
 		}
 	}
 	return strings.Join(names, ", ")
 }
 
-// waitSessionName prefers the learned role for a target named in a compact wait result.
-func waitSessionName(rawID string, roles map[string]string) string {
-	id := theme.SingleLine(rawID)
-	return cmp.Or(theme.SingleLine(roles[id]), id)
+// waitSessionNamer uses a learned role alone only if it identifies one target in this wait.
+func waitSessionNamer(call *viewdata.SubagentCall, roles map[string]string) func(string) string {
+	uniqueIDByRole := make(map[string]string)
+	record := func(rawID string) {
+		id := theme.SingleLine(rawID)
+		role := theme.SingleLine(roles[id])
+		if id == "" || role == "" {
+			return
+		}
+		// An empty stored ID marks a shared role; repeated observations of one ID do not.
+		if previous, found := uniqueIDByRole[role]; !found {
+			uniqueIDByRole[role] = id
+		} else if previous != id {
+			uniqueIDByRole[role] = ""
+		}
+	}
+	for _, id := range call.SessionIDs {
+		record(id)
+	}
+	// Native history can contain the result without the original tool call.
+	for _, item := range call.WaitResults {
+		record(item.ID)
+	}
+	for _, id := range call.WaitInactiveSessionIDs {
+		record(id)
+	}
+	return func(rawID string) string {
+		id := theme.SingleLine(rawID)
+		role := theme.SingleLine(roles[id])
+		if id != "" && uniqueIDByRole[role] == id {
+			return role
+		}
+		return formatSessionRef(id, roles)
+	}
 }
 
 // subagentStatusSummary summarizes a single session status or aggregate counts across sessions.

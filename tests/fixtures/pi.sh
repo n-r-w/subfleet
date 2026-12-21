@@ -294,12 +294,16 @@ case "$action" in
       '{"type":"message_end","message":{"role":"toolResult","toolCallId":"refused","toolName":"mcp__subfleet__workflow_transition","isError":true,"content":[{"type":"text","text":"Native failure from Pi.\nTry a different stage."}]}}' \
       '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}' ;;
   wait-history)
-    # Model native transcript events for an operator stop and a later inactive wait.
+    # Model native waits with unknown IDs and same-role siblings learned from status.
     printf '%s\n' \
       '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"wait-stop","name":"mcp__subfleet__subagent_wait","arguments":{"session_ids":["sf-stopped"],"mode":"all","timeout_seconds":3}}]}}' \
       '{"type":"message_end","message":{"role":"toolResult","toolCallId":"wait-stop","content":[{"type":"text","text":"{\"results\":[{\"session_id\":\"sf-stopped\",\"outcome\":\"stopped\",\"stopped_by\":\"user\"}]}"}]}}' \
       '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"wait-inactive","name":"mcp__subfleet__subagent_wait","arguments":{"session_ids":["sf-stopped"],"mode":"any","timeout_seconds":3}}]}}' \
       '{"type":"message_end","message":{"role":"toolResult","toolCallId":"wait-inactive","content":[{"type":"text","text":"{\"results\":[],\"inactive_session_ids\":[\"sf-stopped\"],\"notice\":\"fixture notice\"}"}]}}' \
+      '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"sibling-status","name":"mcp__subfleet__subagent_status","arguments":{}}]}}' \
+      '{"type":"message_end","message":{"role":"toolResult","toolCallId":"sibling-status","content":[{"type":"text","text":"{\"sessions\":[{\"session_id\":\"sf-1\",\"subagent\":\"coder\"},{\"session_id\":\"sf-2\",\"subagent\":\"coder\"}]}"}]}}' \
+      '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"wait-siblings","name":"mcp__subfleet__subagent_wait","arguments":{"session_ids":["sf-1","sf-2"]}}]}}' \
+      '{"type":"message_end","message":{"role":"toolResult","toolCallId":"wait-siblings","content":[{"type":"text","text":"{\"results\":[{\"session_id\":\"sf-2\",\"outcome\":\"completed\"}],\"inactive_session_ids\":[\"sf-1\"]}"}]}}' \
       '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"WAIT_HISTORY_READY"}]}}' ;;
   abort-marker|empty) ;;
   *) printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$message" ;;
