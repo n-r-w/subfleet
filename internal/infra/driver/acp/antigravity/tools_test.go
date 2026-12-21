@@ -19,6 +19,7 @@ func TestNormalize(t *testing.T) {
 	// Arrange a payload with mixed-case Antigravity keys.
 	mixed := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-1",
 		Tool:       "run_command",
 		Subject:    "",
@@ -47,6 +48,7 @@ func TestNormalize(t *testing.T) {
 	// Arrange camelCase / snake_case variants.
 	variants := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-2",
 		Tool:       "run_command",
 		Subject:    "",
@@ -72,6 +74,7 @@ func TestNormalize(t *testing.T) {
 	// Arrange an execute tool_call with empty rawInput where toolCall.title holds the command line.
 	titleFallback := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-3",
 		Tool:       "git status --short",
 		Subject:    "",
@@ -87,6 +90,7 @@ func TestNormalize(t *testing.T) {
 	// Arrange an execute tool_call where title duplicates the command argument from rawInput.
 	cmdTitleWithArgs := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-4",
 		Tool:       "go test ./...",
 		Subject:    "",
@@ -104,6 +108,7 @@ func TestNormalize(t *testing.T) {
 	// Arrange a read tool_call whose title carries the relative file path.
 	readCall := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-5",
 		Tool:       "File docs/arch.md",
 		Subject:    "",
@@ -121,6 +126,7 @@ func TestNormalize(t *testing.T) {
 	// Arrange an MCP other tool_call with toolSummary and no default subject key.
 	mcpWithSummary := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-6",
 		Tool:       "Run mcp_pi-workflows_workflow_transition",
 		Subject:    "",
@@ -140,6 +146,7 @@ func TestNormalize(t *testing.T) {
 	// Arrange an MCP other tool_call that has both a default subject key and toolSummary.
 	mcpWithPathAndSummary := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-7",
 		Tool:       "Run mcp_asteria_get_symbols_overview",
 		Subject:    "",
@@ -158,6 +165,7 @@ func TestNormalize(t *testing.T) {
 	// Arrange an other tool_call without default subject keys or a non-empty toolSummary.
 	otherWithoutSummary := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-8",
 		Tool:       "Run manage_task",
 		Subject:    "",
@@ -179,6 +187,7 @@ func TestNormalize(t *testing.T) {
 		title := "Run " + name
 		payload := updates.ToolCallPayload{
 			ToolServer: "",
+			MCP:        false,
 			ToolID:     "tc-9",
 			Tool:       title,
 			Subject:    "",
@@ -204,22 +213,31 @@ func TestNormalizeResult(t *testing.T) {
 	snake := jsontext.Value(`{"combined_output":"ok","exit_code":0}`)
 	plain := jsontext.Value(`"plain text output"`)
 
+	normalize := func(raw jsontext.Value) updates.NormalizedToolResult {
+		return normalizeToolResult(updates.ToolResultPayload{
+			Tool:       "execute",
+			ToolServer: "",
+			MCP:        false,
+			Raw:        raw,
+		})
+	}
+
 	// Act on the result with a nested numeric ID.
-	result := normalizeToolResult(camel)
+	result := normalize(camel)
 
 	// Assert the ID separately because JSONEq can round both numbers to the same float64.
 	require.Contains(t, result.Text, `"id":9007199254740993}`)
 	require.JSONEq(t, `{"exit_code":2,"meta":[null,{"id":9007199254740993}],"output":"hello world"}`, result.Text)
 
 	// Act and assert the other spellings and plain string handling.
-	require.JSONEq(t, `{"exit_code":0,"output":"ok"}`, normalizeToolResult(snake).Text)
-	require.Equal(t, updates.NormalizedToolResult{}, normalizeToolResult(plain))
+	require.JSONEq(t, `{"exit_code":0,"output":"ok"}`, normalize(snake).Text)
+	require.Equal(t, updates.NormalizedToolResult{}, normalize(plain))
 
 	// Arrange application JSON that has an isError property but no MCP payload fields.
 	const application = `{"isError":true,"value":"ordinary"}`
 
 	// Act by interpreting the result.
-	result = normalizeToolResult(jsontext.Value(application))
+	result = normalize(jsontext.Value(application))
 
 	// Assert its JSON is retained and no transport failure is inferred.
 	require.JSONEq(t, application, result.Text)
@@ -293,6 +311,7 @@ func TestNormalizeLazyMatchesEagerMCP(t *testing.T) {
 	// Arrange equivalent eager and lazy payloads for subagent_start.
 	eagerStart := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-start",
 		Tool:       "Run mcp_subfleet_subagent_start",
 		Subject:    "",
@@ -305,6 +324,7 @@ func TestNormalizeLazyMatchesEagerMCP(t *testing.T) {
 	}
 	lazyStart := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-start",
 		Tool:       "MCP Tool subagent_start",
 		Subject:    "",
@@ -335,6 +355,7 @@ func TestNormalizeLazyMatchesEagerMCP(t *testing.T) {
 	// Arrange ambiguous eager and explicitly qualified lazy foreign calls with a default subject key.
 	eagerAsteria := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-asteria",
 		Tool:       "Run mcp_pi-workflows_get_symbols_overview",
 		Subject:    "",
@@ -348,6 +369,7 @@ func TestNormalizeLazyMatchesEagerMCP(t *testing.T) {
 	}
 	lazyAsteria := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-asteria",
 		Tool:       "MCP Tool get_symbols_overview",
 		Subject:    "",
@@ -377,6 +399,7 @@ func TestNormalizeLazyMatchesEagerMCP(t *testing.T) {
 	// Arrange a lazy MCP call with empty Arguments and no ServerName.
 	lazyNoArgs := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-empty",
 		Tool:       "MCP Tool workflow_list",
 		Subject:    "",
@@ -396,6 +419,7 @@ func TestNormalizeLazyMatchesEagerMCP(t *testing.T) {
 	// Arrange a lazy MCP call with title only and no rawInput.
 	lazyTitleOnly := updates.ToolCallPayload{
 		ToolServer: "",
+		MCP:        false,
 		ToolID:     "tc-title",
 		Tool:       "MCP Tool subagent_list",
 		Subject:    "",

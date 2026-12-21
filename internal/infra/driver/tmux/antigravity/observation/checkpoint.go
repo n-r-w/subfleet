@@ -196,13 +196,14 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]execution.
 				killTaskID, _ = args[manageTaskIDKey].(string)
 			}
 		}
-		server, tool, subject, args := plannerTool(call.Name, args)
+		server, tool, subject, args, mcp := plannerTool(call.Name, args)
 		c.PendingCalls = append(c.PendingCalls, pendingCall{
 			ToolID:     id,
 			ToolServer: server,
 			Tool:       tool,
 			StepIndex:  expectedStep,
 			KillTaskID: killTaskID,
+			MCP:        mcp,
 		})
 		*progress = append(*progress, execution.Progress{
 			ToolServer: server,
@@ -239,21 +240,21 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]execution.
 }
 
 // plannerTool normalizes MCP invocation data without changing native tool argument summaries.
-func plannerTool(name string, args map[string]any) (server, tool, subject string, flat map[string]any) {
+func plannerTool(name string, args map[string]any) (server, tool, subject string, flat map[string]any, mcp bool) {
 	if lazyServer, lazyTool, lazyArgs, ok := mcptool.UnwrapLazy(name, args); ok {
-		return lazyServer, lazyTool, mcptool.Subject(lazyArgs), lazyArgs
+		return lazyServer, lazyTool, mcptool.Subject(lazyArgs), lazyArgs, true
 	}
 	if title, ok := strings.CutPrefix(name, mcptool.LazyTitlePrefix); ok {
-		return "", strings.TrimSpace(title), mcptool.Subject(args), args
+		return "", strings.TrimSpace(title), mcptool.Subject(args), args, true
 	}
 	if eagerServer, eagerTool, ok := mcptool.EagerIdentity(name); ok {
 		args = mcptool.NormalizeArgs(args)
-		return eagerServer, eagerTool, mcptool.Subject(args), args
+		return eagerServer, eagerTool, mcptool.Subject(args), args, true
 	}
 	subject = common.ToolSubject(args,
 		"CommandLine", "command", "Path", "file_path", "path", "symbol_query", "query", "url", "ToolName",
 	)
-	return "", name, subject, args
+	return "", name, subject, args, false
 }
 
 // applySystemError emits retry notices immediately and records terminal errors for settlement finalization.

@@ -2,7 +2,6 @@ package transcript
 
 import (
 	"cmp"
-	"maps"
 
 	"github.com/samber/mo"
 
@@ -40,11 +39,9 @@ func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled
 		meta.name = cmp.Or(facts.ToolName.OrEmpty(), meta.name)
 	}
 	entry.ToolName = cmp.Or(collapseWhitespace(meta.name), defaultToolName)
-	if len(facts.ToolArgs) > 0 {
-		args := make(map[string]any, len(meta.args)+len(facts.ToolArgs))
-		maps.Copy(args, meta.args)
-		maps.Copy(args, facts.ToolArgs)
-		meta.args = args
+	// A supplied argument object is a complete snapshot, including an explicit empty object.
+	if facts.ToolArgs != nil {
+		meta.args = facts.ToolArgs
 	}
 	entry.ToolState = ToolPending
 	state := subfleetmcp.Pending
@@ -112,7 +109,8 @@ func (p *Projector) classifyTool(
 		entry.Detail, entry.Result, entry.ToolArgs = "", "", nil
 		return p.recordSubagentRoles(&call)
 	}
-	setGenericTool(entry, meta.args, facts, state, text)
+	args := subfleetmcp.DisplayToolArgs(entry.ToolServer, meta.name, meta.args)
+	setGenericTool(entry, args, facts, state, text)
 	return false
 }
 

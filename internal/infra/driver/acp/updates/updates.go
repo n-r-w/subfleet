@@ -37,6 +37,8 @@ type ToolCallPayload struct {
 	Tool string
 	// ToolServer identifies the canonical MCP server when known.
 	ToolServer string
+	// MCP records profile evidence of an MCP invocation even without a known server.
+	MCP bool
 	// Subject is the brief target summary derived from tool arguments.
 	Subject string
 	// Args holds decoded tool invocation arguments.
@@ -48,6 +50,21 @@ type ToolCallPayload struct {
 // ToolNormalizer allows a profile to normalize vendor-specific tool payloads.
 type ToolNormalizer func(ToolCallPayload) ToolCallPayload
 
+// ToolResultPayload gives the result normalizer the latest raw output and tracked invocation identity.
+type ToolResultPayload struct {
+	// Tool is the latest known name of the invocation.
+	Tool string
+	// ToolServer identifies the canonical MCP server when known.
+	ToolServer string
+	// MCP records profile evidence that the invocation belongs to MCP.
+	MCP bool
+	// Raw is the most recently supplied rawOutput JSON.
+	Raw jsontext.Value
+}
+
+// ToolResultNormalizer allows a profile to interpret its native rawOutput payloads.
+type ToolResultNormalizer func(ToolResultPayload) NormalizedToolResult
+
 // NormalizedToolResult carries a profile's interpretation without exposing its wire format.
 type NormalizedToolResult struct {
 	// Text retains the diagnostic evidence, or falls back to the standard ACP raw text when empty.
@@ -57,9 +74,6 @@ type NormalizedToolResult struct {
 	// Failed records an additional tool-level failure independent of the ACP status.
 	Failed bool
 }
-
-// ToolResultNormalizer allows a profile to interpret its native rawOutput payloads.
-type ToolResultNormalizer func(jsontext.Value) NormalizedToolResult
 
 // BlockFilter inspects a coalesced text or thinking block and returns whether to emit it.
 type BlockFilter func(kind execution.OutputKind, text string) (filtered string, keep bool)
@@ -89,12 +103,14 @@ type toolState struct {
 	name string
 	// toolServer is the latest known canonical MCP server for this toolCallId.
 	toolServer string
+	// mcp retains positive invocation evidence across partial updates.
+	mcp bool
 	// subject is the latest derived summary for this tool invocation.
 	subject string
 	// updatedArgs stores the most recent replacement rawInput object from updates.
 	updatedArgs map[string]any
-	// rawOutput stores the latest interpreted rawOutput value when supplied.
-	rawOutput NormalizedToolResult
+	// rawOutput stores the latest rawOutput until invocation metadata is complete.
+	rawOutput jsontext.Value
 	// contentOutput stores the extracted content fallback text when supplied.
 	contentOutput string
 	// settled reports whether a terminal ToolResult has already been emitted.
@@ -415,8 +431,9 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 	if st.updatedArgs != nil {
 		subject = st.subject
 	}
-	text := cmp.Or(st.rawOutput.Text, st.contentOutput)
-	output := st.rawOutput.Output
+	result := c.formatRawOutput(st)
+	text := cmp.Or(result.Text, st.contentOutput)
+	output := result.Output
 	if output == text {
 		output = ""
 	}
@@ -429,7 +446,7 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 		ToolID:     payload.ToolID,
 		Subject:    subject,
 		Args:       st.updatedArgs,
-		Failed:     body.Status == StatusFailed || st.rawOutput.Failed,
+		Failed:     body.Status == StatusFailed || result.Failed,
 	})
 }
 
@@ -439,6 +456,7 @@ func (c *Coalescer) toolPayload(body updateBody, raw jsontext.Value) ToolCallPay
 		ToolID:     body.ToolCallID,
 		Tool:       cmp.Or(body.Title, body.Kind),
 		ToolServer: "",
+		MCP:        false,
 		Subject:    "",
 		Args:       common.ToolArguments(body.RawInput),
 		Raw:        raw,
@@ -476,6 +494,7 @@ func (c *Coalescer) mergeToolState(body updateBody, payload ToolCallPayload) *to
 	} else if st.toolServer == "" && payload.Tool != "" {
 		st.name = payload.Tool
 	}
+	st.mcp = st.mcp || payload.MCP || payload.ToolServer != ""
 	if body.SessionUpdate == KindToolCall {
 		st.subject = payload.Subject
 	} else if payload.Args != nil {
@@ -484,7 +503,7 @@ func (c *Coalescer) mergeToolState(body updateBody, payload ToolCallPayload) *to
 		st.subject = payload.Subject
 	}
 	if len(body.RawOutput) != 0 && body.RawOutput.Kind() != jsontext.KindNull {
-		st.rawOutput = c.formatRawOutput(body.RawOutput)
+		st.rawOutput = body.RawOutput
 	}
 	if len(body.Content) != 0 && body.Content.Kind() != jsontext.KindNull {
 		st.contentOutput = extractContentText(body.Content)
@@ -493,13 +512,18 @@ func (c *Coalescer) mergeToolState(body updateBody, payload ToolCallPayload) *to
 }
 
 // formatRawOutput fills in the default diagnostic text when the profile does not supply one.
-func (c *Coalescer) formatRawOutput(rawOutput jsontext.Value) NormalizedToolResult {
+func (c *Coalescer) formatRawOutput(st *toolState) NormalizedToolResult {
 	var normalized NormalizedToolResult
-	if c.normalizeResult != nil {
-		normalized = c.normalizeResult(rawOutput)
+	if c.normalizeResult != nil && len(st.rawOutput) != 0 {
+		normalized = c.normalizeResult(ToolResultPayload{
+			Tool:       st.name,
+			ToolServer: st.toolServer,
+			MCP:        st.mcp,
+			Raw:        st.rawOutput,
+		})
 	}
 	if normalized.Text == "" {
-		normalized.Text = extractJSONText(rawOutput)
+		normalized.Text = extractJSONText(st.rawOutput)
 	}
 	return normalized
 }

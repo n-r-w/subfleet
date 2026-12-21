@@ -13,6 +13,18 @@ type toolState struct {
 	settled bool   // Whether the terminal progress event has been emitted.
 }
 
+// resolve prefers explicit extension identity over an already known or wire-derived identity.
+func (s toolState) resolve(name string, details toolDetails) toolState {
+	if details.Server != "" && details.Tool != "" {
+		s.server, s.tool = details.Server, details.Tool
+	} else if s.server == "" {
+		if fallback := toolStateFromName(name); fallback.server != "" || s.tool == "" {
+			return fallback
+		}
+	}
+	return s
+}
+
 // toolStateFromName resolves a Pi wire name only when there is a unique server/tool split.
 func toolStateFromName(name string) toolState {
 	const (
@@ -53,6 +65,41 @@ func (r toolOutput) decodeDetails() toolDetails {
 		return details
 	}
 	return toolDetails{}
+}
+
+// normalize unwraps the MCP extension's nested result without interpreting native application JSON.
+func (r toolOutput) normalize(details toolDetails, mcp bool) (string, bool) {
+	var nested toolOutput
+	if mcp && r.StructuredContent.Kind() == jsontext.KindBeginObject &&
+		json.Unmarshal(r.StructuredContent, &nested, json.RejectUnknownMembers(true)) == nil &&
+		nested.Details.Kind() == jsontext.KindInvalid && isMCPContent(nested.Content) {
+		// If MCP produced no textual payload, Pi can still provide an outer diagnostic.
+		if output := nested.payload(toolDetails{}); output != "" {
+			return output, r.IsError || nested.IsError
+		}
+		r.StructuredContent = nil
+		r.IsError = r.IsError || nested.IsError
+	}
+	return r.payload(details), r.IsError
+}
+
+// isMCPContent checks the array and block discriminators that identify an MCP result envelope.
+func isMCPContent(raw jsontext.Value) bool {
+	if raw.Kind() != jsontext.KindBeginArray {
+		return false
+	}
+	var blocks []struct {
+		Type string `json:"type"` // MCP content block discriminator.
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return false
+	}
+	for _, block := range blocks {
+		if block.Type == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // payload prefers structured content, then an extension error, then the wire-ordered text blocks.

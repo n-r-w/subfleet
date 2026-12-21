@@ -8,6 +8,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/client"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
@@ -49,6 +50,7 @@ func (s *transcriptStream) readTask(ctx context.Context) error {
 	s.drainTask = page.More
 	if gap {
 		clear(s.observedTools)
+		clear(s.failedTools)
 		clear(s.pendingDiagnostics)
 		s.pending = append(s.pending, taskSignal(web.StreamEventTaskReset))
 		return nil
@@ -82,12 +84,23 @@ func (s *transcriptStream) queueToolCorrections(attempts map[int64]attemptProjec
 		row.Update = true
 		changed = append(changed, &row)
 	}
-	for key := range s.pendingDiagnostics {
-		if attempts[key.attempt].failedJournal[key.id] {
-			row := s.pendingDiagnostics[key]
-			row.Hidden, row.Update = true, true
+	for cursor := range s.failedTools {
+		row := s.failedTools[cursor]
+		c := row.Chat.OrEmpty()
+		detail, found := attempts[c.AttemptID].diagnostics[cursor]
+		if found && detail != c.Diagnostic {
+			c.Diagnostic = detail
+			row.Chat, row.Update = mo.Some(c), true
+			s.failedTools[cursor] = row
 			changed = append(changed, &row)
-			delete(s.pendingDiagnostics, key)
+		}
+	}
+	for key := range s.pendingDiagnostics {
+		row := s.pendingDiagnostics[key]
+		if attempt, found := attempts[key.attempt]; found && row.Hidden != attempt.failedJournal[key.id] {
+			row.Hidden, row.Update = !row.Hidden, true
+			s.pendingDiagnostics[key] = row
+			changed = append(changed, &row)
 		}
 	}
 	slices.SortFunc(changed, func(a, b *web.TaskActivity) int { return cmp.Compare(a.Cursor, b.Cursor) })
@@ -106,15 +119,8 @@ func (s *transcriptStream) observeTaskTool(row *web.TaskActivity) {
 		s.releaseTaskObservations(c.AttemptID)
 		return
 	}
-	if c.CallID != "" && c.ToolFailed && !row.Hidden && c.Diagnostic != "" && c.AttemptID != 0 &&
-		subfleetmcp.WorkflowMutationOp(client.SubfleetServerKey, c.Tool) != "" {
-		if s.pendingDiagnostics == nil {
-			s.pendingDiagnostics = make(map[managedToolKey]web.TaskActivity)
-		}
-		s.pendingDiagnostics[managedToolKey{
-			attempt: c.AttemptID,
-			id:      c.CallID,
-		}] = *row
+	if c.ToolFailed {
+		s.observeTaskFailure(row, &c)
 	}
 	if c.ToolID == "" {
 		return
@@ -137,8 +143,39 @@ func (s *transcriptStream) observeTaskTool(row *web.TaskActivity) {
 	s.observedTools[key] = *row
 }
 
+// observeTaskFailure keeps both sides of diagnostic pairing until the attempt settles.
+func (s *transcriptStream) observeTaskFailure(row *web.TaskActivity, c *chat.Item) {
+	if c.CallID != "" {
+		if c.Diagnostic == "" || c.AttemptID == 0 ||
+			subfleetmcp.WorkflowMutationOp(client.SubfleetServerKey, c.Tool) == "" {
+			return
+		}
+		if s.pendingDiagnostics == nil {
+			s.pendingDiagnostics = make(map[managedToolKey]web.TaskActivity)
+		}
+		s.pendingDiagnostics[managedToolKey{
+			attempt: c.AttemptID,
+			id:      c.CallID,
+		}] = *row
+		return
+	}
+	if row.Kind == execution.EventKind(execution.ToolResult) &&
+		subfleetmcp.WorkflowMutationOp(c.ToolServer, c.Tool) != "" {
+		if s.failedTools == nil {
+			s.failedTools = make(map[int64]web.TaskActivity)
+		}
+		s.failedTools[row.Cursor] = *row
+	}
+}
+
 // releaseTaskObservations drops rows after the journaled turn boundary ends their correlation window.
 func (s *transcriptStream) releaseTaskObservations(attempt int64) {
+	for cursor := range s.failedTools {
+		row := s.failedTools[cursor]
+		if row.Chat.OrEmpty().AttemptID == attempt {
+			delete(s.failedTools, cursor)
+		}
+	}
 	for key := range s.observedTools {
 		if key.attempt == attempt {
 			delete(s.observedTools, key)

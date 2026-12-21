@@ -503,7 +503,8 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 		return nil, appendAgyRecord(path, fmt.Sprintf(calls+"\n", token))
 	case "tool-results":
 		const done = `{"type":"GENERIC","source":"MODEL","status":"DONE"}` + "\n"
-		const success = `{"type":"GENERIC","source":"MODEL","status":"DONE","content":"AGY_CONTENT"}` + "\n"
+		const success = `{"type":"GENERIC","source":"MODEL","status":"DONE",` +
+			`"content":{"content":[{"type":"text","text":"AGY_CONTENT"}],"isError":true}}` + "\n"
 		const failed = `{"type":"GENERIC","source":"MODEL","status":"ERROR","content":"AGY_PARTIAL",` +
 			`"error":{"message":"AGY_TOOL_ERROR %s"}}` + "\n"
 		const noArgsFailure = `{"type":"GENERIC","source":"MODEL","status":"ERROR",` +

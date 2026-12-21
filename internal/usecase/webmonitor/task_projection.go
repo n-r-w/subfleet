@@ -2,6 +2,7 @@ package webmonitor
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/samber/mo"
@@ -19,7 +20,7 @@ type attemptProjection struct {
 	unkeyed       map[int64]int    // Cursor identity when the driver supplied no tool ID.
 	matched       map[int]bool     // Matched invocation positions in the attempt.
 	failedJournal map[string]bool  // Diagnostic call IDs with a corresponding native result.
-	diagnostics   map[int64]string // Distinct operator diagnostic text keyed by native result cursor.
+	diagnostics   map[int64]string // Complete display diagnostic keyed by failed workflow result cursor.
 }
 
 // projectAttempt folds native observations and correlates them against verified journal facts.
@@ -57,20 +58,37 @@ func projectAttempt(evidence AttemptEvidence) attemptProjection {
 
 	facts, native := out.foldTools(evidence.Native)
 	out.matched = subfleetmcp.MatchInvocations(facts, counterparts)
-	// Diagnostic pairing is independent of suppression of successful calls. Pair at most one journal failure per echo.
+	out.pairFailedCalls(facts, native, failed)
+	return out
+}
+
+// pairFailedCalls pairs diagnostics by result order, excluding echoes that preceded admission.
+func (p attemptProjection) pairFailedCalls(
+	facts []subfleetmcp.InvocationFact, native []AttemptNativeTool, failed map[string][]*AttemptCall,
+) {
+	slices.SortFunc(facts, func(a, b subfleetmcp.InvocationFact) int {
+		return cmp.Compare(native[a.Index].Cursor, native[b.Index].Cursor)
+	})
 	for _, fact := range facts {
-		if fact.State != subfleetmcp.Failed || len(failed[fact.Op]) == 0 {
+		echo := &native[fact.Index]
+		if echo.Kind != execution.EventKind(execution.ToolResult) || fact.State != subfleetmcp.Failed ||
+			subfleetmcp.WorkflowMutationOp(echo.Item.ToolServer, echo.Item.Tool) == "" {
 			continue
 		}
-		call := failed[fact.Op][0]
-		failed[fact.Op] = failed[fact.Op][1:]
-		echo := &native[fact.Index]
-		out.failedJournal[call.ID] = true
-		if distinctDiagnostic(&echo.Item, call.Diagnostic) {
-			out.diagnostics[echo.Cursor] = call.Diagnostic
+		detail := echo.Item.Diagnostic
+		if calls := failed[fact.Op]; len(calls) != 0 && calls[0].Admission < echo.Cursor {
+			call := calls[0]
+			failed[fact.Op] = calls[1:]
+			p.failedJournal[call.ID] = true
+			if distinctDiagnostic(&echo.Item, call.Diagnostic) {
+				if detail != "" {
+					detail += "\n"
+				}
+				detail += call.Diagnostic
+			}
 		}
+		p.diagnostics[echo.Cursor] = detail
 	}
-	return out
 }
 
 // foldTools keeps one invocation per tool ID when available, retaining the settled result's evidence.
@@ -174,7 +192,7 @@ func applyTaskProjection(row *web.TaskActivity, attempt attemptProjection) {
 	case row.Kind == execution.EventKind(execution.ToolCall), row.Kind == execution.EventKind(execution.ToolResult):
 		applyNativeToolProjection(row, &c, attempt)
 	}
-	c.ToolArgs = subfleetmcp.SanitizeToolArgs(c.ToolArgs)
+	c.ToolArgs = subfleetmcp.DisplayToolArgs(c.ToolServer, c.Tool, c.ToolArgs)
 	row.Chat = mo.Some(c)
 }
 
@@ -182,12 +200,8 @@ func applyTaskProjection(row *web.TaskActivity, attempt attemptProjection) {
 func applyNativeToolProjection(row *web.TaskActivity, c *chat.Item, attempt attemptProjection) {
 	row.Hidden = !c.ToolFailed && (c.ToolServer == "" || subfleetmcp.IsSubfleet(c.ToolServer)) &&
 		attempt.hidden(c.ToolID, row.Cursor)
-	if detail := attempt.diagnostics[row.Cursor]; detail != "" {
-		if c.Diagnostic == "" {
-			c.Diagnostic = detail
-		} else {
-			c.Diagnostic += "\n" + detail
-		}
+	if detail, found := attempt.diagnostics[row.Cursor]; found {
+		c.Diagnostic = detail
 	}
 	if op := subfleetmcp.WorkflowReadOp(c.ToolServer, c.Tool); op != "" {
 		call := subfleetmcp.ParseWorkflowCall(

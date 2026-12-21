@@ -3,7 +3,6 @@ package acp
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"time"
 
 	"github.com/samber/mo"
@@ -141,7 +140,8 @@ type Profile interface {
 	ReapplyOptionsOnResume() bool
 	ResolvePermission(req requests.PermissionRequest) requests.PermissionDecision
 	NormalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload
-	NormalizeToolResult(raw jsontext.Value) updates.NormalizedToolResult
+	// NormalizeToolResult interprets raw output in the context of its tracked invocation.
+	NormalizeToolResult(payload updates.ToolResultPayload) updates.NormalizedToolResult
 }
 
 // Session owns per-launch profile resources, CLI arguments, turn filtering, and turn classification.

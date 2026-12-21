@@ -96,15 +96,19 @@ func TestManagedToolProjection(t *testing.T) {
  VALUES('no-echo','managed',0,1,'workflow_exit'),('with-echo','managed',0,1,'workflow_transition');
  INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool_server,tool,tool_subject,tool_args)
  VALUES(2,'managed',1,'tool_call','failed','failed','subfleet','workflow_transition','advance',
- '{"to":"done","orchestrator_token":"redact-me"}');
+ '{"to":"done","orchestrator_token":"redact-me","run_id":"opaque","revision":4}');
  INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,body,tool_failed)
- VALUES(3,'managed',1,'tool_result','failed','failed','native rejection',1);
+ VALUES(3,'managed',1,'tool_result','failed','failed','native rejection',1),
+ (4,'managed',1,'tool_result','schema','schema','schema rejection',1);
+ UPDATE managed_events SET tool_server='subfleet',tool='workflow_transition' WHERE id=4;
  INSERT INTO session_activity(task_id,created_at_ms,call_id,phase,diagnostic) VALUES
- ('managed',5,'no-echo','tool_call',NULL),('managed',6,'no-echo','tool_result','unobserved rejection'),
- ('managed',7,'with-echo','tool_call',NULL);
+ ('managed',5,'no-echo','tool_call',NULL),('managed',6,'no-echo','tool_result','unobserved rejection');
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',6,4);
+ INSERT INTO session_activity(task_id,created_at_ms,call_id,phase)
+ VALUES('managed',7,'with-echo','tool_call');
  INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',8,2);
  INSERT INTO session_activity(task_id,created_at_ms,call_id,phase,diagnostic)
- VALUES('managed',9,'with-echo','tool_result','operator rejection');
+ VALUES('managed',9,'with-echo','tool_result','operator rejection for opaque at revision 4');
  INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',10,3);`
 	_, err = writer.ExecContext(ctx, failures)
 	require.NoError(t, err)
@@ -127,7 +131,7 @@ func TestManagedToolProjection(t *testing.T) {
 		require.Equal(t, "workflow_transition", echo.Tool)
 		require.Equal(t, "advance", echo.ToolSubject)
 		require.Equal(t, map[string]any{"to": "done"}, echo.ToolArgs)
-		require.Equal(t, "operator rejection", echo.Diagnostic)
+		require.Equal(t, "operator rejection for opaque at revision 4", echo.Diagnostic)
 		if limit == 2 {
 			require.True(t, snapshot.Timeline[0].Hidden)
 		}
@@ -142,7 +146,9 @@ func TestManagedToolProjection(t *testing.T) {
 	page, gap, pageErr := repo.ReadTaskActivity(ctx, "managed", 0, 1)
 	// Assert only meaningful rows and one unmatched operator diagnostic remain, with an accurate drain flag.
 	require.NoError(t, err)
-	require.Len(t, all.Timeline, 7)
+	require.Len(t, all.Timeline, 8)
+	require.Equal(t, "schema", all.Timeline[4].Chat.MustGet().ToolID)
+	require.Empty(t, all.Timeline[4].Chat.MustGet().Diagnostic)
 	require.True(t, all.Timeline[1].Hidden)
 	require.Equal(t, "unobserved rejection", all.Timeline[3].Chat.MustGet().Diagnostic)
 	require.False(t, all.Timeline[3].Hidden)
@@ -175,6 +181,36 @@ func TestManagedToolProjection(t *testing.T) {
 	require.NotNil(t, result.WorkflowCall)
 	require.Equal(t, "succeeded", string(result.WorkflowCall.State))
 	require.Equal(t, new([]operator.WorkflowCallRun{}), result.WorkflowCall.Runs)
+
+	// Arrange another admitted call whose native failure reaches the stream first.
+	const late = `INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool)
+ VALUES('late','managed',0,1,'workflow_transition');
+ INSERT INTO session_activity(task_id,created_at_ms,call_id,phase) VALUES('managed',12,'late','tool_call');
+ INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool_server,tool,body,tool_failed)
+ VALUES(12,'managed',1,'tool_result','late','late','subfleet','workflow_transition','native failure',1);
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',13,12);`
+	_, err = writer.ExecContext(ctx, late)
+	require.NoError(t, err)
+	source.CallCommitted("managed")
+	// Act by waiting for the native failure before committing the journal diagnostic.
+	native := nextManagedActivity(t, ctx, stream)
+	for native.Chat.OrEmpty().ToolID != "late" {
+		native = nextManagedActivity(t, ctx, stream)
+	}
+	// Assert the native failure initially has no operator diagnostic.
+	require.Empty(t, native.Chat.MustGet().Diagnostic)
+
+	// Act by committing the delayed journal result without another native event.
+	_, err = writer.ExecContext(ctx, `INSERT INTO session_activity(task_id,created_at_ms,call_id,phase,diagnostic)
+ VALUES('managed',14,'late','tool_result','delayed operator rejection');`)
+	require.NoError(t, err)
+	source.CallCommitted("managed")
+	updated := nextManagedActivity(t, ctx, stream)
+	// Assert an in-place correction retains the diagnostic before the duplicate journal row is hidden.
+	require.True(t, updated.Update)
+	require.Equal(t, native.Cursor, updated.Cursor)
+	require.Equal(t, "delayed operator rejection", updated.Chat.MustGet().Diagnostic)
+	require.True(t, nextManagedActivity(t, ctx, stream).Hidden)
 }
 
 // nextManagedActivity ignores notification-only frames while collecting task activity.

@@ -1784,11 +1784,13 @@ model WebStreamSessionMissing {
   session_id: string;
 }
 
-/** SSE payload for transcript_patches events emitted atomically per committed HistoryEvent. */
+/** SSE payload for transcript updates, including independently committed delegation actions. */
 model WebStreamTranscriptPatches {
   seq: int64;
   patches: TranscriptPatch[];
   subagent_roles?: Record<string>;
+  /** Verified delegation actions to insert or replace by call ID. */
+  actions?: WebAction[];
 }
 
 @get

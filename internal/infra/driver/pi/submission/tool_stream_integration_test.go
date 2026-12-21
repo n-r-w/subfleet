@@ -3,6 +3,7 @@
 package submission
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -10,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/settlement"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -28,7 +30,8 @@ func TestManagedToolStream(t *testing.T) {
 	transport := NewTransport(nil, nil, 1, events)
 	transport.managed = &managedSession{}
 	result := `{"content":[{"type":"text","text":"fallback"}],"details":{"server":"subfleet",` +
-		`"tool":"workflow_inspect","structuredContent":{"error":"denied"}},"isError":true,"future":{"extra":1}}`
+		`"tool":"workflow_inspect"},"structuredContent":{"content":[],` +
+		`"structuredContent":{"error":"denied"},"isError":true},"future":{"extra":1}}`
 	feed := toolRecordFeeder(t, stream, transport)
 
 	// Act on the assistant's intended call and assert no managed call is published before execution starts.
@@ -75,6 +78,30 @@ func TestManagedToolStream(t *testing.T) {
 	feed(`{"type":"message_end","message":{"role":"toolResult","toolCallId":"call",` +
 		`"toolName":"mcp__other__workflow_inspect","content":[{"type":"text","text":"fallback"}]}}`)
 	require.Empty(t, events)
+
+	// Act on a nested empty search followed by its duplicate final message.
+	const search = `{"structuredContent":{"content":[{"type":"text","text":"fallback"}],"structuredContent":{"runs":[]}}}`
+	feed(
+		`{"type":"tool_execution_end","toolCallId":"search","toolName":"mcp__subfleet__workflow_find","result":` +
+			search + `}`,
+	)
+	feed(`{"type":"message_end","message":{"role":"toolResult","toolCallId":"search"}}`)
+	// Assert one result, lossless evidence and an explicitly empty run list.
+	require.Len(t, events, 1)
+	empty := (<-events).Progress.MustGet()
+	require.Len(t, empty.Text, len(search))
+	require.Contains(t, empty.Text, search)
+	call := subfleetmcp.ParseWorkflowCall("workflow_find", subfleetmcp.Succeeded, nil, empty.ToolOutput)
+	require.NotNil(t, call.Runs)
+	require.Empty(t, call.Runs)
+
+	// Act on direct application JSON whose content property is not an MCP envelope.
+	const application = `{"content":[],"value":"application"}`
+	feed(`{"type":"tool_execution_end","toolCallId":"direct","toolName":"mcp__other__direct",` +
+		`"result":{"structuredContent":` + application + `}}`)
+	// Assert the direct object is preserved instead of being mistaken for a wrapper.
+	require.Len(t, events, 1)
+	require.JSONEq(t, application, (<-events).Progress.MustGet().ToolOutput)
 }
 
 // TestDelegatedToolStream verifies delegated RPC dispatch settles from the final message only.
@@ -96,7 +123,7 @@ func TestDelegatedToolStream(t *testing.T) {
 	feed(`{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse",` +
 		`"content":[{"type":"toolCall","id":"call","name":"mcp__subfleet__workflow_exit"}]}}`)
 	feed(`{"type":"tool_execution_start","toolCallId":"call","toolName":"mcp__subfleet__workflow_exit"}`)
-	feed(`{"type":"tool_execution_end","toolCallId":"call","result":{"content":[]}}`)
+	// This peer supplies only a message for the first result.
 
 	// Assert the call is still pending and has exactly one canonical start observation.
 	require.Len(t, events, 1)
@@ -116,6 +143,27 @@ func TestDelegatedToolStream(t *testing.T) {
 	require.True(t, end.Failed)
 	require.Equal(t, body, end.Text)
 	require.Equal(t, "denied", end.ToolOutput)
+
+	// Arrange a second result whose model-facing message omits the middle of the full payload.
+	full := `{"structuredContent":{"content":[],"structuredContent":{"run_id":"run","stage":{"id":"plan","goal":"` +
+		strings.Repeat("a", 12000) + "middle-sentinel" + strings.Repeat("z", 12000) + `"}}}}`
+	const shortened = `{"role":"toolResult","toolCallId":"large","toolName":"mcp__subfleet__workflow_inspect",` +
+		`"content":[{"type":"text","text":"shortened"}]}`
+	// Act by feeding execution end, then the shortened final message.
+	feed(
+		`{"type":"tool_execution_end","toolCallId":"large","toolName":"mcp__subfleet__workflow_inspect","result":` +
+			full + `}`,
+	)
+	require.Empty(t, events)
+	feed(`{"type":"message_end","message":` + shortened + `}`)
+	// Assert a single settlement preserves both observations and the complete stage.
+	require.Len(t, events, 1)
+	large := (<-events).Progress.MustGet()
+	require.Contains(t, large.Text, shortened)
+	require.Contains(t, large.Text, full)
+	call := subfleetmcp.ParseWorkflowCall("workflow_inspect", subfleetmcp.Succeeded, nil, large.ToolOutput)
+	require.Equal(t, "plan", call.StageID)
+	require.Contains(t, call.StageSummary, "middle-sentinel")
 }
 
 // toolRecordFeeder passes complete records through the framing decoder and driver dispatch.

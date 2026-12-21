@@ -200,12 +200,21 @@ func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 				Entry: mapTranscriptEntry(&payload.Patches[i].Entry),
 			})
 		}
+		var actions *[]webapi.WebAction
+		if len(payload.Actions) != 0 {
+			mapped := make([]webapi.WebAction, len(payload.Actions))
+			for i := range payload.Actions {
+				mapped[i] = mapActionValue(&payload.Actions[i])
+			}
+			actions = &mapped
+		}
 		return formatSSEFrame(
 			strconv.FormatInt(payload.Seq, 10),
 			string(StreamEventTranscriptPatches),
 			webapi.WebStreamTranscriptPatches{
 				Seq:           payload.Seq,
 				Patches:       patches,
+				Actions:       actions,
 				SubagentRoles: &payload.SubagentRoles,
 			},
 		)

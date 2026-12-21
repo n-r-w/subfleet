@@ -31,6 +31,7 @@ func normalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload 
 	meta := decodeRawToolMeta(payload.Raw)
 	if server, tool, args, ok := mcptool.UnwrapLazy(meta.Title, payload.Args); ok {
 		payload.ToolServer, payload.Tool, payload.Args = server, tool, args
+		payload.MCP = true
 		payload.Subject = mcptool.Subject(args)
 		return payload
 	}
@@ -43,6 +44,7 @@ func normalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload 
 	if strings.HasPrefix(meta.Title, mcptool.RunPrefix) && payload.Tool == meta.Title {
 		if server, tool, ok := mcptool.EagerIdentity(meta.Title); ok {
 			payload.ToolServer, payload.Tool = server, tool
+			payload.MCP = true
 			if payload.Subject == "" {
 				payload.Subject = mcptool.Subject(payload.Args)
 			}
@@ -64,6 +66,7 @@ func unwrapLazyMCPTitle(payload updates.ToolCallPayload, meta rawToolMeta) (upda
 	if !ok {
 		return payload, false
 	}
+	payload.MCP = true
 	// Terminal updates for lazy MCP calls omit rawInput; leave Tool empty so the coalescer keeps the canonical name.
 	if meta.SessionUpdate == updates.KindToolCallUpdate && len(payload.Args) == 0 {
 		payload.Tool = ""
@@ -105,8 +108,13 @@ func applyTitleFallback(payload updates.ToolCallPayload, title, kind string) upd
 }
 
 // normalizeToolResult keeps diagnostic text apart from the optional unwrapped MCP result.
-func normalizeToolResult(raw jsontext.Value) updates.NormalizedToolResult {
-	output, failed := mcptool.Result(raw)
+func normalizeToolResult(payload updates.ToolResultPayload) updates.NormalizedToolResult {
+	raw := payload.Raw
+	var output string
+	var failed bool
+	if payload.MCP {
+		output, failed = mcptool.Result(raw)
+	}
 	text := normalizedResultText(raw)
 	if text == "" && output != "" && raw.Kind() == jsontext.KindString {
 		// Use the decoded envelope as the comparison text for string-encoded MCP results.

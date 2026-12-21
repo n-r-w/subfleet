@@ -53,6 +53,7 @@ type pendingCall struct {
 	Tool       string `json:"tool"`                   // Tool is the invoked tool name.
 	StepIndex  *int64 `json:"step_index,omitempty"`   // StepIndex is the expected matching GENERIC step index.
 	KillTaskID string `json:"kill_task_id,omitempty"` // KillTaskID names the background task targeted by kill.
+	MCP        bool   `json:"mcp,omitempty"`          // MCP records recognized MCP calls, including unqualified calls.
 }
 
 // backgroundTask links an active Antigravity background task_id to its emitted synthetic tool_id.
@@ -124,13 +125,16 @@ func (c *checkpoint) applyGeneric(r recordBody, progress *[]execution.Progress) 
 	}
 	// Keep both native fields in Text even when one contains an MCP envelope.
 	text := detail + content
-	contentOutput, contentFailed := mcptool.Result(r.Content)
-	errorOutput, errorFailed := mcptool.Result(r.Error)
-	output := cmp.Or(contentOutput, errorOutput)
-	if output == text {
-		output = ""
+	var output string
+	if matched.MCP {
+		contentOutput, contentFailed := mcptool.Result(r.Content)
+		errorOutput, errorFailed := mcptool.Result(r.Error)
+		output = cmp.Or(contentOutput, errorOutput)
+		failed = failed || contentFailed || errorFailed
+		if output == text {
+			output = ""
+		}
 	}
-	failed = failed || contentFailed || errorFailed
 	*progress = append(*progress, execution.Progress{
 		ToolServer: matched.ToolServer,
 		ToolOutput: output,

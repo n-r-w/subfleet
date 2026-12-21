@@ -4495,7 +4495,12 @@ components:
           type: object
           additionalProperties:
             type: string
-      description: SSE payload for transcript_patches events emitted atomically per committed HistoryEvent.
+        actions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebAction'
+          description: Verified delegation actions to insert or replace by call ID.
+      description: SSE payload for transcript updates, including independently committed delegation actions.
     WebTask:
       type: object
       required:

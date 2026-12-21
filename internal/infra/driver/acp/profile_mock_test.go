@@ -11,7 +11,6 @@ package acp
 
 import (
 	context "context"
-	jsontext "encoding/json/jsontext"
 	reflect "reflect"
 
 	fields "github.com/n-r-w/subfleet/internal/config/fields"
@@ -138,17 +137,17 @@ func (mr *MockProfileMockRecorder) NormalizeToolCall(payload any) *gomock.Call {
 }
 
 // NormalizeToolResult mocks base method.
-func (m *MockProfile) NormalizeToolResult(raw jsontext.Value) updates.NormalizedToolResult {
+func (m *MockProfile) NormalizeToolResult(payload updates.ToolResultPayload) updates.NormalizedToolResult {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NormalizeToolResult", raw)
+	ret := m.ctrl.Call(m, "NormalizeToolResult", payload)
 	ret0, _ := ret[0].(updates.NormalizedToolResult)
 	return ret0
 }
 
 // NormalizeToolResult indicates an expected call of NormalizeToolResult.
-func (mr *MockProfileMockRecorder) NormalizeToolResult(raw any) *gomock.Call {
+func (mr *MockProfileMockRecorder) NormalizeToolResult(payload any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NormalizeToolResult", reflect.TypeOf((*MockProfile)(nil).NormalizeToolResult), raw)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NormalizeToolResult", reflect.TypeOf((*MockProfile)(nil).NormalizeToolResult), payload)
 }
 
 // PreferResume mocks base method.
@@ -618,17 +617,17 @@ func (mr *MockProtectedPathsProfileMockRecorder) NormalizeToolCall(payload any) 
 }
 
 // NormalizeToolResult mocks base method.
-func (m *MockProtectedPathsProfile) NormalizeToolResult(raw jsontext.Value) updates.NormalizedToolResult {
+func (m *MockProtectedPathsProfile) NormalizeToolResult(payload updates.ToolResultPayload) updates.NormalizedToolResult {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NormalizeToolResult", raw)
+	ret := m.ctrl.Call(m, "NormalizeToolResult", payload)
 	ret0, _ := ret[0].(updates.NormalizedToolResult)
 	return ret0
 }
 
 // NormalizeToolResult indicates an expected call of NormalizeToolResult.
-func (mr *MockProtectedPathsProfileMockRecorder) NormalizeToolResult(raw any) *gomock.Call {
+func (mr *MockProtectedPathsProfileMockRecorder) NormalizeToolResult(payload any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NormalizeToolResult", reflect.TypeOf((*MockProtectedPathsProfile)(nil).NormalizeToolResult), raw)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NormalizeToolResult", reflect.TypeOf((*MockProtectedPathsProfile)(nil).NormalizeToolResult), payload)
 }
 
 // PreferResume mocks base method.

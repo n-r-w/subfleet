@@ -6,22 +6,19 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
 // emptyToolString makes an explicitly empty argument visible.
 const emptyToolString = `""`
 
-// readToolArgs formats the recorded object in stable key order, omitting orchestrator_token to reduce UI noise.
+// readToolArgs formats displayable arguments in stable key order.
 func readToolArgs(args map[string]any) []ToolArgument {
 	if len(args) == 0 {
 		return nil
 	}
-	cleaned := subfleetmcp.SanitizeToolArgs(args)
-	formatted := make([]ToolArgument, 0, len(cleaned))
-	for _, key := range slices.Sorted(maps.Keys(cleaned)) {
-		raw := cleaned[key]
+	formatted := make([]ToolArgument, 0, len(args))
+	for _, key := range slices.Sorted(maps.Keys(args)) {
+		raw := args[key]
 		value, stringValue := raw.(string)
 		if !stringValue {
 			encoded, err := json.Marshal(

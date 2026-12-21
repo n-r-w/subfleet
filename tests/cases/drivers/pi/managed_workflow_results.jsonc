@@ -1,0 +1,24 @@
+{
+  "name": "Managed Pi workflow reads display normalized results without duplicate settlements",
+  "steps": [
+    // Arrange a real managed task whose peer emits nested Pi MCP results and duplicate final messages.
+    {"id":"peer","kind":"prepare","handler":"PrepareQueuePeer","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"ready","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT status FROM managed_conversations","expected":{"values":["ready"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
+    // Act by submitting a prompt through the Workbench API and waiting for durable settlement.
+    {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"inspect","text":"inspect workflow results"},"headers":{"Content-Type":"application/json"},"images":[]}},
+    {"id":"settled","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT outcome FROM managed_attempts WHERE outcome IS NOT NULL","expected":{"values":["completed"]}},"retry":{"timeout_ms":5000,"interval_ms":20,"max_attempts":250}},
+    // Assert one durable tool result per invocation, with distinct raw and normalized data.
+    {"id":"stored","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT tool || ':' || tool_failed || ':' || (json_type(body, '$.structuredContent.content') = 'array') || ':' || tool_output FROM managed_events WHERE kind='tool_result' ORDER BY id","expected":{"values":["workflow_find:0:1:{\"runs\":[]}","workflow_inspect:1:1:{\"error\":\"Run unavailable.\"}"]}}},
+    // Act by reading the managed timeline through Workbench pagination.
+    {"id":"cursors","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT a.cursor+1 FROM session_activity a JOIN managed_events e ON e.id=a.managed_event WHERE e.kind='tool_result' ORDER BY a.cursor"}},
+    {"id":"search-page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.cursors.response.values.0}}"]}}},
+    {"id":"empty-search","kind":"verify","handler":"Verify","request":{"actual":"{{steps.search-page.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"state":"succeeded","runs":[],"raw_result":{"$absent":true}}}},
+    {"id":"inspect-page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.cursors.response.values.1}}"]}}},
+    {"id":"failed-inspect","kind":"verify","handler":"Verify","request":{"actual":"{{steps.inspect-page.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"state":"failed","error_text":"Run unavailable."}}}
+  ],
+  // Assert the task is still readable after the two tool outcomes and a successful turn.
+  "assert":{"code":"OK","response_from_step":"inspect-page","response_mode":"partial","response":{"status":200,"body":{"chat":{"outcome":"completed"}}}}
+}

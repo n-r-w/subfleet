@@ -1,0 +1,27 @@
+{
+  "name": "Direct session replay reconciles verified actions without losing original workflow arguments",
+  "steps": [
+    // Arrange a workflow failure and a pending native send in a persisted session.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"catalog"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"native","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,last_local_seq) VALUES('orch-1','owner',0,1); INSERT INTO sessions(id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,description,status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,launch_settings_json,driver_launch_json) VALUES('sf-1','orch-1','sf-1','reviewer','good','pi_rpc','limited','/example','/example','stream','suspended',1,2,'known','1.8.0',1,2,2,'{}','{}'); INSERT INTO orchestrators(id,token_hash,parent_session_id,initialized_at_ms,last_local_seq) VALUES('nested','child','sf-1',0,0); INSERT INTO session_events VALUES('sf-1',1,1,'output','{\"kind\":\"tool_result\",\"tool_server\":\"subfleet\",\"tool\":\"workflow_transition\",\"tool_id\":\"transition\",\"tool_args\":{\"run_id\":\"opaque\",\"revision\":4,\"orchestrator_token\":\"fixture-token\",\"to\":\"verify\"},\"text\":\"rejected opaque at revision 4\",\"failed\":true}',1),('sf-1',2,1,'output','{\"kind\":\"tool_call\",\"tool_server\":\"subfleet\",\"tool\":\"subagent_send\",\"tool_id\":\"send\",\"tool_args\":{\"session_id\":\"sf-local\"}}',2); INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES('orch-1','orch-1','sf-1',1),('orch-1','orch-1','sf-1',2); COMMIT;"}},
+    // Act by reading the two native entries and disconnecting at the second event.
+    {"id":"open","kind":"action","handler":"OpenHistory","request":{"name":"before","request":{"method":"GET","path":"/api/v1/web/stream","raw_query":"session=sf-1","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"observed","kind":"action","handler":"ReadHistory","request":{"name":"before","count":2,"event":"transcript_patches"}},
+    // Assert complete failure text, filtered display arguments, and an unmatched visible send.
+    {"id":"check-observed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.observed.response}}","mode":"partial","expected":{"frames":[{"id":"1","data":{"actions":{"$absent":true},"patches":[{"op":"append","entry":{"index":0,"hidden":false,"tool_args":[{"key":"to","value":"verify"}],"result":"rejected opaque at revision 4"}}]}},{"id":"2","data":{"actions":{"$absent":true},"patches":[{"op":"append","entry":{"index":1,"hidden":false,"tool_name":"subagent_send"}}]}}]}}},
+    {"id":"drop","kind":"action","handler":"DisconnectHistory","request":{"name":"before"}},
+    // Arrange an admitted and completed action with no new native event.
+    {"id":"journal","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO managed_calls(id,owner,epoch,tool,caller_session,caller_prompt) VALUES('send-call','nested',0,'subagent_send','sf-1',1); INSERT INTO call_targets(call_id,ordinal,local_id) VALUES('send-call',0,'sf-local'); INSERT INTO session_activity(task_id,caller_id,created_at_ms,call_id,phase) VALUES('orch-1','nested',3,'send-call','tool_call'),('orch-1','nested',4,'send-call','tool_result'); COMMIT;"}},
+    // Act by resuming at the prior SSE ID and fetching both snapshot forms.
+    {"id":"resume","kind":"action","handler":"OpenHistory","request":{"name":"after","request":{"method":"GET","path":"/api/v1/web/stream","raw_query":"session=sf-1","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.observed.response.frames.1.id}}"}}}},
+    {"id":"replayed","kind":"action","handler":"ReadHistory","request":{"name":"after","count":1,"event":"transcript_patches"}},
+    {"id":"snapshot","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert the persisted action is the same in the snapshot and replay, and the native entry is retracted.
+    {"id":"check-replay","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replayed.response}}","mode":"partial","expected":{"frames":[{"id":"2","data":{"seq":2,"patches":[{"op":"update","entry":{"index":1,"hidden":true}}],"actions":["{{steps.snapshot.response.body.history.2.action}}"]}}]}}},
+    {"id":"check-action","kind":"verify","handler":"Verify","request":{"actual":"{{steps.snapshot.response.body.history.2.action}}","mode":"partial","expected":{"id":"send-call","tool":"subagent_send","returned":4,"targets":[{"local_id":"sf-local"}]}}},
+    {"id":"raw","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events"}}
+  ],
+  // Assert the raw Operator API retained all original arguments and the full failure text.
+  "assert":{"code":"OK","response_from_step":"raw","response_mode":"partial","response":{"status":200,"body":[{"seq":1,"payload":{"args":{"run_id":"opaque","revision":4,"orchestrator_token":"fixture-token","to":"verify"},"text":"rejected opaque at revision 4"}},{"seq":2}]}}
+}

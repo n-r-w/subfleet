@@ -141,6 +141,7 @@ type AttemptNativeTool struct {
 // AttemptCall holds journal facts without interpreting native counterparts.
 type AttemptCall struct {
 	ID, Tool   string                    // Journal identity and tool name.
+	Admission  int64                     // Activity cursor at which the call was admitted.
 	Effect     mo.Option[workflow.Event] // Workflow event associated with a committed effect, when available.
 	Committed  bool                      // Reports whether a tool_effect was recorded.
 	Diagnostic string                    // Failed result diagnostic when there is no effect.

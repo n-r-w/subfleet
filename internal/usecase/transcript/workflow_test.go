@@ -104,6 +104,76 @@ func TestOrphanWorkflowToolResultEmitsSingleHiddenPatch(t *testing.T) {
 	require.Equal(t, []ToolArgument{{Key: "reason", Value: "done"}}, res.Patches[0].Entry.ToolArgs)
 }
 
+// TestWorkflowArgumentSnapshots verifies omission, replacement, and display-only filtering at a stable index.
+func TestWorkflowArgumentSnapshots(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"omitted", "empty", "smaller"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a pending invocation and its final argument snapshot.
+			var p Projector
+			original := map[string]any{
+				"run_id":             "opaque",
+				"revision":           9,
+				"orchestrator_token": "secret",
+				"to":                 "old",
+				"ground":             "obsolete",
+			}
+			call := makeToolEvent(
+				1,
+				1,
+				execution.ToolCall,
+				"workflow_transition",
+				"tc",
+				"",
+				"",
+				original,
+				mo.None[bool](),
+			)
+			call.Facts.ToolServer = mo.Some("subfleet")
+			start := p.Apply(call).Patches[0].Entry
+			var input map[string]any
+			var want []ToolArgument
+			switch name {
+			case "omitted":
+				want = []ToolArgument{{Key: "ground", Value: "obsolete"}, {Key: "to", Value: "old"}}
+			case "empty":
+				input = map[string]any{}
+			case "smaller":
+				input = map[string]any{"to": "new"}
+				want = []ToolArgument{{Key: "to", Value: "new"}}
+			}
+			const failure = "run opaque at revision 9 rejected"
+			// Act by settling the pending tool without changing its identity.
+			result := p.Apply(
+				makeToolEvent(
+					2,
+					1,
+					execution.ToolResult,
+					"workflow_transition",
+					"tc",
+					"",
+					failure,
+					input,
+					mo.Some(true),
+				),
+			)
+			// Assert display-only omissions leave raw arguments and the full failure unchanged.
+			require.Equal(
+				t,
+				[]ToolArgument{{Key: "ground", Value: "obsolete"}, {Key: "to", Value: "old"}},
+				start.ToolArgs,
+			)
+			require.Len(t, result.Patches, 1)
+			end := result.Patches[0].Entry
+			require.Equal(t, start.Index, end.Index)
+			require.Equal(t, want, end.ToolArgs)
+			require.Equal(t, failure, end.Result)
+			require.Len(t, original, 5)
+		})
+	}
+}
+
 // TestWorkflowLateFailureReassigns verifies a tentative match is revoked and reassigned in the same patch batch.
 func TestWorkflowLateFailureReassigns(t *testing.T) {
 	t.Parallel()

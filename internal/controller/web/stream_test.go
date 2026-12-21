@@ -159,7 +159,8 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			Session:          mo.None[SessionDetail](),
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
-				Seq: 43,
+				Seq:     43,
+				Actions: nil,
 				Patches: []TranscriptPatch{
 					{Op: "append", Entry: initEntry},
 					{Op: "append", Entry: answer},
@@ -220,6 +221,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
 				Seq:           44,
+				Actions:       nil,
 				Patches:       nil,
 				SubagentRoles: map[string]string{"sf-child": "reviewer"},
 			}),
@@ -233,6 +235,7 @@ func TestWebStreamFramingKeepaliveAndIDExclusivity(t *testing.T) {
 			MissingSessionID: "",
 			TranscriptPatches: mo.Some(TranscriptPatchesEvent{
 				Seq:           45,
+				Actions:       nil,
 				Patches:       nil,
 				SubagentRoles: map[string]string{},
 			}),

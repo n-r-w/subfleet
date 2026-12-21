@@ -102,7 +102,7 @@ func readJournalAttempts(
 	ctx context.Context, tx *sql.Tx, owner, ids string, attempts map[int64]webmonitor.AttemptEvidence,
 ) (err error) {
 	// The workflow writer appends the lifecycle activity immediately after the effect in the same transaction.
-	const query = `SELECT t.attempt_id,t.id,t.tool,eff.cursor IS NOT NULL,
+	const query = `SELECT t.attempt_id,t.id,t.tool,i.cursor,eff.cursor IS NOT NULL,
  CASE WHEN eff.cursor IS NULL THEN coalesce(r.diagnostic,'') ELSE '' END,` + eventrow.Columns + `
  FROM managed_calls t JOIN session_activity i ON i.call_id=t.id AND i.phase='tool_call'
  LEFT JOIN session_activity eff ON eff.call_id=t.id AND eff.phase='tool_effect'
@@ -125,6 +125,7 @@ func readJournalAttempts(
 			&attempt,
 			&fact.ID,
 			&fact.Tool,
+			&fact.Admission,
 			&fact.Committed,
 			&fact.Diagnostic,
 		)

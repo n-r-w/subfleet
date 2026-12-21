@@ -495,12 +495,14 @@ type TranscriptPatch struct {
 	Entry TranscriptEntry
 }
 
-// TranscriptPatchesEvent carries all atomic patches produced by one committed HistoryEvent.
+// TranscriptPatchesEvent carries transcript updates at a durable session sequence.
 type TranscriptPatchesEvent struct {
 	// Seq is the durable event sequence number for this patch batch.
 	Seq int64
 	// Patches lists the ordered entry mutations.
 	Patches []TranscriptPatch
+	// Actions contains verified delegation actions to insert or replace by call ID.
+	Actions []delegation.Action
 	// SubagentRoles maps newly observed local session IDs to role names.
 	SubagentRoles map[string]string
 }

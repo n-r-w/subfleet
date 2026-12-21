@@ -274,6 +274,14 @@ case "$action" in
   exit) printf 'backend detail!\nsecond line.\n' >&2; exit 23 ;;
   abort) printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"candidate"}]}}' ;;
   abort-error) printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"original assistant error!\nsecond line.","content":[]}}' ;;
+  workflow-inspection)
+    printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"inspect","name":"mcp__subfleet__workflow_inspect","arguments":{"run_id":"fixture-run"}}]}}'
+    printf '%s%12000s%s%12000s%s\n' \
+      '{"type":"tool_execution_end","toolCallId":"inspect","toolName":"mcp__subfleet__workflow_inspect","result":{"details":{"server":"subfleet","tool":"workflow_inspect"},"content":[{"type":"text","text":"shortened"}],"structuredContent":{"content":[],"structuredContent":{"run_id":"fixture-run","stage":{"id":"plan","goal":"' \
+      '' 'middle-sentinel' '' '"}}}}}'
+    printf '%s\n' \
+      '{"type":"message_end","message":{"role":"toolResult","toolCallId":"inspect","content":[{"type":"text","text":"shortened"}]}}' \
+      '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}' ;;
   abort-marker|empty) ;;
   *) printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$message" ;;
 esac

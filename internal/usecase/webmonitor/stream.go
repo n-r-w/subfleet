@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"math"
+	"reflect"
 	"time"
 
 	"github.com/samber/mo"
@@ -11,6 +12,7 @@ import (
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
@@ -28,6 +30,7 @@ type transcriptStream struct {
 	historyWake           <-chan struct{}                     // Signal channel closed when new session events commit.
 	releaseHistory        func()                              // Cleanup callback releasing the history subscription.
 	eventPage             []execution.HistoryEvent            // Buffered durable events waiting to be projected.
+	verifiedActions       map[string]delegation.Action        // Last delivered action facts keyed by call ID.
 	initialSummaryPending bool                                // Defers initial session_updated until catch-up finishes.
 	lastSummary           mo.Option[normalizedSessionSummary] // Previous summary used to suppress duplicate updates.
 
@@ -42,8 +45,9 @@ type transcriptStream struct {
 
 	pending []webcontroller.StreamEvent // Queued events ready to return before polling again.
 
+	failedTools        map[int64]webcontroller.TaskActivity          // Failed native rows keyed by cursor.
 	observedTools      map[managedToolKey]webcontroller.TaskActivity // Calls and results awaiting final correlation.
-	pendingDiagnostics map[managedToolKey]webcontroller.TaskActivity // Journal failures awaiting a possible native echo.
+	pendingDiagnostics map[managedToolKey]webcontroller.TaskActivity // Journal failures awaiting final correlation.
 }
 
 var _ webcontroller.TranscriptStream = (*transcriptStream)(nil)
@@ -61,6 +65,7 @@ func (s *Service) OpenStream(
 		hasSession:            false,
 		task:                  req.TaskID.OrEmpty(),
 		drainTask:             req.TaskID.IsSome(),
+		failedTools:           nil,
 		observedTools:         nil,
 		pendingDiagnostics:    nil,
 		cursor:                req.AfterSeq,
@@ -68,6 +73,7 @@ func (s *Service) OpenStream(
 		historyWake:           nil,
 		releaseHistory:        nil,
 		eventPage:             nil,
+		verifiedActions:       make(map[string]delegation.Action),
 		initialSummaryPending: false,
 		lastSummary:           mo.None[normalizedSessionSummary](),
 		deletionWake:          deletionWake,
@@ -108,13 +114,15 @@ func (s *Service) OpenStream(
 		return stream, nil
 	}
 
-	stream.projector.SetVerifiedActions(history.Actions)
+	// Session cursors do not encode which delegation actions a subscriber previously saw.
+	stream.projector.SetVerifiedActions(nil)
 	if replayErr := stream.replaySilently(ctx, req.AfterSeq); replayErr != nil {
 		stream.Close()
 		return nil, replayErr
 	}
 
 	stream.sessionCWD = history.Record.PhysicalCWD
+	stream.queueActionPatches(history.Actions, req.AfterSeq > 0)
 	stream.hasSession = true
 	stream.initialSummaryPending = true
 	return stream, nil
@@ -294,6 +302,7 @@ func (s *transcriptStream) nextTranscriptOrInitialSummary(
 			TranscriptPatches: mo.Some(webcontroller.TranscriptPatchesEvent{
 				Seq:           ev.Seq,
 				Patches:       s.service.mapTranscriptPatches(applied.Patches, s.sessionID, s.sessionCWD),
+				Actions:       nil,
 				SubagentRoles: roles,
 			}),
 		}, true, nil
@@ -352,24 +361,52 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 func (s *transcriptStream) refreshSessionActions(ctx context.Context) error {
 	history, found, err := s.service.repo.ReadSessionHistory(ctx, s.sessionID)
 	if err == nil && found {
-		s.queueActionPatches(history.Actions)
+		s.queueActionPatches(history.Actions, false)
 	}
 	return err
 }
 
-// queueActionPatches emits updates at the current session cursor, since actions do not advance that cursor.
-func (s *transcriptStream) queueActionPatches(actions []delegation.Action) {
+// queueActionPatches emits verified action upserts with any native visibility corrections at the same cursor.
+func (s *transcriptStream) queueActionPatches(actions []delegation.Action, resumed bool) {
 	patches := s.projector.SetVerifiedActions(actions)
-	if len(patches) == 0 {
+	if resumed {
+		patches = s.replayedDelegationPatches()
+	}
+	var changed []delegation.Action
+	for i := range actions {
+		action := &actions[i]
+		if previous, found := s.verifiedActions[action.ID]; !found || !reflect.DeepEqual(&previous, action) {
+			s.verifiedActions[action.ID] = *action
+			changed = append(changed, *action)
+		}
+	}
+	if len(patches) == 0 && len(changed) == 0 {
 		return
 	}
 	event := taskSignal(webcontroller.StreamEventTranscriptPatches)
 	event.TranscriptPatches = mo.Some(webcontroller.TranscriptPatchesEvent{
 		Seq:           s.cursor,
 		Patches:       s.service.mapTranscriptPatches(patches, s.sessionID, s.sessionCWD),
+		Actions:       changed,
 		SubagentRoles: nil,
 	})
 	s.pending = append(s.pending, event)
+}
+
+// replayedDelegationPatches reconciles both newly hidden rows and rows whose previous match moved.
+func (s *transcriptStream) replayedDelegationPatches() []transcript.Patch {
+	var patches []transcript.Patch
+	entries := s.projector.Entries()
+	for i := range entries {
+		entry := &entries[i]
+		if subfleetmcp.IsVerifiedDelegation(entry.ToolServer, entry.ToolName) {
+			patches = append(patches, transcript.Patch{
+				Op:    transcript.PatchUpdate,
+				Entry: *entry,
+			})
+		}
+	}
+	return patches
 }
 
 // refreshWatchedSession updates verified actions and reports changes to the watched summary.
@@ -383,7 +420,7 @@ func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontro
 		return missingSessionEvent(s.sessionID), true, nil
 	}
 
-	s.queueActionPatches(history.Actions)
+	s.queueActionPatches(history.Actions, false)
 	detail, _ := s.service.sessionDetail(ctx, &history.Record)
 	summary := normalizeSessionSummary(&detail)
 	if prev, ok := s.lastSummary.Get(); ok && prev == summary {

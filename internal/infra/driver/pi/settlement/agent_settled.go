@@ -34,10 +34,11 @@ type Result struct {
 
 // Observation keeps response candidates until Pi emits its settlement marker.
 type Observation struct {
-	text         string               // Latest non-empty assistant answer text.
-	failure      error                // Non-abort assistant failure retained until recovery.
-	cancellation error                // Assistant-reported abort cause retained until recovery.
-	calls        map[string]toolState // Tool identity and whether a turn has emitted its final result.
+	text         string                      // Latest non-empty assistant answer text.
+	failure      error                       // Non-abort assistant failure retained until recovery.
+	cancellation error                       // Assistant-reported abort cause retained until recovery.
+	calls        map[string]toolState        // Tool identity and whether a turn has emitted its final result.
+	results      map[string]framing.Envelope // Delegated MCP execution results retained until the final message.
 }
 
 // Reset clears the turn observation state for a newly accepted or steered turn.
@@ -51,6 +52,10 @@ func (o *Observation) Observe(record framing.Envelope, managed bool) []execution
 	case framing.EventToolStart:
 		return o.startTool(record.ToolCallID, record.ToolName, record.Args)
 	case framing.EventToolEnd:
+		if !managed {
+			o.retainExecutionResult(record)
+			return nil
+		}
 		var result toolOutput
 		if json.Unmarshal(record.Result, &result) != nil {
 			result = toolOutput{}
@@ -215,6 +220,22 @@ func (o *Observation) startTool(id, name string, rawArgs jsontext.Value) []execu
 	}}
 }
 
+// retainExecutionResult keeps the full MCP result before Pi emits its model-facing message.
+func (o *Observation) retainExecutionResult(record framing.Envelope) {
+	id := record.ToolCallID
+	var result toolOutput
+	if id == "" || o.calls[id].settled || json.Unmarshal(record.Result, &result) != nil {
+		return
+	}
+	if o.calls[id].resolve(record.ToolName, result.decodeDetails()).server == "" {
+		return
+	}
+	if o.results == nil {
+		o.results = make(map[string]framing.Envelope)
+	}
+	o.results[id] = record
+}
+
 // finishTool settles a tool once and retains raw evidence alongside any normalized payload.
 func (o *Observation) finishTool(id, name, raw string, result toolOutput, failed bool) []execution.Progress {
 	state := o.calls[id]
@@ -222,24 +243,28 @@ func (o *Observation) finishTool(id, name, raw string, result toolOutput, failed
 		return nil
 	}
 	details := result.decodeDetails()
-	switch {
-	case details.Server != "" && details.Tool != "":
-		state.server, state.tool = details.Server, details.Tool
-	case state.server == "":
-		fallback := toolStateFromName(name)
-		if fallback.server != "" || state.tool == "" {
-			state = fallback
+	state = state.resolve(name, details)
+	output, resultFailed := result.normalize(details, state.server != "")
+	if record, ok := o.results[id]; ok {
+		delete(o.results, id)
+		var full toolOutput
+		if json.Unmarshal(record.Result, &full) == nil {
+			details = full.decodeDetails()
+			state = state.resolve(record.ToolName, details)
+			fullOutput, fullFailed := full.normalize(details, state.server != "")
+			output = cmp.Or(fullOutput, output)
+			resultFailed = resultFailed || record.IsError || fullFailed
+			raw = string(record.Result) + "\n" + raw
 		}
 	}
 	state.settled = true
 	o.rememberTool(id, state)
-	output := result.payload(details)
 	if output == raw {
 		output = ""
 	}
 	return []execution.Progress{{
 		Kind: execution.ToolResult, ToolID: id, ToolServer: state.server, Tool: state.tool,
-		Text: raw, ToolOutput: output, Failed: failed || result.IsError, Subject: "", Args: nil,
+		Text: raw, ToolOutput: output, Failed: failed || resultFailed, Subject: "", Args: nil,
 	}}
 }
 

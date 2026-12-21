@@ -253,7 +253,7 @@ func TestBackgroundTaskKillBulkStopAndSettlementClosing(t *testing.T) {
 
 	// Act by interrupting without summary Progressed while task-11 is still in BackgroundTasks.
 	c.PendingCalls = []pendingCall{{
-		ToolID: "99:0", ToolServer: "", Tool: "read_file", StepIndex: new(int64(50)), KillTaskID: "",
+		ToolID: "99:0", ToolServer: "", Tool: "read_file", StepIndex: new(int64(50)), KillTaskID: "", MCP: false,
 	}}
 	c.Interrupted = true
 	res, ok := c.settle(true).Get()

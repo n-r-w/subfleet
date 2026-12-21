@@ -1748,7 +1748,7 @@ export interface components {
         WebStreamTasksDeleted: {
             task_ids: string[];
         };
-        /** @description SSE payload for transcript_patches events emitted atomically per committed HistoryEvent. */
+        /** @description SSE payload for transcript updates, including independently committed delegation actions. */
         WebStreamTranscriptPatches: {
             /** Format: int64 */
             seq: number;
@@ -1756,6 +1756,8 @@ export interface components {
             subagent_roles?: {
                 [key: string]: string;
             };
+            /** @description Verified delegation actions to insert or replace by call ID. */
+            actions?: components["schemas"]["WebAction"][];
         };
         /** @description External means observation only, never a claim about the external client's availability or completion. */
         WebTask: {

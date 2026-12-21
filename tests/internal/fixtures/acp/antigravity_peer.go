@@ -336,6 +336,7 @@ func handleAgyLifecyclePrompt(send func(any), id jsontext.Value, promptText stri
 				"rawInput": map[string]any{
 					"CommandLine":      "echo agy-ok",
 					"WorkingDirectory": "/repo",
+					"obsolete":         "ACP_OBSOLETE_INPUT",
 				},
 			},
 		},
@@ -357,6 +358,8 @@ func handleAgyLifecyclePrompt(send func(any), id jsontext.Value, promptText stri
 				"rawOutput": map[string]any{
 					"combinedOutput": "agy-ok",
 					"exitCode":       0,
+					"content":        []any{},
+					"isError":        true,
 				},
 			},
 		},

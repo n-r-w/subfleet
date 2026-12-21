@@ -45,9 +45,9 @@
     // Assert exact payloads: no_args omits args, and empty_args supplies an object with no members.
     {"id":"check-no-args","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.0.payload}}","expected":{"kind":"tool_call","tool":"no_args","tool_id":{"$not_empty":true},"is_error":false}}},
     {"id":"check-empty-args","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.1.payload}}","expected":{"kind":"tool_call","tool":"empty_args","tool_id":{"$not_empty":true},"args":{},"is_error":false}}},
-    // Assert the same stream records the supplied result and leaves the bodyless command alone.
+    // Assert the bodyless command stays bodyless and native JSON output is preserved without inferring an MCP failure.
     {"id":"bodyless","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.2.payload}}","expected":{"kind":"tool_result","tool":"run_command","tool_id":{"$not_empty":true},"is_error":false}}},
-    {"id":"read-body","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.3.payload.text}}","expected":"AGY_CONTENT"}},
+    {"id":"read-body","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.3.payload}}","expected":{"kind":"tool_result","tool":"read_file","tool_id":{"$not_empty":true},"is_error":false,"text":"{\"content\":[{\"type\":\"text\",\"text\":\"AGY_CONTENT\"}],\"isError\":true}"}}},
     // Act by quitting watch and reopening a fresh monitor on the same committed history.
     {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
     {"id":"exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},

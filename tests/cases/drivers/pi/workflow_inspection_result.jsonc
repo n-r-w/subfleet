@@ -1,0 +1,24 @@
+{
+  "name": "Pi persists complete delegated workflow results despite shortened final messages",
+  "steps": [
+    // Arrange a delegated Pi RPC peer that returns both the complete result and a shortened tool message.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{}}},
+    {"id":"gate","kind":"prepare","handler":"PiGate","request":{}},
+    // Act through the public MCP lifecycle and wait for durable turn settlement.
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.gate.response.cwd}}","description":"inspect","prompt":"inspect a run"}}},
+    {"id":"release","kind":"action","handler":"ReleasePi","request":{"cwd":"{{steps.gate.response.cwd}}","command":"workflow-inspection"}},
+    {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.start.response.structured.session_id}}"],"timeout_seconds":3}}},
+    // Assert a single durable settlement with the full goal and both wire observations.
+    {"id":"complete","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"done"}]}}}},
+    {"id":"persisted","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) || ':' || max(length(json_extract(json_extract(payload_json,'$.tool_output'),'$.stage.goal'))) || ':' || max(instr(json_extract(payload_json,'$.text'),'middle-sentinel') > 0) || ':' || max(instr(json_extract(payload_json,'$.text'),'\u0022role\u0022:\u0022toolResult\u0022') > 0) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.kind')='tool_result'","expected":{"values":["1:24015:1:1"]}}},
+    // Act by reading the user-facing session detail after persistence.
+    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    {"id":"inspection","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response.body.entries.3.workflow_call}}","mode":"partial","expected":{"state":"succeeded","stage_id":"plan","stage_summary":{"$matches":"^ *middle-sentinel *$"},"raw_result":{"$absent":true}}}}
+  ],
+  // Assert the public request completed with the expected persisted result, not a second terminal tool row.
+  "assert":{"code":"OK","response_from_step":"wait","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"done"}]}}}
+}

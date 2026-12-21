@@ -2083,8 +2083,10 @@ type WebStreamTasksDeleted struct {
 	TaskIds []string `json:"task_ids"`
 }
 
-// WebStreamTranscriptPatches SSE payload for transcript_patches events emitted atomically per committed HistoryEvent.
+// WebStreamTranscriptPatches SSE payload for transcript updates, including independently committed delegation actions.
 type WebStreamTranscriptPatches struct {
+	// Actions Verified delegation actions to insert or replace by call ID.
+	Actions       *[]WebAction       `json:"actions,omitempty"`
 	Patches       []TranscriptPatch  `json:"patches"`
 	Seq           int64              `json:"seq"`
 	SubagentRoles *map[string]string `json:"subagent_roles,omitempty"`

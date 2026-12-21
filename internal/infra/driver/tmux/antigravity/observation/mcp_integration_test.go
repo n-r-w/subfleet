@@ -38,7 +38,7 @@ func TestObserveMCPResults(t *testing.T) {
 	// Act by observing planner calls and then reconnecting with the checkpoint before their results arrive.
 	const planner = `{"step_index":1,"type":"PLANNER_RESPONSE","source":"MODEL","tool_calls":[` +
 		`{"name":"mcp_subfleet_workflow_transition","args":{"to":"verify"}},` +
-		`{"name":"mcp_my_server_do_thing","args":{}}]}`
+		`{"name":"mcp_my_server_do_thing","args":{}},{"name":"run_command","args":{}}]}`
 	file, err := os.OpenFile(journal, os.O_APPEND|os.O_WRONLY, 0o600)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, file.Close()) })
@@ -48,14 +48,14 @@ func TestObserveMCPResults(t *testing.T) {
 	require.NoError(t, err)
 
 	// Assert the official eager name is canonical and the ambiguous name is not split.
-	require.Len(t, calls.Progress, 2)
+	require.Len(t, calls.Progress, 3)
 	require.Equal(t, execution.ToolCall, calls.Progress[0].Kind)
 	require.Equal(t, "subfleet", calls.Progress[0].ToolServer)
 	require.Equal(t, "workflow_transition", calls.Progress[0].Tool)
 	require.Empty(t, calls.Progress[1].ToolServer)
 	require.Equal(t, "mcp_my_server_do_thing", calls.Progress[1].Tool)
 
-	// Act by delivering a failed MCP envelope alongside a successful foreign result.
+	// Act by delivering the same MCP envelope for qualified, unqualified and native invocations.
 	resumed, err := Restore(
 		t.Context(),
 		Context{
@@ -68,17 +68,17 @@ func TestObserveMCPResults(t *testing.T) {
 	)
 	require.NoError(t, err)
 	const envelope = `{"structuredContent":{"error":"conflict"},"content":[],"isError":true}`
-	const ordinary = `{"isError":true,"value":"ordinary"}`
 	_, err = file.WriteString(
 		`{"step_index":2,"type":"GENERIC","source":"MODEL","status":"DONE","content":` + envelope + "}\n" +
-			`{"step_index":3,"type":"GENERIC","source":"MODEL","status":"DONE","content":` + ordinary + "}\n",
+			`{"step_index":3,"type":"GENERIC","source":"MODEL","status":"DONE","content":` + envelope + "}\n" +
+			`{"step_index":4,"type":"GENERIC","source":"MODEL","status":"DONE","content":` + envelope + "}\n",
 	)
 	require.NoError(t, err)
 	results, err := resumed.Observe(t.Context(), false)
 	require.NoError(t, err)
 
 	// Assert both results recover the invocation identity and only the MCP envelope adds failure and output.
-	require.Len(t, results.Progress, 2)
+	require.Len(t, results.Progress, 3)
 	result := results.Progress[0]
 	require.Equal(t, execution.ToolResult, result.Kind)
 	require.Equal(t, calls.Progress[0].ToolID, result.ToolID)
@@ -90,6 +90,10 @@ func TestObserveMCPResults(t *testing.T) {
 	require.Equal(t, calls.Progress[1].ToolID, results.Progress[1].ToolID)
 	require.Empty(t, results.Progress[1].ToolServer)
 	require.Equal(t, "mcp_my_server_do_thing", results.Progress[1].Tool)
-	require.False(t, results.Progress[1].Failed)
-	require.Empty(t, results.Progress[1].ToolOutput)
+	require.True(t, results.Progress[1].Failed)
+	require.JSONEq(t, `{"error":"conflict"}`, results.Progress[1].ToolOutput)
+	require.Equal(t, calls.Progress[2].ToolID, results.Progress[2].ToolID)
+	require.False(t, results.Progress[2].Failed)
+	require.Empty(t, results.Progress[2].ToolOutput)
+	require.JSONEq(t, envelope, results.Progress[2].Text)
 }

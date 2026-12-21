@@ -24,11 +24,16 @@ func mapAction(value mo.Option[delegation.Action]) *webapi.WebAction {
 	if !ok {
 		return nil
 	}
+	return new(mapActionValue(&a))
+}
+
+// mapActionValue maps a verified action identically for snapshots and stream updates.
+func mapActionValue(a *delegation.Action) webapi.WebAction {
 	var canceled *bool
 	if a.Canceled {
 		canceled = new(true)
 	}
-	return &webapi.WebAction{
+	return webapi.WebAction{
 		Id:              a.ID,
 		Owner:           a.Owner,
 		Tool:            webapi.WebActionTool(a.Tool),

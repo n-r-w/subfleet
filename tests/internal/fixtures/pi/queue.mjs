@@ -37,6 +37,16 @@ function settle() {
   line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],stopReason:'stop'}});
   line({type:'agent_settled',aborted:false});
 }
+// Emit the managed MCP extension shape, followed by Pi's model-facing duplicate.
+function mcpResult(tool, payload, isError) {
+  const name = 'mcp__subfleet__' + tool;
+  const content = [{type:'text',text:JSON.stringify(payload)}];
+  const details = {server:'subfleet',tool};
+  line({type:'tool_execution_start',toolCallId:tool,toolName:name,args:{}});
+  line({type:'tool_execution_end',toolCallId:tool,toolName:name,
+    result:{content,details,structuredContent:{content,structuredContent:payload,isError}}});
+  line({type:'message_end',message:{role:'toolResult',toolCallId:tool,toolName:name,content,details,isError}});
+}
 const gate = watch('.',(_,name)=>{
   if (name!=='finish') return;
   gate.close();
@@ -72,6 +82,11 @@ for await (const input of createInterface({input:process.stdin})) {
       writeFileSync('writes.json',JSON.stringify(writes));
       active = true;
       reply({disposition:'started'});
+      if (req.message === 'inspect workflow results') {
+        mcpResult('workflow_find', {runs:[]}, false);
+        mcpResult('workflow_inspect', {error:'Run unavailable.'}, true);
+        settle();
+      }
       if (writes.length > 1 && writes[0].text.startsWith('/skill:')) settle();
       break;
     case 'clear_queue': reply({steering:[],followUp:[]}); break;

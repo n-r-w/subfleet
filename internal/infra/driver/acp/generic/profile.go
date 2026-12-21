@@ -217,7 +217,7 @@ func (*profile) NormalizeToolCall(payload updates.ToolCallPayload) updates.ToolC
 }
 
 // NormalizeToolResult leaves standard ACP tool result payloads unchanged.
-func (*profile) NormalizeToolResult(_ jsontext.Value) updates.NormalizedToolResult {
+func (*profile) NormalizeToolResult(_ updates.ToolResultPayload) updates.NormalizedToolResult {
 	return updates.NormalizedToolResult{}
 }
 
