@@ -1,0 +1,1186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet Web Workbench — Collapsed Intermediate Steps (Conceptual Mockup)</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    padding: 24px;
+    background: #0b0e14;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .page {
+    max-width: 980px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* Reviewer documentation & controls — clearly outside the simulated Subfleet UI */
+  .doc-header {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .doc-header h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: #f0f6fc;
+  }
+
+  .doc-header p {
+    margin: 0;
+    color: #8b949e;
+    font-size: 12.5px;
+    max-width: 78ch;
+  }
+
+  .controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #30363d;
+    background: #161b22;
+  }
+
+  .segmented {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 7px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+  }
+
+  .seg-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #8b949e;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .seg-btn:hover {
+    color: #e6edf3;
+  }
+
+  .seg-btn[aria-pressed="true"] {
+    background: #212830;
+    color: #f0f6fc;
+    border-color: #484f58;
+    font-weight: 600;
+  }
+
+  .controls-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .toggle-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid #30363d;
+    background: #0d1117;
+    color: #e6edf3;
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .toggle-chip input {
+    margin: 0;
+    accent-color: #1677ff;
+    cursor: pointer;
+  }
+
+  .doc-notes {
+    padding: 12px 14px;
+    border-radius: 8px;
+    border: 1px dashed #30363d;
+    background: #11161d;
+    color: #8b949e;
+    font-size: 12px;
+  }
+
+  .doc-notes strong {
+    color: #c9d1d9;
+  }
+
+  .doc-notes ul {
+    margin: 6px 0 0 0;
+    padding-left: 18px;
+  }
+
+  .doc-notes li {
+    margin: 3px 0;
+  }
+
+  /* =========================================================================
+     SIMULATED SUBFLEET WEB UI (faithful dark & light tokens from styles.css)
+     ========================================================================= */
+  .sf-sim {
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-border: #30363d;
+    --sf-border-soft: rgba(48, 54, 61, 0.65);
+    --sf-text: #e6edf3;
+    --sf-text-secondary: #b4bdc6;
+    --sf-text-muted: #8b949e;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-keyword: #ff7b72;
+    --sf-workflow: #2dd4bf;
+    --sf-thinking: #eab650;
+    --sf-err-border: #f5222d;
+    --sf-prompt-bg: #171f29;
+    --sf-code-bg: #0b0e14;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+    border-radius: 8px;
+    border: 1px solid var(--sf-border);
+    padding: 16px;
+  }
+
+  .sf-sim[data-theme="light"] {
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-border: #d0d7de;
+    --sf-border-soft: rgba(208, 215, 222, 0.75);
+    --sf-text: #1f2328;
+    --sf-text-secondary: #424a53;
+    --sf-text-muted: #59636e;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-addition: #116329;
+    --sf-hl-keyword: #cf222e;
+    --sf-workflow: #0d9488;
+    --sf-thinking: #946000;
+    --sf-err-border: #cf1322;
+    --sf-prompt-bg: #eaeff6;
+    --sf-code-bg: #f6f8fa;
+  }
+
+  .sf-sim-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 4px 10px 4px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--sf-border);
+  }
+
+  .sf-sim-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-quiet-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+
+  .sf-quiet-btn:hover {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+
+  .sf-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .sf-row-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    width: 100%;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    min-width: 0;
+  }
+
+  .sf-row-btn:hover {
+    background: var(--sf-surface-hover);
+  }
+
+  .sf-row-btn.is-static {
+    cursor: default;
+  }
+
+  .sf-row-btn.is-static:hover {
+    background: transparent;
+  }
+
+  .sf-row-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .sf-chevron {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    color: var(--sf-text-muted);
+    transition: transform 0.14s ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .sf-chevron.is-open {
+    transform: rotate(90deg);
+  }
+
+  .sf-chevron.is-hidden {
+    visibility: hidden;
+  }
+
+  .sf-icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .sf-icon[data-kind="tool"],
+  .sf-icon[data-kind="wait"],
+  .sf-icon[data-kind="group"] { color: var(--sf-text-muted); }
+  .sf-icon[data-kind="thinking"] { color: var(--sf-thinking); }
+  .sf-icon[data-kind="workflow"] { color: var(--sf-workflow); }
+  .sf-icon[data-kind="subagent"] { color: var(--sf-hl-symbol); }
+  .sf-icon[data-kind="failed"] { color: var(--sf-hl-keyword); }
+
+  .sf-preview {
+    color: var(--sf-text);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .sf-preview-muted {
+    color: var(--sf-text-muted);
+  }
+
+  .sf-row-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-copy-icon {
+    opacity: 0.45;
+    display: inline-flex;
+    align-items: center;
+    color: var(--sf-text-muted);
+    transition: opacity 0.12s ease;
+  }
+
+  .sf-row-btn:hover .sf-copy-icon {
+    opacity: 0.95;
+  }
+
+  .sf-time {
+    min-width: 54px;
+    text-align: right;
+  }
+
+  .sf-duration {
+    color: var(--sf-text-muted);
+    opacity: 0.85;
+  }
+
+  .sf-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 19px;
+    line-height: 17px;
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 4px;
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .sf-tag-prompt { color: var(--sf-hl-value); background: color-mix(in srgb, var(--sf-hl-value) 13%, transparent); }
+  .sf-tag-answer { color: var(--sf-hl-addition); background: color-mix(in srgb, var(--sf-hl-addition) 13%, transparent); }
+  .sf-tag-failed { color: var(--sf-hl-keyword); background: color-mix(in srgb, var(--sf-hl-keyword) 13%, transparent); }
+  .sf-tag-subagent { color: var(--sf-hl-symbol); background: color-mix(in srgb, var(--sf-hl-symbol) 13%, transparent); }
+  .sf-tag-pending { color: var(--sf-thinking); background: color-mix(in srgb, var(--sf-thinking) 13%, transparent); }
+
+  .sf-action-link {
+    color: var(--sf-hl-value);
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .sf-action-link:hover {
+    text-decoration: underline;
+  }
+
+  /* Primary cards in TranscriptView */
+  .sf-card {
+    margin-block: 3px;
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background: var(--sf-surface);
+    overflow: hidden;
+  }
+
+  .sf-card-prompt { border-left: 3px solid #1677ff; }
+  .sf-card-answer { border-left: 3px solid #52c41a; }
+  .sf-card-failure { border-left: 3px solid var(--sf-err-border); }
+
+  .sf-card .sf-row-btn {
+    border-radius: 0;
+    padding: 6px 7px 6px 5px;
+  }
+
+  .sf-card-body {
+    padding: 9px 12px;
+    border-top: 1px solid var(--sf-border-soft);
+    font-size: 12.5px;
+    color: var(--sf-text);
+  }
+
+  .sf-card-body p {
+    margin: 0;
+  }
+
+  /* Chat Timeline (History.tsx) Prompt & Answer */
+  .sf-chat-prompt {
+    background: var(--sf-prompt-bg);
+    border-radius: 8px;
+    padding: 9px 12px;
+    margin-block: 4px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12.5px;
+  }
+
+  .sf-chat-answer {
+    padding: 6px 12px 4px 12px;
+    margin-block: 4px;
+    font-size: 12.5px;
+  }
+
+  .sf-chat-answer-foot {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+    font-family: var(--sf-font-mono);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-step-body {
+    margin: 2px 6px 6px 22px;
+    padding: 7px 10px;
+    border-left: 2px solid var(--sf-border);
+    font-size: 12px;
+    color: var(--sf-text-secondary);
+  }
+
+  .sf-code {
+    margin: 4px 0 0 0;
+    padding: 7px 9px;
+    border-radius: 5px;
+    background: var(--sf-code-bg);
+    border: 1px solid var(--sf-border-soft);
+    font-family: var(--sf-font-mono);
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--sf-text);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .sf-code-err {
+    border-color: color-mix(in srgb, var(--sf-err-border) 50%, var(--sf-border));
+    color: var(--sf-hl-keyword);
+  }
+
+  .sf-wf-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    margin-bottom: 4px;
+  }
+
+  .sf-wf-meta strong {
+    color: var(--sf-text);
+  }
+
+  /* Approved Variant C: Summary + Context Peek */
+  .sf-step-group {
+    margin-block: 1px;
+  }
+
+  .sf-step-group-header {
+    padding: 4px 7px;
+    background: color-mix(in srgb, var(--sf-surface) 45%, transparent);
+    border: 1px solid transparent;
+  }
+
+  .sf-step-group-header:hover {
+    background: var(--sf-surface-hover);
+    border-color: var(--sf-border-soft);
+  }
+
+  .sf-step-group-line {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .sf-step-group-tools {
+    font-family: var(--sf-font-mono);
+    font-size: 11.5px;
+    color: var(--sf-text-secondary);
+    white-space: nowrap;
+    flex: none;
+  }
+
+  .sf-step-group-sep {
+    color: var(--sf-text-muted);
+    opacity: 0.6;
+    flex: none;
+  }
+
+  .sf-step-group-peek {
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .sf-step-group-children {
+    margin: 2px 0 6px 13px;
+    padding-left: 11px;
+    border-left: 2px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .sf-live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--sf-thinking);
+    flex: none;
+    animation: sf-pulse 1.5s ease-in-out infinite;
+  }
+
+  @keyframes sf-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.85); }
+  }
+
+  .sf-live-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px 2px 10px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+
+  @media (max-width: 560px) {
+    .sf-duration,
+    .sf-step-group-peek,
+    .sf-step-group-sep {
+      display: none;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="doc-header">
+    <h1>Collapsible Intermediate Steps — Conceptual Mockup (Variant C)</h1>
+    <p>
+      Conceptual mockup fixing the user interaction model, visual hierarchy, grouping boundaries, and key states for both Web Workbench timelines. Concrete widget composition (Ant Design <code>&lt;Collapse&gt;</code>, <code>react-virtuoso</code>, and project stylesheets) follows idiomatic primitives of the target React stack.
+    </p>
+  </header>
+
+  <div class="controls-bar">
+    <div class="segmented" role="group" aria-label="Timeline surface">
+      <button type="button" class="seg-btn" data-surface="transcript" aria-pressed="true">Subagent Transcript</button>
+      <button type="button" class="seg-btn" data-surface="history" aria-pressed="false">Main Chat Timeline</button>
+    </div>
+
+    <div class="controls-right">
+      <label class="toggle-chip">
+        <input type="checkbox" id="liveToggle" />
+        <span>Live tail (pending tool)</span>
+      </label>
+      <label class="toggle-chip">
+        <input type="checkbox" id="lightToggle" />
+        <span>Light theme</span>
+      </label>
+    </div>
+  </div>
+
+  <!-- Simulated Subfleet Web UI -->
+  <section class="sf-sim" id="simRoot" data-theme="dark" aria-label="Simulated Subfleet Timeline">
+    <div class="sf-sim-toolbar" id="simToolbar"></div>
+    <div class="sf-list" id="simList"></div>
+  </section>
+
+  <!-- Reviewer behavioral notes kept visually outside the simulated interface -->
+  <aside class="doc-notes">
+    <strong>Behavioral notes (outside simulated UI):</strong>
+    <ul>
+      <li><strong>Collapsed group header (Variant C):</strong> displays top 4 distinct tools ordered by descending count (<code>name (count)</code>, plus <code>+N more</code> when &gt;4), optional thought count, muted trailing context peek from the latest reasoning entry (omitted when expanded, when no thoughts exist, or on viewports &le;560 px), elapsed duration, and right-aligned end timestamp on the peer column.</li>
+      <li><strong>Pinned anchors:</strong> <code>Prompt</code>, <code>Answer</code>, failed tool or Subfleet calls, workflow mutations, subagent delegations/waits, and in-flight <code>pending</code> calls stay visible at top level and split adjacent runs. Succeeded read-only Subfleet calls (<code>workflow_inspect</code>, <code>subagent_status</code>, etc.) fold into intermediate runs.</li>
+      <li><strong>Single-step rule:</strong> an isolated single intermediate step (<code>N = 1</code>, such as <code>read (succeeded)</code> before <code>Answer</code> in Subagent Transcript) renders directly as a normal one-line row without wrapping in a group.</li>
+      <li><strong>Nested expansion:</strong> expanding a group reveals its child rows indented under a 2 px guide rail in collapsed one-line form; clicking any child reveals its body. In Subagent Transcript, <code>Expand all</code> / <code>Collapse all</code> toggles both groups and expandable entries.</li>
+    </ul>
+  </aside>
+</div>
+
+<script>
+(function () {
+  const ICONS = {
+    chevron: '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.25 2.5L7.75 6L4.25 9.5"/></svg>',
+    tool: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg>',
+    thinking: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/></svg>',
+    workflow: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="4.5" rx="1"/><rect x="9" y="9.5" width="5" height="4.5" rx="1"/><path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9"/></svg>',
+    subagent: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/></svg>',
+    wait: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    group: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3L3 8l9 5 9-5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 18l9 5 9-5"/></svg>',
+    copy: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
+  };
+
+  const TRANSCRIPT_ITEMS = [
+    {
+      id: 't-prompt',
+      type: 'prompt',
+      time: '23:06:58',
+      body: 'Implement Step 3A inside run-subagent: handle launch-gate preflight, CLI transport errors, and codemode namespace isolation. Run the test suite and advance the workflow stage once verified.'
+    },
+    {
+      id: 't-err-1',
+      type: 'tool_failed',
+      preview: "bash (failed) — rg -n 'getSessionFile\\(' pi-package/shared/{agent-registry-warnings,agent-runtime-composition,prompt-composition}.ts pi-package/extensions/run-subagent/index.ts",
+      time: '23:07:22',
+      args: "rg -n 'getSessionFile\\(' pi-package/shared/{agent-registry-warnings,agent-runtime-composition,prompt-composition}.ts pi-package/extensions/run-subagent/index.ts",
+      error: 'exit status 1: no matches found in prompt-composition.ts'
+    },
+    {
+      id: 't-grp-1',
+      type: 'group',
+      duration: '1m 05s',
+      time: '23:08:34',
+      timeRange: '23:07:29–23:08:34',
+      tools: [
+        { name: 'bash', count: 3 },
+        { name: 'edit', count: 2 },
+        { name: 'workflow_inspect', count: 1 }
+      ],
+      thoughtsCount: 5,
+      peek: 'Checking restricted codemode namespace · Running codemode exposure test',
+      children: [
+        { id: 'g1-1', kind: 'thinking', preview: 'Running failed launch test', time: '23:07:29', body: 'Reproducing the launch-gate preflight failure in isolation before modifying index.ts.' },
+        { id: 'g1-2', kind: 'tool', preview: "bash (succeeded) — bun test ./pi-package/extensions/run-subagent/index.test.ts --test-name-pattern 'handles each input'", time: '23:07:29', body: '12 pass, 0 fail [184ms]' },
+        { id: 'g1-3', kind: 'thinking', preview: 'Checking runtime readiness · Rerunning final typecheck', time: '23:07:42', body: 'Confirmed readiness check order; updating test expectations for shutdown cancellation.' },
+        { id: 'g1-4', kind: 'tool', preview: 'edit (succeeded) — pi-package/extensions/run-subagent/index.test.ts', time: '23:07:42', body: 'Updated 18 lines in pi-package/extensions/run-subagent/index.test.ts' },
+        { id: 'g1-5', kind: 'thinking', preview: 'Checking launchGate state · Updating shutdown cancellation', time: '23:07:57', body: 'Aligning abort handler with launchGate state transitions.' },
+        { id: 'g1-6', kind: 'tool', preview: 'edit (succeeded) — pi-package/extensions/run-subagent/index.ts', time: '23:07:57', body: 'Updated 24 lines in pi-package/extensions/run-subagent/index.ts' },
+        { id: 'g1-7', kind: 'tool', preview: 'bash (succeeded) — bun x biome check --write; bun test ./pi-package/extensions/run-subagent', time: '23:08:01', body: '38 pass, 0 fail [412ms]' },
+        { id: 'g1-8', kind: 'thinking', preview: 'Checking the pending diff', time: '23:08:09', body: 'Running probe script to inspect live output before advancing workflow stage.' },
+        { id: 'g1-9', kind: 'tool', preview: 'bash (succeeded) — git diff --check; node /tmp/pi-3a-live.6zHGKy/probe.mjs', time: '23:08:09', body: 'Probe completed: 6/6 assertions OK.' },
+        { id: 'g1-10', kind: 'workflow', preview: 'subagent-coding · Inspected · implement', time: '23:08:25', body: 'Checked transition criteria for verify stage.' },
+        { id: 'g1-11', kind: 'thinking', preview: 'Checking restricted codemode namespace · Running codemode exposure test', time: '23:08:34', body: 'All implementation checks green; transitioning workflow from implement to verify.' }
+      ]
+    },
+    {
+      id: 't-wf-1',
+      type: 'workflow',
+      preview: 'subagent-coding · Stage changed · implement → verify · Implemented and reformatted Step 3A within run-subagent.',
+      time: '23:08:34',
+      workflow: 'subagent-coding',
+      transition: 'implement → verify',
+      basis: 'Implemented and reformatted Step 3A within run-subagent. Observed RED for preflight, CLI transport, staging, watchdog, RPC failure, and verified GREEN after edits.'
+    },
+    {
+      id: 't-grp-2',
+      type: 'group',
+      duration: '1m 02s',
+      time: '23:09:43',
+      timeRange: '23:08:41–23:09:43',
+      tools: [
+        { name: 'bash', count: 3 },
+        { name: 'read', count: 1 },
+        { name: 'edit', count: 1 }
+      ],
+      thoughtsCount: 5,
+      peek: 'Checking runtime failure handling · Running codemode conversion',
+      children: [
+        { id: 'g2-1', kind: 'thinking', preview: 'Running final checks', time: '23:08:41', body: 'Running full test suite and typecheck in parallel.' },
+        { id: 'g2-2', kind: 'tool', preview: 'bash (succeeded) — bun test ./pi-package/extensions/run-subagent && bun run typecheck', time: '23:08:41', body: 'Exit code 0.' },
+        { id: 'g2-3', kind: 'thinking', preview: 'Read full diff', time: '23:08:49', body: 'Inspecting full diff across modified run-subagent files.' },
+        { id: 'g2-4', kind: 'tool', preview: 'bash (succeeded) — git diff --stat; git diff --check', time: '23:08:49', body: '6 files changed, 142 insertions(+), 39 deletions(-)' },
+        { id: 'g2-5', kind: 'thinking', preview: 'Checking type-operation order · Checking pending startup placement', time: '23:09:06', body: 'Double-checking shared composition helper for startup ordering.' },
+        { id: 'g2-6', kind: 'tool', preview: 'read (succeeded) — pi-package/shared/agent-runtime-composition.ts', time: '23:09:06', body: 'Read lines 1–128.' },
+        { id: 'g2-7', kind: 'thinking', preview: 'Testing new codemode script · Preparing probe variant', time: '23:09:20', body: 'Checking untracked files and final status markers.' },
+        { id: 'g2-8', kind: 'tool', preview: 'bash (succeeded) — git status --short; ls /tmp/3a-final-*.status', time: '23:09:20', body: 'M pi-package/extensions/run-subagent/index.ts' },
+        { id: 'g2-9', kind: 'thinking', preview: 'Checking runtime failure handling · Running codemode conversion', time: '23:09:43', body: 'Adjusting probe script to cover RPC root failure edge case.' },
+        { id: 'g2-10', kind: 'tool', preview: 'edit (succeeded) — /tmp/pi-3a-live.6zHGKy/probe.mjs', time: '23:09:43', body: 'Updated 9 lines.' }
+      ]
+    },
+    {
+      id: 't-wf-2',
+      type: 'workflow',
+      preview: 'subagent-coding · Stage changed · verify → report · Full test suite, typecheck, and live probe passed',
+      time: '23:09:50',
+      workflow: 'subagent-coding',
+      transition: 'verify → report',
+      basis: 'Full test suite, typecheck, and live probe passed without regressions.'
+    },
+    {
+      id: 't-single',
+      type: 'single_tool',
+      kind: 'tool',
+      preview: 'read (succeeded) — pi-package/extensions/run-subagent/README.md',
+      time: '23:09:53',
+      body: 'Read lines 1–42 of pi-package/extensions/run-subagent/README.md'
+    },
+    {
+      id: 't-answer',
+      type: 'answer',
+      time: '23:09:58',
+      body: 'Step 3A is implemented and verified. Preflight checks, shutdown cancellation, and codemode namespace isolation are covered by unit tests and the live probe (38/38 passing, biome clean).'
+    }
+  ];
+
+  const TRANSCRIPT_LIVE_TAIL = [
+    {
+      id: 't-grp-live',
+      type: 'group',
+      duration: '18s',
+      time: '23:10:16',
+      timeRange: '23:09:58–23:10:16',
+      tools: [
+        { name: 'read', count: 2 },
+        { name: 'grep', count: 1 }
+      ],
+      thoughtsCount: 2,
+      peek: 'Verifying export barrel before running integration checks',
+      children: [
+        { id: 'gl-1', kind: 'thinking', preview: 'Checking remaining call sites', time: '23:10:01', body: 'Verifying no other module imports the old helper.' },
+        { id: 'gl-2', kind: 'tool', preview: 'grep (succeeded) — launchGate pi-package/', time: '23:10:04', body: '4 matches across 2 files.' },
+        { id: 'gl-3', kind: 'tool', preview: 'read (succeeded) — pi-package/extensions/run-subagent/launch-gate.ts', time: '23:10:09', body: 'Read lines 1–94.' },
+        { id: 'gl-4', kind: 'thinking', preview: 'Verifying export barrel before running integration checks', time: '23:10:12', body: 'Looks consistent; launching integration suite.' },
+        { id: 'gl-5', kind: 'tool', preview: 'read (succeeded) — pi-package/extensions/run-subagent/package.json', time: '23:10:16', body: 'Read build scripts.' }
+      ]
+    },
+    {
+      id: 't-pending-live',
+      type: 'tool_pending',
+      preview: 'bash (pending) — bun run test:integration ./pi-package/extensions/run-subagent',
+      time: '23:10:18'
+    }
+  ];
+
+  const HISTORY_ITEMS = [
+    {
+      id: 'h-prompt',
+      type: 'chat_prompt',
+      time: '23:05:10',
+      body: 'Collapse consecutive intermediate steps by default across both Web Workbench timelines while keeping errors, delegations, workflow transitions, and answers visible.'
+    },
+    {
+      id: 'h-grp-1',
+      type: 'group',
+      duration: '24s',
+      time: '23:05:34',
+      timeRange: '23:05:12–23:05:34',
+      tools: [
+        { name: 'read', count: 3 },
+        { name: 'bash', count: 1 },
+        { name: 'subagent_status', count: 1 }
+      ],
+      thoughtsCount: 2,
+      peek: 'Comparing TranscriptView and History step layouts',
+      children: [
+        { id: 'hg1-1', kind: 'thinking', preview: 'Inspecting Web UI timeline components and styles', time: '23:05:12', body: 'Checking how both TranscriptView.tsx and History.tsx render step rows.' },
+        { id: 'hg1-2', kind: 'tool', preview: 'read · web/src/components/TranscriptView.tsx', time: '23:05:16', body: 'Read lines 1–444.' },
+        { id: 'hg1-3', kind: 'tool', preview: 'read · web/src/components/History.tsx', time: '23:05:21', body: 'Read lines 1–613.' },
+        { id: 'hg1-4', kind: 'tool', preview: 'bash · rg -n "sf-step|sf-entry" web/src/styles.css web/src/workbench.css', time: '23:05:26', body: 'Found 38 selector references.' },
+        { id: 'hg1-5', kind: 'subagent', preview: 'Checked subagent status · 0 active', time: '23:05:29', body: 'No running subagents.' },
+        { id: 'hg1-6', kind: 'thinking', preview: 'Comparing TranscriptView and History step layouts', time: '23:05:30', body: 'Delegating full taxonomy check.' },
+        { id: 'hg1-7', kind: 'tool', preview: 'read · web/src/components/EntityIcon.tsx', time: '23:05:34', body: 'Read lines 1–82.' }
+      ]
+    },
+    {
+      id: 'h-del-start',
+      type: 'delegation_start',
+      role: 'investigator',
+      target: 'Investigate timeline UI and events',
+      time: '23:05:36'
+    },
+    {
+      id: 'h-del-wait',
+      type: 'delegation_wait',
+      detail: 'investigator',
+      badge: '1 result',
+      time: '23:06:14',
+      body: 'investigator completed — mapped 14 TranscriptEntryKind values across TranscriptView and History.'
+    },
+    {
+      id: 'h-err',
+      type: 'history_tool_failed',
+      preview: 'bash · task build-web',
+      time: '23:06:21',
+      error: 'TypeScript error TS2345 in TranscriptView.tsx:412'
+    },
+    {
+      id: 'h-wf',
+      type: 'workflow',
+      preview: 'coding · implement → verify · Fixed group key reconciliation and updated unit tests',
+      time: '23:06:48',
+      workflow: 'coding',
+      transition: 'implement → verify',
+      basis: 'Fixed group key reconciliation and updated unit tests.'
+    },
+    {
+      id: 'h-grp-2',
+      type: 'group',
+      duration: '19s',
+      time: '23:07:07',
+      timeRange: '23:06:49–23:07:07',
+      tools: [
+        { name: 'edit', count: 2 },
+        { name: 'bash', count: 2 },
+        { name: 'read', count: 1 }
+      ],
+      thoughtsCount: 0,
+      peek: '',
+      children: [
+        { id: 'hg2-1', kind: 'tool', preview: 'edit · web/src/components/TranscriptView.tsx', time: '23:06:52', body: 'Updated 6 lines.' },
+        { id: 'hg2-2', kind: 'tool', preview: 'edit · web/src/components/History.tsx', time: '23:06:55', body: 'Updated 4 lines.' },
+        { id: 'hg2-3', kind: 'tool', preview: 'bash · npm --prefix web run test', time: '23:07:02', body: '84 passed.' },
+        { id: 'hg2-4', kind: 'tool', preview: 'read · web/src/styles.css', time: '23:07:04', body: 'Checked spacing alignment.' },
+        { id: 'hg2-5', kind: 'tool', preview: 'bash · task lint', time: '23:07:07', body: '0 issues.' }
+      ]
+    },
+    {
+      id: 'h-answer',
+      type: 'chat_answer',
+      time: '23:07:12',
+      body: 'Consecutive intermediate steps now collapse by default into compact summary rows across both timelines, while prompts, answers, failures, workflow transitions, subagent delegations, and in-flight tool calls remain pinned at top level.'
+    }
+  ];
+
+  const state = {
+    surface: 'transcript',
+    live: false,
+    theme: 'dark',
+    open: {
+      't-prompt': true,
+      't-answer': true
+    }
+  };
+
+  function esc(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatSummary(tools, thoughtsCount) {
+    const visible = tools.slice(0, 4);
+    const overflow = Math.max(0, tools.length - 4);
+    const parts = visible.map((t) => `${t.name} (${t.count})`);
+    if (overflow > 0) parts.push(`+${overflow} more`);
+    if (thoughtsCount > 0) parts.push(thoughtsCount === 1 ? '1 thought' : `${thoughtsCount} thoughts`);
+    return parts.join(', ');
+  }
+
+  function formatTooltip(item) {
+    const allTools = item.tools.map((t) => `${t.name} (${t.count})`).join(', ');
+    const thoughts = item.thoughtsCount > 0 ? (item.thoughtsCount === 1 ? '1 thought' : `${item.thoughtsCount} thoughts`) : '';
+    const head = [allTools, thoughts].filter(Boolean).join(', ');
+    return `${head} (${item.timeRange})${item.peek ? ' — ' + item.peek : ''}`;
+  }
+
+  function currentItems() {
+    if (state.surface === 'history') {
+      if (!state.live) return HISTORY_ITEMS;
+      return HISTORY_ITEMS.slice(0, -1).concat([
+        { id: 'h-pending', type: 'tool_pending', preview: 'bash · task check', time: '23:07:15' }
+      ]);
+    }
+    return state.live
+      ? TRANSCRIPT_ITEMS.slice(0, -1).concat(TRANSCRIPT_LIVE_TAIL)
+      : TRANSCRIPT_ITEMS;
+  }
+
+  function collectToggleableKeys(items) {
+    const keys = [];
+    for (const item of items) {
+      if (item.type === 'group') {
+        keys.push(item.id);
+        for (const c of item.children) keys.push(c.id);
+      } else if (item.type === 'prompt' || item.type === 'answer' || item.type === 'tool_failed' || item.type === 'workflow' || item.type === 'single_tool') {
+        keys.push(item.id);
+      }
+    }
+    return keys;
+  }
+
+  function renderChildStep(child) {
+    const isOpen = !!state.open[child.id];
+    const showCopy = state.surface === 'transcript';
+    return `
+      <div>
+        <button type="button" class="sf-row-btn" data-toggle="${child.id}" aria-expanded="${isOpen}">
+          <span class="sf-row-left">
+            <span class="sf-chevron ${isOpen ? 'is-open' : ''}">${ICONS.chevron}</span>
+            <span class="sf-icon" data-kind="${child.kind}">${ICONS[child.kind]}</span>
+            <span class="sf-preview" title="${esc(child.preview)}">${esc(child.preview)}</span>
+          </span>
+          <span class="sf-row-right">
+            ${showCopy ? `<span class="sf-copy-icon" aria-hidden="true">${ICONS.copy}</span>` : ''}
+            <span class="sf-time">${child.time}</span>
+          </span>
+        </button>
+        ${isOpen ? `<div class="sf-step-body"><pre class="sf-code">${esc(child.body)}</pre></div>` : ''}
+      </div>
+    `;
+  }
+
+  function renderGroup(item) {
+    const isOpen = !!state.open[item.id];
+    const summaryText = formatSummary(item.tools, item.thoughtsCount);
+    const childrenHtml = isOpen
+      ? `<div class="sf-step-group-children">${item.children.map(renderChildStep).join('')}</div>`
+      : '';
+    return `
+      <div class="sf-step-group ${isOpen ? 'is-open' : ''}">
+        <button type="button" class="sf-row-btn sf-step-group-header" data-toggle="${item.id}" aria-expanded="${isOpen}" title="${esc(formatTooltip(item))}">
+          <span class="sf-row-left">
+            <span class="sf-chevron ${isOpen ? 'is-open' : ''}">${ICONS.chevron}</span>
+            <span class="sf-icon" data-kind="group">${ICONS.group}</span>
+            <span class="sf-step-group-line">
+              <span class="sf-step-group-tools">${esc(summaryText)}</span>
+              ${!isOpen && item.peek ? `<span class="sf-step-group-sep">—</span><span class="sf-step-group-peek">${esc(item.peek)}</span>` : ''}
+            </span>
+          </span>
+          <span class="sf-row-right">
+            ${item.duration ? `<span class="sf-duration">${item.duration}</span>` : ''}
+            <span class="sf-time">${item.time}</span>
+          </span>
+        </button>
+        ${childrenHtml}
+      </div>
+    `;
+  }
+
+  function renderItem(item) {
+    const isOpen = !!state.open[item.id];
+    const showCopy = state.surface === 'transcript';
+    if (item.type === 'group') return renderGroup(item);
+
+    if (item.type === 'prompt' || item.type === 'answer') {
+      const isPrompt = item.type === 'prompt';
+      return `
+        <div class="sf-card ${isPrompt ? 'sf-card-prompt' : 'sf-card-answer'}">
+          <button type="button" class="sf-row-btn" data-toggle="${item.id}" aria-expanded="${isOpen}">
+            <span class="sf-row-left">
+              <span class="sf-chevron ${isOpen ? 'is-open' : ''}">${ICONS.chevron}</span>
+              <span class="sf-tag ${isPrompt ? 'sf-tag-prompt' : 'sf-tag-answer'}">${isPrompt ? 'Prompt' : 'Answer'}</span>
+              ${!isOpen ? `<span class="sf-preview">${esc(item.body)}</span>` : ''}
+            </span>
+            <span class="sf-row-right">
+              <span class="sf-copy-icon" aria-hidden="true">${ICONS.copy}</span>
+              <span class="sf-time">${item.time}</span>
+            </span>
+          </button>
+          ${isOpen ? `<div class="sf-card-body"><p>${esc(item.body)}</p></div>` : ''}
+        </div>
+      `;
+    }
+
+    if (item.type === 'chat_prompt') {
+      return `
+        <div class="sf-chat-prompt">
+          <div>${esc(item.body)}</div>
+          <span class="sf-row-right">
+            <span class="sf-copy-icon" aria-hidden="true">${ICONS.copy}</span>
+            <span class="sf-time">${item.time}</span>
+          </span>
+        </div>
+      `;
+    }
+
+    if (item.type === 'chat_answer') {
+      return `
+        <div class="sf-chat-answer">
+          <div>${esc(item.body)}</div>
+          <div class="sf-chat-answer-foot">
+            <span class="sf-copy-icon" aria-hidden="true">${ICONS.copy}</span>
+            <span>${item.time}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    if (item.type === 'tool_failed') {
+      return `
+        <div class="sf-card sf-card-failure">
+          <button type="button" class="sf-row-btn" data-toggle="${item.id}" aria-expanded="${isOpen}">
+            <span class="sf-row-left">
+              <span class="sf-chevron ${isOpen ? 'is-open' : ''}">${ICONS.chevron}</span>
+              <span class="sf-icon" data-kind="failed">${ICONS.tool}</span>
+              <span class="sf-preview" title="${esc(item.preview)}">${esc(item.preview)}</span>
+            </span>
+            <span class="sf-row-right">
+              <span class="sf-copy-icon" aria-hidden="true">${ICONS.copy}</span>
+              <span class="sf-time">${item.time}</span>
+            </span>
+          </button>
+          ${isOpen ? `<div class="sf-card-body"><pre class="sf-code">${esc(item.args)}</pre><pre class="sf-code sf-code-err">${esc(item.error)}</pre></div>` : ''}
+        </div>
+      `;
+    }
+
+    if (item.type === 'history_tool_failed') {
+      return `
+        <div>
+          <button type="button" class="sf-row-btn" data-toggle="${item.id}" aria-expanded="${isOpen}">
+            <span class="sf-row-left">
+              <span class="sf-chevron ${isOpen ? 'is-open' : ''}">${ICONS.chevron}</span>
+              <span class="sf-icon" data-kind="failed">${ICONS.tool}</span>
+              <span class="sf-preview">${esc(item.preview)}</span>
+            </span>
+            <span class="sf-row-right">
+              <span class="sf-tag sf-tag-failed">Failed</span>
+              <span class="sf-time">${item.time}</span>
+            </span>
+          </button>
+          ${isOpen ? `<div class="sf-step-body"><pre class="sf-code sf-code-err">${esc(item.error)}</pre></div>` : ''}
+        </div>
+      `;
+    }
+
+    if (item.type === 'tool_pending') {
+      return `
+        <div>
+          <div class="sf-row-btn is-static">
+            <span class="sf-row-left">
+              <span class="sf-chevron"><span class="sf-live-dot" aria-hidden="true"></span></span>
+              <span class="sf-icon" data-kind="tool">${ICONS.tool}</span>
+              <span class="sf-preview" title="${esc(item.preview)}">${esc(item.preview)}</span>
+            </span>
+            <span class="sf-row-right">
+              <span class="sf-tag sf-tag-pending">Running</span>
+              <span class="sf-time">${item.time}</span>
+            </span>
+          </div>
+        </div>
+      `;
+    }
+
+    if (item.type === 'workflow') {
+      return `
+        <div>
+          <button type="button" class="sf-row-btn" data-toggle="${item.id}" aria-expanded="${isOpen}">
+            <span class="sf-row-left">
+              <span class="sf-chevron ${isOpen ? 'is-open' : ''}">${ICONS.chevron}</span>
+              <span class="sf-icon" data-kind="workflow">${ICONS.workflow}</span>
+              <span class="sf-preview" title="${esc(item.preview)}">${esc(item.preview)}</span>
+            </span>
+            <span class="sf-row-right">
+              ${showCopy ? `<span class="sf-copy-icon" aria-hidden="true">${ICONS.copy}</span>` : ''}
+              <span class="sf-time">${item.time}</span>
+            </span>
+          </button>
+          ${isOpen ? `<div class="sf-step-body"><div class="sf-wf-meta"><span>Workflow: <strong>${esc(item.workflow)}</strong></span><span>Transition: <strong>${esc(item.transition)}</strong></span></div><div>${esc(item.basis)}</div></div>` : ''}
+        </div>
+      `;
+    }
+
+    if (item.type === 'delegation_start') {
+      return `
+        <div>
+          <div class="sf-row-btn is-static">
+            <span class="sf-row-left">
+              <span class="sf-chevron is-hidden">${ICONS.chevron}</span>
+              <span class="sf-icon" data-kind="subagent">${ICONS.subagent}</span>
+              <span class="sf-preview">Started <span class="sf-tag sf-tag-subagent">${esc(item.role)}</span> <a href="#subagent" class="sf-action-link" onclick="return false">${esc(item.target)}</a></span>
+            </span>
+            <span class="sf-row-right"><span class="sf-time">${item.time}</span></span>
+          </div>
+        </div>
+      `;
+    }
+
+    if (item.type === 'delegation_wait') {
+      return `
+        <div>
+          <button type="button" class="sf-row-btn" data-toggle="${item.id}" aria-expanded="${isOpen}">
+            <span class="sf-row-left">
+              <span class="sf-chevron ${isOpen ? 'is-open' : ''}">${ICONS.chevron}</span>
+              <span class="sf-icon" data-kind="wait">${ICONS.wait}</span>
+              <span class="sf-preview">Waited for <span class="sf-preview-muted">— ${esc(item.detail)}</span></span>
+            </span>
+            <span class="sf-row-right">
+              <span class="sf-tag sf-tag-answer">${esc(item.badge)}</span>
+              <span class="sf-time">${item.time}</span>
+            </span>
+          </button>
+          ${isOpen ? `<div class="sf-step-body">${esc(item.body)}</div>` : ''}
+        </div>
+      `;
+    }
+
+    if (item.type === 'single_tool') return renderChildStep(item);
+    return '';
+  }
+
+  function render() {
+    const items = currentItems();
+    const rawCount = items.reduce((acc, it) => acc + (it.type === 'group' ? it.children.length : 1), 0);
+    document.getElementById('simRoot').dataset.theme = state.theme;
+
+    const toolbar = document.getElementById('simToolbar');
+    if (state.surface === 'transcript') {
+      const toggleKeys = collectToggleableKeys(items);
+      const allOpen = toggleKeys.length > 0 && toggleKeys.every((k) => !!state.open[k]);
+      toolbar.innerHTML = `
+        <span class="sf-sim-title">Transcript (${rawCount} entries)</span>
+        <button type="button" class="sf-quiet-btn" id="toggleAllBtn">${allOpen ? 'Collapse all' : 'Expand all'}</button>
+      `;
+      document.getElementById('toggleAllBtn').addEventListener('click', () => {
+        const next = !allOpen;
+        for (const k of toggleKeys) state.open[k] = next;
+        render();
+      });
+    } else {
+      toolbar.innerHTML = `<span class="sf-sim-title">Main chat timeline</span>`;
+    }
+
+    const listEl = document.getElementById('simList');
+    let html = items.map(renderItem).join('');
+    if (state.live) {
+      html += `<div class="sf-live-bar"><span class="sf-live-dot" aria-hidden="true"></span><span>Working…</span></div>`;
+    }
+    listEl.innerHTML = html;
+
+    listEl.querySelectorAll('[data-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-toggle');
+        state.open[id] = !state.open[id];
+        render();
+      });
+    });
+
+    document.querySelectorAll('[data-surface]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-surface') === state.surface));
+    });
+  }
+
+  document.querySelectorAll('[data-surface]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.surface = btn.getAttribute('data-surface');
+      render();
+    });
+  });
+  document.getElementById('liveToggle').addEventListener('change', (e) => {
+    state.live = e.target.checked;
+    render();
+  });
+  document.getElementById('lightToggle').addEventListener('change', (e) => {
+    state.theme = e.target.checked ? 'light' : 'dark';
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet Web Workbench - Tool Call Expansion &amp; Bounded Outputs (Conceptual Mockup)</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding: 24px;
+    background: #0b0e14;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .page {
+    max-width: 960px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Reviewer documentation & controls (outside simulated Subfleet UI) */
+  .doc-header {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .doc-header h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: #f0f6fc;
+  }
+
+  .doc-header p {
+    margin: 0;
+    color: #8b949e;
+    font-size: 12.5px;
+    max-width: 82ch;
+  }
+
+  .controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #30363d;
+    background: #161b22;
+  }
+
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .ctrl-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #8b949e;
+    white-space: nowrap;
+  }
+
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 6px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    gap: 2px;
+  }
+
+  .seg button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: #8b949e;
+    font: 12px/1.25 inherit;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .seg button:hover {
+    background: #1c2128;
+    color: #e6edf3;
+  }
+
+  .seg button[aria-pressed="true"] {
+    background: #1677ff;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .status-banner {
+    font-size: 12px;
+    color: #9da7b3;
+  }
+
+  .status-banner strong {
+    color: #e6edf3;
+  }
+
+  .status-banner code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11.5px;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: #21262d;
+    color: #e6edf3;
+  }
+
+  .doc-notes {
+    font-size: 12px;
+    color: #8b949e;
+    border-top: 1px solid #21262d;
+    padding-top: 10px;
+  }
+
+  .doc-notes ul {
+    margin: 4px 0 0;
+    padding-left: 18px;
+  }
+
+  .doc-notes li {
+    margin: 2px 0;
+  }
+
+  /* Simulated Subfleet Web Workbench timeline (real UI tokens for dark & light themes) */
+  .sf-surface {
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-border: #30363d;
+    --sf-border-subtle: #242a32;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-code-bg: #0b0e14;
+    --sf-err-border: #f5222d;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-addition: #7ee787;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    font-size: 12.5px;
+    line-height: 1.5;
+    padding: 16px;
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+  }
+
+  .sf-surface[data-theme="light"] {
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-border: #d0d7de;
+    --sf-border-subtle: #e2e8f0;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-code-bg: #f6f8fa;
+    --sf-err-border: #cf1322;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-addition: #116329;
+  }
+
+  .sf-transcript-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px 10px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--sf-border);
+  }
+
+  .sf-surface[data-view="transcript"] .sf-transcript-bar {
+    display: flex;
+  }
+
+  .sf-pane-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sf-text);
+  }
+
+  .sf-quiet-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 12px var(--sf-font-sans);
+    padding: 2px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  .sf-quiet-btn:hover {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+
+  .sf-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .sf-surface[data-view="transcript"] .sf-timeline {
+    gap: 6px;
+  }
+
+  .sf-entry {
+    margin: 0;
+  }
+
+  .sf-surface[data-view="transcript"] .sf-entry {
+    border: 1px solid var(--sf-border-subtle);
+    border-radius: 6px;
+    background: var(--sf-surface);
+  }
+
+  .sf-surface[data-view="transcript"] .sf-entry[data-failed="true"] {
+    border-color: color-mix(in srgb, var(--sf-err-border) 55%, transparent);
+  }
+
+  .sf-step > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    min-width: 0;
+  }
+
+  .sf-surface[data-view="transcript"] .sf-step > summary {
+    padding: 6px 10px;
+    border-radius: 6px;
+  }
+
+  .sf-step > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .sf-step > summary:hover {
+    background: var(--sf-surface-hover);
+  }
+
+  .sf-chevron {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    color: var(--sf-text-muted);
+    transition: transform 0.12s ease;
+  }
+
+  .sf-step[open] > summary > .sf-chevron {
+    transform: rotate(90deg);
+  }
+
+  .sf-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-tool-heading {
+    display: flex;
+    align-items: baseline;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-tool-name {
+    flex: none;
+    font-weight: 500;
+    color: var(--sf-text);
+  }
+
+  .sf-step-preview {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-tool-heading .sf-step-preview {
+    font-family: var(--sf-font-mono);
+    font-size: 12px;
+    padding-inline-start: 5px;
+  }
+
+  .sf-step[open] > summary .sf-step-preview {
+    display: none;
+  }
+
+  /* Legacy mode simulation (before RM23) */
+  .sf-surface[data-mode="before"][data-view="workbench"] .sf-step[open] > summary .sf-tool-heading {
+    display: block;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .sf-surface[data-mode="before"][data-view="workbench"] .sf-step[open] > summary .sf-tool-heading .sf-step-preview {
+    display: inline;
+    white-space: normal;
+    overflow: visible;
+    font-family: var(--sf-font-sans);
+    font-size: 12.5px;
+    color: var(--sf-text);
+  }
+
+  .sf-surface[data-mode="before"][data-view="transcript"] .sf-step[open] > summary .sf-tool-heading .sf-step-preview {
+    display: inline;
+  }
+
+  .sf-failed-badge {
+    flex: none;
+    margin-left: auto;
+    color: var(--sf-hl-keyword);
+    font-weight: 600;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .sf-time {
+    flex: none;
+    margin-left: auto;
+    color: var(--sf-text-muted);
+    font: 11px var(--sf-font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .sf-failed-badge + .sf-time {
+    margin-left: 4px;
+  }
+
+  .sf-body {
+    margin: 4px 0 8px 20px;
+    padding: 2px 0 2px 12px;
+    border-left: 2px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .sf-surface[data-view="transcript"] .sf-body {
+    margin: 0;
+    padding: 10px 12px 12px;
+    border-left: none;
+    border-top: 1px solid var(--sf-border-subtle);
+  }
+
+  /* Legacy duplicate detail wall in Transcript view */
+  .sf-legacy-detail {
+    display: none;
+    color: var(--sf-text-muted);
+    font-size: 12px;
+    line-height: 1.48;
+    word-break: break-word;
+  }
+
+  .sf-surface[data-mode="before"][data-view="transcript"] .sf-legacy-detail {
+    display: block;
+  }
+
+  /* Legacy single-grid arguments */
+  .sf-legacy-args {
+    display: none;
+    margin: 0;
+    grid-template-columns: fit-content(40%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 4px 12px;
+    font: 12px/1.45 var(--sf-font-mono);
+  }
+
+  .sf-legacy-args dt { color: var(--sf-text-muted); }
+  .sf-legacy-args dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  .sf-surface[data-mode="before"] .sf-legacy-args { display: grid; }
+  .sf-surface[data-mode="before"] .sf-modern-args { display: none; }
+
+  /* Modern arguments: compact scalar grid + full-width FramedCodeBlocks */
+  .sf-modern-args {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .sf-args-list {
+    margin: 0;
+    display: grid;
+    grid-template-columns: fit-content(38%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 3px 12px;
+    font: 12px/1.45 var(--sf-font-mono);
+  }
+
+  .sf-args-list dt { color: var(--sf-text-muted); white-space: nowrap; }
+  .sf-args-list dd { margin: 0; color: var(--sf-text); overflow-wrap: anywhere; }
+
+  /* Shared FramedCodeBlock (.sf-block) matching WaitResultsList */
+  .sf-block {
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background: var(--sf-code-bg);
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .sf-block[data-tone="error"] {
+    border-color: var(--sf-err-border);
+  }
+
+  .sf-block-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 28px;
+    padding: 3px 10px;
+    background: var(--sf-surface);
+  }
+
+  .sf-block-title {
+    font: 600 11px/1.2 var(--sf-font-mono);
+    color: var(--sf-text-muted);
+  }
+
+  .sf-block-title[data-kind="section"] {
+    font-family: var(--sf-font-sans);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .sf-block[data-tone="error"] .sf-block-title {
+    color: var(--sf-hl-keyword);
+  }
+
+  .sf-block-copy {
+    flex: none;
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 11px/1.2 var(--sf-font-sans);
+    padding: 3px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+    min-width: 46px;
+  }
+
+  .sf-block-copy:hover {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+
+  .sf-block-copy[data-copied="true"] {
+    color: var(--sf-hl-addition);
+  }
+
+  .sf-block-scroll {
+    overflow: auto;
+    border-top: 1px solid var(--sf-border);
+    position: relative;
+  }
+
+  .sf-block[data-tone="error"] .sf-block-scroll {
+    border-top-color: color-mix(in srgb, var(--sf-err-border) 35%, transparent);
+  }
+
+  .sf-block pre {
+    margin: 0;
+    padding: 8px 10px;
+    font: 12px/1.5 var(--sf-font-mono);
+    color: var(--sf-text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  .sf-block[data-tone="error"] pre {
+    color: var(--sf-hl-keyword);
+  }
+
+  .sf-surface[data-mode="proposed"] .sf-block[data-expanded="false"] .sf-block-scroll {
+    max-height: 220px;
+  }
+
+  .sf-surface[data-mode="proposed"] .sf-block[data-overflowing="true"][data-expanded="false"] pre {
+    padding-bottom: 22px;
+  }
+
+  .sf-block-fade {
+    display: none;
+    position: sticky;
+    bottom: 0;
+    height: 24px;
+    margin-top: -24px;
+    background: linear-gradient(transparent, var(--sf-code-bg));
+    pointer-events: none;
+  }
+
+  .sf-surface[data-mode="proposed"] .sf-block[data-overflowing="true"][data-expanded="false"] .sf-block-fade {
+    display: block;
+  }
+
+  .sf-block-toggle {
+    display: none;
+    width: 100%;
+    border: 0;
+    border-top: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    color: var(--sf-text-muted);
+    padding: 5px 8px;
+    font: 12px var(--sf-font-sans);
+    cursor: pointer;
+  }
+
+  .sf-block-toggle:hover {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+
+  .sf-surface[data-mode="proposed"] .sf-block[data-overflowing="true"] .sf-block-toggle,
+  .sf-surface[data-mode="proposed"] .sf-block[data-expanded="true"] .sf-block-toggle {
+    display: block;
+  }
+
+  /* Legacy output without framing in Workbench */
+  .sf-legacy-plain {
+    display: none;
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 12.5px/1.55 var(--sf-font-sans);
+    color: var(--sf-text);
+  }
+
+  .sf-surface[data-mode="before"][data-view="workbench"] .sf-legacy-plain {
+    display: block;
+  }
+
+  .sf-surface[data-mode="before"][data-view="workbench"] .sf-modern-output {
+    display: none;
+  }
+
+  .sf-meta-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-meta-strip strong {
+    color: var(--sf-text);
+    font-weight: 500;
+  }
+
+  .sf-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    font-size: 11px;
+    color: var(--sf-text);
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="doc-header">
+    <h1>Web Workbench: Compact Tool Call Expansion &amp; Bounded Scrollable Outputs</h1>
+    <p>
+      Conceptual mockup fixing user flows, information hierarchy, and key states for RM23; concrete widget primitives and styling are implemented using the project stack (generalizing <code>WaitResultsList</code>'s <code>.sf-block</code> and <code>CopyButton</code>).
+    </p>
+  </header>
+
+  <div class="controls-bar" role="region" aria-label="Mockup controls">
+    <div class="ctrl-group">
+      <span class="ctrl-label">Design:</span>
+      <div class="seg" data-control="mode">
+        <button type="button" data-value="proposed" aria-pressed="true">Proposed (RM23)</button>
+        <button type="button" data-value="before" aria-pressed="false">Before (Current)</button>
+      </div>
+    </div>
+    <div class="ctrl-group">
+      <span class="ctrl-label">Surface:</span>
+      <div class="seg" data-control="view">
+        <button type="button" data-value="workbench" aria-pressed="true">Main Chat Timeline</button>
+        <button type="button" data-value="transcript" aria-pressed="false">Subagent Transcript</button>
+      </div>
+    </div>
+    <div class="ctrl-group">
+      <span class="ctrl-label">Theme:</span>
+      <div class="seg" data-control="theme">
+        <button type="button" data-value="dark" aria-pressed="true">Dark</button>
+        <button type="button" data-value="light" aria-pressed="false">Light</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="status-banner" id="statusBanner"></div>
+
+  <!-- Simulated Subfleet Web Workbench timeline starts here -->
+  <section class="sf-surface" id="surface" data-mode="proposed" data-view="workbench" data-theme="dark" aria-label="Simulated Web Workbench timeline">
+    <div class="sf-transcript-bar">
+      <span class="sf-pane-title">Transcript (6 entries)</span>
+      <button type="button" class="sf-quiet-btn" id="toggleAllBtn">Expand all</button>
+    </div>
+
+    <div class="sf-timeline" id="timeline">
+      <!-- 1. Collapsed shell command -->
+      <article class="sf-entry">
+        <details class="sf-step">
+          <summary>
+            <svg class="sf-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3l3 3-3 3"/></svg>
+            <svg class="sf-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg>
+            <span class="sf-tool-heading">
+              <span class="sf-tool-name">execute</span>
+              <span class="sf-step-preview"> · ssh -o ConnectTimeout=10 host-dev 'kubectl --context prod-dev get svc,pods -n prod'</span>
+            </span>
+            <time class="sf-time">19:04:11</time>
+          </summary>
+          <div class="sf-body">
+            <div class="sf-modern-args">
+              <dl class="sf-args-list">
+                <dt>WaitMsBeforeAsync</dt><dd>5000</dd>
+                <dt>command</dt><dd>ssh -o ConnectTimeout=10 host-dev 'kubectl --context prod-dev get svc,pods -n prod'</dd>
+              </dl>
+            </div>
+            <dl class="sf-legacy-args">
+              <dt>WaitMsBeforeAsync</dt><dd>5000</dd>
+              <dt>command</dt><dd>ssh -o ConnectTimeout=10 host-dev 'kubectl --context prod-dev get svc,pods -n prod'</dd>
+            </dl>
+            <div class="sf-block sf-modern-output" data-expanded="false">
+              <div class="sf-block-head">
+                <span class="sf-block-title" data-kind="section">Result</span>
+                <button type="button" class="sf-block-copy" data-copy>Copy</button>
+              </div>
+              <div class="sf-block-scroll">
+                <pre>NAME                            READY   STATUS    RESTARTS   AGE
+pod/admin-backend-7d8f9c-xk2m   1/1     Running   0          14d
+pod/api-backend-5c9b-9r4p       2/2     Running   0          6d</pre>
+                <div class="sf-block-fade"></div>
+              </div>
+              <button type="button" class="sf-block-toggle" data-toggle></button>
+            </div>
+            <pre class="sf-legacy-plain">NAME                            READY   STATUS    RESTARTS   AGE
+pod/admin-backend-7d8f9c-xk2m   1/1     Running   0          14d
+pod/api-backend-5c9b-9r4p       2/2     Running   0          6d</pre>
+          </div>
+        </details>
+      </article>
+
+      <!-- 2. Expanded multi-line shell script + scalar + long Result (SCN.01 & SCN.03) -->
+      <article class="sf-entry">
+        <details class="sf-step" open>
+          <summary>
+            <svg class="sf-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3l3 3-3 3"/></svg>
+            <svg class="sf-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg>
+            <span class="sf-tool-heading">
+              <span class="sf-tool-name">execute</span>
+              <span class="sf-step-preview" id="scriptPreview"></span>
+            </span>
+            <time class="sf-time">19:04:43</time>
+          </summary>
+          <div class="sf-body">
+            <div class="sf-legacy-detail" id="legacyDetail"></div>
+
+            <div class="sf-modern-args">
+              <dl class="sf-args-list">
+                <dt>WaitMsBeforeAsync</dt><dd>10000</dd>
+              </dl>
+              <div class="sf-block" data-expanded="false">
+                <div class="sf-block-head">
+                  <span class="sf-block-title">command</span>
+                  <button type="button" class="sf-block-copy" data-copy>Copy</button>
+                </div>
+                <div class="sf-block-scroll">
+                  <pre id="scriptPre"></pre>
+                  <div class="sf-block-fade"></div>
+                </div>
+                <button type="button" class="sf-block-toggle" data-toggle></button>
+              </div>
+            </div>
+
+            <dl class="sf-legacy-args">
+              <dt>WaitMsBeforeAsync</dt><dd>10000</dd>
+              <dt>command</dt><dd id="legacyScriptDd"></dd>
+            </dl>
+
+            <div class="sf-block sf-modern-output" data-expanded="false">
+              <div class="sf-block-head">
+                <span class="sf-block-title" data-kind="section">Result</span>
+                <button type="button" class="sf-block-copy" data-copy>Copy</button>
+              </div>
+              <div class="sf-block-scroll">
+                <pre id="resultPre"></pre>
+                <div class="sf-block-fade"></div>
+              </div>
+              <button type="button" class="sf-block-toggle" data-toggle></button>
+            </div>
+            <pre class="sf-legacy-plain" id="legacyResultPre"></pre>
+          </div>
+        </details>
+      </article>
+
+      <!-- 3. Expanded short scalar-only tool (SCN.02) -->
+      <article class="sf-entry">
+        <details class="sf-step" open>
+          <summary>
+            <svg class="sf-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3l3 3-3 3"/></svg>
+            <svg class="sf-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg>
+            <span class="sf-tool-heading">
+              <span class="sf-tool-name">read</span>
+              <span class="sf-step-preview"> · internal/usecase/transcript/tool.go</span>
+            </span>
+            <time class="sf-time">19:04:45</time>
+          </summary>
+          <div class="sf-body">
+            <div class="sf-modern-args">
+              <dl class="sf-args-list">
+                <dt>EndLine</dt><dd>142</dd>
+                <dt>Path</dt><dd>internal/usecase/transcript/tool.go</dd>
+                <dt>StartLine</dt><dd>116</dd>
+              </dl>
+            </div>
+            <dl class="sf-legacy-args">
+              <dt>EndLine</dt><dd>142</dd>
+              <dt>Path</dt><dd>internal/usecase/transcript/tool.go</dd>
+              <dt>StartLine</dt><dd>116</dd>
+            </dl>
+            <div class="sf-block sf-modern-output" data-expanded="false">
+              <div class="sf-block-head">
+                <span class="sf-block-title" data-kind="section">Result</span>
+                <button type="button" class="sf-block-copy" data-copy>Copy</button>
+              </div>
+              <div class="sf-block-scroll">
+                <pre>116: // setGenericTool projects subject, args, and result for a plain tool row.
+117: func setGenericTool(entry *Entry, args map[string]any, facts *HistoryFacts) {
+118:     subject := facts.ToolSubject.OrEmpty()
+119:     preview := collapseWhitespace(subject)
+120:     entry.ToolArgs = readToolArgs(args)
+121: }</pre>
+                <div class="sf-block-fade"></div>
+              </div>
+              <button type="button" class="sf-block-toggle" data-toggle></button>
+            </div>
+            <pre class="sf-legacy-plain">116: // setGenericTool projects subject, args, and result for a plain tool row.
+117: func setGenericTool(entry *Entry, args map[string]any, facts *HistoryFacts) {
+118:     subject := facts.ToolSubject.OrEmpty()
+119:     preview := collapseWhitespace(subject)
+120:     entry.ToolArgs = readToolArgs(args)
+121: }</pre>
+          </div>
+        </details>
+      </article>
+
+      <!-- 4. Collapsed wrapped single-line JSON output (SCN.05) -->
+      <article class="sf-entry">
+        <details class="sf-step">
+          <summary>
+            <svg class="sf-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3l3 3-3 3"/></svg>
+            <svg class="sf-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg>
+            <span class="sf-tool-heading">
+              <span class="sf-tool-name">fetch</span>
+              <span class="sf-step-preview"> · https://metrics.example.dev/api/v1/series?match[]=http_requests_total</span>
+            </span>
+            <time class="sf-time">19:04:47</time>
+          </summary>
+          <div class="sf-body">
+            <div class="sf-modern-args">
+              <dl class="sf-args-list">
+                <dt>url</dt><dd>https://metrics.example.dev/api/v1/series?match[]=http_requests_total</dd>
+              </dl>
+            </div>
+            <dl class="sf-legacy-args">
+              <dt>url</dt><dd>https://metrics.example.dev/api/v1/series?match[]=http_requests_total</dd>
+            </dl>
+            <div class="sf-block sf-modern-output" data-expanded="false">
+              <div class="sf-block-head">
+                <span class="sf-block-title" data-kind="section">Result</span>
+                <button type="button" class="sf-block-copy" data-copy>Copy</button>
+              </div>
+              <div class="sf-block-scroll">
+                <pre id="minifiedJsonPre"></pre>
+                <div class="sf-block-fade"></div>
+              </div>
+              <button type="button" class="sf-block-toggle" data-toggle></button>
+            </div>
+            <pre class="sf-legacy-plain" id="legacyJsonPre"></pre>
+          </div>
+        </details>
+      </article>
+
+      <!-- 5. Collapsed structured SubagentCallBody with tall Prompt (SCN.06) -->
+      <article class="sf-entry">
+        <details class="sf-step">
+          <summary>
+            <svg class="sf-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3l3 3-3 3"/></svg>
+            <svg class="sf-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/></svg>
+            <span class="sf-tool-heading">
+              <span class="sf-tool-name">Start subagent · investigator</span>
+              <span class="sf-step-preview"> · Trace retry storm root cause across backend logs</span>
+            </span>
+            <time class="sf-time">19:04:48</time>
+          </summary>
+          <div class="sf-body">
+            <div class="sf-meta-strip">
+              <span>Operation: <strong>Start</strong></span>
+              <span>Target role: <span class="sf-pill">investigator</span></span>
+            </div>
+            <div class="sf-block" data-expanded="false">
+              <div class="sf-block-head">
+                <span class="sf-block-title" data-kind="section">Prompt</span>
+                <button type="button" class="sf-block-copy" data-copy>Copy</button>
+              </div>
+              <div class="sf-block-scroll">
+                <pre id="subagentPromptPre"></pre>
+                <div class="sf-block-fade"></div>
+              </div>
+              <button type="button" class="sf-block-toggle" data-toggle></button>
+            </div>
+          </div>
+        </details>
+      </article>
+
+      <!-- 6. Collapsed failed tool with Error block (SCN.06) -->
+      <article class="sf-entry" data-failed="true">
+        <details class="sf-step">
+          <summary>
+            <svg class="sf-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3l3 3-3 3"/></svg>
+            <svg class="sf-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg>
+            <span class="sf-tool-heading">
+              <span class="sf-tool-name">execute</span>
+              <span class="sf-step-preview"> · kubectl --context prod logs deploy/api-backend --since=30m --tail=500</span>
+            </span>
+            <b class="sf-failed-badge">Failed</b>
+            <time class="sf-time">19:04:49</time>
+          </summary>
+          <div class="sf-body">
+            <div class="sf-modern-args">
+              <dl class="sf-args-list">
+                <dt>command</dt><dd>kubectl --context prod logs deploy/api-backend --since=30m --tail=500</dd>
+              </dl>
+            </div>
+            <dl class="sf-legacy-args">
+              <dt>command</dt><dd>kubectl --context prod logs deploy/api-backend --since=30m --tail=500</dd>
+            </dl>
+            <div class="sf-block" data-tone="error" data-expanded="false">
+              <div class="sf-block-head">
+                <span class="sf-block-title" data-kind="section">Error</span>
+                <button type="button" class="sf-block-copy" data-copy>Copy</button>
+              </div>
+              <div class="sf-block-scroll">
+                <pre>Error from server (Forbidden): pods is forbidden: User "dev-readonly" cannot list resource "pods" in namespace "prod"</pre>
+                <div class="sf-block-fade"></div>
+              </div>
+              <button type="button" class="sf-block-toggle" data-toggle></button>
+            </div>
+          </div>
+        </details>
+      </article>
+    </div>
+  </section>
+
+  <footer class="doc-notes">
+    <strong>Reviewer notes (outside simulated UI):</strong>
+    <ul>
+      <li>Click any row to toggle disclosure, click <code>fetch</code> to verify real layout overflow on a wrapped single-line JSON payload (<code>Show all</code> without a misleading line count), and click <code>Start subagent</code> or the failed <code>execute</code> row to verify uniform framing across structured Subfleet calls and errors.</li>
+      <li>Switch between <strong>Proposed (RM23)</strong> and <strong>Before (Current)</strong> on both <strong>Main Chat Timeline</strong> and <strong>Subagent Transcript</strong> to compare header unwrapping, duplicate flattened detail paragraphs, scalar/long argument separation, and bounded height scrolling.</li>
+    </ul>
+  </footer>
+</div>
+
+<script>
+  const longScript = [
+    "python3 - <<'EOF'",
+    "import urllib.request, urllib.parse, json, datetime",
+    "from collections import Counter, defaultdict",
+    "",
+    "AUTH = 'Bearer glsa_example_redacted_token'",
+    "BASE = 'https://grafana.example.dev/api/datasources/proxy/uid/loki/api/v1/query_range'",
+    "",
+    "def fetch_all(query, start_iso, end_iso, limit=2500, max_pages=15):",
+    "    rows = []",
+    "    cur_start = start_iso",
+    "    for _ in range(max_pages):",
+    "        params = urllib.parse.urlencode({",
+    "            'query': query,",
+    "            'start': cur_start,",
+    "            'end': end_iso,",
+    "            'limit': limit,",
+    "            'direction': 'forward',",
+    "        })",
+    "        req = urllib.request.Request(",
+    "            f'{BASE}?{params}',",
+    "            headers={'Authorization': AUTH, 'X-Grafana-Org-Id': '1'},",
+    "        )",
+    "        with urllib.request.urlopen(req, timeout=30) as resp:",
+    "            data = json.loads(resp.read().decode())",
+    "        batch = [",
+    "            (int(ts), line)",
+    "            for stream in data.get('data', {}).get('result', [])",
+    "            for ts, line in stream.get('values', [])",
+    "        ]",
+    "        if not batch:",
+    "            break",
+    "        batch.sort(key=lambda x: x[0])",
+    "        rows.extend(batch)",
+    "        if len(batch) < limit:",
+    "            break",
+    "        cur_start = str(batch[-1][0] + 1)",
+    "    return rows",
+    "",
+    "admin_rows = fetch_all('{environment=\"prod\",service=\"admin-backend\"}', '2026-12-21T05:30:00Z', '2026-12-21T16:15:00Z')",
+    "print(f'Total admin-backend rows: {len(admin_rows)}')",
+    "EOF",
+  ].join('\n');
+
+  const longResult = [
+    "============ ADMIN-BACKEND (2026-12-21 05:30Z - 16:15Z) ============",
+    "Total admin-backend rows: 4812",
+    "Top (method, path, status):",
+    "  2140 ('GET', '/api/v1/orders', 200)",
+    "  1108 ('POST', '/api/v1/webhooks/payment', 200)",
+    "   642 ('GET', '/api/v1/health', 200)",
+    "   394 ('POST', '/api/v1/orders/<ID>/sync', 502)",
+    "   219 ('POST', '/api/v1/orders/<ID>/sync', 504)",
+    "Admin 5xx count: 613",
+    "  5xx: ('06:04:11', 'POST', '/api/v1/orders/GP-88412/sync', 502, '10.42.1.19', 'upstream reset')",
+    "  5xx: ('06:04:12', 'POST', '/api/v1/orders/GP-88413/sync', 504, '10.42.1.19', 'context deadline exceeded')",
+    "",
+    "============ API-BACKEND (2026-12-21 05:30Z - 16:15Z) ============",
+    "Total api-backend rows: 19402",
+    "Top (method, norm_path, status):",
+    "  9821 ('POST', '/internal/retry', 429)",
+    "  5104 ('GET', '/api/v2/catalog', 200)",
+    "  2310 ('POST', '/api/v2/checkout', 503)",
+    "API 5xx count: 2310",
+    "API error/fatal logs: 412",
+    "  ERR: ('06:04:09', 'error', 'db pool exhausted: max_conns=50', '/api/v2/checkout', 503)",
+    "  ERR: ('06:04:10', 'error', 'db pool exhausted: max_conns=50', '/api/v2/checkout', 503)",
+    "  ERR: ('06:04:11', 'error', 'retry storm detected from worker-3', '/internal/retry', 429)",
+  ].join('\n');
+
+  const minifiedJson = JSON.stringify({
+    status: 'success',
+    data: Array.from({ length: 28 }, (_, i) => ({
+      __name__: 'http_requests_total',
+      service: i % 2 === 0 ? 'api-backend' : 'admin-backend',
+      instance: `10.42.1.${10 + i}:8080`,
+      method: i % 3 === 0 ? 'POST' : 'GET',
+      path: i % 3 === 0 ? '/api/v2/checkout' : '/api/v1/orders',
+      status: i % 4 === 0 ? '503' : '200',
+      cluster: 'prod-eu-central-1',
+    })),
+  });
+
+  const subagentPrompt = Array.from({ length: 24 }, (_, i) => {
+    if (i === 0) return 'Investigate the synchronized retry storm observed between 06:00 and 07:00 UTC.';
+    if (i === 1) return '';
+    if (i === 2) return 'Scope and questions:';
+    return `${i - 2}. Verify backoff jitter, connection pool saturation, and ingress timeout alignment for worker batch #${i - 2}.`;
+  }).join('\n');
+
+  const flatScript = longScript.replace(/\s+/g, ' ').trim();
+  document.getElementById('scriptPreview').textContent = ` · ${flatScript}`;
+  document.getElementById('legacyDetail').textContent = flatScript;
+  document.getElementById('scriptPre').textContent = longScript;
+  document.getElementById('legacyScriptDd').textContent = longScript;
+  document.getElementById('resultPre').textContent = longResult;
+  document.getElementById('legacyResultPre').textContent = longResult;
+  document.getElementById('minifiedJsonPre').textContent = minifiedJson;
+  document.getElementById('legacyJsonPre').textContent = minifiedJson;
+  document.getElementById('subagentPromptPre').textContent = subagentPrompt;
+
+  const surface = document.getElementById('surface');
+  const statusBanner = document.getElementById('statusBanner');
+
+  function measureBlock(block) {
+    const scroll = block.querySelector('.sf-block-scroll');
+    const pre = block.querySelector('pre');
+    const toggle = block.querySelector('[data-toggle]');
+    if (!scroll || !pre || !toggle) return;
+    const expanded = block.dataset.expanded === 'true';
+    const lines = pre.textContent.split('\n').length;
+    if (!expanded) {
+      const overflowing = scroll.scrollHeight > scroll.clientHeight + 1;
+      block.dataset.overflowing = String(overflowing);
+    }
+    toggle.textContent = expanded ? 'Show less' : (lines > 1 ? `Show all (${lines} lines)` : 'Show all');
+    toggle.setAttribute('aria-expanded', String(expanded));
+  }
+
+  const allBlocks = Array.from(document.querySelectorAll('.sf-block'));
+  const ro = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      const block = entry.target.closest('.sf-block');
+      if (block) measureBlock(block);
+    }
+  });
+
+  allBlocks.forEach((block) => {
+    const scroll = block.querySelector('.sf-block-scroll');
+    const pre = block.querySelector('pre');
+    const toggle = block.querySelector('[data-toggle]');
+    if (scroll) ro.observe(scroll);
+    if (pre) ro.observe(pre);
+    if (toggle) {
+      toggle.addEventListener('click', () => {
+        block.dataset.expanded = block.dataset.expanded === 'true' ? 'false' : 'true';
+        measureBlock(block);
+      });
+    }
+    measureBlock(block);
+  });
+
+  document.querySelectorAll('[data-copy]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pre = btn.closest('.sf-block')?.querySelector('pre');
+      if (navigator.clipboard && pre) navigator.clipboard.writeText(pre.textContent).catch(() => {});
+      btn.dataset.copied = 'true';
+      btn.textContent = 'Copied';
+      setTimeout(() => {
+        btn.dataset.copied = 'false';
+        btn.textContent = 'Copy';
+      }, 1200);
+    });
+  });
+
+  const toggleAllBtn = document.getElementById('toggleAllBtn');
+  const steps = () => Array.from(document.querySelectorAll('#timeline details.sf-step'));
+  const syncToggleAll = () => {
+    toggleAllBtn.textContent = steps().every((d) => d.open) ? 'Collapse all' : 'Expand all';
+  };
+  toggleAllBtn.addEventListener('click', () => {
+    const next = !steps().every((d) => d.open);
+    steps().forEach((d) => { d.open = next; });
+    syncToggleAll();
+    allBlocks.forEach(measureBlock);
+  });
+  steps().forEach((d) => d.addEventListener('toggle', () => {
+    syncToggleAll();
+    d.querySelectorAll('.sf-block').forEach(measureBlock);
+  }));
+  syncToggleAll();
+
+  function updateStatus() {
+    const { mode, view } = surface.dataset;
+    if (mode === 'before') {
+      statusBanner.innerHTML = view === 'workbench'
+        ? '<strong>Before (Main Chat Timeline):</strong> expanding unwraps the flattened script into a 20+ line header, shifts chevron/time to vertical center, indents <code>command</code> behind <code>WaitMsBeforeAsync</code>, and renders unbounded plain-text output.'
+        : '<strong>Before (Subagent Transcript):</strong> header stays single-line, but <code>.sf-tool-meta</code> duplicates the flattened command above the shifted argument grid, and outputs expand without vertical bounds.';
+      return;
+    }
+    statusBanner.innerHTML = '<strong>Proposed (RM23):</strong> expanded headers show only the tool name on one stable line; short scalars stay compact while long/multi-line arguments and all potentially large tool outputs use a shared framed block capped at <code>220px</code> with scroll, <code>Copy</code>, and <code>Show all</code>.';
+  }
+
+  document.querySelectorAll('.seg').forEach((seg) => {
+    const key = seg.dataset.control;
+    seg.querySelectorAll('button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        surface.dataset[key] = btn.dataset.value;
+        updateStatus();
+        requestAnimationFrame(() => allBlocks.forEach(measureBlock));
+      });
+    });
+  });
+
+  updateStatus();
+</script>
+</body>
+</html>
