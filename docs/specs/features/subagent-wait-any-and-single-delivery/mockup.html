@@ -132,6 +132,9 @@
     --sf-surface: #161b22;
     --sf-surface-hover: #1c2128;
     --sf-border: #30363d;
+    --sf-border-subtle: #242a32;
+    --sf-code-bg: #0b0e14;
+    --sf-code-head: #131820;
     --sf-text: #e6edf3;
     --sf-text-muted: #8b949e;
     --sf-hl-value: #58a6ff;
@@ -139,6 +142,7 @@
     --sf-hl-addition: #3fb950;
     --sf-hl-keyword: #ff7b72;
     --sf-amber: #eab650;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
     background: var(--sf-bg);
@@ -148,25 +152,25 @@
     color: var(--sf-text);
   }
 
-  /* 1. Web Workbench Timeline (Delegation.tsx) */
+  /* Shared single-line disclosure step (Workbench + Transcript) */
   .sf-timeline {
     background: var(--sf-surface);
     border: 1px solid var(--sf-border);
     border-radius: 8px;
-    padding: 8px 10px;
+    padding: 6px 8px;
   }
 
   .sf-step {
     color: var(--sf-text);
   }
 
-  .sf-step summary {
+  .sf-step > summary {
     list-style: none;
     cursor: pointer;
     user-select: none;
   }
 
-  .sf-step summary::-webkit-details-marker {
+  .sf-step > summary::-webkit-details-marker {
     display: none;
   }
 
@@ -180,6 +184,7 @@
   .sf-step > summary.sf-row {
     padding: 4px 6px;
     border-radius: 5px;
+    flex-wrap: nowrap;
   }
 
   .sf-step > summary.sf-row:hover {
@@ -213,10 +218,45 @@
     flex: 1 1 auto;
   }
 
+  .sf-head-main {
+    display: flex;
+    align-items: baseline;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .sf-head-title {
+    flex: none;
+    font-weight: 500;
+    color: var(--sf-text);
+  }
+
+  .sf-head-sep {
+    flex: none;
+    color: var(--sf-text-muted);
+    padding-inline: 5px;
+  }
+
+  .sf-head-preview {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-step[open] > summary .sf-head-sep,
+  .sf-step[open] > summary .sf-head-preview {
+    display: none;
+  }
+
   .sf-step-status {
+    flex: none;
     white-space: nowrap;
     font-weight: 600;
-    font-size: 12.5px;
+    font-size: 12px;
   }
 
   .sf-step-status[data-state="Waiting"],
@@ -238,6 +278,7 @@
   }
 
   .sf-step time {
+    flex: none;
     color: var(--sf-text-muted);
     font: 11px var(--sf-font-mono);
     font-variant-numeric: tabular-nums;
@@ -246,7 +287,7 @@
   }
 
   .sf-step-body {
-    margin: 6px 0 2px 18px;
+    margin: 5px 0 2px 18px;
     padding-left: 10px;
     border-left: 2px solid var(--sf-border);
     display: flex;
@@ -281,65 +322,47 @@
     text-decoration: underline;
   }
 
-  /* 2. Web Monitor Transcript Card (SubagentCallBody.tsx) */
-  .sf-transcript-card {
+  /* 2. Web Monitor Transcript Entry (aligned with tool-call-expansion design) */
+  .sf-transcript-entry {
+    border: 1px solid var(--sf-border-subtle);
+    border-radius: 6px;
     background: var(--sf-surface);
-    border: 1px solid var(--sf-border);
-    border-radius: 8px;
-    overflow: hidden;
   }
 
-  .sf-transcript-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--sf-border);
-    background: rgba(255, 255, 255, 0.02);
-    font-size: 12.5px;
+  .sf-transcript-entry > .sf-step > summary.sf-row {
+    padding: 7px 10px;
+    border-radius: 6px;
   }
 
-  .sf-transcript-head-title {
-    font-weight: 600;
-  }
-
-  .sf-transcript-head-summary {
-    color: var(--sf-text-muted);
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .sf-structured-body {
-    padding: 12px;
+  .sf-transcript-body {
+    padding: 8px 12px 12px;
+    border-top: 1px solid var(--sf-border-subtle);
     display: flex;
     flex-direction: column;
     gap: 10px;
   }
 
-  .sf-meta-grid {
+  /* Compact scalar key-value grid (no duplicated Operation/State) */
+  .sf-scalar-grid {
+    margin: 0;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 16px;
+    grid-template-columns: fit-content(35%) minmax(0, 1fr);
+    align-items: center;
+    gap: 3px 12px;
     font-size: 12px;
   }
 
-  .sf-meta-pair {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .sf-meta-k {
+  .sf-scalar-grid dt {
     color: var(--sf-text-muted);
     white-space: nowrap;
   }
 
-  .sf-meta-k::after {
-    content: ":";
+  .sf-scalar-grid dd {
+    margin: 0;
+    color: var(--sf-text);
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .sf-tag {
@@ -379,7 +402,7 @@
   .sf-section {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 6px;
   }
 
   .sf-section-label {
@@ -390,33 +413,121 @@
     color: var(--sf-text-muted);
   }
 
-  .sf-sub-card {
-    padding: 8px 10px;
+  /* Framed full-width result block (adopted from tool-call-expansion design) */
+  .sf-block {
     border: 1px solid var(--sf-border);
     border-radius: 6px;
-    background: var(--sf-bg);
+    background: var(--sf-code-bg);
+    overflow: hidden;
+    min-width: 0;
   }
 
-  .sf-sub-card-head {
+  .sf-block-head {
     display: flex;
-    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 10px;
+    background: var(--sf-code-head);
+    border-bottom: 1px solid var(--sf-border-subtle);
+    min-height: 28px;
+  }
+
+  .sf-block-head:last-child {
+    border-bottom: none;
+  }
+
+  .sf-block-head-left {
+    display: flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 5px;
+    flex-wrap: wrap;
+    min-width: 0;
   }
 
-  .sf-sub-card-head:last-child {
-    margin-bottom: 0;
-  }
-
-  .sf-code-block {
-    margin: 0;
-    padding: 6px 8px;
+  .sf-copy-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--sf-text-muted);
+    font: 11px/1 var(--sf-font-sans);
+    padding: 3px 6px;
     border-radius: 4px;
-    background: rgba(255, 255, 255, 0.03);
-    font: 12px/1.45 var(--sf-font-mono);
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+
+  .sf-copy-btn:hover {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+
+  .sf-copy-btn[data-copied="true"] {
+    color: #7ee787;
+  }
+
+  .sf-block-scroll {
+    position: relative;
+    overflow-x: auto;
+    overflow-y: auto;
+  }
+
+  .sf-block pre {
+    margin: 0;
+    padding: 8px 10px;
+    font: 12px/1.48 var(--sf-font-mono);
     color: var(--sf-text);
     white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .sf-block[data-tall="true"]:not([data-expanded="true"]) .sf-block-scroll {
+    max-height: 180px;
+    overflow-y: auto;
+  }
+
+  .sf-block[data-tall="true"]:not([data-expanded="true"]) pre {
+    padding-bottom: 22px;
+  }
+
+  .sf-block-fade {
+    display: none;
+    position: sticky;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 26px;
+    margin-top: -26px;
+    background: linear-gradient(to bottom, rgba(11, 14, 20, 0), rgba(11, 14, 20, 0.94));
+    pointer-events: none;
+  }
+
+  .sf-block[data-tall="true"]:not([data-expanded="true"]) .sf-block-fade {
+    display: block;
+  }
+
+  .sf-block-toggle {
+    display: none;
+    width: 100%;
+    appearance: none;
+    border: none;
+    border-top: 1px solid var(--sf-border-subtle);
+    background: var(--sf-code-head);
+    color: var(--sf-text-muted);
+    font: 11.5px/1.3 var(--sf-font-sans);
+    padding: 5px 10px;
+    cursor: pointer;
+    text-align: center;
+    transition: background 0.12s, color 0.12s;
+  }
+
+  .sf-block-toggle:hover {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+
+  .sf-block[data-tall="true"] .sf-block-toggle {
+    display: block;
   }
 
   .sf-inactive-row {
@@ -450,10 +561,6 @@
     color: #8b949e;
   }
 
-  .sf-tui-accent {
-    color: #58a6ff;
-  }
-
   .sf-tui-ok {
     color: #3fb950;
   }
@@ -470,7 +577,7 @@
 
   /* Wire payload preview (reviewer aid outside stage) */
   .review-wire {
-    margin-top: 10px;
+    margin-top: 12px;
     border: 1px solid #30363d;
     border-radius: 8px;
     background: #12161d;
@@ -499,7 +606,7 @@
   <div class="review-header">
     <h1 class="review-title">Conceptual Mockup: Any-Only <code>subagent_wait</code> &amp; Inactive Session Display</h1>
     <p class="review-note">
-      Technology-agnostic conceptual mockup fixing information hierarchy, copy, and user-observable states across Web Workbench, Web Transcript, and TUI <code>watch</code>. Concrete widgets and styling remain idiomatic to each stack (React/Ant Design/CSS and Bubble Tea). Controls and notes outside the dark interface frame are review aids only.
+      Technology-agnostic conceptual mockup fixing information hierarchy, copy, and states across Web Workbench, Transcript detail (aligned with framed result blocks, single-line headers, no header/body duplication, Copy, and height cap), and TUI <code>watch</code>. Concrete widgets remain idiomatic to each stack. Controls and notes outside dark interface frames are review aids only.
     </p>
   </div>
 
@@ -530,9 +637,9 @@
     </div>
 
     <div class="sf-surface-block" data-surface-panel="transcript">
-      <div class="review-surface-heading">Web Monitor Transcript Detail (SubagentCallBody)</div>
+      <div class="review-surface-heading">Web Monitor Transcript Entry (click header, Copy, or Show all)</div>
       <div class="sf-stage">
-        <div class="sf-transcript-card" id="transcript-mount"></div>
+        <div class="sf-transcript-entry" id="transcript-mount"></div>
       </div>
     </div>
 
@@ -556,10 +663,31 @@
 const waitIcon = `<svg class="sf-icon-wait" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
 const chevronIcon = `<svg class="sf-chevron" viewBox="0 0 12 12" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.25 2.5L7.75 6L4.25 9.5"/></svg>`;
 
+const longCoderReport = [
+  'Implemented single-delivery tracking and wait cleanup:',
+  '',
+  '1. Migration 023_wait_delivery.sql:',
+  '   - Added delivered_at_ms INTEGER column on execution_attempts',
+  '   - Dropped obsolete wait_any column from managed_calls',
+  '   - Added inactive INTEGER NOT NULL DEFAULT 0 on call_targets',
+  '',
+  '2. Atomic claim transaction in repository/execution:',
+  '   - Claims undelivered settled attempts inside a single IMMEDIATE transaction',
+  '   - Returns claimed outcomes and classifies already-delivered attempts as inactive',
+  '   - Preserves operator-stopped outcomes (stopped_by="user") until first wait',
+  '',
+  '3. Updated MCP contract and monitoring layers:',
+  '   - Removed mode parameter from subagent_wait schema and handler',
+  '   - Added inactive_session_ids and notice to wait output',
+  '   - Updated transcript, webmonitor, watch, and Web UI projections',
+  '',
+  'Verification: task fmt, task lint, task check passed (0 races).',
+].join('\n');
+
 const scenarios = {
   incremental: {
     workbench: {
-      summary: 'Waited for investigator, coder',
+      preview: 'investigator, coder',
       badge: '1 of 2 results',
       badgeState: '',
       time: '18:42',
@@ -570,12 +698,16 @@ const scenarios = {
       ],
     },
     transcript: {
-      headerSummary: 'investigator, coder',
+      title: 'Waited',
+      preview: 'investigator, coder',
+      badge: '1 of 2 results',
+      badgeState: '',
+      time: '18:42',
       timeout: '30m',
       timedOut: false,
       remainingTargets: [],
       results: [
-        { role: 'investigator', outcome: 'completed', response: 'Mapped all wait callers and SQLite tables.' },
+        { role: 'investigator', outcome: 'completed', response: 'Mapped all wait callers, SQLite tables, and UI renderers.' },
       ],
       inactive: [],
       notice: '',
@@ -588,19 +720,19 @@ const scenarios = {
         { k: 'Timeout', v: '30m', tone: 'muted' },
       ],
       results: [
-        { head: 'investigator: completed', tone: 'ok', body: '  Mapped all wait callers and SQLite tables.' },
+        { head: 'investigator: completed', tone: 'ok', body: '  Mapped all wait callers, SQLite tables, and UI renderers.' },
       ],
     },
     wire: {
       results: [
-        { session_id: 'sf-1', outcome: 'completed', response: 'Mapped all wait callers and SQLite tables.' },
+        { session_id: 'sf-1', outcome: 'completed', response: 'Mapped all wait callers, SQLite tables, and UI renderers.' },
       ],
     },
-    caption: '<strong>Incremental return (active batch):</strong> <code>Any</code> / <code>All</code> and <code>Mode</code> are removed from all three surfaces. Workbench shows <code>Timeout 30m</code> (clarifying that 30m is the limit, not elapsed duration) and leaves the still-running sibling without a premature outcome.',
+    caption: '<strong>Incremental return (active batch):</strong> <code>Any</code> / <code>All</code> and <code>Mode</code> are removed from all three surfaces. Header stays single-line when expanded; body drops redundant <code>Operation</code>/<code>State</code> rows and frames the response with a <code>Copy</code> action.',
   },
   mixed: {
     workbench: {
-      summary: 'Waited for investigator, coder',
+      preview: 'investigator, coder',
       badge: '1 result · 1 inactive',
       badgeState: '',
       time: '18:45',
@@ -611,12 +743,16 @@ const scenarios = {
       ],
     },
     transcript: {
-      headerSummary: 'investigator, coder',
+      title: 'Waited',
+      preview: 'investigator, coder',
+      badge: '1 result · 1 inactive',
+      badgeState: '',
+      time: '18:45',
       timeout: '30m',
       timedOut: false,
       remainingTargets: [],
       results: [
-        { role: 'coder', outcome: 'completed', response: 'Added migration 023 and repository claim query.' },
+        { role: 'coder', outcome: 'completed', response: longCoderReport },
       ],
       inactive: ['investigator'],
       notice: 'No running task or unread result.',
@@ -630,21 +766,21 @@ const scenarios = {
         { k: 'Inactive', v: 'investigator', tone: 'muted' },
       ],
       results: [
-        { head: 'coder: completed', tone: 'ok', body: '  Added migration 023 and repository claim query.' },
+        { head: 'coder: completed', tone: 'ok', body: '  Implemented single-delivery tracking and wait cleanup...' },
       ],
     },
     wire: {
       results: [
-        { session_id: 'sf-2', outcome: 'completed', response: 'Added migration 023 and repository claim query.' },
+        { session_id: 'sf-2', outcome: 'completed', response: 'Implemented single-delivery tracking and wait cleanup...' },
       ],
       inactive_session_ids: ['sf-1'],
       notice: 'Inactive sessions have no running task and no unread result; no response will arrive.',
     },
-    caption: '<strong>Mixed batch (1 active + 1 already delivered):</strong> <code>subagent_wait</code> does not replay <code>sf-1</code>; it waits for <code>sf-2</code> and reports <code>sf-1</code> as <strong>Inactive</strong> consistently across Workbench, Transcript, and <code>watch</code>. The notice appears once below the inactive list rather than repeating per item.',
+    caption: '<strong>Mixed batch (1 active + 1 inactive, long subagent reply):</strong> Long subagent answers use a framed block with <code>Copy</code> and capped height (<code>Show all</code> toggle), keeping <code>Inactive sessions</code> immediately visible below instead of pushed off-screen.',
   },
   all_inactive: {
     workbench: {
-      summary: 'Waited for investigator: Collect codebase facts',
+      preview: 'investigator: Collect codebase facts',
       badge: 'Inactive',
       badgeState: 'inactive',
       time: '18:46',
@@ -654,7 +790,11 @@ const scenarios = {
       ],
     },
     transcript: {
-      headerSummary: 'investigator',
+      title: 'Waited',
+      preview: 'investigator',
+      badge: 'Inactive',
+      badgeState: 'inactive',
+      time: '18:46',
       timeout: '30m',
       timedOut: false,
       remainingTargets: [],
@@ -677,11 +817,11 @@ const scenarios = {
       inactive_session_ids: ['sf-1'],
       notice: 'Inactive sessions have no running task and no unread result; no response will arrive.',
     },
-    caption: '<strong>All-inactive batch:</strong> Returns immediately without error and without <code>timed_out</code>. Workbench displays muted <strong>Inactive</strong> instead of a misleading <code>0 of 1 results</code>. Transcript omits the redundant <code>Targets</code> list because every target is already listed under <code>Inactive sessions</code>.',
+    caption: '<strong>All-inactive batch:</strong> Returns immediately without error and without <code>timed_out</code>. Both Workbench and Transcript show muted <strong>Inactive</strong> in the single-line header; Transcript omits the redundant <code>Targets</code> list.',
   },
   timeout_mixed: {
     workbench: {
-      summary: 'Waited for investigator, coder',
+      preview: 'investigator, coder',
       badge: 'Timed out',
       badgeState: 'Waiting',
       time: '18:48',
@@ -692,7 +832,11 @@ const scenarios = {
       ],
     },
     transcript: {
-      headerSummary: 'investigator, coder',
+      title: 'Waited',
+      preview: 'investigator, coder',
+      badge: 'Timed out',
+      badgeState: 'Waiting',
+      time: '18:48',
       timeout: '5m',
       timedOut: true,
       remainingTargets: ['coder'],
@@ -717,11 +861,11 @@ const scenarios = {
       inactive_session_ids: ['sf-1'],
       notice: 'Inactive sessions have no running task and no unread result; no response will arrive.',
     },
-    caption: '<strong>Timed out on a mixed batch:</strong> Shows <strong>Timed out</strong> (amber) while distinguishing which target was still waiting (<code>coder</code>) from which target was already inactive (<code>investigator</code>). <code>coder</code> stays active and undelivered for the next wait.',
+    caption: '<strong>Timed out on a mixed batch:</strong> Shows <strong>Timed out</strong> (amber) while separating the waiting target (<code>coder</code>) from the already-inactive target (<code>investigator</code>).',
   },
   operator_stop: {
     workbench: {
-      summary: 'Waited for coder: Draft migration',
+      preview: 'coder: Draft migration',
       badge: '1 result',
       badgeState: '',
       time: '18:50',
@@ -731,7 +875,11 @@ const scenarios = {
       ],
     },
     transcript: {
-      headerSummary: 'coder',
+      title: 'Waited',
+      preview: 'coder',
+      badge: '1 result',
+      badgeState: '',
+      time: '18:50',
       timeout: '30m',
       timedOut: false,
       remainingTargets: [],
@@ -757,7 +905,7 @@ const scenarios = {
         { session_id: 'sf-2', outcome: 'stopped', stopped_by: 'user' },
       ],
     },
-    caption: '<strong>Operator Stop from Web UI (<code>stopped_by: "user"</code>):</strong> Because the user clicked Stop in the UI (not the orchestrator via MCP <code>subagent_stop</code>), the orchestrator has not seen this stop yet. One <code>subagent_wait</code> delivers <code>stopped_by: "user"</code>; any subsequent wait reports <code>coder</code> as <strong>Inactive</strong>.',
+    caption: '<strong>Operator Stop from Web UI (<code>stopped_by: "user"</code>):</strong> Because the user clicked Stop in the UI (not the orchestrator via MCP <code>subagent_stop</code>), one <code>subagent_wait</code> delivers <code>stopped_by: "user"</code>; later waits mark it <strong>Inactive</strong>.',
   },
 };
 
@@ -781,7 +929,9 @@ function render() {
       <summary class="sf-row">
         ${chevronIcon}
         ${waitIcon}
-        <span class="sf-summary-text">${esc(wb.summary)}</span>
+        <span class="sf-head-main">
+          <span class="sf-head-title">Waited</span><span class="sf-head-sep">·</span><span class="sf-head-preview">${esc(wb.preview)}</span>
+        </span>
         <b class="sf-step-status" data-state="${esc(wb.badgeState)}">${esc(wb.badge)}</b>
         <time>${esc(wb.time)}</time>
       </summary>
@@ -805,52 +955,96 @@ function render() {
     return `<span class="sf-tag ${cls}">${esc(label)}</span>`;
   };
   document.getElementById('transcript-mount').innerHTML = `
-    <div class="sf-transcript-head">
-      ${waitIcon}
-      <span class="sf-transcript-head-title">Wait for subagents</span>
-      <span class="sf-transcript-head-summary">${esc(tr.headerSummary)}</span>
-      <span class="sf-tag sf-tag-green">Succeeded</span>
-    </div>
-    <div class="sf-structured-body">
-      <div class="sf-meta-grid">
-        <div class="sf-meta-pair"><span class="sf-meta-k">Operation</span><span>Wait for subagents</span></div>
-        <div class="sf-meta-pair"><span class="sf-meta-k">State</span><span class="sf-tag sf-tag-green">Succeeded</span></div>
-        <div class="sf-meta-pair"><span class="sf-meta-k">Timeout</span><span>${esc(tr.timeout)}</span></div>
-        ${tr.timedOut ? `<div class="sf-meta-pair"><span class="sf-meta-k">Wait timeout</span><span class="sf-tag sf-tag-warning">Timed out</span></div>` : ''}
-      </div>
-      ${tr.remainingTargets.length ? `
-        <div class="sf-section">
-          <div class="sf-section-label">Targets</div>
-          <div class="sf-inactive-row">
-            ${tr.remainingTargets.map((role) => `<span class="sf-tag">${esc(role)}</span>`).join('')}
-          </div>
-        </div>
-      ` : ''}
-      ${tr.results.length ? `
-        <div class="sf-section">
-          <div class="sf-section-label">Wait results</div>
-          ${tr.results.map((r) => `
-            <div class="sf-sub-card">
-              <div class="sf-sub-card-head">
-                <span class="sf-tag sf-tag-purple">${esc(r.role)}</span>
-                ${outcomeTag(r)}
-              </div>
-              ${r.response !== null ? `<pre class="sf-code-block">${esc(r.response)}</pre>` : ''}
+    <details class="sf-step" open>
+      <summary class="sf-row">
+        ${chevronIcon}
+        ${waitIcon}
+        <span class="sf-head-main">
+          <span class="sf-head-title">${esc(tr.title)}</span><span class="sf-head-sep">·</span><span class="sf-head-preview">${esc(tr.preview)}</span>
+        </span>
+        <b class="sf-step-status" data-state="${esc(tr.badgeState)}">${esc(tr.badge)}</b>
+        <time>${esc(tr.time)}</time>
+      </summary>
+      <div class="sf-transcript-body">
+        <dl class="sf-scalar-grid">
+          <dt>Timeout</dt>
+          <dd>${esc(tr.timeout)}${tr.timedOut ? '<span class="sf-tag sf-tag-warning">Timed out</span>' : ''}</dd>
+        </dl>
+        ${tr.remainingTargets.length ? `
+          <div class="sf-section">
+            <div class="sf-section-label">Waiting targets</div>
+            <div class="sf-inactive-row">
+              ${tr.remainingTargets.map((role) => `<span class="sf-tag">${esc(role)}</span>`).join('')}
             </div>
-          `).join('')}
-        </div>
-      ` : ''}
-      ${tr.inactive.length ? `
-        <div class="sf-section">
-          <div class="sf-section-label">Inactive sessions</div>
-          <div class="sf-inactive-row">
-            ${tr.inactive.map((role) => `<span class="sf-tag sf-tag-muted">${esc(role)}</span>`).join('')}
           </div>
-          ${tr.notice ? `<div class="sf-inactive-notice">${esc(tr.notice)}</div>` : ''}
-        </div>
-      ` : ''}
-    </div>
+        ` : ''}
+        ${tr.results.length ? `
+          <div class="sf-section">
+            <div class="sf-section-label">Wait results</div>
+            ${tr.results.map((r) => {
+              const hasResp = r.response !== null;
+              const lines = hasResp ? r.response.split('\n').length : 0;
+              const tall = lines > 10;
+              return `
+                <div class="sf-block" data-tall="${tall}" data-expanded="false">
+                  <div class="sf-block-head">
+                    <div class="sf-block-head-left">
+                      <span class="sf-tag sf-tag-purple">${esc(r.role)}</span>
+                      ${outcomeTag(r)}
+                    </div>
+                    ${hasResp ? `<button type="button" class="sf-copy-btn" data-copy-target>Copy</button>` : ''}
+                  </div>
+                  ${hasResp ? `
+                    <div class="sf-block-scroll">
+                      <pre>${esc(r.response || '(empty response)')}</pre>
+                      <div class="sf-block-fade"></div>
+                    </div>
+                    ${tall ? `<button type="button" class="sf-block-toggle" data-expand-toggle>Show all (${lines} lines)</button>` : ''}
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+        ${tr.inactive.length ? `
+          <div class="sf-section">
+            <div class="sf-section-label">Inactive sessions</div>
+            <div class="sf-inactive-row">
+              ${tr.inactive.map((role) => `<span class="sf-tag sf-tag-muted">${esc(role)}</span>`).join('')}
+            </div>
+            ${tr.notice ? `<div class="sf-inactive-notice">${esc(tr.notice)}</div>` : ''}
+          </div>
+        ` : ''}
+      </div>
+    </details>
   `;
+
+  // Bind Copy and Show all controls inside transcript results
+  document.querySelectorAll('[data-copy-target]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pre = btn.closest('.sf-block')?.querySelector('pre');
+      if (navigator.clipboard && pre) {
+        navigator.clipboard.writeText(pre.textContent || '').catch(() => {});
+      }
+      btn.dataset.copied = 'true';
+      btn.textContent = 'Copied';
+      setTimeout(() => {
+        btn.dataset.copied = 'false';
+        btn.textContent = 'Copy';
+      }, 1200);
+    });
+  });
+
+  document.querySelectorAll('[data-expand-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const block = btn.closest('.sf-block');
+      const pre = block.querySelector('pre');
+      const lines = (pre.textContent || '').split('\n').length;
+      const expanded = block.dataset.expanded === 'true';
+      block.dataset.expanded = String(!expanded);
+      btn.textContent = !expanded ? 'Show less' : `Show all (${lines} lines)`;
+    });
+  });
 
   // 3. TUI watch
   const wt = s.watch;
