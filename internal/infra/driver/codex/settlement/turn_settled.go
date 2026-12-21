@@ -187,13 +187,15 @@ func diagnostic(n framing.Notification) execution.Progress {
 		message = retrying + message
 	}
 	return execution.Progress{
-		Kind:    execution.Diagnostic,
-		Text:    message,
-		Tool:    "",
-		ToolID:  "",
-		Subject: "",
-		Args:    nil,
-		Failed:  false,
+		ToolServer: "",
+		ToolOutput: "",
+		Kind:       execution.Diagnostic,
+		Text:       message,
+		Tool:       "",
+		ToolID:     "",
+		Subject:    "",
+		Args:       nil,
+		Failed:     false,
 	}
 }
 
@@ -460,25 +462,29 @@ func (i nativeItem) progress(start bool) execution.Progress {
 	case agentMessage:
 		if !start && i.Text != "" {
 			return execution.Progress{
-				Kind:    execution.Text,
-				Text:    i.Text,
-				Tool:    "",
-				ToolID:  "",
-				Subject: "",
-				Args:    nil,
-				Failed:  false,
+				ToolServer: "",
+				ToolOutput: "",
+				Kind:       execution.Text,
+				Text:       i.Text,
+				Tool:       "",
+				ToolID:     "",
+				Subject:    "",
+				Args:       nil,
+				Failed:     false,
 			}
 		}
 	case reasoning:
 		if text := strings.Join(append(slices.Clone(i.Summary), i.Content...), "\n"); !start && text != "" {
 			return execution.Progress{
-				Kind:    execution.Thinking,
-				Text:    text,
-				Tool:    "",
-				ToolID:  "",
-				Subject: "",
-				Args:    nil,
-				Failed:  false,
+				ToolServer: "",
+				ToolOutput: "",
+				Kind:       execution.Thinking,
+				Text:       text,
+				Tool:       "",
+				ToolID:     "",
+				Subject:    "",
+				Args:       nil,
+				Failed:     false,
 			}
 		}
 	default:

@@ -22,6 +22,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/requests"
@@ -222,7 +223,7 @@ done
 		ExtraArgs: []string{"--model", "gpt-5"},
 		Env:       nil,
 		Settings:  nil,
-	})
+	}, mo.None[driver.ProfileKind]())
 	require.NoError(t, decOkErr)
 	require.Equal(t, probeBin, decodedBackend.Bin)
 	_, probeStatErr := os.Stat(probeMarker)
@@ -235,7 +236,7 @@ done
 		ExtraArgs: []string{"--v1-only"},
 		Env:       nil,
 		Settings:  nil,
-	})
+	}, mo.None[driver.ProfileKind]())
 	require.ErrorContains(t, decErr, "--v1-only")
 
 	// Act and Assert PrepareLaunch rejects --v1-only on 0.200.0 before any child spawns.

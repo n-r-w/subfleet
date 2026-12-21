@@ -66,13 +66,15 @@ func (c *checkpoint) closingBackgroundProgress() []execution.Progress {
 	entries := make([]execution.Progress, 0, len(c.BackgroundTasks))
 	for _, task := range c.BackgroundTasks {
 		entries = append(entries, execution.Progress{
-			Kind:    execution.ToolResult,
-			Text:    backgroundSettledNote,
-			Tool:    "",
-			ToolID:  task.ToolID,
-			Subject: "",
-			Args:    nil,
-			Failed:  false,
+			ToolServer: "",
+			ToolOutput: "",
+			Kind:       execution.ToolResult,
+			Text:       backgroundSettledNote,
+			Tool:       "",
+			ToolID:     task.ToolID,
+			Subject:    "",
+			Args:       nil,
+			Failed:     false,
 		})
 	}
 	return entries
@@ -109,13 +111,15 @@ func (c *checkpoint) applyGeneric(r recordBody, progress *[]execution.Progress) 
 		detail += "\n"
 	}
 	*progress = append(*progress, execution.Progress{
-		Kind:    execution.ToolResult,
-		Text:    detail + content,
-		Tool:    "",
-		ToolID:  matched.ToolID,
-		Subject: "",
-		Args:    nil,
-		Failed:  failed,
+		ToolServer: "",
+		ToolOutput: "",
+		Kind:       execution.ToolResult,
+		Text:       detail + content,
+		Tool:       "",
+		ToolID:     matched.ToolID,
+		Subject:    "",
+		Args:       nil,
+		Failed:     failed,
 	})
 	if !failed && matched.KillTaskID != "" {
 		c.resolveBackgroundTask(matched.KillTaskID, false, "", progress)
@@ -177,13 +181,15 @@ func (c *checkpoint) applySystemMessage(r recordBody, progress *[]execution.Prog
 	if sender == systemSenderName && bulkTasksStoppedPattern.MatchString(body) {
 		for _, task := range c.BackgroundTasks {
 			*progress = append(*progress, execution.Progress{
-				Kind:    execution.ToolResult,
-				Text:    "",
-				Tool:    "",
-				ToolID:  task.ToolID,
-				Subject: "",
-				Args:    nil,
-				Failed:  false,
+				ToolServer: "",
+				ToolOutput: "",
+				Kind:       execution.ToolResult,
+				Text:       "",
+				Tool:       "",
+				ToolID:     task.ToolID,
+				Subject:    "",
+				Args:       nil,
+				Failed:     false,
 			})
 		}
 		c.BackgroundTasks = nil
@@ -203,13 +209,15 @@ func (c *checkpoint) resolveBackgroundTask(target string, failed bool, text stri
 		if task.TaskID == target || strings.HasSuffix(task.TaskID, "/"+target) {
 			c.BackgroundTasks = slices.Delete(c.BackgroundTasks, i, i+1)
 			*progress = append(*progress, execution.Progress{
-				Kind:    execution.ToolResult,
-				Text:    text,
-				Tool:    "",
-				ToolID:  task.ToolID,
-				Subject: "",
-				Args:    nil,
-				Failed:  failed,
+				ToolServer: "",
+				ToolOutput: "",
+				Kind:       execution.ToolResult,
+				Text:       text,
+				Tool:       "",
+				ToolID:     task.ToolID,
+				Subject:    "",
+				Args:       nil,
+				Failed:     failed,
 			})
 			return
 		}

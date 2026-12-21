@@ -111,8 +111,8 @@ func (a *actor) commitObservation(
 	updates := make([]TurnUpdate, 0, len(progress)+1+len(following))
 	output := a.update(execution.Output)
 	output.At = final.At
-	for _, entry := range progress {
-		output.Progress = entry
+	for i := range progress {
+		output.Progress = progress[i]
 		updates = append(updates, output)
 	}
 	if final.Event == execution.CheckpointSaved {

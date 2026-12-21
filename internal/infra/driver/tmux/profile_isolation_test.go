@@ -74,12 +74,12 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	// Act and Assert DecodeBackend applies profile defaults and newest-route validation.
 	decoded, err := decoder.DecodeBackend(fields.Fields{}, policy.Backend{
 		Driver:    driver.TmuxSession,
-		Profile:   kind,
+		Profile:   "",
 		Bin:       "",
 		ExtraArgs: []string{"--ok"},
 		Env:       nil,
 		Settings:  nil,
-	})
+	}, mo.Some(kind))
 	require.NoError(t, err)
 	require.Equal(t, "custom-bin", decoded.Bin)
 	var settings backendSettings
@@ -88,12 +88,12 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 
 	_, err = decoder.DecodeBackend(fields.Fields{}, policy.Backend{
 		Driver:    driver.TmuxSession,
-		Profile:   kind,
+		Profile:   "",
 		Bin:       "",
 		ExtraArgs: []string{"--bad-v2"},
 		Env:       nil,
 		Settings:  nil,
-	})
+	}, mo.Some(kind))
 	require.ErrorContains(t, err, "rejected by v2")
 
 	// Act and Assert DecodeAgent delegates to the default route's validator.
@@ -124,22 +124,22 @@ func TestConfigDecoderUsesInjectedProfile(t *testing.T) {
 	// Act and Assert unregistered and empty-route profile kinds are rejected.
 	_, err = decoder.DecodeBackend(fields.Fields{}, policy.Backend{
 		Driver:    driver.TmuxSession,
-		Profile:   "missing",
+		Profile:   "",
 		Bin:       "",
 		ExtraArgs: nil,
 		Env:       nil,
 		Settings:  nil,
-	})
+	}, mo.Some(driver.ProfileKind("missing")))
 	require.ErrorContains(t, err, `unknown terminal profile "missing"`)
 
 	_, err = decoder.DecodeBackend(fields.Fields{}, policy.Backend{
 		Driver:    driver.TmuxSession,
-		Profile:   "empty-routes",
+		Profile:   "",
 		Bin:       "",
 		ExtraArgs: nil,
 		Env:       nil,
 		Settings:  nil,
-	})
+	}, mo.Some(driver.ProfileKind("empty-routes")))
 	require.ErrorContains(t, err, `terminal profile "empty-routes" has no compatibility routes`)
 }
 

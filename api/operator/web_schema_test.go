@@ -3,6 +3,7 @@
 package operator
 
 import (
+	"encoding/json/v2"
 	"slices"
 	"testing"
 
@@ -44,6 +45,24 @@ type webOperation struct {
 			Schema webSchema `yaml:"schema"`
 		} `yaml:"content"`
 	} `yaml:"responses"`
+}
+
+// TestWorkflowCallCollectionPresence verifies the generated DTO preserves omitted and empty arrays.
+func TestWorkflowCallCollectionPresence(t *testing.T) {
+	t.Parallel()
+	// Arrange a successful call with explicitly empty collections and one without collection facts.
+	const empty = `{"op":"workflow_find","state":"succeeded","runs":[],"workflows":[]}`
+	const absent = `{"op":"workflow_find","state":"pending"}`
+	for _, source := range []string{empty, absent} {
+		// Act by round-tripping the generated model.
+		var call WorkflowCall
+		require.NoError(t, json.Unmarshal([]byte(source), &call))
+		encoded, err := json.Marshal(call)
+
+		// Assert the optional pointer preserves presence even when the collection is empty.
+		require.NoError(t, err)
+		require.JSONEq(t, source, string(encoded))
+	}
 }
 
 // TestWebMonitorOpenAPIContract checks Web REST paths, SSE framing, enums, and transcript/subagent schemas.
@@ -219,9 +238,16 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	}
 	require.Subset(t, schemas["SessionDetailResponse"].Required, []string{"cursor", "history"})
 	require.Contains(t, schemas["WebSessionActivity"].Properties, "entry_index")
-	for _, name := range []string{"tool_id", "tool_subject", "tool_args", "tool_failed", "file_links"} {
+	for _, name := range []string{"tool_id", "tool_subject", "tool_args", "tool_failed", "file_links", "tool_server"} {
 		require.Contains(t, schemas["WebChatItem"].Properties, name)
 	}
+	for _, name := range []string{"TranscriptEntry", "WebTaskActivity"} {
+		require.Equal(t, "#/components/schemas/WorkflowCall", schemas[name].Properties["workflow_call"].Ref)
+		require.NotContains(t, schemas[name].Required, "workflow_call")
+	}
+	require.Equal(t, "string", schemas["TranscriptEntry"].Properties["tool_server"].Type)
+	require.Equal(t, "boolean", schemas["WebTaskActivity"].Properties["hidden"].Type)
+	require.NotContains(t, schemas["WebTaskActivity"].Required, "hidden")
 	for _, name := range []string{"TranscriptEntry", "TranscriptToolArgument", "WebFileResponse"} {
 		links := schemas[name].Properties["file_links"]
 		require.NotNil(t, links.Items)

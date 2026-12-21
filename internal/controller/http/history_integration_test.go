@@ -334,6 +334,8 @@ func testEvent(text string) execution.HistoryEvent {
 		Kind:         execution.Output,
 		CreatedAt:    time.UnixMilli(1).UTC(),
 		Facts: execution.HistoryFacts{
+			ToolServer:       mo.None[string](),
+			ToolOutput:       mo.None[string](),
 			StoppedBy:        mo.None[string](),
 			Text:             mo.Some(text),
 			BackendID:        mo.None[string](),

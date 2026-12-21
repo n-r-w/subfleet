@@ -485,13 +485,15 @@ func (p *protocol) dispatchRequest(ctx, effectsCtx context.Context, frame framin
 	}
 	if diag != "" {
 		_ = p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, execution.Progress{
-			Kind:    execution.Diagnostic,
-			Text:    diag,
-			Tool:    "",
-			ToolID:  "",
-			Subject: "",
-			Args:    nil,
-			Failed:  false,
+			ToolServer: "",
+			ToolOutput: "",
+			Kind:       execution.Diagnostic,
+			Text:       diag,
+			Tool:       "",
+			ToolID:     "",
+			Subject:    "",
+			Args:       nil,
+			Failed:     false,
 		}))
 	}
 	if err != nil && p.loss == nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
@@ -513,8 +515,8 @@ func (p *protocol) dispatchNotification(ctx context.Context, frame framing.Envel
 	}
 	ev := p.coalescer.Handle(frame.Params, !p.suppressReplay && p.sub.InFlight())
 	p.sub.NoteOutputs(ev.Outputs)
-	for _, out := range ev.Outputs {
-		if err := p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, out)); err != nil {
+	for i := range ev.Outputs {
+		if err := p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, ev.Outputs[i])); err != nil {
 			return
 		}
 	}
@@ -529,8 +531,9 @@ func (p *protocol) flushPending(ctx context.Context) {
 	if !p.sub.InFlight() {
 		return
 	}
-	for _, out := range p.coalescer.Flush() {
-		_ = p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, out))
+	flushed := p.coalescer.Flush()
+	for i := range flushed {
+		_ = p.emit(ctx, executionuc.NewOutputEvent(p.handle.request.Epoch, flushed[i]))
 	}
 }
 

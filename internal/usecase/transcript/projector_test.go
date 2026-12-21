@@ -15,6 +15,8 @@ import (
 
 func emptyFacts() execution.HistoryFacts {
 	return execution.HistoryFacts{
+		ToolServer:       mo.None[string](),
+		ToolOutput:       mo.None[string](),
 		StoppedBy:        mo.None[string](),
 		BackendID:        mo.None[string](),
 		Prompt:           mo.None[string](),

@@ -822,6 +822,48 @@ func (e WebTaskWorkflowStatus) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowCallOp.
+const (
+	WorkflowFind    WorkflowCallOp = "workflow_find"
+	WorkflowInspect WorkflowCallOp = "workflow_inspect"
+	WorkflowList    WorkflowCallOp = "workflow_list"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowCallOp enum.
+func (e WorkflowCallOp) Valid() bool {
+	switch e {
+	case WorkflowFind:
+		return true
+	case WorkflowInspect:
+		return true
+	case WorkflowList:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowCallState.
+const (
+	WorkflowCallStateFailed    WorkflowCallState = "failed"
+	WorkflowCallStatePending   WorkflowCallState = "pending"
+	WorkflowCallStateSucceeded WorkflowCallState = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowCallState enum.
+func (e WorkflowCallState) Valid() bool {
+	switch e {
+	case WorkflowCallStateFailed:
+		return true
+	case WorkflowCallStatePending:
+		return true
+	case WorkflowCallStateSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkflowEventKind.
 const (
 	Activate        WorkflowEventKind = "activate"
@@ -1004,6 +1046,12 @@ type HistoryPayload struct {
 
 	// ToolId Identifies an invocation and its result within a turn.
 	ToolId *string `json:"tool_id,omitzero"`
+
+	// ToolOutput Normalized tool payload, when different from the raw text.
+	ToolOutput *string `json:"tool_output,omitzero"`
+
+	// ToolServer Canonical MCP server, when known.
+	ToolServer *string `json:"tool_server,omitzero"`
 
 	// Workflow Structured facts for one workflow lifecycle change.
 	Workflow *WorkflowEvent `json:"workflow,omitempty"`
@@ -1255,10 +1303,11 @@ type TranscriptEntry struct {
 	Status TranscriptEntryStatus `json:"status"`
 
 	// Subagent Structured arguments and parsed results for one subagent_* or init MCP tool call.
-	Subagent *TranscriptSubagentCall   `json:"subagent,omitempty"`
-	Text     *string                   `json:"text,omitempty"`
-	ToolArgs *[]TranscriptToolArgument `json:"tool_args,omitempty"`
-	ToolName *string                   `json:"tool_name,omitempty"`
+	Subagent   *TranscriptSubagentCall   `json:"subagent,omitempty"`
+	Text       *string                   `json:"text,omitempty"`
+	ToolArgs   *[]TranscriptToolArgument `json:"tool_args,omitempty"`
+	ToolName   *string                   `json:"tool_name,omitempty"`
+	ToolServer *string                   `json:"tool_server,omitempty"`
 
 	// ToolState Execution lifecycle state of a projected generic tool entry.
 	ToolState  *TranscriptToolState `json:"tool_state,omitempty"`
@@ -1266,6 +1315,9 @@ type TranscriptEntry struct {
 
 	// Workflow Structured facts for one workflow lifecycle change.
 	Workflow *WorkflowEvent `json:"workflow,omitempty"`
+
+	// WorkflowCall Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
+	WorkflowCall *WorkflowCall `json:"workflow_call,omitempty"`
 }
 
 // TranscriptEntryKind Semantic category of a projected transcript entry.
@@ -1507,6 +1559,7 @@ type WebChatItem struct {
 	ToolArgs    map[string]any `json:"tool_args,omitzero"`
 	ToolFailed  *bool          `json:"tool_failed,omitempty"`
 	ToolId      *string        `json:"tool_id,omitempty"`
+	ToolServer  *string        `json:"tool_server,omitempty"`
 	ToolSubject *string        `json:"tool_subject,omitempty"`
 }
 
@@ -2074,7 +2127,10 @@ type WebTaskActivity struct {
 	Chat      *WebChatItem `json:"chat,omitempty"`
 	CreatedAt time.Time    `json:"created_at"`
 	Cursor    int64        `json:"cursor"`
-	Kind      string       `json:"kind"`
+
+	// Hidden Server-side visibility decision; hidden items retain their cursor for pagination.
+	Hidden *bool  `json:"hidden,omitempty"`
+	Kind   string `json:"kind"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
@@ -2085,6 +2141,9 @@ type WebTaskActivity struct {
 
 	// Workflow Structured facts for one workflow lifecycle change.
 	Workflow *WorkflowEvent `json:"workflow,omitempty"`
+
+	// WorkflowCall Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
+	WorkflowCall *WorkflowCall `json:"workflow_call,omitempty"`
 }
 
 // WebTaskCard defines model for WebTaskCard.
@@ -2230,6 +2289,47 @@ type WebWorkspace struct {
 	Cwd           string `json:"cwd"`
 	Revision      string `json:"revision"`
 }
+
+// WorkflowCall Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
+type WorkflowCall struct {
+	Cwd          *string                   `json:"cwd,omitempty"`
+	ErrorText    *string                   `json:"error_text,omitempty"`
+	Op           WorkflowCallOp            `json:"op"`
+	RawResult    *string                   `json:"raw_result,omitempty"`
+	Reason       *string                   `json:"reason,omitempty"`
+	Revision     *int64                    `json:"revision,omitempty"`
+	RunId        *string                   `json:"run_id,omitempty"`
+	RunStatus    *string                   `json:"run_status,omitempty"`
+	Runs         *[]WorkflowCallRun        `json:"runs,omitzero"`
+	StageId      *string                   `json:"stage_id,omitempty"`
+	StageSummary *string                   `json:"stage_summary,omitempty"`
+	State        WorkflowCallState         `json:"state"`
+	SuccessorId  *string                   `json:"successor_id,omitempty"`
+	WorkflowId   *string                   `json:"workflow_id,omitempty"`
+	Workflows    *[]WorkflowCallDefinition `json:"workflows,omitzero"`
+}
+
+// WorkflowCallDefinition An available workflow definition.
+type WorkflowCallDefinition struct {
+	Description *string `json:"description,omitempty"`
+	Id          string  `json:"id"`
+}
+
+// WorkflowCallOp defines model for WorkflowCallOp.
+type WorkflowCallOp string
+
+// WorkflowCallRun A candidate returned by a read-only workflow search.
+type WorkflowCallRun struct {
+	Cwd         string     `json:"cwd"`
+	Description *string    `json:"description,omitempty"`
+	RunId       string     `json:"run_id"`
+	StageId     string     `json:"stage_id"`
+	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
+	WorkflowId  string     `json:"workflow_id"`
+}
+
+// WorkflowCallState defines model for WorkflowCallState.
+type WorkflowCallState string
 
 // WorkflowError A workflow operation that failed, with its known ownership and original diagnostic.
 type WorkflowError struct {

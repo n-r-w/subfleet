@@ -22,6 +22,10 @@ type savedHistoryRecord struct {
 	Text *string `json:"text"`
 	// Tool stores the invoked tool name.
 	Tool *string `json:"tool"`
+	// ToolServer records the canonical MCP server.
+	ToolServer *string `json:"tool_server"`
+	// ToolOutput records normalized payload text separately from raw Text.
+	ToolOutput *string `json:"tool_output"`
 	// ToolID stores the backend call identifier for a tool event.
 	ToolID *string `json:"tool_id"`
 	// ToolSubject stores the human-readable target summary of a tool call.
@@ -82,6 +86,8 @@ func decodeHistoryFacts(data []byte) (execution.HistoryFacts, error) {
 		OutputKind:       mo.PointerToOption(record.Kind),
 		Text:             mo.PointerToOption(record.Text),
 		ToolName:         mo.PointerToOption(record.Tool),
+		ToolServer:       mo.PointerToOption(record.ToolServer),
+		ToolOutput:       mo.PointerToOption(record.ToolOutput),
 		ToolCallID:       mo.PointerToOption(record.ToolID),
 		ToolSubject:      mo.PointerToOption(record.ToolSubject),
 		ToolArgs:         record.ToolArgs,

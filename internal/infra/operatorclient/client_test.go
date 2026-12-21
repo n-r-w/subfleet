@@ -24,7 +24,8 @@ func TestReadEventFrames(t *testing.T) {
 	// Arrange a heartbeat, a complete event with a long payload, and a partial trailing frame.
 	text := strings.Repeat("α", 40_000)
 	stream := bufio.NewReader(strings.NewReader(": keepalive\r\n\r\nid: 19\r\n" +
-		`data: {"seq":19,"kind":"output","payload":{"kind":"text","text":"` + text + `","is_error":false}}` + "\r\n\r\n" +
+		`data: {"seq":19,"kind":"output","payload":{"kind":"tool_result","text":"` + text + `",` +
+		`"tool_server":"foreign","tool_output":"payload\n  ","is_error":false}}` + "\r\n\r\n" +
 		"data: {\"seq\":20}\n"))
 
 	// Act by reading the first complete frame from the stream.
@@ -33,7 +34,9 @@ func TestReadEventFrames(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 19, event.Seq)
 	require.Equal(t, execution.Output, event.Kind)
-	require.Equal(t, mo.Some(execution.Text), event.Facts.OutputKind)
+	require.Equal(t, mo.Some(execution.ToolResult), event.Facts.OutputKind)
+	require.Equal(t, mo.Some("foreign"), event.Facts.ToolServer)
+	require.Equal(t, mo.Some("payload\n  "), event.Facts.ToolOutput)
 	require.Equal(t, mo.Some(text), event.Facts.Text)
 	require.Equal(t, mo.Some(false), event.Facts.Failed)
 	require.True(t, event.Facts.Response.IsNone())

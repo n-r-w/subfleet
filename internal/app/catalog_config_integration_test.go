@@ -148,6 +148,8 @@ backends:
   pi-review: {type: pi, session_dir: sessions/review}
   pi-build: {type: pi, session_dir: sessions/build}
   codex-review: {type: codex}
+  acp-review: {type: acp, bin: fixture-acp}
+  acp-explicit: {type: acp, profile: generic, bin: fixture-acp}
   terminal: {type: tmux, profile: antigravity, tmux_rows: 37, data_dir: terminal/data, agents_dir: terminal/agents}
 orchestrator:
   agents: [review]
@@ -177,6 +179,8 @@ agents:
   review: {backend: codex-review, description: Review, mode: read-only,
            workflows: '*', initial_workflow: audit}
   terminal-review: {backend: terminal, description: Terminal review, use_agent: fixture-reviewer}
+  pi-role: {backend: pi-build, description: Pi, replace_system_prompt: true}
+  acp-role: {backend: acp-review, description: ACP, mode: review}
 `
 	dir := t.TempDir()
 	flows := filepath.Join(dir, "flows")
@@ -210,6 +214,21 @@ agents:
 	}
 	require.NoError(t, json.Unmarshal(cfg.Agents["review"].Settings, &codex))
 	require.Equal(t, "read-only", codex.Mode)
+	require.Equal(t, driver.PiRPC, cfg.Backends["pi-build"].Driver)
+	require.Empty(t, cfg.Backends["pi-build"].Profile)
+	require.JSONEq(
+		t,
+		`{"session_dir":"","use_agent":"","replace_system_prompt":true}`,
+		string(cfg.Agents["pi-role"].Settings),
+	)
+	require.Equal(t, driver.CodexAppServer, cfg.Backends["codex-review"].Driver)
+	require.Empty(t, cfg.Backends["codex-review"].Profile)
+	require.Equal(t, driver.TmuxSession, cfg.Backends["terminal"].Driver)
+	require.Equal(t, driver.Antigravity, cfg.Backends["terminal"].Profile)
+	require.Equal(t, driver.ACP, cfg.Backends["acp-review"].Driver)
+	require.Equal(t, driver.Generic, cfg.Backends["acp-review"].Profile)
+	require.Equal(t, cfg.Backends["acp-review"], cfg.Backends["acp-explicit"])
+	require.JSONEq(t, `{"mode":"review"}`, string(cfg.Agents["acp-role"].Settings))
 	var terminal struct {
 		Rows            int    `json:"tmux_rows"`
 		ProfileSettings []byte `json:"profile_settings"`
@@ -352,6 +371,7 @@ func TestRejectInvalidCatalogConfig(t *testing.T) {
 			"backends: {example: {type: codex, profile: antigravity}}",
 			`backend type "codex" does not support profile`,
 		},
+		{"acp unknown profile", "backends: {example: {type: acp, profile: unknown}}", `unknown ACP profile "unknown"`},
 		{"explicit empty binary", "backends: {example: {type: pi, bin: ''}}", "bin must not be blank"},
 		{
 			"process home override",

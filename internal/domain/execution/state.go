@@ -157,6 +157,10 @@ type Progress struct {
 	Text string
 	// Tool is the name of the invoked tool when Kind is ToolCall or ToolResult.
 	Tool string
+	// ToolServer identifies the canonical MCP server when known.
+	ToolServer string
+	// ToolOutput contains normalized payload text only when different from raw Text.
+	ToolOutput string
 	// ToolID is the backend correlation identifier for the tool invocation.
 	ToolID string
 	// Subject holds a concise target or summary for the tool call.

@@ -268,6 +268,8 @@ func assertPublicTool(t *testing.T, view *operator.WebTaskResponse, native execu
 			require.Nil(t, ev.Action)
 			require.Equal(t, native.Args, ev.Chat.ToolArgs)
 			require.Equal(t, native.Subject, *ev.Chat.ToolSubject)
+			require.Equal(t, &native.ToolServer, ev.Chat.ToolServer)
+			require.Equal(t, &native.Text, ev.Chat.Text)
 			require.True(t, *ev.Chat.ToolFailed)
 			found = true
 		}
@@ -294,6 +296,8 @@ func assertNativeTool(t *testing.T, ctx context.Context, db *sqlite.Service, id 
 		require.True(t, event.Action.IsNone())
 		item := event.Chat.MustGet()
 		require.Equal(t, native.Text, item.Text)
+		require.Equal(t, native.ToolServer, item.ToolServer)
+		require.Equal(t, native.ToolOutput, item.ToolOutput)
 		require.Equal(t, native.ToolID, item.ToolID)
 		require.Equal(t, native.Subject, item.ToolSubject)
 		require.Equal(t, native.Args, item.ToolArgs)

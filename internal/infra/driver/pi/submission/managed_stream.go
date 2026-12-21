@@ -113,7 +113,7 @@ func (s *Stream) managedProgress(r framing.Envelope) []execution.Progress {
 	case framing.EventToolStart:
 		return []execution.Progress{{
 			Kind: execution.ToolCall, ToolID: r.ToolCallID, Tool: r.ToolName,
-			Text: "", Failed: false, Args: nil, Subject: "",
+			Text: "", Failed: false, Args: nil, Subject: "", ToolServer: "", ToolOutput: "",
 		}}
 	case framing.EventToolUpdate, framing.EventToolEnd, framing.EventMessageEnd:
 		return s.settlement.Observe(r)
@@ -125,7 +125,9 @@ func (s *Stream) managedProgress(r framing.Envelope) []execution.Progress {
 // observeManaged emits item-scoped progress updates and advances the message index on message_end.
 func (s *Stream) observeManaged(ctx context.Context, t *Transport, r framing.Envelope) error {
 	var text, thinking []string
-	for _, p := range s.managedProgress(r) {
+	progress := s.managedProgress(r)
+	for i := range progress {
+		p := progress[i]
 		switch p.Kind {
 		case execution.Text:
 			text = append(text, p.Text)

@@ -12,7 +12,13 @@
     {"id":"reject","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     // Assert that the error identifies the unknown terminal profile.
     {"id":"check-reject","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject.response}}","expected":{"status":400,"body":{"error":{"$matches":"unknown terminal profile \"unknown\""}},"media_type":"application/json","session_id":""}}},
-    // Act by listing agents from the already-bound connection after the rejection.
+    // Arrange a present but blank profile; it must not be interpreted as omission.
+    {"id":"blank","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"    profile: unknown","to":"    profile: \"   \""}},
+    // Act by submitting the blank profile to reload.
+    {"id":"reject-blank","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    // Assert that shared field validation rejects whitespace before driver decoding.
+    {"id":"check-blank","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reject-blank.response}}","expected":{"status":400,"body":{"error":{"$matches":"profile must not be blank"}},"media_type":"application/json","session_id":""}}},
+    // Act by listing agents from the already-bound connection after both rejections.
     {"id":"active","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}"}}}
   ],
   // Assert that the original worker is still visible after the failed reload.

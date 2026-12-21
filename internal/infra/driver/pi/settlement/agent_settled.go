@@ -117,7 +117,7 @@ func (o *Observation) Observe(record framing.Envelope) []execution.Progress {
 		}
 		return []execution.Progress{{
 			Kind: execution.ToolResult, ToolID: record.ToolCallID, Tool: record.ToolName,
-			Text: result.text(), Failed: record.IsError, Subject: "", Args: nil,
+			Text: result.text(), Failed: record.IsError, Subject: "", Args: nil, ToolServer: "", ToolOutput: "",
 		}}
 	}
 	var m message
@@ -159,13 +159,15 @@ func (o *Observation) observeMessage(m message) []execution.Progress {
 		}
 		return []execution.Progress{
 			{
-				Kind:    execution.ToolResult,
-				Text:    m.text(),
-				Tool:    "",
-				ToolID:  id,
-				Subject: "",
-				Args:    nil,
-				Failed:  m.IsError,
+				Kind:       execution.ToolResult,
+				Text:       m.text(),
+				Tool:       "",
+				ToolID:     id,
+				Subject:    "",
+				Args:       nil,
+				Failed:     m.IsError,
+				ToolServer: "",
+				ToolOutput: "",
 			},
 		}
 	case roleAssistant:
@@ -190,13 +192,15 @@ func (o *Observation) observeAssistant(m message) []execution.Progress {
 			progress = append(
 				progress,
 				execution.Progress{
-					Kind:    execution.Text,
-					Text:    b.Text,
-					Tool:    "",
-					ToolID:  "",
-					Subject: "",
-					Args:    nil,
-					Failed:  false,
+					ToolServer: "",
+					ToolOutput: "",
+					Kind:       execution.Text,
+					Text:       b.Text,
+					Tool:       "",
+					ToolID:     "",
+					Subject:    "",
+					Args:       nil,
+					Failed:     false,
 				},
 			)
 			text = append(text, b.Text)
@@ -204,13 +208,15 @@ func (o *Observation) observeAssistant(m message) []execution.Progress {
 			progress = append(
 				progress,
 				execution.Progress{
-					Kind:    execution.Thinking,
-					Text:    b.Thinking,
-					Tool:    "",
-					ToolID:  "",
-					Subject: "",
-					Args:    nil,
-					Failed:  false,
+					ToolServer: "",
+					ToolOutput: "",
+					Kind:       execution.Thinking,
+					Text:       b.Thinking,
+					Tool:       "",
+					ToolID:     "",
+					Subject:    "",
+					Args:       nil,
+					Failed:     false,
 				},
 			)
 		case blockToolCall:
@@ -218,25 +224,29 @@ func (o *Observation) observeAssistant(m message) []execution.Progress {
 			args := common.ToolArguments(b.Arguments)
 			subject := common.DefaultToolSubject(args)
 			progress = append(progress, execution.Progress{
-				Kind:    execution.ToolCall,
-				Text:    "",
-				Tool:    b.Name,
-				ToolID:  b.ID,
-				Subject: subject,
-				Args:    args,
-				Failed:  false,
+				ToolServer: "",
+				ToolOutput: "",
+				Kind:       execution.ToolCall,
+				Text:       "",
+				Tool:       b.Name,
+				ToolID:     b.ID,
+				Subject:    subject,
+				Args:       args,
+				Failed:     false,
 			})
 			if m.failed() {
 				progress = append(
 					progress,
 					execution.Progress{
-						Kind:    execution.ToolResult,
-						Text:    "Pi did not execute the tool",
-						Tool:    "",
-						ToolID:  b.ID,
-						Subject: "",
-						Args:    nil,
-						Failed:  true,
+						ToolServer: "",
+						ToolOutput: "",
+						Kind:       execution.ToolResult,
+						Text:       "Pi did not execute the tool",
+						Tool:       "",
+						ToolID:     b.ID,
+						Subject:    "",
+						Args:       nil,
+						Failed:     true,
 					},
 				)
 			}
@@ -255,13 +265,15 @@ func (o *Observation) observeAssistant(m message) []execution.Progress {
 		progress = append(
 			progress,
 			execution.Progress{
-				Kind:    execution.Diagnostic,
-				Text:    cause.Error(),
-				Tool:    "",
-				ToolID:  "",
-				Subject: "",
-				Args:    nil,
-				Failed:  true,
+				ToolServer: "",
+				ToolOutput: "",
+				Kind:       execution.Diagnostic,
+				Text:       cause.Error(),
+				Tool:       "",
+				ToolID:     "",
+				Subject:    "",
+				Args:       nil,
+				Failed:     true,
 			},
 		)
 	case m.recovers(valid, tools):

@@ -31,6 +31,10 @@ type eventRecord struct {
 	Text string `json:"text,omitempty"`
 	// Tool stores the invoked tool name.
 	Tool string `json:"tool,omitempty"`
+	// ToolServer stores the canonical MCP server when known.
+	ToolServer string `json:"tool_server,omitempty"`
+	// ToolOutput stores normalized payload text separately from raw Text.
+	ToolOutput string `json:"tool_output,omitempty"`
 	// ToolID stores the backend call identifier for a tool event.
 	ToolID string `json:"tool_id,omitempty"`
 	// ToolSubject stores the human-readable target summary of a tool call.
@@ -72,6 +76,8 @@ func encodeEvent(update executionuc.TurnUpdate) (string, error) {
 		row.Kind = update.Progress.Kind
 		row.Text = update.Progress.Text
 		row.Tool = update.Progress.Tool
+		row.ToolServer = update.Progress.ToolServer
+		row.ToolOutput = update.Progress.ToolOutput
 		row.ToolID = update.Progress.ToolID
 		row.ToolSubject = update.Progress.Subject
 		row.ToolArgs = update.Progress.Args

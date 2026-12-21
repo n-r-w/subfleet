@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/config"
 	configfields "github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
@@ -79,8 +81,20 @@ func (s serverSettings) validate() error {
 	return nil
 }
 
+// AuthoredType identifies this decoder in the YAML backend catalog.
+func (*ConfigDecoder) AuthoredType() string {
+	const authoredType = "tmux"
+	return authoredType
+}
+
 // DecodeBackend validates shared tmux backend fields and delegates remaining keys to the profile.
-func (d *ConfigDecoder) DecodeBackend(fields configfields.Fields, backend policy.Backend) (policy.Backend, error) {
+func (d *ConfigDecoder) DecodeBackend(
+	fields configfields.Fields, backend policy.Backend, authoredProfile mo.Option[driver.ProfileKind],
+) (policy.Backend, error) {
+	if authoredProfile.IsNone() {
+		return policy.Backend{}, fmt.Errorf("backend type %q requires profile", d.AuthoredType())
+	}
+	backend.Profile = authoredProfile.OrEmpty()
 	const (
 		columns               = 200
 		rows                  = 50

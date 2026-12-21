@@ -174,6 +174,8 @@ func historyPayload(facts *execution.HistoryFacts) operator.HistoryPayload {
 		Kind:             (*operator.HistoryOutputKind)(facts.OutputKind.ToPointer()),
 		Text:             facts.Text.ToPointer(),
 		Tool:             facts.ToolName.ToPointer(),
+		ToolServer:       facts.ToolServer.ToPointer(),
+		ToolOutput:       facts.ToolOutput.ToPointer(),
 		ToolId:           facts.ToolCallID.ToPointer(),
 		IsError:          facts.Failed.ToPointer(),
 		Subject:          facts.ToolSubject.ToPointer(),

@@ -3,10 +3,14 @@ package pi
 import (
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+
+	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
 
@@ -47,8 +51,19 @@ type agentSettings struct {
 	ReplaceSystemPrompt bool   `json:"replace_system_prompt"` // Replaces the native system prompt instead of appending.
 }
 
+// AuthoredType identifies this decoder in the YAML backend catalog.
+func (*ConfigDecoder) AuthoredType() string {
+	const authoredType = "pi"
+	return authoredType
+}
+
 // DecodeBackend validates a Pi installation and resolves its native session path.
-func (d *ConfigDecoder) DecodeBackend(f fields.Fields, backend policy.Backend) (policy.Backend, error) {
+func (d *ConfigDecoder) DecodeBackend(
+	f fields.Fields, backend policy.Backend, authoredProfile mo.Option[driver.ProfileKind],
+) (policy.Backend, error) {
+	if authoredProfile.IsSome() {
+		return policy.Backend{}, fmt.Errorf("backend type %q does not support profile", d.AuthoredType())
+	}
 	const defaultBin = "pi"
 	if backend.Bin == "" {
 		backend.Bin = defaultBin

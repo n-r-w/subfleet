@@ -23,6 +23,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi/launch"
@@ -199,7 +200,7 @@ done
 		ExtraArgs: []string{"--provider", "openai"},
 		Env:       nil,
 		Settings:  nil,
-	})
+	}, mo.None[driver.ProfileKind]())
 	require.NoError(t, decOkErr)
 	require.Equal(t, probeBin, decodedBackend.Bin)
 	_, probeStatErr := os.Stat(probeMarker)
@@ -212,7 +213,7 @@ done
 		ExtraArgs: []string{"--v1-only"},
 		Env:       nil,
 		Settings:  nil,
-	})
+	}, mo.None[driver.ProfileKind]())
 	require.ErrorContains(t, decErr, "--v1-only")
 
 	// Act and Assert v2 validator rejects --v1-only in PrepareLaunch, PrepareResume, and Launch.

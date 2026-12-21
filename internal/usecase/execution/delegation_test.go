@@ -71,11 +71,13 @@ func TestToolObservations(t *testing.T) {
 	credential := "sfo_" + strings.Repeat("a", 64)
 	owner := "sfo_" + strings.Repeat("b", 64)
 	progress := execution.Progress{
-		Kind:    execution.ToolCall,
-		Text:    owner,
-		Tool:    "subagent_start-" + owner,
-		ToolID:  "t-" + credential,
-		Subject: credential,
+		ToolServer: "",
+		ToolOutput: "",
+		Kind:       execution.ToolCall,
+		Text:       owner,
+		Tool:       "subagent_start-" + owner,
+		ToolID:     "t-" + credential,
+		Subject:    credential,
 		Args: map[string]any{
 			"orchestrator_token": credential,
 			credential:           owner,

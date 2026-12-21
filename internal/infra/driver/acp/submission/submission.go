@@ -243,9 +243,10 @@ func (s *State) AuthorizePermission(ctx context.Context) error {
 
 // NoteOutputs records concrete turn progress when emitted outputs include text or tool activity.
 func (s *State) NoteOutputs(outputs []execution.Progress) {
-	for _, out := range outputs {
-		if out.Kind == execution.Text || out.Kind == execution.ToolCall || out.Kind == execution.ToolResult ||
-			s.Managed && out.Kind == execution.Thinking {
+	for i := range outputs {
+		kind := outputs[i].Kind
+		if kind == execution.Text || kind == execution.ToolCall || kind == execution.ToolResult ||
+			s.Managed && kind == execution.Thinking {
 			s.hasProgress = true
 			return
 		}
@@ -413,8 +414,8 @@ func (s *State) promotePendingSteerOnEndTurn(ctx context.Context, frame framing.
 		decodeStopReason(raw) == StopReasonEndTurn {
 		flushed := s.Coalescer.Flush()
 		s.NoteOutputs(flushed)
-		for _, progress := range flushed {
-			if err := s.Emit(ctx, executionuc.NewOutputEvent(s.Epoch, progress)); err != nil {
+		for i := range flushed {
+			if err := s.Emit(ctx, executionuc.NewOutputEvent(s.Epoch, flushed[i])); err != nil {
 				return true, err
 			}
 		}
@@ -431,8 +432,8 @@ func (s *State) promotePendingSteerOnEndTurn(ctx context.Context, frame framing.
 func (s *State) settleActive(ctx context.Context, frame framing.Envelope) (TurnRetryDecision, error) {
 	flushed := s.Coalescer.Flush()
 	s.NoteOutputs(flushed)
-	for _, progress := range flushed {
-		if err := s.Emit(ctx, executionuc.NewOutputEvent(s.Epoch, progress)); err != nil {
+	for i := range flushed {
+		if err := s.Emit(ctx, executionuc.NewOutputEvent(s.Epoch, flushed[i])); err != nil {
 			return TurnRetryDecision{}, err
 		}
 	}

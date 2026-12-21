@@ -199,6 +199,7 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 			Text:                mo.EmptyableToOption(c.Text).ToPointer(),
 			CallId:              mo.EmptyableToOption(c.CallID).ToPointer(),
 			Tool:                mo.EmptyableToOption(c.Tool).ToPointer(),
+			ToolServer:          optionalStringPtr(c.ToolServer),
 			Delta:               mo.EmptyableToOption(c.Delta).ToPointer(),
 			TargetId:            mo.EmptyableToOption(c.TargetID).ToPointer(),
 			Delivery:            mo.EmptyableToOption(string(c.Delivery)).ToPointer(),
@@ -217,5 +218,7 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 		Outcome:      mapOutcome(item.Outcome),
 		StoppedBy:    item.StoppedBy.ToPointer(),
 		Workflow:     event,
+		WorkflowCall: nil,
+		Hidden:       nil,
 	}
 }

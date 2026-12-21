@@ -25,6 +25,8 @@ func testToolFacts(
 	isError mo.Option[bool],
 ) execution.HistoryFacts {
 	return execution.HistoryFacts{
+		ToolServer:       mo.None[string](),
+		ToolOutput:       mo.None[string](),
 		StoppedBy:        mo.None[string](),
 		BackendID:        mo.None[string](),
 		PaneScreen:       mo.None[string](),
@@ -124,6 +126,8 @@ func TestHistoryJoinsToolAndResult(t *testing.T) {
 		Kind:         execution.Output,
 		CreatedAt:    time.Time{},
 		Facts: execution.HistoryFacts{
+			ToolServer:       mo.None[string](),
+			ToolOutput:       mo.None[string](),
 			StoppedBy:        mo.None[string](),
 			BackendID:        mo.None[string](),
 			PaneScreen:       mo.None[string](),

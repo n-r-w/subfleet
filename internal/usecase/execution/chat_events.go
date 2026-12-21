@@ -174,6 +174,7 @@ func outputChange(r ManagedRecord, e DriverEvent) (ManagedChange, error) {
 	c.Item.AttemptID = id
 	c.Item.Text = p.Text
 	c.Item.Tool = p.Tool
+	c.Item.ToolServer, c.Item.ToolOutput = p.ToolServer, p.ToolOutput
 	c.Item.ToolID, c.Item.ToolSubject = p.ToolID, p.Subject
 	c.Item.ToolArgs, c.Item.ToolFailed = p.Args, p.Failed
 	c.Item.Delta = e.Delta
@@ -245,6 +246,8 @@ func (r ManagedRecord) Instruction(position int) chat.Item {
 		id += ":" + strconv.FormatInt(r.Messages[position].ID, 10)
 	}
 	return chat.Item{
+		ToolServer:          "",
+		ToolOutput:          "",
 		InterruptedAnswerID: mo.None[string](),
 		AttemptID:           r.State.Version.AttemptID,
 		ID:                  id,

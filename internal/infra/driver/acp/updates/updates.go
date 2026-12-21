@@ -205,13 +205,15 @@ func (c *Coalescer) Flush() []execution.Progress {
 // chunk wraps one text or thinking output slice in a single-element progress slice.
 func chunk(kind execution.OutputKind, text string) []execution.Progress {
 	return []execution.Progress{{
-		Kind:    kind,
-		Text:    text,
-		Tool:    "",
-		ToolID:  "",
-		Subject: "",
-		Args:    nil,
-		Failed:  false,
+		Kind:       kind,
+		ToolServer: "",
+		ToolOutput: "",
+		Text:       text,
+		Tool:       "",
+		ToolID:     "",
+		Subject:    "",
+		Args:       nil,
+		Failed:     false,
 	}}
 }
 
@@ -377,13 +379,15 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 	var out []execution.Progress
 	if body.SessionUpdate == KindToolCall {
 		out = append(c.Flush(), execution.Progress{
-			Kind:    execution.ToolCall,
-			Text:    "",
-			Tool:    payload.Tool,
-			ToolID:  payload.ToolID,
-			Subject: payload.Subject,
-			Args:    payload.Args,
-			Failed:  false,
+			ToolServer: "",
+			ToolOutput: "",
+			Kind:       execution.ToolCall,
+			Text:       "",
+			Tool:       payload.Tool,
+			ToolID:     payload.ToolID,
+			Subject:    payload.Subject,
+			Args:       payload.Args,
+			Failed:     false,
 		})
 	}
 	if !isTerminalStatus(body.Status) || st.settled {
@@ -398,13 +402,15 @@ func (c *Coalescer) handleToolCall(body updateBody, raw jsontext.Value) []execut
 		subject = st.subject
 	}
 	return append(out, execution.Progress{
-		Kind:    execution.ToolResult,
-		Text:    cmp.Or(st.rawOutput, st.contentOutput),
-		Tool:    st.name,
-		ToolID:  payload.ToolID,
-		Subject: subject,
-		Args:    st.updatedArgs,
-		Failed:  body.Status == StatusFailed,
+		ToolServer: "",
+		ToolOutput: "",
+		Kind:       execution.ToolResult,
+		Text:       cmp.Or(st.rawOutput, st.contentOutput),
+		Tool:       st.name,
+		ToolID:     payload.ToolID,
+		Subject:    subject,
+		Args:       st.updatedArgs,
+		Failed:     body.Status == StatusFailed,
 	})
 }
 

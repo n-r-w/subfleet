@@ -70,6 +70,8 @@ func makeHistoryFacts(
 	toolArgs map[string]any,
 ) execution.HistoryFacts {
 	return execution.HistoryFacts{
+		ToolServer:       mo.None[string](),
+		ToolOutput:       mo.None[string](),
 		StoppedBy:        mo.None[string](),
 		BackendID:        mo.None[string](),
 		Prompt:           prompt,

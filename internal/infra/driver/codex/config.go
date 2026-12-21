@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/samber/mo"
+
 	"github.com/n-r-w/subfleet/internal/config"
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/launch"
 	"github.com/n-r-w/subfleet/internal/infra/driver/compat"
 )
@@ -35,8 +38,19 @@ func newConfigDecoderWithCompatibility(compatibility compat.Compatibility[operat
 	return &ConfigDecoder{validateExtraArgs: ops.validateExtraArgs}
 }
 
+// AuthoredType identifies this decoder in the YAML backend catalog.
+func (*ConfigDecoder) AuthoredType() string {
+	const authoredType = "codex"
+	return authoredType
+}
+
 // DecodeBackend validates a Codex installation and resolves its native directory.
-func (d *ConfigDecoder) DecodeBackend(f fields.Fields, backend policy.Backend) (policy.Backend, error) {
+func (d *ConfigDecoder) DecodeBackend(
+	f fields.Fields, backend policy.Backend, authoredProfile mo.Option[driver.ProfileKind],
+) (policy.Backend, error) {
+	if authoredProfile.IsSome() {
+		return policy.Backend{}, fmt.Errorf("backend type %q does not support profile", d.AuthoredType())
+	}
 	const (
 		defaultBin = "codex"
 		homeKey    = "codex_home"

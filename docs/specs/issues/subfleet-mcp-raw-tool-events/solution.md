@@ -35,7 +35,7 @@ We introduce lossless canonical `(ToolServer, Tool)` and optional normalized `To
    - Add optional `hidden?: boolean` to `WebTaskActivity` (matching `TranscriptEntry.hidden` so server-owned visibility updates and live retractions share one stable keyed model).
    - Add `WorkflowCallOp` enum (`"workflow_inspect" | "workflow_find" | "workflow_list"`), `WorkflowCallState` enum (`"pending" | "succeeded" | "failed"`), `WorkflowCallRun` (`run_id`, `workflow_id`, `stage_id`, `cwd`, `description?`, `updated_at?`), `WorkflowCallDefinition` (`id`, `description?`), and `WorkflowCall` model (`op`, `state`, `run_id?`, `workflow_id?`, `stage_id?`, `stage_summary?`, `revision?`, `run_status?`, `reason?`, `successor_id?`, `cwd?`, `runs?: WorkflowCallRun[]`, `workflows?: WorkflowCallDefinition[]`, `error_text?`, `raw_result?`).
      - Note: distinguish absent vs empty `runs`/`workflows` (`nil` vs `[]` via pointer/optional slice so "Found 0 active runs" is distinct from unparseable output!).
-     - Derive `stage_summary` from the actual nested `stage.summary` field returned by `workflow_inspect` (`internal/controller/mcp/workflow_result.go`).
+     - Derive `stage_summary` from the actual nested `stage.goal` field returned by `workflow_inspect` (`internal/controller/mcp/workflow_result.go`).
    - Add optional `workflow_call?: WorkflowCall` to both `TranscriptEntry` (under `kind: "workflow"`, mutually exclusive with `workflow?: WorkflowEvent`) and `WebTaskActivity`.
 
 ### 2. Driver-Boundary MCP Normalization, Lossless Envelopes, and Tool Finality
@@ -78,7 +78,7 @@ Used by both `internal/usecase/transcript` and `internal/usecase/webmonitor` (ze
   - `IsVerifiedDelegation(server, tool string) bool`: checks `IsSubfleet(server)` and `tool` in `{delegation.Start, delegation.Send, delegation.Wait}`.
 - **Workflow read parser**:
   - `ParseWorkflowCall(op WorkflowCallOp, state WorkflowCallState, args map[string]any, payloadText string) WorkflowCall` (single `state` outcome input, no redundant `failed` boolean):
-    - Parses Subfleet's `workflow_inspect` (`runOutput`, deriving `StageSummary` from `stage.summary`), `workflow_find` (`{runs: [...]}` preserving empty `[]` vs absent `nil`), and `workflow_list` (`{workflows: [...]}` preserving empty `[]` vs absent `nil`).
+    - Parses Subfleet's `workflow_inspect` (`runOutput`, deriving `StageSummary` from `stage.goal`), `workflow_find` (`{runs: [...]}` preserving empty `[]` vs absent `nil`), and `workflow_list` (`{workflows: [...]}` preserving empty `[]` vs absent `nil`).
     - On `state == Failed`: extracts clean error text from `{"error": "..."}` or falls back to `payloadText`.
     - On `state == Succeeded` when JSON cannot be parsed into expected shape: preserves `payloadText` in `RawResult` so no data is silently lost.
 - **Pure group correlation matcher**:

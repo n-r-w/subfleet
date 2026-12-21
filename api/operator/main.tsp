@@ -158,6 +158,14 @@ model HistoryPayload {
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
   tool?: string;
+  /** Canonical MCP server, when known. */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  tool_server?: string;
+  /** Normalized tool payload, when different from the raw text. */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  tool_output?: string;
   /** Identifies an invocation and its result within a turn. */
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
@@ -1150,6 +1158,7 @@ model WebChatItem {
   delta?: boolean;
   call_id?: string;
   tool?: string;
+  tool_server?: string;
   target_id?: string;
   error?: string;
 }
@@ -1368,6 +1377,9 @@ model WebTaskActivity {
   prompt_number?: int64;
   outcome?: WebSessionOutcome;
   workflow?: WorkflowEvent;
+  workflow_call?: WorkflowCall;
+  /** Server-side visibility decision; hidden items retain their cursor for pagination. */
+  hidden?: boolean;
 }
 
 model WebTaskResponse {
@@ -1647,6 +1659,58 @@ model TranscriptSubagentCall {
   available_workflows?: TranscriptSubagentWorkflowItem[];
 }
 
+enum WorkflowCallOp {
+  workflow_inspect,
+  workflow_find,
+  workflow_list,
+}
+
+enum WorkflowCallState {
+  pending,
+  succeeded,
+  failed,
+}
+
+/** A candidate returned by a read-only workflow search. */
+model WorkflowCallRun {
+  run_id: string;
+  workflow_id: string;
+  stage_id: string;
+  cwd: string;
+  description?: string;
+  updated_at?: utcDateTime;
+}
+
+/** An available workflow definition. */
+model WorkflowCallDefinition {
+  id: string;
+  description?: string;
+}
+
+/** Projection of a read-only Subfleet workflow invocation, not a lifecycle event. */
+model WorkflowCall {
+  `op`: WorkflowCallOp;
+  state: WorkflowCallState;
+  run_id?: string;
+  workflow_id?: string;
+  stage_id?: string;
+  stage_summary?: string;
+  revision?: int64;
+  run_status?: string;
+  reason?: string;
+  successor_id?: string;
+  cwd?: string;
+  // Omit absent pointers without omitting an explicitly empty result list.
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  runs?: WorkflowCallRun[];
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  workflows?: WorkflowCallDefinition[];
+  error_text?: string;
+  raw_result?: string;
+}
+
 /** One projected semantic transcript entry. */
 model TranscriptEntry {
   file_links?: TranscriptFileLink[];
@@ -1661,12 +1725,14 @@ model TranscriptEntry {
   event_kind?: string;
   outcome?: string;
   tool_name?: string;
+  tool_server?: string;
   tool_state?: TranscriptToolState;
   text?: string;
   detail?: string;
   result?: string;
   tool_args?: TranscriptToolArgument[];
   workflow?: WorkflowEvent;
+  workflow_call?: WorkflowCall;
   subagent?: TranscriptSubagentCall;
 }
 

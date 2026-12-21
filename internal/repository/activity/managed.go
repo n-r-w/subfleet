@@ -28,8 +28,9 @@ func Managed(
 		args = data
 	}
 	const insert = `INSERT INTO managed_events(owner,attempt_id,kind,item_id,body,tool,delta,diagnostic,outcome,
- tool_id,tool_subject,tool_args,tool_failed,interrupted_answer_id)
- VALUES(?,nullif(?,0),?,?,nullif(?,''),nullif(?,''),?,nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,''),?,?,?)
+ tool_id,tool_subject,tool_args,tool_failed,interrupted_answer_id,tool_server,tool_output)
+ VALUES(?,nullif(?,0),?,?,nullif(?,''),nullif(?,''),?,nullif(?,''),nullif(?,''),
+ nullif(?,''),nullif(?,''),?,?,?,nullif(?,''),nullif(?,''))
  RETURNING id`
 	var event int64
 	if err := tx.QueryRowContext(
@@ -49,6 +50,8 @@ func Managed(
 		args,
 		item.ToolFailed,
 		item.InterruptedAnswerID,
+		item.ToolServer,
+		item.ToolOutput,
 	).
 		Scan(&event); err != nil {
 		return err

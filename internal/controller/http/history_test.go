@@ -102,6 +102,8 @@ func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
 			OutputKind:       mo.Some(execution.ToolResult),
 			Text:             mo.Some("result\nline two"),
 			ToolName:         mo.Some("Inspect"),
+			ToolServer:       mo.Some("subfleet"),
+			ToolOutput:       mo.Some("normalized\nresult  "),
 			ToolCallID:       mo.Some("native-id"),
 			ToolSubject:      mo.None[string](),
 			ToolArgs:         nil,
@@ -124,7 +126,8 @@ func TestHistoryFramesProjectRecordedFacts(t *testing.T) {
 	const record = `{"session_id":"sf-7","seq":9,"prompt_number":3,"kind":"turn_finished",
 		"created_at":"1970-01-01T00:00:00.017Z",
 		"payload":{"backend_session_id":"conversation","prompt":"question","kind":"tool_result","text":"result\nline two",
-		"tool":"Inspect","tool_id":"native-id","is_error":false,"outcome":"failed","response":"",
+		"tool":"Inspect","tool_server":"subfleet","tool_output":"normalized\nresult  ","tool_id":"native-id",
+		"is_error":false,"outcome":"failed","response":"",
 		"failure":{"code":"turn_failed","message":"outer: inner!\nsecond line.\n{\"original\":true}",
 		"uncertain":false,"may_have_effects":false},
 		"pane_screen":"screen\nlast line  ","handler_id":"handler","installed_version":"1.2.3"}}`

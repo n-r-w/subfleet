@@ -138,6 +138,10 @@ type Item struct {
 	// ToolID and ToolSubject identify the native tool invocation and its subject.
 	// Native tool metadata is not evidence of a verified daemon call.
 	ToolID, ToolSubject string
+	// ToolServer identifies the canonical MCP server when known.
+	ToolServer string
+	// ToolOutput contains normalized payload text when it differs from raw Text.
+	ToolOutput string
 	// ToolArgs holds decoded native tool call arguments when present.
 	ToolArgs map[string]any
 	// ToolFailed reports whether the tool invocation returned an error.

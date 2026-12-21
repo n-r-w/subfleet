@@ -16,6 +16,8 @@ import (
 
 	fields "github.com/n-r-w/subfleet/internal/config/fields"
 	config "github.com/n-r-w/subfleet/internal/domain/config"
+	driver "github.com/n-r-w/subfleet/internal/domain/driver"
+	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -43,6 +45,20 @@ func (m *MockDriverConfigDecoder) EXPECT() *MockDriverConfigDecoderMockRecorder 
 	return m.recorder
 }
 
+// AuthoredType mocks base method.
+func (m *MockDriverConfigDecoder) AuthoredType() string {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AuthoredType")
+	ret0, _ := ret[0].(string)
+	return ret0
+}
+
+// AuthoredType indicates an expected call of AuthoredType.
+func (mr *MockDriverConfigDecoderMockRecorder) AuthoredType() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthoredType", reflect.TypeOf((*MockDriverConfigDecoder)(nil).AuthoredType))
+}
+
 // DecodeAgent mocks base method.
 func (m *MockDriverConfigDecoder) DecodeAgent(arg0 fields.Fields, agent config.Agent, backend config.Backend) ([]byte, error) {
 	m.ctrl.T.Helper()
@@ -59,18 +75,18 @@ func (mr *MockDriverConfigDecoderMockRecorder) DecodeAgent(arg0, agent, backend 
 }
 
 // DecodeBackend mocks base method.
-func (m *MockDriverConfigDecoder) DecodeBackend(arg0 fields.Fields, backend config.Backend) (config.Backend, error) {
+func (m *MockDriverConfigDecoder) DecodeBackend(arg0 fields.Fields, backend config.Backend, profile mo.Option[driver.ProfileKind]) (config.Backend, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DecodeBackend", arg0, backend)
+	ret := m.ctrl.Call(m, "DecodeBackend", arg0, backend, profile)
 	ret0, _ := ret[0].(config.Backend)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // DecodeBackend indicates an expected call of DecodeBackend.
-func (mr *MockDriverConfigDecoderMockRecorder) DecodeBackend(arg0, backend any) *gomock.Call {
+func (mr *MockDriverConfigDecoderMockRecorder) DecodeBackend(arg0, backend, profile any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecodeBackend", reflect.TypeOf((*MockDriverConfigDecoder)(nil).DecodeBackend), arg0, backend)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecodeBackend", reflect.TypeOf((*MockDriverConfigDecoder)(nil).DecodeBackend), arg0, backend, profile)
 }
 
 // MockOrchestratorClientConfigDecoder is a mock of OrchestratorClientConfigDecoder interface.

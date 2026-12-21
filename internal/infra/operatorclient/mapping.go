@@ -184,6 +184,8 @@ func mapHistoryEvent(ev *operator.HistoryEvent) execution.HistoryEvent {
 			ToolSubject:      mo.PointerToOption(p.Subject),
 			Text:             mo.PointerToOption(p.Text),
 			ToolName:         mo.PointerToOption(p.Tool),
+			ToolServer:       mo.PointerToOption(p.ToolServer),
+			ToolOutput:       mo.PointerToOption(p.ToolOutput),
 			ToolCallID:       mo.PointerToOption(p.ToolId),
 			Workflow:         mapHistoryWorkflow(p.Workflow),
 		},

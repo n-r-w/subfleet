@@ -122,6 +122,42 @@ func TestCommitTurnAfterWorkflow(t *testing.T) {
 	views, err := queries.ReadSessions(t.Context(), "orch-1", view.LocalID)
 	require.NoError(t, err)
 	require.Equal(t, []delegation.View{current}, views)
+
+	// Arrange a failed tool result with a different normalized payload and original diagnostic text.
+	output := accepted
+	output.View = current
+	output.View.Version.Revision++
+	output.Event = execution.Output
+	output.Progress = execution.Progress{
+		Kind:       execution.ToolResult,
+		Text:       `{"raw":"tool failed"}`,
+		Tool:       "workflow_inspect",
+		ToolServer: "subfleet",
+		ToolOutput: "tool failed\n ",
+		ToolID:     "native",
+		Subject:    "",
+		Args:       nil,
+		Failed:     true,
+	}
+
+	// Act by committing the observation and reading the new event through history inspection.
+	upper, err := repo.CommitTurn(t.Context(), output)
+	require.NoError(t, err)
+	tail, err := queries.ReadWebEventPage(t.Context(), webmonitor.WebEventQuery{
+		ID:    view.ID,
+		After: current.LastSeq,
+		Upper: upper,
+		Limit: 10,
+	})
+
+	// Assert the normalized text survives without changing the original tool evidence.
+	require.NoError(t, err)
+	require.Len(t, tail, 1)
+	require.Equal(t, mo.Some(output.Progress.Tool), tail[0].Facts.ToolName)
+	require.Equal(t, mo.Some(output.Progress.ToolServer), tail[0].Facts.ToolServer)
+	require.Equal(t, mo.Some(output.Progress.ToolOutput), tail[0].Facts.ToolOutput)
+	require.Equal(t, mo.Some(output.Progress.Text), tail[0].Facts.Text)
+	require.Equal(t, mo.Some(true), tail[0].Facts.Failed)
 }
 
 // TestStaleExecutionRejectsCurrentCursor verifies an up-to-date cursor cannot authorize an old execution.

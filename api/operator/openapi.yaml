@@ -2335,6 +2335,16 @@ components:
           type: string
           x-omitzero: true
           x-omitempty: false
+        tool_server:
+          type: string
+          description: Canonical MCP server, when known.
+          x-omitzero: true
+          x-omitempty: false
+        tool_output:
+          type: string
+          description: Normalized tool payload, when different from the raw text.
+          x-omitzero: true
+          x-omitempty: false
         tool_id:
           type: string
           description: Identifies an invocation and its result within a turn.
@@ -2866,6 +2876,8 @@ components:
           type: string
         tool_name:
           type: string
+        tool_server:
+          type: string
         tool_state:
           $ref: '#/components/schemas/TranscriptToolState'
         text:
@@ -2880,6 +2892,8 @@ components:
             $ref: '#/components/schemas/TranscriptToolArgument'
         workflow:
           $ref: '#/components/schemas/WorkflowEvent'
+        workflow_call:
+          $ref: '#/components/schemas/WorkflowCall'
         subagent:
           $ref: '#/components/schemas/TranscriptSubagentCall'
       description: One projected semantic transcript entry.
@@ -3427,6 +3441,8 @@ components:
         call_id:
           type: string
         tool:
+          type: string
+        tool_server:
           type: string
         target_id:
           type: string
@@ -4573,6 +4589,11 @@ components:
           $ref: '#/components/schemas/WebSessionOutcome'
         workflow:
           $ref: '#/components/schemas/WorkflowEvent'
+        workflow_call:
+          $ref: '#/components/schemas/WorkflowCall'
+        hidden:
+          type: boolean
+          description: Server-side visibility decision; hidden items retain their cursor for pagination.
     WebTaskCard:
       type: object
       required:
@@ -4848,6 +4869,96 @@ components:
           type: string
         revision:
           type: string
+    WorkflowCall:
+      type: object
+      required:
+        - op
+        - state
+      properties:
+        op:
+          $ref: '#/components/schemas/WorkflowCallOp'
+        state:
+          $ref: '#/components/schemas/WorkflowCallState'
+        run_id:
+          type: string
+        workflow_id:
+          type: string
+        stage_id:
+          type: string
+        stage_summary:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        run_status:
+          type: string
+        reason:
+          type: string
+        successor_id:
+          type: string
+        cwd:
+          type: string
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowCallRun'
+          x-omitzero: true
+          x-omitempty: false
+        workflows:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowCallDefinition'
+          x-omitzero: true
+          x-omitempty: false
+        error_text:
+          type: string
+        raw_result:
+          type: string
+      description: Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
+    WorkflowCallDefinition:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+        description:
+          type: string
+      description: An available workflow definition.
+    WorkflowCallOp:
+      type: string
+      enum:
+        - workflow_inspect
+        - workflow_find
+        - workflow_list
+    WorkflowCallRun:
+      type: object
+      required:
+        - run_id
+        - workflow_id
+        - stage_id
+        - cwd
+      properties:
+        run_id:
+          type: string
+        workflow_id:
+          type: string
+        stage_id:
+          type: string
+        cwd:
+          type: string
+        description:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+      description: A candidate returned by a read-only workflow search.
+    WorkflowCallState:
+      type: string
+      enum:
+        - pending
+        - succeeded
+        - failed
     WorkflowError:
       type: object
       required:

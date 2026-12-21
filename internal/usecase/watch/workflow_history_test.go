@@ -21,6 +21,8 @@ func testWorkflowHistoryEvent(seq int64, ev *workflow.Event) execution.HistoryEv
 		Kind:         execution.WorkflowEvent,
 		CreatedAt:    ev.CreatedAt,
 		Facts: execution.HistoryFacts{
+			ToolServer:       mo.None[string](),
+			ToolOutput:       mo.None[string](),
 			StoppedBy:        mo.None[string](),
 			BackendID:        mo.None[string](),
 			PaneScreen:       mo.None[string](),

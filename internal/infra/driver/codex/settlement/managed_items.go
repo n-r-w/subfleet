@@ -87,13 +87,15 @@ func (t *ObservedTurn) reasoningDelta(frame framing.Envelope) (string, execution
 	}
 	t.reasoning[part.ID] = cursor
 	return part.ID, execution.Progress{
-		Kind:    execution.Thinking,
-		Text:    text,
-		Tool:    "",
-		ToolID:  "",
-		Subject: "",
-		Args:    nil,
-		Failed:  false,
+		ToolServer: "",
+		ToolOutput: "",
+		Kind:       execution.Thinking,
+		Text:       text,
+		Tool:       "",
+		ToolID:     "",
+		Subject:    "",
+		Args:       nil,
+		Failed:     false,
 	}, true
 }
 

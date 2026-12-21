@@ -63,7 +63,7 @@ func readHistory(t *testing.T, db *sql.DB) []schemaVersion {
 
 func requireAppliedMigrations(t *testing.T, history []schemaVersion) {
 	t.Helper()
-	const latest = 21
+	const latest = 22
 	require.Len(t, history, latest+1)
 	for id, version := range history {
 		require.Equal(t, schemaVersion{
@@ -277,6 +277,12 @@ func TestUpgradeManagedMembership(t *testing.T) {
 	require.NoError(t, db.Reader.QueryRowContext(t.Context(),
 		"SELECT interrupted_answer_id FROM managed_events WHERE owner='orch-1'").Scan(&target))
 	require.True(t, target.IsNone())
+	// Assert the event gains nullable canonical fields without changing the existing row.
+	var server, output mo.Option[string]
+	require.NoError(t, db.Reader.QueryRowContext(t.Context(),
+		"SELECT tool_server,tool_output FROM managed_events WHERE owner='orch-1'").Scan(&server, &output))
+	require.True(t, server.IsNone())
+	require.True(t, output.IsNone())
 }
 
 // TestOpenUpgradesExecutionRevision checks that an existing history remains usable across migration.

@@ -154,13 +154,15 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 		writeFault: nil,
 	}
 	progress := execution.Progress{
-		Kind:    execution.Text,
-		Text:    "partial output",
-		Tool:    "",
-		ToolID:  "",
-		Subject: "",
-		Args:    nil,
-		Failed:  false,
+		ToolServer: "",
+		ToolOutput: "",
+		Kind:       execution.Text,
+		Text:       "partial output",
+		Tool:       "",
+		ToolID:     "",
+		Subject:    "",
+		Args:       nil,
+		Failed:     false,
 	}
 	gomock.InOrder(
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {

@@ -169,13 +169,15 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]execution.
 		*progress = append(
 			*progress,
 			execution.Progress{
-				Kind:    execution.Thinking,
-				Text:    r.Thinking,
-				Tool:    "",
-				ToolID:  "",
-				Subject: "",
-				Args:    nil,
-				Failed:  false,
+				ToolServer: "",
+				ToolOutput: "",
+				Kind:       execution.Thinking,
+				Text:       r.Thinking,
+				Tool:       "",
+				ToolID:     "",
+				Subject:    "",
+				Args:       nil,
+				Failed:     false,
 			},
 		)
 	}
@@ -203,26 +205,30 @@ func (c *checkpoint) applyPlanner(r recordBody, at int64, progress *[]execution.
 			"CommandLine", "command", "Path", "file_path", "path", "symbol_query", "query", "url", "ToolName",
 		)
 		*progress = append(*progress, execution.Progress{
-			Kind:    execution.ToolCall,
-			Text:    "",
-			Tool:    call.Name,
-			ToolID:  id,
-			Subject: subject,
-			Args:    args,
-			Failed:  false,
+			ToolServer: "",
+			ToolOutput: "",
+			Kind:       execution.ToolCall,
+			Text:       "",
+			Tool:       call.Name,
+			ToolID:     id,
+			Subject:    subject,
+			Args:       args,
+			Failed:     false,
 		})
 	}
 	if text != "" {
 		*progress = append(
 			*progress,
 			execution.Progress{
-				Kind:    execution.Text,
-				Text:    text,
-				Tool:    "",
-				ToolID:  "",
-				Subject: "",
-				Args:    nil,
-				Failed:  false,
+				ToolServer: "",
+				ToolOutput: "",
+				Kind:       execution.Text,
+				Text:       text,
+				Tool:       "",
+				ToolID:     "",
+				Subject:    "",
+				Args:       nil,
+				Failed:     false,
 			},
 		)
 		if len(r.Calls) == 0 && strings.TrimSpace(text) != "" {
@@ -245,13 +251,15 @@ func (c *checkpoint) applySystemError(r recordBody, progress *[]execution.Progre
 		*progress = append(
 			*progress,
 			execution.Progress{
-				Kind:    execution.Diagnostic,
-				Text:    detail,
-				Tool:    "",
-				ToolID:  "",
-				Subject: "",
-				Args:    nil,
-				Failed:  false,
+				ToolServer: "",
+				ToolOutput: "",
+				Kind:       execution.Diagnostic,
+				Text:       detail,
+				Tool:       "",
+				ToolID:     "",
+				Subject:    "",
+				Args:       nil,
+				Failed:     false,
 			},
 		)
 		return false

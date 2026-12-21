@@ -157,13 +157,15 @@ func TestWorkbenchDirectories(t *testing.T) {
 
 func replyDelta(text string) uc.DriverEvent {
 	event := uc.NewOutputEvent(1, execution.Progress{
-		Kind:    execution.Text,
-		Text:    text,
-		Tool:    "",
-		ToolID:  "",
-		Subject: "",
-		Args:    nil,
-		Failed:  false,
+		ToolServer: "",
+		ToolOutput: "",
+		Kind:       execution.Text,
+		Text:       text,
+		Tool:       "",
+		ToolID:     "",
+		Subject:    "",
+		Args:       nil,
+		Failed:     false,
 	}).ForAttempt(1)
 	event.Delta, event.ItemID = true, "reply"
 	return event
@@ -1114,13 +1116,15 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 		inject(`DROP TRIGGER reject_controls`)
 		// Act with a failed native tool whose name resembles a verified delegation action.
 		native := execution.Progress{
-			Kind:    execution.ToolResult,
-			Text:    "validation detail",
-			Tool:    delegation.Wait,
-			ToolID:  "native-only",
-			Subject: "other tool",
-			Args:    map[string]any{"key": "value"},
-			Failed:  true,
+			ToolServer: "foreign",
+			ToolOutput: "validation detail\n ",
+			Kind:       execution.ToolResult,
+			Text:       `{"error":"validation detail"}`,
+			Tool:       delegation.Wait,
+			ToolID:     "native-only",
+			Subject:    "other tool",
+			Args:       map[string]any{"key": "value"},
+			Failed:     true,
 		}
 		require.NoError(t, uc.NewOutputEvent(1, native).ForAttempt(1).Publish(ctx, open.events))
 		require.NoError(t, barrier(uc.TurnAccepted))

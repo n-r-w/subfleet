@@ -129,8 +129,9 @@ func (s *Stream) ObserveRecord(ctx context.Context, t *Transport, record framing
 	}
 	switch record.Type {
 	case framing.EventMessageEnd:
-		for _, progress := range s.settlement.Observe(record) {
-			if err := s.emit(ctx, t, executionuc.NewOutputEvent(t.epoch, progress)); err != nil {
+		outputs := s.settlement.Observe(record)
+		for i := range outputs {
+			if err := s.emit(ctx, t, executionuc.NewOutputEvent(t.epoch, outputs[i])); err != nil {
 				return err
 			}
 		}

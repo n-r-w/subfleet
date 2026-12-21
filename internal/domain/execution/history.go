@@ -46,6 +46,10 @@ type HistoryFacts struct {
 	Text mo.Option[string]
 	// ToolName holds the name of an invoked tool.
 	ToolName mo.Option[string]
+	// ToolServer holds the canonical MCP server when recorded.
+	ToolServer mo.Option[string]
+	// ToolOutput holds the normalized payload separately from raw Text.
+	ToolOutput mo.Option[string]
 	// ToolCallID holds the driver-reported correlation ID for a tool call.
 	ToolCallID mo.Option[string]
 	// ToolSubject holds a concise target or summary for the tool call.

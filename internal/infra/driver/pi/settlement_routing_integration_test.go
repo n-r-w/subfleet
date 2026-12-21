@@ -53,7 +53,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 				obs++
 				return []execution.Progress{{
 					Kind: execution.Text, Text: fmt.Sprintf("h%d-r%d-o%d", inst, resets, obs),
-					Tool: "", ToolID: "", Subject: "", Args: nil, Failed: false,
+					Tool: "", ToolID: "", Subject: "", Args: nil, Failed: false, ToolServer: "", ToolOutput: "",
 				}}
 			},
 			Settle: func(*bool) submission.SettlementResult {

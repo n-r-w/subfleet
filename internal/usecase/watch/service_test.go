@@ -209,6 +209,8 @@ func testTextHistoryEvent(at time.Time, seq int64, text string) execution.Histor
 		Seq:          seq,
 		SessionID:    "sf-1",
 		Facts: execution.HistoryFacts{
+			ToolServer:       mo.None[string](),
+			ToolOutput:       mo.None[string](),
 			StoppedBy:        mo.None[string](),
 			BackendID:        mo.None[string](),
 			PaneScreen:       mo.None[string](),

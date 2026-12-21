@@ -832,6 +832,10 @@ export interface components {
             kind?: components["schemas"]["HistoryOutputKind"];
             text?: string;
             tool?: string;
+            /** @description Canonical MCP server, when known. */
+            tool_server?: string;
+            /** @description Normalized tool payload, when different from the raw text. */
+            tool_output?: string;
             /** @description Identifies an invocation and its result within a turn. */
             tool_id?: string;
             /** @description The recorded command, path, or other concise subject of the tool call. */
@@ -1067,12 +1071,14 @@ export interface components {
             event_kind?: string;
             outcome?: string;
             tool_name?: string;
+            tool_server?: string;
             tool_state?: components["schemas"]["TranscriptToolState"];
             text?: string;
             detail?: string;
             result?: string;
             tool_args?: components["schemas"]["TranscriptToolArgument"][];
             workflow?: components["schemas"]["WorkflowEvent"];
+            workflow_call?: components["schemas"]["WorkflowCall"];
             subagent?: components["schemas"]["TranscriptSubagentCall"];
         };
         /**
@@ -1305,6 +1311,7 @@ export interface components {
             delta?: boolean;
             call_id?: string;
             tool?: string;
+            tool_server?: string;
             target_id?: string;
             error?: string;
         };
@@ -1790,6 +1797,9 @@ export interface components {
             prompt_number?: number;
             outcome?: components["schemas"]["WebSessionOutcome"];
             workflow?: components["schemas"]["WorkflowEvent"];
+            workflow_call?: components["schemas"]["WorkflowCall"];
+            /** @description Server-side visibility decision; hidden items retain their cursor for pagination. */
+            hidden?: boolean;
         };
         WebTaskCard: {
             /** @description Membership in the requested grouping, assigned before pagination. */
@@ -1899,6 +1909,44 @@ export interface components {
             configuration: string;
             revision: string;
         };
+        /** @description Projection of a read-only Subfleet workflow invocation, not a lifecycle event. */
+        WorkflowCall: {
+            op: components["schemas"]["WorkflowCallOp"];
+            state: components["schemas"]["WorkflowCallState"];
+            run_id?: string;
+            workflow_id?: string;
+            stage_id?: string;
+            stage_summary?: string;
+            /** Format: int64 */
+            revision?: number;
+            run_status?: string;
+            reason?: string;
+            successor_id?: string;
+            cwd?: string;
+            runs?: components["schemas"]["WorkflowCallRun"][];
+            workflows?: components["schemas"]["WorkflowCallDefinition"][];
+            error_text?: string;
+            raw_result?: string;
+        };
+        /** @description An available workflow definition. */
+        WorkflowCallDefinition: {
+            id: string;
+            description?: string;
+        };
+        /** @enum {string} */
+        WorkflowCallOp: "workflow_inspect" | "workflow_find" | "workflow_list";
+        /** @description A candidate returned by a read-only workflow search. */
+        WorkflowCallRun: {
+            run_id: string;
+            workflow_id: string;
+            stage_id: string;
+            cwd: string;
+            description?: string;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        /** @enum {string} */
+        WorkflowCallState: "pending" | "succeeded" | "failed";
         /** @description A workflow operation that failed, with its known ownership and original diagnostic. */
         WorkflowError: {
             /** Format: date-time */
