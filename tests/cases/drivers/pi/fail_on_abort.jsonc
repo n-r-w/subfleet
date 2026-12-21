@@ -16,6 +16,9 @@
     // Assert that stop returns the failed outcome rather than claiming cancellation.
     {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": false, "structured": {"outcome": "failed"}}}},
     {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"result-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"result-retained","kind":"verify","handler":"Verify","request":{"actual":"{{steps.result-status.response}}","mode":"partial","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"failed"}]}}}},
     {"id": "history", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT kind||':'||json_extract(payload_json,'$.text') FROM session_events WHERE json_extract(payload_json,'$.kind')='diagnostic' ORDER BY seq"}},
     // Assert that history preserves both diagnostics, but only the original provider failure settles the turn.
     {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["output:provider failed!\nsecond line.", "output:Request aborted by caller!\nprovider canceled."]}}},
@@ -25,6 +28,6 @@
     {"id": "peer-released", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.peer.response.cwd}}", "await_release": true, "inspect_commands": true}},
     {"id": "check-peer-released", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.peer-released.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 1, "launches": 1}}}
   ],
-  // Assert that wait returns the failed outcome.
-  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}
+  // Assert that wait reports inactivity after stop delivered the failed outcome.
+  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [], "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}
 }

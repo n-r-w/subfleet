@@ -23,7 +23,10 @@
     {"id":"unconfirmed","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
     {"id":"check-unconfirmed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unconfirmed.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}},
+    {"id":"check-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"preserved-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"preserved-retained","kind":"verify","handler":"Verify","request":{"actual":"{{steps.preserved-status.response}}","mode":"partial","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}},
     // Assert the original turn is unchanged and no fictitious second answer was created.
     {"id":"previous","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||outcome||':'||response FROM turn_results ORDER BY prompt_number"}},
     {"id":"check-previous","kind":"verify","handler":"Verify","request":{"actual":"{{steps.previous.response}}","expected":{"values":["1:completed:original"]}}},
@@ -34,6 +37,6 @@
     {"id":"order","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_finished') ORDER BY seq"}},
     {"id":"check-order","kind":"verify","handler":"Verify","request":{"actual":"{{steps.order.response}}","expected":{"values":["1:input_sent","1:turn_accepted","1:output","1:turn_finished","2:input_sent","2:submission_failed"]}}}
   ],
-  // Assert that wait returns the canceled follow-up, not the original answer.
-  "assert": {"code":"OK","response_from_step":"preserved","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}
+  // Assert that wait reports the consumed canceled follow-up as inactive rather than replaying the old answer.
+  "assert": {"code":"OK","response_from_step":"preserved","response":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}
 }

@@ -20,9 +20,10 @@
     // Act while the acknowledged first answer is superseded by a pending send.
     {"id":"pending-status","kind":"action","handler":"CallMCP","request":{"client":"stopper","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     {"id":"check-pending","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pending-status.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"shutdown","status":"starting"}]}}}},
-    {"id":"waiter","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"waiter"}},
-    {"id":"waiting","kind":"action","handler":"BeginMCP","request":{"client":"waiter","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    // Act by stopping from a separate connection before acknowledgment.
+    {"id":"waiter","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"waiter","observe_progress":true}},
+    {"id":"waiting","kind":"action","handler":"BeginMCP","request":{"client":"waiter","tool":"subagent_wait","progress_token":"waiting-on-candidate","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"waiter-ready","kind":"verify","handler":"AwaitMCPProgress","request":{"client":"waiter","token":"waiting-on-candidate"}},
+    // Act by stopping from a separate connection after the wait observes the pending attempt.
     {"id": "stop", "kind": "action", "handler": "CallMCP", "request": {"client": "stopper", "tool": "subagent_stop", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_id": "sf-1"}}},
     // Assert that stop settles the follow-up, the pending send reports uncertainty, and the peer is released without abort or a second saved result.
     {"id": "check-stop", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.stop.response}}", "expected": {"is_error": false, "structured": {"outcome": "stopped"}}}},
@@ -32,9 +33,11 @@
     {"id": "check-history", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.history.response}}", "expected": {"values": ["input_sent:-:-", "submission_failed:submission_uncertain:1"]}}},
     {"id": "pending-diagnostic", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed' AND prompt_number=2 ORDER BY seq"}},
     {"id": "check-pending-diagnostic", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.pending-diagnostic.response}}", "expected": {"values": [{"$matches": "submission_uncertain:1:wait for Pi prompt acknowledgment or drain: context canceled"}]}}},
-    // Assert that the waiting parent observes B’s cancellation.
+    // Assert that the blocked wait wakes and sees the canceled attempt as inactive.
     {"id":"wake","kind":"action","handler":"FinishMCP","request":{"client":"waiter"}},
-    {"id":"check-wake","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wake.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}},
+    {"id":"check-wake","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wake.response}}","expected":{"is_error":false,"structured":{"results": [], "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}},
+    // Assert the parent attribution and delivery marker are on the stopped candidate.
+    {"id":"stop-attribution","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT attempt_id||':'||stopped_by||':'||(delivered_at_ms IS NOT NULL) FROM execution_attempts WHERE session_id='sf-1' AND stopped_by IS NOT NULL","expected":{"values":["2:parent:1"]}}},
     // Assert cancellation and delivery uncertainty coexist on the same candidate, not the prior answer.
     {"id":"attempt","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT a.attempt_id||':'||a.phase||':'||e.kind FROM execution_attempts a JOIN session_events e ON e.session_id=a.session_id AND e.seq=a.evidence_seq ORDER BY a.attempt_id"}},
     {"id":"check-attempt","kind":"verify","handler":"Verify","request":{"actual":"{{steps.attempt.response}}","expected":{"values":["1:acknowledged:turn_accepted","2:canceled:submission_failed"]}}},
@@ -52,5 +55,5 @@
     {"id": "check-no-replay", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.no-replay.response}}", "expected": {"gone": true, "submissions": 2, "aborts": 0, "launches": 1}}}
   ],
   // Assert that the canceled follow-up still shadows the preserved answer after restart.
-  "assert": {"code": "OK", "response_from_step": "reopened", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome":"stopped","stopped_by":"parent"}]}}}
+  "assert": {"code": "OK", "response_from_step": "reopened", "response": {"is_error": false, "structured": {"results": [], "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}
 }

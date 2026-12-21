@@ -33,7 +33,9 @@
     // Assert that the recovered bridge reads the stored suspended session.
     {"id":"check-status-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.status-after.response}}","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","subagent":"worker","description":"resumable","status":"suspended","outcome":"completed"}]}}}},
     {"id":"wait-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-wait-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-after.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"first answer"}]}}}},
+    {"id":"check-wait-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-after.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"wait-after-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'","expected":{"values":["completed:first answer"]}}},
     // Act by resuming the suspended session with send over the same stdio bridge.
     {"id":"send-after","kind":"action","handler":"CallMCP","request":{"client":"stdio","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner-1.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resumed follow-up"}}},
     {"id":"check-send-after","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-after.response}}","expected":{"is_error":false,"structured":{}}}},

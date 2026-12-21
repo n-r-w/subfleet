@@ -56,18 +56,18 @@
     {"id": "empty-gate", "kind": "prepare", "handler": "PiGate", "request": {}},
     {"id": "empty-start", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "cwd": "{{steps.empty-gate.response.cwd}}", "description": "empty", "prompt": "fixture prompt"}}},
     {"id": "check-empty-start", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-start.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-4"}}}},
-    // One session is settled and the empty-response turn is still held by its fixture gate.
-    // Act by waiting in all and any modes with duplicate IDs and a mixture of settled and held work.
-    {"id": "partial-all", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-4", "sf-1"], "mode": "all", "timeout_seconds": 0.1}}},
-    // Assert that all times out with one deduplicated settled result and any returns that result without timing out.
-    {"id": "check-partial-all", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.partial-all.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}], "timed_out": true}}}},
-    {"id": "partial-any", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-4", "sf-1"], "mode": "any", "timeout_seconds": 2}}},
-    {"id": "check-partial-any", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.partial-any.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "failed"}]}}}},
+    // Arrange a mixed batch: the failed result is already delivered and the empty-response turn is held.
+    // Act by waiting on both sessions, with a duplicate inactive ID.
+    {"id": "mixed-timeout", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-4", "sf-1"], "timeout_seconds": 0.1}}},
+    // Assert that only the held turn counts toward the timeout and the inactive ID is deduplicated.
+    {"id": "check-mixed-timeout", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.mixed-timeout.response}}", "expected": {"is_error": false, "structured": {"results": [], "timed_out": true, "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}},
+
+
     // Act by releasing the held turn with an empty answer.
     {"id": "empty-release", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.empty-gate.response.cwd}}", "command": "empty"}},
-    {"id": "empty-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-4"], "timeout_seconds": 2}}},
+    {"id": "empty-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-4", "sf-1"], "timeout_seconds": 2}}},
     // Assert that empty text is a successful completion and is stored as empty rather than absent.
-    {"id": "check-empty-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-4", "outcome": "completed", "response": ""}]}}}},
+    {"id": "check-empty-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-4", "outcome": "completed", "response": ""}], "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}},
     {"id": "empty-status", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-4"}}},
     {"id": "check-empty-status", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-status.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-4", "subagent": "worker", "description": "empty", "status": "idle", "outcome": "completed"}]}}}},
     {"id": "empty-commit", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome || ':' || coalesce(response, '<null>') FROM turn_results WHERE session_id='sf-4'"}},

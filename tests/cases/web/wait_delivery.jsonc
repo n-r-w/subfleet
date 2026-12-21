@@ -1,0 +1,74 @@
+// Compare wait action facts across direct session SSE, snapshots and the Workbench task API.
+{
+  "name": "Monitor preserves historical wait results and operator stop",
+  "steps": [
+    // Arrange a managed root turn, with a delegated Pi caller that can start subagents.
+    {"id":"peer","kind":"prepare","handler":"PrepareManagedCodex","request":{"with_worker":true}},
+    {"id":"permit-nesting","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"worker: {","to":"worker: {agents: [worker], "}},
+    {"id":"install","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"action","handler":"OpenHistory","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready"}}}}},
+    {"id":"managed","kind":"prepare","handler":"ConnectManagedCodexMCP","request":{"client":"managed"}},
+    {"id":"send-root","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","images":[],"body":{"operation_id":"turn","text":"delta"}}},
+    {"id":"working","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"working","delivery":"acknowledged"}}}}},
+    {"id":"caller-project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"caller","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_start","arguments":{"orchestrator_token":"managed","subagent":"worker","cwd":"{{steps.caller-project.response.cwd}}","description":"delegated caller","prompt":"hold"}}},
+    {"id":"connect-caller","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"nested","session_id":"sf-1"}},
+    {"id":"nested-init","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"init","arguments":{}}},
+    // Act by producing and delivering one text answer, then producing an empty answer on a sibling.
+    {"id":"text-project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"text","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.text-project.response.cwd}}","description":"text child","prompt":"original response"}}},
+    {"id":"text-result","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
+    {"id":"check-text-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.text-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original response"}]}}}},
+    {"id":"empty-project","kind":"prepare","handler":"PiGate","request":{}},
+    {"id":"empty","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.empty-project.response.cwd}}","description":"empty child","prompt":"ignored"}}},
+    {"id":"release-empty","kind":"action","handler":"ReleasePi","request":{"cwd":"{{steps.empty-project.response.cwd}}","command":"empty"}},
+    // Arrange direct session SSE before the mixed wait is issued.
+    {"id":"before","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT last_event_seq FROM sessions WHERE id='sf-1'"}},
+    {"id":"open-live","kind":"action","handler":"OpenHistory","request":{"name":"live","request":{"method":"GET","path":"/api/v1/web/stream","raw_query":"session=sf-1","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.before.response.values.0}}"}}}},
+    // Act by delivering the empty result alongside the inactive target.
+    {"id":"empty-result","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"],"timeout_seconds":3}}},
+    {"id":"check-empty-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":""}],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
+    {"id":"empty-live","kind":"action","handler":"ReadHistory","request":{"name":"live","count":1,"event":"transcript_patches","match":{"data":{"actions":[{"tool":"subagent_wait","any":{"$absent":true},"targets":[{"local_id":"sf-1","inactive":true,"response":{"$absent":true},"outcome":{"$absent":true}},{"local_id":"sf-2","outcome":"completed","response":"","inactive":{"$absent":true}}]}]}}}},
+    {"id":"snapshot","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    {"id":"workbench-mixed","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"]}}},
+    // Assert the Workbench omits responses even on completed targets and does not expose a mode.
+    {"id":"check-workbench-mixed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.workbench-mixed.response}}","mode":"partial","expected":{"status":200,"body":{"timeline":[{"action":{"tool":"subagent_wait","any":{"$absent":true},"targets":[{"local_id":"sf-1","inactive":true,"response":{"$absent":true}},{"local_id":"sf-2","outcome":"completed","response":{"$absent":true}}]}}]}}}},
+    // Assert the session snapshot and live SSE preserve empty versus absent.
+    {"id":"check-snapshot-empty","kind":"verify","handler":"Verify","request":{"actual":"{{steps.snapshot.response.body.history.5.action}}","mode":"partial","expected":{"tool":"subagent_wait","any":{"$absent":true},"targets":[{"local_id":"sf-1","inactive":true,"response":{"$absent":true},"outcome":{"$absent":true}},{"local_id":"sf-2","outcome":"completed","response":"","inactive":{"$absent":true}}]}}},
+    {"id":"check-empty-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-live.response}}","expected":{"frames":[{"data":{"actions":["{{steps.snapshot.response.body.history.5.action}}"]}}]},"mode":"partial"}},
+    {"id":"disconnect","kind":"action","handler":"DisconnectHistory","request":{"name":"live"}},
+    // Act by changing the text child's current response, then reconnecting to the same parent session.
+    {"id":"change-text","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"later response"}}},
+    {"id":"later-text","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
+    {"id":"check-later-text","kind":"verify","handler":"Verify","request":{"actual":"{{steps.later-text.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"later response"}]}}}},
+    {"id":"new-snapshot","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    {"id":"reconnect","kind":"action","handler":"OpenHistory","request":{"name":"replayed","request":{"method":"GET","path":"/api/v1/web/stream","raw_query":"session=sf-1","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.empty-live.response.frames.0.id}}"}}}},
+    {"id":"replayed","kind":"action","handler":"ReadHistory","request":{"name":"replayed","count":1,"event":"transcript_patches","match":{"data":{"actions":{"$not_empty":true}}}}},
+    // Assert the historical text and empty result are unchanged in the new snapshot and reconnect replay.
+    {"id":"check-new-snapshot-body-history-2-action","kind":"verify","handler":"Verify","request":{"actual":"{{steps.new-snapshot.response.body.history.3.action}}","expected":{"tool":"subagent_wait","any":{"$absent":true},"targets":[{"local_id":"sf-1","outcome":"completed","response":"original response"}]},"mode":"partial"}},
+    {"id":"check-new-snapshot-body-history-4-action","kind":"verify","handler":"Verify","request":{"actual":"{{steps.new-snapshot.response.body.history.5.action}}","expected":"{{steps.snapshot.response.body.history.5.action}}"}},
+    {"id":"check-replayed-frames-0-data-actions-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replayed.response.frames.0.data.actions.1}}","expected":{"tool":"subagent_wait","any":{"$absent":true},"targets":[{"local_id":"sf-1","outcome":"completed","response":"original response"}]},"mode":"partial"}},
+    {"id":"check-replayed-frames-0-data-actions-3","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replayed.response.frames.0.data.actions.3}}","expected":"{{steps.snapshot.response.body.history.5.action}}"}},
+    // Arrange a running child, then stop it via the reviewed Operator HTTP stop scope.
+    {"id":"stop-child-project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
+    {"id":"stop-child","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.stop-child-project.response.cwd}}","description":"operator stop child","prompt":"hold"}}},
+    {"id":"scope","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","task":"{{steps.create.response.body.task_id}}","raw_query":"session_id=sf-4"}},
+    {"id":"check-scope","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope.response}}","expected":{"status":200,"body":{"available":true,"scope_token":{"$not_empty":true}}},"mode":"partial"}},
+    {"id":"operator-stop","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/stops","headers":{"Content-Type":"application/json"},"body":{"operation_id":"stop-child","task_id":"{{steps.create.response.body.task_id}}","session_id":"sf-4","scope_token":"{{steps.scope.response.body.scope_token}}"}}},
+    {"id":"check-operator-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.operator-stop.response}}","expected":{"status":202},"mode":"partial"}},
+    // Act by reading the stopped result twice through the nested MCP owner.
+    {"id":"user-stopped","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":3}}},
+    {"id":"check-user-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.user-stopped.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"stopped","stopped_by":"user"}]}}}},
+    {"id":"user-inactive","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":3}}},
+    {"id":"check-user-inactive","kind":"verify","handler":"Verify","request":{"actual":"{{steps.user-inactive.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-3"],"notice":{"$not_empty":true}}}}},
+    {"id":"stored-stop","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.stopped_by||':'||(a.delivered_at_ms IS NOT NULL) FROM turn_results r JOIN execution_attempts a ON a.session_id=r.session_id AND a.prompt_number=r.prompt_number WHERE r.session_id='sf-4'","expected":{"values":["stopped:user:1"]}}},
+    // Act by reading the current task timeline separate from session history.
+    {"id":"workbench","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"]}}}
+  ],
+  // Assert task history includes inactive facts without mode or responses.
+  "assert": {"code":"OK","response_from_step":"workbench","response_mode":"partial","response":{"status":200,"body":{"timeline":[{"action":{"tool":"subagent_wait","any":{"$absent":true},"targets":[{"local_id":"sf-3","inactive":true,"response":{"$absent":true}}]}}]}}}
+}

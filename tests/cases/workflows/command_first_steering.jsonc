@@ -43,6 +43,8 @@
     {"id":"send-steer","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-4","message":"probe:steer"}}},
     {"id":"check-send-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-steer.response}}","expected":{"is_error":false,"structured":{}}}},
     // Assert the old answer cannot settle a candidate. Only the transferred turn completes.
+    // Arrange a fully settled batch so this assertion does not depend on fixture scheduling.
+    {"id":"wait-settled","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT id||':'||outcome FROM sessions WHERE id IN ('sf-1','sf-2','sf-3','sf-4') AND outcome IS NOT NULL ORDER BY id","expected":{"values":["sf-1:failed","sf-2:failed","sf-3:failed","sf-4:completed"]}},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2","sf-3","sf-4"],"timeout_seconds":5}}},
     {"id":"check-wait","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"failed"},{"session_id":"sf-2","outcome":"failed"},{"session_id":"sf-3","outcome":"failed"},{"session_id":"sf-4","outcome":"completed","response":"probe:steer"}]}}}},
     {"id":"results","kind":"verify","handler":"CheckSQLite","request":{
@@ -105,6 +107,8 @@
     {"id":"check-resume-occupied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resume-occupied.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"resume-compete","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-2","message":"probe:resume"}}},
     {"id":"check-resume-compete","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resume-compete.response}}","expected":{"is_error":false,"structured":{}}}},
+    // Arrange a fully settled batch so this assertion does not depend on fixture scheduling.
+    {"id":"wait-resume-settled","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT id||':'||outcome FROM sessions WHERE id IN ('sf-1','sf-2') AND outcome IS NOT NULL ORDER BY id","expected":{"values":["sf-1:completed","sf-2:completed"]}},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"wait-resume","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2"],"timeout_seconds":5}}},
     {"id":"check-wait-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-resume.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"probe:resume"},{"session_id":"sf-2","outcome":"completed","response":"probe:resume"}]}}}},
     {"id":"activation-occupied","kind":"verify","handler":"ObserveDelivery","request":{"cwd":"{{steps.occupied.response.cwd}}"}},
@@ -130,6 +134,8 @@
     {"id":"check-next-overlap","kind":"verify","handler":"Verify","request":{"actual":"{{steps.next-overlap.response}}","expected":{"is_error":false,"structured":{}}}},
     {"id":"next-steer","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-4","message":"probe:next"}}},
     {"id":"check-next-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.next-steer.response}}","expected":{"is_error":false,"structured":{}}}},
+    // Arrange a fully settled batch so this assertion does not depend on fixture scheduling.
+    {"id":"wait-next-settled","kind":"await","handler":"CheckSQLite","request":{"sql":"SELECT id||':'||outcome FROM sessions WHERE id IN ('sf-1','sf-2','sf-3','sf-4') AND outcome IS NOT NULL ORDER BY id","expected":{"values":["sf-1:completed","sf-2:completed","sf-3:completed","sf-4:completed"]}},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"wait-next","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1","sf-2","sf-3","sf-4"],"timeout_seconds":5}}},
     {"id":"check-wait-next","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-next.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"probe:next"},{"session_id":"sf-2","outcome":"completed","response":"probe:next"},{"session_id":"sf-3","outcome":"completed","response":"probe:next"},{"session_id":"sf-4","outcome":"completed","response":"probe:next"}]}}}},
     {"id":"reference-occupied","kind":"verify","handler":"ObserveDelivery","request":{"cwd":"{{steps.occupied.response.cwd}}"}},

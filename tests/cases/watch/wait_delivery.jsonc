@@ -1,0 +1,26 @@
+// Watch renders the wait facts recorded by a Pi session without showing its legacy arguments.
+{
+  "name": "Watch renders inactive waits and operator stop attribution",
+  "steps": [
+    // Arrange a gated Pi turn that emits native MCP transcript events.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"project","kind":"prepare","handler":"PiGate","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Wait history","prompt":"Inspect wait outcomes"}}},
+    // Act by releasing the transcript and opening watch after the daemon has committed it.
+    {"id":"native-waits","kind":"action","handler":"ReleasePi","request":{"cwd":"{{steps.project.response.cwd}}","command":"wait-history"}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.start.response.structured.session_id}}"],"timeout_seconds":2}}},
+    {"id":"terminal","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
+    // Assert the collapsed transcript distinguishes an operator stop from an inactive follow-up wait.
+    {"id":"collapsed","kind":"await","handler":"CheckWatchScreen","request":{"contains":["WAIT_HISTORY_READY","sf-stopped: stopped by user","sf-stopped: inactive"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by expanding tool details.
+    {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
+    // Assert the visible details include attribution and inactive IDs, without displaying the old mode.
+    {"id":"expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["sf-stopped: stopped by user","Inactive: sf-stopped"],"absent":["Mode:"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}}
+  ],
+  // Assert the fixture turn itself returned a successful answer.
+  "assert":{"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"WAIT_HISTORY_READY"}]}}}
+}

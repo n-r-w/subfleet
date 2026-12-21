@@ -39,7 +39,9 @@
     {"id":"first-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":2,"gone":true,"remove_definition":true},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"other-alive","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.other.response.cwd}}","sessions":2,"gone":false,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"other-preserved","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.other-token.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-other-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.other-preserved.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"other answer"}]}}}},
+    {"id":"check-other-preserved","kind":"verify","handler":"Verify","request":{"actual":"{{steps.other-preserved.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"other-preserved-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-2'","expected":{"values":["completed:other answer"]}}},
     // Act by sending a child-holding follow-up to reopen the first conversation.
     {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"hold child"}}},
     // Assert that the cold send is accepted.
@@ -49,7 +51,10 @@
     // Assert that stop settles the turn as stopped and releases the pane, signaling its child.
     {"id":"check-active-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
     {"id":"stopped","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"stopped-status","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"stopped-retained","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped-status.response}}","mode":"partial","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}},
+    {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stopped.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
     {"id":"cold-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":2,"gone":true,"child_signaled":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":5},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}},
     // Assert that the peer records only the expected prompts and Escapes, and the first owner's history preserves each turn boundary.
@@ -62,6 +67,6 @@
     {"id":"check-other-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.other-stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
     {"id":"all-gone","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.other.response.cwd}}","sessions":1,"gone":true,"remove_definition":false},"retry":{"timeout_ms":2000,"interval_ms":20,"max_attempts":100}}
   ],
-  // Assert that the first owner's wait after stopping the reopened turn returned a stopped outcome.
-  "assert": {"code":"OK","response_from_step":"stopped","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}
+  // Assert that the first owner's stopped turn is inactive.
+  "assert": {"code":"OK","response_from_step":"stopped","response":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}
 }

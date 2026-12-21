@@ -30,8 +30,10 @@
     {"id": "check-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.results.response}}", "expected": {"values": ["1:completed:first"]}}},
     {"id": "peer", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.a.response.cwd}}", "await_release": true, "inspect_commands": true, "inspect_launch_settings": true}},
     {"id": "check-peer", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.peer.response}}", "expected": {"gone": true, "submissions": 1, "aborts": 0, "launches": 1, "launch_settings": {"model": "fixture-model", "native_probes": 0, "version_probes": 2}}}},
-    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}}
+    {"id": "result", "kind": "action", "handler": "CallMCP", "request": {"client": "conn", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.init.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": 2}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"result-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'","expected":{"values":["completed:first"]}}}
   ],
-  // Assert that wait still returns the first answer.
-  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "first"}]}}}
+  // Assert that a refused follow-up does not make the first result readable again.
+  "assert": {"code": "OK", "response_from_step": "result", "response": {"is_error": false, "structured": {"results": [], "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}
 }

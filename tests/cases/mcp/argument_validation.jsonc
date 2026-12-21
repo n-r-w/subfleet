@@ -31,7 +31,7 @@
     {"id":"wrong-case","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","prompt":"private-task","cwd":"{{steps.workspace.response.cwd}}","Description":"private-summary"},"private":["Description","private-task","private-summary"]}},
     // Assert strict rejection; the final session list also rules out automatic correction.
     {"id":"check-wrong-case","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong-case.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    // Act with a missing token, an unknown key, an invalid enum, a bad array item and a nonpositive timeout.
+    // Act with a missing token, an unknown key, the removed argument in mixed case, a bad array item and a nonpositive timeout.
     {"id":"combined","kind":"action","handler":"CallMCP","request":{"client":"a","tool":"subagent_wait","arguments":{"private-extra":"private-value","Mode":"private-mode","timeout_seconds":-923,"session_ids":[{"private-id":true}]},"private":["Mode","private-extra","private-value","private-mode","-923","private-id"]}},
     // Assert that even combined guidance discloses no request data.
     {"id":"check-combined","kind":"verify","handler":"Verify","request":{"actual":"{{steps.combined.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
@@ -55,7 +55,7 @@
     {"id": "owner", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "init", "arguments": {}}},
     {"id": "valid", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_start", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "subagent": "worker", "prompt": "first", "cwd": "{{steps.workspace.response.cwd}}", "description": "test"}}},
     {"id": "check-valid", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.valid.response}}", "expected": {"is_error": false, "structured": {"session_id": "sf-1"}}}},
-    // Act by varying the IDs, mode and timeout on authenticated wait calls.
+    // Act by varying the IDs and timeout and supplying the removed mode on authenticated wait calls.
     {"id": "wait-missing-ids", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}"}}},
     // Assert that malformed requests and invalid values return tool errors.
     {"id": "check-wait-missing-ids", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-missing-ids.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
@@ -67,9 +67,9 @@
     {"id": "check-wait-id-type", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-id-type.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "wait-null-ids", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": null}}},
     {"id": "check-wait-null-ids", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-null-ids.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
-    {"id": "wait-invalid-mode", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "mode": ""}}},
+    {"id": "wait-invalid-mode", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "mode": "all"}}},
     {"id": "check-wait-invalid-mode", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-invalid-mode.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
-    {"id": "wait-unknown-mode", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "mode": "first"}}},
+    {"id": "wait-unknown-mode", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "mode": "any"}}},
     {"id": "check-wait-unknown-mode", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-unknown-mode.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},
     {"id": "wait-timeout-type", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1"], "timeout_seconds": "1"}}},
     {"id": "check-wait-timeout-type", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.wait-timeout-type.response}}", "expected": {"is_error": true, "structured": {"error": {"$not_empty":true}}}}},

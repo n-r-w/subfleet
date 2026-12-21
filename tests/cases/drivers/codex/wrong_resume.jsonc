@@ -22,12 +22,14 @@
     // Assert that send is refused, the new peer never receives a turn request, and the foreign thread ID is retained in the launch failure.
     {"id":"check-wrong","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"previous-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'","expected":{"values":["completed:previous"]}}},
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     {"id":"released","kind":"verify","handler":"ObserveCodex","request":{"cwd":"{{steps.a.response.cwd}}"}},
     {"id":"check-released","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","expected":{"gone":true,"requests":["initialize","initialized","thread/start","turn/start","initialize","initialized","thread/resume"]}}},
     {"id":"diagnosis","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.failure.code')||':'||json_extract(payload_json,'$.failure.uncertain')||':'||json_extract(payload_json,'$.failure.message') FROM session_events WHERE kind='submission_failed'"}},
     {"id":"check-diagnosis","kind":"verify","handler":"Verify","request":{"actual":"{{steps.diagnosis.response}}","expected":{"values":[{"$matches":"^launch_failed:0:.*thread/resume.*foreign-thread"}]}}}
   ],
-  // Assert that wait still returns the previous answer.
-  "assert": {"code":"OK","response_from_step":"previous","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"previous"}]}}}
+  // Assert that the prior result stays inactive after the follow-up fails.
+  "assert": {"code":"OK","response_from_step":"previous","response":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}
 }

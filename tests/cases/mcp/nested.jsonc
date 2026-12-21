@@ -110,7 +110,10 @@
     {"id":"check-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
     // Assert grant removal does not change ownership of the stopped child.
     {"id":"owned-wait","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-owned","kind":"verify","handler":"Verify","request":{"actual":"{{steps.owned-wait.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}},
+    {"id":"check-owned","kind":"verify","handler":"Verify","request":{"actual":"{{steps.owned-wait.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"owned-wait-status","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"owned-wait-retained","kind":"verify","handler":"Verify","request":{"actual":"{{steps.owned-wait-status.response}}","mode":"partial","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}},
     // Act by resuming the child with the original delegated owner after grant removal.
     {"id":"resume","kind":"action","handler":"CallMCP","request":{"client":"children","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_id":"sf-1","message":"resume after revocation"}}},
     {"id":"check-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resume.response}}","expected":{"is_error":false,"structured":{}}}},
@@ -144,9 +147,11 @@
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
     {"id":"remove-worker","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  worker: {backend: pi, description: Worker, agents: []}\n","to":""}},
     {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
-    // Assert the recovered bridge can still read its own child's answer but cannot discover or launch work.
+    // Assert the recovered bridge sees its own child as inactive but cannot discover or launch work.
     {"id":"recovered","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    {"id":"check-recovered","kind":"verify","handler":"Verify","request":{"actual":"{{steps.recovered.response}}","expected":"{{steps.answer.response}}"}},
+    {"id":"check-recovered","kind":"verify","handler":"Verify","request":{"actual":"{{steps.recovered.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
+    // Assert the text of the final answer is still in the persisted turn.
+    {"id":"recovered-answer","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.response FROM turn_results r JOIN sessions s ON s.id=r.session_id AND s.prompt_number=r.prompt_number WHERE s.id='sf-3'","expected":{"values":["resume after revocation"]}}},
     {"id":"removed-list","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_list","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}"}}},
     {"id":"check-removed-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.removed-list.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"removed-start","kind":"action","handler":"CallMCP","request":{"client":"named","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.child.response.structured.orchestrator_token}}","subagent":"helper","description":"denied","cwd":"/","prompt":"blocked"}}},

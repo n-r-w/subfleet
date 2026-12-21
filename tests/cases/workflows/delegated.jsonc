@@ -200,6 +200,10 @@
     {"id":"reconnect","kind":"action","handler":"OpenHistory","request":{"name":"restored","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.cursor.response.values.0}}"}}}},
     {"id":"reconnected","kind":"action","handler":"ReadHistory","request":{"name":"restored","count":1}},
     {"id":"check-reconnected","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reconnected.response}}","expected":{"frames":[{"id":{"$not_empty":true},"data":"{{steps.replay.response.body.0}}"}]}}},
+    // Act by reading the sibling's settled steering result before attempting a cold follow-up.
+    {"id":"deliver-steer","kind":"action","handler":"CallMCP","request":{"client":"host2","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-2"],"timeout_seconds":2}}},
+    // Assert the result remained unread across restart.
+    {"id":"check-deliver-steer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.deliver-steer.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-2","outcome":"completed","response":"adjust"}]}}}},
     // Act by attempting a cold follow-up on the sibling whose native conversation is missing.
     {"id":"lost","kind":"action","handler":"CallMCP","request":{"client":"host2","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-2","message":"blocked"}}},
     {"id":"check-lost","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},

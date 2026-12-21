@@ -62,7 +62,9 @@
     {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"previous","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that restart preserves the warm answer.
-    {"id":"check-previous","kind":"verify","handler":"Verify","request":{"actual":"{{steps.previous.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"warm"}]}}}},
+    {"id":"check-previous","kind":"verify","handler":"Verify","request":{"actual":"{{steps.previous.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"previous-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'","expected":{"values":["completed:warm"]}}},
     // Act by sending a cold follow-up on the first owner's saved session.
     {"id":"cold","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-1","message":"cold"}}},
     // Assert that the cold send is accepted.

@@ -28,7 +28,17 @@
     // Assert that no turn result was committed.
     {"id": "check-committed-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.committed-results.response}}", "expected": {"values": []}}},
     {"id": "process", "kind": "await", "handler": "ObservePi", "request": {"cwd": "{{steps.gate.response.cwd}}", "await_release": true}, "retry": {"timeout_ms": 3000, "interval_ms": 20, "max_attempts": 150}},
-    {"id": "stop", "kind": "action", "handler": "Stop", "request": {}}
+    // Assert the failed settlement rolled back without rolling back delivery of the live failure.
+    {"id":"live-claimed","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT attempt_id||':'||(delivered_at_ms IS NOT NULL) FROM execution_attempts WHERE session_id='sf-1'","expected":{"values":["1:1"]}}},
+    // Act by removing the write fault and restarting against the same SQLite database.
+    {"id":"drop-trigger","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP TRIGGER reject_event"}},
+    {"id": "stop", "kind": "action", "handler": "Stop", "request": {}},
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+    {"id":"reconnect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"b"}},
+    {"id":"read-after-restart","kind":"action","handler":"CallMCP","request":{"client":"b","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert recovery records a failure on the same attempt without making it deliverable again.
+    {"id":"check-read-after-restart","kind":"verify","handler":"Verify","request":{"actual":"{{steps.read-after-restart.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
+    {"id":"recovered-claimed","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||a.attempt_id||':'||(a.delivered_at_ms IS NOT NULL) FROM execution_attempts a JOIN turn_results r ON r.session_id=a.session_id AND r.prompt_number=a.prompt_number WHERE a.session_id='sf-1'","expected":{"values":["failed:1:1"]}}}
   ],
   // Assert that the peer is released after one submission.
   "assert": {"code": "OK", "response_from_step": "process", "response": {"gone": true, "submissions": 1}}

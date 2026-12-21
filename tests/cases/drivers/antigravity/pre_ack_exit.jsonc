@@ -34,8 +34,10 @@
     {"id":"check-pane-entry-wire","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pane-entry-read.response.frames.0.data.payload}}","expected":{"failure":{"code":"submission_uncertain","message":"Antigravity pane exited (status 43, signal )","uncertain":true,"may_have_effects":false},"is_error":false,"pane_screen":"{{steps.saved-screen.response.values.0}}"}}},
     {"id":"accepted","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number FROM session_events WHERE kind='turn_accepted'"}},
     {"id":"check-accepted","kind":"verify","handler":"Verify","request":{"actual":"{{steps.accepted.response}}","expected":{"values":["1"]}}},
-    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"result-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'","expected":{"values":["completed:original"]}}}
   ],
-  // Assert that wait still returns the previous answer.
-  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"original"}]}}}
+  // Assert that the prior result stays inactive after the follow-up fails.
+  "assert": {"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}
 }

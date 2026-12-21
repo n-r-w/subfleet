@@ -15,9 +15,11 @@
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"init","arguments":{}}},
     {"id":"recorded","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"RECORDED_QUESTION","description":"project session"}}},
     {"id":"foreign","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.outside.response.cwd}}","prompt":"FOREIGN_MARKER","description":"foreign session"}}},
-    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.recorded.response.structured.session_id}}","{{steps.foreign.response.structured.session_id}}"],"timeout_seconds":2}}},
+    {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.recorded.response.structured.session_id}}"],"timeout_seconds":2}}},
     // Assert that both fixtures produced committed answers before the monitor opens.
-    {"id":"both-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"ARCHIVED_REPLY"},{"outcome":"completed","response":"FOREIGN_MARKER"}]}}}},
+    {"id":"project-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"ARCHIVED_REPLY"}]}}}},
+    {"id":"outside-settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.foreign.response.structured.session_id}}"],"timeout_seconds":2}}},
+    {"id":"check-outside-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.outside-settled.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"FOREIGN_MARKER"}]}}}},
     // Assert the stored JSON numbers directly because decoding the response into floats can hide rounding.
     {"id":"stored-options","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT (payload_json -> '$.tool_args.options.revision') || ':' || (payload_json -> '$.tool_args.options.tags[2]') FROM session_events WHERE session_id='sf-1' AND seq=6","expected":{"values":["9007199254740993:0.1234567890123456789"]}}},
     // Act by reading the committed project history as the same observer who will open watch.
@@ -68,6 +70,10 @@
     {"id":"navigate","kind":"action","handler":"ReadWatch","request":{"key":"m","until":"m select text"}},
     // Assert that returning to navigation re-enables reporting before the policy check.
     {"id":"navigation-modes","kind":"await","handler":"CheckWatchModes","request":{"mouse":true},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act by reading the live answer before sending another prompt to this session.
+    {"id":"deliver-live","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert that watch observation did not consume the MCP result.
+    {"id":"check-deliver-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.deliver-live.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-LIVE_MARKER"}]}}}},
     // Act by removing the role and reloading the same daemon while its read is open.
     {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  worker: {backend: fixture, description: Test role}\norchestrator: {agents: [worker]}\n","to":""}},
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},

@@ -293,6 +293,14 @@ case "$action" in
       '{"type":"tool_execution_end","toolCallId":"refused","toolName":"mcp__subfleet__workflow_transition","result":{"details":{"server":"subfleet","tool":"workflow_transition"},"structuredContent":{"content":[{"type":"text","text":"Native failure from Pi.\nTry a different stage."}],"structuredContent":{"error":"Native failure from Pi.\nTry a different stage."},"isError":true}}}' \
       '{"type":"message_end","message":{"role":"toolResult","toolCallId":"refused","toolName":"mcp__subfleet__workflow_transition","isError":true,"content":[{"type":"text","text":"Native failure from Pi.\nTry a different stage."}]}}' \
       '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}' ;;
+  wait-history)
+    # Model native transcript events for an operator stop and a later inactive wait.
+    printf '%s\n' \
+      '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"wait-stop","name":"mcp__subfleet__subagent_wait","arguments":{"session_ids":["sf-stopped"],"mode":"all","timeout_seconds":3}}]}}' \
+      '{"type":"message_end","message":{"role":"toolResult","toolCallId":"wait-stop","content":[{"type":"text","text":"{\"results\":[{\"session_id\":\"sf-stopped\",\"outcome\":\"stopped\",\"stopped_by\":\"user\"}]}"}]}}' \
+      '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"wait-inactive","name":"mcp__subfleet__subagent_wait","arguments":{"session_ids":["sf-stopped"],"mode":"any","timeout_seconds":3}}]}}' \
+      '{"type":"message_end","message":{"role":"toolResult","toolCallId":"wait-inactive","content":[{"type":"text","text":"{\"results\":[],\"inactive_session_ids\":[\"sf-stopped\"],\"notice\":\"fixture notice\"}"}]}}' \
+      '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"WAIT_HISTORY_READY"}]}}' ;;
   abort-marker|empty) ;;
   *) printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$message" ;;
 esac

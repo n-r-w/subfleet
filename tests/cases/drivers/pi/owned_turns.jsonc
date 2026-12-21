@@ -123,12 +123,14 @@
     {"id": "restart", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-b", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "b"}},
     {"id": "persisted-alpha", "kind": "action", "handler": "CallMCP", "request": {"client": "b", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.first.response.structured.orchestrator_token}}", "session_ids": ["{{steps.alpha-started.response.structured.session_id}}"], "timeout_seconds": 2}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"persisted-alpha-retained","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.response FROM sessions s JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number WHERE s.id='sf-1'","expected":{"values":["completed:The report mentions SQLite, exit status 24 and stderr."]}}},
     {"id": "alpha-after-restart", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.alpha-gate.response.cwd}}"}},
     // Assert that restart leaves both peers gone without resubmitting work.
     {"id": "check-alpha-after-restart", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.alpha-after-restart.response}}", "expected": {"gone": true, "submissions": 1}}},
     {"id": "beta-after-restart", "kind": "verify", "handler": "ObservePi", "request": {"cwd": "{{steps.beta-gate.response.cwd}}"}},
     {"id": "check-beta-after-restart", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.beta-after-restart.response}}", "expected": {"gone": true, "submissions": 1}}}
   ],
-  // Assert that the original alpha answer is still readable.
-  "assert": {"code": "OK", "response_from_step": "persisted-alpha", "response": {"is_error": false, "structured": {"results": [{"session_id": "sf-1", "outcome": "completed", "response": "The report mentions SQLite, exit status 24 and stderr."}]}}}
+  // Assert that restart does not make the already-delivered alpha result readable again.
+  "assert": {"code": "OK", "response_from_step": "persisted-alpha", "response": {"is_error": false, "structured": {"results": [], "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}
 }

@@ -137,8 +137,11 @@
     // Act by closing the bridge, reconnecting, and reading beta with its original credential.
     {"id":"close","kind":"action","handler":"CloseMCP","request":{"client":"stdio"}},
     {"id":"reconnect","kind":"action","handler":"ConnectStdioMCP","request":{"client":"new"}},
-    {"id":"beta-done","kind":"action","handler":"CallMCP","request":{"client":"new","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-b.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
+    {"id":"beta-done","kind":"action","handler":"CallMCP","request":{"client":"new","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner-b.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    // Assert the wait did not replay the result and the stored outcome remains available.
+    {"id":"beta-done-status","kind":"action","handler":"CallMCP","request":{"client":"new","tool":"subagent_status","arguments":{"orchestrator_token":"{{steps.owner-b.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    {"id":"beta-done-retained","kind":"verify","handler":"Verify","request":{"actual":"{{steps.beta-done-status.response}}","mode":"partial","expected":{"is_error":false,"structured":{"sessions":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}}
   ],
-  // Assert that disconnect leaves the stopped outcome readable from the same daemon.
-  "assert":{"code":"OK","response_from_step":"beta-done","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"parent"}]}}}
+  // Assert that after reconnect, the parent stop is inactive without losing its recorded outcome.
+  "assert":{"code":"OK","response_from_step":"beta-done","response":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}
 }
