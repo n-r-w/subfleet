@@ -92,7 +92,7 @@ func (a *actor) recordSubmissionFailure(ctx context.Context, failure execution.F
 	if requester != "" {
 		update.cancelCandidate(requester, a.turnKind == turnKindSteer)
 	}
-	if a.release != nil && a.release.reason == releaseStop && update.View.CandidateStop.OrEmpty() == branch.Parent {
+	if update.View.CandidateStop.IsSome() && a.release.canConsumeDelivery(a.stoppedBy, a.storageFault()) {
 		// The canceled candidate becomes visible before the handle is closed.
 		update.ConsumeDelivery = true
 		update.View.CandidateDelivered = true

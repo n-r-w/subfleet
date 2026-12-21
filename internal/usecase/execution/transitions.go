@@ -29,7 +29,8 @@ func (a *actor) bufferStopHandoff(ev DriverEvent) bool {
 		ev.HandleEpoch != a.saved.Request.Epoch || !a.isStopObservation(ev) {
 		return false
 	}
-	if ev.Kind != TurnSettled && len(r.handoff) == 0 {
+	settles := ev.Kind == TurnSettled || (ev.Kind == TurnConflict && a.queuedDisposition(ev))
+	if len(r.handoff) == 0 && !settles {
 		return false
 	}
 	// Acknowledge receipt now so the driver can finish closing; replay does not acknowledge again.

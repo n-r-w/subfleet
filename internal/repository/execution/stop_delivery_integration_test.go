@@ -4,7 +4,9 @@ package execution_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,14 +14,21 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
+	"github.com/n-r-w/subfleet/internal/repository/registration"
+	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
+	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
+	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
 // TestParentStopDelivery covers a blocked waiter during normal and failed release, plus an idle failed turn.
@@ -305,4 +314,348 @@ func TestParentStopDelivery(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestParentStopDeliveryPendingSend compares loss before candidate commit with loss-free commit before close fails.
+func TestParentStopDeliveryPendingSend(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("fixture retiring handle failure")
+	for _, tc := range []struct {
+		name string
+		loss bool
+	}{
+		{name: "pre-commit observation loss", loss: true},
+		{name: "post-commit close failure", loss: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a follow-up that has crossed its input barrier but has not been accepted.
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			f := newStopDeliveryFixture(t)
+			inputSent := make(chan struct{})
+			f.handle.EXPECT().Submit(gomock.Any(), gomock.Any(), false).DoAndReturn(
+				func(submitCtx context.Context, input uc.Input, _ bool) error {
+					if err := uc.NewBarrierEvent(uc.InputSent, f.epoch).ForAttempt(input.AttemptID).
+						Publish(submitCtx, f.events); err != nil {
+						return err
+					}
+					close(inputSent)
+					select {
+					case <-submitCtx.Done():
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+					if tc.loss {
+						// Stop has fenced the handle but the submission cannot retire before this observation.
+						ev := uc.NewObservationLostEvent(f.epoch, failure)
+						ev.Ack = make(chan error, 1)
+						if err := ev.Publish(ctx, f.events); err != nil {
+							return err
+						}
+					}
+					return submitCtx.Err()
+				})
+			closing, allowClose := make(chan struct{}), make(chan struct{})
+			f.handle.EXPECT().Close().DoAndReturn(func() error {
+				close(closing)
+				select {
+				case <-allowClose:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				if tc.loss {
+					return nil
+				}
+				return failure
+			})
+
+			// Act by stopping the pending send and holding close after the candidate retires.
+			sent := make(chan error, 1)
+			go func() { sent <- f.tools.SendSubagent(ctx, f.caller, f.session.LocalID, "follow-up") }()
+			awaitStopDelivery(t, ctx, inputSent)
+			stopping := make(chan error, 1)
+			go func() {
+				_, err := f.tools.StopSubagent(ctx, f.caller, f.session.LocalID)
+				stopping <- err
+			}()
+			awaitStopDelivery(t, ctx, closing)
+			// Assert the candidate is already stopped and only a clean early commit consumes it.
+			views, err := f.tools.SubagentStatus(ctx, f.caller, f.session.LocalID)
+			require.NoError(t, err)
+			require.Len(t, views, 1)
+			current := views[0].Current()
+			require.Equal(t, mo.Some(execution.Stopped), current.Outcome)
+			require.Equal(t, mo.Some(int64(2)), current.ResultAttempt)
+			require.Equal(t, !tc.loss, current.Delivered)
+			require.Equal(t, !tc.loss, stopAttemptDelivered(t, ctx, f, 2))
+
+			// Act by completing close and waiting after the MCP stop error.
+			close(allowClose)
+			require.ErrorIs(t, awaitStopDelivery(t, ctx, stopping), failure)
+			require.Error(t, awaitStopDelivery(t, ctx, sent))
+			require.Equal(t, !tc.loss, stopAttemptDelivered(t, ctx, f, 2))
+			wait, err := f.tools.WaitSubagents(ctx, f.caller, f.wait, nil)
+			// Assert a known early loss leaves a single unread result; late close cannot retract delivery.
+			require.NoError(t, err)
+			assertStopDeliveryWait(t, f.wait.LocalIDs, wait, execution.Stopped, !tc.loss)
+			require.True(t, stopAttemptDelivered(t, ctx, f, 2))
+			replay, err := f.tools.WaitSubagents(ctx, f.caller, f.wait, nil)
+			require.NoError(t, err)
+			assertStopDeliveryWait(t, f.wait.LocalIDs, replay, execution.Stopped, true)
+		})
+	}
+}
+
+// TestParentStopDeliveryQueuedConflict covers live handoff, close errors, and drain and attempt-fence controls.
+func TestParentStopDeliveryQueuedConflict(t *testing.T) {
+	t.Parallel()
+	conflict := errors.New("fixture queued steering conflict")
+	closeFailure := errors.New("fixture could not close the handle")
+	drainLoss := errors.New("fixture observation lost in drain")
+	for _, tc := range []struct {
+		name      string
+		drained   bool
+		obsolete  bool
+		closeErr  error
+		drainLoss bool
+		outcome   execution.Outcome
+	}{
+		{
+			name: "live", drained: false, obsolete: false,
+			closeErr: nil, drainLoss: false, outcome: execution.Failed,
+		},
+		{
+			name: "live with close failure", drained: false, obsolete: false,
+			closeErr: closeFailure, drainLoss: false, outcome: execution.Failed,
+		},
+		{
+			name: "live with drain loss", drained: false, obsolete: false,
+			closeErr: nil, drainLoss: true, outcome: execution.Failed,
+		},
+		{
+			name: "obsolete live", drained: false, obsolete: true,
+			closeErr: nil, drainLoss: false, outcome: execution.Stopped,
+		},
+		{
+			name: "already drained", drained: true, obsolete: false,
+			closeErr: nil, drainLoss: false, outcome: execution.Failed,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a running continuation and an acknowledged queued steer on the same handle.
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			f := newStopDeliveryFixture(t)
+			f.handle.EXPECT().Submit(gomock.Any(), gomock.Any(), gomock.Any()).Times(2).DoAndReturn(
+				func(submitCtx context.Context, input uc.Input, steer bool) error {
+					if err := uc.NewBarrierEvent(uc.InputSent, f.epoch).ForAttempt(input.AttemptID).
+						Publish(submitCtx, f.events); err != nil {
+						return err
+					}
+					kind := uc.TurnAccepted
+					if steer {
+						kind = uc.SteeringQueued
+					}
+					return uc.NewBarrierEvent(kind, f.epoch).ForAttempt(input.AttemptID).Publish(submitCtx, f.events)
+				})
+			interruptAck := make(chan error, 1)
+			f.handle.EXPECT().
+				Interrupt(gomock.Any()).
+				DoAndReturn(func(interruptCtx context.Context) ([]uc.DriverEvent, error) {
+					attempt := int64(3)
+					if tc.obsolete {
+						attempt--
+					}
+					ev := uc.NewBarrierEvent(uc.TurnConflict, f.epoch).ForAttempt(attempt)
+					ev.Cause = conflict
+					if tc.drained {
+						return []uc.DriverEvent{ev}, nil
+					}
+					interruptAck <- ev.Publish(interruptCtx, f.events)
+					if tc.drainLoss {
+						return []uc.DriverEvent{uc.NewObservationLostEvent(f.epoch, drainLoss)}, nil
+					}
+					return nil, nil
+				})
+			closing, allowClose := make(chan struct{}), make(chan struct{})
+			f.handle.EXPECT().Close().DoAndReturn(func() error {
+				close(closing)
+				select {
+				case <-allowClose:
+					return tc.closeErr
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			})
+			require.NoError(t, f.tools.SendSubagent(ctx, f.caller, f.session.LocalID, "continue"))
+			require.NoError(t, f.tools.SendSubagent(ctx, f.caller, f.session.LocalID, "steer"))
+			waiting, waited := make(chan struct{}), make(chan struct{})
+			signalWaiting := sync.OnceFunc(func() { close(waiting) })
+			var wait mcpcontroller.WaitResult
+			var waitErr error
+			go func() {
+				defer close(waited)
+				wait, waitErr = f.tools.WaitSubagents(
+					ctx,
+					f.caller,
+					f.wait,
+					func(_ context.Context, p mcpcontroller.WaitProgress) {
+						if p.Settled == 0 {
+							signalWaiting()
+						}
+					},
+				)
+			}()
+			awaitStopDelivery(t, ctx, waiting)
+
+			// Act by stopping while the waiter is subscribed and holding close after interrupt returns.
+			stopped := make(chan error, 1)
+			var outcome execution.Outcome
+			go func() {
+				var err error
+				outcome, err = f.tools.StopSubagent(ctx, f.caller, f.session.LocalID)
+				stopped <- err
+			}()
+			awaitStopDelivery(t, ctx, closing)
+			// Assert no terminal result has been published, even if a waiter could already have claimed it.
+			if !tc.drained {
+				var expected error
+				if tc.obsolete {
+					expected = uc.ErrStaleHandle
+				}
+				require.ErrorIs(t, awaitStopDelivery(t, ctx, interruptAck), expected)
+			}
+			views, err := f.tools.SubagentStatus(ctx, f.caller, f.session.LocalID)
+			require.NoError(t, err)
+			require.Len(t, views, 1)
+			require.True(t, views[0].Current().Outcome.IsNone(), "terminal became visible before close")
+			require.False(t, stopAttemptDelivered(t, ctx, f, 3))
+
+			// Act by allowing close to complete, then receive the concurrent Stop and Wait replies.
+			close(allowClose)
+			stopErr := tc.closeErr
+			if tc.drainLoss {
+				stopErr = drainLoss
+			}
+			require.ErrorIs(t, awaitStopDelivery(t, ctx, stopped), stopErr)
+			awaitStopDelivery(t, ctx, waited)
+			// Assert only the successful delivery path owns the candidate outcome.
+			require.Equal(t, tc.outcome, outcome)
+			require.NoError(t, waitErr)
+			assertStopDeliveryWait(t, f.wait.LocalIDs, wait, tc.outcome, stopErr == nil)
+			if stopErr != nil {
+				require.Equal(t, mo.Some(int64(3)), wait.Results[0].ResultAttempt)
+			}
+			require.True(t, stopAttemptDelivered(t, ctx, f, 3))
+			replay, err := f.tools.WaitSubagents(ctx, f.caller, f.wait, nil)
+			require.NoError(t, err)
+			assertStopDeliveryWait(t, f.wait.LocalIDs, replay, tc.outcome, true)
+		})
+	}
+}
+
+// stopDeliveryFixture holds a verified parent, an answered session, and a controllable continuation handle.
+type stopDeliveryFixture struct {
+	tools   *mcp.Service
+	caller  mcpcontroller.Caller      // Verified parent of the seeded session.
+	wait    mcpcontroller.WaitRequest // Wait targeting only the seeded session.
+	session delegation.View           // Identity of the seeded session.
+	reader  *sql.DB                   // Independent connection for checking the delivery marker.
+	handle  *MockAgentHandle
+	epoch   uint64                // Handle epoch captured at launch for retirement events.
+	events  chan<- uc.DriverEvent // Actor stream captured at launch for live observations.
+}
+
+// newStopDeliveryFixture wires the real use cases and SQLite stores around a mocked backend.
+func newStopDeliveryFixture(t *testing.T) *stopDeliveryFixture {
+	t.Helper()
+	ctx, dir := t.Context(), t.TempDir()
+	db := store.OpenSeededTestDB(t, dir)
+	repo, reads, signals := store.New(db, nil), inspection.New(db.Reader), live.New()
+	identity := orchestrator.New(registration.New(db), nil, signals, time.Now)
+	token, _, err := identity.Initialize(ctx, mo.None[string](), mo.None[string]())
+	require.NoError(t, err)
+	view := reserveSession(t, repo)
+	answerFirstPrompt(t, repo, view, mo.None[string]())
+	saved, _, err := repo.ReadLaunch(ctx, view.ID)
+	require.NoError(t, err)
+	ctrl := gomock.NewController(t)
+	adapter, handle := NewMockDriver(ctrl), NewMockAgentHandle(ctrl)
+	flows := workflow.New(nil, signals, nil, catalog.New(config.Config{}, nil), workflow.ActivationText{})
+	svc := uc.New(repo, reads, nil, nil, flows, signals, map[driver.Kind]uc.Driver{driver.ACP: adapter})
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.WithoutCancel(ctx))) })
+	parent := status.New(reads, repo, signals, svc.Shutdown(), time.Now)
+	f := &stopDeliveryFixture{
+		tools: mcp.New(nil, identity, parent, svc, nil, repo, signals),
+		caller: mcpcontroller.Caller{
+			Credentials: delegation.Credentials{
+				SessionID: mo.None[string](),
+				Token:     token,
+			},
+			Binding:    mo.None[delegation.ManagedBinding](),
+			WaitPolicy: delegation.WaitPolicy{},
+		},
+		wait: mcpcontroller.WaitRequest{
+			LocalIDs: []string{view.LocalID},
+			Timeout:  mo.Some(time.Minute),
+		},
+		session: view,
+		reader:  openMigrationDB(t, dir),
+		handle:  handle,
+		epoch:   0,
+		events:  nil,
+	}
+	adapter.EXPECT().PrepareResume(gomock.Any(), saved.Prepared, "/physical").Return(saved.Prepared, nil)
+	adapter.EXPECT().Launch(gomock.Any(), saved.Prepared, gomock.Any(), gomock.Any()).DoAndReturn(
+		func(
+			_ context.Context, _ uc.PreparedLaunch, req uc.LaunchRequest, events chan<- uc.DriverEvent,
+		) (uc.AgentHandle, error) {
+			f.epoch, f.events = req.Epoch, events
+			return handle, nil
+		})
+	handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any())
+	wait, err := f.tools.WaitSubagents(ctx, f.caller, f.wait, nil)
+	require.NoError(t, err)
+	assertStopDeliveryWait(t, f.wait.LocalIDs, wait, execution.Completed, false)
+	return f
+}
+
+// awaitStopDelivery bounds an event barrier without relying on scheduling delays.
+func awaitStopDelivery[T any](t *testing.T, ctx context.Context, signal <-chan T) T {
+	t.Helper()
+	select {
+	case value := <-signal:
+		return value
+	case <-ctx.Done():
+		require.NoError(t, ctx.Err())
+		var zero T
+		return zero
+	}
+}
+
+// stopAttemptDelivered reads the persisted marker independently of status projections and live signals.
+func stopAttemptDelivered(t *testing.T, ctx context.Context, f *stopDeliveryFixture, attempt int64) bool {
+	t.Helper()
+	var delivered bool
+	require.NoError(t, f.reader.QueryRowContext(ctx, `SELECT delivered_at_ms IS NOT NULL
+FROM execution_attempts WHERE session_id=? AND attempt_id=?`, f.session.ID, attempt).Scan(&delivered))
+	return delivered
+}
+
+// assertStopDeliveryWait checks whether the parent can still claim the requested outcome.
+func assertStopDeliveryWait(
+	t *testing.T, ids []string, wait mcpcontroller.WaitResult, outcome execution.Outcome, inactive bool,
+) {
+	t.Helper()
+	require.False(t, wait.TimedOut)
+	if inactive {
+		require.Empty(t, wait.Results)
+		require.Equal(t, ids, wait.InactiveLocalIDs)
+		return
+	}
+	require.Empty(t, wait.InactiveLocalIDs)
+	require.Len(t, wait.Results, 1)
+	require.Equal(t, mo.Some(outcome), wait.Results[0].Outcome)
 }

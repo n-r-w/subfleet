@@ -36,6 +36,11 @@ type releaseRequest struct {
 	handoff         []DriverEvent      // Live terminal and later observations pending the cleanup decision.
 }
 
+// canConsumeDelivery permits parent-stop delivery in the absence of recorded handle loss or a storage fault.
+func (r *releaseRequest) canConsumeDelivery(stoppedBy string, storageFault error) bool {
+	return r != nil && r.reason == releaseStop && stoppedBy == branch.Parent && r.loss == nil && storageFault == nil
+}
+
 // releaseHandle schedules interruption and cleanup of the exact owned handle.
 func (a *actor) releaseHandle(ctx context.Context, jobs chan<- func() workerResult) {
 	handle, cancel, epoch := a.handle, a.cancelHandle, a.saved.Request.Epoch
@@ -97,13 +102,16 @@ func (a *actor) finishRelease(ctx context.Context, result workerResult) {
 	current := a.saved.Request.Epoch
 	a.detach()
 	a.handle = nil
-	// Known cleanup or observation errors prevent delivery in the settlement commit.
-	request.consumeOnCommit = request.reason == releaseStop && a.stoppedBy == branch.Parent &&
-		request.loss == nil && result.err == nil && result.closeErr == nil && a.storageFault() == nil &&
-		!slices.ContainsFunc(request.handoff, isHandleLoss)
+	observations := slices.Concat(request.handoff, result.drained)
+	storageFault := a.storageFault()
+	// Loss anywhere in the retiring generation's observations is known before replay can settle a turn.
+	request.consumeOnCommit = request.canConsumeDelivery(a.stoppedBy, storageFault) &&
+		result.err == nil && result.closeErr == nil && !slices.ContainsFunc(observations, func(ev DriverEvent) bool {
+		return ev.HandleEpoch == current && isHandleLoss(ev)
+	})
 	var drainErr error
-	if a.storageFault() == nil {
-		drainErr = a.applyDrain(ctx, current, append(request.handoff, result.drained...))
+	if storageFault == nil {
+		drainErr = a.applyDrain(ctx, current, observations)
 	}
 	err := joinDistinct(request.loss, result.err)
 	err = joinDistinct(err, result.closeErr)
