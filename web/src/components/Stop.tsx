@@ -13,7 +13,6 @@ import { usePopconfirmEscape } from './usePopconfirmEscape';
 // Action labels shared by chat and branch stop controls.
 const stopLabel = 'Stop';
 const stoppingLabel = 'Stopping…';
-const cancelLabel = 'Cancel';
 const retryStopLabel = 'Retry stop';
 const leafStopTitle = 'Stop this subagent?';
 
@@ -95,7 +94,10 @@ export function useStop(
   const stopping = preview?.stopping || results.some((r) => r.data?.disposition === 'stopping');
   const canMutate = current && work.enabled;
   const blocked = !chat || !canMutate || !!pending || !!stopping || !!scope.error;
-  const available = preview?.available && (!!session || !chat?.can_open || preview.descendants > 0);
+  // Chat startup without active descendants omits Stop; Delete and startup timeout cover hung launches.
+  const available =
+    preview?.available &&
+    (!!session || (!chat?.can_open && chat?.status !== 'starting') || preview.descendants > 0);
   const disabled = blocked || !available;
   function close() {
     setReview(undefined);
@@ -120,9 +122,8 @@ export function useStop(
   }
   const retry = results.some((r) => r.data?.disposition === 'failed');
   const intent = `stop:${preview?.scope_token}`;
-  const startup = !session && chat?.status === 'starting' && preview?.descendants === 0;
   // A leaf confirmation authorizes only the scope shown when it opened.
-  const leaf = !!session && preview?.descendants === 0 && !stopping && !startup;
+  const leaf = !!session && preview?.descendants === 0 && !stopping;
   const [leafIntent, setLeafIntent] = useState<string>();
   const leafOpen = leaf && !disabled && leafIntent === intent;
   const confirmation = useRef<TooltipRef>(null);
@@ -140,18 +141,12 @@ export function useStop(
       onClick={leaf ? undefined : () => request()}
     >
       <span className="sf-stop-sq" aria-hidden="true" />
-      {stopping
-        ? stoppingLabel
-        : startup
-          ? cancelLabel
-          : retry && preview?.available
-            ? retryStopLabel
-            : stopLabel}
+      {stopping ? stoppingLabel : retry && available ? retryStopLabel : stopLabel}
     </IntentButton>
   );
   // Scope includes active descendants even when the selected parent is idle.
   const button =
-    (available || stopping || pending || startup) &&
+    (available || stopping || pending) &&
     (leaf ? (
       <Popconfirm
         ref={confirmation}

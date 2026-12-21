@@ -505,6 +505,7 @@ describe('Managed workbench', () => {
     const diagnostic = 'Assistant failed to start: unavailable';
     const timeline = [activity(1, 'launch_bound', 'binding')];
     const commands: unknown[] = [];
+    let scopeCalls = 0;
     peer((path, body) => {
       if (body.operation_id) {
         commands.push([path, body]);
@@ -515,13 +516,15 @@ describe('Managed workbench', () => {
           kind: path.endsWith('open') ? 'open' : 'rename',
         });
       }
-      if (path.endsWith('/stop-scope'))
+      if (path.endsWith('/stop-scope')) {
+        scopeCalls++;
         return Response.json({
           available: chat.status === 'starting',
           descendants: 0,
           scope_token: 'startup',
           operations: [],
         });
+      }
       if (path === 'tasks/orch-alpha')
         return Response.json({
           ...managed,
@@ -533,11 +536,11 @@ describe('Managed workbench', () => {
     const field = await screen.findByLabelText('Instruction');
     await connect();
     typeText(field, 'draft');
-    expect(await screen.findByRole('button', { name: 'Cancel' })).toBeEnabled();
     expect(await screen.findByText('Preparing Plan…')).toBeVisible();
+    await waitFor(() => expect(scopeCalls).toBeGreaterThan(0));
+    expect(screen.queryByRole('button', { name: /^(Cancel|Stop)$/ })).toBeNull();
     expect(screen.queryByText('Starting…')).toBeNull();
     expect(screen.queryByText('launch bound')).toBeNull();
-    expect(screen.queryByText('Stop')).toBeNull();
     chat = { ...ready, status: 'failed', can_send: false, can_open: true };
     timeline.push(activity(2, 'observation_lost', diagnostic));
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
@@ -852,9 +855,12 @@ describe('Managed workbench', () => {
     expect(screen.queryByText('completed')).toBeNull();
   });
 
-  it('cancels a content-free resume but stops active turns and descendants', async () => {
+  // Verifies header Stop and /stop stay unavailable during content-free startup while still covering active descendants and turns.
+  it('omits header Stop during content-free startup but stops active turns and descendants', async () => {
+    // Arrange a starting managed chat with a stop-scope endpoint reporting availability.
     let status = 'starting';
     let descendants = 0;
+    let scopeCalls = 0;
     peer((path) => {
       if (path === 'tasks/orch-alpha')
         return Response.json({
@@ -867,32 +873,56 @@ describe('Managed workbench', () => {
             outcome: status === 'working' ? undefined : 'completed',
           },
         });
-      if (path.endsWith('/stop-scope'))
+      if (path.endsWith('/stop-scope')) {
+        scopeCalls++;
         return Response.json({
           available: status !== 'ready',
           descendants,
           scope_token: status,
           operations: [],
         });
+      }
     });
     const refresh = () =>
       act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+
+    // Act by opening the starting chat and checking /stop before any descendants exist.
     browse('/tasks/orch-alpha');
+    const field = await screen.findByLabelText('Instruction');
     await connect();
-    expect(await screen.findByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(await screen.findByText('Preparing Plan…')).toBeVisible();
+    await waitFor(() => expect(scopeCalls).toBeGreaterThan(0));
+
+    // Assert neither Cancel nor Stop appears in the header and /stop stays disabled.
+    expect(screen.queryByRole('button', { name: /^(Cancel|Stop)$/ })).toBeNull();
+    typeText(field, '/stop');
+    expect(screen.getByRole('button', { name: /Stop/ })).toBeDisabled();
+    typeText(field, '');
+
+    // Act by exposing an active descendant while the chat is still starting.
     descendants = 1;
     refresh();
+
+    // Assert Stop appears for the active descendant and opens the confirmation modal.
     fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByText('Cancel'));
+
+    // Act by transitioning to ready with no active descendants.
     descendants = 0;
     status = 'ready';
     refresh();
+
+    // Assert header Stop disappears once nothing is active.
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /^(Cancel|Stop)$/ })).toBeNull(),
     );
     expect(screen.queryByText('Starting…')).toBeNull();
+
+    // Act by starting an active turn.
     status = 'working';
     refresh();
+
+    // Assert Working progress and header Stop appear together.
     expect(
       await screen.findByText('Working…', { selector: '.sf-chat-progress > span' }),
     ).toBeVisible();
@@ -934,6 +964,7 @@ describe('Managed workbench', () => {
     chat = { ...failed, status: 'starting', error: '', can_open: false };
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     await screen.findByText('Preparing Plan…');
+    expect(screen.queryByRole('button', { name: /^(Cancel|Stop)$/ })).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     chat = { ...chat, ...ready };
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
