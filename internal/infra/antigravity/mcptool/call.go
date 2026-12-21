@@ -17,6 +17,7 @@ const (
 	LazyTitlePrefix = "MCP Tool " // LazyTitlePrefix introduces the name in lazy ACP titles.
 	namePrefix      = "mcp_"
 	nameSeparator   = "_"
+	aliasLength     = 8
 	serverKey       = "ServerName"
 	toolKey         = "ToolName"
 	argsKey         = "Arguments"
@@ -44,6 +45,9 @@ func UnwrapLazy(name string, args map[string]any) (server, tool string, flat map
 	if server != "" {
 		tool = strings.TrimPrefix(tool, namePrefix+server+nameSeparator)
 	}
+	if isSubfleetServer(server) && isSubfleetTool(tool) {
+		server = client.SubfleetServerKey
+	}
 	inner, _ := args[argsKey].(map[string]any)
 	return server, tool, NormalizeArgs(inner), true
 }
@@ -56,10 +60,35 @@ func EagerIdentity(name string) (server, tool string, ok bool) {
 	}
 	const subfleet = client.SubfleetServerKey
 	tool, qualified := strings.CutPrefix(name, namePrefix+subfleet+nameSeparator)
-	if qualified && isSubfleetTool(tool) {
-		return subfleet, tool, true
+	if qualified {
+		if isSubfleetTool(tool) {
+			return subfleet, tool, true
+		}
+		// Only the known session alias can extend the canonical namespace.
+		suffix, operation, scoped := strings.Cut(tool, nameSeparator)
+		if scoped && isSubfleetServer(subfleet+nameSeparator+suffix) && isSubfleetTool(operation) {
+			return subfleet, operation, true
+		}
 	}
 	return "", name, true
+}
+
+// isSubfleetServer recognizes the canonical name and Antigravity's session-local alias.
+func isSubfleetServer(server string) bool {
+	if server == client.SubfleetServerKey {
+		return true
+	}
+	suffix, scoped := strings.CutPrefix(server, client.SubfleetServerKey+nameSeparator)
+	if !scoped || len(suffix) != aliasLength {
+		return false
+	}
+	for i := range len(suffix) {
+		b := suffix[i]
+		if (b < '0' || b > '9') && (b < 'a' || b > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // isSubfleetTool checks whether a name is an actual Subfleet MCP operation.

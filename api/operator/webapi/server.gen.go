@@ -2151,6 +2151,9 @@ type WebTaskActivity struct {
 	SessionId    *string            `json:"session_id,omitempty"`
 	StoppedBy    *string            `json:"stopped_by,omitempty"`
 
+	// Subagent Structured arguments and parsed results for one subagent_* or init MCP tool call.
+	Subagent *TranscriptSubagentCall `json:"subagent,omitempty"`
+
 	// Workflow Structured facts for one workflow lifecycle change.
 	Workflow *WorkflowEvent `json:"workflow,omitempty"`
 

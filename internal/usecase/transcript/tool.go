@@ -98,16 +98,14 @@ func (p *Projector) classifyTool(
 		}
 		return false
 	}
-	if op := subagentToolOp(entry.ToolServer, meta.name); op != "" &&
-		(p.verified.IsNone() || !subfleetmcp.IsVerifiedDelegation(entry.ToolServer, meta.name)) {
-		call := newSubagentCall(op, meta.args)
-		if state != subfleetmcp.Pending {
-			applySubagentResult(&call, payload, state == subfleetmcp.Failed)
+	if p.verified.IsNone() || !subfleetmcp.IsVerifiedDelegation(entry.ToolServer, meta.name) {
+		call, ok := ParseSubagentCall(entry.ToolServer, meta.name, SubagentCallState(state), meta.args, payload)
+		if ok {
+			entry.Kind, entry.Status = Subagent, subagentEntryStatus(&call)
+			entry.Subagent = mo.Some(call)
+			entry.Detail, entry.Result, entry.ToolArgs = "", "", nil
+			return p.recordSubagentRoles(&call)
 		}
-		entry.Kind, entry.Status = Subagent, subagentEntryStatus(&call)
-		entry.Subagent = mo.Some(call)
-		entry.Detail, entry.Result, entry.ToolArgs = "", "", nil
-		return p.recordSubagentRoles(&call)
 	}
 	result := subfleetmcp.DisplayToolResult(entry.ToolServer, meta.name, facts.ToolOutput.OrEmpty(), text, state)
 	args := subfleetmcp.DisplayToolArgs(entry.ToolServer, meta.name, meta.args)

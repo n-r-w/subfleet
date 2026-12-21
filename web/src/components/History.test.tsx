@@ -212,6 +212,80 @@ it('shows compact managed workflow reads and ordinary foreign tools', async () =
   expect(container).not.toHaveTextContent(/private-run|private-successor|run_id|revision|23871/);
 });
 
+// Managed subagent rows show typed results and no duplicate raw payload.
+it('renders structured setup, discovery, stop and failed start', async () => {
+  // Arrange typed calls alongside raw wire text that must not render.
+  const flags = {
+    list_parsed: false,
+    status_parsed: false,
+    wait_parsed: false,
+    wait_timeout: false,
+  };
+  const calls = [
+    {
+      ...flags,
+      op: 'init',
+      state: 'succeeded',
+      init_subagents: [{ name: 'coder', description: 'Writes code' }],
+    },
+    {
+      ...flags,
+      op: 'subagent_list',
+      state: 'succeeded',
+      list_parsed: true,
+      list_items: [{ name: 'reviewer', description: 'Checks changes' }],
+    },
+    { ...flags, op: 'subagent_status', state: 'succeeded', status_parsed: true, sessions: [] },
+    {
+      ...flags,
+      op: 'subagent_stop',
+      state: 'succeeded',
+      stop_outcome: 'completed',
+      target_role: 'coder',
+    },
+    {
+      ...flags,
+      op: 'subagent_start',
+      state: 'failed',
+      error_text: 'Cannot start',
+      target_role: 'coder',
+    },
+  ] satisfies NonNullable<Activity['subagent']>[];
+  const { container, findByText } = history(
+    calls.map((call, cursor) => ({
+      created_at: '2026-01-01T00:00:00Z',
+      kind: 'tool_result',
+      cursor: cursor + 1,
+      chat: {
+        attempt_id: 1,
+        item_id: String(cursor),
+        tool: call.op,
+        text: '{"orchestrator_token":"private-value"}',
+      },
+      subagent: { raw_result: '{"wire":"duplicate"}', ...call },
+    })),
+  );
+
+  // Act by opening each visible structured row.
+  await findByText('Subagents · 1 available');
+  const summaries = Array.from(container.querySelectorAll('summary.sf-row'));
+  for (const summary of summaries) fireEvent.click(summary);
+
+  // Assert structured previews and details replace generic and duplicate JSON output.
+  expect(summaries).toHaveLength(5);
+  expect(summaries.map((node) => node.textContent)).toEqual([
+    expect.stringContaining('Setup'),
+    expect.stringContaining('Subagents · 1 available'),
+    expect.stringContaining('Subagents · No sessions'),
+    expect.stringContaining('Stopped'),
+    expect.stringContaining('Start subagent'),
+  ]);
+  expect(container).toHaveTextContent('Checks changes');
+  expect(container.querySelector('[data-state="failed"]')).toHaveTextContent('Failed');
+  expect(container).toHaveTextContent(/OperationStartStatefailed/);
+  expect(container).not.toHaveTextContent(/orchestrator_token|private-value|Raw result|duplicate/);
+});
+
 // Only readers at the end should move when layout measurements change.
 it('follows resize until scrolling up and resumes at Latest', async () => {
   // Arrange a measured scroller and capture its resize notifications.

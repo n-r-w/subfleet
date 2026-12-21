@@ -127,6 +127,13 @@ for await (const input of createInterface({input:process.stdin})) {
         mcpStart('workflow_inspect', {}, 'subfleet', 'truncated')('{"run_id":"opaque","revision":23,', false);
         mcpStart('workflow_inspect', {}, 'subfleet', 'prose')('See the revision notes.', false);
         settle();
+      } else if (req.message === 'show subagent tools') {
+        mcpStart('init')({orchestrator_token:'fixture-display-secret',subagents:[{name:'worker'}],workflows:[]}, false);
+        mcpStart('subagent_list',{orchestrator_token:'fixture-display-secret'})({subagents:[{name:'worker'}]}, false);
+        mcpStart('subagent_status',{orchestrator_token:'fixture-display-secret'})({sessions:[]}, false);
+        mcpStart('subagent_stop',{session_id:'sf-1'})({outcome:'stopped'}, false);
+        mcpStart('subagent_start',{subagent:'worker',description:'failed invocation'})({error:'Cannot start worker.'}, true);
+        settle();
       } else if (req.message === 'correlate workflow tools') {
         correlateTools();
       }

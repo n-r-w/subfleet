@@ -1,6 +1,11 @@
 import { Descriptions, Tag } from 'antd';
 import type { TranscriptSubagentCall } from '../api/types';
-import { formatElapsed, subagentLabel, subagentRole } from '../utils/format';
+import {
+  formatElapsed,
+  subagentOperation,
+  subagentRawFallback,
+  subagentRole,
+} from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
 
 export interface SubagentCallBodyProps {
@@ -21,9 +26,10 @@ function stateTagColor(state: TranscriptSubagentCall['state']): string {
 
 export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps) {
   const resolvedRole = subagentRole(call, subagentRoles);
+  const rawFallback = subagentRawFallback(call);
 
   const metaItems: { key: string; label: string; children: React.ReactNode }[] = [
-    { key: 'op', label: 'Operation', children: subagentLabel(call) },
+    { key: 'op', label: 'Operation', children: subagentOperation(call) },
     {
       key: 'state',
       label: 'State',
@@ -173,14 +179,10 @@ export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps)
         </div>
       ) : null}
 
-      {call.op !== 'init' &&
-      !call.started_id &&
-      !call.wait_parsed &&
-      !call.status_parsed &&
-      call.raw_result ? (
+      {rawFallback ? (
         <div className="sf-section">
           <div className="sf-section-label">Raw result</div>
-          <pre className="sf-code-block">{call.raw_result}</pre>
+          <pre className="sf-code-block">{rawFallback}</pre>
         </div>
       ) : null}
     </div>

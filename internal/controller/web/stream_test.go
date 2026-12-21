@@ -17,7 +17,11 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/api/operator/webapi"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // TestTasksDeletedEventFrame carries committed task IDs without advancing the replay cursor.
@@ -40,6 +44,54 @@ func TestTasksDeletedEventFrame(t *testing.T) {
 	// Assert the event name and payload are present and there is no SSE id field.
 	require.NoError(t, err)
 	require.Equal(t, "event: tasks_deleted\ndata: {\"task_ids\":[\"orch-1\",\"orch-2\"]}\n\n", string(frame))
+}
+
+// TestTaskActivitySubagentFrame preserves typed setup and shares its encoding with snapshot activity.
+func TestTaskActivitySubagentFrame(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a projected setup with catalog data and an opaque raw credential.
+	call := makeSubagentCall("init", "succeeded")
+	call.RawResult = `{"orchestrator_token":"fixture-secret"}`
+	call.InitSubagents = []TranscriptSubagentListItem{{Name: "coder", Description: "Writes code"}}
+	item := TaskActivity{
+		FileLinks:    nil,
+		Action:       mo.None[delegation.Action](),
+		Seq:          mo.None[int64](),
+		Chat:         mo.None[chat.Item](),
+		Cursor:       14,
+		CreatedAt:    time.Unix(1, 0),
+		Kind:         execution.EventKind(execution.ToolResult),
+		SessionID:    mo.None[string](),
+		PromptNumber: mo.None[int64](),
+		Outcome:      mo.None[execution.Outcome](),
+		StoppedBy:    mo.None[string](),
+		Workflow:     mo.None[workflow.Event](),
+		WorkflowCall: mo.None[WorkflowCall](),
+		Subagent:     mo.Some(call),
+		Hidden:       false,
+		Update:       false,
+	}
+	event := StreamEvent{
+		Kind:              StreamEventTaskActivity,
+		DeletedTaskIDs:    nil,
+		FleetRev:          0,
+		Session:           mo.None[SessionDetail](),
+		MissingSessionID:  "",
+		TranscriptPatches: mo.None[TranscriptPatchesEvent](),
+		Activity:          mo.Some(item),
+	}
+
+	// Act by encoding the snapshot and SSE projections.
+	frame, err := encodeStreamEvent(&event)
+	require.NoError(t, err)
+	snapshot, err := json.Marshal(mapTaskActivity(&item))
+	require.NoError(t, err)
+
+	// Assert resume identity and payload parity without leaking raw setup contents.
+	require.Contains(t, string(frame), "id: 14\nevent: task_activity\ndata: "+string(snapshot))
+	require.Contains(t, string(snapshot), `"init_subagents":[{"description":"Writes code","name":"coder"}]`)
+	require.NotContains(t, string(snapshot), "fixture-secret")
 }
 
 // TestWebStreamHeadAcceptAndQueryValidation checks HEAD fast path, 406 Accept negotiation, and parameter errors.

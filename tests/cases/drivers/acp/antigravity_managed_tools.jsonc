@@ -1,0 +1,28 @@
+{
+  "name": "Managed ACP Antigravity normalizes session-scoped Subfleet calls",
+  "steps": [
+    // Arrange a managed ACP session with a real Subfleet bridge, workflow and delegated worker.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
+    {"id":"workdir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"managed-tools"}},
+    {"id":"folder","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"catalog"}},
+    {"id":"workflow","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/sample.yaml","content":"description: Managed correlation\nstages:\n - {id: plan, initial: true, goal: Plan work, prompt: Plan}\n - {id: done, final: true, goal: Done, prompt: Finish}\ntransitions: [{from: plan, to: done, type: advance}]\n"}},
+    {"id":"configure","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [instructed, restricted, native_agent, override_env]}","to":"workflows_dir: flows\norchestrator:\n  agents: [instructed]\n  workflows: [sample]\n  managed: {coding: {backend: agy_acp_override}}"}},
+    {"id":"bridge","kind":"prepare","handler":"PrepareManagedACPBridge","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenHistory","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.workdir.response.cwd}}","physical_cwd":"{{steps.workdir.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready"}}}}},
+    // Act by running the bound bridge and observing ACP's aliased tool results.
+    {"id":"stream","kind":"action","handler":"OpenHistory","request":{"name":"task","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["{{steps.create.response.body.task_id}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"run-tools","text":"run tools"},"headers":{"Content-Type":"application/json"},"images":[]}},
+    {"id":"results","kind":"action","handler":"ReadHistory","request":{"name":"task","count":5,"event":"task_activity","match":{"data":{"kind":"tool_result","chat":{"tool_id":{"$present":true}}}}}},
+    // Assert initial setup survives as a structured row and all four matched native echoes are hidden.
+    {"id":"check-results","kind":"verify","handler":"Verify","request":{"actual":"{{steps.results.response.frames}}","mode":"partial","expected":[{"data":{"kind":"tool_result","chat":{"tool":"init","tool_server":"subfleet","tool_failed":false,"text":{"$absent":true}},"hidden":{"$absent":true},"subagent":{"op":"init","state":"succeeded","raw_result":{"$absent":true},"init_subagents":[{"name":"instructed"}]}}},{"data":{"kind":"tool_result","chat":{"tool":"workflow_activate","tool_server":"subfleet","tool_failed":false},"hidden":true}},{"data":{"kind":"tool_result","chat":{"tool":"subagent_start","tool_server":"subfleet","tool_failed":false},"hidden":true}},{"data":{"kind":"tool_result","chat":{"tool":"subagent_wait","tool_server":"subfleet","tool_failed":false},"hidden":true}},{"data":{"kind":"tool_result","chat":{"tool":"workflow_exit","tool_server":"subfleet","tool_failed":false},"hidden":true}}]}},
+    {"id":"persisted","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT tool || ':' || tool_server FROM managed_events WHERE kind='tool_result' ORDER BY id","expected":{"values":["init:subfleet","workflow_activate:subfleet","subagent_start:subfleet","subagent_wait:subfleet","workflow_exit:subfleet"]}}},
+    {"id":"raw-init","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(tool_output,'$.orchestrator_token') IS NOT NULL FROM managed_events WHERE kind='tool_result' AND tool='init'","expected":{"values":["1"]}}},
+    {"id":"completed","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"outcome":"completed"}}}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"completed","response_mode":"partial","response":{"status":200,"body":{"chat":{"outcome":"completed"}}}}
+}

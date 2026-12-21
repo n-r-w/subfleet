@@ -247,6 +247,7 @@ func TestRuntimeCases(t *testing.T) {
 		"PrepareManagedCodex":        bind(prepareManagedCodex(binary)),
 		"ObserveManagedProcess":      bindTo(codexFixture, (*codex.Fixture).ObserveManagedProcess),
 		"PrepareQueuePeer":           bind(prepareQueuePeer(binary)),
+		"PrepareManagedACPBridge":    bind(prepareManagedACPBridge(binary)),
 		"QueueWrites":                bind(queueWrites),
 		"PreparePiIntent":            bindTo(piFixture, (*pi.Fixture).PrepareIntent),
 		"AwaitWorkflowRead":          bindTo(piFixture, (*pi.Fixture).AwaitWorkflowRead),

@@ -18,8 +18,10 @@ import {
   attributed,
   formatShortTime,
   formatTimestamp,
+  hasSubagentCallBody,
   hasWorkflowCallBody,
   singleLine,
+  subagentCallPreview,
   toolContext,
   toolDisplayName,
   workflowGround,
@@ -31,6 +33,7 @@ import { Delegation, sessionLabel } from './Delegation';
 import { DisclosureSummary } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import { type FileRequest, renderTextWithFileLinks } from './fileviewer/linkText';
+import { SubagentCallBody } from './SubagentCallBody';
 import { thinking } from './Thinking';
 import { ToolArgumentsList } from './ToolArgumentsList';
 import { Answer } from './TranscriptEntryBody';
@@ -56,7 +59,14 @@ function finishLabel(outcome: Activity['outcome']) {
   }
 }
 
-function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: HistoryRow }) {
+// ActivityItem renders one projected fact without interpreting native tool output.
+function ActivityItem({
+  row,
+  snapshot,
+  onSelect,
+  onFile,
+  subagentRoles,
+}: Props & { row: HistoryRow; subagentRoles: Record<string, string> }) {
   const { chat, kind } = row;
   const [expanded, setExpanded] = useState(false);
   const available = useTaskFiles(snapshot.task.id, row);
@@ -103,6 +113,31 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Histor
             <div>
               <WorkflowCallBody call={call} />
             </div>
+          </details>
+        ) : (
+          <div className="sf-step sf-row">{heading}</div>
+        )}
+      </article>
+    );
+  }
+  if (row.subagent) {
+    const call = row.subagent;
+    const { title, detail } = subagentCallPreview(call, subagentRoles);
+    const heading = (
+      <>
+        <EntityIcon kind="subagent" title="Subagent" />
+        <span>{title}</span>
+        {detail && <span className="sf-step-preview">{detail}</span>}
+        {call.state === 'failed' && <b data-state="failed">Failed</b>}
+        {timestamp}
+      </>
+    );
+    return (
+      <article data-anchor={itemKey(row)}>
+        {hasSubagentCallBody(call) ? (
+          <details className="sf-step">
+            <DisclosureSummary className="sf-row">{heading}</DisclosureSummary>
+            <SubagentCallBody call={call} subagentRoles={subagentRoles} />
           </details>
         ) : (
           <div className="sf-step sf-row">{heading}</div>
@@ -398,6 +433,15 @@ export function History({
   }) {
   const id = snapshot.task.id;
   const { rows, indices } = snapshot.history;
+  const subagentRoles = useMemo(() => {
+    const roles: Record<string, string> = {};
+    for (const session of snapshot.sessions) {
+      // Only direct children use local IDs in the managed caller's namespace.
+      if (session.orchestrator_id === id) roles[session.local_id] = session.agent;
+      roles[session.id] = session.agent;
+    }
+    return roles;
+  }, [id, snapshot.sessions]);
   const [saved] = useState(() => positions.get(id));
   const [origin] = useState(() => {
     const first = rows.first();
@@ -529,7 +573,13 @@ export function History({
           const row = at(index);
           return (
             row && (
-              <ActivityItem row={row} snapshot={snapshot} onSelect={onSelect} onFile={onFile} />
+              <ActivityItem
+                row={row}
+                snapshot={snapshot}
+                onSelect={onSelect}
+                onFile={onFile}
+                subagentRoles={subagentRoles}
+              />
             )
           );
         }}

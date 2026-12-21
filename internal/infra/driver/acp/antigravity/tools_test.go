@@ -311,14 +311,16 @@ func TestNormalizeLazyMatchesEagerMCP(t *testing.T) {
 		ToolServer: "",
 		MCP:        false,
 		ToolID:     "tc-start",
-		Tool:       "Run mcp_subfleet_subagent_start",
+		Tool:       "Run mcp_subfleet_836f864f_subagent_start",
 		Subject:    "",
 		Args: map[string]any{
 			"agent":       "coder",
 			"prompt":      "implement feature",
 			"toolSummary": "Start coder subagent",
 		},
-		Raw: jsontext.Value(`{"sessionUpdate":"tool_call","title":"Run mcp_subfleet_subagent_start","kind":"other"}`),
+		Raw: jsontext.Value(
+			`{"sessionUpdate":"tool_call","title":"Run mcp_subfleet_836f864f_subagent_start","kind":"other"}`,
+		),
 	}
 	lazyStart := updates.ToolCallPayload{
 		ToolServer: "",
@@ -327,8 +329,8 @@ func TestNormalizeLazyMatchesEagerMCP(t *testing.T) {
 		Tool:       "MCP Tool subagent_start",
 		Subject:    "",
 		Args: map[string]any{
-			"ServerName": "subfleet",
-			"ToolName":   "subagent_start",
+			"ServerName": "subfleet_f5e7b250",
+			"ToolName":   "mcp_subfleet_f5e7b250_subagent_start",
 			"Arguments": map[string]any{
 				"agent":       "coder",
 				"prompt":      "implement feature",
@@ -349,6 +351,17 @@ func TestNormalizeLazyMatchesEagerMCP(t *testing.T) {
 	require.Equal(t, gotEager.Tool, gotLazy.Tool)
 	require.Equal(t, gotEager.Subject, gotLazy.Subject)
 	require.Equal(t, gotEager.Args, gotLazy.Args)
+
+	// Act on the same eager invocation without the optional display prefix.
+	eagerStart.Tool = "mcp_subfleet_836f864f_subagent_start"
+	eagerStart.Raw = jsontext.Value(
+		`{"sessionUpdate":"tool_call","title":"mcp_subfleet_836f864f_subagent_start","kind":"other"}`,
+	)
+	gotBare := normalizeToolCall(eagerStart)
+
+	// Assert the bare eager namespace carries the same identity.
+	require.Equal(t, gotLazy.ToolServer, gotBare.ToolServer)
+	require.Equal(t, gotLazy.Tool, gotBare.Tool)
 
 	// Arrange ambiguous eager and explicitly qualified lazy foreign calls with a default subject key.
 	eagerAsteria := updates.ToolCallPayload{

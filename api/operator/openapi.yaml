@@ -4596,6 +4596,8 @@ components:
           $ref: '#/components/schemas/WorkflowEvent'
         workflow_call:
           $ref: '#/components/schemas/WorkflowCall'
+        subagent:
+          $ref: '#/components/schemas/TranscriptSubagentCall'
         hidden:
           type: boolean
           description: Server-side visibility decision; hidden items retain their cursor for pagination.

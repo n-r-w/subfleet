@@ -193,6 +193,18 @@ func prepareQueuePeer(binary func() (harness.ClientExecutable, error)) step[stru
 	}
 }
 
+// prepareManagedACPBridge supplies the suite's shared CLI bridge to the managed ACP peer.
+func prepareManagedACPBridge(binary func() (harness.ClientExecutable, error)) step[struct{}] {
+	return func(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
+		client, err := binary()
+		if err != nil {
+			return nil, err
+		}
+		const anchor = "      AGY_CLI_DISABLE_AUTO_UPDATE: 'false'"
+		return nil, h.daemon.RewriteConfig(anchor, anchor+fmt.Sprintf("\n      MANAGED_CLIENT: %q", client.Path))
+	}
+}
+
 // queueWrites exposes the native prompts for JSONC assertions.
 func queueWrites(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return pi.QueueWrites(h.dir)

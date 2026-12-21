@@ -47,6 +47,21 @@ func subagentToolOp(server, tool string) SubagentOp {
 	return ""
 }
 
+// ParseSubagentCall projects a canonical Subfleet invocation without exposing opaque arguments.
+func ParseSubagentCall(
+	server, tool string, state SubagentCallState, args map[string]any, payload string,
+) (SubagentCall, bool) {
+	op := subagentToolOp(server, tool)
+	if op == "" {
+		return SubagentCall{}, false
+	}
+	call := newSubagentCall(op, args)
+	if state != SubagentPending {
+		applySubagentResult(&call, payload, state == SubagentFailed)
+	}
+	return call, true
+}
+
 // newSubagentCall initializes a pending structured subagent tool call from recorded arguments.
 func newSubagentCall(op SubagentOp, args map[string]any) SubagentCall {
 	call := SubagentCall{
@@ -150,6 +165,10 @@ func applySubagentPayload(c *SubagentCall, obj map[string]any) {
 	case SubagentOpStop:
 		c.StopOutcome = collapseWhitespace(stringArg(obj, subagentFieldOutcome))
 	case SubagentOpSend:
+		// An empty object is the standard acknowledgement, not unparsed output.
+		if len(obj) == 0 {
+			c.RawResult = ""
+		}
 	}
 }
 

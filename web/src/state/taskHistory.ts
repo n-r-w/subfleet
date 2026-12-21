@@ -1,5 +1,11 @@
 import { Map as ImmutableMap, List } from 'immutable';
-import type { Action, Activity, TaskSnapshot, WorkflowCall } from '../api/types';
+import type {
+  Action,
+  Activity,
+  TaskSnapshot,
+  TranscriptSubagentCall,
+  WorkflowCall,
+} from '../api/types';
 
 // Display-only attribution leaves the raw timeline and file grants untouched.
 export type HistoryRow = Activity & { partial?: boolean };
@@ -53,6 +59,28 @@ function combineWorkflowCall(replacedInput: boolean, previous?: WorkflowCall, ne
   };
 }
 
+// A result owns its state and output; only omitted invocation fields can fall back.
+function combineSubagentCall(
+  replacedInput: boolean,
+  previous?: TranscriptSubagentCall,
+  next?: TranscriptSubagentCall,
+) {
+  if (!next || next.op !== previous?.op || replacedInput)
+    return next ?? (replacedInput ? undefined : previous);
+  return {
+    ...next,
+    cwd: next.cwd ?? previous.cwd,
+    target_role: next.target_role ?? previous.target_role,
+    target_session_id: next.target_session_id ?? previous.target_session_id,
+    description: next.description ?? previous.description,
+    prompt: next.prompt ?? previous.prompt,
+    message: next.message ?? previous.message,
+    session_ids: next.session_ids ?? previous.session_ids,
+    mode: next.mode ?? previous.mode,
+    timeout_seconds: next.timeout_seconds ?? previous.timeout_seconds,
+  };
+}
+
 // Explicit result arguments replace the invocation's subject, even when the new subject is absent.
 function combineChat(
   previous: NonNullable<Activity['chat']>,
@@ -97,6 +125,7 @@ function combine(previous: Activity | undefined, row: Activity) {
         chat.tool_failed ?? (row.kind === 'tool_result' ? undefined : previous.chat.tool_failed),
     },
     workflow_call: combineWorkflowCall(replacedInput, previous.workflow_call, row.workflow_call),
+    subagent: combineSubagentCall(replacedInput, previous.subagent, row.subagent),
   };
 }
 
@@ -231,7 +260,10 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
   // Replay so a retracted item can reappear in its original position.
   if (
     !action &&
-    (row.hidden !== undefined || row.workflow_call || row.chat?.tool_failed !== undefined)
+    (row.hidden !== undefined ||
+      row.workflow_call ||
+      row.subagent ||
+      row.chat?.tool_failed !== undefined)
   ) {
     const key = itemKey(row);
     const index = snapshot.timeline.findLastIndex(
@@ -250,6 +282,7 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
               ? combineChat(known.chat, row, replacedInput)
               : (row.chat ?? known.chat),
           workflow_call: combineWorkflowCall(replacedInput, known.workflow_call, row.workflow_call),
+          subagent: combineSubagentCall(replacedInput, known.subagent, row.subagent),
         }),
       );
     }

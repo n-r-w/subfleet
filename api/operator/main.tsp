@@ -1378,6 +1378,7 @@ model WebTaskActivity {
   outcome?: WebSessionOutcome;
   workflow?: WorkflowEvent;
   workflow_call?: WorkflowCall;
+  subagent?: TranscriptSubagentCall;
   /** Server-side visibility decision; hidden items retain their cursor for pagination. */
   hidden?: boolean;
 }

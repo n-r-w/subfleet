@@ -7,6 +7,7 @@ import {
   formatShortTime,
   hasWorkflowCallBody,
   stoppedChat,
+  subagentCallPreview,
   workflowCallPreview,
 } from './format';
 
@@ -37,6 +38,43 @@ it('distinguishes a pending workflow read from an exhausted search', () => {
   expect(workflowCallPreview(emptySearch).title).toBe('Workflows · None active');
   expect(hasWorkflowCallBody(emptySearch)).toBe(false);
   expect(hasWorkflowCallBody({ ...emptySearch, cwd: '/repo' })).toBe(true);
+});
+
+// A failed native response can carry diagnostic JSON, but it does not belong in the preview.
+it('builds subagent previews from structured fields rather than wire content', () => {
+  // Arrange setup and stop results plus complete but unstructured failure diagnostics.
+  const flags = {
+    list_parsed: false,
+    status_parsed: false,
+    wait_parsed: false,
+    wait_timeout: false,
+  };
+  const secret = '{"orchestrator_token":"fixture-secret"}';
+
+  // Act by formatting the compact rows.
+  const setup = subagentCallPreview(
+    { ...flags, op: 'init', state: 'succeeded', raw_result: secret },
+    {},
+  );
+  const failed = subagentCallPreview(
+    { ...flags, op: 'subagent_start', state: 'failed', error_text: secret },
+    {},
+  );
+  const stopped = subagentCallPreview(
+    {
+      ...flags,
+      op: 'subagent_stop',
+      state: 'succeeded',
+      target_session_id: 'sf-1',
+      stop_outcome: 'completed',
+    },
+    { 'sf-1': 'coder' },
+  );
+
+  // Assert titles carry useful context but never display the wire payload.
+  expect(setup).toEqual({ title: 'Setup', detail: '' });
+  expect(failed).toEqual({ title: 'Start subagent', detail: '' });
+  expect(stopped).toEqual({ title: 'Stopped · coder', detail: 'completed' });
 });
 
 describe('formatElapsed', () => {

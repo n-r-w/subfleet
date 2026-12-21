@@ -206,6 +206,8 @@ type TaskActivity struct {
 	Workflow mo.Option[workflow.Event]
 	// WorkflowCall holds a structured workflow read invocation.
 	WorkflowCall mo.Option[WorkflowCall]
+	// Subagent holds a structured Subfleet setup or subagent invocation.
+	Subagent mo.Option[TranscriptSubagentCall]
 	// Hidden marks a redundant native observation or journal diagnostic.
 	Hidden bool
 	// Update marks a visibility correction for an already emitted cursor, not a new stream position.

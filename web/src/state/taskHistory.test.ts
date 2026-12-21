@@ -33,6 +33,60 @@ it('retracts and restores the same visible invocation on live corrections', () =
   expect(restored?.history.rows.map((row) => row.cursor).toArray()).toEqual([1, 2]);
 });
 
+// A live subagent result retains omitted input and discards explicitly replaced input.
+it('folds structured subagent outcomes without losing invocation input', () => {
+  // Arrange a pending start carrying typed arguments.
+  const flags = {
+    list_parsed: false,
+    status_parsed: false,
+    wait_parsed: false,
+    wait_timeout: false,
+  };
+  const call = {
+    created_at: '2026-01-01T00:00:00Z',
+    cursor: 1,
+    kind: 'tool_call',
+    chat: { attempt_id: 1, item_id: 'invoke', tool_id: 'start' },
+    subagent: {
+      ...flags,
+      op: 'subagent_start',
+      state: 'pending',
+      cwd: '/repo',
+      target_role: 'coder',
+      description: 'Fix',
+      prompt: 'Investigate',
+    },
+  } satisfies Activity;
+  const state = taskState({ ...detail, cursor: 1, timeline: [call] } as TaskSnapshot);
+  const result = {
+    ...call,
+    cursor: 2,
+    kind: 'tool_result',
+    subagent: { ...flags, op: 'subagent_start', state: 'failed', error_text: 'Cannot start' },
+  } satisfies Activity;
+
+  // Act with a failed result and then a same-cursor correction.
+  const failed = appendActivity(state, result);
+  const success = appendActivity(failed, {
+    ...result,
+    subagent: { ...flags, op: 'subagent_start', state: 'succeeded', started_id: 'sf-1' },
+  });
+
+  // Assert only invocation input survives a state change.
+  expect(failed?.history.rows.first()?.subagent).toEqual({ ...call.subagent, ...result.subagent });
+  expect(success?.history.rows.first()?.subagent).toEqual({
+    ...call.subagent,
+    state: 'succeeded',
+    started_id: 'sf-1',
+  });
+
+  // Act with explicitly empty input.
+  const replaced = appendActivity(state, { ...result, chat: { ...result.chat, tool_args: {} } });
+
+  // Assert omitted arguments are actually removed.
+  expect(replaced?.history.rows.first()?.subagent).toEqual(result.subagent);
+});
+
 // Terminal presentation preserves invocation context and consumes explicit false.
 it('folds a read result and accepts a same-cursor outcome correction', () => {
   // Arrange a pending call with its canonical identity and directory.

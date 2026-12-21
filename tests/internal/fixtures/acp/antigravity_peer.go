@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
 )
@@ -53,6 +55,7 @@ func RunAntigravityPeer(t *testing.T) {
 	var activePromptMu sync.Mutex
 	activePrompt := false
 	openAttempts := 0
+	var bridge *mcp.ClientSession
 
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(nil, framing.MaxRPCFrame)
@@ -105,6 +108,9 @@ func RunAntigravityPeer(t *testing.T) {
 				continue
 			}
 			handleAgySessionNew(send, env.ID, env.Params)
+			if scenario == agyManagedToolScenario && bridge == nil {
+				bridge = connectAgyBridge(t, env.Params)
+			}
 		case framing.MethodSessionResume:
 			if scenario == "stall-resume" {
 				_, _ = fmt.Fprintln(os.Stderr, "antigravity peer stalled on resume")
@@ -126,6 +132,13 @@ func RunAntigravityPeer(t *testing.T) {
 			}
 			activePrompt = true
 			activePromptMu.Unlock()
+			if bridge != nil {
+				runAgyManagedTools(t, send, req.id, bridge)
+				activePromptMu.Lock()
+				activePrompt = false
+				activePromptMu.Unlock()
+				continue
+			}
 			go func(r agyPromptReq) {
 				defer func() {
 					activePromptMu.Lock()

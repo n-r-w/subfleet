@@ -305,24 +305,160 @@ export function workflowStages(event: WorkflowEvent) {
   return [event.from?.id, event.to?.id].filter(Boolean).join(' → ');
 }
 
+// Resolve the target role without displaying opaque session identifiers.
 export function subagentRole(call: TranscriptSubagentCall, roles: Record<string, string>) {
-  const id = call.target_session_id || call.started_id;
+  const id =
+    call.target_session_id ||
+    call.started_id ||
+    (call.session_ids?.length === 1 ? call.session_ids[0] : undefined);
   return call.target_role || (id && roles[id]);
 }
 
+// Labels distinguish the operation itself from its lifecycle and compact outcome.
+const subagentLabels = {
+  init: { operation: 'Setup', pending: 'Setup…', success: 'Setup', failure: 'Setup' },
+  subagent_list: {
+    operation: 'Subagents',
+    pending: 'Subagents · Listing…',
+    success: 'Subagents',
+    failure: 'Subagents',
+  },
+  subagent_status: {
+    operation: 'Status',
+    pending: 'Subagents · Checking status…',
+    success: 'Status',
+    failure: 'Subagents · Status',
+  },
+  subagent_start: {
+    operation: 'Start',
+    pending: 'Starting subagent…',
+    success: 'Started',
+    failure: 'Start subagent',
+  },
+  subagent_send: {
+    operation: 'Send',
+    pending: 'Sending message…',
+    success: 'Sent',
+    failure: 'Send message',
+  },
+  subagent_wait: {
+    operation: 'Wait',
+    pending: 'Waiting for subagent…',
+    success: 'Waited',
+    failure: 'Wait for subagent',
+  },
+  subagent_stop: {
+    operation: 'Stop',
+    pending: 'Subagent · Stopping…',
+    success: 'Stopped',
+    failure: 'Stop subagent',
+  },
+};
+
+// The operation name is independent of the call's execution state.
+export function subagentOperation(call: TranscriptSubagentCall) {
+  return subagentLabels[call.op].operation;
+}
+
 export function subagentLabel(call: TranscriptSubagentCall) {
-  const labels = {
-    init: 'Setup',
-    subagent_list: 'Subagents',
-    subagent_status: 'Status',
-    subagent_start: 'Started',
-    subagent_send: 'Sent',
-    subagent_wait: 'Waited',
-    subagent_stop: 'Stopped',
-  };
   if (call.state === 'failed' || call.error_text) return 'Error';
   if (call.state === 'pending') return call.op === 'subagent_wait' ? 'Waiting' : 'Pending';
-  return labels[call.op];
+  return subagentLabels[call.op].success;
+}
+
+// Only an unparsed successful result may fall back to raw output, never setup or a diagnostic.
+export function subagentRawFallback(call: TranscriptSubagentCall) {
+  if (
+    call.state !== 'succeeded' ||
+    call.op === 'init' ||
+    call.started_id ||
+    call.wait_parsed ||
+    call.status_parsed ||
+    call.list_parsed ||
+    call.stop_outcome ||
+    call.error_text
+  )
+    return undefined;
+  return call.raw_result;
+}
+
+// Structured fields and complete diagnostics belong in the disclosure.
+export function hasSubagentCallBody(call: TranscriptSubagentCall) {
+  return Boolean(
+    call.cwd ||
+      call.target_role ||
+      call.description ||
+      call.prompt ||
+      call.message ||
+      call.mode ||
+      call.timeout_seconds !== undefined ||
+      call.stop_outcome ||
+      call.wait_parsed ||
+      call.list_parsed ||
+      call.status_parsed ||
+      call.init_subagents?.length ||
+      call.available_workflows?.length ||
+      call.error_text ||
+      subagentRawFallback(call),
+  );
+}
+
+// Compact previews never repeat a wire payload; structured diagnostics stay in details.
+export function subagentCallPreview(call: TranscriptSubagentCall, roles: Record<string, string>) {
+  const labels = subagentLabels[call.op];
+  const target = subagentRole(call, roles);
+  const titleWithTarget = (title: string) => (target ? `${title} · ${target}` : title);
+  const detail = (text?: string) => {
+    const line = singleLine(text);
+    return line.startsWith('{') || line.startsWith('[') || line.includes('orchestrator_token')
+      ? ''
+      : line;
+  };
+  if (call.state === 'failed')
+    return { title: titleWithTarget(labels.failure), detail: detail(call.error_text) };
+  if (call.state === 'pending')
+    return {
+      title: titleWithTarget(labels.pending),
+      detail: detail(call.description || call.message),
+    };
+  switch (call.op) {
+    case 'init': {
+      const subagents = call.init_subagents?.length ?? 0;
+      const workflows = call.available_workflows?.length ?? 0;
+      return {
+        title: labels.success,
+        detail:
+          call.init_subagents || call.available_workflows
+            ? `${subagents} ${subagents === 1 ? 'subagent' : 'subagents'}, ${workflows} ${workflows === 1 ? 'workflow' : 'workflows'}`
+            : detail(call.cwd),
+      };
+    }
+    case 'subagent_list':
+      return {
+        title: call.list_parsed
+          ? `Subagents · ${call.list_items?.length ?? 0} available`
+          : labels.success,
+        detail: detail(call.list_items?.map((item) => item.name).join(', ')),
+      };
+    case 'subagent_status': {
+      const count = call.sessions?.length ?? 0;
+      const title = count ? `${count} ${count === 1 ? 'session' : 'sessions'}` : 'No sessions';
+      return {
+        title: `Subagents · ${call.status_parsed ? title : labels.success}`,
+        detail: detail(
+          call.sessions
+            ?.map((session) => session.subagent || roles[session.id])
+            .filter(Boolean)
+            .join(', '),
+        ),
+      };
+    }
+    default:
+      return {
+        title: titleWithTarget(labels.success),
+        detail: detail(call.stop_outcome || call.description || call.message || call.prompt),
+      };
+  }
 }
 
 // Scalars read as text; nested values retain stable JSON formatting.

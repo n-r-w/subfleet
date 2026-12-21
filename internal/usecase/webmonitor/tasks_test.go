@@ -13,7 +13,9 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // TestTaskOrdering separates stable sidebar sections from the live feed.
@@ -123,6 +125,69 @@ func TestArchiveSearchHint(t *testing.T) {
 	require.Equal(t, mo.Some(int32(1)), page.ArchiveMatches)
 	require.EqualValues(t, 2, page.ArchivedCount)
 	require.Len(t, page.Projects, 1)
+}
+
+// TestManagedSetupProjection verifies callers see structured setup without modifying durable observations.
+func TestManagedSetupProjection(t *testing.T) {
+	t.Parallel()
+
+	// Arrange a pending setup and its settled result carrying an issued credential.
+	const raw = `{"orchestrator_token":"fixture-secret","subagents":[{"name":"coder"}]}`
+	item := chat.Item{
+		InterruptedAnswerID: mo.None[string](),
+		ToolID:              "setup",
+		ToolSubject:         "",
+		ToolServer:          "subfleet",
+		ToolOutput:          raw,
+		ToolArgs:            map[string]any{"cwd": "/repo"},
+		ToolFailed:          false,
+		Images:              nil,
+		MessageID:           0,
+		AttemptID:           1,
+		ID:                  "setup",
+		Text:                raw,
+		CallID:              "",
+		Tool:                "init",
+		TargetID:            "",
+		Diagnostic:          "",
+		Delivery:            "",
+		Delta:               false,
+	}
+	pending := web.TaskActivity{
+		FileLinks:    nil,
+		Action:       mo.None[delegation.Action](),
+		Seq:          mo.None[int64](),
+		Chat:         mo.Some(item),
+		Cursor:       1,
+		CreatedAt:    time.Time{},
+		Kind:         execution.EventKind(execution.ToolCall),
+		SessionID:    mo.None[string](),
+		PromptNumber: mo.None[int64](),
+		Outcome:      mo.None[execution.Outcome](),
+		StoppedBy:    mo.None[string](),
+		Workflow:     mo.None[workflow.Event](),
+		WorkflowCall: mo.None[web.WorkflowCall](),
+		Subagent:     mo.None[web.TranscriptSubagentCall](),
+		Hidden:       false,
+		Update:       false,
+	}
+	result := pending
+	result.Cursor, result.Kind = 2, execution.EventKind(execution.ToolResult)
+
+	// Act by projecting both phases through the shared timeline mapper.
+	applyTaskProjection(&pending, attemptProjection{})
+	applyTaskProjection(&result, attemptProjection{})
+
+	// Assert the terminal credentials stay in source evidence and the call remains visible.
+	require.Equal(t, "pending", pending.Subagent.MustGet().State)
+	require.Equal(t, "/repo", pending.Subagent.MustGet().CWD)
+	require.Empty(t, pending.Subagent.MustGet().InitSubagents)
+	require.Equal(t, "succeeded", result.Subagent.MustGet().State)
+	require.Equal(t, "coder", result.Subagent.MustGet().InitSubagents[0].Name)
+	require.Empty(t, result.Subagent.MustGet().RawResult)
+	require.Empty(t, result.Chat.MustGet().Text)
+	require.False(t, result.Hidden)
+	require.JSONEq(t, raw, item.Text)
 }
 
 // navigationRow supplies a minimal task record with independently controlled ordering timestamps.

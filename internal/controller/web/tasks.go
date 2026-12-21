@@ -184,6 +184,10 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 	if value, ok := item.Workflow.Get(); ok {
 		event = new(mapWorkflowEvent(&value))
 	}
+	var subagent *webapi.TranscriptSubagentCall
+	if value, ok := item.Subagent.Get(); ok {
+		subagent = new(mapSubagentCall(&value))
+	}
 	var entry *webapi.WebChatItem
 	if c, ok := item.Chat.Get(); ok {
 		toolRow := item.Kind == execution.EventKind(execution.ToolCall) ||
@@ -223,6 +227,7 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 		StoppedBy:    item.StoppedBy.ToPointer(),
 		Workflow:     event,
 		WorkflowCall: mapWorkflowCall(item.WorkflowCall),
+		Subagent:     subagent,
 		Hidden:       mo.TupleToOption(item.Hidden, item.Hidden || item.Update).ToPointer(),
 	}
 }

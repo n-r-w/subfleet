@@ -1800,6 +1800,7 @@ export interface components {
             outcome?: components["schemas"]["WebSessionOutcome"];
             workflow?: components["schemas"]["WorkflowEvent"];
             workflow_call?: components["schemas"]["WorkflowCall"];
+            subagent?: components["schemas"]["TranscriptSubagentCall"];
             /** @description Server-side visibility decision; hidden items retain their cursor for pagination. */
             hidden?: boolean;
         };

@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/client"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
+	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
 // attemptProjection holds display decisions indexed by the native observation or journal call.
@@ -206,10 +207,19 @@ func applyNativeToolProjection(row *web.TaskActivity, c *chat.Item, attempt atte
 		c.Diagnostic = detail
 	}
 	state := observedToolState(row.Kind, c.ToolFailed)
+	payload := cmp.Or(c.ToolOutput, c.Text)
 	if op := subfleetmcp.WorkflowReadOp(c.ToolServer, c.Tool); op != "" {
-		call := subfleetmcp.ParseWorkflowCall(op, state, c.ToolArgs, cmp.Or(c.ToolOutput, c.Text))
+		call := subfleetmcp.ParseWorkflowCall(op, state, c.ToolArgs, payload)
 		row.WorkflowCall = mapWorkflowCall(mo.Some(call))
-	} else {
-		c.Text = subfleetmcp.DisplayToolResult(c.ToolServer, c.Tool, c.ToolOutput, c.Text, state)
+		return
 	}
+	if call, ok := transcript.ParseSubagentCall(
+		c.ToolServer, c.Tool, transcript.SubagentCallState(state), c.ToolArgs, payload,
+	); ok {
+		row.Subagent = mo.Some(mapSubagentCall(&call))
+		// Structured calls own the display payload; raw setup output can contain the issued credential.
+		c.Text = ""
+		return
+	}
+	c.Text = subfleetmcp.DisplayToolResult(c.ToolServer, c.Tool, c.ToolOutput, c.Text, state)
 }

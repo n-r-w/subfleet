@@ -37,7 +37,7 @@ func TestObserveMCPResults(t *testing.T) {
 
 	// Act by observing planner calls and then reconnecting with the checkpoint before their results arrive.
 	const planner = `{"step_index":1,"type":"PLANNER_RESPONSE","source":"MODEL","tool_calls":[` +
-		`{"name":"mcp_subfleet_workflow_transition","args":{"to":"verify"}},` +
+		`{"name":"mcp_subfleet_bed7ea05_workflow_transition","args":{"to":"verify"}},` +
 		`{"name":"mcp_my_server_do_thing","args":{}},{"name":"run_command","args":{}}]}`
 	file, err := os.OpenFile(journal, os.O_APPEND|os.O_WRONLY, 0o600)
 	require.NoError(t, err)

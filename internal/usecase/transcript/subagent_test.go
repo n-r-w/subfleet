@@ -91,6 +91,25 @@ func TestSubagentInitLeavesRawResultEmptyAndParsesLists(t *testing.T) {
 	require.Equal(t, StatusFailure, out.Patches[0].Entry.Status)
 }
 
+// TestSubagentSendAcknowledgement distinguishes an empty acknowledgement from an unparsed response.
+func TestSubagentSendAcknowledgement(t *testing.T) {
+	t.Parallel()
+
+	// Arrange standalone terminal sends as seen when the invocation is outside the page.
+	var p Projector
+	ack := makeToolEvent(1, 1, execution.ToolResult, "subagent_send", "ack", "", "{}", nil, mo.Some(false))
+	unparsed := makeToolEvent(2, 1, execution.ToolResult, "subagent_send", "raw", "", "unexpected", nil, mo.Some(false))
+
+	// Act by projecting both results.
+	ackEntry := p.Apply(ack).Patches[0].Entry
+	rawEntry := p.Apply(unparsed).Patches[0].Entry
+
+	// Assert the acknowledgement is structured and only the unparsed response has a fallback.
+	require.Equal(t, SubagentSucceeded, ackEntry.Subagent.MustGet().State)
+	require.Empty(t, ackEntry.Subagent.MustGet().RawResult)
+	require.Equal(t, "unexpected", rawEntry.Subagent.MustGet().RawResult)
+}
+
 // TestSubagentAll24FieldsAndRoleLearning verifies every SubagentCall field, role learning, and revision bumps.
 func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
 	t.Parallel()

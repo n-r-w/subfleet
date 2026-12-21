@@ -62,6 +62,7 @@ func (s *Service) taskActivity(taskID string, row *ActivityRow) webcontroller.Ta
 		StoppedBy:    row.StoppedBy,
 		Workflow:     row.Workflow,
 		WorkflowCall: mo.None[webcontroller.WorkflowCall](),
+		Subagent:     mo.None[webcontroller.TranscriptSubagentCall](),
 		Hidden:       false,
 		Update:       false,
 	}

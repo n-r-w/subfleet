@@ -41,7 +41,7 @@ func normalizeToolCall(payload updates.ToolCallPayload) updates.ToolCallPayload 
 	if len(payload.Args) > 0 {
 		payload.Args = mcptool.NormalizeArgs(payload.Args)
 	}
-	if strings.HasPrefix(meta.Title, mcptool.RunPrefix) && payload.Tool == meta.Title {
+	if payload.Tool == meta.Title {
 		if server, tool, ok := mcptool.EagerIdentity(meta.Title); ok {
 			payload.ToolServer, payload.Tool = server, tool
 			payload.MCP = true
