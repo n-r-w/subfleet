@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   createMemoryRouter,
   Link,
@@ -50,6 +50,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   });
 
   afterEach(() => {
+    // Unmount mounted trees before restoring EventSource and fetch globals.
+    cleanup();
     Object.defineProperty(globalThis, 'EventSource', {
       configurable: true,
       writable: true,

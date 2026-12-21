@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { EditorView } from '@codemirror/view';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { detail, page, StubEventSource, task } from './shell';
 
@@ -14,6 +14,8 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', StubEventSource);
 });
 afterEach(() => {
+  // Unmount mounted trees before removing global EventSource/fetch stubs (Vitest runs afterEach LIFO).
+  cleanup();
   globalThis.fetch = originalFetch;
   vi.unstubAllGlobals();
 });

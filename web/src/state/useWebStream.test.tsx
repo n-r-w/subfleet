@@ -4,7 +4,7 @@ import {
   useInfiniteQuery,
   useQuery,
 } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionDetailResponse, TranscriptEntry, WebSessionDetail } from '../api/types';
@@ -172,6 +172,8 @@ describe('useWebStream hook', () => {
   });
 
   afterEach(() => {
+    // Unmount hook trees before restoring timers and EventSource.
+    cleanup();
     vi.useRealTimers();
     Object.defineProperty(globalThis, 'EventSource', {
       configurable: true,
