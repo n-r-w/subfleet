@@ -1234,7 +1234,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const history = await screen.findByTestId('transcript-scroll-container');
     // Assert the same interleaving and subscription on both routes.
     expect(history).toHaveTextContent(
-      /First answer.*completed.*Second request.*Waiting for Subagent.*Second answer/,
+      /First answer.*completed.*Second request.*Waiting.*Subagent.*Second answer/,
     );
     const outcome = within(history).getByText('completed');
     expect(outcome.parentElement).toHaveTextContent(formatShortTime(PRIOR_DAY_ISO));
@@ -1271,7 +1271,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         action: { ...action, returned: cursor, timed_out: true },
       }),
     );
-    expect(await within(history).findByText(/Timed out/)).toBeVisible();
+    expect(await within(history).findByText('Timed out', { selector: 'summary b' })).toBeVisible();
     expect(history).toHaveTextContent(/First answer.*completed.*Second request/);
     expect(reads).toBe(2);
 
@@ -1349,7 +1349,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     act(() => stream?.emitEvent('task_reset', {}));
     await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('after_seq=18'));
     expect(await within(history).findByText('Reset answer')).toBeVisible();
-    expect(within(history).getAllByText(/Timed out/)).toHaveLength(1);
+    expect(within(history).getAllByText('Timed out', { selector: 'summary b' })).toHaveLength(1);
   }
 
   it('scopes changes and diff paging to the selected physical checkout and keeps review open independently', async () => {

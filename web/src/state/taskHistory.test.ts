@@ -87,6 +87,50 @@ it('folds structured subagent outcomes without losing invocation input', () => {
   expect(replaced?.history.rows.first()?.subagent).toEqual(result.subagent);
 });
 
+// A corrected wait result replaces inactive IDs without dropping invocation arguments.
+it('does not inherit stale inactive IDs when a wait result changes', () => {
+  // Arrange a wait result with an inactive target.
+  const result = {
+    cursor: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    kind: 'tool_result',
+    chat: { attempt_id: 1, item_id: 'invoke', tool_id: 'wait' },
+    subagent: {
+      op: 'subagent_wait',
+      state: 'succeeded',
+      session_ids: ['sf-1'],
+      timeout_seconds: 30,
+      wait_parsed: true,
+      wait_timeout: false,
+      list_parsed: false,
+      status_parsed: false,
+      wait_inactive_session_ids: ['sf-1'],
+    },
+  } satisfies Activity;
+  const state = taskState({ ...detail, cursor: 1, timeline: [result] } as TaskSnapshot);
+
+  // Act with a correction that supplies a result and no inactive sessions.
+  const corrected = appendActivity(state, {
+    ...result,
+    subagent: {
+      op: 'subagent_wait',
+      state: 'succeeded',
+      wait_parsed: true,
+      wait_timeout: false,
+      list_parsed: false,
+      status_parsed: false,
+      wait_results: [{ id: 'sf-1', outcome: 'completed', response: '' }],
+    },
+  });
+
+  // Assert invocation metadata is retained but no old classification survives.
+  const call = corrected?.history.rows.first()?.subagent;
+  expect(call?.wait_inactive_session_ids).toBeUndefined();
+  expect(call?.session_ids).toEqual(['sf-1']);
+  expect(call?.timeout_seconds).toBe(30);
+  expect(call?.wait_results).toEqual([{ id: 'sf-1', outcome: 'completed', response: '' }]);
+});
+
 // Terminal presentation preserves invocation context and consumes explicit false.
 it('folds a read result and accepts a same-cursor outcome correction', () => {
   // Arrange a pending call with its canonical identity and directory.

@@ -18,7 +18,6 @@ it.each([
     invoked: 1,
     returned: 2,
     invoked_at: PRIOR_DAY_ISO,
-    any: false,
     timeout_seconds: 1800,
     targets: [{ local_id: 'a' }, { local_id: 'b' }],
     ...outcome,
@@ -31,6 +30,41 @@ it.each([
 
   // Assert the outcome tone, results, and optional diagnostic.
   expect(result).toHaveAttribute('data-state', state);
-  expect(screen.getByText(/All · 30m · 0 of 2 results/)).toBeVisible();
+  expect(
+    screen.getByText(
+      outcome.timed_out && label === 'Timed out' ? 'Timeout 30m' : 'Timeout 30m · 0 of 2 results',
+    ),
+  ).toBeVisible();
   expect(screen.queryAllByText('Technical details')).toHaveLength(diagnostic ? 1 : 0);
+});
+
+// The Workbench summarizes mixed results without exposing response bodies.
+it('keeps expanded wait rows compact when a target returned a response', () => {
+  // Arrange a mixed result and its inactive sibling.
+  const action: Action = {
+    id: 'wait',
+    owner: 'task',
+    tool: 'subagent_wait',
+    invoked: 1,
+    returned: 2,
+    invoked_at: PRIOR_DAY_ISO,
+    timeout_seconds: 300,
+    targets: [
+      { local_id: 'a', inactive: true },
+      { local_id: 'b', outcome: 'completed', response: 'Monitor-only report' },
+    ],
+  };
+  render(<Delegation action={action} onSelect={vi.fn()} />);
+
+  // Act by expanding its disclosure.
+  const title = screen.getByText('Waited');
+  expect(title.parentElement).toHaveTextContent('· Subagent, Subagent');
+  fireEvent.click(title);
+
+  // Assert the compact expanded body shows status only.
+  expect(screen.getByText('1 result · 1 inactive')).toBeVisible();
+  expect(screen.getByText('Inactive')).toHaveAttribute('data-state', 'inactive');
+  expect(screen.getByText('Timeout 5m')).toBeVisible();
+  expect(screen.queryByText('Monitor-only report')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
 });

@@ -13,7 +13,9 @@ const base: TranscriptEntry = {
   status: 'info',
 };
 
+// Native waits show role previews, unread results, and inactive sessions without exposing local IDs.
 it('uses roles instead of session identifiers in subagent previews and results', async () => {
+  // Arrange a wait returning an empty response and an inactive session.
   const { container } = render(
     <TranscriptView
       sessionId="sf-1"
@@ -41,9 +43,10 @@ it('uses roles instead of session identifiers in subagent previews and results',
             op: 'subagent_wait',
             timeout_seconds: 1800,
             state: 'succeeded',
-            session_ids: ['sf-2'],
-            raw_result: '{"results":[{"id":"sf-2"}]}',
-            wait_results: [{ id: 'sf-2', outcome: 'completed', response: 'Review done' }],
+            session_ids: ['sf-2', 'sf-3'],
+            raw_result: '{"notice":"internal notice"}',
+            wait_results: [{ id: 'sf-2', outcome: 'completed', response: '' }],
+            wait_inactive_session_ids: ['sf-3'],
             list_parsed: false,
             status_parsed: false,
             wait_parsed: true,
@@ -54,11 +57,22 @@ it('uses roles instead of session identifiers in subagent previews and results',
       subagentRoles={{ 'sf-2': 'Reviewer', 'sf-3': 'Analyst' }}
     />,
   );
+  // Assert the collapsed row previews the target roles.
+  const header = screen.getByText('Waited').closest('.sf-entry-header');
+  expect(header).toHaveTextContent('· Reviewer, Analyst');
   expect(container).toHaveTextContent('Analyst');
   expect(screen.getByText(/Started.*Analyst/).closest('.sf-entry-static')).not.toBeNull();
   expect(container).not.toHaveTextContent(/sf-\d/);
+  // Act by expanding the wait.
   fireEvent.click(screen.getByText('Expand all'));
-  expect(screen.getByText('Review done')).toBeInTheDocument();
+
+  // Assert the expanded row drops the preview and accounts for both targets.
+  expect(header).not.toHaveTextContent('Reviewer');
+  await waitFor(() => expect(screen.getByText('(empty response)')).toBeVisible());
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
+  expect(screen.getByText('No running task or unread result.')).toBeVisible();
+  expect(screen.queryByText(/^(Operation|State|Targets|Waiting targets)$/)).toBeNull();
+  expect(container).not.toHaveTextContent('internal notice');
   await waitFor(() => expect(screen.getByText('30m')).toBeVisible());
   expect(container).toHaveTextContent('Reviewer');
   expect(container).not.toHaveTextContent(/Session IDs|Started session|sf-\d/);

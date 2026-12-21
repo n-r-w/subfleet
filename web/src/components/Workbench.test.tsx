@@ -1246,7 +1246,6 @@ describe('Managed workbench', () => {
       id: 'w',
       tool: 'subagent_wait',
       targets,
-      any: true,
       timeout_seconds: 3,
       invoked: 4,
       invoked_at: PRIOR_DAY_ISO,
@@ -1300,7 +1299,7 @@ describe('Managed workbench', () => {
       await screen.findByText('Waiting for subagents…', { selector: '.sf-chat-progress > span' }),
     ).toBeVisible();
     expect(screen.queryByText('Waiting', { selector: '.sf-task-head-actions *' })).toBeNull();
-    await waitFor(() => expect(screen.getByText(/Waiting for Subagent, Subagent/)).toBeVisible());
+    await waitFor(() => expect(screen.getByText('Waiting')).toBeVisible());
     expect(screen.getByText(/10 active/)).toBeVisible();
     const stream = StubEventSource.instances.at(-1);
     async function refresh() {
@@ -1329,7 +1328,7 @@ describe('Managed workbench', () => {
     await screen.findByText('stopped by you');
     const entries = await screen.findAllByRole('article');
     expect(entries).toHaveLength(paged ? 4 : 3);
-    expect(entries[0]).toHaveTextContent('Waited for Subagent, Subagent');
+    expect(entries[0]).toHaveTextContent('Waited');
     expect(entries[0]).toHaveTextContent(/1 of 2/);
     expect(entries[0]).toHaveTextContent('stopped by you');
     expect(entries[1]).toHaveTextContent('unit tests');

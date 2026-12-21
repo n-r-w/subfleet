@@ -343,9 +343,9 @@ const subagentLabels = {
   },
   subagent_wait: {
     operation: 'Wait',
-    pending: 'Waiting for subagent…',
+    pending: 'Waiting',
     success: 'Waited',
-    failure: 'Wait for subagent',
+    failure: 'Waited',
   },
   subagent_stop: {
     operation: 'Stop',
@@ -366,13 +366,94 @@ export function subagentLabel(call: TranscriptSubagentCall) {
   return subagentLabels[call.op].success;
 }
 
+// Shared labels and tones for all wait disclosures.
+export const waitLabels = {
+  error: 'Error',
+  canceled: 'Canceled',
+  timedOut: 'Timed out',
+  inactive: 'Inactive',
+  pending: 'Pending',
+  timeout: 'Timeout',
+  subagent: 'Subagent',
+} as const;
+
+// Keep the preview separator with the preview so both disappear when expanded.
+export const waitPreviewSeparator = ' · ';
+
+// The title describes the call phase, leaving terminal diagnostics to the badge.
+export function waitTitle(pending: boolean) {
+  const labels = subagentLabels.subagent_wait;
+  return pending ? labels.pending : labels.success;
+}
+
+// Counts remain available for the Workbench metadata when a diagnostic takes precedence.
+export function waitStatus({
+  total,
+  settled,
+  inactive,
+  pending,
+  error,
+  canceled,
+  timedOut,
+}: {
+  total: number;
+  settled: number;
+  inactive: number;
+  pending: boolean;
+  error?: boolean;
+  canceled?: boolean;
+  timedOut?: boolean;
+}) {
+  const plural = settled === 1 ? 'result' : 'results';
+  const count = `${settled} ${plural}`;
+  const results = inactive
+    ? `${count}${waitPreviewSeparator}${inactive} inactive`
+    : settled < total
+      ? `${settled} of ${total} results`
+      : count;
+  const outcome = error
+    ? { label: waitLabels.error, state: 'failed' }
+    : canceled
+      ? { label: waitLabels.canceled, state: 'canceled' }
+      : timedOut
+        ? { label: waitLabels.timedOut, state: 'Waiting' }
+        : undefined;
+  const badge =
+    outcome ??
+    (pending
+      ? { label: waitLabels.pending }
+      : inactive > 0 && inactive === total
+        ? { label: waitLabels.inactive, state: 'inactive' }
+        : { label: results });
+  return { badge, outcome, results };
+}
+
+// Native arguments can repeat a target; wait observes each session only once.
+export function nativeWaitTargetIDs(call: TranscriptSubagentCall) {
+  return [...new Set(call.session_ids)];
+}
+
+// Derives the shared badge from a native transcript result.
+export function nativeWaitStatus(call: TranscriptSubagentCall) {
+  const settled = call.wait_results?.length ?? 0;
+  const inactive = call.wait_inactive_session_ids?.length ?? 0;
+  return waitStatus({
+    total: call.session_ids ? nativeWaitTargetIDs(call).length : settled + inactive,
+    settled,
+    inactive,
+    pending: call.state === 'pending',
+    error: call.state === 'failed' || !!call.error_text,
+    timedOut: call.wait_timeout,
+  }).badge;
+}
+
 // Only an unparsed successful result may fall back to raw output, never setup or a diagnostic.
 export function subagentRawFallback(call: TranscriptSubagentCall) {
   if (
     call.state !== 'succeeded' ||
     call.op === 'init' ||
     call.started_id ||
-    call.wait_parsed ||
+    call.op === 'subagent_wait' ||
     call.status_parsed ||
     call.list_parsed ||
     call.stop_outcome ||
@@ -390,10 +471,10 @@ export function hasSubagentCallBody(call: TranscriptSubagentCall) {
       call.description ||
       call.prompt ||
       call.message ||
-      call.mode ||
       call.timeout_seconds !== undefined ||
       call.stop_outcome ||
       call.wait_results?.length ||
+      call.wait_inactive_session_ids?.length ||
       call.wait_timeout ||
       call.session_ids?.length ||
       call.list_items?.length ||
@@ -407,6 +488,14 @@ export function hasSubagentCallBody(call: TranscriptSubagentCall) {
 
 // Compact previews never repeat a wire payload; structured diagnostics stay in details.
 export function subagentCallPreview(call: TranscriptSubagentCall, roles: Record<string, string>) {
+  if (call.op === 'subagent_wait') {
+    return {
+      title: waitTitle(call.state === 'pending'),
+      detail: nativeWaitTargetIDs(call)
+        .map((id) => roles[id] || waitLabels.subagent)
+        .join(', '),
+    };
+  }
   const labels = subagentLabels[call.op];
   const target = subagentRole(call, roles);
   const titleWithTarget = (title: string) => (target ? `${title} · ${target}` : title);
@@ -520,6 +609,10 @@ export function buildEntryPreview(
   }
   if (entry.kind === 'subagent' && entry.subagent) {
     const call = entry.subagent;
+    if (call.op === 'subagent_wait') {
+      const { title, detail } = subagentCallPreview(call, subagentRoles);
+      return detail ? `${title}${waitPreviewSeparator}${detail}` : title;
+    }
     const target = subagentRole(call, subagentRoles);
     const summary = call.description ?? call.message ?? call.prompt ?? '';
     return truncateOneLine(

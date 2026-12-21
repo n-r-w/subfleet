@@ -59,7 +59,7 @@ function combineWorkflowCall(replacedInput: boolean, previous?: WorkflowCall, ne
   };
 }
 
-// A result owns its state and output; only omitted invocation fields can fall back.
+// A result owns its state and output, including inactive wait targets. Only omitted invocation fields can fall back.
 function combineSubagentCall(
   replacedInput: boolean,
   previous?: TranscriptSubagentCall,
@@ -76,7 +76,6 @@ function combineSubagentCall(
     prompt: next.prompt ?? previous.prompt,
     message: next.message ?? previous.message,
     session_ids: next.session_ids ?? previous.session_ids,
-    mode: next.mode ?? previous.mode,
     timeout_seconds: next.timeout_seconds ?? previous.timeout_seconds,
   };
 }

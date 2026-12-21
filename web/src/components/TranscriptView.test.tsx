@@ -1,8 +1,150 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { TranscriptEntry } from '../api/types';
+import type { Action, TranscriptEntry, WebSessionSummary } from '../api/types';
 import styles from '../styles.css?inline';
 import { TranscriptView } from './TranscriptView';
+
+// Verified waits show the matching status and result sections across the five operator scenarios.
+it.each([
+  [
+    'Incremental',
+    [{ outcome: 'completed', response: 'First report' }, {}],
+    '1 of 2 results',
+    false,
+    false,
+    false,
+  ],
+  [
+    'Mixed',
+    [{ inactive: true }, { outcome: 'completed', response: 'Second report' }],
+    '1 result · 1 inactive',
+    true,
+    false,
+    false,
+  ],
+  ['All inactive', [{ inactive: true }], 'Inactive', true, false, false],
+  ['Timed out mixed', [{ inactive: true }, {}], 'Timed out', true, true, true],
+  ['Operator stop', [{ outcome: 'stopped', stopped_by: 'user' }], '1 result', false, false, false],
+] as const)(
+  'renders verified wait details for %s',
+  (_, targets, status, inactive, waiting, timedOut) => {
+    // Arrange a verified action with role metadata from the monitor snapshot.
+    const action: Action = {
+      id: 'wait',
+      owner: 'task',
+      tool: 'subagent_wait',
+      invoked: 1,
+      returned: 2,
+      invoked_at: '2026-12-17T08:00:00Z',
+      timeout_seconds: 300,
+      timed_out: timedOut,
+      targets: targets.map((target, index) => ({
+        local_id: String(index),
+        session_id: `child-${index}`,
+        ...target,
+      })),
+    };
+    const sessions = ['investigator', 'coder'].map(
+      (agent, index) => ({ id: `child-${index}`, agent }) as WebSessionSummary,
+    );
+    const onSelect = vi.fn();
+    render(
+      <TranscriptView
+        sessionId="parent"
+        sessions={sessions}
+        entries={[]}
+        history={[waitHistoryRow(action)]}
+        onSelect={onSelect}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Act by opening the compact disclosure.
+    const summary = screen.getByText('Waited').closest('summary') as HTMLElement;
+    const preview = within(summary).getByText(/· investigator/);
+    expect(preview).toBeVisible();
+    fireEvent.click(summary);
+
+    // Assert matching summary and body sections without repeating the preview.
+    expect(within(summary).getByText(status)).toBeVisible();
+    expect(summary.closest('details')).toHaveAttribute('open');
+    expect(screen.getByText('5m')).toBeVisible();
+    expect(Boolean(screen.queryByText('Inactive sessions'))).toBe(inactive);
+    expect(Boolean(screen.queryByText('Waiting targets'))).toBe(waiting);
+    for (const target of targets) {
+      if ('response' in target) expect(screen.getByText(target.response)).toBeVisible();
+      if ('stopped_by' in target) {
+        expect(screen.getByText('stopped by user')).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
+      }
+    }
+    fireEvent.click(screen.getAllByRole('button', { name: 'investigator' })[0] as HTMLElement);
+    expect(onSelect).toHaveBeenCalledWith('child-0');
+  },
+);
+
+// A long response can be copied without first removing its height cap.
+it('copies and toggles a long verified wait response', async () => {
+  // Arrange a long report with a clipboard spy.
+  const response = Array.from({ length: 11 }, (_, i) => `report line ${i + 1}`).join('\n');
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  try {
+    const action: Action = {
+      id: 'wait',
+      owner: 'task',
+      tool: 'subagent_wait',
+      invoked: 1,
+      returned: 2,
+      invoked_at: '2026-12-17T08:00:00Z',
+      timeout_seconds: 300,
+      targets: [{ local_id: 'a', outcome: 'completed', response }],
+    };
+    render(
+      <TranscriptView
+        sessionId="parent"
+        entries={[]}
+        history={[waitHistoryRow(action)]}
+        onSelect={vi.fn()}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Act by opening the wait and copying its result.
+    fireEvent.click(screen.getByText('Waited').closest('summary') as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+
+    // Assert the clipboard receives the original multiline response.
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(response));
+
+    // Act and assert both directions of the height toggle.
+    fireEvent.click(screen.getByRole('button', { name: 'Show all (11 lines)' }));
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(screen.getByRole('button', { name: 'Show all (11 lines)' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  } finally {
+    if (original) Object.defineProperty(navigator, 'clipboard', original);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
+
+function waitHistoryRow(action: Action) {
+  return {
+    cursor: action.invoked,
+    action,
+    seq: 1,
+    prompt_number: 1,
+    created_at: action.invoked_at,
+    kind: 'call_invoked',
+  };
+}
 
 function makeEntry(index: number, overrides: Partial<TranscriptEntry> = {}): TranscriptEntry {
   return {

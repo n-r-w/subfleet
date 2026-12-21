@@ -122,12 +122,19 @@ it('expands subagent calls only when body content is present', () => {
     session_ids: ['sf-1', 'sf-2'],
   };
 
+  const allInactive = { ...emptyWait, wait_inactive_session_ids: ['sf-1'] };
+
   // Act and assert expandability for each shape.
+  expect(hasSubagentCallBody(allInactive)).toBe(true);
   expect(hasSubagentCallBody(emptyList)).toBe(false);
   expect(hasSubagentCallBody(emptyStatus)).toBe(false);
   expect(hasSubagentCallBody(emptyWait)).toBe(false);
   expect(hasSubagentCallBody(timedOutWait)).toBe(true);
   expect(hasSubagentCallBody(multiTargetWait)).toBe(true);
+  expect(subagentCallPreview(multiTargetWait, { 'sf-1': 'coder' })).toEqual({
+    title: 'Waiting',
+    detail: 'coder, Subagent',
+  });
 });
 
 describe('formatElapsed', () => {

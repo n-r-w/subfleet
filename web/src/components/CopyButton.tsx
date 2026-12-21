@@ -3,7 +3,16 @@ import { Button } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useCopyText } from './useCopyText';
 
-export function CopyButton({ text, message }: { text: string; message?: boolean }) {
+// Copies the original text, with manual copy as a fallback when the clipboard is unavailable.
+export function CopyButton({
+  text,
+  message,
+  showLabel,
+}: {
+  text: string;
+  message?: boolean;
+  showLabel?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -27,21 +36,24 @@ export function CopyButton({ text, message }: { text: string; message?: boolean 
     }, 1500);
   };
 
+  const label = copied ? 'Copied' : message ? 'Copy message' : 'Copy';
   return (
     <>
       <Button
         size="small"
         type="text"
-        className="sf-message-copy"
-        aria-label={copied ? 'Copied' : message ? 'Copy message' : 'Copy'}
-        icon={copied ? <CheckOutlined /> : <CopyOutlined />}
+        className={showLabel ? 'sf-block-copy' : 'sf-message-copy'}
+        aria-label={label}
+        icon={showLabel ? undefined : copied ? <CheckOutlined /> : <CopyOutlined />}
         onMouseDown={(event) => event.preventDefault()}
         onKeyDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
           void handleCopy();
         }}
-      />
+      >
+        {showLabel ? label : null}
+      </Button>
       {manualDialog}
     </>
   );

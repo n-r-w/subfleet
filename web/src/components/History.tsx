@@ -20,10 +20,12 @@ import {
   formatTimestamp,
   hasSubagentCallBody,
   hasWorkflowCallBody,
+  nativeWaitStatus,
   singleLine,
   subagentCallPreview,
   toolContext,
   toolDisplayName,
+  waitPreviewSeparator,
   workflowGround,
   workflowStages,
 } from '../utils/format';
@@ -123,25 +125,44 @@ function ActivityItem({
   if (row.subagent) {
     const call = row.subagent;
     const { title, detail } = subagentCallPreview(call, subagentRoles);
+    const wait = call.op === 'subagent_wait';
+    const waitBadge = wait ? nativeWaitStatus(call) : undefined;
     const heading = (
       <>
-        <EntityIcon kind="subagent" title="Subagent" />
-        <span title={title}>{title}</span>
-        {detail && (
-          <span className="sf-step-preview" title={detail}>
-            {detail}
-          </span>
+        <EntityIcon kind={wait ? 'wait' : 'subagent'} title={wait ? title : 'Subagent'} />
+        {waitBadge ? (
+          <>
+            <span className="sf-wait-heading">
+              <span>{title}</span>
+              {detail && (
+                <span className="sf-step-preview" title={detail}>
+                  {waitPreviewSeparator}
+                  {detail}
+                </span>
+              )}
+            </span>
+            <b data-state={waitBadge.state}>{waitBadge.label}</b>
+          </>
+        ) : (
+          <>
+            <span title={title}>{title}</span>
+            {detail && (
+              <span className="sf-step-preview" title={detail}>
+                {detail}
+              </span>
+            )}
+            {call.state === 'failed' && <b data-state="failed">Failed</b>}
+          </>
         )}
-        {call.state === 'failed' && <b data-state="failed">Failed</b>}
         {timestamp}
       </>
     );
     return (
       <article data-anchor={itemKey(row)}>
         {hasSubagentCallBody(call) ? (
-          <details className="sf-step">
+          <details className={wait ? 'sf-step sf-wait-step' : 'sf-step'}>
             <DisclosureSummary className="sf-row">{heading}</DisclosureSummary>
-            <SubagentCallBody call={call} subagentRoles={subagentRoles} />
+            <SubagentCallBody call={call} subagentRoles={subagentRoles} compactWait />
           </details>
         ) : (
           <div className="sf-step sf-row">{heading}</div>

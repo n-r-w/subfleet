@@ -585,11 +585,20 @@
   padding: 3px 4px;
   border-radius: 5px;
 }
+.sf-wait-step > summary.sf-row {
+  white-space: nowrap;
+}
 .sf-step > summary.sf-row:hover {
   background: var(--sf-surface-hover);
 }
 .sf-step[open] summary .sf-step-preview {
   display: none;
+}
+.sf-wait-step > summary > :is(b, time) {
+  flex: none;
+}
+.sf-wait-step > div > :not(.sf-wait-caption) {
+  overflow-wrap: anywhere;
 }
 .sf-step:where([open]) > summary {
   margin-bottom: 6px;

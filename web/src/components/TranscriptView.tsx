@@ -16,6 +16,9 @@ import {
   entryStatusColor,
   formatShortTime,
   hasExpandableTranscriptBody,
+  nativeWaitStatus,
+  subagentCallPreview,
+  waitPreviewSeparator,
 } from '../utils/format';
 import { CopyButton } from './CopyButton';
 import { Delegation } from './Delegation';
@@ -197,14 +200,18 @@ export function TranscriptView({
     function panel(entry: TranscriptEntry, row?: SessionDetailCache['history'][number]): Panel {
       const key = String(entry.index);
       const workflowCall = entry.workflow_call;
-      const copy = workflowCall
-        ? undefined
-        : entry.kind === 'tool'
-          ? entry.result
-          : entryContent(entry);
+      const nativeWait = entry.subagent?.op === 'subagent_wait' ? entry.subagent : undefined;
+      const waitHeading = nativeWait && subagentCallPreview(nativeWait, subagentRoles);
+      const waitBadge = nativeWait && nativeWaitStatus(nativeWait);
+      const copy =
+        workflowCall || nativeWait
+          ? undefined
+          : entry.kind === 'tool'
+            ? entry.result
+            : entryContent(entry);
       const message = entry.kind === 'prompt' || entry.kind === 'answer';
       const preview =
-        workflowCall || (message && active.has(key))
+        workflowCall || nativeWait || (message && active.has(key))
           ? undefined
           : buildEntryPreview(entry, subagentRoles);
       const expandable = hasExpandableTranscriptBody(entry);
@@ -232,6 +239,20 @@ export function TranscriptView({
                 <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
                   {entryKindLabel(entry.kind)}
                 </Tag>
+              )}
+              {waitHeading && waitBadge && (
+                <>
+                  <span className="sf-wait-heading">
+                    <span>{waitHeading.title}</span>
+                    {!active.has(key) && waitHeading.detail && (
+                      <span className="sf-step-preview" title={waitHeading.detail}>
+                        {waitPreviewSeparator}
+                        {waitHeading.detail}
+                      </span>
+                    )}
+                  </span>
+                  <b data-state={waitBadge.state}>{waitBadge.label}</b>
+                </>
               )}
               {row?.outcome && (
                 <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
@@ -263,7 +284,7 @@ export function TranscriptView({
       };
     }
 
-    if (!history?.length || !onSelect) return visible.map((entry) => panel(entry));
+    if (!history?.length) return visible.map((entry) => panel(entry));
     const remaining = new Map(visible.map((entry) => [entry.index, entry]));
     const ordered: NonNullable<CollapseProps['items']> = [];
     for (const row of history) {
@@ -281,11 +302,19 @@ export function TranscriptView({
         key,
         collapsible: 'icon',
         showArrow: false,
-        className: 'sf-entry-panel sf-entry-static',
+        className:
+          row.action?.tool === 'subagent_wait'
+            ? 'sf-entry-panel sf-entry-static sf-entry-verified-wait'
+            : 'sf-entry-panel sf-entry-static',
         label: (
           <div data-entry={key}>
             {row.action ? (
-              <Delegation sessions={sessions} action={row.action} onSelect={onSelect} />
+              <Delegation
+                sessions={sessions}
+                action={row.action}
+                onSelect={onSelect}
+                monitor={row.action.tool === 'subagent_wait'}
+              />
             ) : (
               <div className="sf-row">
                 <b

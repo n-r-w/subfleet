@@ -379,18 +379,18 @@ it('renders requested targets and inline error text for failed multi-target wait
   };
 
   // Act by opening the failed wait disclosure once.
-  const { container, findByText } = history([failedWait], sessions);
-  const summary = await findByText('Wait for subagent');
+  const { container, findAllByText } = history([failedWait], sessions);
+  const [summary] = await findAllByText('Waited');
+  if (!summary) throw new Error('Missing wait row');
   expect(summary.closest('details')).not.toBeNull();
   fireEvent.click(summary);
 
-  // Assert both targets, sentence-case state, and inline error render without nested disclosure.
+  // Assert compact target labels and the original diagnostic without duplicated state.
   const details = summary.closest('details');
   expect(details).toHaveAttribute('open');
-  expect(details).toHaveTextContent('Targets');
   expect(details).toHaveTextContent('coder');
-  expect(details).toHaveTextContent('sf-99');
-  expect(details).toHaveTextContent(/StateFailed/);
+  expect(details).toHaveTextContent('Subagent');
+  expect(details).not.toHaveTextContent(/Operation|State/);
   expect(details?.querySelector('pre.sf-code-error')).toHaveTextContent('unknown session sf-99');
   expect(details?.querySelector('details')).toBeNull();
   expect(container).not.toHaveTextContent('Technical details');
