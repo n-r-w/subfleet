@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ISS.37 Conceptual UI Mockup — Compact Workflow Read Rows &amp; Canonical MCP Tools</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-alt: #1c2128;
+      --border: #30363d;
+      --text: #e6edf3;
+      --text-muted: #8b949e;
+      --code-bg: #0d1117;
+      --entity-workflow: #2dd4bf;
+      --entity-tool: #8b949e;
+      --entity-subagent: #d2a8ff;
+      --err-text: #ff7b72;
+      --err-border: #f5222d;
+      --err-bg: rgba(245, 34, 45, 0.08);
+      --pill-bg: rgba(139, 148, 158, 0.14);
+      --note-bg: #1e2430;
+      --note-border: #3b82f6;
+      --note-text: #c9d8f2;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    body.light {
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --surface-alt: #f3f4f6;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --text-muted: #59636e;
+      --code-bg: #f6f8fa;
+      --entity-workflow: #0d9488;
+      --entity-tool: #59636e;
+      --entity-subagent: #6639ba;
+      --err-text: #cf222e;
+      --err-border: #cf1322;
+      --err-bg: rgba(207, 19, 34, 0.06);
+      --pill-bg: rgba(89, 99, 110, 0.1);
+      --note-bg: #eff6ff;
+      --note-border: #2563eb;
+      --note-text: #1e3a5f;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .reviewer-banner {
+      max-width: 1120px;
+      margin: 0 auto 20px;
+      padding: 14px 18px;
+      background: var(--note-bg);
+      border: 1px dashed var(--note-border);
+      border-radius: 8px;
+      color: var(--note-text);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+    .reviewer-banner h1 { margin: 0 0 4px; font-size: 15px; color: var(--text); }
+    .reviewer-banner p { margin: 0; font-size: 12px; opacity: 0.92; }
+    .theme-toggle {
+      flex: 0 0 auto;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .layout {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 920px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .surface-block {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .reviewer-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--note-border);
+    }
+    .reviewer-note {
+      font-size: 12px;
+      color: var(--note-text);
+      background: var(--note-bg);
+      border-left: 3px solid var(--note-border);
+      padding: 8px 12px;
+      border-radius: 0 6px 6px 0;
+    }
+
+    .sf-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sf-panel-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      padding-bottom: 8px;
+      margin-bottom: 4px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .sf-step { margin: 0; }
+    .sf-step > summary { list-style: none; cursor: pointer; }
+    .sf-step > summary::-webkit-details-marker { display: none; }
+
+    .sf-row, .sf-static-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 26px;
+      padding: 3px 6px;
+      border-radius: 5px;
+      min-width: 0;
+    }
+    .sf-step > summary.sf-row:hover { background: var(--surface-alt); }
+
+    .sf-chevron-slot {
+      width: 12px;
+      height: 12px;
+      flex: 0 0 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+    }
+    .sf-chevron { transition: transform 0.12s ease; }
+    details[open] > summary .sf-chevron { transform: rotate(90deg); }
+
+    .sf-icon {
+      width: 14px;
+      height: 14px;
+      flex: 0 0 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .sf-icon[data-entity="workflow"] { color: var(--entity-workflow); }
+    .sf-icon[data-entity="tool"] { color: var(--entity-tool); }
+    .sf-icon[data-entity="subagent"] { color: var(--entity-subagent); }
+
+    .sf-primary {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text);
+    }
+    .sf-preview {
+      flex: 1 1 0;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text-muted);
+    }
+    details[open] > summary .sf-hide-open { display: none; }
+    .sf-pill {
+      flex: 0 0 auto;
+      font-size: 11px;
+      line-height: 1.3;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--pill-bg);
+      color: var(--text-muted);
+    }
+    .sf-failed-badge {
+      flex: 0 0 auto;
+      font-weight: 600;
+      font-size: 12px;
+      color: var(--err-text);
+    }
+    .sf-time {
+      margin-left: auto;
+      flex: 0 0 auto;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sf-step-body {
+      margin: 4px 0 6px 22px;
+      padding: 6px 0 4px 10px;
+      border-left: 2px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .sf-kv {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      color: var(--text-muted);
+    }
+    .sf-kv strong { color: var(--text); font-weight: 600; }
+    .sf-kv code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text);
+    }
+
+    /* Unified structured key-value argument list for all tool rows */
+    .sf-args-list {
+      margin: 0;
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: 4px 12px;
+      align-items: baseline;
+    }
+    .sf-args-list dt {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .sf-args-list dd {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text);
+      overflow-wrap: anywhere;
+    }
+
+    .sf-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .sf-list li {
+      padding: 4px 8px;
+      border-radius: 5px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .sf-list-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .sf-list-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .sf-code-block {
+      margin: 0;
+      padding: 7px 10px;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      color: var(--text);
+    }
+    .sf-code-error {
+      border-color: var(--err-border);
+      color: var(--err-text);
+    }
+
+    .sf-transcript-failure {
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--err-border);
+      background: var(--err-bg);
+      border-radius: 6px;
+      margin: 2px -6px;
+      padding: 2px 5px 2px 3px;
+    }
+    .sf-divider { height: 1px; background: var(--border); margin: 6px 0; opacity: 0.6; }
+  </style>
+</head>
+<body>
+  <div class="reviewer-banner">
+    <div>
+      <h1>ISS.37 Conceptual UI Mockup — Compact Workflow Read Rows &amp; Structured Tool Details</h1>
+      <p>
+        <strong>Reviewer note (outside simulated UI):</strong> Fixes visual hierarchy, row alignment, copy, and key states for <code>workflow_inspect</code>, <code>workflow_find</code>, and <code>workflow_list</code> alongside workflow lifecycle rows and unified structured key-value tool arguments. Internal technical fields (opaque <code>run_id</code>, <code>revision</code>) are omitted from both collapsed and expanded UI views. Click any row to toggle.
+      </p>
+    </div>
+    <button class="theme-toggle" id="themeToggle" type="button">Switch to Light Theme</button>
+  </div>
+
+  <svg style="display:none" aria-hidden="true">
+    <symbol id="ico-chevron" viewBox="0 0 12 12">
+      <path d="M4.25 2.5L7.75 6L4.25 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </symbol>
+    <symbol id="ico-workflow" viewBox="0 0 16 16">
+      <circle cx="3.5" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.6" />
+      <circle cx="12.5" cy="4" r="2" fill="none" stroke="currentColor" stroke-width="1.6" />
+      <circle cx="12.5" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.6" />
+      <path d="M5.5 7.2L10.6 4.8M5.5 8.8L10.6 11.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+    </symbol>
+    <symbol id="ico-tool" viewBox="0 0 24 24">
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    </symbol>
+    <symbol id="ico-subagent" viewBox="0 0 24 24">
+      <rect x="4" y="8" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
+      <path d="M9 13h.01M15 13h.01M12 4v4M9 17h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    </symbol>
+  </svg>
+
+  <main class="layout">
+    <section class="surface-block">
+      <div class="reviewer-label">Simulated Surface A — Managed Chat Timeline</div>
+      <div class="sf-panel">
+        <div class="sf-panel-title">
+          <span>Fix ISS.37 &amp; ISS.38</span>
+          <span>Managed chat · codex</span>
+        </div>
+
+        <details class="sf-step">
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+            <span class="sf-primary">coding · scope → plan</span>
+            <span class="sf-preview sf-hide-open">Requirements and solutions approved</span>
+            <time class="sf-time">10:14</time>
+          </summary>
+          <div class="sf-step-body">
+            <div><strong>scope</strong> — Establish facts, base branch freshness, and aligned scope or solution.</div>
+            <div><strong>plan</strong> — Build and confirm the implementation plan.</div>
+            <div>Requirements and solutions approved</div>
+          </div>
+        </details>
+
+        <details class="sf-step" open>
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+            <span class="sf-primary">coding · Inspected · implement</span>
+            <span class="sf-preview sf-hide-open">Execute implementation assignments and integrate changes.</span>
+            <time class="sf-time">10:15</time>
+          </summary>
+          <div class="sf-step-body">
+            <div><strong>implement</strong> — Execute implementation assignments and integrate changes.</div>
+            <div class="sf-kv"><span>Status: <strong>active</strong></span></div>
+          </div>
+        </details>
+
+        <details class="sf-step">
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+            <span class="sf-primary">coding · Inspected · exited</span>
+            <span class="sf-preview sf-hide-open">All verified changes accepted</span>
+            <time class="sf-time">10:16</time>
+          </summary>
+          <div class="sf-step-body">
+            <div class="sf-kv"><span>Status: <strong>exited</strong></span></div>
+            <div>All verified changes accepted</div>
+          </div>
+        </details>
+
+        <div class="sf-static-row">
+          <span class="sf-chevron-slot"></span>
+          <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+          <span class="sf-primary">Workflows · None active</span>
+          <time class="sf-time">10:16</time>
+        </div>
+
+        <details class="sf-step">
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+            <span class="sf-primary">coding · Found · implement</span>
+            <span class="sf-preview sf-hide-open">Fix ISS.37 &amp; ISS.38</span>
+            <time class="sf-time">10:17</time>
+          </summary>
+          <div class="sf-step-body">
+            <ul class="sf-list">
+              <li>
+                <div class="sf-list-head">
+                  <strong>coding</strong>
+                  <span class="sf-pill">implement</span>
+                  <span>Fix ISS.37 &amp; ISS.38</span>
+                </div>
+                <div class="sf-list-meta">/home/dev/subfleet-go</div>
+              </li>
+            </ul>
+          </div>
+        </details>
+
+        <details class="sf-step" open>
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+            <span class="sf-primary">Workflows · 2 active runs</span>
+            <span class="sf-preview sf-hide-open">coding, tech-solution</span>
+            <time class="sf-time">10:18</time>
+          </summary>
+          <div class="sf-step-body">
+            <div class="sf-kv"><span>Directory: <code>/home/dev/subfleet-go</code></span></div>
+            <ul class="sf-list">
+              <li>
+                <div class="sf-list-head">
+                  <strong>coding</strong>
+                  <span class="sf-pill">implement</span>
+                  <span>Fix ISS.37 &amp; ISS.38</span>
+                </div>
+              </li>
+              <li>
+                <div class="sf-list-head">
+                  <strong>tech-solution</strong>
+                  <span class="sf-pill">design</span>
+                  <span>Draft remote sync spec</span>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </details>
+
+        <details class="sf-step">
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+            <span class="sf-primary">Workflows · 5 available</span>
+            <span class="sf-preview sf-hide-open">coding, code-assessment, tech-solution, refactoring, git-merge</span>
+            <time class="sf-time">10:18</time>
+          </summary>
+          <div class="sf-step-body">
+            <ul class="sf-list">
+              <li><div class="sf-list-head"><strong>coding</strong> — Software behavior change or bug fix</div></li>
+              <li><div class="sf-list-head"><strong>code-assessment</strong> — Independent code assessment</div></li>
+              <li><div class="sf-list-head"><strong>tech-solution</strong> — Problem, requirements, and technical solution</div></li>
+            </ul>
+          </div>
+        </details>
+
+        <div class="sf-static-row">
+          <span class="sf-chevron-slot"></span>
+          <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+          <span class="sf-primary">Workflow · Inspecting…</span>
+          <time class="sf-time">10:19</time>
+        </div>
+
+        <details class="sf-step" open>
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+            <span class="sf-primary">Workflow · Inspect</span>
+            <span class="sf-preview sf-hide-open">Workflow run is unavailable.</span>
+            <span class="sf-failed-badge">Failed</span>
+            <time class="sf-time">10:19</time>
+          </summary>
+          <div class="sf-step-body">
+            <pre class="sf-code-block sf-code-error">Workflow run is unavailable.</pre>
+          </div>
+        </details>
+
+        <div class="sf-divider"></div>
+
+        <!-- Foreign MCP tool: same structured key-value argument rendering -->
+        <details class="sf-step" open>
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="tool" title="Tool"><svg width="14" height="14"><use href="#ico-tool"/></svg></span>
+            <span class="sf-primary">pi-workflows/workflow_transition</span>
+            <span class="sf-preview sf-hide-open">stage: review</span>
+            <time class="sf-time">10:20</time>
+          </summary>
+          <div class="sf-step-body">
+            <dl class="sf-args-list">
+              <dt>stage</dt>
+              <dd>review</dd>
+            </dl>
+          </div>
+        </details>
+
+        <!-- Failed Subfleet workflow mutation: structured key-value arguments + red error -->
+        <details class="sf-step">
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="tool" title="Tool"><svg width="14" height="14"><use href="#ico-tool"/></svg></span>
+            <span class="sf-primary">workflow_transition</span>
+            <span class="sf-preview sf-hide-open">to: verify</span>
+            <span class="sf-failed-badge">Failed</span>
+            <time class="sf-time">10:21</time>
+          </summary>
+          <div class="sf-step-body">
+            <dl class="sf-args-list">
+              <dt>to</dt>
+              <dd>verify</dd>
+              <dt>basis</dt>
+              <dd>All checks passed</dd>
+            </dl>
+            <pre class="sf-code-block sf-code-error">Workflow revision changed. Stage is currently implement.</pre>
+          </div>
+        </details>
+      </div>
+      <div class="reviewer-note">
+        No opaque <code>run_id</code> or <code>revision</code> counters appear in collapsed or expanded views. Ordinary and foreign tool rows use the same structured key-value argument layout as subagent transcripts rather than raw JSON dumps.
+      </div>
+    </section>
+
+    <section class="surface-block">
+      <div class="reviewer-label">Simulated Surface B — Subagent Transcript</div>
+      <div class="sf-panel">
+        <div class="sf-panel-title">
+          <span>coder</span>
+          <span>Delegated transcript · pi</span>
+        </div>
+
+        <details class="sf-step">
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+            <span class="sf-primary">subagent-coding · Stage changed · prepare → implement</span>
+            <span class="sf-preview sf-hide-open">Read existing drivers and tests</span>
+            <time class="sf-time">10:22</time>
+          </summary>
+          <div class="sf-step-body">
+            <div><strong>prepare</strong> — Inspect scope and relevant code.</div>
+            <div><strong>implement</strong> — Apply changes and run verification.</div>
+            <div>Read existing drivers and tests</div>
+          </div>
+        </details>
+
+        <details class="sf-step">
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+            <span class="sf-primary">subagent-coding · Inspected · implement</span>
+            <span class="sf-preview sf-hide-open">Apply changes and run verification.</span>
+            <time class="sf-time">10:23</time>
+          </summary>
+          <div class="sf-step-body">
+            <div><strong>implement</strong> — Apply changes and run verification.</div>
+            <div class="sf-kv"><span>Status: <strong>active</strong></span></div>
+          </div>
+        </details>
+
+        <details class="sf-step">
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+            <span class="sf-primary">subagent-coding · Found · implement</span>
+            <time class="sf-time">10:23</time>
+          </summary>
+          <div class="sf-step-body">
+            <ul class="sf-list">
+              <li>
+                <div class="sf-list-head">
+                  <strong>subagent-coding</strong>
+                  <span class="sf-pill">implement</span>
+                </div>
+                <div class="sf-list-meta">/home/dev/subfleet-go</div>
+              </li>
+            </ul>
+          </div>
+        </details>
+
+        <div class="sf-transcript-failure">
+          <details class="sf-step" open>
+            <summary class="sf-row">
+              <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+              <span class="sf-icon" data-entity="workflow" title="Workflow"><svg width="14" height="14"><use href="#ico-workflow"/></svg></span>
+              <span class="sf-primary">Workflow · Inspect</span>
+              <span class="sf-preview sf-hide-open">Workflow run is unavailable.</span>
+              <span class="sf-failed-badge">Failed</span>
+              <time class="sf-time">10:24</time>
+            </summary>
+            <div class="sf-step-body">
+              <pre class="sf-code-block sf-code-error">Workflow run is unavailable.</pre>
+            </div>
+          </details>
+        </div>
+
+        <details class="sf-step">
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="subagent" title="Subagent"><svg width="14" height="14"><use href="#ico-subagent"/></svg></span>
+            <span class="sf-primary">Session status — 1 session</span>
+            <time class="sf-time">10:25</time>
+          </summary>
+          <div class="sf-step-body">
+            <div class="sf-kv"><span>Operation: <strong>Session status</strong></span><span>State: <strong>succeeded</strong></span></div>
+          </div>
+        </details>
+
+        <details class="sf-step" open>
+          <summary class="sf-row">
+            <span class="sf-chevron-slot"><svg class="sf-chevron" width="12" height="12"><use href="#ico-chevron"/></svg></span>
+            <span class="sf-icon" data-entity="tool" title="Tool"><svg width="14" height="14"><use href="#ico-tool"/></svg></span>
+            <span class="sf-primary">asteria/find_symbol (succeeded) — Projector</span>
+            <time class="sf-time">10:26</time>
+          </summary>
+          <div class="sf-step-body">
+            <dl class="sf-args-list">
+              <dt>symbol_query</dt>
+              <dd>Projector</dd>
+            </dl>
+          </div>
+        </details>
+      </div>
+      <div class="reviewer-note">
+        Subagent transcripts and managed chat timelines share the exact same workflow row layout, structured key-value tool arguments, and omission of internal IDs/revisions.
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const btn = document.getElementById('themeToggle');
+    btn.addEventListener('click', () => {
+      const light = document.body.classList.toggle('light');
+      btn.textContent = light ? 'Switch to Dark Theme' : 'Switch to Light Theme';
+    });
+  </script>
+</body>
+</html>
