@@ -50,6 +50,7 @@ func (s *Streams) WaitForState(ctx context.Context, endpoint string, in StateReq
 			Name:            in.Stream,
 			Count:           1,
 			Event:           fleetChanged,
+			Match:           nil,
 			AllowEOF:        false,
 			AllowTruncation: false,
 		}); err != nil {

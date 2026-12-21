@@ -1,5 +1,5 @@
 import { Map as ImmutableMap, List } from 'immutable';
-import type { Action, Activity, TaskSnapshot } from '../api/types';
+import type { Action, Activity, TaskSnapshot, WorkflowCall } from '../api/types';
 
 // Display-only attribution leaves the raw timeline and file grants untouched.
 export type HistoryRow = Activity & { partial?: boolean };
@@ -43,6 +43,12 @@ function trackSessions(cursors: ImmutableMap<string, number>, row: Activity) {
   return cursors;
 }
 
+// A settled read owns its outcome; only invocation context carries forward.
+function combineWorkflowCall(previous?: WorkflowCall, next?: WorkflowCall) {
+  if (!next || next.op !== previous?.op) return next ?? previous;
+  return { ...next, cwd: next.cwd ?? previous.cwd, run_id: next.run_id ?? previous.run_id };
+}
+
 // Admission updates carry no message body; a complete item replaces deltas.
 function combine(previous: Activity | undefined, row: Activity) {
   if (row.action) return previous && previous.cursor > row.cursor ? previous : row;
@@ -61,7 +67,14 @@ function combine(previous: Activity | undefined, row: Activity) {
     ...row,
     cursor: row.kind === 'turn_accepted' ? previous.cursor : row.cursor,
     created_at: previous.created_at,
-    chat: { ...previous.chat, ...chat, text },
+    chat: {
+      ...previous.chat,
+      ...chat,
+      text,
+      tool_failed:
+        chat.tool_failed ?? (row.kind === 'tool_result' ? undefined : previous.chat.tool_failed),
+    },
+    workflow_call: combineWorkflowCall(previous.workflow_call, row.workflow_call),
   };
 }
 
@@ -109,7 +122,7 @@ function project(history: ReturnType<typeof emptyHistory>, row: Activity) {
   const key = itemKey(row);
   const index = indices.get(key, rows.size);
   const item = combine(rows.get(index), row);
-  if (emptyThought(item)) {
+  if (item.hidden === true || emptyThought(item)) {
     if (index === rows.size) return { ...history, sessionCursors };
     // A blank authoritative snapshot can replace a previously visible stream.
     return {
@@ -190,6 +203,30 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
       return replaceTimeline({ ...snapshot, cursor: row.cursor }, timeline);
     }
     return { ...snapshot, cursor: row.cursor, timeline, history: project(snapshot.history, row) };
+  }
+
+  // Apply a correction to its original fact, not a newer result with the same tool key.
+  // Replay so a retracted item can reappear in its original position.
+  if (
+    !action &&
+    (row.hidden !== undefined || row.workflow_call || row.chat?.tool_failed !== undefined)
+  ) {
+    const key = itemKey(row);
+    const index = snapshot.timeline.findLastIndex(
+      (item) => item.cursor === row.cursor && itemKey(item) === key,
+    );
+    const known = index >= 0 ? snapshot.timeline.get(index) : undefined;
+    if (known) {
+      return replaceTimeline(
+        snapshot,
+        snapshot.timeline.set(index, {
+          ...known,
+          ...row,
+          chat: known.chat && row.chat ? { ...known.chat, ...row.chat } : (row.chat ?? known.chat),
+          workflow_call: combineWorkflowCall(known.workflow_call, row.workflow_call),
+        }),
+      );
+    }
   }
 
   // A snapshot may overtake an effect or result. Track its session even

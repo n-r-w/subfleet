@@ -5,7 +5,9 @@ import {
   buildEntryPreview,
   formatElapsed,
   formatShortTime,
+  hasWorkflowCallBody,
   stoppedChat,
+  workflowCallPreview,
 } from './format';
 
 it.each([
@@ -17,6 +19,20 @@ it.each([
   expect(abbreviateHomePath(path, '/home/ann')).toBe(expected);
   expect(abbreviateHomePath(path, undefined)).toBe(path);
 });
+// Empty and pending reads stay compact; an empty search can still explain its filter.
+it('distinguishes a pending workflow read from an exhausted search', () => {
+  // Arrange initial, empty and filtered results.
+  const pending = { op: 'workflow_inspect', state: 'pending', cwd: '/repo' } as const;
+  const empty = { op: 'workflow_find', state: 'succeeded', runs: [] } as const;
+  const emptySearch = { ...empty, runs: [] };
+  // Act and assert the resulting labels and disclosure affordances.
+  expect(workflowCallPreview(pending).title).toBe('Workflow · Inspecting…');
+  expect(hasWorkflowCallBody(pending)).toBe(false);
+  expect(workflowCallPreview(emptySearch).title).toBe('Workflows · None active');
+  expect(hasWorkflowCallBody(emptySearch)).toBe(false);
+  expect(hasWorkflowCallBody({ ...emptySearch, cwd: '/repo' })).toBe(true);
+});
+
 describe('formatElapsed', () => {
   it.each([
     [-100, '0s'],

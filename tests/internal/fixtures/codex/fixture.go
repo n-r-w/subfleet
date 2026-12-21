@@ -74,14 +74,30 @@ GORACE=atexit_sleep_ms=0 CODEX_FIXTURE_PEER=1 exec %s -test.run='^TestCodexFixtu
 		fmt.Appendf(nil, wrapper, quote(native), quote(exe)))
 }
 
-// Workdir creates a separate project directory and selects the peer's behavior.
-func (h *Fixture) Workdir(_ context.Context, in struct {
+// WorkdirRequest configures a private project for the peer.
+type WorkdirRequest struct {
+	// Scenario selects the peer behavior.
 	Scenario string `json:"scenario"`
-},
-) (any, error) {
+	// Files are initial project contents indexed by relative path.
+	Files map[string]string `json:"files"`
+}
+
+// Workdir creates a project directory with optional files referenced by the peer.
+func (h *Fixture) Workdir(_ context.Context, in WorkdirRequest) (any, error) {
 	cwd, err := os.MkdirTemp(h.dir, "codex-project-")
 	if err != nil {
 		return nil, err
+	}
+	for name, content := range in.Files {
+		if !filepath.IsLocal(name) {
+			return nil, fmt.Errorf("invalid fixture path %q", name)
+		}
+		if err = os.MkdirAll(filepath.Dir(filepath.Join(cwd, name)), 0o700); err != nil {
+			return nil, err
+		}
+		if err = harness.WriteFile(cwd, name, content); err != nil {
+			return nil, err
+		}
 	}
 	return map[string]string{"cwd": cwd}, os.WriteFile(filepath.Join(cwd, "scenario"), []byte(in.Scenario), 0o600)
 }

@@ -1,0 +1,63 @@
+{
+  "name": "Managed Pi correlates native tools with committed effects across SSE and pages",
+  "steps": [
+    // Arrange a real managed bridge, workflow catalog and delegated worker.
+    {"id":"peer","kind":"prepare","handler":"PrepareQueuePeer","request":{}},
+    {"id":"worker","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"folder","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"catalog"}},
+    {"id":"graph","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/sample.yaml","content":"description: Correlation fixture\nstages:\n - {id: plan, initial: true, goal: Plan work, prompt: Plan}\n - {id: done, final: true, goal: Done, prompt: Finish}\ntransitions: [{from: plan, to: done, type: advance}]\n"}},
+    {"id":"configure","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator:\n  managed: {coding: {backend: root, instructions: Shared}}","to":"workflows_dir: flows\norchestrator:\n  workflows: [sample]\n  agents: [worker]\n  managed: {coding: {backend: root, instructions: Shared}}\nagents: {worker: {backend: worker, description: Worker}}"}},
+    {"id":"worker-config","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  worker: {type: pi, bin: ./pi-fixture, session_dir: native}\n"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenHistory","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready"}}}}},
+    {"id":"before","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(max(cursor) AS TEXT) FROM session_activity"}},
+    // Act by observing pending tool calls before the peer is allowed to invoke real MCP operations.
+    {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"correlate","text":"correlate workflow tools"},"headers":{"Content-Type":"application/json"},"images":[]}},
+    {"id":"stream","kind":"action","handler":"OpenHistory","request":{"name":"task","request":{"method":"GET","path":"/api/v1/web/stream","query":{"task":["{{steps.create.response.body.task_id}}"],"after_seq":["{{steps.before.response.values.0}}"]},"headers":{"Accept":"text/event-stream"}}}},
+    {"id":"pending","kind":"action","handler":"ReadHistory","request":{"name":"task","count":2,"event":"task_activity","match":{"data":{"kind":"tool_call"}}}},
+    // Assert the two pending Subfleet calls are visible before their MCP effects.
+    {"id":"check-pending","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pending.response.frames}}","mode":"partial","expected":[{"id":{"$present":true},"data":{"chat":{"tool_id":"workflow_activate","tool_server":"subfleet"},"hidden":{"$absent":true}}},{"id":{"$present":true},"data":{"chat":{"tool_id":"subagent_start","tool_server":"subfleet"},"hidden":{"$absent":true}}}]}},
+    // Act by releasing the peer, then consume corrections on the same connection.
+    {"id":"release","kind":"publish","handler":"WriteReloadFile","request":{"path":"commit-tools","content":"go"}},
+    {"id":"corrections","kind":"action","handler":"ReadHistory","request":{"name":"task","count":2,"event":"task_activity","match":{"data":{"kind":"tool_call","hidden":true}}}},
+    // Assert live corrections target the original cursor without advancing the resumable SSE ID.
+    {"id":"check-corrections","kind":"verify","handler":"Verify","request":{"actual":"{{steps.corrections.response.frames}}","mode":"partial","expected":[{"id":{"$absent":true},"data":{"cursor":"{{steps.pending.response.frames.0.data.cursor}}","chat":{"tool_id":"workflow_activate"}}},{"id":{"$absent":true},"data":{"cursor":"{{steps.pending.response.frames.1.data.cursor}}","chat":{"tool_id":"subagent_start"}}}]}},
+    {"id":"failure-stream","kind":"action","handler":"ReadHistory","request":{"name":"task","count":1,"event":"task_activity","match":{"data":{"kind":"tool_result","chat":{"tool_id":"workflow_transition","tool_failed":true}}}}},
+    {"id":"check-failure-stream","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failure-stream.response.frames.0.data}}","mode":"partial","expected":{"hidden":{"$absent":true},"chat":{"error":"transition unavailable on current route","tool_args":{"to":"missing","basis":"attempted move"}}}}},
+    {"id":"completed","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"outcome":"completed"}}}}},
+    // Assert durable effects and complete native arguments independently of display projection.
+    {"id":"persisted","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT tool || ':' || tool_server || ':' || (json_extract(tool_args,'$.revision') = 1) || ':' || (json_extract(tool_args,'$.run_id') IS NOT NULL) FROM managed_events WHERE kind='tool_call' AND tool='workflow_transition' ORDER BY id","expected":{"values":["workflow_transition:other:1:1","workflow_transition:subfleet:1:1"]}}},
+    {"id":"bounds","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(a.cursor+1 AS TEXT) FROM session_activity a JOIN managed_events e ON a.managed_event=e.id WHERE e.kind='tool_result' ORDER BY a.cursor"}},
+    // Act by requesting pages whose edges split duplicate and failed invocations.
+    {"id":"single","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.bounds.response.values.1}}"]}}},
+    {"id":"double","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["2"],"before":["{{steps.bounds.response.values.4}}"]}}},
+    {"id":"delegation-page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.bounds.response.values.2}}"]}}},
+    // Assert a hidden-only page backs up to the workflow event, and a failed page retains args and one diagnostic.
+    {"id":"check-single","kind":"verify","handler":"Verify","request":{"actual":"{{steps.single.response.body.timeline}}","mode":"partial","expected":[{"kind":"workflow","workflow":{"kind":"activate","workflow_id":"sample"}},{"kind":"tool_result","hidden":true,"chat":{"tool_id":"workflow_activate","tool_args":{"workflow_id":"sample"},"tool_failed":false}}]}},
+    {"id":"check-double","kind":"verify","handler":"Verify","request":{"actual":"{{steps.double.response.body.timeline.1}}","mode":"partial","expected":{"kind":"tool_result","hidden":{"$absent":true},"chat":{"tool_id":"workflow_transition","tool_failed":true,"error":"transition unavailable on current route","text":{"$matches":"Native failure from Pi"},"tool_args":{"basis":"attempted move","to":"missing","run_id":{"$absent":true},"revision":{"$absent":true},"orchestrator_token":{"$absent":true}}}}}},
+    {"id":"check-delegation-page","kind":"verify","handler":"Verify","request":{"actual":"{{steps.delegation-page.response.body.timeline.1}}","mode":"partial","expected":{"kind":"tool_result","hidden":true,"chat":{"tool_id":"subagent_start","tool_server":"subfleet","tool_failed":false,"tool_args":{"description":"correlation","subagent":"worker"}}}}},
+    // Act by reading the full task snapshot.
+    {"id":"snapshot","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"}},
+    // Assert native successful delegation is hidden, the structured action is preserved, and a foreign collision stays ordinary.
+    {"id":"snapshot-start","kind":"verify","handler":"Verify","request":{"actual":"{{steps.snapshot.response.body.timeline.4}}","mode":"partial","expected":{"hidden":true,"chat":{"tool_id":"subagent_start"}}}},
+    {"id":"snapshot-foreign","kind":"verify","handler":"Verify","request":{"actual":"{{steps.snapshot.response.body.timeline.6}}","mode":"partial","expected":{"hidden":{"$absent":true},"action":{"$absent":true},"workflow_call":{"$absent":true},"chat":{"tool_id":"foreign-start","tool_server":"other","tool":"subagent_start"}}}},
+    {"id":"snapshot-action","kind":"verify","handler":"Verify","request":{"actual":"{{steps.snapshot.response.body.timeline.9}}","mode":"partial","expected":{"action":{"tool":"subagent_start","target_id":"sf-1"}}}},
+    // Act by splitting the foreign mutation and each workflow read into its own result page.
+    {"id":"foreign","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.bounds.response.values.3}}"]}}},
+    {"id":"inspect","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["2"],"before":["{{steps.bounds.response.values.5}}"]}}},
+    {"id":"find","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.bounds.response.values.6}}"]}}},
+    {"id":"list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.bounds.response.values.7}}"]}}},
+    // Assert foreign identity, compact read data and the unpaired operator diagnostic.
+    {"id":"check-foreign","kind":"verify","handler":"Verify","request":{"actual":"{{steps.foreign.response.body.timeline.0}}","mode":"partial","expected":{"hidden":{"$absent":true},"workflow_call":{"$absent":true},"chat":{"tool":"workflow_transition","tool_server":"other","tool_failed":false}}}},
+    {"id":"check-inspect","kind":"verify","handler":"Verify","request":{"actual":"{{steps.inspect.response.body.timeline.1.workflow_call}}","mode":"partial","expected":{"op":"workflow_inspect","state":"succeeded","stage_id":"plan","stage_summary":"Plan work"}}},
+    {"id":"check-find","kind":"verify","handler":"Verify","request":{"actual":"{{steps.find.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"op":"workflow_find","state":"succeeded","runs":[{"workflow_id":"sample","stage_id":"plan"}]}}},
+    {"id":"check-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.list.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"op":"workflow_list","state":"succeeded","workflows":[{"id":"sample","description":"Correlation fixture"}]}}},
+    {"id":"journal-bound","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(max(a.cursor)+1 AS TEXT) FROM session_activity a JOIN managed_calls c ON a.call_id=c.id WHERE a.phase='tool_result' AND c.tool='workflow_transition'"}},
+    {"id":"journal-only","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.journal-bound.response.values.0}}"]}}},
+    {"id":"check-journal-only","kind":"verify","handler":"Verify","request":{"actual":"{{steps.journal-only.response.body.timeline.0}}","mode":"partial","expected":{"hidden":{"$absent":true},"chat":{"call_id":{"$not_empty":true},"tool_failed":true,"error":"transition unavailable on current route"}}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"snapshot","response_mode":"partial","response":{"status":200,"body":{"chat":{"outcome":"completed"}}}}
+}

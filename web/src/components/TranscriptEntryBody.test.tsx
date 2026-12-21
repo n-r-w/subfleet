@@ -202,7 +202,8 @@ describe('transcript file links', () => {
     );
   });
 
-  it('matches scalar and escaped JSON values without changing keys, sibling fields, commands or whitespace', () => {
+  it('links only granted scalar and complete JSON values regardless of argument key', () => {
+    // Arrange equivalent grants for scalar, metadata and canonical paths values.
     const path = 'a"b\\c.go';
     const changes = JSON.stringify(
       [{ kind: 'update', path: 'update' }, { kind: path, path }, { path: [path] }],
@@ -216,11 +217,12 @@ describe('transcript file links', () => {
     const tool_args = [
       { key: 'Path', value: `  ${path} `, file_links },
       { key: 'changes', value: changes, file_links },
-      { key: 'files', value: JSON.stringify([path, 'not it']), file_links },
+      { key: 'paths', value: JSON.stringify([path, 'not it']), file_links },
       { key: 'files', value: JSON.stringify({ update: path }), file_links },
       { key: 'command', value: `cat ${path}` },
     ];
     const onOpenFile = vi.fn();
+    // Act by rendering the structured argument list.
     const { container } = render(
       <TranscriptEntryBody
         entry={{ ...base, kind: 'tool', tool_args }}
@@ -228,22 +230,17 @@ describe('transcript file links', () => {
         onOpenFile={onOpenFile}
       />,
     );
-    const rows = [...container.querySelectorAll('pre')];
-    expect(rows.map((r) => r.textContent)).toEqual(tool_args.map((a) => a.value));
-    expect(rows.map((r) => r.querySelectorAll('a').length)).toEqual([1, 2, 1, 1, 0]);
-    const links = screen.getAllByRole('link');
-    expect(links.map((a) => a.getAttribute('href'))).toEqual([
-      '/files/a',
-      '/files/b',
-      '/files/a',
-      '/files/a',
-      '/files/a',
-    ]);
-    const change = links[2];
-    if (!change) throw new Error('missing path');
-    fireEvent.click(change);
+    // Assert complete values are unchanged and keys or ungranted command text never link.
+    const rows = [...container.querySelectorAll('dl dd')];
+    expect(rows.map((r) => r.textContent)).toEqual([0, 1, 4, 3, 2].map((i) => tool_args[i]?.value));
+    expect(rows.map((r) => r.querySelectorAll('a').length)).toEqual([1, 5, 0, 1, 1]);
+    // Act on the canonical path's granted link after the display sort.
+    const canonical = rows.at(-1)?.querySelector('a');
+    if (!canonical) throw new Error('missing canonical path');
+    fireEvent.click(canonical);
+    // Assert the grant still refers to the original argument index.
     expect(onOpenFile).toHaveBeenCalledWith(
-      expect.objectContaining({ sourceRef: { entryIndex: 7, toolArgIndex: 1, rawTarget: path } }),
+      expect.objectContaining({ sourceRef: { entryIndex: 7, toolArgIndex: 2, rawTarget: path } }),
     );
   });
 });

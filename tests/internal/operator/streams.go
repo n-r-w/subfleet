@@ -5,6 +5,7 @@ package operator
 import (
 	"bufio"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+
+	"github.com/n-r-w/itestkit"
 
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
@@ -75,6 +78,8 @@ type StreamRead struct {
 	Count int `json:"count"`
 	// Event skips frames of other kinds while waiting for a named Web SSE event.
 	Event string `json:"event"`
+	// Match optionally selects frames by a partial JSON expectation.
+	Match jsontext.Value `json:"match"`
 	// AllowEOF returns partial frames with eof=true if the server closes cleanly.
 	AllowEOF bool `json:"allow_eof"`
 	// AllowTruncation returns partial frames with truncated=true on unexpected EOF.
@@ -86,6 +91,14 @@ func (s *Streams) Read(ctx context.Context, in StreamRead) (any, error) {
 	opened, ok := s.open[in.Name]
 	if !ok {
 		return nil, fmt.Errorf("history %q is not open", in.Name)
+	}
+	var expected any
+	if len(in.Match) != 0 {
+		var err error
+		expected, err = itestkit.DecodeExpectedJSON(in.Match)
+		if err != nil {
+			return nil, err
+		}
 	}
 	frames := make([]any, 0, in.Count)
 	for len(frames) < in.Count {
@@ -102,9 +115,13 @@ func (s *Streams) Read(ctx context.Context, in StreamRead) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if in.Event == "" || frame["event"] == in.Event {
-			frames = append(frames, frame)
+		if in.Event != "" && frame["event"] != in.Event {
+			continue
 		}
+		if expected != nil && itestkit.MatchExpectedJSON(expected, frame, itestkit.MatchModePartial) != nil {
+			continue
+		}
+		frames = append(frames, frame)
 	}
 	return map[string]any{"frames": frames}, nil
 }

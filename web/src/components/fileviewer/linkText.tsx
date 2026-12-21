@@ -58,14 +58,14 @@ export function renderTextWithFileLinks(
   links: TranscriptFileLink[] | undefined,
   entryIndex: number,
   onOpenFile?: OpenFile,
-  toolArg?: { index: number; key: string },
+  toolArgIndex?: number,
 ): ReactNode {
   if (!links?.length) return text;
   const nodes: ReactNode[] = [];
   let cursor = 0;
   function append(link: TranscriptFileLink, start: number, length: number) {
     const { token, line_start: lineStart, line_end: lineEnd, raw_target: rawTarget } = link;
-    const sourceRef = { entryIndex, rawTarget, toolArgIndex: toolArg?.index };
+    const sourceRef = { entryIndex, rawTarget, toolArgIndex };
     nodes.push(
       text.slice(cursor, start),
       <a
@@ -86,7 +86,7 @@ export function renderTextWithFileLinks(
     cursor = start + length;
   }
 
-  if (!toolArg) {
+  if (toolArgIndex === undefined) {
     const byTarget = new Map(links.map((link) => [link.raw_target, link]));
     for (const { link, start, length } of promptFileTokens(text, byTarget)) {
       append(link, start, length);
@@ -97,18 +97,12 @@ export function renderTextWithFileLinks(
     if (scalar) append(scalar, text.indexOf(trimmed), trimmed.length);
     else if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
       const values = new Map(links.map((link) => [JSON.stringify(link.raw_target), link]));
-      const changes = toolArg.key.toLowerCase().replace(/[-_]/g, '') === 'changes';
       // Consume complete quoted tokens so escaped quotes cannot become keys or value boundaries.
-      let pathValueAt: number | undefined;
       for (const match of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:\s*)?/g)) {
         const value = match[1];
-        if (match[2]) {
-          pathValueAt = value === '"path"' ? match.index + match[0].length : undefined;
-          continue;
-        }
+        if (match[2]) continue;
         const link = value && values.get(value);
-        if (link && (!changes || match.index === pathValueAt))
-          append(link, match.index + 1, value.length - 2);
+        if (link) append(link, match.index + 1, value.length - 2);
       }
     }
   }

@@ -37,15 +37,52 @@ function settle() {
   line({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}],stopReason:'stop'}});
   line({type:'agent_settled',aborted:false});
 }
-// Emit the managed MCP extension shape, followed by Pi's model-facing duplicate.
-function mcpResult(tool, payload, isError) {
-  const name = 'mcp__subfleet__' + tool;
-  const content = [{type:'text',text:JSON.stringify(payload)}];
-  const details = {server:'subfleet',tool};
-  line({type:'tool_execution_start',toolCallId:tool,toolName:name,args:{}});
-  line({type:'tool_execution_end',toolCallId:tool,toolName:name,
-    result:{content,details,structuredContent:{content,structuredContent:payload,isError}}});
-  line({type:'message_end',message:{role:'toolResult',toolCallId:tool,toolName:name,content,details,isError}});
+// Start a native observation and return a writer for its terminal MCP result.
+function mcpStart(tool, args = {}, server = 'subfleet', toolCallId = tool) {
+  const toolName = 'mcp__' + server + '__' + tool;
+  const details = {server,tool};
+  line({type:'tool_execution_start',toolCallId,toolName,args});
+  return (payload, isError) => {
+    const content = [{type:'text',text:JSON.stringify(payload)}];
+    line({type:'tool_execution_end',toolCallId,toolName,
+      result:{content,details,structuredContent:{content,structuredContent:payload,isError}}});
+    line({type:'message_end',message:{role:'toolResult',toolCallId,toolName,content,details,isError}});
+  };
+}
+
+// Correlate native observations with real MCP workflow and delegation effects.
+function correlateTools() {
+  const activate = {workflow_id:'sample'};
+  const start = {subagent:'worker',cwd:process.cwd(),description:'correlation',prompt:'quick answer'};
+  const activated = mcpStart('workflow_activate', activate);
+  const started = mcpStart('subagent_start', start);
+  mcpStart('subagent_start', start, 'other', 'foreign-start')({session_id:'elsewhere'}, false);
+
+  const release = watch('.', async (_, name) => {
+    if (name !== 'commit-tools') return;
+    release.close();
+    const invoke = (id, name, args) => call(id, 'tools/call', {name,arguments:args});
+    const init = await invoke(3,'init',{});
+    const orchestrator_token = init.structuredContent.orchestrator_token;
+    const run = await invoke(4,'workflow_activate',{...activate,orchestrator_token});
+    activated(run.structuredContent, run.isError);
+    const child = await invoke(5,'subagent_start',{...start,orchestrator_token});
+    started(child.structuredContent, child.isError);
+    const {run_id,revision} = run.structuredContent;
+    const transition = {run_id,revision,to:'missing',basis:'attempted move',orchestrator_token};
+    mcpStart('workflow_transition', transition, 'other', 'foreign-transition')({status:'kept'}, false);
+    const failed = mcpStart('workflow_transition', transition);
+    const rejected = await invoke(6,'workflow_transition',transition);
+    failed({error:'Native failure from Pi.'}, true);
+    if (!rejected.isError) throw Error('missing workflow refusal');
+    await invoke(7,'workflow_transition',{...transition,to:'also-missing'});
+    for (const [index,tool] of ['workflow_inspect','workflow_find','workflow_list'].entries()) {
+      const args = tool === 'workflow_list' ? {} : {orchestrator_token,...(tool === 'workflow_inspect' ? {run_id} : {})};
+      const result = await invoke(8+index,tool,args);
+      mcpStart(tool)(result.structuredContent, result.isError);
+    }
+    settle();
+  });
 }
 const gate = watch('.',(_,name)=>{
   if (name!=='finish') return;
@@ -83,9 +120,11 @@ for await (const input of createInterface({input:process.stdin})) {
       active = true;
       reply({disposition:'started'});
       if (req.message === 'inspect workflow results') {
-        mcpResult('workflow_find', {runs:[]}, false);
-        mcpResult('workflow_inspect', {error:'Run unavailable.'}, true);
+        mcpStart('workflow_find')({runs:[]}, false);
+        mcpStart('workflow_inspect')({error:'Run unavailable.'}, true);
         settle();
+      } else if (req.message === 'correlate workflow tools') {
+        correlateTools();
       }
       if (writes.length > 1 && writes[0].text.startsWith('/skill:')) settle();
       break;

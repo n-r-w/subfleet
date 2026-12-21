@@ -524,6 +524,12 @@
   padding: 3px 4px;
   border-radius: 5px;
 }
+.sf-workflow-call-detail {
+  margin-inline-start: 22px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--sf-border);
+}
+
 .sf-step > summary.sf-row:hover {
   background: var(--sf-surface-hover);
 }
@@ -536,7 +542,7 @@
 .sf-step > summary > b {
   white-space: nowrap;
 }
-.sf-step.sf-row > span {
+.sf-step.sf-row > span:not(.sf-workflow-call-title):not(.sf-workflow-call-preview) {
   min-width: 0;
   overflow-wrap: anywhere;
 }

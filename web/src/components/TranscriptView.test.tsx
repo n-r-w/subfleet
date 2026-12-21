@@ -38,6 +38,68 @@ function mockScrollMetrics(
   });
 }
 
+// Workflow reads expose the stage and diagnostic, not structured internal metadata.
+it('renders compact workflow reads and foreign names in the transcript', () => {
+  // Arrange neighboring successful, empty, failed and foreign tool rows.
+  const entries = [
+    makeEntry(0, {
+      kind: 'workflow',
+      workflow_call: {
+        op: 'workflow_inspect',
+        state: 'succeeded',
+        workflow_id: 'coding',
+        stage_id: 'implement',
+        stage_summary: 'Apply the changes.',
+        run_status: 'active',
+        run_id: 'opaque-run',
+        revision: 47,
+      },
+    }),
+    makeEntry(1, {
+      kind: 'workflow',
+      workflow_call: {
+        op: 'workflow_find',
+        state: 'succeeded',
+        runs: [],
+      },
+    }),
+    makeEntry(2, {
+      kind: 'workflow',
+      status: 'failure',
+      workflow_call: {
+        op: 'workflow_inspect',
+        state: 'failed',
+        error_text: 'Cannot read this run.',
+      },
+    }),
+    makeEntry(3, {
+      kind: 'tool',
+      text: '',
+      tool_name: 'workflow_transition',
+      tool_server: 'other',
+    }),
+  ];
+  // Act on the disclosure controls.
+  const { container } = render(
+    <TranscriptView sessionId="sf-1" entries={entries} subagentRoles={{}} />,
+  );
+  const inspected = screen.getByText('coding · Inspected · implement');
+  expect(screen.getByText('Workflows · None active').closest('.sf-entry-panel')).toHaveClass(
+    'sf-entry-static',
+  );
+  expect(screen.getByText('other/workflow_transition')).toBeVisible();
+  expect(container).not.toHaveTextContent(/opaque-run|run_id|revision|47/);
+  fireEvent.click(inspected);
+  fireEvent.click(screen.getByText('Workflow · Inspect'));
+  // Assert expanded details and failure styling without metadata.
+  expect(screen.getByText('active')).toBeInTheDocument();
+  expect(
+    screen.getByText('Cannot read this run.', { selector: '.sf-code-block.sf-code-error' }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Failed').closest('.sf-entry-panel')).toHaveClass('sf-status-failure');
+  expect(container).not.toHaveTextContent(/opaque-run|run_id|revision|47/);
+});
+
 describe('TranscriptView folding and auto-follow', () => {
   it('shows messages in full, folds activity and preserves manual toggles across live patches', () => {
     // Arrange prompt, answer, thinking, and tool entries.

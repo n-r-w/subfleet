@@ -9,18 +9,26 @@ import { detail } from '../test/shell';
 import styles from '../workbench.css?inline';
 import { History } from './History';
 
-function Timeline({ setFollowing }: { setFollowing: (value: boolean) => void }) {
-  const timeline: Activity[] = [
-    { text: `**Short** ${'x'.repeat(160)} final phrase` },
-    { text: '*First*\n`second`' },
-    { tool: 'read', tool_failed: true, tool_args: {}, text: 'line one\nline two' },
-    { tool: 'run', tool_args: { code: 'execute' }, text: 'done' },
-  ].map((chat, cursor) => ({
-    created_at: new Date().toISOString(),
-    cursor,
-    kind: 'tool' in chat ? 'tool_result' : 'thinking',
-    chat: { attempt_id: 1, item_id: String(cursor), ...chat },
-  }));
+function Timeline({
+  setFollowing,
+  rows,
+}: {
+  setFollowing: (value: boolean) => void;
+  rows?: Activity[];
+}) {
+  const timeline: Activity[] =
+    rows ??
+    [
+      { text: `**Short** ${'x'.repeat(160)} final phrase` },
+      { text: '*First*\n`second`' },
+      { tool: 'read', tool_failed: true, tool_args: {}, text: 'line one\nline two' },
+      { tool: 'run', tool_args: { code: 'execute' }, text: 'done' },
+    ].map((chat, cursor) => ({
+      created_at: new Date().toISOString(),
+      cursor,
+      kind: 'tool' in chat ? 'tool_result' : 'thinking',
+      chat: { attempt_id: 1, item_id: String(cursor), ...chat },
+    }));
   const snapshot = taskState({ ...detail, timeline } as TaskSnapshot);
   const [positions] = useState(() => new Map());
   const list = useRef<VirtuosoHandle>(null);
@@ -44,12 +52,12 @@ function Timeline({ setFollowing }: { setFollowing: (value: boolean) => void }) 
     />
   );
 }
-function history() {
+function history(rows?: Activity[]) {
   const setFollowing = vi.fn();
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 50 }}>
-        <Timeline setFollowing={setFollowing} />
+        <Timeline setFollowing={setFollowing} rows={rows} />
       </VirtuosoMockContext.Provider>
     </QueryClientProvider>,
   );
@@ -131,6 +139,61 @@ it('keeps peer activity columns and shows collapsible thoughts and useful tool c
   expect(rows[1]?.querySelector('pre em')).toHaveTextContent('First');
   expect(rows[2]?.querySelector('summary')).toHaveTextContent('read · line one line twoFailed');
   expect(rows[3]?.querySelector('summary')).toHaveTextContent(/run · .*code.*execute/);
+  expect(rows[3]?.querySelector('dl.sf-args-list dt')).toHaveTextContent('code');
+  expect(rows[3]?.querySelector('dl.sf-args-list dd')).toHaveTextContent(/^execute$/);
+});
+
+// Workflow reads and foreign calls keep their own presentation in the managed timeline.
+it('shows compact managed workflow reads and ordinary foreign tools', async () => {
+  // Arrange structured read facts alongside a foreign workflow-name collision.
+  const base = { created_at: '2026-01-01T00:00:00Z' };
+  const { container, findByText } = history([
+    {
+      ...base,
+      cursor: 1,
+      kind: 'tool_call',
+      workflow_call: { op: 'workflow_inspect', state: 'pending' },
+    },
+    {
+      ...base,
+      cursor: 2,
+      kind: 'tool_result',
+      workflow_call: {
+        op: 'workflow_inspect',
+        state: 'succeeded',
+        workflow_id: 'coding',
+        stage_id: 'implement',
+        stage_summary: 'Apply the changes.',
+        run_status: 'active',
+        run_id: 'private-run',
+        revision: 23871,
+      },
+    },
+    {
+      ...base,
+      cursor: 3,
+      kind: 'tool_result',
+      chat: {
+        attempt_id: 1,
+        item_id: 'foreign',
+        tool: 'workflow_transition',
+        tool_server: 'other',
+        tool_args: { stage: 'review' },
+      },
+    },
+  ]);
+  // Act by waiting for virtual rows and opening the completed workflow.
+  expect((await findByText('Workflow · Inspecting…')).closest('details')).toBeNull();
+  const summary = await findByText('coding · Inspected · implement');
+  fireEvent.click(summary);
+  // Assert the details and foreign name are present without opaque fields.
+  expect(container.querySelector('.sf-workflow-call-detail')).toHaveTextContent(
+    'Apply the changes.',
+  );
+  expect(container.querySelector('summary:has([aria-label="Tool"])')).toHaveTextContent(
+    'other/workflow_transition',
+  );
+  expect(container).not.toHaveTextContent(/private-run|run_id|revision|23871/);
 });
 
 // Only readers at the end should move when layout measurements change.

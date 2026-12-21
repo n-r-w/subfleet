@@ -1521,7 +1521,25 @@ details[open] > summary > .sf-chevron,
   > .ant-collapse-header {
   cursor: default;
   color: var(--sf-text);
-  padding-inline-start: 34px;
+  padding-inline-start: var(--sf-workflow-header-start, 34px);
+}
+
+.sf-entry-workflow {
+  --sf-workflow-header-start: 8px;
+}
+
+/* The failure border sits inside the normal workflow row's leading padding. */
+.sf-entry-workflow.sf-status-failure {
+  --sf-workflow-header-start: 5px;
+}
+
+/* Invisible disclosure arrows reserve Ant's actual theme-dependent slot. */
+.sf-entry-workflow.sf-entry-static .ant-collapse-expand-icon {
+  visibility: hidden;
+}
+
+.sf-transcript-collapse.ant-collapse > .sf-entry-workflow.sf-status-failure > .ant-collapse-header {
+  padding-inline-start: var(--sf-workflow-header-start);
 }
 
 .sf-transcript-collapse.ant-collapse
@@ -1725,23 +1743,57 @@ details[open] > summary > .sf-chevron,
 
 .sf-args-list {
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+  font: 12px var(--sf-font-mono);
 }
 
 .sf-arg-row {
-  margin: 0;
+  display: contents;
 }
 
 .sf-arg-row dt {
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 2px;
+  color: var(--sf-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .sf-arg-row dd {
   margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sf-workflow-call-title,
+.sf-workflow-call-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-workflow-call-preview {
+  flex: 1;
+  color: var(--sf-text-muted);
+}
+
+.ant-collapse-header[aria-expanded="true"] .sf-workflow-call-preview {
+  display: none;
+}
+
+.sf-entry-header-left > b[data-state="failed"] {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.sf-workflow-call-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
 }
 
 .sf-structured-list {

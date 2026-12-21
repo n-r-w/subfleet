@@ -282,6 +282,15 @@ case "$action" in
     printf '%s\n' \
       '{"type":"message_end","message":{"role":"toolResult","toolCallId":"inspect","content":[{"type":"text","text":"shortened"}]}}' \
       '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}' ;;
+  workflow-transition)
+    # The test sends the real run ID after the transition has been committed through MCP.
+    IFS= read -r run < gate || exit 7
+    printf '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"transition","name":"mcp__subfleet__workflow_transition","arguments":{"run_id":"%s","revision":1,"to":"done","basis":"finished"}},{"type":"toolCall","id":"find","name":"mcp__subfleet__workflow_find","arguments":{}},{"type":"toolCall","id":"list","name":"mcp__subfleet__workflow_list","arguments":{}}]}}\n' "$run"
+    printf '%s\n' \
+      '{"type":"message_end","message":{"role":"toolResult","toolCallId":"transition","content":[{"type":"text","text":"transition confirmed"}]}}' \
+      '{"type":"message_end","message":{"role":"toolResult","toolCallId":"find","content":[{"type":"text","text":"{\"runs\":[]}"}]}}' \
+      '{"type":"message_end","message":{"role":"toolResult","toolCallId":"list","content":[{"type":"text","text":"{\"workflows\":[{\"id\":\"sample\",\"description\":\"Delegated workflow\"}]}"}]}}' \
+      '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}' ;;
   abort-marker|empty) ;;
   *) printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$message" ;;
 esac

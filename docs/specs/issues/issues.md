@@ -38,5 +38,5 @@
 | ISS.34 | Fixed | [Chat stops following the latest message after direct Send but not Queue](web-chat-auto-follow/problem.md) |
 | ISS.35 | Fixed | [Long diff lines extend beyond the right edge](web-diff-word-wrap/problem.md) |
 | ISS.36 | Fixed | [The chat scrollbar track looks cut off at both ends](web-chat-scrollbar/problem.md) |
-| ISS.37 | Open | [Subfleet MCP calls appear as raw tool rows and duplicate structured workflow and delegation events](subfleet-mcp-raw-tool-events/problem.md) |
-| ISS.38 | Open | [Web UI initial load over the internet transfers an uncompressed 1.68 MB monolithic JavaScript bundle](web-remote-cold-load-performance/problem.md) |
+| ISS.37 | Fixed | [Subfleet MCP calls appear as raw tool rows and duplicate structured workflow and delegation events](subfleet-mcp-raw-tool-events/problem.md) |
+| ISS.38 | Fixed | [Web UI initial load over the internet transfers an uncompressed 1.68 MB monolithic JavaScript bundle](web-remote-cold-load-performance/problem.md) |

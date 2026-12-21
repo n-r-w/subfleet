@@ -30,6 +30,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	statusuc "github.com/n-r-w/subfleet/internal/usecase/status"
+	codexfixture "github.com/n-r-w/subfleet/tests/internal/fixtures/codex"
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
 
@@ -156,9 +157,7 @@ func prepareDiagnosticPeer(t *testing.T, ctx context.Context, h *runtimeCase, fi
 	if fixture == "codex" {
 		_, err = h.codex.Install(ctx, struct{}{})
 		require.NoError(t, err)
-		workdir, workErr := h.codex.Workdir(ctx, struct {
-			Scenario string `json:"scenario"`
-		}{Scenario: ""})
+		workdir, workErr := h.codex.Workdir(ctx, codexfixture.WorkdirRequest{})
 		require.NoError(t, workErr)
 		return workdir.(map[string]string)["cwd"]
 	}

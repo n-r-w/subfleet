@@ -23,6 +23,7 @@ import { EntityIcon } from './EntityIcon';
 import type { OpenFile } from './fileviewer/linkText';
 import { thinking } from './Thinking';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
+import { WorkflowCallHeading } from './WorkflowCallBody';
 
 // Minimum scroll offset treated as away from an edge.
 const SCROLL_THRESHOLD_PX = 20;
@@ -195,23 +196,33 @@ export function TranscriptView({
     type Panel = NonNullable<CollapseProps['items']>[number];
     function panel(entry: TranscriptEntry, row?: SessionDetailCache['history'][number]): Panel {
       const key = String(entry.index);
-      const copy = entry.kind === 'tool' ? entry.result : entryContent(entry);
+      const workflowCall = entry.workflow_call;
+      const copy = workflowCall
+        ? undefined
+        : entry.kind === 'tool'
+          ? entry.result
+          : entryContent(entry);
       const message = entry.kind === 'prompt' || entry.kind === 'answer';
       const preview =
-        message && active.has(key) ? undefined : buildEntryPreview(entry, subagentRoles);
+        workflowCall || (message && active.has(key))
+          ? undefined
+          : buildEntryPreview(entry, subagentRoles);
       const expandable = hasExpandableTranscriptBody(entry);
       return {
         key,
         collapsible: expandable ? undefined : 'disabled',
-        showArrow: expandable,
+        // Static workflow reads retain the same leading icon slot as expandable peers.
+        showArrow: expandable || !!workflowCall,
         className: `sf-entry-panel sf-entry-${entry.kind} sf-status-${entry.status}${expandable ? '' : ' sf-entry-static'}`,
         label: (
           <div className="sf-entry-header" data-entry={key}>
             <div className="sf-entry-header-left">
-              {entry.kind === 'tool' ||
-              entry.kind === 'thinking' ||
-              entry.kind === 'workflow' ||
-              entry.kind === 'subagent' ? (
+              {workflowCall ? (
+                <WorkflowCallHeading call={workflowCall} />
+              ) : entry.kind === 'tool' ||
+                entry.kind === 'thinking' ||
+                entry.kind === 'workflow' ||
+                entry.kind === 'subagent' ? (
                 entry.subagent?.op === 'subagent_wait' ? (
                   <EntityIcon kind="wait" title="Wait" />
                 ) : (

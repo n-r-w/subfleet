@@ -84,3 +84,10 @@ Format each entry as `## TD.NN: <short title>` with bullets `**Location:**` (rel
 - **Observation:** ACP handles `KindUsageUpdate` as a step boundary. Context window usage is not propagated end to end from managed drivers through chat state and the Operator API to the Workbench.
 - **Impact:** Operators cannot tell how much context remains before sending another message or attachment.
 - **Note:** Expose usage and capacity as optional telemetry per driver. When available, show a compact 26x26px circular ring in the composer with the percentage inside and a hover card displaying exact token numbers (`<used>/<limit> (<pct>%)`) and a progress bar (without internal estimation notes). Omit the indicator when usage is unknown.
+
+## TD.16: Generalize terminal attachment diagnostics
+
+- **Location:** [Execution history](../internal/domain/execution/history.go), [Operator API](../api/operator/main.tsp)
+- **Observation:** Shared contracts carry tmux-specific attachment coordinates (`AttachHint.socket_path`, `AttachHint.pane_id`) and `pane_screen` diagnostics.
+- **Impact:** A second attachable terminal driver would have to fit tmux's attachment model.
+- **Note:** Generalize when another attachable terminal driver needs it. Preserve complete raw terminal diagnostics.

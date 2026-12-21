@@ -1,0 +1,79 @@
+import { expect, it } from 'vitest';
+import type { Activity, TaskSnapshot } from '../api/types';
+import { detail } from '../test/shell';
+import { appendActivity, taskState } from './taskHistory';
+
+// A server correction updates saved activity without changing its resume cursor.
+it('retracts and restores the same visible invocation on live corrections', () => {
+  // Arrange a pending invocation followed by a newer task fact.
+  const call: Activity = {
+    cursor: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    kind: 'tool_call',
+    chat: { attempt_id: 1, item_id: 'invoke', tool_id: 'one', tool: 'workflow_transition' },
+  };
+  const newer = { ...call, chat: undefined, cursor: 2, kind: 'turn_started' };
+  const state = taskState({ ...detail, cursor: 2, timeline: [call, newer] } as TaskSnapshot);
+  // Act on a same-cursor correction below the resume cursor.
+  const retracted = appendActivity(state, { ...call, hidden: true });
+  // Assert snapshot parity and that the raw cursor is still addressable.
+  expect(retracted?.history.rows.toArray()).toEqual([newer]);
+  expect(retracted?.timeline.size).toBe(2);
+  expect(retracted?.cursor).toBe(2);
+  expect(
+    taskState({
+      ...detail,
+      cursor: 2,
+      timeline: [{ ...call, hidden: true }, newer],
+    } as TaskSnapshot).history.rows.toArray(),
+  ).toEqual([newer]);
+  // Act on a correction releasing the match.
+  const restored = appendActivity(retracted, { ...call, hidden: false });
+  // Assert it returns in the original order.
+  expect(restored?.history.rows.map((row) => row.cursor).toArray()).toEqual([1, 2]);
+});
+
+// Terminal presentation preserves invocation context and consumes explicit false.
+it('folds a read result and accepts a same-cursor outcome correction', () => {
+  // Arrange a pending call with its canonical identity and directory.
+  const call: Activity = {
+    cursor: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    kind: 'tool_call',
+    chat: {
+      attempt_id: 1,
+      item_id: 'invoke',
+      tool_id: 'one',
+      tool: 'workflow_find',
+      tool_server: 'subfleet',
+    },
+    workflow_call: { op: 'workflow_find', state: 'pending', cwd: '/repo' },
+  };
+  const state = taskState({ ...detail, cursor: 1, timeline: [call] } as TaskSnapshot);
+  const result = {
+    ...call,
+    cursor: 2,
+    kind: 'tool_result',
+    chat: { attempt_id: 1, item_id: 'invoke', tool_id: 'one', tool_failed: true },
+    workflow_call: { op: 'workflow_find', state: 'failed', error_text: 'Cannot search' },
+  } satisfies Activity;
+  // Act with a terminal result and a corrected outcome at the same cursor.
+  const failed = appendActivity(state, result);
+  const succeeded = appendActivity(failed, {
+    ...result,
+    chat: { ...result.chat, tool_failed: false },
+    workflow_call: { op: 'workflow_find', state: 'succeeded', runs: [] },
+  });
+  // Assert the result replaced stale failure but retained call context.
+  expect(failed?.history.rows.first()?.chat?.tool_failed).toBe(true);
+  expect(succeeded?.history.rows.first()?.chat).toMatchObject({
+    tool_server: 'subfleet',
+    tool_failed: false,
+  });
+  expect(succeeded?.history.rows.first()?.workflow_call).toEqual({
+    op: 'workflow_find',
+    state: 'succeeded',
+    cwd: '/repo',
+    runs: [],
+  });
+});

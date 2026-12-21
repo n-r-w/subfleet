@@ -12,6 +12,8 @@ import {
 } from './fileviewer/linkText';
 import { SubagentCallBody } from './SubagentCallBody';
 import { thinking } from './Thinking';
+import { ToolArgumentsList } from './ToolArgumentsList';
+import { WorkflowCallBody } from './WorkflowCallBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
 export function Answer({
@@ -92,6 +94,9 @@ export function TranscriptEntryBody({
     return <SubagentCallBody call={entry.subagent} subagentRoles={subagentRoles} />;
   }
 
+  if (entry.kind === 'workflow' && entry.workflow_call) {
+    return <WorkflowCallBody call={entry.workflow_call} />;
+  }
   if (entry.kind === 'workflow' && entry.workflow) {
     return <WorkflowEventBody event={entry.workflow} />;
   }
@@ -109,39 +114,12 @@ export function TranscriptEntryBody({
         ) : null}
 
         {entry.tool_args && entry.tool_args.length > 0 ? (
-          <div className="sf-section">
-            <div className="sf-section-label">Arguments</div>
-            <dl className="sf-args-list">
-              {(() => {
-                const seenKeys = new Map<string, number>();
-                return entry.tool_args.map((arg, index) => {
-                  const occurrence = seenKeys.get(arg.key) ?? 0;
-                  seenKeys.set(arg.key, occurrence + 1);
-                  const rowKey = occurrence === 0 ? arg.key : `${arg.key}#${occurrence}`;
-                  return (
-                    <div key={rowKey} className="sf-arg-row">
-                      <dt>
-                        <code>{arg.key}</code>
-                      </dt>
-                      <dd>
-                        <pre className="sf-code-block">
-                          {renderTextWithFileLinks(
-                            arg.value,
-                            arg.file_links,
-                            entry.index,
-                            onOpenFile,
-                            { index, key: arg.key },
-                          )}
-                        </pre>
-                      </dd>
-                    </div>
-                  );
-                });
-              })()}
-            </dl>
-          </div>
+          <ToolArgumentsList
+            args={entry.tool_args}
+            entryIndex={entry.index}
+            onOpenFile={onOpenFile}
+          />
         ) : null}
-
         {output ? (
           <div className="sf-section">
             <div className="sf-section-label">Result</div>

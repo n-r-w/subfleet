@@ -8,7 +8,7 @@
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
-    {"id":"project","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":""}},
+    {"id":"project","kind":"prepare","handler":"CodexWorkdir","request":{"scenario":"","files":{"docs/codex.md":"# Codex fixture\n","notes.md":"Notes\n"}}},
     {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"steered tools","prompt":"watch-tools"}}},
     {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
     // Assert that the pending search has no invented query preview.
@@ -37,6 +37,13 @@
     {"id":"file-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.file-cursor.response.values.0}}"]}}},
     // Assert the call exposes paths and operations but no output in the arguments.
     {"id":"check-file-args","kind":"verify","handler":"Verify","request":{"actual":"{{steps.file-history.response.body.0}}","mode":"partial","expected":{"prompt_number":2,"payload":{"kind":"tool_call","tool":"fileChange","tool_id":"watch-file","subject":"docs/codex.md, notes.md","args":{"paths":["docs/codex.md","notes.md"],"changes":[{"path":"docs/codex.md","kind":{"type":"add"},"diff":{"$absent":true}},{"path":"notes.md","kind":{"type":"update"},"diff":{"$absent":true}}]}}}}},
+    // Act by asking Workbench for file grants on the recorded file change.
+    {"id":"file-detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert metadata is not linked, and both canonical path entries carry grants.
+    {"id":"check-file-links","kind":"verify","handler":"Verify","request":{"actual":"{{steps.file-detail.response.body.entries.5}}","mode":"partial","expected":{"kind":"tool","tool_name":"fileChange","tool_args":[{"key":"changes","file_links":{"$absent":true}},{"key":"paths","file_links":[{"raw_target":"docs/codex.md","token":{"$not_empty":true}},{"raw_target":"notes.md","token":{"$not_empty":true}}]}]}}},
+    // Act and assert: both transcript grants resolve against the prepared files.
+    {"id":"available","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/file-availability","query":{"token":["{{steps.file-detail.response.body.entries.5.tool_args.1.file_links.0.token}}","{{steps.file-detail.response.body.entries.5.tool_args.1.file_links.1.token}}"]}}},
+    {"id":"check-available","kind":"verify","handler":"Verify","request":{"actual":"{{steps.available.response}}","mode":"partial","expected":{"status":200,"body":["{{steps.file-detail.response.body.entries.5.tool_args.1.file_links.0.token}}","{{steps.file-detail.response.body.entries.5.tool_args.1.file_links.1.token}}"]}}},
     // Act by reading the public JSONL replay around both search records.
     {"id":"search-cursors","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE json_extract(payload_json,'$.tool_id')='watch-search' ORDER BY seq"}},
     {"id":"started-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.search-cursors.response.values.0}}"]}}},

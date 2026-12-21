@@ -1,0 +1,42 @@
+{
+  "name": "Delegated Pi keeps raw workflow transitions and projects the committed lifecycle once",
+  "steps": [
+    // Arrange a delegated Pi session with a real initial workflow and a gated tool echo.
+    {"id":"directory","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"catalog"}},
+    {"id":"graph","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/sample.yaml","content":"description: Delegated workflow\nstages:\n - {id: plan, initial: true, goal: Plan work, prompt: Plan}\n - {id: done, final: true, goal: Done, prompt: Finish}\ntransitions: [{from: plan, to: done, type: advance}]\n"}},
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\nworkflows_dir: flows\nbackends: {pi: {type: pi, bin: ./pi-fixture, session_dir: native}}\nagents: {worker: {backend: pi, description: Worker, workflows: [sample], initial_workflow: sample}}"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"host","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
+    {"id":"init","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{}}},
+    {"id":"gate","kind":"prepare","handler":"PiGate","request":{}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.gate.response.cwd}}","description":"verify workflow correlation","prompt":"complete the workflow"}}},
+    {"id":"binding","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.gate.response.cwd}}","inspect_session":true}},
+    {"id":"child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"{{steps.binding.response.session_id}}"}},
+    // Act through the child MCP bridge, then let its driver report the native observation.
+    {"id":"find","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_find","arguments":{}}},
+    {"id":"transition","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_transition","arguments":{"run_id":"{{steps.find.response.structured.runs.0.run_id}}","revision":1,"to":"done","basis":"finished"}}},
+    {"id":"echo","kind":"publish","handler":"ReleasePi","request":{"cwd":"{{steps.gate.response.cwd}}","command":"workflow-transition"}},
+    {"id":"run","kind":"publish","handler":"ReleasePi","request":{"cwd":"{{steps.gate.response.cwd}}","command":"{{steps.find.response.structured.runs.0.run_id}}"}},
+    {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
+    // Assert the result and the exact durable lifecycle count before reading Web and raw Operator history.
+    {"id":"settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"done"}]}}}},
+    {"id":"persisted","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT kind || ':' || revision FROM workflow_events ORDER BY revision","expected":{"values":["initial_workflow:1","transition:2"]}}},
+    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    {"id":"raw-bound","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='transition' AND json_extract(payload_json,'$.kind')='tool_result'"}},
+    {"id":"raw","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.raw-bound.response.values.0}}"]}}},
+    {"id":"check-raw","kind":"verify","handler":"Verify","request":{"actual":"{{steps.raw.response.body.0.payload}}","mode":"partial","expected":{"kind":"tool_result","tool":"workflow_transition","tool_server":"subfleet","text":{"$matches":"transition confirmed"},"is_error":false}}}
+  ],
+  // Assert the native echo is hidden while the visible lifecycle change and compact read rows are retained.
+  "assert":{"code":"OK","response_from_step":"detail","response_mode":"partial","response":{"status":200,"body":{"entries":[
+    {"kind":"session_started"},
+    {"kind":"workflow","workflow":{"kind":"initial_workflow","workflow_id":"sample"}},
+    {"kind":"prompt"},
+    {"kind":"thinking"},
+    {"kind":"workflow","hidden":false,"workflow":{"kind":"transition","workflow_id":"sample","to":{"id":"done"}}},
+    {"kind":"tool","hidden":true,"tool_name":"workflow_transition","tool_server":"subfleet"},
+    {"kind":"workflow","workflow_call":{"op":"workflow_find","state":"succeeded","runs":[]}},
+    {"kind":"workflow","workflow_call":{"op":"workflow_list","state":"succeeded","workflows":[{"id":"sample","description":"Delegated workflow"}]}},
+    {"kind":"answer","text":"done"}
+  ]}}}
+}

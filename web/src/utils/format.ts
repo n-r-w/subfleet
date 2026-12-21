@@ -6,6 +6,7 @@ import type {
   TranscriptSubagentCall,
   WebSessionOutcome,
   WebSessionStatus,
+  WorkflowCall,
   WorkflowEvent,
 } from '../api/types';
 
@@ -184,6 +185,94 @@ export function entryStatusColor(status: TranscriptEntryStatus, kind: Transcript
   }
 }
 
+// Header labels for terminal and in-progress workflow reads.
+const workflowReadLabels = {
+  workflow_inspect: ['Workflow · Inspect', 'Workflow · Inspecting…'],
+  workflow_find: ['Workflows · Find', 'Workflows · Finding…'],
+  workflow_list: ['Workflows · List', 'Workflows · Listing…'],
+} as const;
+
+// Allow fallback only when no typed result can explain the response.
+export function workflowRawFallback(call: WorkflowCall) {
+  if (
+    call.state !== 'succeeded' ||
+    call.workflow_id ||
+    call.stage_id ||
+    call.stage_summary ||
+    call.run_status ||
+    call.reason ||
+    call.successor_id ||
+    call.runs ||
+    call.workflows
+  )
+    return undefined;
+  return call.raw_result;
+}
+
+// Only actionable details make a workflow call expandable.
+export function hasWorkflowCallBody(call: WorkflowCall) {
+  if (call.state === 'pending') return false;
+  if (call.state === 'failed') return Boolean(call.error_text);
+  return Boolean(
+    call.stage_id ||
+      call.stage_summary ||
+      call.run_status ||
+      call.reason ||
+      call.successor_id ||
+      call.cwd ||
+      call.runs?.length ||
+      call.workflows?.length ||
+      workflowRawFallback(call),
+  );
+}
+
+// Separates the operation label from its optional collapsed context.
+export function workflowCallPreview(call: WorkflowCall): { title: string; detail?: string } {
+  const [operation, pending] = workflowReadLabels[call.op];
+  if (call.state === 'pending') return { title: pending };
+  if (call.state === 'failed') return { title: operation, detail: singleLine(call.error_text) };
+  switch (call.op) {
+    case 'workflow_inspect':
+      if (call.workflow_id) {
+        const stage = call.run_status === 'exited' ? call.run_status : call.stage_id;
+        return {
+          title: [call.workflow_id, 'Inspected', stage].filter(Boolean).join(' · '),
+          detail: singleLine(call.reason || call.stage_summary),
+        };
+      }
+      break;
+    case 'workflow_find': {
+      if (call.runs?.length === 0) return { title: 'Workflows · None active' };
+      const run = call.runs?.[0];
+      if (run && call.runs?.length === 1) {
+        return {
+          title: [run.workflow_id, 'Found', run.stage_id].filter(Boolean).join(' · '),
+          detail: singleLine(run.description),
+        };
+      }
+      if (call.runs)
+        return {
+          title: `Workflows · ${call.runs.length} active runs`,
+          detail: call.runs.map((run) => run.workflow_id).join(', '),
+        };
+      break;
+    }
+    case 'workflow_list':
+      if (call.workflows)
+        return {
+          title: `Workflows · ${call.workflows.length} available`,
+          detail: call.workflows.map((workflow) => workflow.id).join(', '),
+        };
+      break;
+  }
+  return { title: operation };
+}
+
+// Display canonical foreign names without interpreting provider wire prefixes.
+export function toolDisplayName(tool?: string, server?: string) {
+  return tool && server && server !== 'subfleet' ? `${server}/${tool}` : tool;
+}
+
 export function workflowGround(ground: string) {
   return ground === 'user_requests_fix' ? 'Fix requested' : activityLabel(ground);
 }
@@ -234,6 +323,21 @@ export function subagentLabel(call: TranscriptSubagentCall) {
   return labels[call.op];
 }
 
+// Scalars read as text; nested values retain stable JSON formatting.
+export function formatToolArgument(value: unknown, indentation = 2): string {
+  if (value === null || typeof value !== 'object') return String(value);
+  return JSON.stringify(
+    value,
+    (_key, nested: unknown) =>
+      nested && typeof nested === 'object' && !Array.isArray(nested)
+        ? Object.fromEntries(
+            Object.entries(nested).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+          )
+        : nested,
+    indentation,
+  );
+}
+
 // Select context before adding a tool label; only argument excerpts have a fixed budget.
 export function toolContext(
   subject: string | undefined,
@@ -244,7 +348,10 @@ export function toolContext(
   if (args && Object.keys(args).length) {
     const excerpt = Array.isArray(args)
       ? args.map(({ key, value }) => `${key}: ${value}`).join(', ')
-      : JSON.stringify(args);
+      : Object.keys(args)
+          .sort()
+          .map((key) => `${key}: ${formatToolArgument(args[key], 0)}`)
+          .join(', ');
     return truncateOneLine(excerpt);
   }
   return singleLine(output);
@@ -266,7 +373,7 @@ export function buildEntryPreview(
   subagentRoles: Record<string, string>,
 ): string {
   if (entry.kind === 'tool') {
-    const name = entry.tool_name ?? 'tool';
+    const name = toolDisplayName(entry.tool_name, entry.tool_server) ?? 'tool';
     const state = entry.tool_state ? ` (${entry.tool_state})` : '';
     const detail = toolContext(entry.detail, entry.tool_args, toolOutput(entry));
     return `${name}${state}${detail ? ` — ${detail}` : ''}`;
@@ -324,7 +431,9 @@ export function hasExpandableTranscriptBody(entry: TranscriptEntry): boolean {
       );
     }
     case 'workflow':
-      return Boolean(entry.workflow);
+      return entry.workflow_call
+        ? hasWorkflowCallBody(entry.workflow_call)
+        : Boolean(entry.workflow);
     case 'tool':
       return Boolean(
         entry.detail ||

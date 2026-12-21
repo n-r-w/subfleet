@@ -18,8 +18,10 @@ import {
   attributed,
   formatShortTime,
   formatTimestamp,
+  hasWorkflowCallBody,
   singleLine,
   toolContext,
+  toolDisplayName,
   workflowGround,
   workflowStages,
 } from '../utils/format';
@@ -30,7 +32,9 @@ import { DisclosureSummary } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import { type FileRequest, renderTextWithFileLinks } from './fileviewer/linkText';
 import { thinking } from './Thinking';
+import { ToolArgumentsList } from './ToolArgumentsList';
 import { Answer } from './TranscriptEntryBody';
+import { WorkflowCallBody, WorkflowCallHeading } from './WorkflowCallBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
 interface Props {
@@ -83,6 +87,29 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Histor
       {label}
     </Button>
   );
+  if (row.workflow_call) {
+    const call = row.workflow_call;
+    const heading = (
+      <>
+        <WorkflowCallHeading call={call} />
+        {timestamp}
+      </>
+    );
+    return (
+      <article data-anchor={itemKey(row)}>
+        {hasWorkflowCallBody(call) ? (
+          <details className="sf-step">
+            <DisclosureSummary className="sf-row">{heading}</DisclosureSummary>
+            <div className="sf-workflow-call-detail">
+              <WorkflowCallBody call={call} />
+            </div>
+          </details>
+        ) : (
+          <div className="sf-step sf-row">{heading}</div>
+        )}
+      </article>
+    );
+  }
   if (row.workflow) {
     const event = row.workflow;
     const action = event.successor_workflow_id
@@ -111,6 +138,7 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Histor
     );
   }
   if (tool || kind === 'thinking') {
+    const toolName = toolDisplayName(chat?.tool, chat?.tool_server);
     // Expanded tools already display their full arguments and output in the body.
     const context =
       tool &&
@@ -123,10 +151,10 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Histor
             <EntityIcon kind={tool ? 'tool' : 'thinking'} title={tool ? 'Tool' : 'Thinking'} />
             {tool ? (
               <span>
-                {chat?.tool}
+                {toolName}
                 {context && (
                   <span>
-                    {chat?.tool && ' · '}
+                    {toolName && ' · '}
                     {context}
                   </span>
                 )}
@@ -138,11 +166,9 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Histor
             {timestamp}
           </DisclosureSummary>
           {sessionButton}
-          {chat?.tool_args && (
-            <pre className="sf-code-block">{JSON.stringify(chat.tool_args, null, 2)}</pre>
-          )}
+          {chat?.tool_args && <ToolArgumentsList args={chat.tool_args} />}
           {text && (
-            <pre className="sf-plain-text">
+            <pre className={chat?.tool_failed ? 'sf-code-block sf-code-error' : 'sf-plain-text'}>
               {tool
                 ? renderTextWithFileLinks(text, links, row.cursor, open)
                 : thinking(text, links, row.cursor, open)}
