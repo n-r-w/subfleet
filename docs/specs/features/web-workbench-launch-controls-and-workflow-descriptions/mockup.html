@@ -1,0 +1,1316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conceptual Mockup: New chat model controls, catalog refresh, and workflow descriptions</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 20px;
+    background: #0b0e14;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .review-container {
+    max-width: 780px;
+    margin: 0 auto;
+  }
+
+  /* Reviewer chrome outside the simulated Subfleet interface */
+  .review-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .review-label {
+    font-size: 12px;
+    color: #8b949e;
+    margin-right: 4px;
+  }
+
+  .review-pill {
+    appearance: none;
+    border: 1px solid #30363d;
+    background: #212830;
+    color: #e6edf3;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+
+  .review-pill:hover {
+    background: #1c2430;
+  }
+
+  .review-pill[aria-pressed="true"] {
+    background: #1677ff;
+    border-color: #1677ff;
+    color: #ffffff;
+  }
+
+  .review-note {
+    font-size: 12px;
+    color: #8b949e;
+    margin: 0 0 12px 0;
+  }
+
+  .review-caption {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px dashed #30363d;
+    background: rgba(139, 148, 158, 0.08);
+    color: #8b949e;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .review-caption strong {
+    color: #e6edf3;
+  }
+
+  /* Scoped Subfleet dark UI stage */
+  .sf-stage {
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-accent: #1677ff;
+    --sf-accent-soft: rgba(22, 119, 255, 0.16);
+    --sf-entity-workflow: #2dd4bf;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+    position: relative;
+    background: #0a0d12;
+    border: 1px solid #21262d;
+    border-radius: 10px;
+    padding: 20px 16px;
+    display: flex;
+    justify-content: center;
+    overflow: visible;
+    color: var(--sf-text);
+  }
+
+  .sf-stage.has-workflow-space {
+    padding-bottom: 210px;
+  }
+
+  .sf-modal {
+    position: relative;
+    width: 460px;
+    max-width: 100%;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    border-radius: 10px;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+    color: var(--sf-text);
+  }
+
+  .sf-modal.sf-modal-wide {
+    width: 520px;
+  }
+
+  .sf-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px 12px;
+    border-bottom: 1px solid var(--sf-border);
+  }
+
+  .sf-modal-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--sf-text);
+  }
+
+  .sf-close-btn {
+    appearance: none;
+    background: transparent;
+    border: none;
+    color: var(--sf-text-muted);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+
+  .sf-close-btn:hover {
+    color: var(--sf-text);
+    background: var(--sf-surface-hover);
+  }
+
+  .sf-launch {
+    padding: 14px 18px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .sf-orchestrators {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .sf-section-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--sf-text);
+  }
+
+  .sf-orch-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+
+  .sf-orch-btn {
+    appearance: none;
+    background: transparent;
+    border: 1px solid var(--sf-border);
+    color: var(--sf-text-muted);
+    border-radius: 6px;
+    padding: 3px 10px;
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: border-color 0.12s, color 0.12s, background 0.12s;
+  }
+
+  .sf-orch-btn:hover {
+    color: var(--sf-text);
+    background: var(--sf-surface-hover);
+  }
+
+  .sf-orch-btn[aria-pressed="true"] {
+    border-color: var(--sf-accent);
+    background: rgba(22, 119, 255, 0.14);
+    color: #79c0ff;
+  }
+
+  /* Fixed-height settings row for spatial stability */
+  .sf-launch-settings {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    margin-top: 2px;
+  }
+
+  .sf-settings-static {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px dashed var(--sf-border);
+    background: rgba(13, 17, 23, 0.55);
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-icon-btn {
+    appearance: none;
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    padding: 0;
+    transition: border-color 0.12s, color 0.12s, background 0.12s;
+  }
+
+  .sf-icon-btn:hover:not(:disabled) {
+    color: var(--sf-text);
+    background: var(--sf-surface-hover);
+    border-color: var(--sf-btn-border);
+  }
+
+  .sf-icon-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .sf-icon-btn.sf-icon-ghost {
+    border-color: transparent;
+  }
+
+  .sf-icon-btn.sf-icon-ghost:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--sf-surface-hover);
+  }
+
+  @keyframes sf-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .sf-spinning svg {
+    animation: sf-spin 0.8s linear infinite;
+  }
+
+  .sf-select-wrap {
+    position: relative;
+  }
+
+  .sf-select-wrap.sf-model-wrap {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .sf-select-wrap.sf-thinking-wrap {
+    flex: 0 0 124px;
+  }
+
+  .sf-select-wrap.sf-workflow-wrap {
+    min-width: 152px;
+    width: 44%;
+    margin-right: auto;
+  }
+
+  .sf-select-trigger {
+    width: 100%;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px 0 10px;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    color: var(--sf-text);
+    font-size: 12.5px;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.12s;
+  }
+
+  .sf-select-trigger:hover:not(:disabled) {
+    border-color: var(--sf-btn-border);
+  }
+
+  .sf-select-trigger:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .sf-select-trigger[aria-expanded="true"] {
+    border-color: var(--sf-accent);
+    box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.18);
+  }
+
+  .sf-select-value {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-select-placeholder {
+    color: var(--sf-text-muted);
+  }
+
+  .sf-select-prefix {
+    color: var(--sf-text-muted);
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+
+  .sf-select-clear {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--sf-text-muted);
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 13px;
+    line-height: 1;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+
+  .sf-select-clear:hover {
+    color: var(--sf-text);
+    background: var(--sf-surface-hover);
+  }
+
+  .sf-chevron {
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    color: var(--sf-text-muted);
+    transition: transform 0.15s;
+  }
+
+  .sf-select-trigger[aria-expanded="true"] .sf-chevron {
+    transform: rotate(180deg);
+  }
+
+  .sf-popup {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 40;
+    min-width: 100%;
+    background: #161b22;
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    padding: 4px;
+    display: none;
+  }
+
+  .sf-popup.open {
+    display: block;
+  }
+
+  .sf-popup.sf-popup-up {
+    top: auto;
+    bottom: calc(100% + 4px);
+  }
+
+  .sf-popup.sf-popup-model {
+    width: 320px;
+    max-width: calc(100vw - 48px);
+  }
+
+  .sf-popup.sf-popup-thinking {
+    width: 150px;
+    right: 0;
+    left: auto;
+  }
+
+  .sf-popup.sf-popup-workflow {
+    width: min(520px, calc(100vw - 56px));
+  }
+
+  .sf-popup-list {
+    max-height: 220px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .sf-option {
+    appearance: none;
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--sf-text);
+    border-radius: 5px;
+    padding: 5px 8px;
+    font-size: 12.5px;
+    font-family: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+  }
+
+  .sf-option:hover {
+    background: var(--sf-surface-hover);
+  }
+
+  .sf-option[aria-selected="true"] {
+    background: var(--sf-accent-soft);
+  }
+
+  .sf-option-check {
+    color: #79c0ff;
+    font-size: 11px;
+    flex-shrink: 0;
+    margin-left: 4px;
+  }
+
+  /* Two-column workflow row matching Skills */
+  .sf-workflow-item {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .sf-workflow-name {
+    font-family: var(--sf-font-mono);
+    font-weight: 500;
+    font-size: 12.5px;
+    color: var(--sf-text);
+    flex-shrink: 0;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-workflow-desc {
+    min-width: 0;
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-tabs {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--sf-border);
+    padding-bottom: 4px;
+    margin-top: 2px;
+  }
+
+  .sf-tab {
+    position: relative;
+    appearance: none;
+    background: transparent;
+    border: none;
+    color: var(--sf-text-muted);
+    font-size: 13px;
+    font-family: inherit;
+    padding: 3px 6px 5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .sf-tab[aria-pressed="true"] {
+    color: var(--sf-text);
+  }
+
+  .sf-tab[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -5px;
+    height: 2px;
+    background: var(--sf-accent);
+  }
+
+  .sf-count {
+    font-size: 11px;
+    background: var(--sf-btn-bg);
+    color: var(--sf-text-muted);
+    padding: 0 6px;
+    border-radius: 10px;
+    line-height: 1.5;
+  }
+
+  .sf-filter-input {
+    width: 100%;
+    height: 28px;
+    padding: 0 10px;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    color: var(--sf-text);
+    font-size: 12.5px;
+    font-family: inherit;
+    outline: none;
+  }
+
+  .sf-directories {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-height: 170px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .sf-dir-row {
+    appearance: none;
+    width: 100%;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--sf-text);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+  }
+
+  .sf-dir-row:hover {
+    background: var(--sf-surface-hover);
+  }
+
+  .sf-dir-row[aria-pressed="true"] {
+    background: var(--sf-surface-active);
+    border-color: rgba(22, 119, 255, 0.45);
+  }
+
+  .sf-folder-icon {
+    color: #d29922;
+    flex-shrink: 0;
+    font-size: 13px;
+  }
+
+  .sf-dir-name {
+    font-weight: 600;
+    color: var(--sf-text);
+    white-space: nowrap;
+  }
+
+  .sf-dir-parent {
+    color: var(--sf-text-muted);
+    font-size: 12.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-launch-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(48, 54, 61, 0.6);
+  }
+
+  .sf-btn {
+    appearance: none;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-family: inherit;
+    cursor: pointer;
+    border: 1px solid var(--sf-btn-border);
+    background: var(--sf-btn-bg);
+    color: var(--sf-text);
+    white-space: nowrap;
+  }
+
+  .sf-btn:hover:not(:disabled) {
+    filter: brightness(1.12);
+  }
+
+  .sf-btn-primary {
+    background: var(--sf-accent);
+    border-color: var(--sf-accent);
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .sf-btn-primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /* Simulated active chat Composer */
+  .sf-chat-frame {
+    width: 640px;
+    max-width: 100%;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 10px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .sf-chat-msg {
+    font-size: 13px;
+    color: var(--sf-text-muted);
+    padding: 4px 2px 10px;
+    border-bottom: 1px solid rgba(48, 54, 61, 0.45);
+  }
+
+  .sf-composer-box {
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    border-radius: 10px;
+    padding: 10px 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .sf-composer-input {
+    min-height: 44px;
+    color: var(--sf-text-muted);
+    font-size: 13px;
+    padding: 2px 4px;
+  }
+
+  .sf-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .sf-settings-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .sf-composer-model {
+    width: 190px;
+  }
+
+  .sf-composer-thinking {
+    width: 96px;
+  }
+
+  .sf-submit-right {
+    margin-left: auto;
+  }
+
+  /* /workflow picker modal list */
+  .sf-wf-picker-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .sf-wf-picker-row {
+    appearance: none;
+    width: 100%;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    border-radius: 7px;
+    padding: 8px 10px;
+    cursor: pointer;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    text-align: left;
+    transition: background 0.12s, border-color 0.12s;
+  }
+
+  .sf-wf-picker-row:hover:not(:disabled) {
+    background: var(--sf-surface-hover);
+    border-color: var(--sf-btn-border);
+  }
+
+  .sf-wf-picker-row:disabled {
+    cursor: default;
+    border-color: rgba(45, 212, 191, 0.45);
+    background: rgba(45, 212, 191, 0.08);
+  }
+
+  .sf-wf-active-badge {
+    font-size: 11px;
+    color: var(--sf-entity-workflow);
+    font-family: inherit;
+    flex-shrink: 0;
+  }
+
+  .sf-confirm-box {
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .sf-confirm-box p {
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .sf-confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+</style>
+</head>
+<body>
+<div class="review-container">
+  <div class="review-bar" role="toolbar" aria-label="Mockup views">
+    <span class="review-label">View:</span>
+    <button type="button" class="review-pill" data-view="launch-ready" aria-pressed="true">1. New chat (cached + Refresh + Workflow)</button>
+    <button type="button" class="review-pill" data-view="launch-cold" aria-pressed="false">2. New chat (cold start)</button>
+    <button type="button" class="review-pill" data-view="composer" aria-pressed="false">3. Active chat composer (+ Refresh)</button>
+    <button type="button" class="review-pill" data-view="workflow-modal" aria-pressed="false">4. Active chat /workflow modal</button>
+  </div>
+  <p class="review-note">
+    Conceptual mockup fixing user flows, information hierarchy, key states, and spatial stability. Concrete widget implementation uses idiomatic Ant Design and <code>SearchSelect</code> primitives in <code>web/</code>. Reviewer notes remain outside the simulated interface.
+  </p>
+
+  <div class="sf-stage has-workflow-space" id="stage"></div>
+  <div class="review-caption" id="stateNote"></div>
+</div>
+
+<script>
+  const WORKFLOWS = [
+    {
+      id: 'code-assessment',
+      description: 'Applies when conducting an independent assessment of existing or changed code without modifying project files.'
+    },
+    {
+      id: 'coding',
+      description: 'Applies when implementing a software behavior change or bug fix, excluding pure structural refactoring.'
+    },
+    {
+      id: 'git-merge',
+      description: 'Applies when combining changes from different Git branches with non-trivial or interacting changes.'
+    },
+    {
+      id: 'refactoring',
+      description: 'Applies when reorganizing multi-module or architectural code structure while preserving external behavior.'
+    },
+    {
+      id: 'tech-solution',
+      description: 'Applies when defining or refining a problem, requirements, critical scenarios, or a technical solution.'
+    }
+  ];
+
+  const PROJECTS = [
+    { name: 'subfleet-go', parent: '~/dev/nrw', path: '~/dev/nrw/subfleet-go' },
+    { name: 'rvnikulenk', parent: '/home', path: '/home/rvnikulenk' },
+    { name: 'agent-rules-improvement', parent: '~/dev/nrw', path: '~/dev/nrw/agent-rules-improvement' },
+    { name: 'subfleet', parent: '~/.config', path: '~/.config/subfleet' },
+    { name: 'skills', parent: '~/.agents', path: '~/.agents/skills' }
+  ];
+
+  const ORCHESTRATORS = {
+    antigravity: {
+      supportsProbe: true,
+      catalog: [
+        { model: 'gemini-4-neon', thinking: ['low', 'medium', 'high', 'xhigh'] },
+        { model: 'claude-opus-5-5', thinking: ['low', 'medium', 'high'] },
+        { model: 'claude-sonnet-5-5', thinking: ['low', 'medium', 'high'] },
+        { model: 'gemini-pro-orchestrator', thinking: [] }
+      ],
+      refreshedExtra: { model: 'gemini-4-carbon', thinking: ['low', 'medium', 'high'] },
+      configuredStatic: null
+    },
+    codex: {
+      supportsProbe: true,
+      catalog: [
+        { model: 'gpt-5.4', thinking: ['low', 'medium', 'high', 'xhigh'] },
+        { model: 'gpt-5.4-mini', thinking: ['low', 'medium', 'high'] }
+      ],
+      refreshedExtra: { model: 'o4-mini', thinking: ['low', 'medium', 'high'] },
+      configuredStatic: null
+    },
+    pi: {
+      supportsProbe: true,
+      catalog: [],
+      refreshedCatalog: [
+        { model: 'anthropic/claude-sonnet-4', thinking: ['off', 'low', 'medium', 'high'] },
+        { model: 'openai/gpt-5.4', thinking: ['low', 'medium', 'high', 'xhigh'] }
+      ],
+      configuredStatic: { model: 'anthropic/claude-sonnet-4', thinking: 'medium' }
+    }
+  };
+
+  const state = {
+    view: 'launch-ready',
+    orch: 'antigravity',
+    selectionByOrch: {
+      antigravity: { model: 'claude-opus-5-5', thinking: 'high' },
+      codex: { model: 'gpt-5.4', thinking: 'high' },
+      pi: { model: '', thinking: '' }
+    },
+    selectedProject: '~/dev/nrw/subfleet-go',
+    workflow: '',
+    openPopup: 'workflow',
+    refreshingLaunch: false,
+    composerModel: 'claude-opus-5-5',
+    composerThinking: 'high',
+    composerPopup: null,
+    refreshingComposer: false,
+    activeChatWorkflow: 'coding',
+    confirmReplaceWf: null
+  };
+
+  const chevronSvg = `<svg class="sf-chevron" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const refreshSvg = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.36-3.62M13.5 2.5v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[ch]));
+  }
+
+  function renderLaunchModal() {
+    const cfg = ORCHESTRATORS[state.orch];
+    const sel = state.selectionByOrch[state.orch];
+    const hasCatalog = cfg.catalog.length > 0;
+    const currentModelObj = cfg.catalog.find((m) => m.model === sel.model) || cfg.catalog[0];
+    const levels = currentModelObj ? currentModelObj.thinking : [];
+
+    let settingsRowHtml = '';
+    if (hasCatalog) {
+      settingsRowHtml = `
+        <div class="sf-select-wrap sf-model-wrap">
+          <button type="button" class="sf-select-trigger" data-toggle="model" aria-expanded="${state.openPopup === 'model'}" ${state.refreshingLaunch ? 'disabled' : ''} aria-label="Model">
+            <span class="sf-select-value">${sel.model ? esc(sel.model) : '<span class="sf-select-placeholder">Model</span>'}</span>
+            ${chevronSvg}
+          </button>
+          <div class="sf-popup sf-popup-model ${state.openPopup === 'model' ? 'open' : ''}">
+            <div class="sf-popup-list" role="listbox">
+              ${cfg.catalog.map((m) => `
+                <button type="button" class="sf-option" role="option" data-pick-model="${esc(m.model)}" aria-selected="${m.model === sel.model}">
+                  <span class="sf-select-value">${esc(m.model)}</span>
+                  ${m.model === sel.model ? '<span class="sf-option-check">&#10003;</span>' : ''}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+        ${levels.length ? `
+          <div class="sf-select-wrap sf-thinking-wrap">
+            <button type="button" class="sf-select-trigger" data-toggle="thinking" aria-expanded="${state.openPopup === 'thinking'}" ${state.refreshingLaunch ? 'disabled' : ''} aria-label="Thinking">
+              <span class="sf-select-value">${sel.thinking ? esc(sel.thinking) : '<span class="sf-select-placeholder">Thinking</span>'}</span>
+              ${chevronSvg}
+            </button>
+            <div class="sf-popup sf-popup-thinking ${state.openPopup === 'thinking' ? 'open' : ''}">
+              <div class="sf-popup-list" role="listbox">
+                ${levels.map((lvl) => `
+                  <button type="button" class="sf-option" role="option" data-pick-thinking="${esc(lvl)}" aria-selected="${lvl === sel.thinking}">
+                    <span class="sf-select-value">${esc(lvl)}</span>
+                    ${lvl === sel.thinking ? '<span class="sf-option-check">&#10003;</span>' : ''}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        ` : ''}
+        ${cfg.supportsProbe ? `
+          <button type="button" class="sf-icon-btn ${state.refreshingLaunch ? 'sf-spinning' : ''}" data-refresh-launch="1" ${state.refreshingLaunch ? 'disabled' : ''} title="Refresh models" aria-label="Refresh models">
+            ${refreshSvg}
+          </button>
+        ` : ''}
+      `;
+    } else if (cfg.supportsProbe || cfg.configuredStatic) {
+      const staticLabel = state.refreshingLaunch
+        ? 'Refreshing models…'
+        : cfg.configuredStatic
+          ? [cfg.configuredStatic.model, cfg.configuredStatic.thinking].filter(Boolean).join(' · ')
+          : 'Default model';
+      settingsRowHtml = `
+        <span class="sf-settings-static">${esc(staticLabel)}</span>
+        ${cfg.supportsProbe ? `
+          <button type="button" class="sf-icon-btn ${state.refreshingLaunch ? 'sf-spinning' : ''}" data-refresh-launch="1" ${state.refreshingLaunch ? 'disabled' : ''} title="Refresh models" aria-label="Refresh models">
+            ${refreshSvg}
+          </button>
+        ` : ''}
+      `;
+    }
+
+    return `
+      <div class="sf-modal" role="dialog" aria-label="New chat">
+        <div class="sf-modal-header">
+          <h2 class="sf-modal-title">New chat</h2>
+          <button type="button" class="sf-close-btn" aria-label="Close">&times;</button>
+        </div>
+        <div class="sf-launch">
+          <div class="sf-orchestrators">
+            <strong class="sf-section-label">Orchestrator</strong>
+            <fieldset class="sf-orch-group" aria-label="Orchestrator">
+              ${Object.keys(ORCHESTRATORS).map((name) => `
+                <button type="button" class="sf-orch-btn" data-orch="${name}" aria-pressed="${state.orch === name}">${esc(name)}</button>
+              `).join('')}
+            </fieldset>
+            ${settingsRowHtml ? `<div class="sf-launch-settings">${settingsRowHtml}</div>` : ''}
+          </div>
+
+          <div class="sf-tabs">
+            <button type="button" class="sf-tab" aria-pressed="true">Recent <span class="sf-count">44</span></button>
+            <button type="button" class="sf-tab" aria-pressed="false">Browse</button>
+          </div>
+
+          <input type="text" class="sf-filter-input" placeholder="Filter recent projects…" aria-label="Filter recent projects">
+
+          <section class="sf-directories" aria-label="Recent workspaces">
+            ${PROJECTS.map((p) => `
+              <button type="button" class="sf-dir-row" data-project="${esc(p.path)}" aria-pressed="${state.selectedProject === p.path}">
+                <span class="sf-folder-icon" aria-hidden="true">&#128193;</span>
+                <span class="sf-dir-name">${esc(p.name)}</span>
+                <span class="sf-dir-parent">${esc(p.parent)}</span>
+              </button>
+            `).join('')}
+          </section>
+
+          <div class="sf-launch-footer">
+            <div class="sf-select-wrap sf-workflow-wrap">
+              <button type="button" class="sf-select-trigger" data-toggle="workflow" aria-expanded="${state.openPopup === 'workflow'}" aria-label="Workflow">
+                <span class="sf-select-value">
+                  ${state.workflow
+                    ? `<span class="sf-select-prefix">Workflow: </span>${esc(state.workflow)}`
+                    : '<span class="sf-select-placeholder">Workflow: None</span>'}
+                </span>
+                ${state.workflow ? '<span class="sf-select-clear" data-clear-workflow="1" title="Clear workflow">&times;</span>' : ''}
+                ${chevronSvg}
+              </button>
+              <div class="sf-popup sf-popup-workflow ${state.openPopup === 'workflow' ? 'open' : ''}">
+                <div class="sf-popup-list" role="listbox">
+                  ${WORKFLOWS.map((wf) => `
+                    <button type="button" class="sf-option" role="option" data-pick-workflow="${esc(wf.id)}" aria-selected="${wf.id === state.workflow}" title="${esc(wf.id + ': ' + wf.description)}">
+                      <span class="sf-workflow-item">
+                        <span class="sf-workflow-name">${esc(wf.id)}</span>
+                        <span class="sf-workflow-desc">${esc(wf.description)}</span>
+                      </span>
+                      ${wf.id === state.workflow ? '<span class="sf-option-check">&#10003;</span>' : ''}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+            <button type="button" class="sf-btn">Cancel</button>
+            <button type="button" class="sf-btn sf-btn-primary">Start chat</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderComposerView() {
+    const cfg = ORCHESTRATORS.antigravity;
+    const currentObj = cfg.catalog.find((m) => m.model === state.composerModel) || cfg.catalog[0];
+    const levels = currentObj ? currentObj.thinking : [];
+    return `
+      <div class="sf-chat-frame">
+        <div class="sf-chat-msg">Active chat: subfleet-go · antigravity</div>
+        <div class="sf-composer-box">
+          <div class="sf-composer-input">Message antigravity… (/ for commands &amp; skills, @ for files)</div>
+          <div class="sf-toolbar">
+            <button type="button" class="sf-icon-btn sf-icon-ghost" aria-label="Add" title="Add">+</button>
+            <div class="sf-settings-inline">
+              <div class="sf-select-wrap sf-composer-model">
+                <button type="button" class="sf-select-trigger" data-composer-toggle="model" aria-expanded="${state.composerPopup === 'model'}" ${state.refreshingComposer ? 'disabled' : ''}>
+                  <span class="sf-select-value">${esc(state.composerModel)}</span>
+                  ${chevronSvg}
+                </button>
+                <div class="sf-popup sf-popup-up sf-popup-model ${state.composerPopup === 'model' ? 'open' : ''}">
+                  <div class="sf-popup-list" role="listbox">
+                    ${cfg.catalog.map((m) => `
+                      <button type="button" class="sf-option" role="option" data-composer-model="${esc(m.model)}" aria-selected="${m.model === state.composerModel}">
+                        <span class="sf-select-value">${esc(m.model)}</span>
+                        ${m.model === state.composerModel ? '<span class="sf-option-check">&#10003;</span>' : ''}
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+              ${levels.length ? `
+                <div class="sf-select-wrap sf-composer-thinking">
+                  <button type="button" class="sf-select-trigger" data-composer-toggle="thinking" aria-expanded="${state.composerPopup === 'thinking'}" ${state.refreshingComposer ? 'disabled' : ''}>
+                    <span class="sf-select-value">${esc(state.composerThinking)}</span>
+                    ${chevronSvg}
+                  </button>
+                  <div class="sf-popup sf-popup-up sf-popup-thinking ${state.composerPopup === 'thinking' ? 'open' : ''}">
+                    <div class="sf-popup-list" role="listbox">
+                      ${levels.map((lvl) => `
+                        <button type="button" class="sf-option" role="option" data-composer-thinking="${esc(lvl)}" aria-selected="${lvl === state.composerThinking}">
+                          <span class="sf-select-value">${esc(lvl)}</span>
+                          ${lvl === state.composerThinking ? '<span class="sf-option-check">&#10003;</span>' : ''}
+                        </button>
+                      `).join('')}
+                    </div>
+                  </div>
+                </div>
+              ` : ''}
+              <button type="button" class="sf-icon-btn sf-icon-ghost ${state.refreshingComposer ? 'sf-spinning' : ''}" data-refresh-composer="1" ${state.refreshingComposer ? 'disabled' : ''} title="Refresh models" aria-label="Refresh models">
+                ${refreshSvg}
+              </button>
+            </div>
+            <div class="sf-submit-right">
+              <button type="button" class="sf-btn sf-btn-primary">Send &#8629;</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderWorkflowModalView() {
+    return `
+      <div class="sf-modal sf-modal-wide" role="dialog" aria-label="Choose workflow">
+        <div class="sf-modal-header">
+          <h2 class="sf-modal-title">Choose workflow</h2>
+          <button type="button" class="sf-close-btn" aria-label="Close">&times;</button>
+        </div>
+        <div class="sf-launch">
+          ${state.confirmReplaceWf ? `
+            <div class="sf-confirm-box">
+              <p>Replace <code>${esc(state.activeChatWorkflow)}</code> with <code>${esc(state.confirmReplaceWf)}</code>?</p>
+              <div class="sf-confirm-actions">
+                <button type="button" class="sf-btn" data-wf-cancel-confirm="1">Back</button>
+                <button type="button" class="sf-btn sf-btn-primary" data-wf-apply-confirm="1">Replace workflow</button>
+              </div>
+            </div>
+          ` : `
+            <div class="sf-wf-picker-list" role="listbox" aria-label="Available workflows">
+              ${WORKFLOWS.map((wf) => {
+                const isActive = wf.id === state.activeChatWorkflow;
+                return `
+                  <button type="button" class="sf-wf-picker-row" data-wf-modal-pick="${esc(wf.id)}" ${isActive ? 'disabled' : ''} title="${esc(wf.id + ': ' + wf.description)}">
+                    <span class="sf-workflow-name">${esc(wf.id)}</span>
+                    <span class="sf-workflow-desc">${esc(wf.description)}</span>
+                    ${isActive ? '<span class="sf-wf-active-badge">Active</span>' : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          `}
+          <div class="sf-launch-footer">
+            <button type="button" class="sf-btn">Cancel</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function render() {
+    const stage = document.getElementById('stage');
+    const note = document.getElementById('stateNote');
+    document.querySelectorAll('[data-view]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.view === state.view));
+    });
+
+    if (state.view === 'launch-ready' || state.view === 'launch-cold') {
+      stage.classList.toggle('has-workflow-space', state.openPopup === 'workflow');
+      stage.innerHTML = renderLaunchModal();
+      if (state.view === 'launch-ready') {
+        note.innerHTML = '<strong>New chat (cached state):</strong> Model and Thinking controls sit directly under Orchestrator alongside a compact <code>Refresh</code> icon button (rendered only when the driver supports catalog probing). The displayed catalog snapshot stays frozen while the modal is open; stale background refreshes update only server storage for subsequent opens. The Workflow dropdown expands beyond trigger width and uses the two-column Skills pattern.';
+      } else {
+        note.innerHTML = '<strong>New chat (cold start for pi):</strong> Before any catalog has been cached, the <code>28px</code> row reserves fixed height (showing the static <code>config.yaml</code> default or <code>Default model</code> plus <code>Refresh</code>). Clicking <code>Refresh</code> loads models in place without shifting the workspace list below.';
+      }
+    } else if (state.view === 'composer') {
+      stage.classList.remove('has-workflow-space');
+      stage.innerHTML = renderComposerView();
+      note.innerHTML = '<strong>Active chat composer:</strong> The same compact <code>Refresh</code> icon button sits beside Model and Thinking. Clicking it triggers driver model rediscovery, updates the active chat picker, and updates the server catalog cache for that orchestrator.';
+    } else {
+      stage.classList.remove('has-workflow-space');
+      stage.innerHTML = renderWorkflowModalView();
+      note.innerHTML = '<strong>Active chat <code>/workflow</code> modal:</strong> Replaces bare ID buttons with a two-column list matching <code>New chat</code> and Skills (monospace ID left, muted truncated description right, full text on hover). The active workflow is marked and disabled; selecting another transitions to replacement confirmation.';
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const viewBtn = e.target.closest('[data-view]');
+    if (viewBtn) {
+      state.view = viewBtn.dataset.view;
+      state.openPopup = null;
+      state.composerPopup = null;
+      state.confirmReplaceWf = null;
+      if (state.view === 'launch-ready') {
+        state.orch = 'antigravity';
+        state.openPopup = 'workflow';
+      } else if (state.view === 'launch-cold') {
+        state.orch = 'pi';
+      }
+      render();
+      return;
+    }
+
+    const orchBtn = e.target.closest('[data-orch]');
+    if (orchBtn) {
+      state.orch = orchBtn.dataset.orch;
+      state.view = ORCHESTRATORS[state.orch].catalog.length ? 'launch-ready' : 'launch-cold';
+      state.openPopup = null;
+      render();
+      return;
+    }
+
+    const toggle = e.target.closest('[data-toggle]');
+    if (toggle) {
+      const k = toggle.dataset.toggle;
+      state.openPopup = state.openPopup === k ? null : k;
+      render();
+      return;
+    }
+
+    const pickModel = e.target.closest('[data-pick-model]');
+    if (pickModel) {
+      const next = pickModel.dataset.pickModel;
+      const cfg = ORCHESTRATORS[state.orch];
+      const obj = cfg.catalog.find((m) => m.model === next);
+      const sel = state.selectionByOrch[state.orch];
+      sel.model = next;
+      if (!obj || !obj.thinking.length) sel.thinking = '';
+      else if (!obj.thinking.includes(sel.thinking)) sel.thinking = obj.thinking.includes('high') ? 'high' : obj.thinking[0];
+      state.openPopup = null;
+      render();
+      return;
+    }
+
+    const pickThinking = e.target.closest('[data-pick-thinking]');
+    if (pickThinking) {
+      state.selectionByOrch[state.orch].thinking = pickThinking.dataset.pickThinking;
+      state.openPopup = null;
+      render();
+      return;
+    }
+
+    const clearWf = e.target.closest('[data-clear-workflow]');
+    if (clearWf) {
+      e.stopPropagation();
+      state.workflow = '';
+      state.openPopup = null;
+      render();
+      return;
+    }
+
+    const pickWf = e.target.closest('[data-pick-workflow]');
+    if (pickWf) {
+      state.workflow = pickWf.dataset.pickWorkflow;
+      state.openPopup = null;
+      render();
+      return;
+    }
+
+    const proj = e.target.closest('[data-project]');
+    if (proj) {
+      state.selectedProject = proj.dataset.project;
+      render();
+      return;
+    }
+
+    const refLaunch = e.target.closest('[data-refresh-launch]');
+    if (refLaunch) {
+      state.refreshingLaunch = true;
+      state.openPopup = null;
+      render();
+      setTimeout(() => {
+        const cfg = ORCHESTRATORS[state.orch];
+        if (!cfg.catalog.length && cfg.refreshedCatalog) {
+          cfg.catalog = cfg.refreshedCatalog.slice();
+          state.selectionByOrch[state.orch] = { model: 'anthropic/claude-sonnet-4', thinking: 'medium' };
+        } else if (cfg.refreshedExtra && !cfg.catalog.some((m) => m.model === cfg.refreshedExtra.model)) {
+          cfg.catalog.push(cfg.refreshedExtra);
+        }
+        state.refreshingLaunch = false;
+        render();
+      }, 650);
+      return;
+    }
+
+    const compToggle = e.target.closest('[data-composer-toggle]');
+    if (compToggle) {
+      const k = compToggle.dataset.composerToggle;
+      state.composerPopup = state.composerPopup === k ? null : k;
+      render();
+      return;
+    }
+
+    const compModel = e.target.closest('[data-composer-model]');
+    if (compModel) {
+      const next = compModel.dataset.composerModel;
+      const obj = ORCHESTRATORS.antigravity.catalog.find((m) => m.model === next);
+      state.composerModel = next;
+      if (!obj || !obj.thinking.length) state.composerThinking = '';
+      else if (!obj.thinking.includes(state.composerThinking)) state.composerThinking = obj.thinking[0];
+      state.composerPopup = null;
+      render();
+      return;
+    }
+
+    const compThinking = e.target.closest('[data-composer-thinking]');
+    if (compThinking) {
+      state.composerThinking = compThinking.dataset.composerThinking;
+      state.composerPopup = null;
+      render();
+      return;
+    }
+
+    const refComp = e.target.closest('[data-refresh-composer]');
+    if (refComp) {
+      state.refreshingComposer = true;
+      state.composerPopup = null;
+      render();
+      setTimeout(() => {
+        const extra = ORCHESTRATORS.antigravity.refreshedExtra;
+        if (extra && !ORCHESTRATORS.antigravity.catalog.some((m) => m.model === extra.model)) {
+          ORCHESTRATORS.antigravity.catalog.push(extra);
+        }
+        state.refreshingComposer = false;
+        render();
+      }, 650);
+      return;
+    }
+
+    const wfPick = e.target.closest('[data-wf-modal-pick]');
+    if (wfPick) {
+      state.confirmReplaceWf = wfPick.dataset.wfModalPick;
+      render();
+      return;
+    }
+
+    if (e.target.closest('[data-wf-cancel-confirm]')) {
+      state.confirmReplaceWf = null;
+      render();
+      return;
+    }
+
+    if (e.target.closest('[data-wf-apply-confirm]')) {
+      state.activeChatWorkflow = state.confirmReplaceWf;
+      state.confirmReplaceWf = null;
+      render();
+      return;
+    }
+
+    if (!e.target.closest('.sf-select-wrap')) {
+      if (state.openPopup || state.composerPopup) {
+        state.openPopup = null;
+        state.composerPopup = null;
+        render();
+      }
+    }
+  });
+
+  render();
+</script>
+</body>
+</html>
