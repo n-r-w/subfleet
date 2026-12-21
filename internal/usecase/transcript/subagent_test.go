@@ -190,11 +190,11 @@ func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
 	require.Equal(t, "sf-child-1", sendCall.TargetSessionID)
 	require.Equal(t, "Continue\nplease", sendCall.Message)
 
-	// Act 4: subagent_wait with timeout and response (including explicit empty response).
+	// Act 4: subagent_wait with historical mode, an empty answer, stop attribution, and an inactive session.
 	p.Apply(makeToolEvent(
 		6, 1, execution.ToolCall, "subagent_wait", "c-wait", "", "",
 		map[string]any{
-			"session_ids":     []any{"sf-child-1", "sf-child-2"},
+			"session_ids":     []any{"sf-child-1", "sf-child-2", "sf-child-3"},
 			"mode":            "any",
 			"timeout_seconds": float64(45),
 		},
@@ -202,23 +202,25 @@ func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
 	))
 	waitOut := p.Apply(makeToolEvent(
 		7, 1, execution.ToolResult, "subagent_wait", "c-wait", "",
-		`{"timed_out":true,"results":[{"session_id":"sf-child-1","outcome":"completed","response":""}]}`,
+		`{"results":[{"session_id":"sf-child-1","outcome":"completed","response":""},`+
+			`{"session_id":"sf-child-2","outcome":"stopped","stopped_by":"user"}],`+
+			`"inactive_session_ids":["sf-child-3"],"notice":"mcp-only"}`,
 		nil, mo.Some(false),
 	))
 	waitCall, ok := waitOut.Patches[0].Entry.Subagent.Get()
 	require.True(t, ok)
 	require.Equal(t, SubagentOpWait, waitCall.Op)
-	require.Equal(t, []string{"sf-child-1", "sf-child-2"}, waitCall.SessionIDs)
-	require.Equal(t, "any", waitCall.Mode)
+	require.Equal(t, []string{"sf-child-1", "sf-child-2", "sf-child-3"}, waitCall.SessionIDs)
+	require.Equal(t, []string{"sf-child-3"}, waitCall.WaitInactiveSessionIDs)
+	require.NotContains(t, waitCall.RawResult, "mcp-only")
+	require.Empty(t, waitOut.Patches[0].Entry.ToolArgs)
 	require.Equal(t, mo.Some(float64(45)), waitCall.TimeoutSeconds)
 	require.True(t, waitCall.WaitParsed)
-	require.True(t, waitCall.WaitTimeout)
-	require.Equal(t, StatusWarning, waitOut.Patches[0].Entry.Status)
-	require.Equal(t, []SubagentWaitResult{{
-		ID:       "sf-child-1",
-		Outcome:  "completed",
-		Response: mo.Some(""),
-	}}, waitCall.WaitResults)
+	require.False(t, waitCall.WaitTimeout)
+	require.Equal(t, []SubagentWaitResult{
+		{ID: "sf-child-1", Outcome: "completed", StoppedBy: mo.None[string](), Response: mo.Some("")},
+		{ID: "sf-child-2", Outcome: "stopped", StoppedBy: mo.Some("user"), Response: mo.None[string]()},
+	}, waitCall.WaitResults)
 
 	// Act 5: subagent_status teaches a second role and bumps revisions.
 	p.Apply(makeToolEvent(8, 1, execution.ToolCall, "subagent_status", "c-status", "", "", nil, mo.None[bool]()))
@@ -397,6 +399,29 @@ func TestSubagentNormalizedPayloadUsesDriverFacts(t *testing.T) {
 		`{"structuredContent":{"subagents":[]}}`, nil, mo.Some(false)))
 	// Assert the projector does not parse a client envelope.
 	require.False(t, list.Patches[0].Entry.Subagent.MustGet().ListParsed)
+}
+
+// TestUnmatchedMonitorWaitDropsMCPNotice checks display when a native wait lacks a verified counterpart.
+func TestUnmatchedMonitorWaitDropsMCPNotice(t *testing.T) {
+	t.Parallel()
+	// Arrange the Monitor projector and a recorded wait with legacy arguments.
+	var p Projector
+	p.SetVerifiedActions(nil)
+	p.Apply(makeToolEvent(1, 1, execution.ToolCall, "subagent_wait", "wait", "", "",
+		map[string]any{"mode": "all", "session_ids": []string{"sf-1"}}, mo.None[bool]()))
+
+	// Act by projecting the native result before a corresponding journal action is available.
+	result := p.Apply(makeToolEvent(2, 1, execution.ToolResult, "subagent_wait", "wait", "",
+		`{"results":[],"inactive_session_ids":["sf-1"],"notice":"mcp-only"}`, nil, mo.Some(false)))
+
+	// Assert the unmatched row retains the structured facts but exposes neither legacy mode nor MCP copy.
+	require.Len(t, result.Patches, 1)
+	entry := result.Patches[0].Entry
+	require.False(t, entry.Hidden)
+	require.JSONEq(t, `{"results":[],"inactive_session_ids":["sf-1"]}`, entry.Result)
+	for _, arg := range entry.ToolArgs {
+		require.NotEqual(t, "mode", arg.Key)
+	}
 }
 
 // TestSubagentWaitTimeoutSecondsPreservedNumber verifies floatArg parses jsontext.Value numbers decoded

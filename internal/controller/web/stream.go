@@ -204,7 +204,7 @@ func encodeStreamEvent(event *StreamEvent) ([]byte, error) {
 		if len(payload.Actions) != 0 {
 			mapped := make([]webapi.WebAction, len(payload.Actions))
 			for i := range payload.Actions {
-				mapped[i] = mapActionValue(&payload.Actions[i])
+				mapped[i] = mapSessionActionValue(&payload.Actions[i])
 			}
 			actions = &mapped
 		}

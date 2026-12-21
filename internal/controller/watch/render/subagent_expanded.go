@@ -1,7 +1,6 @@
 package render
 
 import (
-	"cmp"
 	"strconv"
 	"strings"
 
@@ -21,7 +20,7 @@ const (
 	subagentLabelCWD         = "CWD"
 	subagentLabelPrompt      = "Prompt"
 	subagentLabelMessage     = "Message"
-	subagentLabelMode        = "Mode"
+	subagentLabelInactive    = "Inactive"
 	subagentLabelTimeout     = "Timeout"
 	subagentLabelTimedOut    = "Timed out"
 	subagentLabelOutcome     = "Outcome"
@@ -203,10 +202,6 @@ func renderSubagentWaitExpanded(
 			theme.ToneMuted,
 		)...,
 	)
-	rows = append(
-		rows,
-		renderSubagentField(p, subagentLabelMode, theme.SingleLine(call.Mode), width, theme.ToneMuted)...,
-	)
 	if seconds, ok := call.TimeoutSeconds.Get(); ok {
 		rows = append(
 			rows,
@@ -221,6 +216,9 @@ func renderSubagentWaitExpanded(
 	}
 	if call.WaitTimeout {
 		rows = append(rows, renderSubagentField(p, subagentLabelTimedOut, subagentYes, width, theme.ToneActivity)...)
+	}
+	if inactive := waitSessionNames(call.WaitInactiveSessionIDs, roles); inactive != "" {
+		rows = append(rows, renderSubagentField(p, subagentLabelInactive, inactive, width, theme.ToneMuted)...)
 	}
 	if !call.WaitParsed {
 		if call.State == viewdata.SubagentSucceeded && call.RawResult != "" {
@@ -241,13 +239,7 @@ func renderSubagentWaitResult(
 	roles map[string]string,
 	width int,
 ) []string {
-	ref := formatSessionRef(theme.SingleLine(item.ID), roles)
-	outcome := cmp.Or(theme.SingleLine(item.Outcome), subagentOutcomeDone)
-	label := outcome
-	if ref != "" {
-		label = ref + ": " + outcome
-	}
-	rows := p.DetailRows(label, width, subagentOutcomeTone(outcome))
+	rows := p.DetailRows(waitResultLabel(item, roles), width, subagentOutcomeTone(theme.SingleLine(item.Outcome)))
 	rawResp, ok := item.Response.Get()
 	if !ok {
 		return rows

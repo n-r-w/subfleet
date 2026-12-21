@@ -82,9 +82,10 @@ func mapSubagentCall(call *transcript.SubagentCall) webcontroller.TranscriptSuba
 		waitResults = make([]webcontroller.TranscriptSubagentWaitResult, 0, len(call.WaitResults))
 		for _, item := range call.WaitResults {
 			waitResults = append(waitResults, webcontroller.TranscriptSubagentWaitResult{
-				ID:       item.ID,
-				Outcome:  item.Outcome,
-				Response: item.Response,
+				ID:        item.ID,
+				Outcome:   item.Outcome,
+				StoppedBy: item.StoppedBy,
+				Response:  item.Response,
 			})
 		}
 	}
@@ -102,30 +103,30 @@ func mapSubagentCall(call *transcript.SubagentCall) webcontroller.TranscriptSuba
 		}
 	}
 	return webcontroller.TranscriptSubagentCall{
-		Op:                 string(call.Op),
-		State:              string(call.State),
-		TargetRole:         call.TargetRole,
-		TargetSessionID:    call.TargetSessionID,
-		SessionIDs:         slices.Clone(call.SessionIDs),
-		CWD:                call.CWD,
-		Description:        call.Description,
-		Prompt:             call.Prompt,
-		Message:            call.Message,
-		Mode:               call.Mode,
-		TimeoutSeconds:     call.TimeoutSeconds,
-		RawResult:          call.RawResult,
-		ErrorText:          call.ErrorText,
-		ListParsed:         call.ListParsed,
-		StartedID:          call.StartedID,
-		WaitParsed:         call.WaitParsed,
-		WaitTimeout:        call.WaitTimeout,
-		StatusParsed:       call.StatusParsed,
-		StopOutcome:        call.StopOutcome,
-		WaitResults:        waitResults,
-		Sessions:           sessions,
-		InitSubagents:      mapSubagentListItems(call.InitSubagents),
-		ListItems:          mapSubagentListItems(call.ListItems),
-		AvailableWorkflows: mapSubagentWorkflowItems(call.AvailableWorkflows),
+		Op:                     string(call.Op),
+		State:                  string(call.State),
+		TargetRole:             call.TargetRole,
+		TargetSessionID:        call.TargetSessionID,
+		SessionIDs:             slices.Clone(call.SessionIDs),
+		CWD:                    call.CWD,
+		Description:            call.Description,
+		Prompt:                 call.Prompt,
+		Message:                call.Message,
+		TimeoutSeconds:         call.TimeoutSeconds,
+		RawResult:              call.RawResult,
+		ErrorText:              call.ErrorText,
+		ListParsed:             call.ListParsed,
+		StartedID:              call.StartedID,
+		WaitParsed:             call.WaitParsed,
+		WaitTimeout:            call.WaitTimeout,
+		StatusParsed:           call.StatusParsed,
+		StopOutcome:            call.StopOutcome,
+		WaitResults:            waitResults,
+		WaitInactiveSessionIDs: call.WaitInactiveSessionIDs,
+		Sessions:               sessions,
+		InitSubagents:          mapSubagentListItems(call.InitSubagents),
+		ListItems:              mapSubagentListItems(call.ListItems),
+		AvailableWorkflows:     mapSubagentWorkflowItems(call.AvailableWorkflows),
 	}
 }
 

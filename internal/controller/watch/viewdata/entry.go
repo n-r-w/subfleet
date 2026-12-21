@@ -82,6 +82,8 @@ type SubagentWaitResult struct {
 	ID string
 	// Outcome is the terminal or wait outcome label.
 	Outcome string
+	// StoppedBy identifies who stopped the target when present.
+	StoppedBy mo.Option[string]
 	// Response holds the optional assistant response returned on wait completion.
 	Response mo.Option[string]
 }
@@ -121,8 +123,6 @@ type SubagentCall struct {
 	Prompt string
 	// Message is the follow-up message passed to subagent_send.
 	Message string
-	// Mode is the wait mode passed to subagent_wait.
-	Mode string
 	// TimeoutSeconds holds the optional wait timeout in seconds.
 	TimeoutSeconds mo.Option[float64]
 
@@ -146,6 +146,8 @@ type SubagentCall struct {
 	WaitTimeout bool
 	// WaitResults holds the per-session outcomes returned by subagent_wait.
 	WaitResults []SubagentWaitResult
+	// WaitInactiveSessionIDs lists caller-local IDs with no running task or unread result.
+	WaitInactiveSessionIDs []string
 	// StatusParsed reports whether Sessions was decoded from the subagent_status result.
 	StatusParsed bool
 	// Sessions holds the session summaries returned by subagent_status.

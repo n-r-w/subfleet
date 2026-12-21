@@ -190,12 +190,19 @@ type SessionPosition struct {
 	Settlement mo.Option[execution.Outcome] // Turn settlement outcome committed at this position.
 }
 
+// WaitTargetKey identifies the exact child attempt whose result a wait returned.
+type WaitTargetKey struct {
+	SessionID string // Global child session ID.
+	Attempt   int64  // Attempt that owns the returned turn result.
+}
+
 // SessionHistory pins the immutable event range and action updates to one task cursor.
 type SessionHistory struct {
-	Record    SessionRecord             // Durable session metadata snapshot.
-	Cursor    int64                     // Task cursor pinning this history snapshot.
-	Positions map[int64]SessionPosition // Mapping from session event sequence to task position.
-	Actions   []delegation.Action       // Delegation actions merged into the session timeline.
+	Record        SessionRecord             // Durable session metadata snapshot.
+	Cursor        int64                     // Task cursor pinning this history snapshot.
+	Positions     map[int64]SessionPosition // Mapping from session event sequence to task position.
+	Actions       []delegation.Action       // Delegation actions merged into the session timeline.
+	WaitResponses map[WaitTargetKey]string  // Historical answers; presence distinguishes empty from missing.
 }
 
 // SessionQueryRepository queries canonical project summaries, paginated sessions, session detail, and history pages.

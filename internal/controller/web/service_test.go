@@ -79,30 +79,30 @@ func makeTranscriptEntry(index int, kind, status string, now time.Time) Transcri
 
 func makeSubagentCall(op, callState string) TranscriptSubagentCall {
 	return TranscriptSubagentCall{
-		Op:                 op,
-		State:              callState,
-		TargetRole:         "",
-		TargetSessionID:    "",
-		SessionIDs:         nil,
-		CWD:                "",
-		Description:        "",
-		Prompt:             "",
-		Message:            "",
-		Mode:               "",
-		TimeoutSeconds:     mo.None[float64](),
-		RawResult:          "",
-		ErrorText:          "",
-		ListParsed:         false,
-		StartedID:          "",
-		WaitParsed:         false,
-		WaitTimeout:        false,
-		StatusParsed:       false,
-		StopOutcome:        "",
-		WaitResults:        nil,
-		Sessions:           nil,
-		InitSubagents:      nil,
-		ListItems:          nil,
-		AvailableWorkflows: nil,
+		Op:                     op,
+		State:                  callState,
+		TargetRole:             "",
+		TargetSessionID:        "",
+		SessionIDs:             nil,
+		CWD:                    "",
+		Description:            "",
+		Prompt:                 "",
+		Message:                "",
+		TimeoutSeconds:         mo.None[float64](),
+		RawResult:              "",
+		ErrorText:              "",
+		ListParsed:             false,
+		StartedID:              "",
+		WaitParsed:             false,
+		WaitTimeout:            false,
+		StatusParsed:           false,
+		StopOutcome:            "",
+		WaitResults:            nil,
+		WaitInactiveSessionIDs: nil,
+		Sessions:               nil,
+		InitSubagents:          nil,
+		ListItems:              nil,
+		AvailableWorkflows:     nil,
 	}
 }
 
@@ -339,9 +339,10 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	waitCall.SessionIDs = []string{"sf-child-1", "sf-child-2"}
 	waitCall.TimeoutSeconds = mo.Some(60.0)
 	waitCall.WaitResults = []TranscriptSubagentWaitResult{
-		{ID: "sf-child-1", Outcome: "completed", Response: mo.Some("")},
-		{ID: "sf-child-2", Outcome: "failed", Response: mo.None[string]()},
+		{ID: "sf-child-1", Outcome: "completed", StoppedBy: mo.None[string](), Response: mo.Some("")},
+		{ID: "sf-child-2", Outcome: "stopped", StoppedBy: mo.Some("user"), Response: mo.None[string]()},
 	}
+	waitCall.WaitInactiveSessionIDs = []string{"sf-child-3"}
 	waitCall.Sessions = []TranscriptSubagentStatusSession{
 		{ID: "sf-child-1", Subagent: "coder", Description: "d", Status: "idle", Outcome: "completed"},
 	}
@@ -445,12 +446,15 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 
 	waitSub := entries[1].(map[string]any)["subagent"].(map[string]any)
 	require.JSONEq(t, `{"results":[]}`, waitSub["raw_result"].(string))
+	require.NotContains(t, waitSub, "mode")
+	require.Equal(t, []any{"sf-child-3"}, waitSub["wait_inactive_session_ids"])
 	waitResults := waitSub["wait_results"].([]any)
 	firstWait := waitResults[0].(map[string]any)
 	firstWaitResp, hasFirstWaitResp := firstWait["response"]
 	require.True(t, hasFirstWaitResp, "explicit empty wait result response must be present")
 	require.Empty(t, firstWaitResp)
 	secondWait := waitResults[1].(map[string]any)
+	require.Equal(t, "user", secondWait["stopped_by"])
 	_, hasSecondWaitResp := secondWait["response"]
 	require.False(t, hasSecondWaitResp, "absent wait result response must be omitted")
 }

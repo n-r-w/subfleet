@@ -10,7 +10,6 @@ import (
 	"github.com/samber/mo"
 
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
-	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
@@ -21,18 +20,18 @@ type transcriptStream struct {
 	service    *Service // Owning webmonitor service used for repository reads and mapping.
 	sessionCWD string   // Canonical working directory of the watched session for file links.
 
-	sessionID             string                              // Watched session identifier, empty for fleet-only streams.
-	hasSession            bool                                // Reports whether session tracking is currently attached.
-	task                  string                              // Watched task identifier, empty when not streaming a task.
-	drainTask             bool                                // Reports whether more task activity pages should be read.
-	cursor                int64                               // Last delivered session sequence or task activity cursor.
-	projector             transcript.Projector                // Incremental transcript projector for watched sessions.
-	historyWake           <-chan struct{}                     // Signal channel closed when new session events commit.
-	releaseHistory        func()                              // Cleanup callback releasing the history subscription.
-	eventPage             []execution.HistoryEvent            // Buffered durable events waiting to be projected.
-	verifiedActions       map[string]delegation.Action        // Last delivered action facts keyed by call ID.
-	initialSummaryPending bool                                // Defers initial session_updated until catch-up finishes.
-	lastSummary           mo.Option[normalizedSessionSummary] // Previous summary used to suppress duplicate updates.
+	sessionID             string                                 // Session ID; empty for fleet-only streams.
+	hasSession            bool                                   // Reports whether session tracking is currently attached.
+	task                  string                                 // Task ID; empty unless streaming a task.
+	drainTask             bool                                   // Whether unread task activity pages remain.
+	cursor                int64                                  // Last sent session sequence or task cursor.
+	projector             transcript.Projector                   // Incremental transcript projector for watched sessions.
+	historyWake           <-chan struct{}                        // Signal channel closed when new session events commit.
+	releaseHistory        func()                                 // Cleanup callback releasing the history subscription.
+	eventPage             []execution.HistoryEvent               // Buffered durable events waiting to be projected.
+	verifiedActions       map[string]webcontroller.SessionAction // Last delivered action facts keyed by call ID.
+	initialSummaryPending bool                                   // Defers initial session_updated until catch-up finishes.
+	lastSummary           mo.Option[normalizedSessionSummary]    // Previous summary used to suppress duplicate updates.
 
 	deletionWake     <-chan struct{} // Signals a pending batch of deleted roots for this tab.
 	takeDeleted      func() []string // Drains the subscription's deletion batch.
@@ -73,7 +72,7 @@ func (s *Service) OpenStream(
 		historyWake:           nil,
 		releaseHistory:        nil,
 		eventPage:             nil,
-		verifiedActions:       make(map[string]delegation.Action),
+		verifiedActions:       make(map[string]webcontroller.SessionAction),
 		initialSummaryPending: false,
 		lastSummary:           mo.None[normalizedSessionSummary](),
 		deletionWake:          deletionWake,
@@ -122,7 +121,7 @@ func (s *Service) OpenStream(
 	}
 
 	stream.sessionCWD = history.Record.PhysicalCWD
-	stream.queueActionPatches(history.Actions, req.AfterSeq > 0)
+	stream.queueActionPatches(&history, req.AfterSeq > 0)
 	stream.hasSession = true
 	stream.initialSummaryPending = true
 	return stream, nil
@@ -361,22 +360,24 @@ func (s *transcriptStream) handleThrottleFired(ctx context.Context) error {
 func (s *transcriptStream) refreshSessionActions(ctx context.Context) error {
 	history, found, err := s.service.repo.ReadSessionHistory(ctx, s.sessionID)
 	if err == nil && found {
-		s.queueActionPatches(history.Actions, false)
+		s.queueActionPatches(&history, false)
 	}
 	return err
 }
 
 // queueActionPatches emits verified action upserts with any native visibility corrections at the same cursor.
-func (s *transcriptStream) queueActionPatches(actions []delegation.Action, resumed bool) {
-	patches := s.projector.SetVerifiedActions(actions)
+func (s *transcriptStream) queueActionPatches(history *SessionHistory, resumed bool) {
+	patches := s.projector.SetVerifiedActions(history.Actions)
 	if resumed {
 		patches = s.replayedDelegationPatches()
 	}
-	var changed []delegation.Action
+	actions := sessionActions(history)
+	var changed []webcontroller.SessionAction
 	for i := range actions {
 		action := &actions[i]
-		if previous, found := s.verifiedActions[action.ID]; !found || !reflect.DeepEqual(&previous, action) {
-			s.verifiedActions[action.ID] = *action
+		id := action.Action.ID
+		if previous, found := s.verifiedActions[id]; !found || !reflect.DeepEqual(&previous, action) {
+			s.verifiedActions[id] = *action
 			changed = append(changed, *action)
 		}
 	}
@@ -420,7 +421,7 @@ func (s *transcriptStream) refreshWatchedSession(ctx context.Context) (webcontro
 		return missingSessionEvent(s.sessionID), true, nil
 	}
 
-	s.queueActionPatches(history.Actions, false)
+	s.queueActionPatches(&history, false)
 	detail, _ := s.service.sessionDetail(ctx, &history.Record)
 	summary := normalizeSessionSummary(&detail)
 	if prev, ok := s.lastSummary.Get(); ok && prev == summary {

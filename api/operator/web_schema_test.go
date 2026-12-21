@@ -323,7 +323,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Len(t, subagentCall.Properties, 24)
 	for _, field := range []string{
 		"op", "state", "target_role", "target_session_id", "session_ids", "cwd", "description",
-		"prompt", "message", "mode", "timeout_seconds", "raw_result", "error_text", "list_parsed",
+		"prompt", "message", "wait_inactive_session_ids", "timeout_seconds", "raw_result", "error_text", "list_parsed",
 		"started_id", "wait_parsed", "wait_timeout", "status_parsed", "stop_outcome", "wait_results",
 		"sessions", "init_subagents", "list_items", "available_workflows",
 	} {
@@ -339,6 +339,17 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.True(t, *detailResp.XOmitZero)
 
 	waitResultSchema := contract.Components.Schemas["TranscriptSubagentWaitResult"]
+	require.Equal(t, "string", waitResultSchema.Properties["stopped_by"].Type)
+	require.NotContains(t, waitResultSchema.Required, "stopped_by")
+	require.NotContains(t, schemas["WebAction"].Properties, "any")
+	target := schemas["WebActionTarget"]
+	require.Equal(t, "boolean", target.Properties["inactive"].Type)
+	require.NotContains(t, target.Required, "inactive")
+	targetResponse := target.Properties["response"]
+	require.Equal(t, "string", targetResponse.Type)
+	require.NotContains(t, target.Required, "response")
+	require.Equal(t, new(false), targetResponse.XOmitEmpty)
+	require.Equal(t, new(true), targetResponse.XOmitZero)
 	waitResp := waitResultSchema.Properties["response"]
 	require.NotNil(t, waitResp.XOmitEmpty)
 	require.False(t, *waitResp.XOmitEmpty)

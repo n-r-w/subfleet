@@ -305,6 +305,8 @@ type TranscriptSubagentWaitResult struct {
 	ID string
 	// Outcome is the settled outcome label.
 	Outcome string
+	// StoppedBy identifies who stopped the target when present.
+	StoppedBy mo.Option[string]
 	// Response carries the subagent reply when completed.
 	Response mo.Option[string]
 }
@@ -343,8 +345,6 @@ type TranscriptSubagentCall struct {
 	Prompt string
 	// Message is the follow-up message passed to subagent_send.
 	Message string
-	// Mode is the wait mode passed to subagent_wait.
-	Mode string
 	// TimeoutSeconds is the optional wait timeout.
 	TimeoutSeconds mo.Option[float64]
 	// RawResult is the unparsed tool result payload.
@@ -365,6 +365,8 @@ type TranscriptSubagentCall struct {
 	StopOutcome string
 	// WaitResults holds parsed entries from subagent_wait.
 	WaitResults []TranscriptSubagentWaitResult
+	// WaitInactiveSessionIDs lists caller-local IDs with no running task or unread result.
+	WaitInactiveSessionIDs []string
 	// Sessions holds parsed entries from subagent_status.
 	Sessions []TranscriptSubagentStatusSession
 	// InitSubagents holds roles returned by init.
@@ -419,6 +421,12 @@ type TranscriptEntry struct {
 	Status string
 }
 
+// SessionAction carries a verified action and any historical answers for its targets.
+type SessionAction struct {
+	Action          delegation.Action // Journaled invocation and target outcomes.
+	TargetResponses map[int]string    // Historical answers keyed by index in Action.Targets.
+}
+
 // SessionActivity refers to an entry, an observed settlement or a verified action.
 // EntryIndex addresses Entries, while Seq identifies the durable session event.
 type SessionActivity struct {
@@ -435,7 +443,7 @@ type SessionActivity struct {
 	// EntryIndex references the corresponding entry in Entries when present.
 	EntryIndex mo.Option[int]
 	// Action carries delegation action metadata when applicable.
-	Action mo.Option[delegation.Action]
+	Action mo.Option[SessionAction]
 	// Outcome carries the settled execution outcome when present.
 	Outcome mo.Option[execution.Outcome]
 	// StoppedBy identifies who stopped the work when stopped.
@@ -502,7 +510,7 @@ type TranscriptPatchesEvent struct {
 	// Patches lists the ordered entry mutations.
 	Patches []TranscriptPatch
 	// Actions contains verified delegation actions to insert or replace by call ID.
-	Actions []delegation.Action
+	Actions []SessionAction
 	// SubagentRoles maps newly observed local session IDs to role names.
 	SubagentRoles map[string]string
 }

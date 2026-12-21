@@ -160,10 +160,11 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	source.EXPECT().SubscribeChanges().Return(changes1)
 	source.EXPECT().SubscribeHistory("sf-live").Return(historyWake, func() { released = true })
 	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-live").Return(SessionHistory{
-		Record:    baseRec,
-		Cursor:    0,
-		Positions: nil,
-		Actions:   nil,
+		Record:        baseRec,
+		Cursor:        0,
+		Positions:     nil,
+		Actions:       nil,
+		WaitResponses: nil,
 	}, true, nil)
 
 	// Silent replay of 1..1.
@@ -236,10 +237,11 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 		}, nil
 	}).AnyTimes()
 	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-live").Return(SessionHistory{
-		Record:    baseRec,
-		Cursor:    0,
-		Positions: nil,
-		Actions:   nil,
+		Record:        baseRec,
+		Cursor:        0,
+		Positions:     nil,
+		Actions:       nil,
+		WaitResponses: nil,
 	}, true, nil)
 	source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{})
 
@@ -267,19 +269,21 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 	gomock.InOrder(
 		source.EXPECT().SubscribeChanges().Return(changes2),
 		repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-live").Return(SessionHistory{
-			Record:    faultRec,
-			Cursor:    0,
-			Positions: nil,
-			Actions:   nil,
+			Record:        faultRec,
+			Cursor:        0,
+			Positions:     nil,
+			Actions:       nil,
+			WaitResponses: nil,
 		}, true, nil),
 		source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{"sf-live": faultView}),
 		// Throttle fires #2: state unchanged -> fleet_changed ONLY, no duplicate session_updated!
 		source.EXPECT().SubscribeChanges().Return(changes3),
 		repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-live").Return(SessionHistory{
-			Record:    faultRec,
-			Cursor:    0,
-			Positions: nil,
-			Actions:   nil,
+			Record:        faultRec,
+			Cursor:        0,
+			Positions:     nil,
+			Actions:       nil,
+			WaitResponses: nil,
 		}, true, nil),
 		source.EXPECT().InspectLiveFaults().Return(map[string]delegation.View{"sf-live": faultView}),
 	)
@@ -320,10 +324,11 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 
 	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-live").Return(
 		SessionHistory{
-			Record:    baseRec,
-			Cursor:    0,
-			Positions: nil,
-			Actions:   nil,
+			Record:        baseRec,
+			Cursor:        0,
+			Positions:     nil,
+			Actions:       nil,
+			WaitResponses: nil,
 		}, true, nil,
 	)
 	seq3Committed.Store(true)

@@ -443,7 +443,7 @@ func TestNestedWaitHistory(t *testing.T) {
 		require.True(t, active.Entries[2].Subagent.IsNone())
 		require.Equal(t, "unrelated", active.Entries[2].Detail)
 		require.Len(t, active.History, 4)
-		require.True(t, active.History[3].Action.MustGet().Returned.IsNone())
+		require.True(t, active.History[3].Action.MustGet().Action.Returned.IsNone())
 		// Act by refusing the candidate, leaving the accepted prompt unchanged.
 		_, e = writer.ExecContext(
 			ctx,
@@ -506,7 +506,6 @@ func TestNestedWaitHistory(t *testing.T) {
 	action := after.Timeline[2].Action.MustGet()
 	require.Equal(t, parent.ID, action.CallerSessionID.MustGet())
 	require.Equal(t, parent.Version.AttemptID, action.CallerAttempt.MustGet())
-	require.False(t, action.Any)
 	require.Len(t, action.Targets, 2)
 	require.Equal(t, "busy", action.Targets[0].SessionID.MustGet())
 	require.True(t, action.Targets[0].Outcome.IsNone())
@@ -525,7 +524,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.False(t, detail.Session.Summary.Waiting)
 	require.Equal(t, after.Cursor, detail.Cursor)
 	require.Len(t, detail.History, 5)
-	require.Equal(t, action, detail.History[3].Action.MustGet())
+	require.Equal(t, action, detail.History[3].Action.MustGet().Action)
 	require.EqualValues(t, 3, detail.LastEventSeq)
 	// Act by reloading over HTTP after both returns without a new transcript event.
 	snapshot := readSession()
@@ -538,16 +537,37 @@ func TestNestedWaitHistory(t *testing.T) {
 	partial := snapshot.History[3].Action
 	require.Equal(t, action.ID, partial.Id)
 	require.Equal(t, parent.ID, *partial.CallerSessionId)
-	require.False(t, partial.Any)
 	require.Nil(t, partial.Targets[0].Outcome)
 	require.Equal(t, operator.WebSessionOutcomeCompleted, *partial.Targets[1].Outcome)
+	require.Equal(t, new("first answer"), partial.Targets[1].Response)
+	require.Nil(t, partial.Targets[0].Response)
 	require.True(t, *snapshot.History[4].Action.TimedOut)
+	require.Equal(t, new(true), snapshot.History[4].Action.Targets[1].Inactive)
 	require.Nil(t, snapshot.History[4].Action.Canceled)
 	require.Nil(t, snapshot.History[4].Outcome)
 	require.True(t, after.Timeline[3].Outcome.IsNone())
 	marks, err := reloaded.ListTaskOutcomes(ctx)
 	require.NoError(t, err)
 	require.Empty(t, marks)
+
+	// Act by completing a later accepted turn on the same child and reloading both surfaces.
+	const followup = `INSERT INTO execution_attempts(session_id,attempt_id,prompt_number,phase)
+ VALUES('done',3,2,'acknowledged');
+ INSERT INTO turn_results(session_id,prompt_number,outcome,response,completed_at_ms,duration_ms)
+ VALUES('done',2,'completed','second answer',4,1);
+ UPDATE sessions SET outcome='completed',status='idle',prompt_number=2,attempt_id=3 WHERE id='done'`
+	_, err = writer.ExecContext(ctx, followup)
+	require.NoError(t, err)
+	later := readSession()
+	task, err := client.GetTaskWithResponse(ctx, query.ID, &operator.GetTaskParams{})
+	require.NoError(t, err)
+	require.NotNil(t, task.JSON200)
+
+	// Assert the historical wait still has its original answer and Workbench never includes answer bodies.
+	require.Equal(t, new("first answer"), later.History[3].Action.Targets[1].Response)
+	require.Equal(t, partial.Id, task.JSON200.Timeline[2].Action.Id)
+	require.Nil(t, task.JSON200.Timeline[2].Action.Targets[1].Response)
+	require.Equal(t, new(true), task.JSON200.Timeline[3].Action.Targets[1].Inactive)
 
 	// Act with a verified but invalid target after draining the stream.
 	req.LocalIDs, req.Timeout = []string{"sf-999"}, mo.Some(time.Second)

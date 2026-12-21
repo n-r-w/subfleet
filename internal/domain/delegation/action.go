@@ -43,8 +43,6 @@ type Action struct {
 	TargetPrompt, TargetSeq, TargetCursor mo.Option[int64]
 	// Targets lists the resolved sessions monitored by a wait action.
 	Targets []Target
-	// Any is retained as false until the operator contract removes it.
-	Any bool
 	// Timeout bounds how long a wait action blocks before returning.
 	Timeout time.Duration
 	// TimedOut reports whether the wait action expired before its condition was met.

@@ -379,7 +379,8 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 			2: {Cursor: 2, Settlement: mo.None[execution.Outcome]()},
 			3: {Cursor: 3, Settlement: mo.None[execution.Outcome]()},
 		},
-		Actions: nil,
+		Actions:       nil,
+		WaitResponses: nil,
 		Record: SessionRecord{
 			Waiting: false,
 			View: makeSessionView(
@@ -547,7 +548,6 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 			Description:     "desc",
 			Prompt:          "prompt",
 			Message:         "msg",
-			Mode:            "all",
 			TimeoutSeconds:  mo.Some(30.0),
 			RawResult:       `{"ok":true}`,
 			ErrorText:       "",
@@ -558,8 +558,10 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 			StatusParsed:    true,
 			StopOutcome:     "stopped",
 			WaitResults: []transcript.SubagentWaitResult{
-				{ID: "sf-2", Outcome: "completed", Response: mo.Some("")},
+				{ID: "sf-2", Outcome: "completed", StoppedBy: mo.None[string](), Response: mo.Some("")},
+				{ID: "sf-4", Outcome: "stopped", StoppedBy: mo.Some("user"), Response: mo.None[string]()},
 			},
+			WaitInactiveSessionIDs: []string{"sf-3"},
 			Sessions: []transcript.SubagentStatusSession{
 				{ID: "sf-2", Subagent: "coder", Description: "d", Status: "idle", Outcome: "completed"},
 			},
@@ -585,7 +587,9 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 	require.Equal(t, "subagent_wait", call.Op)
 	require.Equal(t, []string{"sf-2", "sf-3"}, call.SessionIDs)
 	require.Equal(t, mo.Some(30.0), call.TimeoutSeconds)
-	require.Len(t, call.WaitResults, 1)
+	require.Equal(t, []string{"sf-3"}, call.WaitInactiveSessionIDs)
+	require.Len(t, call.WaitResults, 2)
+	require.Equal(t, mo.Some("user"), call.WaitResults[1].StoppedBy)
 	require.Equal(t, mo.Some(""), call.WaitResults[0].Response)
 	require.Len(t, call.Sessions, 1)
 	require.Len(t, call.InitSubagents, 1)

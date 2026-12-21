@@ -27,7 +27,7 @@ func mapAction(value mo.Option[delegation.Action]) *webapi.WebAction {
 	return new(mapActionValue(&a))
 }
 
-// mapActionValue maps a verified action identically for snapshots and stream updates.
+// mapActionValue maps verified journal facts without historical response text.
 func mapActionValue(a *delegation.Action) webapi.WebAction {
 	var canceled *bool
 	if a.Canceled {
@@ -50,6 +50,10 @@ func mapActionValue(a *delegation.Action) webapi.WebAction {
 		TargetSeq:       a.TargetSeq.ToPointer(),
 		TargetCursor:    a.TargetCursor.ToPointer(),
 		Targets: lo.Map(a.Targets, func(t delegation.Target, _ int) webapi.WebActionTarget {
+			var inactive *bool
+			if t.Inactive {
+				inactive = new(true)
+			}
 			return webapi.WebActionTarget{
 				LocalId:    t.LocalID,
 				SessionId:  t.SessionID.ToPointer(),
@@ -57,9 +61,10 @@ func mapActionValue(a *delegation.Action) webapi.WebAction {
 				Outcome:    mapOutcome(t.Outcome),
 				StoppedBy:  t.StoppedBy.ToPointer(),
 				Diagnostic: t.Diagnostic.ToPointer(),
+				Inactive:   inactive,
+				Response:   nil,
 			}
 		}),
-		Any:            a.Any,
 		TimeoutSeconds: a.Timeout.Seconds(),
 		TimedOut:       a.TimedOut.ToPointer(),
 		Canceled:       canceled,
@@ -67,9 +72,22 @@ func mapActionValue(a *delegation.Action) webapi.WebAction {
 	}
 }
 
+// mapSessionActionValue adds historical answers only to the session representation.
+func mapSessionActionValue(action *SessionAction) webapi.WebAction {
+	mapped := mapActionValue(&action.Action)
+	for i, response := range action.TargetResponses {
+		mapped.Targets[i].Response = new(response)
+	}
+	return mapped
+}
+
 // mapSessionHistory maps durable session activity items into Web API responses.
 func mapSessionHistory(items []SessionActivity) []webapi.WebSessionActivity {
 	return lo.Map(items, func(item SessionActivity, _ int) webapi.WebSessionActivity {
+		var action *webapi.WebAction
+		if value, ok := item.Action.Get(); ok {
+			action = new(mapSessionActionValue(&value))
+		}
 		return webapi.WebSessionActivity{
 			Cursor:       item.Cursor,
 			Seq:          item.Seq,
@@ -77,7 +95,7 @@ func mapSessionHistory(items []SessionActivity) []webapi.WebSessionActivity {
 			CreatedAt:    item.CreatedAt,
 			Kind:         string(item.Kind),
 			EntryIndex:   item.EntryIndex.ToPointer(),
-			Action:       mapAction(item.Action),
+			Action:       action,
 			Outcome:      mapOutcome(item.Outcome),
 			StoppedBy:    item.StoppedBy.ToPointer(),
 		}

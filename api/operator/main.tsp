@@ -1337,6 +1337,12 @@ model WebActionTarget {
   outcome?: WebSessionOutcome;
   stopped_by?: string;
   diagnostic?: string;
+  /** True when the wait found no running task or unread result. */
+  inactive?: boolean;
+  /** Historical answer of a completed wait target, available in session history only. */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  response?: string;
 }
 
 /** Verified invocation. Replace by id on later stream phases; order by invoked. */
@@ -1357,7 +1363,6 @@ model WebAction {
   target_seq?: int64;
   target_cursor?: int64;
   targets: WebActionTarget[];
-  any: boolean;
   timeout_seconds: float64;
   timed_out?: boolean;
   /** True when the caller canceled the call without a failure. */
@@ -1618,6 +1623,7 @@ model TranscriptSubagentWorkflowItem {
 model TranscriptSubagentWaitResult {
   id: string;
   outcome: string;
+  stopped_by?: string;
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
   response?: string;
@@ -1643,7 +1649,6 @@ model TranscriptSubagentCall {
   description?: string;
   prompt?: string;
   message?: string;
-  mode?: string;
   timeout_seconds?: float64;
   raw_result?: string;
   error_text?: string;
@@ -1654,6 +1659,8 @@ model TranscriptSubagentCall {
   status_parsed: boolean;
   stop_outcome?: string;
   wait_results?: TranscriptSubagentWaitResult[];
+  /** Caller-local IDs found to have no running task or unread result. */
+  wait_inactive_session_ids?: string[];
   sessions?: TranscriptSubagentStatusSession[];
   init_subagents?: TranscriptSubagentListItem[];
   list_items?: TranscriptSubagentListItem[];

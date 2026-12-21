@@ -81,6 +81,9 @@ func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled
 	}
 }
 
+// historicalWaitModeArg is discarded from generic display of older wait invocations.
+const historicalWaitModeArg = "mode"
+
 // classifyTool interprets canonical identities and keeps display text separate from the event.
 func (p *Projector) classifyTool(
 	entry *Entry, meta *entryMeta, facts *execution.HistoryFacts, state subfleetmcp.WorkflowCallState, text string,
@@ -109,6 +112,11 @@ func (p *Projector) classifyTool(
 	}
 	result := subfleetmcp.DisplayToolResult(entry.ToolServer, meta.name, facts.ToolOutput.OrEmpty(), text, state)
 	args := subfleetmcp.DisplayToolArgs(entry.ToolServer, meta.name, meta.args)
+	if subagentToolOp(entry.ToolServer, meta.name) == SubagentOpWait {
+		// Unmatched native rows can still be displayed by Monitor.
+		delete(args, historicalWaitModeArg)
+		result = waitResultWithoutNotice(result)
+	}
 	setGenericTool(entry, args, facts, state, result)
 	return false
 }

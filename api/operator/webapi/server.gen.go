@@ -1376,7 +1376,6 @@ type TranscriptSubagentCall struct {
 	ListItems          *[]TranscriptSubagentListItem     `json:"list_items,omitempty"`
 	ListParsed         bool                              `json:"list_parsed"`
 	Message            *string                           `json:"message,omitempty"`
-	Mode               *string                           `json:"mode,omitempty"`
 
 	// Op Subfleet init or subagent_* MCP tool operation name.
 	Op         TranscriptSubagentOp               `json:"op"`
@@ -1387,15 +1386,18 @@ type TranscriptSubagentCall struct {
 	StartedId  *string                            `json:"started_id,omitempty"`
 
 	// State Execution lifecycle state of a structured subagent MCP tool call.
-	State           TranscriptSubagentCallState     `json:"state"`
-	StatusParsed    bool                            `json:"status_parsed"`
-	StopOutcome     *string                         `json:"stop_outcome,omitempty"`
-	TargetRole      *string                         `json:"target_role,omitempty"`
-	TargetSessionId *string                         `json:"target_session_id,omitempty"`
-	TimeoutSeconds  *float64                        `json:"timeout_seconds,omitempty"`
-	WaitParsed      bool                            `json:"wait_parsed"`
-	WaitResults     *[]TranscriptSubagentWaitResult `json:"wait_results,omitempty"`
-	WaitTimeout     bool                            `json:"wait_timeout"`
+	State           TranscriptSubagentCallState `json:"state"`
+	StatusParsed    bool                        `json:"status_parsed"`
+	StopOutcome     *string                     `json:"stop_outcome,omitempty"`
+	TargetRole      *string                     `json:"target_role,omitempty"`
+	TargetSessionId *string                     `json:"target_session_id,omitempty"`
+	TimeoutSeconds  *float64                    `json:"timeout_seconds,omitempty"`
+
+	// WaitInactiveSessionIds Caller-local IDs found to have no running task or unread result.
+	WaitInactiveSessionIds *[]string                       `json:"wait_inactive_session_ids,omitempty"`
+	WaitParsed             bool                            `json:"wait_parsed"`
+	WaitResults            *[]TranscriptSubagentWaitResult `json:"wait_results,omitempty"`
+	WaitTimeout            bool                            `json:"wait_timeout"`
 }
 
 // TranscriptSubagentCallState Execution lifecycle state of a structured subagent MCP tool call.
@@ -1421,9 +1423,10 @@ type TranscriptSubagentStatusSession struct {
 
 // TranscriptSubagentWaitResult One settled session entry returned by subagent_wait.
 type TranscriptSubagentWaitResult struct {
-	Id       string  `json:"id"`
-	Outcome  string  `json:"outcome"`
-	Response *string `json:"response,omitzero"`
+	Id        string  `json:"id"`
+	Outcome   string  `json:"outcome"`
+	Response  *string `json:"response,omitzero"`
+	StoppedBy *string `json:"stopped_by,omitempty"`
 }
 
 // TranscriptSubagentWorkflowItem One workflow entry returned by init.
@@ -1444,7 +1447,6 @@ type TranscriptToolState string
 
 // WebAction Verified invocation. Replace by id on later stream phases; order by invoked.
 type WebAction struct {
-	Any             bool    `json:"any"`
 	CallerAttempt   *int64  `json:"caller_attempt,omitempty"`
 	CallerPrompt    *int64  `json:"caller_prompt,omitempty"`
 	CallerSessionId *string `json:"caller_session_id,omitempty"`
@@ -1476,12 +1478,18 @@ type WebActionTool string
 type WebActionTarget struct {
 	Attempt    *int64  `json:"attempt,omitempty"`
 	Diagnostic *string `json:"diagnostic,omitempty"`
-	LocalId    string  `json:"local_id"`
+
+	// Inactive True when the wait found no running task or unread result.
+	Inactive *bool  `json:"inactive,omitempty"`
+	LocalId  string `json:"local_id"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
-	Outcome   *WebSessionOutcome `json:"outcome,omitempty"`
-	SessionId *string            `json:"session_id,omitempty"`
-	StoppedBy *string            `json:"stopped_by,omitempty"`
+	Outcome *WebSessionOutcome `json:"outcome,omitempty"`
+
+	// Response Historical answer of a completed wait target, available in session history only.
+	Response  *string `json:"response,omitzero"`
+	SessionId *string `json:"session_id,omitempty"`
+	StoppedBy *string `json:"stopped_by,omitempty"`
 }
 
 // WebActiveWorkConflict defines model for WebActiveWorkConflict.

@@ -508,7 +508,7 @@ func TestSubagentWaitRendering(t *testing.T) {
 		"",
 		`{"results":[`+
 			`{"session_id":"sf-1","outcome":"completed","response":"line one\nline two"},`+
-			`{"session_id":"sf-2","outcome":"failed"}]}`,
+			`{"session_id":"sf-2","outcome":"stopped","stopped_by":"user"}]}`,
 		nil,
 		mo.None[bool](),
 	)
@@ -516,23 +516,23 @@ func TestSubagentWaitRendering(t *testing.T) {
 	collapsed := renderTestHistory(t, &h, 120, false)
 	expanded := renderTestHistory(t, &h, 120, true)
 
-	// Assert collapsed summarizes per-session outcomes and expanded shows mode, timeout, and clean response text.
-	require.Contains(t, collapsed, "◆  subagent_wait · sf-1: completed, sf-2: failed")
+	// Assert both views attribute the stop; expanded shows timeout and clean response text.
+	require.Contains(t, collapsed, "◆  subagent_wait · sf-1: completed, sf-2: stopped by user")
 	require.NotContains(t, collapsed, "line one")
 	require.Contains(t, expanded, "Sessions: sf-1, sf-2")
-	require.Contains(t, expanded, "Mode: all")
+	require.NotContains(t, expanded, "Mode:")
 	require.Contains(t, expanded, "Timeout: 120s")
 	require.Contains(t, expanded, "sf-1: completed")
 	require.Contains(t, expanded, "line one")
 	require.Contains(t, expanded, "line two")
-	require.Contains(t, expanded, "sf-2: failed")
+	require.Contains(t, expanded, "sf-2: stopped by user")
 	require.NotContains(t, expanded, `\n`)
 	require.NotContains(t, expanded, token)
 
 	// Arrange a timed-out wait and a failed wait.
 	var extraHist history
 	timeoutCall := testSubagentEvent(1, execution.ToolCall, "subagent_wait", "w-to", "", "", map[string]any{
-		"session_ids": []any{"sf-3"},
+		"session_ids": []any{"sf-3", "sf-4"},
 	}, mo.None[bool]())
 	timeoutRes := testSubagentEvent(
 		2,
@@ -540,7 +540,7 @@ func TestSubagentWaitRendering(t *testing.T) {
 		"subagent_wait",
 		"w-to",
 		"",
-		`{"timed_out":true,"results":[{"session_id":"sf-3","outcome":"running"}]}`,
+		`{"timed_out":true,"results":[],"inactive_session_ids":["sf-3"],"notice":"mcp-only"}`,
 		nil,
 		mo.None[bool](),
 	)
@@ -566,10 +566,95 @@ func TestSubagentWaitRendering(t *testing.T) {
 	extraExpanded := renderTestHistory(t, &extraHist, 120, true)
 
 	// Assert timed out and failed states are explicitly surfaced.
-	require.Contains(t, extraCollapsed, "◆  subagent_wait · timed out · sf-3: running")
+	require.Contains(t, extraCollapsed, "◆  subagent_wait · timed out · inactive: sf-3")
 	require.Contains(t, extraExpanded, "Timed out: yes")
+	require.Contains(t, extraExpanded, "Inactive: sf-3")
+	require.NotContains(t, extraExpanded, "mcp-only")
 	require.Contains(t, extraCollapsed, "◆  subagent_wait · sf-4 · failed")
 	require.Contains(t, extraCollapsed, "invalid session_id")
+}
+
+// TestSubagentWaitActivityRendering checks the collapsed summary and expanded fields for wait activity states.
+func TestSubagentWaitActivityRendering(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, payload, summary, outcome, inactive, answer string
+	}{
+		{
+			name: "incremental", payload: `{"results":[{"session_id":"sf-1","outcome":"completed","response":"answer"}]}`,
+			summary: "coder: completed", outcome: "coder: completed", inactive: "", answer: "answer",
+		},
+		{
+			name: "mixed", payload: `{"results":[{"session_id":"sf-1","outcome":"completed","response":"answer"}],` +
+				`"inactive_session_ids":["sf-2"],"notice":"mcp-only"}`,
+			summary: "coder: completed · inactive: investigator", outcome: "coder: completed",
+			inactive: "investigator", answer: "answer",
+		},
+		{
+			name: "all inactive", payload: `{"results":[],"inactive_session_ids":["sf-2"],"notice":"mcp-only"}`,
+			summary: "investigator: inactive", outcome: "", inactive: "investigator", answer: "",
+		},
+		{
+			name: "mixed timeout", payload: `{"timed_out":true,"results":[],` +
+				`"inactive_session_ids":["sf-2"],"notice":"mcp-only"}`,
+			summary: "timed out · inactive: investigator", outcome: "", inactive: "investigator", answer: "",
+		},
+		{
+			name: "operator stop", payload: `{"results":[{"session_id":"sf-1","outcome":"stopped","stopped_by":"user"}]}`,
+			summary: "coder: stopped by user", outcome: "coder: stopped by user", inactive: "", answer: "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a status observation that teaches the roles and an invocation with historical mode metadata.
+			var h history
+			status := testSubagentEvent(1, execution.ToolResult, "subagent_status", "status", "",
+				`{"sessions":[{"session_id":"sf-1","subagent":"coder"},`+
+					`{"session_id":"sf-2","subagent":"investigator"}]}`, nil, mo.None[bool]())
+			h.Apply(&status)
+			ids := []any{"sf-1", "sf-2"}
+			if tc.name == "all inactive" {
+				ids = []any{"sf-2"}
+			}
+			call := testSubagentEvent(2, execution.ToolCall, "subagent_wait", "wait", "", "",
+				map[string]any{"session_ids": ids, "mode": "all", "timeout_seconds": float64(30)}, mo.None[bool]())
+			h.Apply(&call)
+
+			// Act by observing the wait result and rendering both views.
+			result := testSubagentEvent(
+				3,
+				execution.ToolResult,
+				"subagent_wait",
+				"wait",
+				"",
+				tc.payload,
+				nil,
+				mo.None[bool](),
+			)
+			h.Apply(&result)
+			collapsed := renderTestHistory(t, &h, 120, false)
+			expanded := renderTestHistory(t, &h, 120, true)
+
+			// Assert the summary is only in the collapsed header; expanded details include only applicable fields.
+			require.Contains(t, collapsed, "subagent_wait · "+tc.summary)
+			require.NotContains(t, expanded, "subagent_wait ·")
+			require.Contains(t, expanded, "Timeout: 30s")
+			require.NotContains(t, expanded, "Mode:")
+			require.NotContains(t, expanded, "mcp-only")
+			if tc.inactive != "" {
+				require.Contains(t, expanded, "Inactive: "+tc.inactive)
+			} else {
+				require.NotContains(t, expanded, "Inactive:")
+			}
+			if tc.outcome != "" {
+				require.Contains(t, expanded, tc.outcome)
+			}
+			if tc.answer != "" {
+				require.NotContains(t, collapsed, tc.answer)
+				require.Contains(t, expanded, tc.answer)
+			}
+		})
+	}
 }
 
 // TestSubagentStatusRendering checks single/multi-session summaries, role learning, expanded, and failed cards.

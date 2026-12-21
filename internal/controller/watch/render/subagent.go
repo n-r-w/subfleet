@@ -19,6 +19,9 @@ const (
 	subagentListEmpty      = "none"
 	subagentWaitPending    = "waiting…"
 	subagentWaitTimedOut   = "timed out"
+	subagentWaitInactive   = "inactive"
+	subagentWaitLabel      = "%s: %s"
+	subagentWaitStoppedBy  = "stopped by %s"
 	subagentOutcomeRunning = "running"
 	subagentOutcomeDone    = "done"
 	subagentOutcomeOK      = "completed"
@@ -39,7 +42,7 @@ func subagentCall(
 		return nil
 	}
 	color := subagentCallTone(call)
-	heading := subagentHeading(call, roles)
+	heading := subagentHeading(call, roles, expand)
 	var body []string
 	if expand {
 		body = renderSubagentExpandedBody(p, call, roles, width)
@@ -61,8 +64,13 @@ func subagentCallTone(call *viewdata.SubagentCall) theme.Tone {
 	case viewdata.SubagentFailed:
 		return theme.ToneFailure
 	case viewdata.SubagentSucceeded:
-		if call.Op == viewdata.SubagentOpWait && call.WaitTimeout {
-			return theme.ToneActivity
+		if call.Op == viewdata.SubagentOpWait {
+			if call.WaitTimeout || slices.ContainsFunc(call.WaitResults, isStoppedWaitResult) {
+				return theme.ToneActivity
+			}
+			if len(call.WaitResults) == 0 && len(call.WaitInactiveSessionIDs) > 0 {
+				return theme.ToneMuted
+			}
 		}
 		return theme.ToneSuccess
 	case viewdata.SubagentPending:
@@ -72,10 +80,18 @@ func subagentCallTone(call *viewdata.SubagentCall) theme.Tone {
 	}
 }
 
-// subagentHeading builds the card heading marking native subagent calls as unverified observations.
-func subagentHeading(call *viewdata.SubagentCall, roles map[string]string) string {
+// isStoppedWaitResult identifies a wait result that warrants stop highlighting.
+func isStoppedWaitResult(item viewdata.SubagentWaitResult) bool {
+	return item.Outcome == subagentOutcomeStopped
+}
+
+// subagentHeading marks native tool observations as unverified and keeps expanded wait headers compact.
+func subagentHeading(call *viewdata.SubagentCall, roles map[string]string, expand bool) string {
 	// Watch sees native tool observations, not the daemon's verified action records.
 	heading := subagentUnverified + workflowIcon + string(call.Op)
+	if expand && call.Op == viewdata.SubagentOpWait {
+		return heading
+	}
 	if summary := subagentSummary(call, roles); summary != "" {
 		heading += workflowStageSep + summary
 	}
@@ -170,29 +186,62 @@ func subagentWaitSummary(call *viewdata.SubagentCall, roles map[string]string) s
 	if call.State == viewdata.SubagentFailed || !call.WaitParsed {
 		return formatSessionList(call.SessionIDs, roles)
 	}
-	parts := make([]string, 0, len(call.WaitResults))
-	for _, item := range call.WaitResults {
-		ref := formatSessionRef(theme.SingleLine(item.ID), roles)
-		outcome := cmp.Or(theme.SingleLine(item.Outcome), subagentOutcomeDone)
-		if ref != "" {
-			parts = append(parts, ref+": "+outcome)
-		} else {
-			parts = append(parts, outcome)
-		}
-	}
+	inactive := waitSessionNames(call.WaitInactiveSessionIDs, roles)
+	var parts []string
 	if call.WaitTimeout {
-		if len(parts) > 0 {
-			return subagentWaitTimedOut + workflowStageSep + strings.Join(parts, ", ")
+		if inactive == "" && len(call.WaitResults) == 0 {
+			if list := formatSessionList(call.SessionIDs, roles); list != "" {
+				return list + workflowStageSep + subagentWaitTimedOut
+			}
 		}
-		if list := formatSessionList(call.SessionIDs, roles); list != "" {
-			return list + workflowStageSep + subagentWaitTimedOut
+		parts = append(parts, subagentWaitTimedOut)
+	}
+	if len(call.WaitResults) > 0 {
+		results := make([]string, 0, len(call.WaitResults))
+		for _, item := range call.WaitResults {
+			results = append(results, waitResultLabel(item, roles))
 		}
-		return subagentWaitTimedOut
+		parts = append(parts, strings.Join(results, ", "))
+	}
+	if inactive != "" {
+		if len(parts) == 0 {
+			return fmt.Sprintf(subagentWaitLabel, inactive, subagentWaitInactive)
+		}
+		parts = append(parts, fmt.Sprintf(subagentWaitLabel, subagentWaitInactive, inactive))
 	}
 	if len(parts) > 0 {
-		return strings.Join(parts, ", ")
+		return strings.Join(parts, workflowStageSep)
 	}
 	return formatSessionList(call.SessionIDs, roles)
+}
+
+// waitResultLabel presents the settled target and attributes stops without changing their outcome.
+func waitResultLabel(item viewdata.SubagentWaitResult, roles map[string]string) string {
+	outcome := cmp.Or(theme.SingleLine(item.Outcome), subagentOutcomeDone)
+	if by := theme.SingleLine(item.StoppedBy.OrEmpty()); outcome == subagentOutcomeStopped && by != "" {
+		outcome = fmt.Sprintf(subagentWaitStoppedBy, by)
+	}
+	if name := waitSessionName(item.ID, roles); name != "" {
+		return fmt.Sprintf(subagentWaitLabel, name, outcome)
+	}
+	return outcome
+}
+
+// waitSessionNames uses learned roles in the result summary, falling back to session IDs.
+func waitSessionNames(ids []string, roles map[string]string) string {
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if name := waitSessionName(id, roles); name != "" {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
+// waitSessionName prefers the learned role for a target named in a compact wait result.
+func waitSessionName(rawID string, roles map[string]string) string {
+	id := theme.SingleLine(rawID)
+	return cmp.Or(theme.SingleLine(roles[id]), id)
 }
 
 // subagentStatusSummary summarizes a single session status or aggregate counts across sessions.

@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"cmp"
+	"encoding/json/v2"
 	"strings"
 
 	"github.com/samber/mo"
@@ -20,7 +21,6 @@ const (
 	subagentArgWorkingDir     = "working_dir"
 	subagentArgPrompt         = "prompt"
 	subagentArgMessage        = "message"
-	subagentArgMode           = "mode"
 	subagentArgTimeoutSeconds = "timeout_seconds"
 
 	subagentFieldSubagents = "subagents"
@@ -31,6 +31,9 @@ const (
 	subagentFieldResults   = "results"
 	subagentFieldOutcome   = "outcome"
 	subagentFieldResponse  = "response"
+	subagentFieldStoppedBy = "stopped_by"
+	subagentFieldInactive  = "inactive_session_ids"
+	subagentFieldNotice    = "notice"
 	subagentFieldSessions  = "sessions"
 	subagentFieldStatus    = "status"
 )
@@ -65,30 +68,30 @@ func ParseSubagentCall(
 // newSubagentCall initializes a pending structured subagent tool call from recorded arguments.
 func newSubagentCall(op SubagentOp, args map[string]any) SubagentCall {
 	call := SubagentCall{
-		Op:                 op,
-		State:              SubagentPending,
-		TargetRole:         "",
-		TargetSessionID:    "",
-		SessionIDs:         nil,
-		CWD:                "",
-		Description:        "",
-		Prompt:             "",
-		Message:            "",
-		Mode:               "",
-		TimeoutSeconds:     mo.None[float64](),
-		RawResult:          "",
-		ErrorText:          "",
-		ListParsed:         false,
-		StartedID:          "",
-		WaitParsed:         false,
-		WaitTimeout:        false,
-		StatusParsed:       false,
-		StopOutcome:        "",
-		WaitResults:        nil,
-		Sessions:           nil,
-		InitSubagents:      nil,
-		ListItems:          nil,
-		AvailableWorkflows: nil,
+		Op:                     op,
+		State:                  SubagentPending,
+		TargetRole:             "",
+		TargetSessionID:        "",
+		SessionIDs:             nil,
+		CWD:                    "",
+		Description:            "",
+		Prompt:                 "",
+		Message:                "",
+		TimeoutSeconds:         mo.None[float64](),
+		RawResult:              "",
+		ErrorText:              "",
+		ListParsed:             false,
+		StartedID:              "",
+		WaitParsed:             false,
+		WaitTimeout:            false,
+		StatusParsed:           false,
+		StopOutcome:            "",
+		WaitResults:            nil,
+		WaitInactiveSessionIDs: nil,
+		Sessions:               nil,
+		InitSubagents:          nil,
+		ListItems:              nil,
+		AvailableWorkflows:     nil,
 	}
 	applySubagentArgs(&call, args)
 	return call
@@ -112,15 +115,17 @@ func applySubagentArgs(c *SubagentCall, args map[string]any) {
 	)
 	c.Prompt = normalizeNewlines(stringArg(args, subagentArgPrompt))
 	c.Message = normalizeNewlines(stringArg(args, subagentArgMessage))
-	c.Mode = collapseWhitespace(stringArg(args, subagentArgMode))
 	c.TimeoutSeconds = floatArg(args, subagentArgTimeoutSeconds)
 }
 
 // applySubagentResult records the settled state and parses structured MCP output for the call.
-// For SubagentOpInit, RawResult stays empty so opaque orchestrator_token strings do not clutter UI cards.
+// Init never exposes the raw credential; wait output omits MCP notice prose.
 func applySubagentResult(c *SubagentCall, text string, failed bool) {
 	if c.Op != SubagentOpInit {
 		c.RawResult = normalizeNewlines(text)
+	}
+	if c.Op == SubagentOpWait {
+		c.RawResult = waitResultWithoutNotice(c.RawResult)
 	}
 	if failed {
 		c.State = SubagentFailed
@@ -156,6 +161,7 @@ func applySubagentPayload(c *SubagentCall, obj map[string]any) {
 			c.WaitParsed = true
 			c.WaitTimeout = boolArg(obj, subagentFieldTimedOut)
 			c.WaitResults = parseSubagentWaitResults(obj, subagentFieldResults)
+			c.WaitInactiveSessionIDs = stringSliceArg(obj, subagentFieldInactive)
 		}
 	case SubagentOpStatus:
 		if _, hasKey := obj[subagentFieldSessions]; hasKey {
@@ -170,6 +176,23 @@ func applySubagentPayload(c *SubagentCall, obj map[string]any) {
 			c.RawResult = ""
 		}
 	}
+}
+
+// waitResultWithoutNotice keeps an unstructured display fallback without MCP notice prose.
+func waitResultWithoutNotice(text string) string {
+	obj, ok := decodeJSONObject([]byte(text))
+	if !ok {
+		return text
+	}
+	if _, present := obj[subagentFieldNotice]; !present {
+		return text
+	}
+	delete(obj, subagentFieldNotice)
+	encoded, err := json.Marshal(obj)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
 }
 
 // parseSubagentListItems extracts subagent role entries from the object array stored at key.
@@ -213,9 +236,10 @@ func parseSubagentWaitResults(obj map[string]any, key string) []SubagentWaitResu
 	items := make([]SubagentWaitResult, 0, len(rawItems))
 	for _, item := range rawItems {
 		items = append(items, SubagentWaitResult{
-			ID:       stringArg(item, subagentArgSessionID),
-			Outcome:  stringArg(item, subagentFieldOutcome),
-			Response: optionalStringArg(item, subagentFieldResponse),
+			ID:        stringArg(item, subagentArgSessionID),
+			Outcome:   stringArg(item, subagentFieldOutcome),
+			StoppedBy: optionalStringArg(item, subagentFieldStoppedBy),
+			Response:  optionalStringArg(item, subagentFieldResponse),
 		})
 	}
 	return items

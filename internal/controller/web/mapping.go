@@ -197,14 +197,19 @@ func mapSubagentCall(c *TranscriptSubagentCall) webapi.TranscriptSubagentCall {
 		cloned := slices.Clone(c.SessionIDs)
 		sessionIDs = &cloned
 	}
+	var inactiveIDs *[]string
+	if len(c.WaitInactiveSessionIDs) > 0 {
+		inactiveIDs = new(slices.Clone(c.WaitInactiveSessionIDs))
+	}
 	var waitResults *[]webapi.TranscriptSubagentWaitResult
 	if len(c.WaitResults) > 0 {
 		items := make([]webapi.TranscriptSubagentWaitResult, 0, len(c.WaitResults))
 		for _, item := range c.WaitResults {
 			items = append(items, webapi.TranscriptSubagentWaitResult{
-				Id:       item.ID,
-				Outcome:  item.Outcome,
-				Response: item.Response.ToPointer(),
+				Id:        item.ID,
+				Outcome:   item.Outcome,
+				StoppedBy: item.StoppedBy.ToPointer(),
+				Response:  item.Response.ToPointer(),
 			})
 		}
 		waitResults = &items
@@ -224,30 +229,30 @@ func mapSubagentCall(c *TranscriptSubagentCall) webapi.TranscriptSubagentCall {
 		sessions = &items
 	}
 	return webapi.TranscriptSubagentCall{
-		Op:                 webapi.TranscriptSubagentOp(c.Op),
-		State:              webapi.TranscriptSubagentCallState(c.State),
-		TargetRole:         optionalStringPtr(c.TargetRole),
-		TargetSessionId:    optionalStringPtr(c.TargetSessionID),
-		SessionIds:         sessionIDs,
-		Cwd:                optionalStringPtr(c.CWD),
-		Description:        optionalStringPtr(c.Description),
-		Prompt:             optionalStringPtr(c.Prompt),
-		Message:            optionalStringPtr(c.Message),
-		Mode:               optionalStringPtr(c.Mode),
-		TimeoutSeconds:     c.TimeoutSeconds.ToPointer(),
-		RawResult:          rawResult,
-		ErrorText:          optionalStringPtr(c.ErrorText),
-		ListParsed:         c.ListParsed,
-		StartedId:          optionalStringPtr(c.StartedID),
-		WaitParsed:         c.WaitParsed,
-		WaitTimeout:        c.WaitTimeout,
-		StatusParsed:       c.StatusParsed,
-		StopOutcome:        optionalStringPtr(c.StopOutcome),
-		WaitResults:        waitResults,
-		Sessions:           sessions,
-		InitSubagents:      mapSubagentListItems(c.InitSubagents),
-		ListItems:          mapSubagentListItems(c.ListItems),
-		AvailableWorkflows: mapSubagentWorkflowItems(c.AvailableWorkflows),
+		Op:                     webapi.TranscriptSubagentOp(c.Op),
+		State:                  webapi.TranscriptSubagentCallState(c.State),
+		TargetRole:             optionalStringPtr(c.TargetRole),
+		TargetSessionId:        optionalStringPtr(c.TargetSessionID),
+		SessionIds:             sessionIDs,
+		Cwd:                    optionalStringPtr(c.CWD),
+		Description:            optionalStringPtr(c.Description),
+		Prompt:                 optionalStringPtr(c.Prompt),
+		Message:                optionalStringPtr(c.Message),
+		TimeoutSeconds:         c.TimeoutSeconds.ToPointer(),
+		RawResult:              rawResult,
+		ErrorText:              optionalStringPtr(c.ErrorText),
+		ListParsed:             c.ListParsed,
+		StartedId:              optionalStringPtr(c.StartedID),
+		WaitParsed:             c.WaitParsed,
+		WaitTimeout:            c.WaitTimeout,
+		StatusParsed:           c.StatusParsed,
+		StopOutcome:            optionalStringPtr(c.StopOutcome),
+		WaitResults:            waitResults,
+		WaitInactiveSessionIds: inactiveIDs,
+		Sessions:               sessions,
+		InitSubagents:          mapSubagentListItems(c.InitSubagents),
+		ListItems:              mapSubagentListItems(c.ListItems),
+		AvailableWorkflows:     mapSubagentWorkflowItems(c.AvailableWorkflows),
 	}
 }
 

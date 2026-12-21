@@ -1128,7 +1128,6 @@ export interface components {
             description?: string;
             prompt?: string;
             message?: string;
-            mode?: string;
             /** Format: double */
             timeout_seconds?: number;
             raw_result?: string;
@@ -1140,6 +1139,8 @@ export interface components {
             status_parsed: boolean;
             stop_outcome?: string;
             wait_results?: components["schemas"]["TranscriptSubagentWaitResult"][];
+            /** @description Caller-local IDs found to have no running task or unread result. */
+            wait_inactive_session_ids?: string[];
             sessions?: components["schemas"]["TranscriptSubagentStatusSession"][];
             init_subagents?: components["schemas"]["TranscriptSubagentListItem"][];
             list_items?: components["schemas"]["TranscriptSubagentListItem"][];
@@ -1172,6 +1173,7 @@ export interface components {
         TranscriptSubagentWaitResult: {
             id: string;
             outcome: string;
+            stopped_by?: string;
             response?: string;
         };
         /** @description One workflow entry returned by init. */
@@ -1219,7 +1221,6 @@ export interface components {
             /** Format: int64 */
             target_cursor?: number;
             targets: components["schemas"]["WebActionTarget"][];
-            any: boolean;
             /** Format: double */
             timeout_seconds: number;
             timed_out?: boolean;
@@ -1236,6 +1237,10 @@ export interface components {
             outcome?: components["schemas"]["WebSessionOutcome"];
             stopped_by?: string;
             diagnostic?: string;
+            /** @description True when the wait found no running task or unread result. */
+            inactive?: boolean;
+            /** @description Historical answer of a completed wait target, available in session history only. */
+            response?: string;
         };
         WebActiveWorkConflict: {
             error: string;

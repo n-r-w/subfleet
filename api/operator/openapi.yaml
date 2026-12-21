@@ -3027,8 +3027,6 @@ components:
           type: string
         message:
           type: string
-        mode:
-          type: string
         timeout_seconds:
           type: number
           format: double
@@ -3052,6 +3050,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TranscriptSubagentWaitResult'
+        wait_inactive_session_ids:
+          type: array
+          items:
+            type: string
+          description: Caller-local IDs found to have no running task or unread result.
         sessions:
           type: array
           items:
@@ -3139,6 +3142,8 @@ components:
           type: string
         outcome:
           type: string
+        stopped_by:
+          type: string
         response:
           type: string
           x-omitzero: true
@@ -3190,7 +3195,6 @@ components:
         - invoked
         - invoked_at
         - targets
-        - any
         - timeout_seconds
       properties:
         id:
@@ -3241,8 +3245,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WebActionTarget'
-        any:
-          type: boolean
         timeout_seconds:
           type: number
           format: double
@@ -3272,6 +3274,14 @@ components:
           type: string
         diagnostic:
           type: string
+        inactive:
+          type: boolean
+          description: True when the wait found no running task or unread result.
+        response:
+          type: string
+          description: Historical answer of a completed wait target, available in session history only.
+          x-omitzero: true
+          x-omitempty: false
       description: One requested target. Only returned results have an outcome.
     WebActiveWorkConflict:
       type: object

@@ -105,9 +105,10 @@ type SubagentWorkflowItem struct {
 
 // SubagentWaitResult holds one settled session entry returned by subagent_wait.
 type SubagentWaitResult struct {
-	ID       string            // ID is the waited child session identifier.
-	Outcome  string            // Outcome is the session's reported turn outcome.
-	Response mo.Option[string] // Response holds the returned final text when present.
+	ID        string            // ID is the waited child session identifier.
+	Outcome   string            // Outcome is the session's reported turn outcome.
+	StoppedBy mo.Option[string] // Stop attribution when supplied by the wait.
+	Response  mo.Option[string] // Response holds the returned final text when present.
 }
 
 // SubagentStatusSession holds one session entry returned by subagent_status.
@@ -131,22 +132,22 @@ type SubagentCall struct {
 	Description     string             // Description is the task summary supplied for subagent_start.
 	Prompt          string             // Prompt is the initial prompt text sent to a new subagent.
 	Message         string             // Message is the follow-up message sent via subagent_send.
-	Mode            string             // Mode is the wait mode (for example, any or all).
 	TimeoutSeconds  mo.Option[float64] // TimeoutSeconds is the requested wait timeout in seconds.
 
-	RawResult          string                  // RawResult preserves unparsed result text (omitted for init).
-	ErrorText          string                  // ErrorText holds the unwrapped error text when State is failed.
-	ListParsed         bool                    // ListParsed reports whether a subagent_list payload was parsed.
-	StartedID          string                  // StartedID is the child session ID returned by subagent_start.
-	WaitParsed         bool                    // WaitParsed reports whether a subagent_wait payload was parsed.
-	WaitTimeout        bool                    // WaitTimeout reports whether subagent_wait returned due to timeout.
-	StatusParsed       bool                    // StatusParsed reports whether a subagent_status payload was parsed.
-	StopOutcome        string                  // StopOutcome is the outcome string returned by subagent_stop.
-	WaitResults        []SubagentWaitResult    // WaitResults holds parsed results from subagent_wait.
-	Sessions           []SubagentStatusSession // Sessions holds parsed session rows from subagent_status.
-	InitSubagents      []SubagentListItem      // InitSubagents holds available roles returned by init.
-	ListItems          []SubagentListItem      // ListItems holds available roles returned by subagent_list.
-	AvailableWorkflows []SubagentWorkflowItem  // AvailableWorkflows holds available workflows returned by init.
+	RawResult              string                  // RawResult preserves unparsed result text (omitted for init).
+	ErrorText              string                  // ErrorText holds the unwrapped error text when State is failed.
+	ListParsed             bool                    // ListParsed reports whether a subagent_list payload was parsed.
+	StartedID              string                  // StartedID is the child session ID returned by subagent_start.
+	WaitParsed             bool                    // WaitParsed reports whether a subagent_wait payload was parsed.
+	WaitTimeout            bool                    // WaitTimeout reports whether subagent_wait returned due to timeout.
+	StatusParsed           bool                    // StatusParsed reports whether a subagent_status payload was parsed.
+	StopOutcome            string                  // StopOutcome is the outcome string returned by subagent_stop.
+	WaitResults            []SubagentWaitResult    // WaitResults holds parsed results from subagent_wait.
+	WaitInactiveSessionIDs []string                // Caller-local IDs with no running task or unread result.
+	Sessions               []SubagentStatusSession // Sessions holds parsed session rows from subagent_status.
+	InitSubagents          []SubagentListItem      // InitSubagents holds available roles returned by init.
+	ListItems              []SubagentListItem      // ListItems holds available roles returned by subagent_list.
+	AvailableWorkflows     []SubagentWorkflowItem  // AvailableWorkflows holds available workflows returned by init.
 }
 
 // Entry represents one projected semantic transcript item with stable index and consumer-neutral fields.

@@ -297,30 +297,30 @@ func mapSubagentCallOption(src mo.Option[transcript.SubagentCall]) mo.Option[vie
 		return mo.None[viewdata.SubagentCall]()
 	}
 	return mo.Some(viewdata.SubagentCall{
-		Op:             viewdata.SubagentOp(c.Op),
-		State:          mapSubagentCallState(c.State),
-		Subagent:       c.TargetRole,
-		SessionID:      c.TargetSessionID,
-		SessionIDs:     c.SessionIDs,
-		Description:    c.Description,
-		CWD:            c.CWD,
-		Prompt:         c.Prompt,
-		Message:        c.Message,
-		Mode:           c.Mode,
-		TimeoutSeconds: c.TimeoutSeconds,
-		RawResult:      c.RawResult,
-		ErrorText:      c.ErrorText,
-		InitSubagents:  mapSubagentListItems(c.InitSubagents),
-		InitWorkflows:  mapSubagentWorkflowItems(c.AvailableWorkflows),
-		ListParsed:     c.ListParsed,
-		ListItems:      mapSubagentListItems(c.ListItems),
-		StartedID:      c.StartedID,
-		WaitParsed:     c.WaitParsed,
-		WaitTimeout:    c.WaitTimeout,
-		WaitResults:    mapSubagentWaitResults(c.WaitResults),
-		StatusParsed:   c.StatusParsed,
-		Sessions:       mapSubagentStatusSessions(c.Sessions),
-		StopOutcome:    c.StopOutcome,
+		Op:                     viewdata.SubagentOp(c.Op),
+		State:                  mapSubagentCallState(c.State),
+		Subagent:               c.TargetRole,
+		SessionID:              c.TargetSessionID,
+		SessionIDs:             c.SessionIDs,
+		Description:            c.Description,
+		CWD:                    c.CWD,
+		Prompt:                 c.Prompt,
+		Message:                c.Message,
+		TimeoutSeconds:         c.TimeoutSeconds,
+		RawResult:              c.RawResult,
+		ErrorText:              c.ErrorText,
+		InitSubagents:          mapSubagentListItems(c.InitSubagents),
+		InitWorkflows:          mapSubagentWorkflowItems(c.AvailableWorkflows),
+		ListParsed:             c.ListParsed,
+		ListItems:              mapSubagentListItems(c.ListItems),
+		StartedID:              c.StartedID,
+		WaitParsed:             c.WaitParsed,
+		WaitTimeout:            c.WaitTimeout,
+		WaitResults:            mapSubagentWaitResults(c.WaitResults),
+		WaitInactiveSessionIDs: c.WaitInactiveSessionIDs,
+		StatusParsed:           c.StatusParsed,
+		Sessions:               mapSubagentStatusSessions(c.Sessions),
+		StopOutcome:            c.StopOutcome,
 	})
 }
 
@@ -376,9 +376,10 @@ func mapSubagentWaitResults(items []transcript.SubagentWaitResult) []viewdata.Su
 	out := make([]viewdata.SubagentWaitResult, len(items))
 	for i, item := range items {
 		out[i] = viewdata.SubagentWaitResult{
-			ID:       item.ID,
-			Outcome:  item.Outcome,
-			Response: item.Response,
+			ID:        item.ID,
+			Outcome:   item.Outcome,
+			StoppedBy: item.StoppedBy,
+			Response:  item.Response,
 		}
 	}
 	return out
