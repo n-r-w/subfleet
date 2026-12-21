@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { set } from 'idb-keyval';
 import { describe, expect, it, vi } from 'vitest';
 import type { Controls } from '../api/types';
@@ -43,7 +43,54 @@ describe('Managed composer', () => {
     ],
     images: limits,
   };
+  const hostImages = {
+    max_count: 4,
+    max_bytes: 5 * 1024 * 1024,
+    max_total_bytes: 12 * 1024 * 1024,
+    max_pixels: 24_000_000,
+    media_types: ['image/png', 'image/jpeg'],
+  };
+  const starting = {
+    ...ready,
+    status: 'starting',
+    controls: {
+      ...controls,
+      queue: [],
+      can_queue: false,
+      steer: false,
+      can_steer: false,
+      capability_revision: 0,
+      models: [],
+      effective: undefined,
+      commands: [],
+      images: hostImages,
+    },
+  };
   const working = { ...ready, status: 'working', can_send: false, attempt_id: 11, controls };
+
+  // Paste a PNG and let the preview report its dimensions as it would in the browser.
+  async function pasteScreenshot(
+    field: HTMLElement,
+    scope: Pick<typeof screen, 'findByRole'> = screen,
+    index = 1,
+  ) {
+    // jsdom cannot give its Blob bytes to the native object URL implementation.
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL() {
+          return 'blob:screenshot';
+        }
+      },
+    );
+    const file = new File([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10)], 'shot.png', {
+      type: 'image/png',
+    });
+    fireEvent.paste(field, { clipboardData: { files: [file] } });
+    const preview = await scope.findByRole('img', { name: `Attachment ${index}` });
+    Object.defineProperties(preview, { naturalWidth: { value: 10 }, naturalHeight: { value: 10 } });
+    fireEvent.load(preview);
+  }
   const changed = () => act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
 
   async function chooseMode(mode: string) {
@@ -596,48 +643,102 @@ describe('Managed composer', () => {
     expect(screen.getByText('First')).toBeInTheDocument();
   });
 
-  it('keeps the empty composer untouched when an admitted message later fails delivery', async () => {
-    let refused = false;
+  // Both startup and post-discovery refusal reconcile on SSE and recover text and images.
+  it.each(['ready', 'failed'])('restores a refused starting send in a %s chat', async (status) => {
+    // Arrange a pending startup turn and its authoritative receipt.
+    const error = status === 'failed' ? 'Launch timed out' : 'Selected model rejects images';
+    const receipt = { task_id: task.id, attempt_id: 12, epoch: 1 };
+    let phase: 'idle' | 'pending' | 'refused' | 'reopened' = 'idle';
+    let sendId: string | undefined;
+    const reads: string[] = [];
     peer((path, body) => {
-      if (path === 'tasks/orch-alpha' && refused)
-        return Response.json({
-          ...managed,
-          chat: { ...ready, delivery: 'refused', attempt_id: 12 },
-        });
-      if (path.startsWith('operations/'))
-        return Response.json({
-          task_id: task.id,
-          disposition: refused ? 'failed' : 'admitted',
-          delivery: refused ? 'refused' : 'dispatching',
-          error: refused ? 'Late refusal' : undefined,
-          attempt_id: 12,
-        });
-      if (body.operation_id)
-        return Response.json({
-          task_id: task.id,
-          operation_id: body.operation_id,
-          attempt_id: 12,
-          disposition: 'admitted',
-          delivery: 'dispatching',
-        });
+      if (path === 'tasks/orch-alpha') {
+        const chat =
+          phase === 'refused'
+            ? {
+                ...ready,
+                ...receipt,
+                status,
+                error,
+                delivery: 'refused',
+                can_send: status === 'ready',
+                can_open: status === 'failed',
+                controls: { ...starting.controls, models: controls.models, images: undefined },
+              }
+            : {
+                ...starting,
+                epoch: phase === 'reopened' ? 2 : 1,
+                attempt_id: phase === 'idle' ? 0 : 12,
+                delivery: phase === 'pending' ? 'preparing' : undefined,
+                can_send: phase !== 'pending',
+                controls: { ...starting.controls, can_queue: phase === 'pending' },
+              };
+        return Response.json({ ...managed, chat });
+      }
+      if (path.endsWith('/messages')) {
+        sendId = body.operation_id;
+        phase = 'pending';
+        return Response.json({ ...receipt, disposition: 'admitted', delivery: 'preparing' });
+      }
+      if (path.startsWith('operations/')) {
+        reads.push(path);
+        return Response.json(
+          phase === 'refused'
+            ? { ...receipt, disposition: 'failed', delivery: 'refused', error }
+            : { ...receipt, disposition: 'admitted', delivery: 'preparing' },
+        );
+      }
+      if (path.endsWith('/open')) {
+        phase = 'reopened';
+        return Response.json({ task_id: task.id, disposition: 'completed' });
+      }
     });
     browse('/tasks/orch-alpha');
     await connect();
     const field = await screen.findByLabelText('Instruction');
     typeText(field, 'First');
-    await waitFor(() => expect(screen.getByRole('button', { name: /Send/ })).toBeEnabled());
-    fireEvent.keyDown(field, { key: 'Enter' });
-    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
-    expect(screen.queryByText(/Sending message/i)).toBeNull();
-    act(() => StubEventSource.instances.at(-1)?.emitError());
-    refused = true;
-    await connect();
-    expect(await screen.findByText('Message not delivered.')).toBeVisible();
+    await pasteScreenshot(field);
+    const send = screen.getByRole('button', { name: 'Send ↵' });
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(send);
+    await screen.findByRole('button', { name: 'Queue ↵' });
     expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('');
-    expect(screen.getByText('Original message')).toBeVisible();
-    fireEvent.click(screen.getByText('Original message'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Restore draft' }));
-    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('First'));
+    await waitFor(() => expect(reads).toEqual([`operations/${sendId}`]));
+
+    // Act: publish the failure with no reconnect or polling interval elapsed.
+    phase = 'refused';
+    changed();
+
+    // Assert the receipt is checked immediately and recovery does not repeat the chat notice.
+    await screen.findByRole('button', { name: 'Send ↵' });
+    await waitFor(() => expect(reads).toEqual([`operations/${sendId}`, `operations/${sendId}`]));
+    fireEvent.click(await screen.findByText('Technical details'));
+    expect(screen.getAllByText(error)).toHaveLength(1);
+    const summary = await screen.findByText('Original message');
+    fireEvent.click(summary);
+    const original = within(summary.parentElement as HTMLElement);
+    expect(original.getByText('First')).toBeVisible();
+    expect(original.getByRole('img', { name: 'Attachment 1' })).toBeVisible();
+
+    // Act: restore the input, then either correct it on the live handle or reopen the chat.
+    fireEvent.click(original.getByRole('button', { name: 'Restore draft' }));
+    expect(await screen.findByRole('img', { name: 'Attachment 1' })).toBeVisible();
+    expect(screen.getByLabelText('Instruction')).toHaveTextContent('First');
+    if (status === 'failed') {
+      expect(screen.getByLabelText('Instruction')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.queryByText(/Images unavailable/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Resume chat' }));
+    } else {
+      expect(screen.getByRole('combobox', { name: 'Model' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Send ↵' })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Remove image 1' }));
+    }
+
+    // Assert the draft is ready to send again, retaining its image on reopen.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled());
+    expect(screen.getByLabelText('Instruction')).toHaveTextContent('First');
+    if (status === 'failed')
+      expect(await screen.findByRole('img', { name: 'Attachment 1' })).toBeVisible();
   });
 
   it('allows direct correction during pause, queues during admitted Send and resumes by queue revision', async () => {
@@ -1691,119 +1792,262 @@ describe('Managed composer', () => {
     expect(field.textContent).toBe(expected);
   });
 
-  // Cold sends have one bottom progress indicator and never duplicate their pending input.
-  it('shows pending message and startup progress during a cold send without duplicating durable input', async () => {
-    // Arrange a cold released chat with no history yet.
-    let phase: 'released' | 'starting' | 'dispatching' | 'ready' = 'released';
+  // A second message can be queued and edited with uploads while the first turn prepares.
+  it('queues and edits follow-up images during startup even when Steer is preferred', async () => {
+    // Arrange a pending first turn without discovered capabilities.
+    let queued = false;
+    const queuedImage = { ...image, id: 'queued-image' };
+    const mutations: unknown[] = [];
     peer((path, body) => {
-      if (path === 'tasks/orch-alpha') {
-        const taskInfo = { ...managedTask, configuration: 'antigravity' };
-        if (phase === 'released') {
-          return Response.json({
-            ...managed,
-            task: taskInfo,
-            timeline: [],
-            chat: { ...ready, status: 'released', attempt_id: 0, delivery: undefined },
-          });
-        }
-        if (phase === 'starting') {
-          return Response.json({
-            ...managed,
-            task: taskInfo,
-            timeline: [],
-            chat: {
-              ...ready,
-              status: 'starting',
-              attempt_id: 1,
-              delivery: 'preparing',
-              can_send: false,
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...starting,
+            can_send: false,
+            delivery: 'preparing',
+            attempt_id: 1,
+            controls: {
+              ...starting.controls,
+              can_queue: true,
+              queue: queued ? [{ ...item, text: 'Follow-up', images: [queuedImage] }] : [],
             },
-          });
-        }
-        if (phase === 'dispatching') {
+          },
+        });
+      if (path === 'tasks/orch-alpha/queue') queued = true;
+      if (body.operation_id) {
+        mutations.push([path, body]);
+        return Response.json({ task_id: task.id, disposition: 'completed' });
+      }
+    });
+    const fetch = vi.mocked(globalThis.fetch);
+    localStorage.setItem('subfleet:sending', 'steer');
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+
+    // Act: submit a follow-up with an image.
+    typeText(field, 'Follow-up');
+    await pasteScreenshot(field);
+    const queueButton = screen.getByRole('button', { name: 'Queue ↵' });
+    await waitFor(() => expect(queueButton).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Steer ↵' })).toBeNull();
+    fireEvent.click(queueButton);
+
+    // Assert a multipart queue request and a visible queued row.
+    const queue = await screen.findByRole('region', { name: 'Pending messages' });
+    expect(within(queue).getByText('Follow-up')).toBeVisible();
+    const request = fetch.mock.calls.find(([url]) => String(url).endsWith('/queue'))?.[1];
+    expect(request?.method).toBe('POST');
+    const upload = request?.body;
+    expect(upload instanceof FormData && upload.getAll('images')).toEqual([expect.any(File)]);
+
+    // Act: edit that row and paste an additional image.
+    fireEvent.click(within(queue).getByRole('button', { name: 'Edit' }));
+    const edit = await within(queue).findByLabelText('Queued message');
+    expect(within(queue).getByRole('button', { name: 'Attach image' })).toBeEnabled();
+    await pasteScreenshot(edit, within(queue), 2);
+    const save = within(queue).getByRole('button', { name: 'Save ↵' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+
+    // Assert save retains the first attachment and uploads the second.
+    await waitFor(() =>
+      expect(mutations).toContainEqual([
+        'tasks/orch-alpha/queue/5',
+        expect.objectContaining({ image_ids: ['queued-image', ''] }),
+      ]),
+    );
+    expect(within(queue).queryByText(/Images unavailable/)).toBeNull();
+  });
+
+  // Host limit violations block direct sends before capability discovery.
+  it('rejects excess images in the starting composer before posting', async () => {
+    // Arrange an idle starting chat and five pasted PNGs.
+    peer((path) =>
+      path === 'tasks/orch-alpha' ? Response.json({ ...managed, chat: starting }) : undefined,
+    );
+    const fetch = vi.mocked(globalThis.fetch);
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    const files = Array.from(
+      { length: 5 },
+      (_, i) => new File(['image'], `${i}.png`, { type: 'image/png' }),
+    );
+
+    // Act: paste over the count limit and try submitting with the shortcut.
+    fireEvent.paste(field, { clipboardData: { files } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+
+    // Assert the host limit, not a model warning, prevents submission.
+    expect(screen.getByRole('alert')).toHaveTextContent('Remove extra images (maximum 4).');
+    expect(screen.getByRole('button', { name: 'Send ↵' })).toBeDisabled();
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/messages'))).toBe(false);
+  });
+
+  // Both entry paths show startup progress with the pending turn, then one durable input.
+  it.each(['new', 'released'])(
+    'shows a pending image send and switches to Queue in a %s chat',
+    async (entry) => {
+      // Arrange an idle chat with either provisional host limits or retained released settings.
+      let phase: 'idle' | 'starting' | 'dispatching' | 'ready' = 'idle';
+      const desired = { model: 'Vision', thinking: 'low' };
+      const posts: string[] = [];
+      peer((path, body) => {
+        if (path === 'tasks/orch-alpha') {
+          const taskInfo = { ...managedTask, configuration: 'antigravity' };
+          if (phase === 'idle') {
+            return Response.json({
+              ...managed,
+              task: taskInfo,
+              timeline: [],
+              chat:
+                entry === 'new'
+                  ? starting
+                  : {
+                      ...ready,
+                      status: 'released',
+                      attempt_id: 0,
+                      controls: { ...controls, desired, queue: [], can_queue: false },
+                    },
+            });
+          }
+          if (phase === 'starting') {
+            return Response.json({
+              ...managed,
+              task: taskInfo,
+              timeline: [],
+              chat: {
+                ...starting,
+                attempt_id: 1,
+                delivery: 'preparing',
+                can_send: false,
+                controls: {
+                  ...starting.controls,
+                  can_queue: true,
+                  desired: entry === 'released' ? desired : undefined,
+                },
+              },
+            });
+          }
+          if (phase === 'dispatching') {
+            return Response.json({
+              ...managed,
+              cursor: 10,
+              task: taskInfo,
+              timeline: [
+                {
+                  cursor: 10,
+                  kind: 'input_sent',
+                  created_at: PRIOR_DAY_ISO,
+                  chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'dispatching' },
+                },
+              ],
+              chat: {
+                ...ready,
+                status: 'working',
+                attempt_id: 1,
+                delivery: 'dispatching',
+                can_send: false,
+              },
+            });
+          }
           return Response.json({
             ...managed,
-            cursor: 10,
+            cursor: 11,
             task: taskInfo,
             timeline: [
               {
                 cursor: 10,
                 kind: 'input_sent',
                 created_at: PRIOR_DAY_ISO,
-                chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'dispatching' },
+                chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'acknowledged' },
               },
             ],
-            chat: {
-              ...ready,
-              status: 'working',
-              attempt_id: 1,
-              delivery: 'dispatching',
-              can_send: false,
-            },
+            chat: { ...ready, status: 'ready', attempt_id: 1, delivery: 'acknowledged' },
           });
         }
-        return Response.json({
-          ...managed,
-          cursor: 11,
-          task: taskInfo,
-          timeline: [
+        if (path.startsWith('operations/'))
+          return Response.json({ task_id: task.id, attempt_id: 1, disposition: 'admitted' });
+        if (path === 'tasks/orch-alpha/messages' && body.operation_id) {
+          posts.push(body.text ?? '');
+          phase = 'starting';
+          return Response.json(
             {
-              cursor: 10,
-              kind: 'input_sent',
-              created_at: PRIOR_DAY_ISO,
-              chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'acknowledged' },
+              task_id: task.id,
+              operation_id: body.operation_id,
+              disposition: 'admitted',
+              attempt_id: 1,
+              delivery: 'preparing',
             },
-          ],
-          chat: { ...ready, status: 'ready', attempt_id: 1, delivery: 'acknowledged' },
-        });
-      }
-      if (path === 'tasks/orch-alpha/messages' && body.operation_id) {
-        phase = 'starting';
-        return Response.json(
-          {
-            task_id: task.id,
-            operation_id: body.operation_id,
-            disposition: 'admitted',
-            attempt_id: 1,
-            delivery: 'preparing',
-          },
-          { status: 202 },
-        );
-      }
-    });
-    browse('/tasks/orch-alpha');
-    await connect();
-    const field = await screen.findByLabelText('Instruction');
+            { status: 202 },
+          );
+        }
+      });
+      const fetch = vi.mocked(globalThis.fetch);
+      localStorage.setItem('subfleet:sending', 'steer');
+      browse('/tasks/orch-alpha');
+      await connect();
+      const field = await screen.findByLabelText('Instruction');
 
-    // Act: send a message while the chat is released.
-    typeText(field, 'Ping cold chat');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Send ↵' }));
+      // Act: verify the picker is offered, then paste and send a screenshot.
+      if (entry === 'new') expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      await waitFor(() =>
+        expect(screen.getByRole('menuitem', { name: 'Attach images' })).toBeVisible(),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      typeText(field, 'Ping cold chat');
+      await pasteScreenshot(field);
+      expect(screen.queryByText(/Images unavailable/)).toBeNull();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled());
+      fireEvent.click(screen.getByRole('button', { name: 'Send ↵' }));
 
-    // Assert the pending message bubble and startup progress appear before input_sent arrives.
-    expect(
-      await screen.findByText('Preparing antigravity…', { selector: '.sf-chat-progress > span' }),
-    ).toBeVisible();
-    expect(screen.queryByText('Preparing chat…')).toBeNull();
-    expect(screen.queryByText('Starting…', { selector: '.sf-task-head-actions *' })).toBeNull();
-    expect(screen.getAllByText('Ping cold chat')).toHaveLength(1);
-
-    // Act: transition to working/dispatching with the durable input_sent row.
-    phase = 'dispatching';
-    changed();
-
-    // Assert the message is not duplicated and progress updates to Sending to antigravity….
-    await waitFor(() => {
-      expect(screen.getByText('Sending to antigravity…')).toBeVisible();
+      // Assert the pending message bubble and startup progress appear before input_sent arrives.
+      expect(
+        await screen.findByText('Preparing antigravity…', { selector: '.sf-chat-progress > span' }),
+      ).toBeVisible();
+      expect(screen.queryByText('Preparing chat…')).toBeNull();
+      expect(screen.queryByText('Starting…', { selector: '.sf-task-head-actions *' })).toBeNull();
+      const queue = await screen.findByRole('button', { name: 'Queue ↵' });
+      expect(posts).toEqual(['Ping cold chat']);
+      const request = fetch.mock.calls.find(([url]) => String(url).endsWith('/messages'))?.[1];
+      expect(request?.method).toBe('POST');
+      const upload = request?.body;
+      expect(upload instanceof FormData && upload.getAll('images')).toEqual([expect.any(File)]);
+      const message = (await screen.findByText('Ping cold chat', { selector: 'pre' })).closest(
+        '.sf-message',
+      );
+      expect(message).not.toBeNull();
+      expect(
+        await within(message as HTMLElement).findByRole('img', { name: 'Attachment 1' }),
+      ).toBeVisible();
+      expect(screen.getByText('Sending', { exact: true })).toBeVisible();
       expect(screen.getAllByText('Ping cold chat')).toHaveLength(1);
-    });
+      expect(queue).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Steer ↵' })).toBeNull();
+      expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
+      if (entry === 'released')
+        expect(screen.getByText('Vision · low')).toHaveClass('sf-settings-static');
 
-    // Act: settle back to ready.
-    phase = 'ready';
-    changed();
+      // Act: transition to working/dispatching with the durable input_sent row.
+      phase = 'dispatching';
+      changed();
 
-    // Assert the progress indicator disappears once settled.
-    await waitFor(() => expect(screen.queryByText('Sending to antigravity…')).toBeNull());
-    expect(screen.queryByText('Preparing antigravity…')).toBeNull();
-  });
+      // Assert the message is not duplicated and progress updates to Sending to antigravity….
+      await waitFor(() => {
+        expect(screen.getByText('Sending to antigravity…')).toBeVisible();
+        expect(screen.getAllByText('Ping cold chat')).toHaveLength(1);
+      });
+
+      // Act: settle back to ready.
+      phase = 'ready';
+      changed();
+
+      // Assert the progress indicator disappears once settled.
+      await waitFor(() => expect(screen.queryByText('Sending to antigravity…')).toBeNull());
+      expect(screen.queryByText('Preparing antigravity…')).toBeNull();
+    },
+  );
 });

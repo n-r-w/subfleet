@@ -339,6 +339,8 @@ export function useWorkbench(
   useReceiptPolling({
     live,
     pending: local.pending,
+    task: snapshot?.task.id,
+    attemptSnapshot: snapshot?.chat,
     current,
     sending,
     reconcile,

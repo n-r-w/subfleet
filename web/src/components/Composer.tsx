@@ -161,7 +161,8 @@ export function Composer({
     <section className="sf-composer">
       <div className="sf-composer-status">
         <OperationStatus work={work} id={id} chat={chat} current={current} />
-        {action.issue && (
+        {/* Draft validation is not actionable until the failed chat is reopened. */}
+        {!failed && action.issue && (
           <div role="alert">
             {action.label}: {action.issue}
           </div>

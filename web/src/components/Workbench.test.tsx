@@ -930,7 +930,10 @@ describe('Managed workbench', () => {
     expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
   });
 
+  // Reopening a failed chat while preferring Steer drops its old interactive settings.
   it('allows Stop beside recovery only for remaining descendants and clears failure on resume', async () => {
+    // Arrange a failed chat with retained settings and an active descendant.
+    const desired = { model: 'Saved model', thinking: 'low' };
     const failed = {
       ...ready,
       status: 'failed',
@@ -939,6 +942,16 @@ describe('Managed workbench', () => {
       can_open: true,
       outcome: 'failed',
       error: 'Turn lost',
+      controls: {
+        queue: [],
+        commands: [],
+        models: [{ model: desired.model, thinking: ['low'] }],
+        effective: desired,
+        desired,
+        steer: true,
+        can_steer: false,
+        can_queue: false,
+      },
     };
     let chat = failed;
     let descendants = 1;
@@ -951,25 +964,127 @@ describe('Managed workbench', () => {
           scope_token: chat.status,
           operations: [],
         });
+      if (path.endsWith('/open')) {
+        chat = {
+          ...failed,
+          status: 'starting',
+          error: '',
+          can_open: false,
+          can_send: true,
+          controls: { ...failed.controls, models: [], steer: false },
+        };
+        return Response.json({ task_id: task.id, disposition: 'completed' });
+      }
     });
+    localStorage.setItem('subfleet:sending', 'steer');
     browse('/tasks/orch-alpha');
     await connect();
-    expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
+
+    // Act: remove the last descendant, then reopen the chat.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled());
     expect(screen.getByText('Resume chat')).toBeVisible();
     descendants = 0;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     await waitFor(() => expect(screen.queryByText('Stop')).toBeNull());
     expect(screen.getByText('Resume chat')).toBeVisible();
-    // Opening the same owner retains its previous attempt outcome until the next Send.
-    chat = { ...failed, status: 'starting', error: '', can_open: false };
-    act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Resume chat' }));
+
+    // Assert idle starting allows Send and shows the previous choice only as static text.
     await screen.findByText('Preparing Plan…');
     expect(screen.queryByRole('button', { name: /^(Cancel|Stop)$/ })).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
+    expect(screen.getByText('Saved model · low')).toHaveClass('sf-settings-static');
+    expect(screen.queryByRole('button', { name: /^(Steer|Queue) ↵$/ })).toBeNull();
+    typeText(screen.getByLabelText('Instruction'), 'After reopen');
+    expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled();
+
+    // Act and assert: readiness removes progress without reviving the past failure.
     chat = { ...chat, ...ready };
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     await waitFor(() => expect(screen.queryByText('Preparing Plan…')).toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  // Reconnect can expose a reopened chat whose diagnostic no longer belongs to the send.
+  it('checks a rebound attempt by operation ID instead of using the current chat diagnostic', async () => {
+    // Arrange an admitted send and hold the task refresh until reconnect has checked its receipt.
+    let opId: string | undefined;
+    let settled = false;
+    let heldSnapshot: Promise<Response> | undefined;
+    let nextSnapshot: (() => Response) | undefined;
+    const reads: string[] = [];
+    const receipt = { task_id: task.id, attempt_id: 7, epoch: 1 };
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') return nextSnapshot?.() ?? heldSnapshot;
+      if (path.endsWith('/messages')) {
+        opId = body.operation_id;
+        return Response.json({ ...receipt, disposition: 'admitted', delivery: 'preparing' });
+      }
+      if (path.startsWith('operations/')) {
+        reads.push(path);
+        return Response.json(
+          settled
+            ? {
+                ...receipt,
+                disposition: 'failed',
+                delivery: 'refused',
+                error: 'Original launch error',
+              }
+            : { ...receipt, disposition: 'admitted', delivery: 'preparing' },
+        );
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    typeText(field, 'Original draft');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Send ↵' }));
+    await waitFor(() => expect(reads).toEqual([`operations/${opId}`]));
+
+    // Act: reconnect while another tab's reopened snapshot is on the way.
+    let showReopened!: (response: Response) => void;
+    heldSnapshot = new Promise((resolve) => {
+      showReopened = resolve;
+    });
+    act(() => StubEventSource.instances.at(-1)?.emitError());
+    await connect();
+    await waitFor(() => expect(reads).toHaveLength(2));
+    const rebound = { ...ready, attempt_id: 7, epoch: 2, status: 'starting', delivery: 'refused' };
+    showReopened(Response.json({ ...managed, chat: { ...rebound, attempt_id: 8 } }));
+    await screen.findByText('Preparing Plan…');
+    expect(reads).toHaveLength(2);
+
+    // Act: publish terminal evidence for the original attempt, with no chat diagnostic.
+    const refresh = (configuration: string, chat = rebound) => {
+      nextSnapshot = () =>
+        Response.json({
+          ...managed,
+          task: { ...managed.task, configuration },
+          chat,
+        });
+      act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
+    };
+    refresh('Reopened');
+
+    // Assert the rebound snapshot triggers a new read of the same operation before the timer.
+    await screen.findByText('Preparing Reopened…');
+    await waitFor(() => expect(reads).toEqual(Array(3).fill(`operations/${opId}`)));
+
+    // Act and assert: unrelated snapshot updates do not repeat the read while still admitted.
+    refresh('Refreshed');
+    await screen.findByText('Preparing Refreshed…');
+    expect(reads).toHaveLength(3);
+
+    // Act and assert: a new settled state reads the original error from the operation.
+    settled = true;
+    refresh('Refreshed', { ...rebound, status: 'ready' });
+    fireEvent.click(await screen.findByText('Technical details'));
+    expect(reads).toEqual(Array(4).fill(`operations/${opId}`));
+    expect(screen.getByText('Original launch error')).toBeVisible();
+    fireEvent.click(screen.getByText('Original message'));
+    expect(screen.getByText('Original draft')).toBeVisible();
   });
 
   it('reconciles lost Send by ID across disconnect and reload without replay or erasing later edits', async () => {

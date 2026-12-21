@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useEffectEvent } from 'react';
 import { ApiError, fetchReceipt, fetchTask } from '../api/client';
-import type { Receipt } from '../api/types';
+import type { Chat, Receipt } from '../api/types';
 import { keyOf, type Local, type Operation, operationOwner } from './workbenchJournal';
 
 // Preserve API error details when displaying a receipt or owner read failure.
@@ -12,6 +12,8 @@ function pollingError(error: unknown): Error {
 export function useReceiptPolling({
   live,
   pending,
+  task,
+  attemptSnapshot,
   current,
   sending,
   reconcile,
@@ -21,6 +23,9 @@ export function useReceiptPolling({
 }: {
   live: boolean;
   pending: Local['pending'];
+  task?: string;
+  // Selected attempt's snapshot evidence, not an operation result.
+  attemptSnapshot?: Pick<Chat, 'attempt_id' | 'status' | 'delivery'>;
   current: RefObject<Local>;
   sending: RefObject<Set<string>>;
   reconcile: (op: Operation, receipt: Receipt) => void;
@@ -28,7 +33,57 @@ export function useReceiptPolling({
   save: (state: Local) => Promise<boolean>;
   onDeleted: (ids: string[]) => void;
 }) {
-  const reconcileDeleted = useEffectEvent(onDeleted);
+  // Returns whether the current entry still needs polling after an authoritative read.
+  const check = useEffectEvent(async (op: Operation, signal: AbortSignal) => {
+    const stale = () => signal.aborted || current.current.pending[op.id] !== op;
+    if (stale()) return false;
+    if (sending.current.has(op.id)) return true;
+    try {
+      const receipt = await fetchReceipt(op.id, signal);
+      if (stale()) return false;
+      if (
+        !op.receipt ||
+        receipt.disposition !== 'admitted' ||
+        receipt.delivery === 'acknowledged'
+      ) {
+        reconcile(op, receipt);
+        return false;
+      }
+    } catch (error) {
+      if (stale()) return false;
+      const key = keyOf(op.intent);
+      if (error instanceof ApiError && error.status === 404) {
+        const owner = operationOwner(op);
+        if (owner !== undefined) {
+          // A receipt can disappear with its owner; archived owners are still readable.
+          try {
+            await fetchTask(owner, undefined, signal);
+            if (stale()) return false;
+            report(key);
+          } catch (taskError) {
+            if (stale()) return false;
+            if (taskError instanceof ApiError && taskError.status === 404) {
+              report(key);
+              onDeleted([owner]);
+              return false;
+            }
+            report(key, pollingError(taskError));
+          }
+        }
+        // Without a receipt the original POST may still arrive, even after a 404.
+        const state = current.current;
+        if (!op.error && !op.receipt && state.pending[op.id] === op) {
+          void save({
+            ...state,
+            pending: { ...state.pending, [op.id]: { ...op, error: 'Receipt not found yet.' } },
+          });
+          return false;
+        }
+      } else report(key, pollingError(error));
+    }
+    return true;
+  });
+
   useEffect(() => {
     if (!live) {
       // Reconcile on reconnect even if a POST is still hung on the old connection.
@@ -38,62 +93,47 @@ export function useReceiptPolling({
     if (!Object.keys(pending).length) return;
     const controller = new AbortController();
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
-    async function check(op: Operation) {
-      if (controller.signal.aborted) return;
-      if (!sending.current.has(op.id)) {
-        try {
-          const receipt = await fetchReceipt(op.id, controller.signal);
-          if (controller.signal.aborted) return;
-          if (
-            !op.receipt ||
-            receipt.disposition !== 'admitted' ||
-            receipt.delivery === 'acknowledged'
-          ) {
-            reconcile(op, receipt);
-            return;
-          }
-        } catch (error) {
-          if (controller.signal.aborted || current.current.pending[op.id] !== op) return;
-          const key = keyOf(op.intent);
-          if (error instanceof ApiError && error.status === 404) {
-            const owner = operationOwner(op);
-            if (owner !== undefined) {
-              // A receipt can disappear with its owner; archived owners are still readable.
-              try {
-                await fetchTask(owner, undefined, controller.signal);
-                if (controller.signal.aborted || current.current.pending[op.id] !== op) return;
-                report(key);
-              } catch (taskError) {
-                if (controller.signal.aborted || current.current.pending[op.id] !== op) return;
-                if (taskError instanceof ApiError && taskError.status === 404) {
-                  report(key);
-                  reconcileDeleted([owner]);
-                  return;
-                }
-                report(key, pollingError(taskError));
-              }
-            }
-            // Without a receipt the original POST may still arrive, even after a 404.
-            const state = current.current;
-            if (!op.error && !op.receipt && state.pending[op.id] === op) {
-              void save({
-                ...state,
-                pending: { ...state.pending, [op.id]: { ...op, error: 'Receipt not found yet.' } },
-              });
-              return;
-            }
-          } else report(key, pollingError(error));
-        }
-      }
+    async function poll(op: Operation) {
+      if (!(await check(op, controller.signal)) || controller.signal.aborted) return;
       timers.set(
         op.id,
-        setTimeout(() => void check(op), op.receipt ? 3000 : 1500),
+        setTimeout(() => void poll(op), op.receipt ? 3000 : 1500),
       );
     }
-    for (const op of Object.values(pending)) void check(op);
+    for (const op of Object.values(pending)) void poll(op);
     return () => {
       controller.abort();
       for (const timer of timers.values()) clearTimeout(timer);
     };
-  }, [current, live, pending, reconcile, report, save, sending]);
+  }, [live, pending, sending]);
+
+  const checkSettledAttempt = useEffectEvent(
+    (task: string, attempt: number, signal: AbortSignal) => {
+      for (const op of Object.values(current.current.pending)) {
+        const { intent } = op;
+        // Daemon recovery can rebind the same attempt to a different handle epoch.
+        if (
+          (intent.kind === 'send' || intent.kind === 'resume') &&
+          intent.task === task &&
+          op.receipt?.attempt_id === attempt
+        )
+          void check(op, signal);
+      }
+    },
+  );
+  const { attempt_id: attempt, status, delivery } = attemptSnapshot ?? {};
+  useEffect(() => {
+    if (!live || task === undefined || attempt === undefined) return;
+    if (
+      status !== 'failed' &&
+      delivery !== 'refused' &&
+      delivery !== 'uncertain' &&
+      delivery !== 'canceled'
+    )
+      return;
+    // Only a new settled state prompts a check. If still admitted, normal polling continues.
+    const controller = new AbortController();
+    checkSettledAttempt(task, attempt, controller.signal);
+    return () => controller.abort();
+  }, [live, task, attempt, status, delivery]);
 }
