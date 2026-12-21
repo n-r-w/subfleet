@@ -151,8 +151,6 @@ type StartRequest struct {
 type WaitRequest struct {
 	// LocalIDs lists the caller-scoped session IDs to observe.
 	LocalIDs []string
-	// Any returns as soon as at least one session finishes when true.
-	Any bool
 	// Timeout is the explicit observation duration, if supplied.
 	Timeout mo.Option[time.Duration]
 }
@@ -171,6 +169,8 @@ type WaitResult struct {
 	TimedOut bool
 	// Results holds the observable session views at return time.
 	Results []delegation.View
+	// InactiveLocalIDs lists inactive targets in request order.
+	InactiveLocalIDs []string
 }
 
 // Initialization is the credential and embedded catalogs returned to an initializing caller.

@@ -190,7 +190,7 @@ func New(
 		Catalog:   agents,
 		Workflows: workflows,
 	})
-	statuses := status.New(queries, observations, executor.Shutdown(), time.Now)
+	statuses := status.New(queries, executionStore, observations, executor.Shutdown(), time.Now)
 	mcpUsecase := mcpuc.New(agents, orchestrators, statuses, executor, workflows, executionStore, observations)
 	controller := mcpcontroller.New(mcpUsecase, appVersion)
 	lifecycle, err := daemon.New(ctx, cfg, load, agents, executor,

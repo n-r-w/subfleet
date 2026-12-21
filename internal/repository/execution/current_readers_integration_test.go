@@ -91,11 +91,26 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	flows := workflow.New(nil, signals, nil, catalog.New(config.Config{}, nil), workflow.ActivationText{})
 	svc := uc.New(repo, reads, nil, nil, flows, signals, map[driver.Kind]uc.Driver{driver.ACP: adapter})
 	defer func() { require.NoError(t, svc.Close(ctx)) }()
-	tools := mcp.New(nil, identity, status.New(reads, signals, svc.Shutdown(), time.Now), nil, nil, repo, signals)
+	parent := status.New(reads, repo, signals, svc.Shutdown(), time.Now)
+	tools := mcp.New(nil, identity, parent, nil, nil, repo, signals)
 	call := mcp.SessionCall{
 		Owner: "orch-1",
 		ID:    mo.None[string](),
 	}
+
+	// Act by attempting a follow-up before the earlier answer is read.
+	err = svc.Send(ctx, call, view.LocalID, "continue")
+	// Assert the send is rejected without disturbing the answer or starting the backend.
+	rejection, ok := errors.AsType[delegation.RejectionError](err)
+	require.True(t, ok)
+	require.Equal(t, delegation.UnreadResult, rejection.Reason())
+	prior, err := parent.Wait(ctx, call.Owner, mcp.WaitRequest{
+		LocalIDs: []string{view.LocalID},
+		Timeout:  time.Second,
+	}, nil)
+	require.NoError(t, err)
+	require.Len(t, prior.Results, 1)
+	require.Equal(t, "prior", prior.Results[0].WaitResponse().OrEmpty())
 
 	// Act by resuming the session and steering the accepted continuation.
 	require.NoError(t, svc.Send(ctx, call, view.LocalID, "continue"))
@@ -110,7 +125,6 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	// Act by writing output only after the parent observes the running turn.
 	wait, err := tools.WaitSubagents(ctx, creds, mcpcontroller.WaitRequest{
 		LocalIDs: []string{view.LocalID},
-		Any:      false,
 		Timeout:  mo.Some(time.Second),
 	}, func(observation context.Context, progress mcpcontroller.WaitProgress) {
 		if progress.Settled == 0 {
@@ -133,7 +147,10 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	current, err := tools.SubagentStatus(ctx, creds, view.LocalID)
 	// Assert both projections agree on the failure, owner and fence.
 	require.NoError(t, err)
-	assert.Equal(t, wait.Results, current)
+	require.Len(t, current, 1)
+	assert.True(t, current[0].Delivered)
+	assert.Equal(t, failed.ResultAttempt, current[0].ResultAttempt)
+	assert.Equal(t, failed.Outcome, current[0].Outcome)
 
 	// Act by reloading the verified wait without the live fault.
 	task, err := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "").GetTask(ctx, web.TaskQuery{
@@ -151,6 +168,17 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	assert.Equal(t, execution.Failed, target.Outcome.MustGet())
 	assert.EqualValues(t, 2, target.Attempt.MustGet())
 	assert.Equal(t, failed.Failure.MustGet().Error(), target.Diagnostic.MustGet())
+
+	// Act by waiting again on the same live fault.
+	again, err := tools.WaitSubagents(ctx, creds, mcpcontroller.WaitRequest{
+		LocalIDs: []string{view.LocalID},
+		Timeout:  mo.Some(time.Second),
+	}, nil)
+	// Assert the failed turn is not delivered twice.
+	require.NoError(t, err)
+	require.False(t, again.TimedOut)
+	require.Empty(t, again.Results)
+	require.Equal(t, []string{view.LocalID}, again.InactiveLocalIDs)
 }
 
 // TestFollowupWriteFault distinguishes a live follow-up from a failed send over a settled turn.
@@ -161,11 +189,12 @@ func TestFollowupWriteFault(t *testing.T) {
 	repo := store.New(db, nil)
 	queries := inspection.New(db.Reader)
 	observations := live.New()
-	parent := status.New(queries, observations, nil, time.Now)
+	parent := status.New(queries, repo, observations, nil, time.Now)
 	monitor := webmonitor.New(queries, observations, nil, nil, "")
 	ops := operator.New(queries, observations, nil, nil, nil, nil)
 	handler := controller.New("80", "/mcp", http.NotFoundHandler(), nil, ops, nil, nil, nil)
 	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), mo.None[string]())
+	require.NoError(t, repo.ConsumeDelivery(t.Context(), done.View.ID, 1, time.Now()))
 	candidate := done.View
 	candidate.State = candidate.Admit()
 	require.NoError(t, repo.AdmitAttempt(t.Context(), candidate.State, 2, mo.None[string]()))
@@ -186,7 +215,6 @@ func TestFollowupWriteFault(t *testing.T) {
 	var settled []int
 	wait, err := parent.Wait(t.Context(), "orch-1", mcp.WaitRequest{
 		LocalIDs: []string{candidate.LocalID},
-		Any:      false,
 		Timeout:  time.Second,
 	}, func(ctx context.Context, progress mcp.WaitProgress) {
 		require.NoError(t, ctx.Err())
@@ -195,14 +223,11 @@ func TestFollowupWriteFault(t *testing.T) {
 			observations.PublishFault(fault)
 		}
 	})
-	// Assert only the matching fault ends the wait, restoring the last accepted result.
+	// Assert the matching fault ends the wait without replaying the previously read predecessor.
 	require.NoError(t, err)
-	require.Equal(t, []int{0, 1}, settled)
-	require.Len(t, wait.Results, 1)
-	assert.Equal(t, mo.Some(execution.Completed), wait.Results[0].Outcome)
-	assert.Equal(t, done.View.Response, wait.Results[0].WaitResponse())
-	assert.Equal(t, mo.Some(done.View.Version.AttemptID), wait.Results[0].ResultAttempt)
-	assert.True(t, wait.Results[0].Failure.IsNone())
+	require.Equal(t, []int{0}, settled)
+	require.Empty(t, wait.Results)
+	require.Equal(t, []string{candidate.LocalID}, wait.InactiveLocalIDs)
 
 	// Act through status at that same execution version.
 	views, err := parent.Status(t.Context(), "orch-1", candidate.LocalID)
@@ -264,6 +289,7 @@ func TestCurrentAttemptSelection(t *testing.T) {
 	monitor := webmonitor.New(queries, observations, nil, nil, "")
 	ops := operator.New(queries, observations, nil, nil, nil, nil)
 	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), mo.Some("retained"))
+	require.NoError(t, repo.ConsumeDelivery(t.Context(), done.View.ID, 1, time.Now()))
 	candidate := done.View
 	candidate.State = candidate.Admit()
 	require.NoError(t, repo.AdmitAttempt(t.Context(), candidate.State, 2, mo.None[string]()))

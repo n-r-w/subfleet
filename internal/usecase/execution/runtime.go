@@ -139,11 +139,13 @@ func (a *actor) waitForActivity(
 		}
 	case <-deadline:
 		a.release = &releaseRequest{
-			reason:     releaseIdle,
-			lateHandle: nil,
-			reply:      nil,
-			loss:       nil,
-			writeFault: nil,
+			consumeOnCommit: false,
+			consumed:        false,
+			reason:          releaseIdle,
+			lateHandle:      nil,
+			reply:           nil,
+			loss:            nil,
+			writeFault:      nil,
 		}
 	case <-shutdown:
 		shutdown = nil
@@ -157,36 +159,7 @@ func (a *actor) waitForActivity(
 func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, cmd command) {
 	switch cmd.kind {
 	case stopCommand, lifecycleStopCommand:
-		a.stoppedBy = cmd.stoppedBy
-		if a.handle == nil && a.runtime == "" && !a.busy &&
-			(a.view.Status == execution.Suspended || a.view.Status == execution.Error) {
-			fault := a.storageFault()
-			if cmd.kind == lifecycleStopCommand {
-				// With no handle left, an old storage fault is not a release failure.
-				fault = nil
-			}
-			cmd.reply <- commandResult{
-				outcome: a.view.Current().Outcome.OrEmpty(),
-				err:     fault,
-			}
-			return
-		}
-		a.release = &releaseRequest{
-			reason:     releaseStop,
-			reply:      cmd.reply,
-			loss:       nil,
-			writeFault: nil,
-			lateHandle: nil,
-		}
-		a.fenceHandle()
-		if a.cancelSubmit != nil {
-			a.cancelSubmit()
-		}
-		// Launch runs on the handle lifetime. Cancel a blocked acquisition, not
-		// the observation stream of an accepted turn that still needs a drain.
-		if a.handle == nil && a.view.Attempt == execution.Preparing && a.cancelHandle != nil {
-			a.cancelHandle()
-		}
+		a.dispatchStop(ctx, cmd)
 	case startCommand, sendCommand:
 		if err := a.canSubmit(cmd.kind); err != nil {
 			cmd.reply <- commandResult{
@@ -196,6 +169,47 @@ func (a *actor) dispatch(ctx context.Context, jobs chan<- func() workerResult, c
 			return
 		}
 		a.submit(ctx, jobs, cmd)
+	}
+}
+
+// dispatchStop returns a settled outcome or starts teardown of the owned runtime.
+func (a *actor) dispatchStop(ctx context.Context, cmd command) {
+	a.stoppedBy = cmd.stoppedBy
+	if a.handle == nil && a.runtime == "" && !a.busy &&
+		(a.view.Status == execution.Suspended || a.view.Status == execution.Error) {
+		fault := a.storageFault()
+		if cmd.kind == lifecycleStopCommand {
+			// With no handle left, an old storage fault is not a release failure.
+			fault = nil
+		}
+		current := a.view.Current()
+		outcome := current.Outcome.OrEmpty()
+		if fault == nil && cmd.kind == stopCommand && shouldConsumeStopOutcome(cmd.stoppedBy, outcome) {
+			fault = a.manager.consumeStopOutcome(ctx, current)
+		}
+		cmd.reply <- commandResult{
+			outcome: outcome,
+			err:     fault,
+		}
+		return
+	}
+	a.release = &releaseRequest{
+		consumeOnCommit: false,
+		consumed:        false,
+		reason:          releaseStop,
+		reply:           cmd.reply,
+		loss:            nil,
+		writeFault:      nil,
+		lateHandle:      nil,
+	}
+	a.fenceHandle()
+	if a.cancelSubmit != nil {
+		a.cancelSubmit()
+	}
+	// Launch runs on the handle lifetime. Cancel a blocked acquisition, not
+	// the observation stream of an accepted turn that still needs a drain.
+	if a.handle == nil && a.view.Attempt == execution.Preparing && a.cancelHandle != nil {
+		a.cancelHandle()
 	}
 }
 
@@ -247,7 +261,8 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 			a.view.NextPrompt(a.saved.PromptNumber),
 			cmd.call.ID,
 		); err != nil {
-			if errors.Is(err, mcp.ErrStaleCall) || errors.Is(err, branch.ErrFenced) {
+			if _, rejected := errors.AsType[delegation.RejectionError](err); rejected ||
+				errors.Is(err, mcp.ErrStaleCall) || errors.Is(err, branch.ErrFenced) {
 				a.replyStart(err)
 				return
 			}
@@ -256,6 +271,7 @@ func (a *actor) submit(ctx context.Context, jobs chan<- func() workerResult, cmd
 			return
 		}
 		a.view.State = next
+		a.view.CandidateDelivered = false
 		a.manager.live.ExecutionCommitted(a.view.ID)
 		if cmd.call.ID.IsSome() {
 			a.manager.managedNotify(cmd.call.Owner)
@@ -377,11 +393,13 @@ func (a *actor) detach() {
 	}
 	if a.release == nil {
 		a.release = &releaseRequest{
-			reason:     releaseFailure,
-			lateHandle: nil,
-			reply:      nil,
-			loss:       nil,
-			writeFault: nil,
+			consumeOnCommit: false,
+			consumed:        false,
+			reason:          releaseFailure,
+			lateHandle:      nil,
+			reply:           nil,
+			loss:            nil,
+			writeFault:      nil,
 		}
 	}
 }
@@ -392,11 +410,13 @@ func (a *actor) beginShutdown() {
 		return
 	}
 	a.release = &releaseRequest{
-		reason:     releaseShutdown,
-		lateHandle: nil,
-		reply:      nil,
-		loss:       nil,
-		writeFault: nil,
+		consumeOnCommit: false,
+		consumed:        false,
+		reason:          releaseShutdown,
+		lateHandle:      nil,
+		reply:           nil,
+		loss:            nil,
+		writeFault:      nil,
 	}
 	a.detach()
 }

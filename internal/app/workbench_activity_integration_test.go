@@ -104,7 +104,6 @@ func commitPendingSend(
 	}, call, mcpuc.Invocation{
 		Tool:     delegation.Send,
 		LocalIDs: []string{"sf-1"},
-		Any:      false,
 		Timeout:  0,
 	})
 	require.NoError(t, err)
@@ -339,7 +338,6 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 	_, e := journal.BeginCall(ctx, caller, delayed, mcpuc.Invocation{
 		Tool:     delegation.Send,
 		LocalIDs: []string{"sf-1"},
-		Any:      false,
 		Timeout:  0,
 	})
 	require.NoError(t, e)
@@ -348,7 +346,6 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 		mcpuc.Invocation{
 			Tool:     delegation.Wait,
 			LocalIDs: []string{"sf-1"},
-			Any:      false,
 			Timeout:  time.Minute,
 		})
 	require.NoError(t, e)

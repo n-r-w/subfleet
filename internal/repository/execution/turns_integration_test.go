@@ -3,6 +3,7 @@
 package execution_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -206,7 +207,7 @@ func TestRecoveryFaultLifetime(t *testing.T) {
 	history, release := observations.SubscribeHistory(view.ID)
 	defer release()
 	sessions := executionuc.New(repo, queries, nil, nil, nil, observations, nil)
-	reader := status.New(queries, observations, sessions.Shutdown(), time.Now)
+	reader := status.New(queries, repo, observations, sessions.Shutdown(), time.Now)
 	identity := orchestrator.New(registration.New(db), nil, observations, time.Now)
 	_, err := writer.ExecContext(t.Context(), `CREATE TRIGGER reject_result BEFORE INSERT ON turn_results
  BEGIN SELECT RAISE(ABORT, 'recovery write rejected'); END`)
@@ -266,7 +267,6 @@ func TestRecoveryFaultLifetime(t *testing.T) {
 	result, err := reader.Wait(t.Context(), "orch-1", mcp.WaitRequest{
 		LocalIDs: []string{view.LocalID},
 		Timeout:  time.Second,
-		Any:      false,
 	}, nil)
 	require.NoError(t, err)
 	require.False(t, result.TimedOut)
@@ -359,8 +359,16 @@ func TestFollowupAdmission(t *testing.T) {
 	done, cursor := answerFirstPrompt(t, repo, view, mo.None[string]())
 	candidate := done.View.Admit()
 
+	// Act by trying a follow-up before the accepted answer was read.
+	err := repo.AdmitAttempt(t.Context(), candidate, 2, mo.None[string]())
+	// Assert the rejection leaves the result available to the first waiter.
+	rejection, ok := errors.AsType[delegation.RejectionError](err)
+	require.True(t, ok)
+	require.Equal(t, delegation.UnreadResult, rejection.Reason())
+	require.NoError(t, repo.ConsumeDelivery(t.Context(), view.ID, 1, time.Now()))
+
 	// Act with a failed insert after advancing the execution version.
-	_, err := writer.ExecContext(t.Context(), `CREATE TRIGGER reject_admission BEFORE INSERT ON execution_attempts
+	_, err = writer.ExecContext(t.Context(), `CREATE TRIGGER reject_admission BEFORE INSERT ON execution_attempts
  BEGIN SELECT RAISE(ABORT,'attempt rejected'); END`)
 	require.NoError(t, err)
 	require.ErrorContains(t, repo.AdmitAttempt(t.Context(), candidate, 2, mo.None[string]()), "attempt rejected")
@@ -384,7 +392,6 @@ func TestFollowupAdmission(t *testing.T) {
 		mcp.Invocation{
 			Tool:     delegation.Send,
 			LocalIDs: []string{view.LocalID},
-			Any:      false,
 			Timeout:  0,
 		})
 	require.NoError(t, err)
@@ -461,6 +468,7 @@ func inputUpdate(view delegation.View) executionuc.TurnUpdate {
 	view.Version.Revision++
 	view.Attempt = execution.Dispatching
 	return executionuc.TurnUpdate{
+		ConsumeDelivery:   false,
 		FailedAssignment:  mo.None[string](),
 		View:              view,
 		Event:             execution.InputSent,

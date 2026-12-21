@@ -91,9 +91,12 @@ func TestWaitDiscoveryAndOmission(t *testing.T) {
 			const target = "sf-1"
 			usecase.EXPECT().WaitSubagents(gomock.Any(), tc.caller, WaitRequest{
 				LocalIDs: []string{target},
-				Any:      false,
 				Timeout:  mo.None[time.Duration](),
-			}, gomock.Any()).Return(WaitResult{}, nil)
+			}, gomock.Any()).Return(WaitResult{
+				TimedOut:         false,
+				Results:          nil,
+				InactiveLocalIDs: []string{target},
+			}, nil)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				r.Header.Set(mcpwire.AuthorizationHeader, mcpwire.BridgeMarker)
 				if tc.managed {
@@ -123,6 +126,15 @@ func TestWaitDiscoveryAndOmission(t *testing.T) {
 			// Assert the SDK passed absence to the use case rather than injecting the discovery default.
 			require.NoError(t, err)
 			require.False(t, result.IsError)
+
+			var reply waitOutput
+			raw, err := json.Marshal(result.StructuredContent)
+			require.NoError(t, err)
+			require.NoError(t, json.Unmarshal(raw, &reply))
+			require.NotNil(t, reply.Results)
+			require.Empty(t, reply.Results)
+			require.Equal(t, []string{target}, reply.InactiveSessionIDs)
+			require.NotEmpty(t, reply.Notice)
 		})
 	}
 }

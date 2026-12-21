@@ -23,6 +23,7 @@ const (
 	SendDeliveryUnknown
 	StartOutcomeUnknown
 	StopOutcomeUnknown
+	UnreadResult
 )
 
 // UnknownOwnedSession does not distinguish an absent ID from an ID owned by someone else.

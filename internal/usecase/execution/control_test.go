@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
@@ -82,7 +83,9 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	view := delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -112,6 +115,53 @@ func TestStopColdPreservesOutcome(t *testing.T) {
 	require.Equal(t, execution.Completed, outcome)
 }
 
+// TestResidentStopConsumesOnlyObservedFailure checks parent, operator, and storage-fault requests on a released actor.
+func TestResidentStopConsumesOnlyObservedFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		requester string
+		fault     bool
+	}{
+		{name: "parent", requester: branch.Parent, fault: false},
+		{name: "operator", requester: branch.User, fault: false},
+		{name: "storage fault", requester: branch.Parent, fault: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a resident released actor with an unread failure owned by the earlier prompt.
+			view := coldView()
+			view.Status = execution.Error
+			view.Version.AttemptID = 2
+			view.Attempt = execution.Refused
+			view.Outcome = mo.Some(execution.Failed)
+			view.ResultAttempt = mo.Some[int64](1)
+			storageErr := errors.New("test storage fault")
+			if tc.fault {
+				view.Failure = mo.Some(execution.Acknowledged.Failure(codeStorage, storageErr))
+			}
+			a, repo, _ := newFaultActor(t, view)
+			stop := newCommand(stopCommand, "")
+			stop.stoppedBy = tc.requester
+			if tc.requester == branch.Parent && !tc.fault {
+				repo.EXPECT().ConsumeDelivery(gomock.Any(), view.ID, int64(1), gomock.Any()).Return(nil)
+			}
+
+			// Act by observing the already-settled failure through stop.
+			a.dispatch(t.Context(), nil, stop)
+			outcome, err := stop.wait(t.Context())
+
+			// Assert the stop returns the confirmed outcome or propagates the storage fault without consuming it.
+			require.Equal(t, execution.Failed, outcome)
+			if tc.fault {
+				require.ErrorIs(t, err, storageErr)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 // TestStopDrainRejectsObsoleteSettlement verifies that draining one handle cannot apply another handle's result.
 func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 	t.Parallel()
@@ -133,7 +183,9 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -147,11 +199,13 @@ func TestStopDrainRejectsObsoleteSettlement(t *testing.T) {
 	a.fenceHandle()
 	stop := newCommand(stopCommand, "")
 	a.release = &releaseRequest{
-		lateHandle: nil,
-		reason:     releaseStop,
-		reply:      stop.reply,
-		loss:       nil,
-		writeFault: nil,
+		consumeOnCommit: false,
+		consumed:        false,
+		lateHandle:      nil,
+		reason:          releaseStop,
+		reply:           stop.reply,
+		loss:            nil,
+		writeFault:      nil,
 	}
 	progress := execution.Progress{
 		ToolServer: "",
@@ -224,7 +278,9 @@ func TestStopHandoffKeepsNaturalSettlement(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -308,7 +364,9 @@ func TestNaturalSettlementDoesNotCoverCleanupFault(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -380,7 +438,9 @@ func TestStopHandoffKeepsReaderAndCleanupCauses(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -440,7 +500,9 @@ func TestStopKeepsSubmissionExit(t *testing.T) {
 	state := execution.Reserve("sf-7").BeginTurn().Admit()
 	state.Attempt = execution.Dispatching
 	a, repo, reply := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       state,
 		LocalID:     "sf-1",
@@ -502,7 +564,9 @@ func TestReplacementRejectsObsoleteTurn(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, reply := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",

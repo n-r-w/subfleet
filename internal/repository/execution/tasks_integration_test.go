@@ -407,7 +407,8 @@ func TestNestedWaitHistory(t *testing.T) {
 		require.NotNil(t, response.JSON200, string(response.Body))
 		return response.JSON200
 	}
-	tools := mcp.New(nil, identity, status.New(reader, source, nil, time.Now), nil, nil, store.New(db, nil), source)
+	repo := store.New(db, nil)
+	tools := mcp.New(nil, identity, status.New(reader, repo, source, nil, time.Now), nil, nil, repo, source)
 	query := web.TaskQuery{
 		ID:     "orch-1",
 		Limit:  20,
@@ -426,7 +427,6 @@ func TestNestedWaitHistory(t *testing.T) {
 	// Act while the actual wait is in progress, before the observation returns.
 	req := mcpcontroller.WaitRequest{
 		LocalIDs: []string{"sf-2", "sf-1"},
-		Any:      true,
 		Timeout:  mo.Some(time.Second),
 	}
 	var observed bool
@@ -483,10 +483,11 @@ func TestNestedWaitHistory(t *testing.T) {
 	}
 	readUpdates(2)
 	// Act with an expired observation; a later target change must not rewrite either return.
-	req.Any, req.Timeout = false, mo.Some(time.Nanosecond)
+	req.Timeout = mo.Some(time.Nanosecond)
 	result, err = tools.WaitSubagents(ctx, creds, req, nil)
 	require.NoError(t, err)
 	require.True(t, result.TimedOut)
+	require.Equal(t, []string{"sf-1"}, result.InactiveLocalIDs)
 	_, err = writer.ExecContext(ctx, `UPDATE sessions SET outcome=NULL,status='running' WHERE id='done'`)
 	require.NoError(t, err)
 	readUpdates(4)
@@ -505,7 +506,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	action := after.Timeline[2].Action.MustGet()
 	require.Equal(t, parent.ID, action.CallerSessionID.MustGet())
 	require.Equal(t, parent.Version.AttemptID, action.CallerAttempt.MustGet())
-	require.True(t, action.Any)
+	require.False(t, action.Any)
 	require.Len(t, action.Targets, 2)
 	require.Equal(t, "busy", action.Targets[0].SessionID.MustGet())
 	require.True(t, action.Targets[0].Outcome.IsNone())
@@ -514,6 +515,11 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.EqualValues(t, 1, action.Targets[1].Attempt.MustGet())
 	require.EqualValues(t, 1, after.Timeline[3].Action.MustGet().CallerAttempt.MustGet())
 	require.True(t, after.Timeline[3].Action.MustGet().TimedOut.MustGet())
+	require.True(t, after.Timeline[3].Action.MustGet().Targets[1].Inactive)
+	require.False(t, after.Timeline[3].Action.MustGet().Targets[0].Inactive)
+	// Assert streaming from before return masks inactive targets on the invocation, even after the journal is complete.
+	require.False(t, updates[2].Action.MustGet().Targets[1].Inactive)
+	require.True(t, updates[3].Action.MustGet().Targets[1].Inactive)
 	detail, err := reloaded.GetSessionDetail(ctx, parent.ID)
 	require.NoError(t, err)
 	require.False(t, detail.Session.Summary.Waiting)
@@ -532,7 +538,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	partial := snapshot.History[3].Action
 	require.Equal(t, action.ID, partial.Id)
 	require.Equal(t, parent.ID, *partial.CallerSessionId)
-	require.True(t, partial.Any)
+	require.False(t, partial.Any)
 	require.Nil(t, partial.Targets[0].Outcome)
 	require.Equal(t, operator.WebSessionOutcomeCompleted, *partial.Targets[1].Outcome)
 	require.True(t, *snapshot.History[4].Action.TimedOut)

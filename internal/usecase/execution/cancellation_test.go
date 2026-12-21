@@ -6,6 +6,7 @@ import (
 	"context"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -187,7 +188,9 @@ func checkLateStart(t *testing.T, name string) {
 		Prompt:      "start",
 	}
 	view := delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       execution.Reserve("global"),
 		LocalID:     "local",
@@ -315,7 +318,9 @@ func coldView() delegation.View {
 	state := execution.Reserve("global").BeginTurn().Settle(execution.Settlement{})
 	state.Status = execution.Suspended
 	return delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       state,
 		LocalID:     "local",
@@ -333,7 +338,17 @@ func TestStopDuringColdRead(t *testing.T) {
 		repo, queries := NewMockSessionRepository(ctrl), NewMockViewReader(ctrl)
 		s := New(repo, queries, nil, nil, nil, newPublisher(t), nil)
 		view := coldView()
+		view.Outcome = mo.Some(execution.Failed)
+		view.Response = mo.None[string]()
+		view.ResultAttempt = mo.Some[int64](1)
 		queries.EXPECT().ReadSessions(gomock.Any(), "owner", view.LocalID).Return([]delegation.View{view}, nil).Times(2)
+		repo.EXPECT().ConsumeDelivery(gomock.Any(), view.ID, int64(1), gomock.Any()).DoAndReturn(
+			func(context.Context, string, int64, time.Time) error {
+				// The write must not hold the actor registry lock.
+				s.registrySnapshot()
+				return nil
+			},
+		)
 		read, unblock := make(chan context.Context, 1), make(chan struct{})
 		defer close(unblock)
 		repo.EXPECT().ReadLaunch(gomock.Any(), view.ID).DoAndReturn(
@@ -368,7 +383,7 @@ func TestStopDuringColdRead(t *testing.T) {
 		require.Len(t, stopped, 1)
 		result := <-stopped
 		require.NoError(t, result.err)
-		require.Equal(t, execution.Completed, result.outcome)
+		require.Equal(t, execution.Failed, result.outcome)
 		unblock <- struct{}{}
 		require.ErrorIs(t, <-sent, context.Canceled)
 	})
@@ -434,7 +449,8 @@ func TestStopDuringColdLaunch(t *testing.T) {
 		)
 		repo.EXPECT().CommitTurn(gomock.Any(), gomock.Cond(func(u TurnUpdate) bool {
 			return u.Event == execution.SubmissionFailed && u.View.Version.AttemptID == 2 &&
-				u.View.Attempt == execution.Canceled && !u.SubmissionFailure.OrEmpty().Uncertain
+				u.View.Attempt == execution.Canceled && !u.SubmissionFailure.OrEmpty().Uncertain &&
+				u.ConsumeDelivery && u.View.Current().InactiveForWait()
 		}))
 		handle.EXPECT().Close()
 		first, next := make(chan error, 1), make(chan error, 1)

@@ -23,17 +23,17 @@ func (s *Service) BeginCall(
 	origin.Initiator = config.Orchestrator
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		const insert = `INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool,caller_session,caller_attempt,
- caller_prompt,wait_any,timeout_ns)
+ caller_prompt,timeout_ns)
  SELECT ?,o.id,coalesce(o.managed_epoch,0),
  CASE WHEN c.status=? AND a.delivery IN (?,?) THEN c.attempt_id END,?,
  o.parent_session_id,
- CASE WHEN s.turn_started_at_ms IS NOT NULL THEN ` + viewrow.PromptAttempt + ` END,s.prompt_number,?,?
+ CASE WHEN s.turn_started_at_ms IS NOT NULL THEN ` + viewrow.PromptAttempt + ` END,s.prompt_number,?
  FROM orchestrators o LEFT JOIN managed_conversations c ON c.owner=o.id
  LEFT JOIN managed_attempts a ON a.owner=c.owner AND a.id=c.attempt_id
  LEFT JOIN sessions s ON s.id=o.parent_session_id
  WHERE o.id=? AND o.managed_epoch IS ? AND o.token_hash IS NOT NULL`
 		result, err := tx.ExecContext(ctx, insert, id, chat.Working, execution.Dispatching, execution.Acknowledged,
-			call.Tool, call.Any, call.Timeout, b.Owner, b.Epoch)
+			call.Tool, call.Timeout, b.Owner, b.Epoch)
 		if err != nil {
 			return err
 		}
@@ -64,7 +64,7 @@ func (s *Service) BeginCall(
 	return origin, err
 }
 
-// FinishCall records the terminal disposition and only the targets returned by the wait.
+// FinishCall records the terminal disposition and the returned or inactive targets.
 // It never consults a newer turn or copies result bodies from session history.
 func (s *Service) FinishCall(ctx context.Context, id string, completion mcp.CallCompletion) error {
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
@@ -81,6 +81,12 @@ func (s *Service) FinishCall(ctx context.Context, id string, completion mcp.Call
 			const timeout = `UPDATE managed_calls SET timed_out=? WHERE id=? AND tool=?`
 			if _, err := tx.ExecContext(ctx, timeout, result.TimedOut, id, delegation.Wait); err != nil {
 				return err
+			}
+			const inactive = "UPDATE call_targets SET inactive=1 WHERE call_id=? AND local_id=?"
+			for _, localID := range result.InactiveLocalIDs {
+				if _, err := tx.ExecContext(ctx, inactive, id, localID); err != nil {
+					return err
+				}
 			}
 			const returned = `UPDATE call_targets SET attempt=?,outcome=?,stopped_by=?,diagnostic=nullif(?,'')
  WHERE call_id=? AND session_id=?`

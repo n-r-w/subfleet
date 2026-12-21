@@ -242,7 +242,9 @@ func operatorTestView(id string, seq int64, status execution.Status) delegation.
 		Failure:    mo.None[execution.FailureError](),
 	}
 	return delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     id,

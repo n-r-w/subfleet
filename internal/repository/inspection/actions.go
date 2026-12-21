@@ -97,6 +97,7 @@ func actionAt(action delegation.Action, cursor int64) delegation.Action {
 			target := &action.Targets[i]
 			target.Attempt = mo.None[int64]()
 			target.Outcome = mo.None[execution.Outcome]()
+			target.Inactive = false
 			target.StoppedBy = mo.None[string]()
 			target.Diagnostic = mo.None[string]()
 		}
@@ -108,8 +109,9 @@ func actionAt(action delegation.Action, cursor int64) delegation.Action {
 func readActions(ctx context.Context, tx *sql.Tx, selected string, args ...any) (_ []delegation.Action, err error) {
 	const query = `SELECT t.id,t.owner,t.tool,t.caller_session,coalesce(t.caller_attempt,t.attempt_id),t.caller_prompt,
  i.cursor,i.created_at_ms,e.cursor,r.cursor,t.target_id,s.local_session_id,t.target_attempt,
- x.prompt_number,x.seq,h.cursor,t.wait_any,
- t.timeout_ns,t.timed_out,t.canceled,r.diagnostic,g.local_id,g.session_id,g.attempt,g.outcome,g.stopped_by,g.diagnostic
+ x.prompt_number,x.seq,h.cursor,
+ t.timeout_ns,t.timed_out,t.canceled,r.diagnostic,
+ g.local_id,g.session_id,g.attempt,g.outcome,g.stopped_by,g.diagnostic,coalesce(g.inactive,0)
  FROM managed_calls t JOIN session_activity i ON i.call_id=t.id AND i.phase='tool_call'
  LEFT JOIN session_activity e ON e.call_id=t.id AND e.phase='tool_effect'
  LEFT JOIN session_activity r ON r.call_id=t.id AND r.phase='tool_result'
@@ -149,7 +151,6 @@ func readActions(ctx context.Context, tx *sql.Tx, selected string, args ...any) 
 			&a.TargetPrompt,
 			&a.TargetSeq,
 			&a.TargetCursor,
-			&a.Any,
 			&a.Timeout,
 			&a.TimedOut,
 			&a.Canceled,
@@ -160,6 +161,7 @@ func readActions(ctx context.Context, tx *sql.Tx, selected string, args ...any) 
 			&target.Outcome,
 			&target.StoppedBy,
 			&target.Diagnostic,
+			&target.Inactive,
 		); err != nil {
 			return nil, fmt.Errorf("scan verified action: %w", err)
 		}

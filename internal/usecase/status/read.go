@@ -3,6 +3,7 @@ package status
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/samber/lo"
 	"github.com/samber/mo"
@@ -23,7 +24,7 @@ func (s *Service) Status(ctx context.Context, owner, localID string) ([]delegati
 	return views, err
 }
 
-// Wait subscribes before each read so a commit cannot be lost between reading and sleeping.
+// Wait claims the first settled batch and reports inactive targets without waiting for them.
 func (s *Service) Wait(
 	ctx context.Context,
 	owner string,
@@ -34,35 +35,49 @@ func (s *Service) Wait(
 	previous := make(map[string]delegation.View, len(ids))
 	observation, cancel := context.WithTimeout(ctx, req.Timeout)
 	defer cancel()
-	last := mcp.WaitResult{
-		TimedOut: true,
-		Results:  make([]delegation.View, 0, len(ids)),
-	}
-	for s.canObserve(observation) {
+	var lastInactive []string
+	mandatory := true
+	for mandatory || s.canObserve(observation) {
+		// Subscribe before reading so no settlement between the read and sleep is missed.
 		wake := s.live.SubscribeChanges()
-		batch, timely, readErr := s.readWaitBatch(ctx, observation, owner, ids)
-		if readErr != nil {
-			return mcp.WaitResult{}, readErr
+		batch, timely, err := s.readWaitBatch(ctx, observation, owner, ids, mandatory)
+		if err != nil {
+			return mcp.WaitResult{}, err
+		}
+		if batch == nil {
+			break
+		}
+		snapshot := observeBatch(batch, previous)
+		lastInactive = snapshot.inactive
+		if snapshot.allInactive() {
+			return mcp.WaitResult{
+				TimedOut:         false,
+				Results:          []delegation.View{},
+				InactiveLocalIDs: lastInactive,
+			}, nil
 		}
 		if !timely {
 			break
 		}
-		results, changed := observeBatch(batch, previous)
-		last.Results = results
-		if changed && onProgress != nil {
-			onProgress(observation, mcp.WaitProgress{
-				Settled: len(results),
-				Total:   len(ids),
-			})
-		}
-		if parentErr := ctx.Err(); parentErr != nil {
-			return mcp.WaitResult{}, parentErr
-		}
-		if len(results) == len(ids) || (req.Any && len(results) > 0) {
-			return mcp.WaitResult{
-				TimedOut: false,
-				Results:  results,
-			}, nil
+		mandatory = false
+		snapshot.reportProgress(observation, onProgress)
+		if len(snapshot.candidates) > 0 {
+			committed, claimErr := s.claimWaitBatch(ctx, observation, snapshot.candidates)
+			switch {
+			case errors.Is(claimErr, ErrClaimContended):
+				// The batch rolled back; refresh even if the observation deadline passed.
+				mandatory = true
+				continue
+			case claimErr != nil:
+				return mcp.WaitResult{}, claimErr
+			case committed:
+				return mcp.WaitResult{
+					TimedOut:         false,
+					Results:          snapshot.candidates,
+					InactiveLocalIDs: lastInactive,
+				}, nil
+			}
+			break
 		}
 		select {
 		case <-observation.Done():
@@ -71,29 +86,61 @@ func (s *Service) Wait(
 		case <-wake:
 		}
 	}
-	if parentErr := ctx.Err(); parentErr != nil {
-		return mcp.WaitResult{}, parentErr
+	if err := ctx.Err(); err != nil {
+		return mcp.WaitResult{}, err
 	}
-	return last, nil
+	return mcp.WaitResult{
+		TimedOut:         true,
+		Results:          []delegation.View{},
+		InactiveLocalIDs: lastInactive,
+	}, nil
 }
 
-// readWaitBatch classifies one read without accepting data first observed after the cutoff.
+// readWaitBatch validates ownership even if a mandatory classification outlives the observation window.
 func (s *Service) readWaitBatch(
-	parent, observation context.Context,
-	owner string,
-	ids []string,
+	parent, observation context.Context, owner string, ids []string, mandatory bool,
 ) ([]delegation.View, bool, error) {
-	batch, err := s.readBatch(observation, owner, ids)
+	ctx := observation
+	if mandatory {
+		ctx = parent
+	}
+	batch, err := s.readBatch(ctx, owner, ids)
 	if parentErr := parent.Err(); parentErr != nil {
 		return nil, false, parentErr
 	}
-	if err != nil {
-		if observation.Err() == context.DeadlineExceeded && errors.Is(err, context.DeadlineExceeded) {
-			return nil, false, nil
-		}
-		return nil, false, err
+	// Only the observation's own deadline is treated as an ordinary timeout.
+	if !mandatory && observation.Err() != nil && errors.Is(err, observation.Err()) {
+		err = nil
 	}
-	return batch, s.canObserve(observation), nil
+	timely := s.canObserve(observation)
+	if !timely && !mandatory {
+		batch = nil
+	}
+	return batch, timely, err
+}
+
+// claimWaitBatch commits the batch only if the observation window is still open.
+func (s *Service) claimWaitBatch(ctx, observation context.Context, views []delegation.View) (bool, error) {
+	claims := make([]DeliveryClaim, 0, len(views))
+	for i := range views {
+		view := &views[i]
+		attempt, ok := view.ResultAttempt.Get()
+		if !ok {
+			return false, fmt.Errorf("session %s has a result without an owning attempt", view.ID)
+		}
+		claims = append(claims, DeliveryClaim{
+			SessionID: view.ID,
+			AttemptID: attempt,
+		})
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if !s.canObserve(observation) {
+		return false, nil
+	}
+	err := s.claimer.ClaimDeliveries(ctx, claims, s.now())
+	return err == nil, err
 }
 
 // canObserve checks the clock as well as context cancellation, which can be scheduled later.
@@ -111,23 +158,52 @@ func (s *Service) readBatch(ctx context.Context, owner string, ids []string) ([]
 	return selectBatch(views, ids)
 }
 
-// observeBatch returns settled views and records whether the batch has new committed progress or a live fault.
-func observeBatch(batch []delegation.View, previous map[string]delegation.View) ([]delegation.View, bool) {
-	results := make([]delegation.View, 0, len(batch))
-	changed := false
+// waitSnapshot partitions a batch in the caller's requested order.
+type waitSnapshot struct {
+	// candidates are settled outcomes that have not been delivered.
+	candidates []delegation.View
+	// inactive holds local IDs whose settled outcomes were already delivered.
+	inactive []string
+	// waiting counts targets with work still in progress.
+	waiting int
+	// changed indicates new committed progress or a live fault.
+	changed bool
+}
+
+// allInactive reports whether every target already received its outcome.
+func (b waitSnapshot) allInactive() bool { return len(b.candidates) == 0 && b.waiting == 0 }
+
+// reportProgress publishes changes before the durable delivery boundary.
+func (b waitSnapshot) reportProgress(ctx context.Context, report func(context.Context, mcp.WaitProgress)) {
+	if b.changed && report != nil {
+		report(ctx, mcp.WaitProgress{
+			Settled: len(b.candidates),
+			Total:   b.waiting + len(b.candidates),
+		})
+	}
+}
+
+// observeBatch partitions the current batch and tracks changes that affect progress.
+func observeBatch(batch []delegation.View, previous map[string]delegation.View) waitSnapshot {
+	var result waitSnapshot
 	for i := range batch {
 		view := &batch[i]
-		// Reads rebuild failure causes, and a live fault can settle a turn without advancing LastSeq.
 		prior, seen := previous[view.LocalID]
-		if !seen || prior.LastSeq != view.LastSeq || prior.Status != view.Status || prior.Outcome != view.Outcome {
-			changed = true
+		if !seen || prior.LastSeq != view.LastSeq || prior.Status != view.Status ||
+			prior.Outcome != view.Outcome || prior.Delivered != view.Delivered {
+			result.changed = true
 			previous[view.LocalID] = *view
 		}
-		if view.Outcome.IsSome() {
-			results = append(results, *view)
+		switch {
+		case view.DeliverableForWait():
+			result.candidates = append(result.candidates, *view)
+		case view.InactiveForWait():
+			result.inactive = append(result.inactive, view.LocalID)
+		default:
+			result.waiting++
 		}
 	}
-	return results, changed
+	return result
 }
 
 // selectBatch resolves every requested local ID before exposing progress or results.

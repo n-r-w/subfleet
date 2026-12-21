@@ -18,7 +18,9 @@ func TestPromptOwnership(t *testing.T) {
 	t.Parallel()
 	// Arrange the reserved first prompt.
 	reserved := View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       execution.Reserve("sf-7"),
 		LocalID:     "sf-1",
@@ -42,6 +44,9 @@ func TestPromptOwnership(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, int64(2), queued)
 	require.True(t, running.Outcome.IsNone())
+	require.True(t, reserved.ResultAttempt.IsNone())
+	require.Equal(t, mo.Some(running.Version.AttemptID), running.ResultAttempt)
+	require.Equal(t, running.ResultAttempt, steering.ResultAttempt)
 
 	// Act on delivery before the prior turn settles.
 	steered, next, event := steering.AcceptPrompt(number)
@@ -52,6 +57,9 @@ func TestPromptOwnership(t *testing.T) {
 	require.Equal(t, execution.TurnSteered, event)
 	require.Equal(t, queued, next)
 	require.Equal(t, execution.Running, steered.Status)
+	require.Equal(t, mo.Some(steering.Version.AttemptID), steered.ResultAttempt)
+	require.False(t, steered.Delivered)
+	require.False(t, steered.CandidateDelivered)
 
 	// Act instead on a prior answer without a delivery confirmation.
 	answer := execution.Settlement{
@@ -69,6 +77,8 @@ func TestPromptOwnership(t *testing.T) {
 	require.Equal(t, execution.Uncertain, candidate.Attempt)
 	require.Equal(t, execution.SteeringFailed, event)
 	require.Equal(t, execution.Failed, candidate.Outcome.OrEmpty())
+	require.Equal(t, mo.Some(steering.Version.AttemptID), candidate.ResultAttempt)
+	require.True(t, candidate.DeliverableForWait())
 	require.True(t, candidate.WaitResponse().IsNone())
 	require.True(t, candidate.Failure.OrEmpty().Uncertain)
 	require.ErrorIs(t, candidate.Failure.OrEmpty(), cause)
@@ -78,8 +88,11 @@ func TestPromptOwnership(t *testing.T) {
 	followup := running
 	followup.State = running.Settle(answer).Admit()
 
-	// Assert admission alone advances the attempt without hiding the answer.
+	// Assert admission preserves the stored answer while shadowing it in the current projection.
+	followup.Delivered = true
 	require.Equal(t, "prior", followup.WaitResponse().OrEmpty())
+	require.True(t, followup.Current().ResultAttempt.IsNone())
+	require.False(t, followup.Current().Delivered)
 	require.Greater(t, followup.Version.AttemptID, running.Version.AttemptID)
 	require.Equal(t, execution.Preparing, followup.Attempt)
 
@@ -91,4 +104,6 @@ func TestPromptOwnership(t *testing.T) {
 	require.Equal(t, queued, next)
 	require.True(t, followup.Response.IsNone())
 	require.True(t, followup.Outcome.IsNone())
+	require.Equal(t, mo.Some(followup.Version.AttemptID), followup.ResultAttempt)
+	require.False(t, followup.Delivered)
 }

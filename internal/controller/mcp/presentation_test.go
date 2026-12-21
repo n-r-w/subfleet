@@ -177,7 +177,7 @@ func TestReportToolFailureLogsContext(t *testing.T) {
 	require.Equal(t, "check diff", entry["description"])
 	require.Equal(t, "backend unavailable", entry["error"])
 
-	// Arrange misplaced credentials in a batch, wait mode and diagnostic.
+	// Arrange misplaced credentials in a batch and diagnostic.
 	otherToken := "sfo_" + strings.Repeat("a", 64)
 	ownerValue := "sfo_" + strings.Repeat("b", 64)
 	ids := []string{"sf-1", otherToken, ownerValue}
@@ -187,7 +187,6 @@ func TestReportToolFailureLogsContext(t *testing.T) {
 	attrs = callLogAttrs(ctx, waitInput{
 		discoveryInput: owner,
 		IDs:            ids,
-		Mode:           &ownerValue,
 		Seconds:        nil,
 	})
 	reportToolFailure(ctx, toolWait, errors.New("bad ID "+otherToken), attrs...)
@@ -198,7 +197,7 @@ func TestReportToolFailureLogsContext(t *testing.T) {
 	batch := entry["local_session_ids"].([]any)
 	require.Len(t, batch, len(ids))
 	require.Equal(t, []any{"sf-1", otherToken, ownerValue}, batch)
-	require.Equal(t, ownerValue, entry["mode"])
+	require.NotContains(t, entry, "mode")
 	require.Equal(t, "bad ID "+otherToken, entry["error"])
 	require.Equal(t, []string{"sf-1", otherToken, ownerValue}, ids)
 }

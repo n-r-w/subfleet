@@ -39,7 +39,9 @@ func TestUnacceptedRelease(t *testing.T) {
 				Failure:    mo.None[execution.FailureError](),
 			}
 			a, repo, _ := newFaultActor(t, delegation.View{
-				ResultAttempt: mo.None[int64](),
+				Delivered:          false,
+				CandidateDelivered: false,
+				ResultAttempt:      mo.None[int64](),
 
 				State:       turnState,
 				LocalID:     "sf-1",

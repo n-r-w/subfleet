@@ -24,7 +24,7 @@ func TestMisplacedOwnerToken(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionReader(ctrl)
 	live := NewMockLiveObserver(ctrl)
-	svc := New(repo, live, nil, time.Now)
+	svc := New(repo, nil, live, nil, time.Now)
 	repo.EXPECT().ReadSessions(gomock.Any(), "owner", credential).Return(nil, nil)
 
 	// Act by looking up the misplaced credential.
@@ -43,7 +43,7 @@ func TestStatusOverlaysLiveFault(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionReader(ctrl)
 	live := NewMockLiveObserver(ctrl)
-	svc := New(repo, live, nil, time.Now)
+	svc := New(repo, nil, live, nil, time.Now)
 	turnState := execution.State{
 		StoppedBy:     mo.None[string](),
 		CandidateStop: mo.None[string](),
@@ -61,7 +61,9 @@ func TestStatusOverlaysLiveFault(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	view := delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",

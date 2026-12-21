@@ -275,6 +275,8 @@ func (a *actor) backendLoss(ctx context.Context, code string, kind execution.Eve
 	stopping := a.release != nil && a.release.reason == releaseStop
 	if stopping {
 		a.release.loss = joinDistinct(a.release.loss, cause)
+		// A loss observed in the drain is already known when its failure is committed.
+		a.release.consumeOnCommit = false
 	}
 	defer a.detach()
 	if a.startReply != nil && a.view.Attempt.Pending() && a.view.Status != execution.Starting {

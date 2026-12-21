@@ -89,7 +89,9 @@ func TestServiceDelegation(t *testing.T) {
 			Failure:    mo.None[execution.FailureError](),
 		}
 		views := []delegation.View{{
-			ResultAttempt: mo.None[int64](),
+			Delivered:          false,
+			CandidateDelivered: false,
+			ResultAttempt:      mo.None[int64](),
 
 			State:       turnState,
 			LocalID:     "local-1",
@@ -133,7 +135,6 @@ func TestServiceDelegation(t *testing.T) {
 		// Act by requesting just over the host ceiling.
 		_, err := m.service.WaitSubagents(t.Context(), caller, mcpcontroller.WaitRequest{
 			LocalIDs: []string{"local-1"},
-			Any:      false,
 			Timeout:  mo.Some(150*time.Second + time.Nanosecond),
 		}, nil)
 
@@ -147,7 +148,6 @@ func TestServiceDelegation(t *testing.T) {
 		m := newTestMocks(t)
 		req := mcpcontroller.WaitRequest{
 			LocalIDs: []string{"local-1"},
-			Any:      false,
 			Timeout:  mo.None[time.Duration](),
 		}
 		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds.Credentials).Return(actor, nil)
@@ -155,7 +155,6 @@ func TestServiceDelegation(t *testing.T) {
 		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), Invocation{
 			Tool:     delegation.Wait,
 			LocalIDs: req.LocalIDs,
-			Any:      req.Any,
 			Timeout:  30 * time.Minute,
 		}).
 			Do(func(_ context.Context, _ CallOwner, id string, _ Invocation) { invocationID = id })
@@ -167,7 +166,6 @@ func TestServiceDelegation(t *testing.T) {
 		m.signals.EXPECT().CallCommitted("orch-1").Times(2)
 		m.status.EXPECT().Wait(gomock.Any(), "orch-1", WaitRequest{
 			LocalIDs: req.LocalIDs,
-			Any:      req.Any,
 			Timeout:  30 * time.Minute,
 		}, gomock.Not(gomock.Nil())).
 			DoAndReturn(func(
@@ -197,9 +195,12 @@ func TestServiceDelegation(t *testing.T) {
 					Failure:    mo.None[execution.FailureError](),
 				}
 				return WaitResult{
-					TimedOut: false,
+					InactiveLocalIDs: nil,
+					TimedOut:         false,
 					Results: []delegation.View{{
-						ResultAttempt: mo.None[int64](),
+						Delivered:          false,
+						CandidateDelivered: false,
+						ResultAttempt:      mo.None[int64](),
 
 						State:       turnState,
 						LocalID:     "local-1",
@@ -295,14 +296,12 @@ func TestServiceDelegation(t *testing.T) {
 				m := newTestMocks(t)
 				req := mcpcontroller.WaitRequest{
 					LocalIDs: []string{"local-1"},
-					Any:      false,
 					Timeout:  mo.Some(time.Second),
 				}
 				m.orchestrators.EXPECT().VerifyOrchestrator(ctx, creds.Credentials).Return(actor, nil)
 				m.calls.EXPECT().BeginCall(ctx, gomock.Any(), gomock.Any(), gomock.Any())
 				m.status.EXPECT().Wait(ctx, "orch-1", WaitRequest{
 					LocalIDs: req.LocalIDs,
-					Any:      req.Any,
 					Timeout:  time.Second,
 				}, gomock.Nil()).DoAndReturn(
 					func(_ context.Context, _ string, _ WaitRequest, _ func(context.Context, WaitProgress)) (WaitResult, error) {

@@ -557,6 +557,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 		}
 		statusSvc.EXPECT().Status(gomock.Any(), "orch-1", "").Return([]delegation.View{
 			{
+				Delivered: false, CandidateDelivered: false,
 				ResultAttempt: mo.None[int64](),
 
 				State:       runningState,
@@ -565,6 +566,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 				Description: "running task",
 			},
 			{
+				Delivered: false, CandidateDelivered: false,
 				ResultAttempt: mo.None[int64](),
 
 				State:       suspendedState,
@@ -573,6 +575,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 				Description: "suspended task",
 			},
 			{
+				Delivered: false, CandidateDelivered: false,
 				ResultAttempt: mo.None[int64](),
 
 				State:       failedState,
@@ -755,6 +758,7 @@ func TestRestoreMainAndDelegated(t *testing.T) {
 			}
 			statusSvc.EXPECT().Status(gomock.Any(), "orch-del", "").Return([]delegation.View{
 				{
+					Delivered: false, CandidateDelivered: false,
 					ResultAttempt: mo.None[int64](),
 
 					State:       childState,

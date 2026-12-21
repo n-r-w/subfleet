@@ -41,11 +41,13 @@ func TestForgetTasksDeliversEachBatch(t *testing.T) {
 		Active:     mo.None[chat.Action](),
 	})
 	svc.PublishFault(delegation.View{
-		State:         execution.Reserve("sf-1"),
-		ResultAttempt: mo.None[int64](),
-		LocalID:       "",
-		Agent:         "",
-		Description:   "",
+		Delivered:          false,
+		CandidateDelivered: false,
+		State:              execution.Reserve("sf-1"),
+		ResultAttempt:      mo.None[int64](),
+		LocalID:            "",
+		Agent:              "",
+		Description:        "",
 	})
 	svc.SetAttachHint("sf-1", execution.AttachHint{
 		SocketPath: "/fixture.sock",

@@ -68,7 +68,7 @@ func TestRetainedStop(t *testing.T) {
 		member := admitted.Members[0]
 		stopped := inputUpdate(session)
 		stopped.Event = execution.TurnFinished
-		stopped.View.State = stopped.View.Stop(execution.Error)
+		stopped.View = stopped.View.Stop(execution.Error)
 		stopped.View.StoppedBy = mo.Some(branch.User)
 		if mode != "unverified" {
 			stopped.DriverState.Runtime = mo.Some(`{"resource":"retained"}`)
@@ -159,6 +159,7 @@ func checkInterruptedCandidate(
 		view = accepted.View
 	} else {
 		done, _ := answerFirstPrompt(t, repo, view, mo.Some(`{"resource":"retained"}`))
+		require.NoError(t, repo.ConsumeDelivery(ctx, view.ID, 1, time.Now()))
 		view = done.View
 	}
 	view.State = view.Admit()
@@ -261,12 +262,11 @@ func checkInterruptedCandidate(
 	require.Equal(t, branch.Stopped, member.Disposition)
 	require.Equal(t, mo.Some(branch.User), member.StoppedBy)
 	require.False(t, member.Retained)
-	parent := status.New(reads, signals, svc.Shutdown(), time.Now)
+	parent := status.New(reads, repo, signals, svc.Shutdown(), time.Now)
 	state, err := parent.Status(ctx, target.Task, view.LocalID)
 	require.NoError(t, err)
 	wait, err := parent.Wait(ctx, target.Task, mcp.WaitRequest{
 		LocalIDs: []string{view.LocalID},
-		Any:      false,
 		Timeout:  time.Second,
 	}, nil)
 	require.NoError(t, err)

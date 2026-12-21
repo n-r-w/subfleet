@@ -7,8 +7,10 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/activity"
+	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 )
 
 // AdmitAttempt fences a follow-up before preparation, without publishing an input or changing the result.
@@ -20,6 +22,14 @@ func (s *Service) AdmitAttempt(
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
 		if err := sessionFence(ctx, tx, state.ID); err != nil {
 			return err
+		}
+		const current = "SELECT " + viewrow.Columns + viewrow.CurrentResult + " WHERE s.id=?"
+		view, err := viewrow.Scan(tx.QueryRowContext(ctx, current, state.ID))
+		if err != nil {
+			return fmt.Errorf("read current result before admitting attempt: %w", err)
+		}
+		if view.Current().DeliverableForWait() {
+			return delegation.UnreadResult.WithDiagnostic("session has an unread result")
 		}
 		result, err := tx.ExecContext(
 			ctx,

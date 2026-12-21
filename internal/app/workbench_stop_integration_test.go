@@ -215,9 +215,20 @@ func checkStop(
 		request.SessionId = &target
 		request.ScopeToken = preview(&target).ScopeToken
 		confirmStop(t, ctx, c, request, false)
+		// Act by attempting a follow-up before the operator's stop has been observed.
+		unread, err := session.CallTool(ctx, &mcp.CallToolParams{
+			Name: "subagent_send", Meta: nil, InputResponses: nil, RequestState: "",
+			Arguments: map[string]any{"orchestrator_token": "managed", "session_id": "sf-1", "message": "follow-up"},
+		})
+		// Assert the send is rejected and the stop remains visible to exactly one wait.
+		require.NoError(t, err)
+		require.True(t, unread.IsError)
 		args := map[string]any{"orchestrator_token": "managed", "session_ids": []string{"sf-1"}}
 		result := callMCPTool(t, ctx, session, "subagent_wait", args)
 		require.Equal(t, "user", result["results"].([]any)[0].(map[string]any)["stopped_by"])
+		replayed := callMCPTool(t, ctx, session, "subagent_wait", args)
+		require.Empty(t, replayed["results"])
+		require.Equal(t, []any{"sf-1"}, replayed["inactive_session_ids"])
 		require.EqualValues(t, 1, preview(nil).Descendants)
 		callMCPTool(
 			t,

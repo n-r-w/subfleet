@@ -40,7 +40,6 @@ const (
 	logKeyMessageLen     = "message_len"
 	logKeyLocalSessionID = "local_session_id"
 	logKeyLocalIDs       = "local_session_ids"
-	logKeyMode           = "mode"
 	logKeyTimeoutSeconds = "timeout_seconds"
 	logKeyError          = "error"
 
@@ -144,9 +143,6 @@ func callLogAttrs(ctx context.Context, in any) []slog.Attr {
 		}
 	case waitInput:
 		attrs = append(attrs, slog.Any(logKeyLocalIDs, v.IDs))
-		if v.Mode != nil {
-			attrs = append(attrs, slog.String(logKeyMode, *v.Mode))
-		}
 		if v.Seconds != nil {
 			attrs = append(attrs, slog.Float64(logKeyTimeoutSeconds, *v.Seconds))
 		}
@@ -250,6 +246,9 @@ func rejectionAgentAdvice(reason delegation.RejectionReason) string {
 		pendingMessage = "This message was not sent because a previous message is still pending. " +
 			"Use subagent_wait before sending again."
 
+		unreadResult = "This message was not sent because the session has an unread result. " +
+			"Call subagent_wait before sending a follow-up."
+
 		invalidSession = "This delegated session is unavailable. Ask the parent to check its status."
 		pendingSession = "Task acceptance is pending. Wait briefly, then retry this call."
 	)
@@ -270,6 +269,7 @@ func rejectionAgentAdvice(reason delegation.RejectionReason) string {
 		delegation.SendDeliveryUnknown:      uncertainSendAdvice,
 		delegation.StartOutcomeUnknown:      uncertainStartAdvice,
 		delegation.StopOutcomeUnknown:       uncertainStopAdvice,
+		delegation.UnreadResult:             unreadResult,
 	}
 	if reason == 0 || int(reason) >= len(advice) {
 		return callFailed

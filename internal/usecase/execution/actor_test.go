@@ -34,7 +34,9 @@ func TestRejectedAdmission(t *testing.T) {
 		NonResumable: false,
 	})
 	a, repo, _ := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       state,
 		LocalID:     "sf-1",
@@ -71,7 +73,9 @@ func TestPendingShutdown(t *testing.T) {
 		NonResumable: false,
 	}).Admit()
 	a, repo, reply := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       state,
 		LocalID:     "sf-1",
@@ -99,7 +103,9 @@ func TestLateCompletionAfterNewAdmission(t *testing.T) {
 	// Arrange an old preparation refusal on the same handle as a newer candidate.
 	state := execution.Reserve("sf-7").BeginTurn()
 	a, repo, _ := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       state,
 		LocalID:     "sf-1",
@@ -157,7 +163,9 @@ func TestRefusalWriteFaultKeepsCertainty(t *testing.T) {
 	a, repo, reply := newFaultActor(
 		t,
 		delegation.View{
-			ResultAttempt: mo.None[int64](),
+			Delivered:          false,
+			CandidateDelivered: false,
+			ResultAttempt:      mo.None[int64](),
 
 			State:       turnState,
 			LocalID:     "sf-1",
@@ -206,7 +214,9 @@ func TestExitWriteFaultKeepsCommittedOutcome(t *testing.T) {
 	a, repo, _ := newFaultActor(
 		t,
 		delegation.View{
-			ResultAttempt: mo.None[int64](),
+			Delivered:          false,
+			CandidateDelivered: false,
+			ResultAttempt:      mo.None[int64](),
 
 			State:       turnState,
 			LocalID:     "sf-1",
@@ -258,7 +268,9 @@ func TestAcknowledgmentCommitWinsSubmissionDeadline(t *testing.T) {
 	a, repo, reply := newFaultActor(
 		t,
 		delegation.View{
-			ResultAttempt: mo.None[int64](),
+			Delivered:          false,
+			CandidateDelivered: false,
+			ResultAttempt:      mo.None[int64](),
 
 			State:       turnState,
 			LocalID:     "sf-1",
@@ -320,7 +332,9 @@ func TestOverlapPublishesOnlyCommittedDecision(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	view := delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -398,7 +412,9 @@ func TestOverlapWriteFaultPreservesOriginalDiagnostics(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, reply := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -501,7 +517,9 @@ func TestWriteFaultSeparatesCurrentTurnAndCandidate(t *testing.T) {
 				turnState.Response = mo.Some("settled answer")
 			}
 			a, repo, reply := newFaultActor(t, delegation.View{
-				ResultAttempt: mo.None[int64](),
+				Delivered:          false,
+				CandidateDelivered: false,
+				ResultAttempt:      mo.None[int64](),
 
 				State:       turnState,
 				LocalID:     "sf-1",
@@ -574,7 +592,9 @@ func TestLossSeparatesActiveTurnAndPendingCandidate(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, reply := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -622,7 +642,9 @@ func TestNonResumableSettlementTransitionsToErrorAndDetaches(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -699,7 +721,9 @@ func TestSettledTurnFailureLogsStructuredCause(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -762,7 +786,9 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		Failure:    mo.None[execution.FailureError](),
 	}
 	a, repo, _ := newFaultActor(t, delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -836,11 +862,13 @@ func TestActorLifecycleLogsStructuredContext(t *testing.T) {
 		MayHaveEffects: false,
 	})
 	a.release = &releaseRequest{
-		lateHandle: nil,
-		reason:     releaseIdle,
-		reply:      nil,
-		loss:       nil,
-		writeFault: nil,
+		consumeOnCommit: false,
+		consumed:        false,
+		lateHandle:      nil,
+		reason:          releaseIdle,
+		reply:           nil,
+		loss:            nil,
+		writeFault:      nil,
 	}
 	a.finishRelease(t.Context(), workerResult{
 		attemptID: a.view.Version.AttemptID,

@@ -55,7 +55,9 @@ func makeSessionView(
 		Failure:    failure,
 	}
 	return delegation.View{
-		ResultAttempt: mo.None[int64](),
+		ResultAttempt:      mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
 
 		State:       turnState,
 		LocalID:     localID,

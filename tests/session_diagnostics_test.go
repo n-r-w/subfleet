@@ -89,7 +89,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			)
 			t.Cleanup(func() { require.NoError(t, sessions.Close(t.Context())) })
 			orchestrators := orchestrator.New(registration.New(db), dirs, observations, time.Now)
-			statusSvc := statusuc.New(queries, observations, sessions.Shutdown(), time.Now)
+			statusSvc := statusuc.New(queries, repo, observations, sessions.Shutdown(), time.Now)
 			access := mo.None[string]()
 			token, _, err := orchestrators.Initialize(setup, access, mo.None[string]())
 			require.NoError(t, err)

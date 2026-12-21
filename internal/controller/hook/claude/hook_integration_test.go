@@ -268,7 +268,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 		map[driver.Kind]executionuc.Driver{},
 	)
 	orchestrators := orchestratoruc.New(registration.New(db), dirs, observations, time.Now)
-	statusSvc := statusuc.New(queries, observations, sessions.Shutdown(), time.Now)
+	statusSvc := statusuc.New(queries, repo, observations, sessions.Shutdown(), time.Now)
 	hooks := hookuc.New(agents, orchestrators, statusSvc, workflows)
 
 	var reqCount atomic.Int64
@@ -648,6 +648,7 @@ func TestClaudeHookDelegatedSessionsAndFailOpen(t *testing.T) {
 	acceptedView.Status = execution.Running
 	acceptedView.Version.Revision++
 	_, err = h.repo.CommitTurn(t.Context(), executionuc.TurnUpdate{
+		ConsumeDelivery:   false,
 		FailedAssignment:  mo.None[string](),
 		View:              acceptedView,
 		Event:             execution.TurnAccepted,

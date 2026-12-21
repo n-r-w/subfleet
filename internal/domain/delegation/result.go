@@ -28,9 +28,11 @@ func (v View) CurrentWithFault(snapshot mo.Option[View], includeSettled bool) (V
 	current.Status = fault.Status
 	if current.Outcome.IsNone() {
 		current.Outcome = mo.Some(execution.Failed)
-		// A running prompt keeps its owner across a refused steer. Only an
-		// unaccepted candidate has no visible owner and uses the admission.
-		current.ResultAttempt = mo.Some(current.ResultAttempt.OrElse(v.Version.AttemptID))
+		// Recovery settles queued steering on the candidate and a refused steer on the running prompt.
+		if v.Attempt == execution.Queued || current.ResultAttempt.IsNone() {
+			current.ResultAttempt = mo.Some(v.Version.AttemptID)
+			current.Delivered = v.CandidateDelivered
+		}
 	}
 	return current, true
 }
@@ -40,12 +42,14 @@ func (v View) Current() View {
 	switch {
 	case v.CandidateStop.IsSome():
 		v.ResultAttempt = mo.Some(v.Version.AttemptID)
+		v.Delivered = v.CandidateDelivered
 		v.StoppedBy = v.CandidateStop
 		v.Outcome = mo.Some(execution.Stopped)
 		v.Response = mo.None[string]()
 		v.Failure = mo.None[execution.FailureError]()
 	case v.Version.AttemptID > 1 && v.Attempt.Pending() && v.Outcome.IsSome():
 		v.ResultAttempt = mo.None[int64]()
+		v.Delivered = false
 		v.Status = execution.Starting
 		v.Outcome = mo.None[execution.Outcome]()
 		v.Response = mo.None[string]()
@@ -54,6 +58,12 @@ func (v View) Current() View {
 	}
 	return v
 }
+
+// InactiveForWait reports that the visible outcome was already delivered.
+func (v View) InactiveForWait() bool { return v.Outcome.IsSome() && v.Delivered }
+
+// DeliverableForWait reports that the visible outcome can still be delivered.
+func (v View) DeliverableForWait() bool { return v.Outcome.IsSome() && !v.Delivered }
 
 // WaitResponse returns an answer only for a completed prompt, including a recorded empty answer.
 func (v View) WaitResponse() mo.Option[string] {

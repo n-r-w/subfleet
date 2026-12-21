@@ -43,7 +43,7 @@ type Action struct {
 	TargetPrompt, TargetSeq, TargetCursor mo.Option[int64]
 	// Targets lists the resolved sessions monitored by a wait action.
 	Targets []Target
-	// Any reports whether a wait action returns as soon as any single target settles.
+	// Any is retained as false until the operator contract removes it.
 	Any bool
 	// Timeout bounds how long a wait action blocks before returning.
 	Timeout time.Duration
@@ -66,6 +66,8 @@ type Target struct {
 	Attempt mo.Option[int64]
 	// Outcome holds the terminal outcome returned by the wait for this target.
 	Outcome mo.Option[execution.Outcome]
+	// Inactive reports that the wait observed no running task or unread outcome.
+	Inactive bool
 	// StoppedBy identifies the requester that stopped the target; Diagnostic preserves failure detail.
 	StoppedBy, Diagnostic mo.Option[string]
 }

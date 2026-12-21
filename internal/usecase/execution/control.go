@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 
@@ -78,17 +79,36 @@ func (c command) isStop() bool {
 	return c.kind == stopCommand || c.kind == lifecycleStopCommand
 }
 
-// finishColdStop returns the saved result without acquiring a backend.
-func (c command) finishColdStop(view delegation.View) error {
-	outcome, ok := view.Current().Outcome.Get()
+// shouldConsumeStopOutcome restricts stop-time delivery to outcomes reported to the parent.
+func shouldConsumeStopOutcome(stoppedBy string, outcome execution.Outcome) bool {
+	return stoppedBy == branch.Parent && (outcome == execution.Stopped || outcome == execution.Failed)
+}
+
+// consumeStopOutcome records the delivery of an already-settled outcome.
+func (s *Service) consumeStopOutcome(ctx context.Context, current delegation.View) error {
+	if current.Delivered {
+		return nil
+	}
+	attempt, ok := current.ResultAttempt.Get()
 	if !ok {
-		return fmt.Errorf("session %q has no owned handle", view.LocalID)
+		return fmt.Errorf("session %q has a stop outcome without an owning attempt", current.LocalID)
 	}
-	c.reply <- commandResult{
-		outcome: outcome,
-		err:     nil,
+	return s.repo.ConsumeDelivery(ctx, current.ID, attempt, time.Now())
+}
+
+// finishColdStop returns the saved result without acquiring a backend.
+func (s *Service) finishColdStop(ctx context.Context, cmd command, view delegation.View) (execution.Outcome, error) {
+	current := view.Current()
+	outcome, ok := current.Outcome.Get()
+	if !ok {
+		return "", fmt.Errorf("session %q has no owned handle", view.LocalID)
 	}
-	return nil
+	if cmd.kind == stopCommand && shouldConsumeStopOutcome(cmd.stoppedBy, outcome) {
+		if err := s.consumeStopOutcome(ctx, current); err != nil {
+			return "", err
+		}
+	}
+	return outcome, nil
 }
 
 // Send acknowledges a follow-up only after the backend accepts it durably.
@@ -128,9 +148,12 @@ func (s *Service) control(
 		if len(views) == 0 {
 			return "", delegation.UnknownOwnedSession(localID)
 		}
-		wait, enqueueErr := s.enqueue(ctx, observed, views[0], cmd)
+		wait, cold, enqueueErr := s.enqueue(ctx, observed, views[0], cmd)
 		if enqueueErr != nil {
 			return "", enqueueErr
+		}
+		if view, ok := cold.Get(); ok {
+			return s.finishColdStop(ctx, cmd, view)
 		}
 		wake, retry := wait.Get()
 		if !retry {
@@ -152,27 +175,27 @@ func (s *Service) enqueue(
 	observed <-chan struct{},
 	view delegation.View,
 	cmd command,
-) (mo.Option[<-chan struct{}], error) {
+) (wait mo.Option[<-chan struct{}], cold mo.Option[delegation.View], err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
-		return mo.None[<-chan struct{}](), errClosing
+		return mo.None[<-chan struct{}](), mo.None[delegation.View](), errClosing
 	}
-	if err := ctx.Err(); err != nil {
-		return mo.None[<-chan struct{}](), err
+	if cancelErr := ctx.Err(); cancelErr != nil {
+		return mo.None[<-chan struct{}](), mo.None[delegation.View](), cancelErr
 	}
 	a := s.resident[view.ID]
 	if a == nil {
 		if observed != s.registryChanged {
 			// A prior actor may have committed between the read and its eviction.
-			return mo.Some(observed), nil
+			return mo.Some(observed), mo.None[delegation.View](), nil
 		}
 		if view.Status == execution.Starting && len(s.inFlight) != 0 {
 			// The reservation can become readable just before Start installs its actor.
-			return mo.Some[<-chan struct{}](s.registryChanged), nil
+			return mo.Some[<-chan struct{}](s.registryChanged), mo.None[delegation.View](), nil
 		}
 		if cmd.isStop() && !view.HasRuntime {
-			return mo.None[<-chan struct{}](), cmd.finishColdStop(view)
+			return mo.None[<-chan struct{}](), mo.Some(view), nil
 		}
 		a = newActor(s, view)
 		s.resident[view.ID] = a
@@ -186,14 +209,14 @@ func (s *Service) enqueue(
 		a.cancelLoad()
 		delete(s.resident, view.ID)
 		s.signalRegistryLocked()
-		return mo.None[<-chan struct{}](), cmd.finishColdStop(a.view)
+		return mo.None[<-chan struct{}](), mo.Some(a.view), nil
 	}
 	a.pending = append(a.pending, cmd)
 	select {
 	case a.wake <- struct{}{}:
 	default:
 	}
-	return mo.None[<-chan struct{}](), nil
+	return mo.None[<-chan struct{}](), mo.None[delegation.View](), nil
 }
 
 // loadCold restores the saved launch after the actor owns its command mailbox.

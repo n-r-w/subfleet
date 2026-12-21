@@ -2,11 +2,29 @@ package status
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=status -build_constraint=!integration . SessionReader,LiveObserver
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=status -build_constraint=!integration . SessionReader,LiveObserver,DeliveryClaimer
+
+// ErrClaimContended reports that a competing observer delivered part of the batch.
+var ErrClaimContended = errors.New("wait delivery claim contended")
+
+// DeliveryClaim identifies the durable attempt owning one visible outcome.
+type DeliveryClaim struct {
+	// SessionID identifies the session globally.
+	SessionID string
+	// AttemptID identifies the result within the session.
+	AttemptID int64
+}
+
+// DeliveryClaimer records an entire batch or returns an error without delivering any part of it.
+type DeliveryClaimer interface {
+	ClaimDeliveries(ctx context.Context, claims []DeliveryClaim, at time.Time) error
+}
 
 // SessionReader reads committed owner-scoped session snapshots.
 type SessionReader interface {

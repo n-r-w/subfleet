@@ -41,6 +41,7 @@ type TurnUpdate struct {
 	EventPromptNumber int64                             // Prompt number to which this event is attributed.
 	At                time.Time                         // Timestamp when the update was created.
 	StartedAt         time.Time                         // Timestamp when the active turn started.
+	ConsumeDelivery   bool                              // Whether this stop-owned outcome is delivered in the same commit.
 }
 
 // RecordsResult reports whether this update closes a prompt with a terminal result.

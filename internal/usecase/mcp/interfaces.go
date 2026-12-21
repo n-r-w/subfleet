@@ -30,8 +30,6 @@ type Invocation struct {
 	Tool string
 	// LocalIDs lists the caller-local session IDs targeted by the call.
 	LocalIDs []string
-	// Any reports whether a wait call returns on the first settled session.
-	Any bool
 	// Timeout is the effective wait duration, if applicable.
 	Timeout time.Duration
 }
@@ -231,8 +229,6 @@ type StartRequest struct {
 type WaitRequest struct {
 	// LocalIDs lists the caller-local session IDs to observe.
 	LocalIDs []string
-	// Any reports whether to return as soon as any selected session settles.
-	Any bool
 	// Timeout bounds how long to wait for settlement.
 	Timeout time.Duration
 }
@@ -251,4 +247,6 @@ type WaitResult struct {
 	TimedOut bool
 	// Results contains the observed status views for the waited sessions.
 	Results []delegation.View
+	// InactiveLocalIDs lists inactive targets in request order.
+	InactiveLocalIDs []string
 }

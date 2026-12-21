@@ -33,17 +33,15 @@ const (
 	// statusDescription clarifies that subagent_status returns metadata rather than responses.
 	statusDescription = "Show summary status and outcome for one session or all your sessions. " +
 		"Does not return subagent responses; use subagent_wait to wait for and read results."
-	// waitDescription explains subagent_wait modes, stop handling, and retry guidance.
-	waitDescription = "Wait for results from one or more subagents. " +
-		"Do not retry work with stopped_by=user unless the operator asks. " +
-		"Already-finished sessions return immediately, so after a timeout or a mode=any return, " +
-		"pass only the remaining session_ids. Do not poll subagent_status or other tools."
+	// waitDescription explains incremental delivery and how to continue waiting.
+	waitDescription = "Wait until at least one requested active session settles, then return all available results. " +
+		"Each result is returned once. Inactive sessions do not block the wait. " +
+		"Wait again only for sessions still running; do not poll other tools. " +
+		"Do not retry work stopped by the user unless the operator asks."
 	// waitTimeoutProperty is the duration argument advertised per caller.
 	waitTimeoutProperty = "timeout_seconds"
-	// waitAll waits for every requested session to settle.
-	waitAll = "all"
-	// waitAny returns as soon as at least one requested session settles.
-	waitAny = "any"
+	// waitInactiveNotice explains why inactive targets will not return another result.
+	waitInactiveNotice = "Inactive sessions have no running task and no unread result; no response will arrive."
 )
 
 // startInput is the public first-turn request.
@@ -114,7 +112,6 @@ const waitInputSchema = `{
   "properties": {
     "orchestrator_token": {"type": "string", "description": "Orchestrator token from init or session context."},
     "session_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "One or more subagent session IDs under this orchestrator_token."},
-    "mode": {"type": "string", "enum": ["all", "any"], "default": "all", "description": "all (default): wait until every requested session finishes; any: return as soon as at least one is finished (may return multiple finished results)."},
     "timeout_seconds": {"type": "number", "exclusiveMinimum": 0}
   }
 }`
@@ -161,8 +158,6 @@ type waitInput struct {
 	discoveryInput
 	// IDs lists the caller-scoped session identifiers to wait on.
 	IDs []string `json:"session_ids"`
-	// Mode optionally selects "all" or "any".
-	Mode *string `json:"mode,omitempty"`
 	// Seconds optionally overrides the default wait timeout.
 	Seconds *float64 `json:"timeout_seconds,omitempty"`
 }
@@ -170,10 +165,9 @@ type waitInput struct {
 // validate interprets MCP wait options before converting seconds to a duration.
 func (in waitInput) validate() (WaitRequest, error) {
 	const (
-		emptyIDs    invalidToolArgumentError = "session_ids must not be empty"
-		blankID     invalidToolArgumentError = "session_ids must not contain blank IDs"
-		invalidMode invalidToolArgumentError = "mode must be all or any"
-		badTimeout  invalidToolArgumentError = "timeout_seconds is out of range. " +
+		emptyIDs   invalidToolArgumentError = "session_ids must not be empty"
+		blankID    invalidToolArgumentError = "session_ids must not contain blank IDs"
+		badTimeout invalidToolArgumentError = "timeout_seconds is out of range. " +
 			"Use a representable positive number of seconds or omit it for the default."
 	)
 	if len(in.IDs) == 0 {
@@ -183,13 +177,6 @@ func (in waitInput) validate() (WaitRequest, error) {
 		if strings.TrimSpace(id) == "" {
 			return WaitRequest{}, blankID
 		}
-	}
-	mode := waitAll
-	if in.Mode != nil {
-		mode = *in.Mode
-	}
-	if mode != waitAll && mode != waitAny {
-		return WaitRequest{}, invalidMode
 	}
 	var timeout mo.Option[time.Duration]
 	if in.Seconds != nil {
@@ -203,7 +190,6 @@ func (in waitInput) validate() (WaitRequest, error) {
 	}
 	return WaitRequest{
 		LocalIDs: in.IDs,
-		Any:      mode == waitAny,
 		Timeout:  timeout,
 	}, nil
 }
@@ -214,6 +200,10 @@ type waitOutput struct {
 	TimedOut bool `json:"timed_out,omitempty"`
 	// Results holds the finished session outputs observed so far.
 	Results []turnOutput `json:"results"`
+	// InactiveSessionIDs lists targets that have no running task or unread outcome.
+	InactiveSessionIDs []string `json:"inactive_session_ids,omitempty"`
+	// Notice explains the inactive state when any target is inactive.
+	Notice string `json:"notice,omitempty"`
 }
 
 // turnOutput includes the unmodified answer only for completed tasks, even when it is empty.
@@ -350,8 +340,13 @@ func (s *Service) waitTurns(
 		return waitOutput{}, err
 	}
 	out := waitOutput{
-		TimedOut: result.TimedOut,
-		Results:  make([]turnOutput, 0, len(result.Results)),
+		TimedOut:           result.TimedOut,
+		Results:            make([]turnOutput, 0, len(result.Results)),
+		InactiveSessionIDs: result.InactiveLocalIDs,
+		Notice:             "",
+	}
+	if len(out.InactiveSessionIDs) != 0 {
+		out.Notice = waitInactiveNotice
 	}
 	for i := range result.Results {
 		out.Results = append(out.Results, formatWaitTurn(&result.Results[i]))

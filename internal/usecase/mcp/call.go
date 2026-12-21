@@ -26,7 +26,6 @@ func invocation(tool string) Invocation {
 	return Invocation{
 		Tool:     tool,
 		LocalIDs: nil,
-		Any:      false,
 		Timeout:  0,
 	}
 }

@@ -14,6 +14,7 @@ package execution
 import (
 	context "context"
 	reflect "reflect"
+	time "time"
 
 	branch "github.com/n-r-w/subfleet/internal/domain/branch"
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
@@ -80,6 +81,20 @@ func (mr *MockSessionRepositoryMockRecorder) CommitTurn(ctx, update any, followi
 	mr.mock.ctrl.T.Helper()
 	varargs := append([]any{ctx, update}, following...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CommitTurn", reflect.TypeOf((*MockSessionRepository)(nil).CommitTurn), varargs...)
+}
+
+// ConsumeDelivery mocks base method.
+func (m *MockSessionRepository) ConsumeDelivery(ctx context.Context, sessionID string, attemptID int64, at time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ConsumeDelivery", ctx, sessionID, attemptID, at)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ConsumeDelivery indicates an expected call of ConsumeDelivery.
+func (mr *MockSessionRepositoryMockRecorder) ConsumeDelivery(ctx, sessionID, attemptID, at any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConsumeDelivery", reflect.TypeOf((*MockSessionRepository)(nil).ConsumeDelivery), ctx, sessionID, attemptID, at)
 }
 
 // CreateSession mocks base method.

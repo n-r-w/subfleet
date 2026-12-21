@@ -15,10 +15,11 @@ const (
 	toolStop = "subagent_stop"
 	// sendDescription summarizes subagent_send usage and lost-response recovery.
 	sendDescription = "Send a follow-up message to an idle, suspended, or running session in the background; " +
-		"use subagent_wait for the new result. " +
+		"Read any unread result with subagent_wait before sending a follow-up. Running sessions can be steered. " +
 		"If this call's response is lost, repeat only if you can confirm the message was not processed."
 	// stopDescription summarizes subagent_stop behavior and session reuse after stopping.
 	stopDescription = "Stop work in a subagent session and return its outcome without response text. " +
+		"A successful stop consumes stopped or failed outcomes; use subagent_wait for an unread completed result. " +
 		"If this call's response is lost, check subagent_status. " +
 		"Stopped sessions remain available for follow-ups with subagent_send " +
 		"unless an error prevented clean release."

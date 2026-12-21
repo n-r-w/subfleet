@@ -11,6 +11,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/repository/activity"
+	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
@@ -105,7 +106,9 @@ func (s *Service) CreateSession(ctx context.Context, data executionuc.NewSession
 		}
 		run, assigned := data.Assignment.Get()
 		view = delegation.View{
-			ResultAttempt: mo.None[int64](),
+			ResultAttempt:      mo.None[int64](),
+			Delivered:          false,
+			CandidateDelivered: false,
 
 			State:       execution.Reserve(globalID),
 			LocalID:     localID,
@@ -279,7 +282,24 @@ func (s *Service) commitUpdate(ctx context.Context, tx *sql.Tx, update execution
 	if attemptErr := advanceAttempt(ctx, tx, view.State, seq); attemptErr != nil {
 		return 0, attemptErr
 	}
-	return seq, nil
+	return seq, consumeTurnDelivery(ctx, tx, update, ms)
+}
+
+// consumeTurnDelivery records delivery in the settlement transaction, using the same prompt owner as reads.
+func consumeTurnDelivery(ctx context.Context, tx *sql.Tx, update executionuc.TurnUpdate, ms int64) error {
+	if !update.ConsumeDelivery {
+		return nil
+	}
+	view := update.View
+	attempt := view.Version.AttemptID
+	if view.CandidateStop.IsNone() {
+		const promptOwner = "SELECT " + viewrow.PromptAttempt + " FROM sessions s WHERE s.id=?"
+		if err := tx.QueryRowContext(ctx, promptOwner, view.ID).Scan(&attempt); err != nil {
+			return fmt.Errorf("resolve stop result owner: %w", err)
+		}
+	}
+	_, err := markAttemptDelivered(ctx, tx, view.ID, attempt, ms)
+	return err
 }
 
 // appendResult records the terminal outcome and closes any unaccepted assignment.

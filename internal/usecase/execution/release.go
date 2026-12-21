@@ -8,6 +8,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
@@ -24,11 +25,13 @@ const (
 
 // releaseRequest retains the command reply while cleanup runs independently.
 type releaseRequest struct {
-	lateHandle AgentHandle        // Acquired after the fence; only the release worker may use it.
-	reason     releaseReason      // Cause triggering handle teardown.
-	reply      chan commandResult // Caller reply channel for explicit stop requests.
-	loss       error              // Previously recorded handle loss cause.
-	writeFault error              // Storage error encountered during stop release.
+	lateHandle      AgentHandle        // Acquired after the fence; only the release worker may use it.
+	reason          releaseReason      // Cause triggering handle teardown.
+	reply           chan commandResult // Caller reply channel for explicit stop requests.
+	loss            error              // Previously recorded handle loss cause.
+	writeFault      error              // Storage error encountered during stop release.
+	consumeOnCommit bool               // Whether the release may deliver its terminal outcome atomically.
+	consumed        bool               // Whether a turn commit already delivered the release outcome.
 }
 
 // releaseHandle schedules interruption and cleanup of the exact owned handle.
@@ -92,6 +95,9 @@ func (a *actor) finishRelease(ctx context.Context, result workerResult) {
 	current := a.saved.Request.Epoch
 	a.detach()
 	a.handle = nil
+	// Known cleanup or observation errors prevent delivery in the settlement commit.
+	request.consumeOnCommit = request.reason == releaseStop && a.stoppedBy == branch.Parent &&
+		request.loss == nil && result.err == nil && result.closeErr == nil && a.storageFault() == nil
 	var drainErr error
 	if a.storageFault() == nil {
 		drainErr = a.applyDrain(ctx, current, result.drained)
@@ -108,11 +114,26 @@ func (a *actor) finishRelease(ctx context.Context, result workerResult) {
 			err = joinDistinct(err, cause)
 		}
 	} else {
-		detail := unreported(err, request.loss)
-		err = joinDistinct(err, a.commitRelease(ctx, request.reason, detail, result))
+		err = a.commitReleasedOutcome(ctx, request, err, result)
 	}
 	a.release = nil
 	a.reportRelease(ctx, request, err)
+}
+
+// commitReleasedOutcome persists release and consumes an already-settled outcome on a successful parent stop.
+func (a *actor) commitReleasedOutcome(
+	ctx context.Context, request *releaseRequest, cause error, result workerResult,
+) error {
+	detail := unreported(cause, request.loss)
+	err := joinDistinct(cause, a.commitRelease(ctx, request.reason, detail, result))
+	if err != nil || !request.consumeOnCommit || request.consumed {
+		return err
+	}
+	current := a.view.Current()
+	if shouldConsumeStopOutcome(a.stoppedBy, current.Outcome.OrEmpty()) {
+		return a.manager.consumeStopOutcome(ctx, current)
+	}
+	return nil
 }
 
 // reportRelease replies only after final observations and disposition have committed.
@@ -279,7 +300,7 @@ func (a *actor) commitStop(ctx context.Context, status execution.Status, cause e
 		failure := a.turnFailure(execution.CodeTurn, cause)
 		return a.commitFailure(ctx, update.failed(status, failure), failure)
 	}
-	update.View.State = update.View.Stop(status)
+	update.View = update.View.Stop(status)
 	update.Detail = cause
 	if a.view.Attempt == execution.Queued {
 		return a.finishQueued(ctx, update, cause)

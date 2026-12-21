@@ -14,6 +14,10 @@ type View struct {
 	execution.State
 	// ResultAttempt owns the running prompt or visible result; Version fences the latest admission.
 	ResultAttempt mo.Option[int64]
+	// Delivered records whether the prompt owner was delivered to the parent.
+	Delivered bool
+	// CandidateDelivered records delivery of the latest admission independently of the prompt owner.
+	CandidateDelivered bool
 
 	// LocalID is the caller-local session identifier within the owning registration.
 	LocalID string
@@ -31,7 +35,31 @@ func (v View) AcceptPrompt(number int64) (View, int64, execution.EventKind) {
 	}
 	number = v.NextPrompt(number)
 	v.State = v.BeginTurn()
+	v.ResultAttempt = mo.Some(v.Version.AttemptID)
+	v.Delivered = false
+	v.CandidateDelivered = false
 	return v, number, event
+}
+
+// Fail settles an unfinished turn and assigns ownership if it never accepted a prompt.
+func (v View) Fail(status execution.Status, failure execution.FailureError) View {
+	v.State = v.State.Fail(status, failure)
+	return v.withSettledOwner()
+}
+
+// Stop settles an unfinished turn and assigns ownership if it never accepted a prompt.
+func (v View) Stop(status execution.Status) View {
+	v.State = v.State.Stop(status)
+	return v.withSettledOwner()
+}
+
+// withSettledOwner assigns an unacknowledged first result to its admission.
+func (v View) withSettledOwner() View {
+	if v.Outcome.IsSome() && v.ResultAttempt.IsNone() {
+		v.ResultAttempt = mo.Some(v.Version.AttemptID)
+		v.Delivered = v.CandidateDelivered
+	}
+	return v
 }
 
 // QueueSteering reserves a candidate number without transferring the active result.
@@ -59,6 +87,8 @@ func (v View) UnconfirmedSteering(cause error) (View, execution.EventKind) {
 	if v.Status != execution.Error {
 		v.Status = execution.Suspended
 	}
+	v.ResultAttempt = mo.Some(v.Version.AttemptID)
+	v.Delivered = false
 	v.Response = mo.None[string]()
 	if v.Outcome.OrEmpty() == execution.Stopped && cause == nil {
 		v.Attempt = execution.Canceled

@@ -92,6 +92,11 @@ func (a *actor) recordSubmissionFailure(ctx context.Context, failure execution.F
 	if requester != "" {
 		update.cancelCandidate(requester, a.turnKind == turnKindSteer)
 	}
+	if a.release != nil && a.release.reason == releaseStop && update.View.CandidateStop.OrEmpty() == branch.Parent {
+		// The canceled candidate becomes visible before the handle is closed.
+		update.ConsumeDelivery = true
+		update.View.CandidateDelivered = true
+	}
 	update.PaneScreen = paneScreen
 	if err := a.commit(ctx, update); err != nil {
 		return err
@@ -173,7 +178,7 @@ func (u TurnUpdate) followedBy(kind execution.EventKind) TurnUpdate {
 
 // failed gives a terminal update its failure and lifecycle state.
 func (u TurnUpdate) failed(status execution.Status, failure execution.FailureError) TurnUpdate {
-	u.View.State = u.View.Fail(status, failure)
+	u.View = u.View.Fail(status, failure)
 	return u
 }
 
@@ -181,6 +186,7 @@ func (u TurnUpdate) failed(status execution.Status, failure execution.FailureErr
 func newTurnUpdate(view delegation.View, number int64, startedAt time.Time, kind execution.EventKind) TurnUpdate {
 	view.Version.Revision++
 	update := TurnUpdate{
+		ConsumeDelivery:   false,
 		FailedAssignment:  mo.None[string](),
 		View:              view,
 		Event:             kind,
@@ -231,10 +237,15 @@ func (a *actor) writeFaults(update TurnUpdate, cause error) (current, reply exec
 	return current, reply, cause
 }
 
-// attribute records who stopped a turn when a terminal update ends as Stopped.
+// attribute records stop attribution and delivery on terminal updates.
 func (a *actor) attribute(u *TurnUpdate) {
 	if u.RecordsResult() && u.View.Outcome.OrEmpty() == execution.Stopped && a.stoppedBy != "" {
 		u.View.StoppedBy = mo.Some(a.stoppedBy)
+	}
+	if a.release != nil && a.release.consumeOnCommit && u.RecordsResult() &&
+		shouldConsumeStopOutcome(a.stoppedBy, u.View.Outcome.OrEmpty()) {
+		u.ConsumeDelivery = true
+		u.View.Delivered = true
 	}
 }
 
@@ -258,8 +269,14 @@ func (a *actor) commit(ctx context.Context, update TurnUpdate, following ...Turn
 		return err
 	}
 	a.rememberDriverState(update)
+	if a.release != nil && update.ConsumeDelivery {
+		a.release.consumed = true
+	}
 	for i := range following {
 		a.rememberDriverState(following[i])
+		if a.release != nil && following[i].ConsumeDelivery {
+			a.release.consumed = true
+		}
 	}
 	if len(following) != 0 {
 		update = following[len(following)-1]

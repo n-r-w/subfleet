@@ -57,7 +57,6 @@ func (s *Service) SendSubagent(
 	call, err := s.beginCall(ctx, &actor, creds.Binding, Invocation{
 		Tool:     delegation.Send,
 		LocalIDs: []string{localID},
-		Any:      false,
 		Timeout:  0,
 	})
 	if err != nil {
@@ -111,7 +110,6 @@ func (s *Service) WaitSubagents(
 	call, err := s.beginCall(ctx, &actor, creds.Binding, Invocation{
 		Tool:     delegation.Wait,
 		LocalIDs: req.LocalIDs,
-		Any:      req.Any,
 		Timeout:  timeout,
 	})
 	if err != nil {
@@ -127,7 +125,6 @@ func (s *Service) WaitSubagents(
 	}
 	result, err = s.status.Wait(ctx, call.Owner, WaitRequest{
 		LocalIDs: req.LocalIDs,
-		Any:      req.Any,
 		Timeout:  timeout,
 	}, progress)
 	if err != nil {

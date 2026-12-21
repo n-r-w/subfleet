@@ -5,6 +5,7 @@ package execution_test
 import (
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -63,7 +64,7 @@ func readHistory(t *testing.T, db *sql.DB) []schemaVersion {
 
 func requireAppliedMigrations(t *testing.T, history []schemaVersion) {
 	t.Helper()
-	const latest = 22
+	const latest = 23
 	require.Len(t, history, latest+1)
 	for id, version := range history {
 		require.Equal(t, schemaVersion{
@@ -328,6 +329,8 @@ func TestOpenUpgradesExecutionRevision(t *testing.T) {
 	require.Equal(t, "saved-backend-session", launch.Request.BackendID)
 	require.JSONEq(t, `{"selection":"original"}`, string(launch.Prepared.Snapshot))
 	require.True(t, launch.Accepted)
+	require.True(t, views[0].DeliverableForWait())
+	require.NoError(t, repo.ConsumeDelivery(t.Context(), views[0].ID, views[0].ResultAttempt.MustGet(), time.Now()))
 
 	// Act by attempting a follow-up against the upgraded snapshot.
 	admitted := views[0]
@@ -340,6 +343,67 @@ func TestOpenUpgradesExecutionRevision(t *testing.T) {
 	// Assert the next write continues the original history.
 	require.NoError(t, err)
 	require.Equal(t, int64(3), seq)
+}
+
+// TestMigration23CandidateStop keeps the stopped candidate authoritative over an unread legacy predecessor.
+func TestMigration23CandidateStop(t *testing.T) {
+	t.Parallel()
+	// Arrange a schema-22 conversation with an operator-stopped second attempt and old wait journal.
+	ctx := t.Context()
+	dir := t.TempDir()
+	writer := openMigrationDB(t, dir)
+	provider, err := goose.NewProvider(
+		goose.DialectSQLite3, writer, os.DirFS("../sqlite/migrations"), goose.WithDisableGlobalRegistry(true),
+	)
+	require.NoError(t, err)
+	_, err = provider.UpTo(ctx, 22)
+	require.NoError(t, err)
+	seedOrchestrator(t, writer, "orch-1", mo.None[string]())
+	seedOperatorSession(t, writer, "candidate", "orchestrator", "/project", execution.Suspended, time.UnixMilli(1))
+	_, err = writer.ExecContext(ctx, `UPDATE sessions SET outcome='completed',attempt_id=2,turn_started_at_ms=1,
+ execution_revision=2 WHERE id='candidate';
+ INSERT INTO execution_attempts(session_id,attempt_id,prompt_number,phase,stopped_by)
+ VALUES ('candidate',1,1,'acknowledged',NULL),('candidate',2,2,'canceled','user');
+ INSERT INTO turn_results(session_id,prompt_number,outcome,response,completed_at_ms,duration_ms)
+ VALUES ('candidate',1,'completed','old answer',2,1);
+ INSERT INTO managed_calls(id,owner,epoch,tool,wait_any) VALUES ('old-wait','orch-1',0,'subagent_wait',1);
+ INSERT INTO call_targets(call_id,ordinal,local_id,session_id) VALUES ('old-wait',0,'candidate','candidate')`)
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	// Act by upgrading and trying a follow-up before the old candidate has been delivered.
+	db, err := dbstate.New(ctx, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	reads := inspection.New(db.Reader)
+	repo := store.New(db, nil)
+	views, err := reads.ReadSessions(ctx, "orch-1", "candidate")
+	require.NoError(t, err)
+	require.Len(t, views, 1)
+	next := views[0].Admit()
+	err = repo.AdmitAttempt(ctx, next, 2, mo.None[string]())
+
+	// Assert the fresh delivery marker did not erase the old journal or treat the candidate as already read.
+	rejection, ok := errors.AsType[delegation.RejectionError](err)
+	require.True(t, ok)
+	require.Equal(t, delegation.UnreadResult, rejection.Reason())
+	var historicalInactive bool
+	require.NoError(t, db.Reader.QueryRowContext(ctx,
+		`SELECT inactive FROM call_targets WHERE call_id='old-wait'`).Scan(&historicalInactive))
+	require.False(t, historicalInactive)
+
+	// Act by explicitly stopping the already cold candidate as its parent, then admitting another follow-up.
+	svc := executionuc.New(repo, reads, nil, nil, nil, live.New(), nil)
+	outcome, err := svc.Stop(ctx, "orch-1", "candidate")
+	require.NoError(t, err)
+	require.Equal(t, execution.Stopped, outcome)
+	current, err := reads.ReadSessions(ctx, "orch-1", "candidate")
+	require.NoError(t, err)
+	require.Len(t, current, 1)
+	// Assert only the visible candidate was consumed; the unread hidden predecessor cannot block sends.
+	require.False(t, current[0].Delivered)
+	require.True(t, current[0].Current().InactiveForWait())
+	require.NoError(t, repo.AdmitAttempt(ctx, next, 2, mo.None[string]()))
 }
 
 // TestUpgradePendingAttempts reconciles legacy pending candidates once, even on a suspended session.

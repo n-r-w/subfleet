@@ -27,11 +27,13 @@ func TestEvictDeletedRetiresFaultedActor(t *testing.T) {
 		MayHaveEffects: false,
 	})
 	a := newActor(svc, delegation.View{
-		State:         state,
-		ResultAttempt: mo.None[int64](),
-		LocalID:       "first",
-		Agent:         "fixture",
-		Description:   "",
+		Delivered:          false,
+		CandidateDelivered: false,
+		State:              state,
+		ResultAttempt:      mo.None[int64](),
+		LocalID:            "first",
+		Agent:              "fixture",
+		Description:        "",
 	})
 	queued := newCommand(sendCommand, "follow-up")
 	a.pending = append(a.pending, queued)

@@ -22,13 +22,16 @@ const (
 	Columns = `s.id,s.local_session_id,s.agent,s.description,s.status,s.execution_revision,
  s.attempt_id,coalesce(a.phase,''),s.last_event_seq,s.runtime_json IS NOT NULL,
  s.outcome,r.response,coalesce(r.failure_json,s.last_failure_json),r.stopped_by,a.stopped_by,
- CASE WHEN s.turn_started_at_ms IS NOT NULL OR s.outcome IS NOT NULL THEN ` + PromptAttempt + ` END`
+ pa.attempt_id,pa.delivered_at_ms IS NOT NULL,a.delivered_at_ms IS NOT NULL`
 	// CurrentAttempt joins the most recent admission without loading result data.
 	CurrentAttempt = ` FROM sessions s
  LEFT JOIN execution_attempts a ON a.session_id=s.id AND a.attempt_id=s.attempt_id `
 	// CurrentResult joins the result for the current prompt, if any.
 	CurrentResult = CurrentAttempt + `
- LEFT JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number `
+ LEFT JOIN turn_results r ON r.session_id=s.id AND r.prompt_number=s.prompt_number
+ LEFT JOIN execution_attempts pa ON pa.session_id=s.id
+    AND (s.turn_started_at_ms IS NOT NULL OR s.outcome IS NOT NULL)
+    AND pa.attempt_id=` + PromptAttempt + ` `
 )
 
 // Failure is the stable JSON form of failure facts.
@@ -53,16 +56,22 @@ func NewFailure(failure execution.FailureError) Failure {
 	}
 }
 
+// Scanner reads columns from the current row of a single- or multi-row query.
+type Scanner interface {
+	Scan(dest ...any) error
+}
+
 // Scan decodes the common session view and any fields that the same query includes.
-func Scan(rows *sql.Rows, extra ...any) (delegation.View, error) {
+func Scan(rows Scanner, extra ...any) (delegation.View, error) {
 	var view delegation.View
 	var outcome, response, failure sql.NullString
-	const viewColumnCount = 16
+	const viewColumnCount = 18
 	columns := make([]any, 0, viewColumnCount+len(extra))
 	columns = append(columns,
 		&view.ID, &view.LocalID, &view.Agent, &view.Description, &view.Status,
 		&view.Version.Revision, &view.Version.AttemptID, &view.Attempt, &view.LastSeq, &view.HasRuntime,
 		&outcome, &response, &failure, &view.StoppedBy, &view.CandidateStop, &view.ResultAttempt,
+		&view.Delivered, &view.CandidateDelivered,
 	)
 	if err := rows.Scan(append(columns, extra...)...); err != nil {
 		return delegation.View{}, err

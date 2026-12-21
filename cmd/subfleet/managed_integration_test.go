@@ -187,10 +187,12 @@ func TestManagedBridge(t *testing.T) {
 			t.Fatal(ctx.Err())
 		}
 		assertContinuation(t, ctx, client, runID)
-		// Act by stopping the child only, then reading its result through the still-bound root.
+		// Act by stopping the child only, then waiting through the still-bound root.
 		managedCall(t, ctx, client, "subagent_stop", map[string]any{"session_id": "sf-1"})
 		waited := managedCall(t, ctx, client, "subagent_wait", map[string]any{"session_ids": []string{"sf-1"}})
-		require.Len(t, waited["results"], 1)
+		// Assert the parent stop consumed the outcome without invalidating the root binding.
+		require.Empty(t, waited["results"])
+		require.Equal(t, []any{"sf-1"}, waited["inactive_session_ids"])
 		require.Equal(t, int64(1), binding.Epoch)
 	})
 	if t.Failed() {
@@ -376,7 +378,7 @@ func newManagedRuntime(t *testing.T, ctx context.Context, cfg config.Config) *ma
 		observations,
 		map[driver.Kind]execution.Driver{driver.PiRPC: peer},
 	)
-	statuses := status.New(queries, observations, executor.Shutdown(), time.Now)
+	statuses := status.New(queries, store, observations, executor.Shutdown(), time.Now)
 	controller := mcpcontroller.New(mcpuc.New(roles, auth, statuses, executor, workflows, store, observations), "test")
 	load := func() (config.Config, error) {
 		candidate := cfg

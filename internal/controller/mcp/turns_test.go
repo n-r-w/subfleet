@@ -31,7 +31,6 @@ func TestWaitPreservesOmission(t *testing.T) {
 	in := waitInput{
 		discoveryInput: owner,
 		IDs:            []string{"sf-1", "sf-2"},
-		Mode:           nil,
 		Seconds:        nil,
 	}
 
@@ -42,7 +41,6 @@ func TestWaitPreservesOmission(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, WaitRequest{
 		LocalIDs: in.IDs,
-		Any:      false,
 		Timeout:  mo.None[time.Duration](),
 	}, request)
 }
@@ -69,7 +67,6 @@ func TestWaitDurationConversion(t *testing.T) {
 			in := waitInput{
 				discoveryInput: discoveryInput{},
 				IDs:            []string{"sf-1"},
-				Mode:           nil,
 				Seconds:        &tc.seconds,
 			}
 			// Act by building the wait request.
@@ -115,7 +112,9 @@ func TestWaitPreservesCompletedTurnAfterExitDiagnosticFault(t *testing.T) {
 		),
 	}
 	view := delegation.View{
-		ResultAttempt: mo.None[int64](),
+		Delivered:          false,
+		CandidateDelivered: false,
+		ResultAttempt:      mo.None[int64](),
 
 		State:       turnState,
 		LocalID:     "sf-1",
@@ -179,8 +178,8 @@ func TestWaitTurnsValidatesArgumentsBeforeAuth(t *testing.T) {
 			arguments: `{"orchestrator_token":"token","session_ids":[" "]}`,
 		},
 		{
-			name:      "invalid mode",
-			arguments: `{"orchestrator_token":"token","session_ids":["sf-1"],"mode":"some"}`,
+			name:      "removed mode",
+			arguments: `{"orchestrator_token":"token","session_ids":["sf-1"],"mode":"all"}`,
 		},
 		{
 			name:      "non-positive timeout",
