@@ -73,7 +73,7 @@ function correlateTools() {
     mcpStart('workflow_transition', transition, 'other', 'foreign-transition')({status:'kept'}, false);
     const failed = mcpStart('workflow_transition', transition);
     const rejected = await invoke(6,'workflow_transition',transition);
-    failed({error:'Native failure from Pi.'}, true);
+    failed({error:'Native failure from Pi.\nTry a different stage.'}, true);
     if (!rejected.isError) throw Error('missing workflow refusal');
     await invoke(7,'workflow_transition',{...transition,to:'also-missing'});
     for (const [index,tool] of ['workflow_inspect','workflow_find','workflow_list'].entries()) {

@@ -19,7 +19,7 @@ vi.mock('./FileViewer', () => {
 
 // Supplies a real review location and a workbench control for opening its file drawer.
 function Harness({ session }: { session: SessionDetailCache }) {
-  const review = useReview(undefined, 's1');
+  const review = useReview('t1', 's1');
   return (
     <>
       <button
@@ -66,7 +66,7 @@ it('defers viewer code and keeps Close available on failure', async () => {
   const client = new QueryClient();
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/sessions/s1']}>
+      <MemoryRouter initialEntries={['/tasks/t1/sessions/s1']}>
         <Harness session={session} />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -77,6 +77,7 @@ it('defers viewer code and keeps Close available on failure', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Open file' }));
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(moduleLoads.count).toBe(1);
+  expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
 
   // Act by closing the unavailable viewer; assert the underlying view is reachable.
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));

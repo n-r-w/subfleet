@@ -81,7 +81,7 @@ func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled
 	}
 }
 
-// classifyTool interprets only canonical identities, without changing generic raw result text.
+// classifyTool interprets canonical identities and keeps display text separate from the event.
 func (p *Projector) classifyTool(
 	entry *Entry, meta *entryMeta, facts *execution.HistoryFacts, state subfleetmcp.WorkflowCallState, text string,
 ) bool {
@@ -109,12 +109,15 @@ func (p *Projector) classifyTool(
 		entry.Detail, entry.Result, entry.ToolArgs = "", "", nil
 		return p.recordSubagentRoles(&call)
 	}
+	if state == subfleetmcp.Failed {
+		text = subfleetmcp.DisplayToolFailure(entry.ToolServer, meta.name, facts.ToolOutput.OrEmpty(), text)
+	}
 	args := subfleetmcp.DisplayToolArgs(entry.ToolServer, meta.name, meta.args)
 	setGenericTool(entry, args, facts, state, text)
 	return false
 }
 
-// setGenericTool preserves the existing preview, argument and raw result presentation.
+// setGenericTool projects the subject, arguments, and display result for a plain tool row.
 func setGenericTool(
 	entry *Entry, args map[string]any, facts *execution.HistoryFacts, state subfleetmcp.WorkflowCallState, text string,
 ) {

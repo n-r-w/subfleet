@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../api/types';
+import styles from '../styles.css?inline';
 import { TranscriptView } from './TranscriptView';
 
 function makeEntry(index: number, overrides: Partial<TranscriptEntry> = {}): TranscriptEntry {
@@ -50,7 +51,9 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
         workflow_id: 'coding',
         stage_id: 'implement',
         stage_summary: 'Apply the changes.',
-        run_status: 'active',
+        run_status: 'replaced',
+        reason: 'Switched workflows.',
+        successor_id: 'opaque-successor',
         run_id: 'opaque-run',
         revision: 47,
       },
@@ -77,27 +80,45 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
       text: '',
       tool_name: 'workflow_transition',
       tool_server: 'other',
+      status: 'failure',
+      tool_state: 'failed',
+    }),
+    makeEntry(4, {
+      kind: 'workflow',
+      workflow_call: { op: 'workflow_inspect', state: 'succeeded', raw_result: 'Unparsed\nreply' },
     }),
   ];
   // Act on the disclosure controls.
   const { container } = render(
-    <TranscriptView sessionId="sf-1" entries={entries} subagentRoles={{}} />,
+    <>
+      <style>{styles}</style>
+      <TranscriptView sessionId="sf-1" entries={entries} subagentRoles={{}} />
+    </>,
   );
   const inspected = screen.getByText('coding · Inspected · implement');
   expect(screen.getByText('Workflows · None active').closest('.sf-entry-panel')).toHaveClass(
     'sf-entry-static',
   );
-  expect(screen.getByText('other/workflow_transition')).toBeVisible();
+  const failedTool = screen.getByText('other/workflow_transition (failed)');
+  expect(failedTool).toBeVisible();
+  expect(failedTool.closest('.ant-collapse-header')).toHaveStyle({ paddingInlineStart: '5px' });
   expect(container).not.toHaveTextContent(/opaque-run|run_id|revision|47/);
   fireEvent.click(inspected);
-  fireEvent.click(screen.getByText('Workflow · Inspect'));
+  const failureHeader = screen.getByText('Failed').closest('.ant-collapse-header');
+  if (!failureHeader) throw new Error('Missing failed workflow header');
+  fireEvent.click(failureHeader);
   // Assert expanded details and failure styling without metadata.
-  expect(screen.getByText('active')).toBeInTheDocument();
+  expect(screen.getByText('replaced')).toBeInTheDocument();
   expect(
-    screen.getByText('Cannot read this run.', { selector: '.sf-code-block.sf-code-error' }),
+    screen.getByText('Switched workflows.', { selector: '.sf-structured-body div' }),
   ).toBeInTheDocument();
+  expect(screen.getByText('Unparsed reply')).toBeVisible();
+  const workflowError = screen.getByText('Cannot read this run.', {
+    selector: '.sf-code-block.sf-code-error',
+  });
+  expect(workflowError).toHaveStyle({ color: '#ff7b72' });
   expect(screen.getByText('Failed').closest('.sf-entry-panel')).toHaveClass('sf-status-failure');
-  expect(container).not.toHaveTextContent(/opaque-run|run_id|revision|47/);
+  expect(container).not.toHaveTextContent(/opaque-run|opaque-successor|run_id|revision|47/);
 });
 
 describe('TranscriptView folding and auto-follow', () => {

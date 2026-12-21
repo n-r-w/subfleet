@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { theme as antdTheme, ConfigProvider } from 'antd';
 import { lazy, Suspense, useMemo } from 'react';
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { ChunkErrorBoundary, ChunkLoading } from './components/ChunkErrorBoundary';
 import { FeedbackProvider } from './components/FeedbackProvider';
+import { FileViewerReturn } from './components/fileviewer/FileViewerReturn';
 import { MonitorShell } from './components/MonitorShell';
 import { useThemeMode } from './state/theme';
 
@@ -19,16 +20,18 @@ const FileViewerPage = lazy(() =>
   })),
 );
 
-// The standalone route also needs a safe exit when opened directly in a new tab.
-const WORKBENCH_PATH = '/';
-const BACK_TO_WORKBENCH = 'Back to workbench';
-
 // Keeps an exit to the workbench available even before the viewer chunk arrives.
 function LazyFileViewerRoute() {
   const navigation = (
-    <Link className="sf-file-link" to={WORKBENCH_PATH}>
-      {BACK_TO_WORKBENCH}
-    </Link>
+    <div className="sf-viewer-recovery">
+      <header className="sf-viewer-header">
+        <div className="sf-viewer-row">
+          <div className="sf-viewer-actions">
+            <FileViewerReturn />
+          </div>
+        </div>
+      </header>
+    </div>
   );
   return (
     <ChunkErrorBoundary navigation={navigation}>

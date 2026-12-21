@@ -19,7 +19,9 @@ it('keeps Back available when the standalone viewer fails', async () => {
   // Act by opening the standalone route and leaving the failed viewer.
   render(<App />);
   expect(await screen.findByRole('alert')).toBeVisible();
-  fireEvent.click(screen.getByRole('link', { name: 'Back to workbench' }));
+  const exit = screen.getByRole('link', { name: 'Return to workbench' });
+  expect(exit.closest('.sf-viewer-actions')).toBeInTheDocument();
+  fireEvent.click(exit);
 
   // Assert the workbench is available without a document reload.
   expect(screen.getByRole('main')).toHaveTextContent('Workbench');

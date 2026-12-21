@@ -39,13 +39,15 @@ export class ChunkErrorBoundary extends Component<
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <Flex className="sf-empty-pad" vertical gap="small">
-        <div>{this.props.navigation}</div>
-        <Alert
-          type="error"
-          title={VIEWER_LOAD_ERROR}
-          action={<Button onClick={() => location.reload()}>{RELOAD_PAGE}</Button>}
-        />
+      <Flex vertical>
+        {this.props.navigation}
+        <div className="sf-empty-pad">
+          <Alert
+            type="error"
+            title={VIEWER_LOAD_ERROR}
+            action={<Button onClick={() => location.reload()}>{RELOAD_PAGE}</Button>}
+          />
+        </div>
       </Flex>
     );
   }
@@ -54,9 +56,11 @@ export class ChunkErrorBoundary extends Component<
 // ChunkLoading shows the same navigation while the viewer code is still downloading.
 export function ChunkLoading({ navigation }: Pick<ChunkErrorBoundaryProps, 'navigation'>) {
   return (
-    <Flex className="sf-empty-pad" vertical gap="small" align="start">
+    <Flex vertical>
       {navigation}
-      <Spin delay={SPINNER_DELAY_MS} />
+      <div className="sf-empty-pad">
+        <Spin delay={SPINNER_DELAY_MS} />
+      </div>
     </Flex>
   );
 }

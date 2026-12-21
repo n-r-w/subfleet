@@ -174,7 +174,11 @@ function ActivityItem({ row, snapshot, onSelect, onFile }: Props & { row: Histor
                 : thinking(text, links, row.cursor, open)}
             </pre>
           )}
-          {chat?.error && <div role="alert">{chat.error}</div>}
+          {chat?.error && (
+            <pre className="sf-code-block sf-code-error" role="alert">
+              {chat.error}
+            </pre>
+          )}
         </details>
       </article>
     );

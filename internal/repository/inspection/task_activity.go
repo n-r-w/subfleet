@@ -160,7 +160,7 @@ func taskSlice(
  WHEN m.kind IN ('input_sent','turn_accepted','turn_finished') THEN coalesce(i.delivery,'')
  ELSE '' END,coalesce(m.delta,0),coalesce(a.call_id,''),coalesce(t.tool,m.tool,started.tool,''),
  coalesce(t.target_id,''),coalesce(a.diagnostic,m.diagnostic,''),
- coalesce(m.tool_id,''),coalesce(m.tool_subject,started.tool_subject,''),
+ coalesce(m.tool_id,''),coalesce(m.tool_subject,CASE WHEN m.tool_args IS NULL THEN started.tool_subject END,''),
  coalesce(m.tool_args,started.tool_args),coalesce(m.tool_failed,0),
  m.interrupted_answer_id,coalesce(m.tool_server,started.tool_server,''),coalesce(m.tool_output,''),
  ` + eventrow.Columns + `

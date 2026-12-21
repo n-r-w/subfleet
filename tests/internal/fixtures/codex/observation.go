@@ -90,6 +90,15 @@ func watchWorkflowRead(t *testing.T, thread, id string) {
 	call["result"] = jsontext.Value(`{"structuredContent":{"run_id":"` + runID +
 		`","workflow_id":"review","revision":73991,"status":"active","stage":{"id":"plan","goal":"Plan work"}}}`)
 	codexItem(t, "item/completed", thread, id, call)
+
+	// A second inspection fails independently in both the native item and the MCP response.
+	call["id"] = "watch-workflow-failed"
+	call["status"] = "failed"
+	call["error"] = map[string]string{"message": "CODEX_READ_NATIVE"}
+	call["result"] = jsontext.Value(
+		`{"structuredContent":{"error":"CODEX_READ_REFUSED"},"isError":true,"_meta":{"kept":true}}`,
+	)
+	codexItem(t, "item/completed", thread, id, call)
 }
 
 // codexSteer varies RPC and delivery ordering without changing the native turn ID.

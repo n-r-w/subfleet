@@ -43,10 +43,32 @@ function trackSessions(cursors: ImmutableMap<string, number>, row: Activity) {
   return cursors;
 }
 
-// A settled read owns its outcome; only invocation context carries forward.
-function combineWorkflowCall(previous?: WorkflowCall, next?: WorkflowCall) {
-  if (!next || next.op !== previous?.op) return next ?? previous;
-  return { ...next, cwd: next.cwd ?? previous.cwd, run_id: next.run_id ?? previous.run_id };
+// A settled read owns its outcome; its directory only falls back when input was omitted.
+function combineWorkflowCall(replacedInput: boolean, previous?: WorkflowCall, next?: WorkflowCall) {
+  if (!next || next.op !== previous?.op) return next ?? (replacedInput ? undefined : previous);
+  return {
+    ...next,
+    cwd: replacedInput ? next.cwd : (next.cwd ?? previous.cwd),
+    run_id: next.run_id ?? previous.run_id,
+  };
+}
+
+// Explicit result arguments replace the invocation's subject, even when the new subject is absent.
+function combineChat(
+  previous: NonNullable<Activity['chat']>,
+  row: Activity,
+  replacedInput: boolean,
+) {
+  return {
+    ...previous,
+    ...row.chat,
+    ...(replacedInput && { tool_subject: row.chat?.tool_subject }),
+  };
+}
+
+// A result carrying an argument object supplies the complete invocation context.
+function hasReplacementInput(row: Activity) {
+  return row.kind === 'tool_result' && row.chat?.tool_args !== undefined;
 }
 
 // Admission updates carry no message body; a complete item replaces deltas.
@@ -54,6 +76,7 @@ function combine(previous: Activity | undefined, row: Activity) {
   if (row.action) return previous && previous.cursor > row.cursor ? previous : row;
   const chat = row.chat;
   if (!previous?.chat || !chat) return row;
+  const replacedInput = hasReplacementInput(row);
   // A result owns its own deltas, not the invocation's text.
   const text =
     row.kind === 'turn_accepted'
@@ -68,13 +91,12 @@ function combine(previous: Activity | undefined, row: Activity) {
     cursor: row.kind === 'turn_accepted' ? previous.cursor : row.cursor,
     created_at: previous.created_at,
     chat: {
-      ...previous.chat,
-      ...chat,
+      ...combineChat(previous.chat, row, replacedInput),
       text,
       tool_failed:
         chat.tool_failed ?? (row.kind === 'tool_result' ? undefined : previous.chat.tool_failed),
     },
-    workflow_call: combineWorkflowCall(previous.workflow_call, row.workflow_call),
+    workflow_call: combineWorkflowCall(replacedInput, previous.workflow_call, row.workflow_call),
   };
 }
 
@@ -217,13 +239,17 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
     );
     const known = index >= 0 ? snapshot.timeline.get(index) : undefined;
     if (known) {
+      const replacedInput = hasReplacementInput(row);
       return replaceTimeline(
         snapshot,
         snapshot.timeline.set(index, {
           ...known,
           ...row,
-          chat: known.chat && row.chat ? { ...known.chat, ...row.chat } : (row.chat ?? known.chat),
-          workflow_call: combineWorkflowCall(known.workflow_call, row.workflow_call),
+          chat:
+            known.chat && row.chat
+              ? combineChat(known.chat, row, replacedInput)
+              : (row.chat ?? known.chat),
+          workflow_call: combineWorkflowCall(replacedInput, known.workflow_call, row.workflow_call),
         }),
       );
     }

@@ -28,6 +28,12 @@ it('distinguishes a pending workflow read from an exhausted search', () => {
   // Act and assert the resulting labels and disclosure affordances.
   expect(workflowCallPreview(pending).title).toBe('Workflow · Inspecting…');
   expect(hasWorkflowCallBody(pending)).toBe(false);
+  expect(hasWorkflowCallBody({ op: pending.op, state: 'succeeded', successor_id: 'opaque' })).toBe(
+    false,
+  );
+  expect(
+    workflowCallPreview({ ...pending, state: 'succeeded', raw_result: 'Unparsed\n  reply' }).detail,
+  ).toBe('Unparsed reply');
   expect(workflowCallPreview(emptySearch).title).toBe('Workflows · None active');
   expect(hasWorkflowCallBody(emptySearch)).toBe(false);
   expect(hasWorkflowCallBody({ ...emptySearch, cwd: '/repo' })).toBe(true);

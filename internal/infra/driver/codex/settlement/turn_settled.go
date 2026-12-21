@@ -583,8 +583,11 @@ func (i nativeItem) mcpProgress(start bool) execution.Progress {
 		return p
 	}
 	p.Text = i.mcpResult()
-	output, failed := normalizeMCPResult(i.Result)
-	p.Failed = failed
+	output, mcpFailed := normalizeMCPResult(i.Result)
+	p.Failed = mcpFailed
+	if native := i.Error.Text(); native != "" && output != "" {
+		output = mergeMCPFailure(i.Server, native, output)
+	}
 	if output != p.Text {
 		p.ToolOutput = output
 	}

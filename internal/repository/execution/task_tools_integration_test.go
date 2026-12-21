@@ -156,11 +156,12 @@ func TestManagedToolProjection(t *testing.T) {
 	require.False(t, gap)
 	require.True(t, page.More)
 
-	// Arrange a normalized workflow search result, with a different raw diagnostic body.
+	// Arrange a search that replaces the pending argument object and removes the directory filter.
 	const read = `INSERT INTO managed_events(
- id,owner,attempt_id,kind,item_id,tool_id,tool_server,tool,body,tool_output)
- VALUES(11,'managed',1,'tool_result','search','search','subfleet','workflow_find','raw envelope','{"runs":[]}');
- INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',11,11);`
+ id,owner,attempt_id,kind,item_id,tool_id,tool_server,tool,body,tool_output,tool_subject,tool_args)
+ VALUES(9,'managed',1,'tool_call','search','search','subfleet','workflow_find','',NULL,'/old','{"cwd":"/old"}'),
+ (11,'managed',1,'tool_result','search','search','subfleet','workflow_find','raw envelope','{"runs":[]}',NULL,'{}');
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',11,9),('managed',11,11);`
 	_, err = writer.ExecContext(ctx, read)
 	require.NoError(t, err)
 
@@ -181,6 +182,22 @@ func TestManagedToolProjection(t *testing.T) {
 	require.NotNil(t, result.WorkflowCall)
 	require.Equal(t, "succeeded", string(result.WorkflowCall.State))
 	require.Equal(t, new([]operator.WorkflowCallRun{}), result.WorkflowCall.Runs)
+	require.Nil(t, result.Chat.ToolSubject)
+	require.Equal(t, map[string]any{}, result.Chat.ToolArgs)
+	require.Nil(t, result.WorkflowCall.Cwd)
+
+	// Act by reading the same result alongside its pending call.
+	request = httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/web/tasks/managed?limit=2", nil)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	full, err := operator.ParseGetTaskResponse(response.Result())
+	// Assert the pending scope is present only on the call; the settled view doesn't depend on paging.
+	require.NoError(t, err)
+	require.NotNil(t, full.JSON200, string(full.Body))
+	require.Len(t, full.JSON200.Timeline, 2)
+	require.Equal(t, new("/old"), full.JSON200.Timeline[0].Chat.ToolSubject)
+	require.Equal(t, new("/old"), full.JSON200.Timeline[0].WorkflowCall.Cwd)
+	require.Equal(t, result, full.JSON200.Timeline[1])
 
 	// Arrange another admitted call whose native failure reaches the stream first.
 	const late = `INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool)

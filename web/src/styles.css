@@ -460,10 +460,10 @@ details[open] > summary > .sf-chevron,
   margin-block-start: 4px;
 }
 
-.sf-work [role="alert"]:not(.ant-alert) {
+.sf-work [role="alert"]:not(.ant-alert, .sf-code-error) {
   padding: 8px;
 }
-.sf-work [role="alert"]:not(.ant-alert),
+.sf-work [role="alert"]:not(.ant-alert, .sf-code-error),
 [data-state="Failed"],
 [data-state="failed"] {
   color: var(--sf-hl-keyword);
@@ -1528,18 +1528,16 @@ details[open] > summary > .sf-chevron,
   --sf-workflow-header-start: 8px;
 }
 
-/* The failure border sits inside the normal workflow row's leading padding. */
-.sf-entry-workflow.sf-status-failure {
-  --sf-workflow-header-start: 5px;
-}
-
 /* Invisible disclosure arrows reserve Ant's actual theme-dependent slot. */
 .sf-entry-workflow.sf-entry-static .ant-collapse-expand-icon {
   visibility: hidden;
 }
 
-.sf-transcript-collapse.ant-collapse > .sf-entry-workflow.sf-status-failure > .ant-collapse-header {
-  padding-inline-start: var(--sf-workflow-header-start);
+/* The compact failure border uses three pixels of the peer rows' leading inset. */
+.sf-transcript-collapse.ant-collapse
+  > :is(.sf-entry-workflow, .sf-entry-tool).sf-status-failure
+  > .ant-collapse-header {
+  padding-inline-start: 5px;
 }
 
 .sf-transcript-collapse.ant-collapse
@@ -1654,6 +1652,7 @@ details[open] > summary > .sf-chevron,
 
 .sf-code-error {
   border-color: var(--sf-err-border);
+  color: var(--sf-hl-keyword);
 }
 
 .sf-markdown {
@@ -1848,8 +1847,12 @@ details[open] > summary > .sf-chevron,
   text-underline-offset: 2px;
 }
 
-.sf-viewer {
+.sf-viewer,
+.sf-viewer-recovery {
   container-type: inline-size;
+}
+
+.sf-viewer {
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -1878,6 +1881,11 @@ details[open] > summary > .sf-chevron,
   margin-left: auto;
 }
 
+/* Match the loaded header's small controls when only the return link is available. */
+.sf-viewer-recovery .sf-viewer-row {
+  min-height: 24px;
+}
+
 .sf-viewer-mode.ant-segmented {
   --ant-segmented-track-bg: var(--sf-bg);
   --ant-segmented-item-color: var(--sf-text-muted);
@@ -1891,8 +1899,7 @@ details[open] > summary > .sf-chevron,
 }
 
 .sf-viewer-name,
-.sf-viewer-path,
-.sf-viewer-return span:last-child {
+.sf-viewer-path {
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
@@ -1906,7 +1913,6 @@ details[open] > summary > .sf-chevron,
 }
 
 .sf-viewer-return {
-  max-width: 16cqw;
   font-size: 12px;
 }
 
@@ -2091,9 +2097,5 @@ details[open] > summary > .sf-chevron,
   .sf-viewer-name,
   .sf-viewer-size {
     font-size: 11px;
-  }
-
-  .sf-viewer-return {
-    max-width: 12cqw;
   }
 }

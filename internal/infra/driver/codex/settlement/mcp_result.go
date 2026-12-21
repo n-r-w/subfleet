@@ -4,6 +4,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
+
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
 
 // normalizeMCPResult extracts a display payload and the MCP failure flag from a native MCP result.
@@ -30,4 +32,30 @@ func normalizeMCPResult(raw jsontext.Value) (string, bool) {
 		}
 	}
 	return strings.Join(parts, "\n"), result.IsError
+}
+
+// mergeMCPFailure keeps native and decoded causes together without copying the raw envelope.
+func mergeMCPFailure(server, native, output string) string {
+	canonical := subfleetmcp.IsSubfleet(server)
+	decoded := output
+	if canonical {
+		if detail := subfleetmcp.ToolErrorMessage(output); detail != "" {
+			decoded = detail
+		}
+	}
+	message := native
+	switch {
+	case subfleetmcp.ContainsToolDiagnostic(decoded, native):
+		message = decoded
+	case !subfleetmcp.ContainsToolDiagnostic(native, decoded):
+		message += "\n" + decoded
+	}
+	if canonical {
+		// Subfleet projections consume the normalized error field, not native protocol data.
+		const errorKey = "error"
+		if encoded, err := json.Marshal(map[string]string{errorKey: message}); err == nil {
+			return string(encoded)
+		}
+	}
+	return message
 }

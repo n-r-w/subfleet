@@ -24,7 +24,7 @@ export function WorkflowCallHeading({ call }: { call: WorkflowCall }) {
 }
 
 // Labels for the actionable workflow details shared by both activity surfaces.
-const labels = { status: 'Status:', directory: 'Directory:', successor: 'Successor:' };
+const labels = { status: 'Status:', directory: 'Directory:' };
 
 // A read call's expansion shows typed details or a successful unparsed result.
 export function WorkflowCallBody({ call }: { call: WorkflowCall }) {
@@ -50,11 +50,6 @@ export function WorkflowCallBody({ call }: { call: WorkflowCall }) {
         </div>
       )}
       {call.reason && <div>{call.reason}</div>}
-      {call.successor_id && (
-        <div>
-          {labels.successor} <strong>{call.successor_id}</strong>
-        </div>
-      )}
       {call.cwd && (
         <div>
           {labels.directory} <code>{call.cwd}</code>

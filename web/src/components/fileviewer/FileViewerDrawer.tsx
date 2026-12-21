@@ -83,8 +83,8 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
   const back = files.length > 1 || review.inTask ? review.back : undefined;
   const navigation = (
     <Space>
-      {back && (
-        <Button size="small" onClick={back}>
+      {files.length > 1 && (
+        <Button size="small" onClick={review.back}>
           {BACK}
         </Button>
       )}
@@ -93,6 +93,7 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
       </Button>
     </Space>
   );
+  const fallbackNavigation = <div className="sf-viewer-header">{navigation}</div>;
   return (
     <Drawer
       open={!!files.length}
@@ -105,8 +106,8 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
     >
       {files.length > 0 &&
         (data ? (
-          <ChunkErrorBoundary key={key} navigation={navigation}>
-            <Suspense fallback={<ChunkLoading navigation={navigation} />}>
+          <ChunkErrorBoundary key={key} navigation={fallbackNavigation}>
+            <Suspense fallback={<ChunkLoading navigation={fallbackNavigation} />}>
               <FileViewer
                 positions={positions}
                 token={data.token}

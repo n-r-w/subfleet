@@ -45,6 +45,8 @@ it('folds a read result and accepts a same-cursor outcome correction', () => {
       item_id: 'invoke',
       tool_id: 'one',
       tool: 'workflow_find',
+      tool_subject: '/repo',
+      tool_args: { cwd: '/repo' },
       tool_server: 'subfleet',
     },
     workflow_call: { op: 'workflow_find', state: 'pending', cwd: '/repo' },
@@ -76,4 +78,20 @@ it('folds a read result and accepts a same-cursor outcome correction', () => {
     cwd: '/repo',
     runs: [],
   });
+  expect(succeeded?.history.rows.first()?.chat?.tool_subject).toBe('/repo');
+
+  // Act with an explicit replacement that removes the original directory.
+  const replacement: Activity = {
+    ...result,
+    chat: { ...result.chat, tool_args: {}, tool_failed: false },
+    workflow_call: { op: 'workflow_find', state: 'succeeded', runs: [] },
+  };
+  const replaced = appendActivity(state, replacement)?.history.rows.first();
+  const corrected = appendActivity(failed, replacement)?.history.rows.first();
+  // Assert settled context is the same with and without the older call, including after correction.
+  const terminalPage = taskState({ ...detail, cursor: 2, timeline: [replacement] } as TaskSnapshot);
+  expect(corrected).toEqual(replaced);
+  expect(replaced?.workflow_call).toEqual(terminalPage.history.rows.first()?.workflow_call);
+  expect(replaced?.chat?.tool_subject).toBeUndefined();
+  expect(replaced?.chat?.tool_args).toEqual({});
 });

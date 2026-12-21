@@ -446,6 +446,8 @@
 .sf-step[open] > :not(summary) {
   margin-inline-start: 20px;
   padding-inline-start: 10px;
+}
+.sf-step[open] > :not(summary, .sf-code-error) {
   border-inline-start: 2px solid var(--sf-border);
   color: var(--sf-text);
 }
@@ -541,6 +543,13 @@
 }
 .sf-step > summary > b {
   white-space: nowrap;
+}
+/* Keep failure metadata together when the collapsed preview disappears. */
+.sf-step > summary.sf-row > b[data-state="failed"] {
+  margin-inline-start: auto;
+}
+.sf-step > summary.sf-row > b[data-state="failed"] + time {
+  margin-left: 0;
 }
 .sf-step.sf-row > span:not(.sf-workflow-call-title):not(.sf-workflow-call-preview) {
   min-width: 0;

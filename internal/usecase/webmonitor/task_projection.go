@@ -153,8 +153,10 @@ func observedToolState(kind execution.EventKind, failed bool) subfleetmcp.Workfl
 func distinctDiagnostic(item *chat.Item, diagnostic string) bool {
 	detail := strings.TrimSpace(diagnostic)
 	payload := cmp.Or(item.ToolOutput, item.Text)
+	display := subfleetmcp.DisplayToolFailure(item.ToolServer, item.Tool, item.ToolOutput, item.Text)
 	return detail != strings.TrimSpace(item.Diagnostic) && detail != strings.TrimSpace(item.Text) &&
-		detail != strings.TrimSpace(payload) && detail != strings.TrimSpace(subfleetmcp.ToolErrorMessage(payload))
+		detail != strings.TrimSpace(payload) && detail != strings.TrimSpace(subfleetmcp.ToolErrorMessage(payload)) &&
+		!subfleetmcp.ContainsToolDiagnostic(display, detail)
 }
 
 // projectTaskPage is the common visibility owner for snapshot, pagination, and live delivery.
@@ -208,5 +210,7 @@ func applyNativeToolProjection(row *web.TaskActivity, c *chat.Item, attempt atte
 			op, observedToolState(row.Kind, c.ToolFailed), c.ToolArgs, cmp.Or(c.ToolOutput, c.Text),
 		)
 		row.WorkflowCall = mapWorkflowCall(mo.Some(call))
+	} else if c.ToolFailed && row.Kind == execution.EventKind(execution.ToolResult) {
+		c.Text = subfleetmcp.DisplayToolFailure(c.ToolServer, c.Tool, c.ToolOutput, c.Text)
 	}
 }

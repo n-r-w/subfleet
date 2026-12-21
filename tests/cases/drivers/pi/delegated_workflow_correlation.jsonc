@@ -25,7 +25,18 @@
     {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
     {"id":"raw-bound","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='transition' AND json_extract(payload_json,'$.kind')='tool_result'"}},
     {"id":"raw","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.raw-bound.response.values.0}}"]}}},
-    {"id":"check-raw","kind":"verify","handler":"Verify","request":{"actual":"{{steps.raw.response.body.0.payload}}","mode":"partial","expected":{"kind":"tool_result","tool":"workflow_transition","tool_server":"subfleet","text":{"$matches":"transition confirmed"},"is_error":false}}}
+    {"id":"check-raw","kind":"verify","handler":"Verify","request":{"actual":"{{steps.raw.response.body.0.payload}}","mode":"partial","expected":{"kind":"tool_result","tool":"workflow_transition","tool_server":"subfleet","text":{"$matches":"transition confirmed"},"is_error":false}}},
+    // Assert the failed native echo retains both original observations in the raw API.
+    {"id":"refusal-bound","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='refused' AND json_extract(payload_json,'$.kind')='tool_result'"}},
+    {"id":"persisted-refusal","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.text') FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.tool_id')='refused' AND json_extract(payload_json,'$.kind')='tool_result'"}},
+    {"id":"refusal-raw","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.refusal-bound.response.values.0}}"]}}},
+    {"id":"check-refusal-raw","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refusal-raw.response.body.0.payload}}","mode":"partial","expected":{"kind":"tool_result","tool_server":"subfleet","is_error":true,"text":{"$matches":"(?s)structuredContent.*mcp__subfleet__workflow_transition.*Native failure from Pi"}}}},
+    {"id":"check-refusal-persistence","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refusal-raw.response.body.0.payload.text}}","expected":"{{steps.persisted-refusal.response.values.0}}"}},
+    // Act by opening watch on the settled session and resizing the terminal.
+    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.gate.response.cwd}}","agent":"orchestrator"}},
+    {"id":"resize","kind":"action","handler":"ResizeWatchScreen","request":{"columns":180,"rows":48}},
+    // Assert the live watch display uses the same clean error without transport fields.
+    {"id":"check-watch","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Native failure from Pi.","Try a different stage."],"absent":["structuredContent","mcp__subfleet__workflow_transition"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}}
   ],
   // Assert the native echo is hidden while the visible lifecycle change and compact read rows are retained.
   "assert":{"code":"OK","response_from_step":"detail","response_mode":"partial","response":{"status":200,"body":{"entries":[
@@ -37,6 +48,7 @@
     {"kind":"tool","hidden":true,"tool_name":"workflow_transition","tool_server":"subfleet"},
     {"kind":"workflow","workflow_call":{"op":"workflow_find","state":"succeeded","runs":[]}},
     {"kind":"workflow","workflow_call":{"op":"workflow_list","state":"succeeded","workflows":[{"id":"sample","description":"Delegated workflow"}]}},
+    {"kind":"tool","status":"failure","tool_name":"workflow_transition","result":"Native failure from Pi.\nTry a different stage."},
     {"kind":"answer","text":"done"}
   ]}}}
 }

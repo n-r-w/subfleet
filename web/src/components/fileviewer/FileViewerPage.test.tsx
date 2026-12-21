@@ -51,10 +51,9 @@ describe('standalone viewer', () => {
     expect(screen.getByText('secret')).not.toHaveAttribute('href');
     expect(screen.getByAltText('image')).not.toHaveAttribute('src');
     expect(document.querySelector('script')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Return to session' })).toHaveAttribute(
-      'href',
-      '/sessions/s1',
-    );
+    const exit = screen.getByRole('link', { name: 'Return to workbench' });
+    expect(exit).toHaveAttribute('href', '/sessions/s1');
+    expect(exit.closest('.sf-viewer-actions')).toBeInTheDocument();
     const download = screen.getByRole('link', { name: 'Download' });
     expect(download).toHaveAttribute('href', '/api/v1/web/files/grant/content?download=true');
     expect(download).toHaveAttribute('download');
@@ -122,7 +121,7 @@ describe('standalone viewer', () => {
       '/api/v1/web/files/img/content',
     );
     expect(link).toHaveAttribute('href', '/files/next#L1-L2');
-    expect(screen.getByRole('link', { name: 'Return to chat' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Return to workbench' })).toHaveAttribute(
       'href',
       '/tasks/task%20one',
     );
@@ -135,7 +134,7 @@ describe('standalone viewer', () => {
     fireEvent.click(screen.getByText('next'));
     expect(await screen.findByText('next.md')).toBeInTheDocument();
     // Assert the nested viewer still links to the task, not a session with its ID.
-    expect(screen.getByRole('link', { name: 'Return to chat' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Return to workbench' })).toHaveAttribute(
       'href',
       '/tasks/task%20one',
     );

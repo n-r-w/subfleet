@@ -11,6 +11,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex/framing"
+	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -58,8 +59,24 @@ func TestManagedToolEvents(t *testing.T) {
 	}
 	require.True(t, end.Failed)
 	require.Equal(t, "native failure\n"+result, end.Text)
-	require.Equal(t, "denied", end.ToolOutput)
+	require.Equal(t, "native failure\ndenied", end.ToolOutput)
 	file := events[2].Progress.MustGet()
 	require.Equal(t, []string{"one", "two"}, file.Args["paths"])
 	require.Equal(t, []map[string]any{{"path": "one"}, {"path": "two"}}, file.Args["changes"])
+
+	// Act on a canonical workflow read with a distinct native error, then with the same error.
+	const read = `{"type":"mcpToolCall","server":"subfleet","tool":"workflow_inspect","status":"failed"`
+	const structured = `{"structuredContent":{"error":"denied"},"isError":true}`
+	observe(
+		framing.ItemCompleted,
+		read+`,"id":"distinct","result":`+structured+`,"error":{"message":"native failure"}}`,
+	)
+	observe(framing.ItemCompleted, read+`,"id":"same","result":`+structured+`,"error":{"message":"denied"}}`)
+
+	// Assert the normalized workflow error includes independent causes once and the raw data is unchanged.
+	distinct, same := events[3].Progress.MustGet(), events[4].Progress.MustGet()
+	require.Equal(t, "native failure\n"+structured, distinct.Text)
+	require.Equal(t, "denied\n"+structured, same.Text)
+	require.Equal(t, "native failure\ndenied", subfleetmcp.ToolErrorMessage(distinct.ToolOutput))
+	require.Equal(t, "denied", subfleetmcp.ToolErrorMessage(same.ToolOutput))
 }

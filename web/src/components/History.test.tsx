@@ -21,7 +21,13 @@ function Timeline({
     [
       { text: `**Short** ${'x'.repeat(160)} final phrase` },
       { text: '*First*\n`second`' },
-      { tool: 'read', tool_failed: true, tool_args: {}, text: 'line one\nline two' },
+      {
+        tool: 'read',
+        tool_failed: true,
+        tool_args: {},
+        text: 'line one\nline two',
+        error: 'operator cause',
+      },
       { tool: 'run', tool_args: { code: 'execute' }, text: 'done' },
     ].map((chat, cursor) => ({
       created_at: new Date().toISOString(),
@@ -138,6 +144,12 @@ it('keeps peer activity columns and shows collapsible thoughts and useful tool c
   });
   expect(rows[1]?.querySelector('pre em')).toHaveTextContent('First');
   expect(rows[2]?.querySelector('summary')).toHaveTextContent('read · line one line twoFailed');
+  const failureBadge = rows[2]?.querySelector('summary > b[data-state="failed"]');
+  expect(failureBadge).toHaveStyle({ marginInlineStart: 'auto' });
+  expect(failureBadge?.nextElementSibling).toHaveStyle({ marginLeft: '0px' });
+  expect(rows[2]?.querySelector('.sf-code-block.sf-code-error[role="alert"]')).toHaveTextContent(
+    'operator cause',
+  );
   expect(rows[3]?.querySelector('summary')).toHaveTextContent(/run · .*code.*execute/);
   expect(rows[3]?.querySelector('dl.sf-args-list dt')).toHaveTextContent('code');
   expect(rows[3]?.querySelector('dl.sf-args-list dd')).toHaveTextContent(/^execute$/);
@@ -164,7 +176,9 @@ it('shows compact managed workflow reads and ordinary foreign tools', async () =
         workflow_id: 'coding',
         stage_id: 'implement',
         stage_summary: 'Apply the changes.',
-        run_status: 'active',
+        run_status: 'replaced',
+        reason: 'Switched workflows.',
+        successor_id: 'private-successor',
         run_id: 'private-run',
         revision: 23871,
       },
@@ -193,7 +207,10 @@ it('shows compact managed workflow reads and ordinary foreign tools', async () =
   expect(container.querySelector('summary:has([aria-label="Tool"])')).toHaveTextContent(
     'other/workflow_transition',
   );
-  expect(container).not.toHaveTextContent(/private-run|run_id|revision|23871/);
+  expect(container.querySelector('.sf-workflow-call-detail')).toHaveTextContent(
+    /replaced.*Switched workflows/,
+  );
+  expect(container).not.toHaveTextContent(/private-run|private-successor|run_id|revision|23871/);
 });
 
 // Only readers at the end should move when layout measurements change.

@@ -218,7 +218,6 @@ export function hasWorkflowCallBody(call: WorkflowCall) {
       call.stage_summary ||
       call.run_status ||
       call.reason ||
-      call.successor_id ||
       call.cwd ||
       call.runs?.length ||
       call.workflows?.length ||
@@ -265,7 +264,7 @@ export function workflowCallPreview(call: WorkflowCall): { title: string; detail
         };
       break;
   }
-  return { title: operation };
+  return { title: operation, detail: singleLine(workflowRawFallback(call)) };
 }
 
 // Display canonical foreign names without interpreting provider wire prefixes.

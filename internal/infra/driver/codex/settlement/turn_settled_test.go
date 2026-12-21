@@ -210,7 +210,12 @@ func TestMCPCompletion(t *testing.T) {
 			"", "problem", true,
 		},
 		{"native error and raw result", "subfleet", "failed", `{"content":[{"type":"text","text":"problem"}],` +
-			`"isError":true,"_meta":{"source":"server"}}`, "native failure", "problem", true},
+			`"isError":true,"_meta":{"source":"server"}}`, "native failure", `{"error":"native failure\nproblem"}`, true},
+		{
+			"native error repeated in a text block", "other", "failed",
+			`{"content":[{"type":"text","text":"problem"},{"type":"text","text":"another cause"}]}`,
+			"problem", "problem\nanother cause", true,
+		},
 		{
 			"structured", "subfleet", "completed", `{"structuredContent":{"n":9007199254740993},"_meta":{"flag":false}}`,
 			"", `{"n":9007199254740993}`, false,

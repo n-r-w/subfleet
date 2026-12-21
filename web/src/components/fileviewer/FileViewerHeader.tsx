@@ -7,12 +7,11 @@ import {
 } from '@ant-design/icons';
 import { App as AntApp, Button, Segmented } from 'antd';
 import { useId } from 'react';
-import { Link } from 'react-router';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
-import { taskPath } from '../../state/useReview';
 import { abbreviateHomePath } from '../../utils/format';
 import { useCopyText } from '../useCopyText';
+import { FileViewerReturn } from './FileViewerReturn';
 import { isPlainClick } from './linkText';
 
 export type MarkdownMode = 'preview' | 'raw';
@@ -103,16 +102,6 @@ export function FileViewerHeader({
   };
   const path = file?.path ?? error?.path;
   const origin = file?.origin ?? error?.origin;
-  const returnPath = !origin
-    ? '/'
-    : origin.kind === 'task'
-      ? taskPath(origin.id)
-      : `/sessions/${encodeURIComponent(origin.id)}`;
-  const returnLabel = !origin
-    ? 'Return to workbench'
-    : origin.kind === 'task'
-      ? 'Return to chat'
-      : 'Return to session';
   const markdown = file?.preview_kind === 'markdown';
   const copyable = file?.preview_kind === 'text' || markdown;
   const label = lineStart ? `L${lineStart}${lineEnd ? `-${lineEnd}` : ''}` : '';
@@ -194,9 +183,7 @@ export function FileViewerHeader({
               onClick={onClose}
             />
           ) : (
-            <Link className="sf-viewer-return" to={returnPath} title={returnLabel}>
-              <ArrowLeftOutlined aria-hidden="true" /> <span>{returnLabel}</span>
-            </Link>
+            <FileViewerReturn origin={origin} />
           )}
         </div>
       </div>

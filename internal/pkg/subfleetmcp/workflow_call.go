@@ -4,6 +4,7 @@ package subfleetmcp
 import (
 	"cmp"
 	"encoding/json/v2"
+	"strings"
 
 	"github.com/samber/mo"
 )
@@ -242,6 +243,19 @@ func ToolErrorMessage(payload string) string {
 		return ""
 	}
 	return result.Error
+}
+
+// DisplayToolFailure prefers a clean diagnostic from a canonical tool's normalized output.
+func DisplayToolFailure(server, tool, output, text string) string {
+	if IsSubfleet(server) && tool != "" && output != "" {
+		return cmp.Or(ToolErrorMessage(output), text)
+	}
+	return text
+}
+
+// ContainsToolDiagnostic matches a complete diagnostic on line boundaries, not a partial phrase.
+func ContainsToolDiagnostic(text, diagnostic string) bool {
+	return strings.Contains("\n"+strings.TrimSpace(text)+"\n", "\n"+strings.TrimSpace(diagnostic)+"\n")
 }
 
 // errorResult reads a clean failure from a Subfleet result.
