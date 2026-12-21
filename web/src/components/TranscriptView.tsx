@@ -15,13 +15,14 @@ import {
   entryKindLabel,
   entryStatusColor,
   formatShortTime,
+  formatTimestamp,
   hasExpandableTranscriptBody,
   nativeWaitStatus,
   subagentCallPreview,
   waitPreviewSeparator,
 } from '../utils/format';
 import { CopyButton } from './CopyButton';
-import { Delegation } from './Delegation';
+import { Delegation, verifiedWait } from './Delegation';
 import { EntityIcon } from './EntityIcon';
 import type { OpenFile } from './fileviewer/linkText';
 import { thinking } from './Thinking';
@@ -36,6 +37,19 @@ const topLabel = 'Top';
 const latestLabel = 'Latest';
 const collapseLabel = 'Collapse all';
 const expandLabel = 'Expand all';
+const waitIconLabel = 'Wait';
+
+// A rendered row can wrap a native entry or represent a standalone history record.
+type TranscriptPanel = {
+  /** Stable disclosure and scroll-anchor identity. */
+  key: string;
+  /** Native transcript entry, when present. */
+  entry?: TranscriptEntry;
+  /** Journal history with an action or turn outcome. */
+  row?: SessionDetailCache['history'][number];
+  /** Whether the row participates in the transcript's disclosure controls. */
+  expandable: boolean;
+};
 
 export interface TranscriptPosition {
   overrides: Record<string, boolean>;
@@ -169,112 +183,181 @@ export function TranscriptView({
       ),
     [entries],
   );
-  const expandable = useMemo(() => visible.filter(hasExpandableTranscriptBody), [visible]);
+  const panels = useMemo(() => {
+    const remaining = new Map(visible.map((entry) => [entry.index, entry]));
+    const ordered: TranscriptPanel[] = [];
+    function addEntry(entry: TranscriptEntry, row?: TranscriptPanel['row']) {
+      ordered.push({
+        key: String(entry.index),
+        entry,
+        row,
+        expandable: hasExpandableTranscriptBody(entry),
+      });
+    }
+    for (const row of history ?? []) {
+      if (row.entryKey !== undefined) {
+        const entry = remaining.get(row.entryKey);
+        if (entry) {
+          addEntry(entry, row);
+          remaining.delete(row.entryKey);
+          continue;
+        }
+      }
+      if (!row.action && !row.outcome) continue;
+      ordered.push({
+        key: row.action ? `action:${row.action.id}` : `result:${row.cursor}`,
+        row,
+        expandable: row.action?.tool === 'subagent_wait',
+      });
+    }
+    // Include visible entries not referenced by the history snapshot.
+    for (const entry of remaining.values()) addEntry(entry);
+    return ordered;
+  }, [visible, history]);
+  const expandable = useMemo(() => panels.filter((panel) => panel.expandable), [panels]);
   const active = useMemo(
     () =>
       new Set(
         expandable
           .filter(
-            (entry) =>
-              overrides[entry.index] ?? (entry.kind === 'answer' || entry.kind === 'prompt'),
+            ({ key, entry }) =>
+              overrides[key] ?? (entry?.kind === 'answer' || entry?.kind === 'prompt'),
           )
-          .map((entry) => String(entry.index)),
+          .map(({ key }) => key),
       ),
     [expandable, overrides],
   );
   const allExpanded = expandable.length === active.size;
   function handleToggleAll() {
-    setOverrides(Object.fromEntries(expandable.map((entry) => [entry.index, !allExpanded])));
+    setOverrides(Object.fromEntries(expandable.map(({ key }) => [key, !allExpanded])));
   }
   const handleCollapseChange: CollapseProps['onChange'] = (keys) => {
     const selected = new Set((Array.isArray(keys) ? keys : [keys]).map(String));
     const next = { ...overrides };
-    for (const { index } of expandable) {
-      const key = String(index);
+    for (const { key } of expandable) {
       if (selected.has(key) !== active.has(key)) next[key] = selected.has(key);
     }
     setOverrides(next);
   };
   const collapseItems = useMemo<NonNullable<CollapseProps['items']>>(() => {
     type Panel = NonNullable<CollapseProps['items']>[number];
-    function panel(entry: TranscriptEntry, row?: SessionDetailCache['history'][number]): Panel {
-      const key = String(entry.index);
-      const workflowCall = entry.workflow_call;
-      const nativeWait = entry.subagent?.op === 'subagent_wait' ? entry.subagent : undefined;
-      const waitHeading = nativeWait && subagentCallPreview(nativeWait, subagentRoles);
-      const waitBadge = nativeWait && nativeWaitStatus(nativeWait);
+    function panel({ key, entry, row, expandable }: TranscriptPanel): Panel {
+      const action = row?.action;
+      const verified =
+        !entry && action?.tool === 'subagent_wait'
+          ? verifiedWait(action, sessions, onSelect)
+          : undefined;
+      if (!entry && !verified) {
+        return {
+          key,
+          collapsible: 'icon',
+          showArrow: false,
+          className: 'sf-entry-panel sf-entry-static',
+          label: (
+            <div data-entry={key}>
+              {action ? (
+                <Delegation sessions={sessions} action={action} onSelect={onSelect} />
+              ) : (
+                <div className="sf-row">
+                  <b
+                    className="sf-pill"
+                    data-state={row?.outcome}
+                    title={row?.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
+                  >
+                    {row?.outcome}
+                  </b>
+                  {row && <time>{formatShortTime(row.created_at)}</time>}
+                </div>
+              )}
+            </div>
+          ),
+        };
+      }
+      const workflowCall = entry?.workflow_call;
+      const nativeWait = entry?.subagent?.op === 'subagent_wait' ? entry.subagent : undefined;
+      const wait =
+        verified ??
+        (nativeWait && {
+          ...subagentCallPreview(nativeWait, subagentRoles),
+          badge: nativeWaitStatus(nativeWait),
+        });
       const copy =
-        workflowCall || nativeWait
+        !entry || workflowCall || wait
           ? undefined
           : entry.kind === 'tool'
             ? entry.result
             : entryContent(entry);
-      const message = entry.kind === 'prompt' || entry.kind === 'answer';
+      const message = entry?.kind === 'prompt' || entry?.kind === 'answer';
       const preview =
-        workflowCall || nativeWait || (message && active.has(key))
+        !entry || workflowCall || wait || (message && active.has(key))
           ? undefined
           : buildEntryPreview(entry, subagentRoles);
-      const expandable = hasExpandableTranscriptBody(entry);
+      const entryClass = entry ? ` sf-entry-${entry.kind} sf-status-${entry.status}` : '';
+      const waitClass = wait ? ' sf-entry-wait' : '';
+      const time = entry?.created_at ?? action?.invoked_at ?? '';
       return {
         key,
         collapsible: expandable ? undefined : 'disabled',
         // Static workflow reads retain the same leading icon slot as expandable peers.
         showArrow: expandable || !!workflowCall,
-        className: `sf-entry-panel sf-entry-${entry.kind} sf-status-${entry.status}${expandable ? '' : ' sf-entry-static'}`,
+        className: `sf-entry-panel${entryClass}${waitClass}${expandable ? '' : ' sf-entry-static'}`,
         label: (
           <div className="sf-entry-header" data-entry={key}>
             <div className="sf-entry-header-left">
               {workflowCall ? (
                 <WorkflowCallHeading call={workflowCall} />
-              ) : entry.kind === 'tool' ||
-                entry.kind === 'thinking' ||
-                entry.kind === 'workflow' ||
-                entry.kind === 'subagent' ? (
-                entry.subagent?.op === 'subagent_wait' ? (
-                  <EntityIcon kind="wait" title="Wait" />
-                ) : (
-                  <EntityIcon kind={entry.kind} title={entryKindLabel(entry.kind)} />
-                )
-              ) : (
-                <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
-                  {entryKindLabel(entry.kind)}
-                </Tag>
-              )}
-              {waitHeading && waitBadge && (
+              ) : wait ? (
                 <>
+                  <EntityIcon kind="wait" title={waitIconLabel} />
                   <span className="sf-wait-heading">
-                    <span>{waitHeading.title}</span>
-                    {!active.has(key) && waitHeading.detail && (
-                      <span className="sf-step-preview" title={waitHeading.detail}>
+                    <span>{wait.title}</span>
+                    {!active.has(key) && wait.detail && (
+                      <span className="sf-step-preview" title={wait.detail}>
                         {waitPreviewSeparator}
-                        {waitHeading.detail}
+                        {wait.detail}
                       </span>
                     )}
                   </span>
-                  <b data-state={waitBadge.state}>{waitBadge.label}</b>
+                  <b data-state={wait.badge.state}>{wait.badge.label}</b>
                 </>
+              ) : (
+                entry &&
+                (entry.kind === 'tool' ||
+                entry.kind === 'thinking' ||
+                entry.kind === 'workflow' ||
+                entry.kind === 'subagent' ? (
+                  <EntityIcon kind={entry.kind} title={entryKindLabel(entry.kind)} />
+                ) : (
+                  <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
+                    {entryKindLabel(entry.kind)}
+                  </Tag>
+                ))
               )}
-              {row?.outcome && (
+              {entry && row?.outcome && (
                 <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
               )}
-              {entry.settlement ? (
+              {entry?.settlement ? (
                 <Tag color="warning" className="sf-entry-tag">
                   {entry.settlement}
                 </Tag>
               ) : null}
               {preview ? (
                 <span className="sf-entry-preview" title={preview}>
-                  {entry.kind === 'thinking' ? thinking(preview) : preview}
+                  {entry?.kind === 'thinking' ? thinking(preview) : preview}
                 </span>
               ) : null}
             </div>
             <span className="sf-entry-time">
               {copy?.trim() && <CopyButton message={message} text={copy} />}
-              <time>{formatShortTime(entry.created_at)}</time>
+              <time title={verified ? formatTimestamp(time) : undefined}>
+                {formatShortTime(time)}
+              </time>
             </span>
           </div>
         ),
-        children: expandable ? (
+        children: verified ? (
+          verified.body
+        ) : expandable && entry ? (
           <TranscriptEntryBody
             onOpenFile={onOpenFile}
             entry={entry}
@@ -283,58 +366,8 @@ export function TranscriptView({
         ) : null,
       };
     }
-
-    if (!history?.length) return visible.map((entry) => panel(entry));
-    const remaining = new Map(visible.map((entry) => [entry.index, entry]));
-    const ordered: NonNullable<CollapseProps['items']> = [];
-    for (const row of history) {
-      if (row.entryKey !== undefined) {
-        const entry = remaining.get(row.entryKey);
-        if (entry) {
-          ordered.push(panel(entry, row));
-          remaining.delete(row.entryKey);
-          continue;
-        }
-      }
-      if (!row.action && !row.outcome) continue;
-      const key = row.action ? `action:${row.action.id}` : `result:${row.cursor}`;
-      ordered.push({
-        key,
-        collapsible: 'icon',
-        showArrow: false,
-        className:
-          row.action?.tool === 'subagent_wait'
-            ? 'sf-entry-panel sf-entry-static sf-entry-verified-wait'
-            : 'sf-entry-panel sf-entry-static',
-        label: (
-          <div data-entry={key}>
-            {row.action ? (
-              <Delegation
-                sessions={sessions}
-                action={row.action}
-                onSelect={onSelect}
-                monitor={row.action.tool === 'subagent_wait'}
-              />
-            ) : (
-              <div className="sf-row">
-                <b
-                  className="sf-pill"
-                  data-state={row.outcome}
-                  title={row.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
-                >
-                  {row.outcome}
-                </b>
-                <time>{formatShortTime(row.created_at)}</time>
-              </div>
-            )}
-          </div>
-        ),
-      });
-    }
-    // Include visible entries not referenced by the history snapshot.
-    for (const entry of remaining.values()) ordered.push(panel(entry));
-    return ordered;
-  }, [visible, history, sessions, onSelect, subagentRoles, onOpenFile, active]);
+    return panels.map(panel);
+  }, [panels, sessions, onSelect, subagentRoles, onOpenFile, active]);
 
   return (
     <div className="sf-transcript-wrapper">

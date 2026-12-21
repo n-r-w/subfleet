@@ -1264,6 +1264,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await screen.findByText('Root progress');
     expect(reads).toBe(1);
 
+    // Act by receiving the nested wait's timed-out return.
     cursor = 12;
     act(() =>
       stream?.emitEvent('task_activity', {
@@ -1271,7 +1272,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         action: { ...action, returned: cursor, timed_out: true },
       }),
     );
-    expect(await within(history).findByText('Timed out', { selector: 'summary b' })).toBeVisible();
+    // Assert the wait header updates without disturbing the ordered history.
+    expect(await within(history).findByRole('button', { name: /Waited.*Timed out/ })).toBeVisible();
     expect(history).toHaveTextContent(/First answer.*completed.*Second request/);
     expect(reads).toBe(2);
 
@@ -1349,7 +1351,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     act(() => stream?.emitEvent('task_reset', {}));
     await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('after_seq=18'));
     expect(await within(history).findByText('Reset answer')).toBeVisible();
-    expect(within(history).getAllByText('Timed out', { selector: 'summary b' })).toHaveLength(1);
+    expect(within(history).getByRole('button', { name: /Waited.*Timed out/ })).toBeVisible();
   }
 
   it('scopes changes and diff paging to the selected physical checkout and keeps review open independently', async () => {

@@ -26,36 +26,30 @@ const detailsLabel = 'Technical details';
 const waitIconLabel = 'Wait';
 const agentIconLabel = 'Agent';
 
-// Displays the outcome and target details of one journaled delegation operation.
-export function Delegation({
-  action,
-  onSelect,
-  sessions,
-  monitor,
-}: {
-  action: Action;
-  onSelect?: (id: string) => void;
-  sessions?: WebSessionSummary[];
-  monitor?: boolean;
-}) {
-  const wait = action.tool === 'subagent_wait';
-  const start = action.tool === 'subagent_start';
-  const target = action.target_id;
+// Summarizes the lifecycle and target counts shared by both delegation views.
+function actionStatus(action: Action) {
   const pending = action.returned === undefined;
   const settled = action.targets.filter((t) => t.outcome).length;
   const inactive = action.targets.filter((t) => t.inactive).length;
-  const { badge, outcome, results } = waitStatus({
-    total: action.targets.length,
+  return {
+    pending,
     settled,
     inactive,
-    pending,
-    error: !!action.diagnostic,
-    canceled: action.canceled,
-    timedOut: action.timed_out,
-  });
-  const status = wait ? badge : (outcome ?? (pending && !action.effect ? badge : undefined));
-  const session = sessions?.find((s) => s.id === target);
-  const targets = action.targets.map((t) => {
+    ...waitStatus({
+      total: action.targets.length,
+      settled,
+      inactive,
+      pending,
+      error: !!action.diagnostic,
+      canceled: action.canceled,
+      timedOut: action.timed_out,
+    }),
+  };
+}
+
+// Resolves caller-local targets for display and navigation on both surfaces.
+function delegationTargets(action: Action, sessions?: WebSessionSummary[]) {
+  return action.targets.map((t) => {
     const found = sessions?.find((s) =>
       t.session_id
         ? s.id === t.session_id
@@ -64,13 +58,81 @@ export function Delegation({
     const label = sessionLabel(found, waitLabels.subagent);
     return { t, id: t.session_id || found?.id, label, short: found?.agent || label };
   });
+}
+
+// Supplies the verified wait content to the Monitor's shared transcript panel.
+export function verifiedWait(
+  action: Action,
+  sessions?: WebSessionSummary[],
+  onSelect?: (id: string) => void,
+) {
+  const { pending, badge } = actionStatus(action);
+  const roles = delegationTargets(action, sessions).map(({ t, id, short }) => ({
+    t,
+    key: t.local_id,
+    role: short,
+    onSelect: id && onSelect ? () => onSelect(id) : undefined,
+  }));
+  // After an incremental return the remaining targets are no longer being waited on.
+  return {
+    title: waitTitle(pending),
+    detail: roles.map(({ role }) => role).join(', '),
+    badge,
+    body: (
+      <WaitDetails
+        timeoutSeconds={action.timeout_seconds}
+        timedOut={action.timed_out}
+        diagnostic={
+          action.diagnostic || action.canceled
+            ? { label: badge.label, text: action.diagnostic }
+            : undefined
+        }
+        waiting={
+          pending || action.timed_out ? roles.filter(({ t }) => !t.outcome && !t.inactive) : []
+        }
+        results={roles.flatMap(({ t, ...role }) =>
+          t.outcome
+            ? [
+                {
+                  ...role,
+                  outcome: t.outcome,
+                  stoppedBy: t.stopped_by,
+                  response: t.response,
+                  diagnostic: t.diagnostic,
+                },
+              ]
+            : [],
+        )}
+        inactive={roles.filter(({ t }) => t.inactive)}
+      />
+    ),
+  };
+}
+
+// Displays compact delegation history without embedding response bodies.
+export function Delegation({
+  action,
+  onSelect,
+  sessions,
+}: {
+  action: Action;
+  onSelect?: (id: string) => void;
+  sessions?: WebSessionSummary[];
+}) {
+  const wait = action.tool === 'subagent_wait';
+  const start = action.tool === 'subagent_start';
+  const target = action.target_id;
+  const { pending, settled, inactive, badge, outcome, results } = actionStatus(action);
+  const status = wait ? badge : (outcome ?? (pending && !action.effect ? badge : undefined));
+  const session = sessions?.find((s) => s.id === target);
+  const targets = delegationTargets(action, sessions);
   const summary = target
     ? sessionLabel(session, waitLabels.subagent)
     : start
       ? waitLabels.subagent
       : messageLabel;
   const preview = targets
-    .map((item) => (!monitor && targets.length === 1 ? item.label : item.short))
+    .map((item) => (targets.length === 1 ? item.label : item.short))
     .join(', ');
   const header = (
     <>
@@ -112,46 +174,6 @@ export function Delegation({
   if (!wait && !action.diagnostic && !action.targets.some((t) => t.diagnostic))
     return <div className="sf-step sf-row">{header}</div>;
 
-  if (wait && monitor) {
-    const roles = targets.map(({ t, id, short }) => ({
-      t,
-      key: t.local_id,
-      role: short,
-      onSelect: id && onSelect ? () => onSelect(id) : undefined,
-    }));
-    // After an incremental return the remaining targets are no longer being waited on.
-    return (
-      <details className="sf-step sf-wait-step sf-monitor-wait">
-        <DisclosureSummary className="sf-row">{header}</DisclosureSummary>
-        <WaitDetails
-          timeoutSeconds={action.timeout_seconds}
-          timedOut={action.timed_out}
-          diagnostic={
-            action.diagnostic || action.canceled
-              ? { label: badge.label, text: action.diagnostic }
-              : undefined
-          }
-          waiting={
-            pending || action.timed_out ? roles.filter(({ t }) => !t.outcome && !t.inactive) : []
-          }
-          results={roles.flatMap(({ t, ...role }) =>
-            t.outcome
-              ? [
-                  {
-                    ...role,
-                    outcome: t.outcome,
-                    stoppedBy: t.stopped_by,
-                    response: t.response,
-                    diagnostic: t.diagnostic,
-                  },
-                ]
-              : [],
-          )}
-          inactive={roles.filter(({ t }) => t.inactive)}
-        />
-      </details>
-    );
-  }
   return (
     <details className={wait ? 'sf-step sf-wait-step' : 'sf-step'}>
       <DisclosureSummary className="sf-row">{header}</DisclosureSummary>

@@ -1486,7 +1486,8 @@ details[open] > summary > .sf-chevron,
   border-left: 2px solid var(--sf-border);
 }
 
-.sf-transcript-collapse.ant-collapse > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure) {
+.sf-transcript-collapse.ant-collapse
+  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure:not(:where(.sf-entry-wait))) {
   margin-block: 4px;
   border: 1px solid var(--sf-border);
   border-radius: 6px;
@@ -1502,26 +1503,26 @@ details[open] > summary > .sf-chevron,
   border-left: 3px solid #52c41a;
 }
 
-.sf-transcript-collapse.ant-collapse > .sf-status-failure {
+.sf-transcript-collapse.ant-collapse > .sf-status-failure:not(:where(.sf-entry-wait)) {
   border-left: 3px solid var(--sf-err-border);
 }
 
 .sf-transcript-collapse.ant-collapse
-  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure)
+  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure:not(:where(.sf-entry-wait)))
   > .ant-collapse-header {
   padding: 6px 7px 6px 10px;
   border-radius: 0;
 }
 
 .sf-transcript-collapse.ant-collapse
-  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure)
+  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure:not(:where(.sf-entry-wait)))
   > .ant-collapse-panel {
   background: var(--sf-surface);
   border-top: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent);
 }
 
 .sf-transcript-collapse.ant-collapse
-  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure)
+  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure:not(:where(.sf-entry-wait)))
   > .ant-collapse-panel
   > .ant-collapse-body {
   margin: 0;
@@ -1540,11 +1541,6 @@ details[open] > summary > .sf-chevron,
 
 .sf-entry-workflow {
   --sf-workflow-header-start: 8px;
-}
-.sf-transcript-collapse.ant-collapse
-  > .sf-entry-static.sf-entry-verified-wait
-  > .ant-collapse-header {
-  padding: 3px 8px;
 }
 
 /* Invisible disclosure arrows reserve Ant's actual theme-dependent slot. */
@@ -1751,7 +1747,8 @@ details[open] > summary > .sf-chevron,
 :is(.sf-wait-step, .sf-entry-header, .sf-wait-roles) [data-state="inactive"] {
   color: var(--sf-text-muted);
 }
-.sf-monitor-wait[open] > .sf-wait-details {
+/* Native and verified wait panels use the same full-width detail frame. */
+.sf-transcript-collapse.ant-collapse > .sf-entry-wait > .ant-collapse-panel > .ant-collapse-body {
   border-inline-start: 0;
   border-top: 1px solid var(--sf-border);
   margin: 0;
@@ -1831,11 +1828,16 @@ details[open] > summary > .sf-chevron,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.sf-wait-result[data-tall="true"][data-expanded="false"] .sf-block-scroll {
+.sf-wait-result[data-expanded="false"] .sf-block-scroll {
   max-height: 220px;
 }
-.sf-wait-result[data-tall="true"][data-expanded="false"] pre {
-  padding-bottom: 24px;
+.sf-wait-empty-response {
+  display: block;
+  padding: 8px 10px;
+  border-top: 1px solid var(--sf-border);
+  color: var(--sf-text-muted);
+  font-size: 12px;
+  font-style: italic;
 }
 .sf-wait-result .sf-block-fade {
   position: sticky;

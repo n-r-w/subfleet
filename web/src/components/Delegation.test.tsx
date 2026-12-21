@@ -66,5 +66,6 @@ it('keeps expanded wait rows compact when a target returned a response', () => {
   expect(screen.getByText('Inactive')).toHaveAttribute('data-state', 'inactive');
   expect(screen.getByText('Timeout 5m')).toBeVisible();
   expect(screen.queryByText('Monitor-only report')).toBeNull();
+  expect(screen.queryByText(/\b(Any|All)\b/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
 });

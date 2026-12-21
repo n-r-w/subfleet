@@ -68,8 +68,10 @@ it('uses roles instead of session identifiers in subagent previews and results',
 
   // Assert the expanded row drops the preview and accounts for both targets.
   expect(header).not.toHaveTextContent('Reviewer');
-  await waitFor(() => expect(screen.getByText('(empty response)')).toBeVisible());
-  expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getByText('(empty response)', { selector: 'em' })).toBeVisible(),
+  );
+  expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
   expect(screen.getByText('No running task or unread result.')).toBeVisible();
   expect(screen.queryByText(/^(Operation|State|Targets|Waiting targets)$/)).toBeNull();
   expect(container).not.toHaveTextContent('internal notice');

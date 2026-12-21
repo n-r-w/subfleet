@@ -222,7 +222,7 @@
   color: light-dark(#946000, #eab650);
 }
 .sf-task-head [data-entity="chat"][data-state="Ready"],
-.sf-step [data-state="canceled"] {
+:is(.sf-step, .sf-entry-wait) [data-state="canceled"] {
   color: var(--sf-text-muted);
 }
 .sf-meta-state {

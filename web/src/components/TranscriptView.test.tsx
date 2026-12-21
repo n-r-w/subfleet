@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, expect, it, vi } from 'vitest';
 import type { Action, TranscriptEntry, WebSessionSummary } from '../api/types';
 import styles from '../styles.css?inline';
-import { TranscriptView } from './TranscriptView';
+import { type TranscriptPosition, TranscriptView } from './TranscriptView';
 
 // Verified waits show the matching status and result sections across the five operator scenarios.
 it.each([
@@ -27,7 +27,7 @@ it.each([
   ['Operator stop', [{ outcome: 'stopped', stopped_by: 'user' }], '1 result', false, false, false],
 ] as const)(
   'renders verified wait details for %s',
-  (_, targets, status, inactive, waiting, timedOut) => {
+  async (_, targets, status, inactive, waiting, timedOut) => {
     // Arrange a verified action with role metadata from the monitor snapshot.
     const action: Action = {
       id: 'wait',
@@ -60,25 +60,30 @@ it.each([
     );
 
     // Act by opening the compact disclosure.
-    const summary = screen.getByText('Waited').closest('summary') as HTMLElement;
-    const preview = within(summary).getByText(/· investigator/);
-    expect(preview).toBeVisible();
+    const summary = screen.getByRole('button', { name: /Waited\s*· investigator/ });
+    expect(summary).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(summary);
 
     // Assert matching summary and body sections without repeating the preview.
     expect(within(summary).getByText(status)).toBeVisible();
-    expect(summary.closest('details')).toHaveAttribute('open');
-    expect(screen.getByText('5m')).toBeVisible();
+    expect(summary).toHaveAttribute('aria-expanded', 'true');
+    expect(within(summary).queryByText(/· investigator/)).toBeNull();
+    expect(screen.queryByText(/^(Any|All|Operation|State)$/)).toBeNull();
+    await waitFor(() => expect(screen.getByText('5m')).toBeVisible());
     expect(Boolean(screen.queryByText('Inactive sessions'))).toBe(inactive);
     expect(Boolean(screen.queryByText('Waiting targets'))).toBe(waiting);
     for (const target of targets) {
       if ('response' in target) expect(screen.getByText(target.response)).toBeVisible();
       if ('stopped_by' in target) {
-        expect(screen.getByText('stopped by user')).toBeVisible();
+        expect(screen.getByText('stopped by you')).toBeVisible();
+        expect(screen.queryByText('(empty response)')).toBeNull();
         expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
       }
     }
+    // Act by selecting the first target.
     fireEvent.click(screen.getAllByRole('button', { name: 'investigator' })[0] as HTMLElement);
+
+    // Assert navigation opens the target session.
     expect(onSelect).toHaveBeenCalledWith('child-0');
   },
 );
@@ -112,19 +117,24 @@ it('copies and toggles a long verified wait response', async () => {
     );
 
     // Act by opening the wait and copying its result.
-    fireEvent.click(screen.getByText('Waited').closest('summary') as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: /Waited/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
 
     // Assert the clipboard receives the original multiline response.
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(response));
 
-    // Act and assert both directions of the height toggle.
+    // Act by opening the full report.
     fireEvent.click(screen.getByRole('button', { name: 'Show all (11 lines)' }));
+
+    // Assert the toggle reflects the expanded report.
     expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute(
       'aria-expanded',
       'true',
     );
+    // Act by restoring the preview.
     fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+
+    // Assert the toggle reflects the capped preview.
     expect(screen.getByRole('button', { name: 'Show all (11 lines)' })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -135,6 +145,74 @@ it('copies and toggles a long verified wait response', async () => {
   }
 });
 
+// Verified waits participate in toolbar folding and restore their position state on return.
+it('folds verified and native waits together and restores their saved overrides', async () => {
+  // Arrange two verified waits alongside a native panel.
+  const action: Action = {
+    id: 'first',
+    owner: 'task',
+    tool: 'subagent_wait',
+    invoked: 1,
+    returned: 2,
+    invoked_at: '2026-12-17T08:00:00Z',
+    timeout_seconds: 300,
+    targets: [{ local_id: 'a', inactive: true }],
+  };
+  const positions = new Map<string, TranscriptPosition>();
+  const transcript = (
+    <TranscriptView
+      sessionId="parent"
+      positions={positions}
+      entries={[
+        makeEntry(1, {
+          kind: 'subagent',
+          subagent: {
+            op: 'subagent_wait',
+            state: 'failed',
+            error_text: 'Native diagnostic',
+            list_parsed: false,
+            status_parsed: false,
+            wait_parsed: false,
+            wait_timeout: false,
+          },
+        }),
+      ]}
+      history={[waitHistoryRow(action), waitHistoryRow({ ...action, id: 'second', invoked: 3 })]}
+      subagentRoles={{}}
+    />
+  );
+  const { unmount } = render(transcript);
+
+  // Act by expanding every panel in the transcript.
+  fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+
+  // Assert all three waits open and drop their target previews.
+  const waits = screen.getAllByRole('button', { name: /Waited/ });
+  expect(waits).toHaveLength(3);
+  for (const wait of waits) {
+    expect(wait).toHaveAttribute('aria-expanded', 'true');
+    expect(wait).not.toHaveTextContent('· Subagent');
+  }
+  await waitFor(() => expect(screen.getByText('Native diagnostic')).toBeVisible());
+
+  // Act by leaving and returning to the same transcript.
+  unmount();
+  render(transcript);
+
+  // Assert the transcript restores the expanded waits.
+  const restored = screen.getAllByRole('button', { name: /Waited/ });
+  expect(restored).toHaveLength(3);
+  for (const wait of restored) expect(wait).toHaveAttribute('aria-expanded', 'true');
+
+  // Act by collapsing the transcript from the toolbar.
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+
+  // Assert all waits are collapsed, including the verified action rows.
+  for (const wait of restored) expect(wait).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getAllByRole('button', { name: /Waited\s*· Subagent/ })).toHaveLength(2);
+});
+
+// Builds an action-only history row, without a corresponding native transcript entry.
 function waitHistoryRow(action: Action) {
   return {
     cursor: action.invoked,
