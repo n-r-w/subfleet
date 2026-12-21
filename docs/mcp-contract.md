@@ -72,7 +72,9 @@ After confirmed delivery, use the supplied run ID with `workflow_inspect` before
 
 **Output:** `{}`. The message was accepted or queued for steering; use `subagent_wait` for the result in the same session.
 
-If delivery cannot be confirmed, return a tool error with this payload:
+If a resumable session has an unread result, the message is rejected. Call `subagent_wait` to read that result before sending a follow-up. Running sessions still accept steering; sending to an inactive resumable session starts a new turn.
+
+If delivery cannot be confirmed, the tool returns an error with this payload:
 
 ```json
 {"error":"Could not confirm message delivery. Check the session with subagent_status. Retry only if you can confirm the message was not processed."}
@@ -99,30 +101,39 @@ Both calls return a `sessions` array. The list is empty if the orchestrator has 
 
 ## `subagent_wait`
 
-> Wait for results from one or more subagents. Do not retry work with stopped_by=user unless the operator asks. Already-finished sessions return immediately, so after a timeout or a mode=any return, pass only the remaining session_ids. Do not poll subagent_status or other tools.
+Wait until at least one requested active session settles. The call returns all requested results that are ready and have not yet been delivered. A session that settled before the call can return its result immediately. Do not retry work with `stopped_by: "user"` unless the operator asks.
 
 **Input fields:**
 
 - `orchestrator_token` (string): Orchestrator token from init or session context.
 - `session_ids` (nonempty array of strings, `minItems: 1`): One or more subagent session IDs under this orchestrator_token.
-- `mode` (optional string, `enum: ["all", "any"]`, `default: "all"`): `all` (default): wait until every requested session finishes; `any`: return as soon as at least one is finished (may return multiple finished results).
 - `timeout_seconds` (optional positive number, `exclusiveMinimum: 0`): Wait limit in seconds. Omit it to use `1800` seconds or the host maximum, whichever is lower. Check `tools/list` for your connection’s `default` and, when present, `maximum`. Values above the maximum are rejected, not clamped. A timeout does not stop work.
 
-**Input:** `{"orchestrator_token":"<token>","session_ids":["sf-1","sf-2","sf-3"],"mode":"all"}`
+**Input:** `{"orchestrator_token":"<token>","session_ids":["sf-1","sf-2"]}`
 
-**Output:** A `results` array. Each entry has one of these three shapes:
+**Output:** `results` is always an array. A completed result includes `response`, even when empty. A failed task is a result, not a tool error. A stopped result includes `stopped_by` when known.
+
+Each turn's result is delivered at most once, even across concurrent waits or daemon restarts. If the connection drops after the server records delivery, another wait does not replay the result. Inactive sessions have no running turn or unread result; when requested, they appear in `inactive_session_ids` in request order, with a `notice`. Both fields are omitted when none are inactive.
+
+Mixed batch (an active session settles; an inactive session has no result to return):
 
 ```json
-{
-  "results": [
-    {"session_id":"sf-1","outcome":"completed","response":"The default timeout is correct."},
-    {"session_id":"sf-2","outcome":"failed"},
-    {"session_id":"sf-3","outcome":"stopped","stopped_by":"user"}
-  ]
-}
+{"results":[{"session_id":"sf-2","outcome":"completed","response":"The default timeout is correct."}],"inactive_session_ids":["sf-1"],"notice":"Inactive sessions have no running task and no unread result; no response will arrive."}
 ```
 
-Only completed tasks include `response`, even when the answer is an empty string. A failed task is a result, not a tool error. Already-finished sessions return immediately, and `mode: "any"` may return multiple finished results without setting `timed_out`. On timeout, add `"timed_out":true` and return any results already available. If none are available, return `{"timed_out":true,"results":[]}`. After either a timeout or a `mode: "any"` return, call `subagent_wait` again with only the remaining `session_ids`.
+All requested sessions inactive (returns immediately):
+
+```json
+{"results":[],"inactive_session_ids":["sf-1"],"notice":"Inactive sessions have no running task and no unread result; no response will arrive."}
+```
+
+Mixed batch that times out (the remaining active session is still eligible for a later wait):
+
+```json
+{"results":[],"timed_out":true,"inactive_session_ids":["sf-1"],"notice":"Inactive sessions have no running task and no unread result; no response will arrive."}
+```
+
+For another wait, pass only the sessions that did not return a result and were not reported inactive. Do not poll `subagent_status` for answers.
 
 ## `subagent_stop`
 
@@ -135,7 +146,11 @@ Only completed tasks include `response`, even when the answer is an empty string
 
 **Input:** `{"orchestrator_token":"<token>","session_id":"sf-1"}`
 
-**Output:** `{"outcome":"stopped"}` if the work was stopped. If the task had already finished, return its actual outcome: `{"outcome":"completed"}` or `{"outcome":"failed"}`.
+**Output:** `{"outcome":"stopped"}` if the work was stopped. If the task had already finished, the tool returns its actual outcome: `{"outcome":"completed"}` or `{"outcome":"failed"}`.
+
+A successful stop that returns `stopped` or `failed` consumes that result, so a pending or later `subagent_wait` sees the session as inactive. A stop that returns `completed` leaves an unread answer available to `subagent_wait` once. An interrupt that fails before settling the turn does not consume its result.
+
+A stop from the Web UI or Operator API is different: `subagent_wait` returns the stop once with `stopped_by: "user"`, unless the parent calls `subagent_stop` first.
 
 ## Workflow tools
 
@@ -199,7 +214,7 @@ MCP requests are limited to 1 MiB. The stdio bridge accepts up to 16 MiB per JSO
 
 A tool-level failure returns `isError: true` and a payload with one string field, `error`. JSON-RPC protocol errors (for example, an unknown tool) and transport failures are reported separately, outside this tool result. The text and structured MCP representations communicate the same information. If a tool is unknown, choose one from `tools/list`. For a preview, use a name from `prompts/list` and omit arguments.
 
-Base guidance on the task, tool inputs and results the calling agent can see. Name the correction it can make, without referring to connection settings, operators, logs or diagnostic APIs. For example, a blank prompt returns `{"error":"prompt must not be blank"}`, and requests that violate constraints in the static registered schema (such as empty `session_ids`, invalid `mode`, or non-positive `timeout_seconds` on `subagent_wait`) are rejected by schema validation before reaching the handler, while a caller-specific `maximum` on `timeout_seconds` is enforced server-side. If there is no corrective action, report the failure without speculating about its cause or recommending a retry. For example, a failed workflow lookup returns `{"error":"Could not read the workflow."}`.
+Base guidance on the task, tool inputs and results the calling agent can see. Name the correction it can make, without referring to connection settings, operators, logs or diagnostic APIs. For example, a blank prompt returns `{"error":"prompt must not be blank"}`, and requests that violate constraints in the static registered schema (such as empty `session_ids`, an unknown argument, or non-positive `timeout_seconds` on `subagent_wait`) are rejected by schema validation before reaching the handler, while a caller-specific `maximum` on `timeout_seconds` is enforced server-side. If there is no corrective action, report the failure without speculating about its cause or recommending a retry. For example, a failed workflow lookup returns `{"error":"Could not read the workflow."}`.
 
 For invalid tool arguments, report the corrections together. Use only argument names and constraints from the tool's input schema, never unrecognized keys or submitted values. For a case mismatch, give the correctly spelled name. For other extra arguments, list the accepted names. If a violation cannot be identified, give general guidance rather than quoting the validator.
 
