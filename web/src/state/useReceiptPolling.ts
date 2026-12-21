@@ -23,6 +23,7 @@ export function useReceiptPolling({
 }: {
   live: boolean;
   pending: Local['pending'];
+  // Selected task ID scoping attemptSnapshot to matching pending entries.
   task?: string;
   // Selected attempt's snapshot evidence, not an operation result.
   attemptSnapshot?: Pick<Chat, 'attempt_id' | 'status' | 'delivery'>;

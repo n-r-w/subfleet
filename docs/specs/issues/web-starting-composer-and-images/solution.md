@@ -53,7 +53,7 @@ Use the durable predicate `s.Status == Starting && s.Delivery == execution.Prepa
 #### 1.2 Single-Owner Image Budget (`HostImageLimits` and `State.ImageBudget`)
 Introduce one domain owner for operator admission and UI projection image budgets in `internal/domain/chat/images.go`:
 
-- **`HostImageLimits() ImageLimits`**: returns `ImageLimits{Count: MaxImages, Bytes: MaxTotalBytes}`.
+- **`hostImageLimits() ImageLimits`** (unexported helper): returns `ImageLimits{Count: MaxImages, Bytes: MaxTotalBytes}`.
 - **`State.ImageBudget(steer bool) ImageLimits`**:
   - When `!steer && s.Status == Starting && s.Controls.Capabilities.Revision == 0`: returns `HostImageLimits()`.
   - Otherwise delegates to `s.Controls.Capabilities.ImageBudget(choice, steer)` where `choice` is `Effective` for steer and `Desired.OrElse(Effective)` for non-steer.
@@ -89,8 +89,8 @@ In `managedRuntime.admit` (`internal/usecase/execution/chat_commands.go`):
     - When `r.State.Status != chat.Starting`: reject `caps.Revision <= r.State.Controls.Capabilities.Revision`, filter with `a.available(caps)`, and apply via `c.Record.State.ApplyCapabilities(caps)`.
   - In `readyChat(r)`:
     - Install `a.available(pending)` via `c.Record.State.ApplyCapabilities(...)` when `a.pendingCaps` is `Some`, or reset `c.Record.State.Controls.Capabilities = chat.Capabilities{}` when `None`.
-    - Call `c.Record.State.PauseOnOverflow()` **before** branching on `Delivery == Preparing` vs `Claim(false)`, so an oversized head queue group immediately enters a persisted recovery pause even while a pending direct turn transitions to `Working` or while an editor holds `EditOwner`.
-    - Transition `Status = Ready`, then either transition to `Working` (if `Delivery == Preparing`) or call `c.Record.State.Claim(false)`.
+    - Transition `Status = Ready`, then call `c.Record.State.PauseOnOverflow()` **before** branching on `Delivery == Preparing` vs `Claim(false)`, so an oversized head queue group immediately enters a persisted recovery pause (even when no capability snapshot was announced during startup, or while a pending direct turn transitions to `Working`, or while an editor holds `EditOwner`).
+    - Transition to `Working` (if `Delivery == Preparing`) or call `c.Record.State.Claim(false)`.
     - Clear `a.pendingCaps = mo.None[chat.Capabilities]()` in `checkReady` once `a.apply(ctx, a.readyChat)` commits cleanly, so no stale buffered catalog lingers on the actor.
   - Consequence: throughout the entire `Starting` phase, `Controls.Capabilities` is consistently empty (`Models: []`, `Commands: []`, `Steer: false`, `Revision: 0`, `Effective: None`), eliminating mid-startup unfiltered capability flicker, stale model dropdowns, and spurious `Steer` buttons. When `readyChat` commits, handle-filtered capabilities and any head-group overflow pause become visible atomically with `Ready`/`Working`.
 
@@ -112,6 +112,8 @@ Because `controls.images` now carries `HostImageLimits()` during `Starting`:
   - Do NOT synthesize failed/stopped receipts from mutable `snapshot.chat.error` (which may reflect a later reopen or handle-close diagnostic rather than the specific failed operation).
   - Instead, pass a lightweight trigger signal derived from terminal snapshot evidence (`delivery` in `'refused' | 'uncertain' | 'canceled'` or `status === 'failed'`, scoped by `task.id` and `attempt_id`, without requiring equal epochs since daemon recovery can rebind the same attempt) into `useReceiptPolling` so matching pending `send`/`resume` entries immediately call the authoritative `fetchReceipt(op.id)` (`GET /api/v1/web/operations/{id}`) instead of waiting for the 3-second polling timer.
   - Result: on startup failure or post-discovery image rejection, the authoritative operation-specific `disposition`, `delivery`, and `error` settle immediately on the first SSE `task_changed` refresh, surfacing `<Recovery>` (`Original message` with text + image thumbnails and `Restore draft`) without duplicating `ChatNotice`'s error text and without risking misattributed diagnostics across tabs or reopens.
+- **Keep recovery actions visible and unclipped (`web/src/components/ManagedControls.tsx`, `web/src/styles.css`)**:
+  - Render `Restore draft` beside `Dismiss` in `.sf-recovery-actions` outside the collapsed `Original message` disclosure, and raise `.sf-composer-status` `max-height` to `30vh` so expanded image previews and recovery buttons remain fully visible without clipping on desktop and mobile viewports.
 - **Suppress composer validation alert when chat is `failed` (`web/src/components/Composer.tsx`)**:
   - When `failed` is `true` (`chat.status === 'failed' && !can_send && !working`), the composer is disabled awaiting `Resume chat` / `Retry launch` and no model selector is available.
   - Omit `action.issue` when `failed` is `true`, so restoring a draft with images onto a failed chat does not flash `Send: Images unavailable. Remove images or change the model.` before the user clicks `Resume chat`.

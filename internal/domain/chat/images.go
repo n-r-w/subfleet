@@ -81,8 +81,8 @@ func (limits ImageLimits) CheckGroup(group []Message) error {
 	return limits.Check(images)
 }
 
-// HostImageLimits bounds provisional uploads before a model is known.
-func HostImageLimits() ImageLimits {
+// hostImageLimits bounds provisional uploads before a model is known.
+func hostImageLimits() ImageLimits {
 	return ImageLimits{
 		Count: MaxImages,
 		Bytes: MaxTotalBytes,
@@ -93,7 +93,7 @@ func HostImageLimits() ImageLimits {
 func (s State) ImageBudget(steer bool) ImageLimits {
 	caps := s.Controls.Capabilities
 	if !steer && s.Status == Starting && caps.Revision == 0 {
-		return HostImageLimits()
+		return hostImageLimits()
 	}
 	choice := caps.Effective.OrEmpty()
 	if !steer {
