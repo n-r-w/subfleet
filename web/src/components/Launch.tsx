@@ -172,7 +172,6 @@ export function Launch({
   return (
     <>
       <Button
-        type="primary"
         size="small"
         aria-label="New chat"
         title="New chat"
@@ -184,11 +183,13 @@ export function Launch({
           selectPath(undefined);
           setOpen(true);
         }}
-      >
-        New
-      </Button>
-      {!open && work.pending('create') && <small>Launch pending</small>}
-      {!open && recovered}
+      />
+      {!open && (work.pending('create') || recovered) && (
+        <div className="sf-launch-notice">
+          {work.pending('create') && <small>Launch pending</small>}
+          {recovered}
+        </div>
+      )}
       <Modal
         open={open}
         destroyOnHidden

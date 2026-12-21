@@ -289,6 +289,20 @@ details[open] > summary > .sf-chevron,
   min-width: 0;
   flex: 1;
 }
+/* Keep transient launch status on its own full-width line so Search and '+' never shift. */
+.sf-chat-tools .sf-launch-notice {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sf-filter-drawer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--sf-border) 60%, transparent);
+}
 .sf-card {
   display: block;
   width: 100%;

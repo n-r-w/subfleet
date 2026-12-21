@@ -769,7 +769,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse();
     fireEvent.click(await screen.findByText('Load more'));
     expect(await screen.findByText('Review patch')).toBeVisible();
-    fireEvent.click(screen.getByText('Filters'));
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
     fireEvent.click(screen.getByLabelText('Hide external'));
     expect(await screen.findByText('No matching chats')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Chats' }));
@@ -1791,5 +1791,70 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     fireEvent.click(fileBtn);
     await waitFor(() => expect(screen.queryByLabelText('Diff')).toBeNull());
+  });
+
+  // Verifies right-aligned icon-only New and Filters controls and all four open/filtered button states.
+  it('renders icon-only right-aligned New and Filters controls with open and active filter state cues', async () => {
+    // Arrange: render the chat sidebar with a loaded task list.
+    localStorage.clear();
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = new URL(String(input), location.origin);
+      if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
+      return Response.json(page);
+    });
+    browse();
+    await screen.findByText(task.title);
+
+    // Assert: Search precedes the neutral icon-only New button, and Grouping precedes the icon-only Filters button.
+    const search = screen.getByRole('textbox', { name: 'Search chats' });
+    const newBtn = screen.getByRole('button', { name: 'New chat' });
+    const grouping = screen.getByRole('combobox', { name: 'Grouping' });
+    const filterBtn = screen.getByRole('button', { name: 'Filters' });
+    expect(newBtn).toHaveClass('ant-btn-default', 'ant-btn-icon-only');
+    expect(newBtn).not.toHaveClass('ant-btn-primary');
+    expect(newBtn.textContent?.trim()).toBe('');
+    expect(search.compareDocumentPosition(newBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(filterBtn).toHaveClass('ant-btn-default', 'ant-btn-icon-only', 'sf-filter-toggle');
+    expect(filterBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(filterBtn).toHaveAttribute('title', 'Show filters');
+    expect(filterBtn).not.toHaveAttribute('data-filtered');
+    expect(grouping.compareDocumentPosition(filterBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(
+      0,
+    );
+    expect(document.querySelector('.sf-filter-badge')).toBeNull();
+
+    // Act: expand the filter drawer without active filters.
+    fireEvent.click(filterBtn);
+
+    // Assert: button reflects expanded state while remaining unfiltered.
+    expect(filterBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(filterBtn).toHaveAttribute('title', 'Hide filters');
+    expect(filterBtn).not.toHaveAttribute('data-filtered');
+
+    // Act: enable two filters and collapse the drawer.
+    fireEvent.click(screen.getByLabelText('Hide external'));
+    fireEvent.click(screen.getByLabelText('Active workflow only'));
+
+    // Assert: button shows filtered state, accessible active count, and numeric badge both while open and after closing.
+    expect(filterBtn).toHaveAttribute('data-filtered', 'true');
+    expect(filterBtn).toHaveAttribute('aria-label', 'Filters (2 active)');
+    expect(filterBtn).toHaveAttribute('title', 'Hide filters (2 active)');
+    expect(document.querySelector('.sf-filter-badge')?.textContent).toBe('2');
+
+    fireEvent.click(filterBtn);
+    expect(filterBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(filterBtn).toHaveAttribute('data-filtered', 'true');
+    expect(filterBtn).toHaveAttribute('title', 'Show filters (2 active)');
+    expect(document.querySelector('.sf-filter-badge')?.textContent).toBe('2');
+
+    // Act: reopen and clear filters.
+    fireEvent.click(filterBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    // Assert: filtered cues and badge clear while drawer stays open.
+    expect(filterBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(filterBtn).not.toHaveAttribute('data-filtered');
+    expect(filterBtn).toHaveAttribute('aria-label', 'Filters');
+    expect(document.querySelector('.sf-filter-badge')).toBeNull();
   });
 });

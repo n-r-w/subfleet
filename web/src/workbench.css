@@ -37,12 +37,67 @@
 }
 .ant-btn.ant-btn-sm:not(.sf-tab, .sf-sidebar-toggle):is(
   .ant-btn-text[aria-expanded="true"]:not(:where([aria-haspopup="menu"])),
-  .ant-btn-text[aria-pressed="true"],
-  .sf-toggle-active
+  .ant-btn-text[aria-pressed="true"]
 ) {
   color: var(--sf-hl-value);
   background: var(--sf-surface-active);
   border-color: color-mix(in srgb, var(--sf-accent) 60%, var(--sf-border));
+}
+.ant-btn.ant-btn-sm.sf-filter-toggle {
+  color: var(--sf-text-muted);
+}
+.ant-btn.ant-btn-sm.sf-filter-toggle:not(:disabled):hover {
+  color: var(--sf-text);
+  border-color: var(--sf-btn-border);
+  background: var(--sf-btn-bg);
+}
+.ant-btn.ant-btn-sm.sf-filter-toggle[data-filtered="true"],
+.ant-btn.ant-btn-sm.sf-filter-toggle[data-filtered="true"]:not(:disabled):hover {
+  color: var(--sf-hl-value);
+}
+.ant-btn.ant-btn-sm.sf-filter-toggle[aria-expanded="true"],
+.ant-btn.ant-btn-sm.sf-filter-toggle[aria-expanded="true"]:not(:disabled):hover {
+  color: var(--sf-hl-value);
+  background: var(--sf-surface-active);
+  border-color: color-mix(in srgb, var(--sf-accent) 60%, var(--sf-border));
+}
+.ant-btn.ant-btn-sm.sf-filter-toggle[data-filtered="true"][aria-expanded="true"],
+.ant-btn.ant-btn-sm.sf-filter-toggle[data-filtered="true"][aria-expanded="true"]:not(
+  :disabled
+):hover {
+  border-color: color-mix(in srgb, var(--sf-accent) 80%, var(--sf-border));
+}
+.sf-filter-btn-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.sf-filter-icon {
+  display: block;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sf-filter-toggle[aria-expanded="true"] .sf-filter-icon {
+  transform: rotate(180deg);
+}
+.sf-filter-toggle[data-filtered="true"] .sf-filter-icon {
+  stroke-width: 2.15;
+}
+.sf-filter-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--sf-accent);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  box-shadow: 0 0 0 1.5px var(--sf-surface);
+  pointer-events: none;
 }
 .ant-btn.ant-btn-sm.ant-btn-text[aria-haspopup="menu"][aria-expanded="true"] {
   color: var(--sf-text);

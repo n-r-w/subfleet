@@ -5,6 +5,32 @@ import { abbreviateHomePath } from '../utils/format';
 import { SearchSelect } from './SearchSelect';
 import type { useChatList } from './useChatList';
 
+// Stable accessibility and tooltip labels for the filter drawer toggle.
+const FILTERS_LABEL = 'Filters';
+const SHOW_FILTERS_TITLE = 'Show filters';
+const HIDE_FILTERS_TITLE = 'Hide filters';
+
+// Three-bar filter icon that rotates 180 degrees when the filter drawer is expanded.
+function FilterBarsIcon() {
+  return (
+    <svg
+      className="sf-filter-icon"
+      aria-hidden="true"
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+    >
+      <path d="M2 4.2h12" />
+      <path d="M4.2 8h7.6" />
+      <path d="M6.4 11.8h3.2" />
+    </svg>
+  );
+}
+
 // Search and filter controls for the active workspace and its read-only Archive.
 export function ChatListControls({
   chatList,
@@ -26,6 +52,7 @@ export function ChatListControls({
     setSearch,
   } = chatList;
   const [expanded, setExpanded] = useState(false);
+  const activeSuffix = activeFilterCount ? ` (${activeFilterCount} active)` : '';
   return (
     <div className="sf-chat-tools">
       {archived && (
@@ -37,7 +64,6 @@ export function ChatListControls({
         </div>
       )}
       <div className="sf-row">
-        {!archived && launch}
         <Input
           size="small"
           placeholder={archived ? 'Search archive' : 'Search chats'}
@@ -46,6 +72,7 @@ export function ChatListControls({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
+        {!archived && launch}
       </div>
       {!archived && (
         <div className="sf-row">
@@ -64,18 +91,27 @@ export function ChatListControls({
               { value: 'project', label: 'Project' },
             ]}
           />
-          <Button
-            size="small"
-            aria-expanded={expanded}
-            className={activeFilterCount ? 'sf-toggle-active' : undefined}
-            onClick={() => setExpanded(!expanded)}
-          >
-            Filters{activeFilterCount ? ` · ${activeFilterCount}` : ''}
-          </Button>
+          <span className="sf-filter-btn-wrap">
+            <Button
+              size="small"
+              aria-expanded={expanded}
+              aria-label={FILTERS_LABEL + activeSuffix}
+              title={(expanded ? HIDE_FILTERS_TITLE : SHOW_FILTERS_TITLE) + activeSuffix}
+              className="sf-filter-toggle"
+              data-filtered={activeFilterCount > 0 ? 'true' : undefined}
+              icon={<FilterBarsIcon />}
+              onClick={() => setExpanded(!expanded)}
+            />
+            {activeFilterCount > 0 && (
+              <span className="sf-filter-badge" aria-hidden="true">
+                {activeFilterCount}
+              </span>
+            )}
+          </span>
         </div>
       )}
       {!archived && expanded && (
-        <>
+        <div className="sf-filter-drawer">
           <SearchSelect
             size="small"
             aria-label="Project"
@@ -132,7 +168,7 @@ export function ChatListControls({
           >
             Clear filters
           </Button>
-        </>
+        </div>
       )}
     </div>
   );

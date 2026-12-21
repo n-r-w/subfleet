@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conceptual Mockup: Any-Only Subagent Wait and Inactive Session Display (RM19)</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 20px;
+    background: #0b0e14;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .review-container {
+    max-width: 820px;
+    margin: 0 auto;
+  }
+
+  /* Reviewer chrome outside the simulated Subfleet interfaces */
+  .review-header {
+    margin-bottom: 12px;
+  }
+
+  .review-title {
+    margin: 0 0 4px 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: #e6edf3;
+  }
+
+  .review-note {
+    margin: 0 0 10px 0;
+    font-size: 12px;
+    color: #8b949e;
+  }
+
+  .review-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .review-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .review-label {
+    font-size: 12px;
+    color: #8b949e;
+    margin-right: 4px;
+    min-width: 62px;
+  }
+
+  .review-pill {
+    appearance: none;
+    border: 1px solid #30363d;
+    background: #212830;
+    color: #e6edf3;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+
+  .review-pill:hover {
+    background: #2b333d;
+  }
+
+  .review-pill[aria-pressed="true"] {
+    background: #1677ff;
+    border-color: #1677ff;
+    color: #ffffff;
+  }
+
+  .review-surface-heading {
+    margin: 0 0 6px 0;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #8b949e;
+  }
+
+  .review-caption {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px dashed #30363d;
+    background: rgba(139, 148, 158, 0.08);
+    color: #8b949e;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .review-caption strong {
+    color: #e6edf3;
+  }
+
+  .review-caption code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11.5px;
+    color: #c9d1d9;
+  }
+
+  .sf-surface-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .sf-surface-block[hidden] {
+    display: none;
+  }
+
+  /* Scoped Subfleet dark UI stage */
+  .sf-stage {
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-border: #30363d;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-hl-value: #58a6ff;
+    --sf-hl-symbol: #bc8cff;
+    --sf-hl-addition: #3fb950;
+    --sf-hl-keyword: #ff7b72;
+    --sf-amber: #eab650;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+    background: var(--sf-bg);
+    border: 1px solid #21262d;
+    border-radius: 10px;
+    padding: 16px;
+    color: var(--sf-text);
+  }
+
+  /* 1. Web Workbench Timeline (Delegation.tsx) */
+  .sf-timeline {
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+
+  .sf-step {
+    color: var(--sf-text);
+  }
+
+  .sf-step summary {
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .sf-step summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .sf-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .sf-step > summary.sf-row {
+    padding: 4px 6px;
+    border-radius: 5px;
+  }
+
+  .sf-step > summary.sf-row:hover {
+    background: var(--sf-surface-hover);
+  }
+
+  .sf-chevron {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    color: var(--sf-text-muted);
+    transition: transform 0.12s;
+  }
+
+  .sf-step[open] > summary .sf-chevron {
+    transform: rotate(90deg);
+  }
+
+  .sf-icon-wait {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-summary-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1 1 auto;
+  }
+
+  .sf-step-status {
+    white-space: nowrap;
+    font-weight: 600;
+    font-size: 12.5px;
+  }
+
+  .sf-step-status[data-state="Waiting"],
+  .sf-step-status[data-state="stopped"] {
+    color: var(--sf-amber);
+  }
+
+  .sf-step-status[data-state="inactive"],
+  .sf-step-status[data-state="canceled"] {
+    color: var(--sf-text-muted);
+  }
+
+  .sf-step-status[data-state="completed"] {
+    color: var(--sf-hl-addition);
+  }
+
+  .sf-step-status[data-state="failed"] {
+    color: var(--sf-hl-keyword);
+  }
+
+  .sf-step time {
+    color: var(--sf-text-muted);
+    font: 11px var(--sf-font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    margin-left: 4px;
+  }
+
+  .sf-step-body {
+    margin: 6px 0 2px 18px;
+    padding-left: 10px;
+    border-left: 2px solid var(--sf-border);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12.5px;
+  }
+
+  .sf-step-meta {
+    color: var(--sf-text-muted);
+    font-size: 12px;
+  }
+
+  .sf-target-line {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .sf-action-link {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: var(--sf-hl-value);
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .sf-action-link:hover {
+    text-decoration: underline;
+  }
+
+  /* 2. Web Monitor Transcript Card (SubagentCallBody.tsx) */
+  .sf-transcript-card {
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .sf-transcript-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--sf-border);
+    background: rgba(255, 255, 255, 0.02);
+    font-size: 12.5px;
+  }
+
+  .sf-transcript-head-title {
+    font-weight: 600;
+  }
+
+  .sf-transcript-head-summary {
+    color: var(--sf-text-muted);
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-structured-body {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .sf-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 16px;
+    font-size: 12px;
+  }
+
+  .sf-meta-pair {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .sf-meta-k {
+    color: var(--sf-text-muted);
+    white-space: nowrap;
+  }
+
+  .sf-meta-k::after {
+    content: ":";
+  }
+
+  .sf-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 19px;
+    line-height: 17px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 0 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+    background: rgba(139, 148, 158, 0.16);
+    color: var(--sf-text);
+  }
+
+  .sf-tag-green {
+    color: var(--sf-hl-addition);
+    background: rgba(63, 185, 80, 0.14);
+  }
+
+  .sf-tag-purple {
+    color: var(--sf-hl-symbol);
+    background: rgba(188, 140, 255, 0.14);
+  }
+
+  .sf-tag-warning {
+    color: var(--sf-amber);
+    background: rgba(234, 182, 80, 0.14);
+  }
+
+  .sf-tag-muted {
+    color: var(--sf-text-muted);
+    background: rgba(139, 148, 158, 0.14);
+  }
+
+  .sf-section {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .sf-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-sub-card {
+    padding: 8px 10px;
+    border: 1px solid var(--sf-border);
+    border-radius: 6px;
+    background: var(--sf-bg);
+  }
+
+  .sf-sub-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 5px;
+  }
+
+  .sf-sub-card-head:last-child {
+    margin-bottom: 0;
+  }
+
+  .sf-code-block {
+    margin: 0;
+    padding: 6px 8px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.03);
+    font: 12px/1.45 var(--sf-font-mono);
+    color: var(--sf-text);
+    white-space: pre-wrap;
+  }
+
+  .sf-inactive-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .sf-inactive-notice {
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+
+  /* 3. TUI watch (render/subagent.go & subagent_expanded.go) */
+  .sf-tui {
+    background: #0a0d12;
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font: 12px/1.55 var(--sf-font-mono);
+    color: #c9d1d9;
+    overflow-x: auto;
+  }
+
+  .sf-tui-line {
+    white-space: pre-wrap;
+  }
+
+  .sf-tui-muted {
+    color: #8b949e;
+  }
+
+  .sf-tui-accent {
+    color: #58a6ff;
+  }
+
+  .sf-tui-ok {
+    color: #3fb950;
+  }
+
+  .sf-tui-warn {
+    color: #eab650;
+  }
+
+  .sf-tui-sep {
+    height: 1px;
+    background: #21262d;
+    margin: 8px 0;
+  }
+
+  /* Wire payload preview (reviewer aid outside stage) */
+  .review-wire {
+    margin-top: 10px;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    background: #12161d;
+    overflow: hidden;
+  }
+
+  .review-wire-head {
+    padding: 6px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #8b949e;
+    border-bottom: 1px solid #21262d;
+  }
+
+  .review-wire pre {
+    margin: 0;
+    padding: 8px 10px;
+    font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: #c9d1d9;
+    overflow-x: auto;
+  }
+</style>
+</head>
+<body>
+<div class="review-container">
+  <div class="review-header">
+    <h1 class="review-title">Conceptual Mockup: Any-Only <code>subagent_wait</code> &amp; Inactive Session Display</h1>
+    <p class="review-note">
+      Technology-agnostic conceptual mockup fixing information hierarchy, copy, and user-observable states across Web Workbench, Web Transcript, and TUI <code>watch</code>. Concrete widgets and styling remain idiomatic to each stack (React/Ant Design/CSS and Bubble Tea). Controls and notes outside the dark interface frame are review aids only.
+    </p>
+  </div>
+
+  <div class="review-controls" aria-label="Mockup scenario and view controls">
+    <div class="review-bar" role="group" aria-label="Wait state">
+      <span class="review-label">Scenario:</span>
+      <button type="button" class="review-pill" data-scenario="incremental" aria-pressed="false">Incremental</button>
+      <button type="button" class="review-pill" data-scenario="mixed" aria-pressed="true">Mixed (result + inactive)</button>
+      <button type="button" class="review-pill" data-scenario="all_inactive" aria-pressed="false">All inactive</button>
+      <button type="button" class="review-pill" data-scenario="timeout_mixed" aria-pressed="false">Timed out (mixed)</button>
+      <button type="button" class="review-pill" data-scenario="operator_stop" aria-pressed="false">Operator Stop</button>
+    </div>
+    <div class="review-bar" role="group" aria-label="Surface filter">
+      <span class="review-label">Surface:</span>
+      <button type="button" class="review-pill" data-surface="all" aria-pressed="true">All 3 surfaces</button>
+      <button type="button" class="review-pill" data-surface="workbench" aria-pressed="false">Web Workbench</button>
+      <button type="button" class="review-pill" data-surface="transcript" aria-pressed="false">Transcript card</button>
+      <button type="button" class="review-pill" data-surface="watch" aria-pressed="false">TUI watch</button>
+    </div>
+  </div>
+
+  <div class="sf-surface-stack" id="stage">
+    <div class="sf-surface-block" data-surface-panel="workbench">
+      <div class="review-surface-heading">Web Workbench Timeline (click row to collapse / expand)</div>
+      <div class="sf-stage">
+        <div class="sf-timeline" id="workbench-mount"></div>
+      </div>
+    </div>
+
+    <div class="sf-surface-block" data-surface-panel="transcript">
+      <div class="review-surface-heading">Web Monitor Transcript Detail (SubagentCallBody)</div>
+      <div class="sf-stage">
+        <div class="sf-transcript-card" id="transcript-mount"></div>
+      </div>
+    </div>
+
+    <div class="sf-surface-block" data-surface-panel="watch">
+      <div class="review-surface-heading">TUI watch (collapsed summary + expanded body)</div>
+      <div class="sf-stage">
+        <div class="sf-tui" id="watch-mount"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="review-wire">
+    <div class="review-wire-head">Corresponding <code>subagent_wait</code> MCP response (option Q4-O1 preview)</div>
+    <pre id="wire-mount"></pre>
+  </div>
+
+  <div class="review-caption" id="caption-mount"></div>
+</div>
+
+<script>
+const waitIcon = `<svg class="sf-icon-wait" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
+const chevronIcon = `<svg class="sf-chevron" viewBox="0 0 12 12" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.25 2.5L7.75 6L4.25 9.5"/></svg>`;
+
+const scenarios = {
+  incremental: {
+    workbench: {
+      summary: 'Waited for investigator, coder',
+      badge: '1 of 2 results',
+      badgeState: '',
+      time: '18:42',
+      meta: 'Timeout 30m',
+      targets: [
+        { label: 'investigator: Collect codebase facts', status: 'Completed', state: 'completed' },
+        { label: 'coder: Draft migration', status: '', state: '' },
+      ],
+    },
+    transcript: {
+      headerSummary: 'investigator, coder',
+      timeout: '30m',
+      timedOut: false,
+      remainingTargets: [],
+      results: [
+        { role: 'investigator', outcome: 'completed', response: 'Mapped all wait callers and SQLite tables.' },
+      ],
+      inactive: [],
+      notice: '',
+    },
+    watch: {
+      collapsed: '● subagent_wait  investigator: completed',
+      collapsedTone: 'ok',
+      lines: [
+        { k: 'Sessions', v: 'investigator, coder', tone: 'muted' },
+        { k: 'Timeout', v: '30m', tone: 'muted' },
+      ],
+      results: [
+        { head: 'investigator: completed', tone: 'ok', body: '  Mapped all wait callers and SQLite tables.' },
+      ],
+    },
+    wire: {
+      results: [
+        { session_id: 'sf-1', outcome: 'completed', response: 'Mapped all wait callers and SQLite tables.' },
+      ],
+    },
+    caption: '<strong>Incremental return (active batch):</strong> <code>Any</code> / <code>All</code> and <code>Mode</code> are removed from all three surfaces. Workbench shows <code>Timeout 30m</code> (clarifying that 30m is the limit, not elapsed duration) and leaves the still-running sibling without a premature outcome.',
+  },
+  mixed: {
+    workbench: {
+      summary: 'Waited for investigator, coder',
+      badge: '1 result · 1 inactive',
+      badgeState: '',
+      time: '18:45',
+      meta: 'Timeout 30m',
+      targets: [
+        { label: 'investigator: Collect codebase facts', status: 'Inactive', state: 'inactive' },
+        { label: 'coder: Draft migration', status: 'Completed', state: 'completed' },
+      ],
+    },
+    transcript: {
+      headerSummary: 'investigator, coder',
+      timeout: '30m',
+      timedOut: false,
+      remainingTargets: [],
+      results: [
+        { role: 'coder', outcome: 'completed', response: 'Added migration 023 and repository claim query.' },
+      ],
+      inactive: ['investigator'],
+      notice: 'No running task or unread result.',
+    },
+    watch: {
+      collapsed: '● subagent_wait  coder: completed · inactive: investigator',
+      collapsedTone: 'ok',
+      lines: [
+        { k: 'Sessions', v: 'investigator, coder', tone: 'muted' },
+        { k: 'Timeout', v: '30m', tone: 'muted' },
+        { k: 'Inactive', v: 'investigator', tone: 'muted' },
+      ],
+      results: [
+        { head: 'coder: completed', tone: 'ok', body: '  Added migration 023 and repository claim query.' },
+      ],
+    },
+    wire: {
+      results: [
+        { session_id: 'sf-2', outcome: 'completed', response: 'Added migration 023 and repository claim query.' },
+      ],
+      inactive_session_ids: ['sf-1'],
+      notice: 'Inactive sessions have no running task and no unread result; no response will arrive.',
+    },
+    caption: '<strong>Mixed batch (1 active + 1 already delivered):</strong> <code>subagent_wait</code> does not replay <code>sf-1</code>; it waits for <code>sf-2</code> and reports <code>sf-1</code> as <strong>Inactive</strong> consistently across Workbench, Transcript, and <code>watch</code>. The notice appears once below the inactive list rather than repeating per item.',
+  },
+  all_inactive: {
+    workbench: {
+      summary: 'Waited for investigator: Collect codebase facts',
+      badge: 'Inactive',
+      badgeState: 'inactive',
+      time: '18:46',
+      meta: 'Timeout 30m',
+      targets: [
+        { label: 'investigator: Collect codebase facts', status: 'Inactive', state: 'inactive' },
+      ],
+    },
+    transcript: {
+      headerSummary: 'investigator',
+      timeout: '30m',
+      timedOut: false,
+      remainingTargets: [],
+      results: [],
+      inactive: ['investigator'],
+      notice: 'No running task or unread result.',
+    },
+    watch: {
+      collapsed: '● subagent_wait  investigator: inactive',
+      collapsedTone: 'muted',
+      lines: [
+        { k: 'Sessions', v: 'investigator', tone: 'muted' },
+        { k: 'Timeout', v: '30m', tone: 'muted' },
+        { k: 'Inactive', v: 'investigator', tone: 'muted' },
+      ],
+      results: [],
+    },
+    wire: {
+      results: [],
+      inactive_session_ids: ['sf-1'],
+      notice: 'Inactive sessions have no running task and no unread result; no response will arrive.',
+    },
+    caption: '<strong>All-inactive batch:</strong> Returns immediately without error and without <code>timed_out</code>. Workbench displays muted <strong>Inactive</strong> instead of a misleading <code>0 of 1 results</code>. Transcript omits the redundant <code>Targets</code> list because every target is already listed under <code>Inactive sessions</code>.',
+  },
+  timeout_mixed: {
+    workbench: {
+      summary: 'Waited for investigator, coder',
+      badge: 'Timed out',
+      badgeState: 'Waiting',
+      time: '18:48',
+      meta: 'Timeout 5m · 1 inactive',
+      targets: [
+        { label: 'investigator: Collect codebase facts', status: 'Inactive', state: 'inactive' },
+        { label: 'coder: Draft migration', status: '', state: '' },
+      ],
+    },
+    transcript: {
+      headerSummary: 'investigator, coder',
+      timeout: '5m',
+      timedOut: true,
+      remainingTargets: ['coder'],
+      results: [],
+      inactive: ['investigator'],
+      notice: 'No running task or unread result.',
+    },
+    watch: {
+      collapsed: '● subagent_wait  timed out · inactive: investigator',
+      collapsedTone: 'warn',
+      lines: [
+        { k: 'Sessions', v: 'investigator, coder', tone: 'muted' },
+        { k: 'Timeout', v: '5m', tone: 'muted' },
+        { k: 'Timed out', v: 'yes', tone: 'warn' },
+        { k: 'Inactive', v: 'investigator', tone: 'muted' },
+      ],
+      results: [],
+    },
+    wire: {
+      timed_out: true,
+      results: [],
+      inactive_session_ids: ['sf-1'],
+      notice: 'Inactive sessions have no running task and no unread result; no response will arrive.',
+    },
+    caption: '<strong>Timed out on a mixed batch:</strong> Shows <strong>Timed out</strong> (amber) while distinguishing which target was still waiting (<code>coder</code>) from which target was already inactive (<code>investigator</code>). <code>coder</code> stays active and undelivered for the next wait.',
+  },
+  operator_stop: {
+    workbench: {
+      summary: 'Waited for coder: Draft migration',
+      badge: '1 result',
+      badgeState: '',
+      time: '18:50',
+      meta: 'Timeout 30m',
+      targets: [
+        { label: 'coder: Draft migration', status: 'Stopped by user', state: 'stopped' },
+      ],
+    },
+    transcript: {
+      headerSummary: 'coder',
+      timeout: '30m',
+      timedOut: false,
+      remainingTargets: [],
+      results: [
+        { role: 'coder', outcome: 'stopped', stoppedBy: 'user', response: null },
+      ],
+      inactive: [],
+      notice: '',
+    },
+    watch: {
+      collapsed: '● subagent_wait  coder: stopped by user',
+      collapsedTone: 'warn',
+      lines: [
+        { k: 'Sessions', v: 'coder', tone: 'muted' },
+        { k: 'Timeout', v: '30m', tone: 'muted' },
+      ],
+      results: [
+        { head: 'coder: stopped by user', tone: 'warn', body: null },
+      ],
+    },
+    wire: {
+      results: [
+        { session_id: 'sf-2', outcome: 'stopped', stopped_by: 'user' },
+      ],
+    },
+    caption: '<strong>Operator Stop from Web UI (<code>stopped_by: "user"</code>):</strong> Because the user clicked Stop in the UI (not the orchestrator via MCP <code>subagent_stop</code>), the orchestrator has not seen this stop yet. One <code>subagent_wait</code> delivers <code>stopped_by: "user"</code>; any subsequent wait reports <code>coder</code> as <strong>Inactive</strong>.',
+  },
+};
+
+let currentScenario = 'mixed';
+let currentSurface = 'all';
+
+function esc(str) {
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+function render() {
+  const s = scenarios[currentScenario];
+
+  // 1. Workbench
+  const wb = s.workbench;
+  document.getElementById('workbench-mount').innerHTML = `
+    <details class="sf-step" open>
+      <summary class="sf-row">
+        ${chevronIcon}
+        ${waitIcon}
+        <span class="sf-summary-text">${esc(wb.summary)}</span>
+        <b class="sf-step-status" data-state="${esc(wb.badgeState)}">${esc(wb.badge)}</b>
+        <time>${esc(wb.time)}</time>
+      </summary>
+      <div class="sf-step-body">
+        <span class="sf-step-meta">${esc(wb.meta)}</span>
+        ${wb.targets.map((t) => `
+          <div class="sf-target-line">
+            <button type="button" class="sf-action-link">${esc(t.label)}</button>
+            ${t.status ? `<b class="sf-step-status" data-state="${esc(t.state)}">${esc(t.status)}</b>` : ''}
+          </div>
+        `).join('')}
+      </div>
+    </details>
+  `;
+
+  // 2. Transcript
+  const tr = s.transcript;
+  const outcomeTag = (r) => {
+    const label = r.stoppedBy ? `${r.outcome} by ${r.stoppedBy}` : r.outcome;
+    const cls = r.outcome === 'completed' ? 'sf-tag-green' : r.outcome === 'stopped' ? 'sf-tag-warning' : 'sf-tag';
+    return `<span class="sf-tag ${cls}">${esc(label)}</span>`;
+  };
+  document.getElementById('transcript-mount').innerHTML = `
+    <div class="sf-transcript-head">
+      ${waitIcon}
+      <span class="sf-transcript-head-title">Wait for subagents</span>
+      <span class="sf-transcript-head-summary">${esc(tr.headerSummary)}</span>
+      <span class="sf-tag sf-tag-green">Succeeded</span>
+    </div>
+    <div class="sf-structured-body">
+      <div class="sf-meta-grid">
+        <div class="sf-meta-pair"><span class="sf-meta-k">Operation</span><span>Wait for subagents</span></div>
+        <div class="sf-meta-pair"><span class="sf-meta-k">State</span><span class="sf-tag sf-tag-green">Succeeded</span></div>
+        <div class="sf-meta-pair"><span class="sf-meta-k">Timeout</span><span>${esc(tr.timeout)}</span></div>
+        ${tr.timedOut ? `<div class="sf-meta-pair"><span class="sf-meta-k">Wait timeout</span><span class="sf-tag sf-tag-warning">Timed out</span></div>` : ''}
+      </div>
+      ${tr.remainingTargets.length ? `
+        <div class="sf-section">
+          <div class="sf-section-label">Targets</div>
+          <div class="sf-inactive-row">
+            ${tr.remainingTargets.map((role) => `<span class="sf-tag">${esc(role)}</span>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+      ${tr.results.length ? `
+        <div class="sf-section">
+          <div class="sf-section-label">Wait results</div>
+          ${tr.results.map((r) => `
+            <div class="sf-sub-card">
+              <div class="sf-sub-card-head">
+                <span class="sf-tag sf-tag-purple">${esc(r.role)}</span>
+                ${outcomeTag(r)}
+              </div>
+              ${r.response !== null ? `<pre class="sf-code-block">${esc(r.response)}</pre>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+      ${tr.inactive.length ? `
+        <div class="sf-section">
+          <div class="sf-section-label">Inactive sessions</div>
+          <div class="sf-inactive-row">
+            ${tr.inactive.map((role) => `<span class="sf-tag sf-tag-muted">${esc(role)}</span>`).join('')}
+          </div>
+          ${tr.notice ? `<div class="sf-inactive-notice">${esc(tr.notice)}</div>` : ''}
+        </div>
+      ` : ''}
+    </div>
+  `;
+
+  // 3. TUI watch
+  const wt = s.watch;
+  const toneCls = (t) => t === 'ok' ? 'sf-tui-ok' : t === 'warn' ? 'sf-tui-warn' : 'sf-tui-muted';
+  document.getElementById('watch-mount').innerHTML = `
+    <div class="sf-tui-line"><span class="${toneCls(wt.collapsedTone)}">${esc(wt.collapsed)}</span></div>
+    <div class="sf-tui-sep"></div>
+    ${wt.lines.map((l) => `<div class="sf-tui-line"><span class="sf-tui-muted">${esc(l.k.padEnd(11, ' '))}</span><span class="${toneCls(l.tone)}">${esc(l.v)}</span></div>`).join('')}
+    ${wt.results.map((r) => `
+      <div class="sf-tui-line"><span class="${toneCls(r.tone)}">${esc(r.head)}</span></div>
+      ${r.body ? `<div class="sf-tui-line">${esc(r.body)}</div>` : ''}
+    `).join('')}
+  `;
+
+  // Wire preview & caption
+  document.getElementById('wire-mount').textContent = JSON.stringify(s.wire, null, 2);
+  document.getElementById('caption-mount').innerHTML = s.caption;
+
+  // Surface visibility
+  document.querySelectorAll('[data-surface-panel]').forEach((el) => {
+    el.hidden = currentSurface !== 'all' && el.dataset.surfacePanel !== currentSurface;
+  });
+
+  // Pill pressed state
+  document.querySelectorAll('[data-scenario]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.scenario === currentScenario));
+  });
+  document.querySelectorAll('[data-surface]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.surface === currentSurface));
+  });
+}
+
+document.querySelectorAll('[data-scenario]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    currentScenario = btn.dataset.scenario;
+    render();
+  });
+});
+
+document.querySelectorAll('[data-surface]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    currentSurface = btn.dataset.surface;
+    render();
+  });
+});
+
+render();
+</script>
+</body>
+</html>
