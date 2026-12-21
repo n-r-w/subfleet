@@ -76,12 +76,10 @@ const deletedGraph = `
  VALUES ('orch-1','orch-2','call','effect',1);
 `
 
-// withDeleteDB seeds a freshly migrated database and registers connection cleanup.
+// withDeleteDB populates a private migrated database with the delete scenario's rows.
 func withDeleteDB(t *testing.T, seed string) *sqlite.Service {
 	t.Helper()
-	db, err := sqlite.New(t.Context(), t.TempDir())
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	db := store.OpenSeededTestDB(t, t.TempDir())
 	writeDeleteFixture(t, db, seed)
 	return db
 }

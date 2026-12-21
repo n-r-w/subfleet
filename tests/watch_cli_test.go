@@ -19,7 +19,7 @@ import (
 // TestWatchCLIConfig verifies error causes and that help and other modes ignore the watch preference.
 func TestWatchCLIConfig(t *testing.T) {
 	t.Parallel()
-	client, err := harness.ClientBinary(t, *harness.BuiltDaemon)()
+	client, err := clientBinary(t.Context())
 	require.NoError(t, err)
 
 	// Arrange private configuration paths and the real sibling launcher.

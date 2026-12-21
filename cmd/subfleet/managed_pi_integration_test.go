@@ -196,8 +196,6 @@ func TestManagedPiInterrupt(t *testing.T) {
 // TestWorkbenchPi uses an RPC peer to run the launch extension, stdio bridge and daemon together.
 func TestWorkbenchPi(t *testing.T) {
 	t.Parallel()
-	// Arrange one migrated database for the isolated Workbench scenarios.
-	seed := managedStateSeed(t)
 	// Act and assert each scenario against its own daemon and native peer.
 	for _, scenario := range []string{
 		"resume", "alias", "inline", "inline-switch", "missing", "inventory", "extra-tool", "nonce", "refused", "handled",
@@ -206,7 +204,7 @@ func TestWorkbenchPi(t *testing.T) {
 	} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
-			checkWorkbenchPi(t, scenario, seed)
+			checkWorkbenchPi(t, scenario)
 		})
 	}
 }
@@ -305,11 +303,11 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 }
 
 // checkWorkbenchPi runs a Pi scenario against an isolated daemon and peer.
-func checkWorkbenchPi(t *testing.T, scenario, seed string) {
+func checkWorkbenchPi(t *testing.T, scenario string) {
 	t.Helper()
 	// Arrange a real Workbench stack with an isolated native directory, provider and workflow.
 	dir := t.TempDir()
-	require.NoError(t, os.CopyFS(dir, os.DirFS(seed)))
+	stateSeed.Copy(t, dir)
 	flows, _ := managedFixtures(t, dir)
 	bin := piRPCFixture(t, dir)
 	path := filepath.Join(dir, "config.yaml")

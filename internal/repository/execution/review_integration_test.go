@@ -18,8 +18,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/review"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
+	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
-	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -49,9 +49,7 @@ func TestReviewScope(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(linked, "sub/file"), []byte("second\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(linked, "unique"), nil, 0o600))
 	dir := t.TempDir()
-	state, err := sqlite.New(ctx, dir)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, state.Close()) })
+	state := store.OpenSeededTestDB(t, dir)
 	db := openMigrationDB(t, dir)
 	seedOrchestrator(t, db, "orch-1", mo.None[string]())
 	seedOrchestrator(t, db, "orch-2", mo.None[string]())

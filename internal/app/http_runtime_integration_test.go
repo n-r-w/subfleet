@@ -37,6 +37,7 @@ func TestReloadReplySurvivesHTTPGrace(t *testing.T) {
 	reloadRelease, ordinaryRelease := make(chan struct{}), make(chan struct{})
 	releaseReload := sync.OnceFunc(func() { close(reloadRelease) })
 	releaseOrdinary := sync.OnceFunc(func() { close(ordinaryRelease) })
+	stateSeed.Copy(t, initial.StateDir)
 	daemon, err := New(ctx, initial, func() (config.Config, error) {
 		close(loading)
 		select {

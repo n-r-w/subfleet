@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/repository/registration"
-	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -23,9 +22,7 @@ func TestSavedAgentReferences(t *testing.T) {
 	t.Parallel()
 	// Arrange a private database with generated, native, duplicate, and unrelated prepared bindings.
 	ctx := t.Context()
-	db, err := sqlite.New(ctx, t.TempDir())
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	db := OpenSeededTestDB(t, t.TempDir())
 	repo := New(db, nil)
 	owners := registration.New(db)
 	now := time.Now()

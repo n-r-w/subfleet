@@ -14,7 +14,6 @@ import (
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/lifecycle"
-	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	uc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 )
 
@@ -37,9 +36,7 @@ func TestDeleteStandaloneLinks(t *testing.T) {
 			t.Parallel()
 			// Arrange an active predecessor and archived successor with no owning session or orchestrator.
 			ctx := t.Context()
-			db, err := sqlite.New(ctx, t.TempDir())
-			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, db.Close()) })
+			db := store.OpenSeededTestDB(t, t.TempDir())
 			require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
 				const seed = `INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,
  visited_json,stage_id,revision,status,created_at_ms,updated_at_ms,successor_id,archived_at_ms) VALUES

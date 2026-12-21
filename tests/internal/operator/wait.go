@@ -28,8 +28,10 @@ func (s *Streams) WaitForState(ctx context.Context, endpoint string, in StateReq
 	if err != nil {
 		return nil, err
 	}
+	limit, cancel := context.WithTimeout(ctx, streamReadTimeout)
+	defer cancel()
 	for {
-		actual, err := Call(ctx, endpoint, in.Request)
+		actual, err := Call(limit, endpoint, in.Request)
 		if err != nil {
 			return nil, err
 		}
@@ -46,7 +48,7 @@ func (s *Streams) WaitForState(ctx context.Context, endpoint string, in StateReq
 			return actual, nil
 		}
 		const fleetChanged = "fleet_changed"
-		if _, err = s.Read(ctx, StreamRead{
+		if _, err = s.Read(limit, StreamRead{
 			Name:            in.Stream,
 			Count:           1,
 			Event:           fleetChanged,

@@ -20,7 +20,7 @@ func (h *Daemon) openCaseDB() (*sql.DB, error) {
 	//nolint:exhaustruct_v5 // The SQLite URI sets only the scheme, path and connection options.
 	dsn := url.URL{
 		Scheme:   "file",
-		Path:     filepath.Join(h.dir, "state", "subfleet.db"),
+		Path:     filepath.Join(h.StateDir(), "subfleet.db"),
 		RawQuery: "mode=rw&_pragma=busy_timeout(5000)",
 	}
 	return sql.Open("sqlite", dsn.String())

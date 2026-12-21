@@ -322,6 +322,7 @@ done`
 	return flows, bin
 }
 
+// managedConfig prepares a fresh fixture, including its initial SQLite seed; it is not a reload helper.
 func managedConfig(t *testing.T, dir string) config.Config {
 	t.Helper()
 	flows, bin := managedFixtures(t, dir)
@@ -338,6 +339,7 @@ agents:
 	require.NoError(t, err)
 	// Assert launch-only material cannot become part of a saved backend snapshot.
 	require.NotContains(t, cfg.Backends["fixture"].Env, "SUBFLEET_MANAGED_PROOF")
+	stateSeed.Copy(t, cfg.StateDir)
 	return cfg
 }
 
@@ -425,6 +427,7 @@ func openManaged(t *testing.T, rt *managedRuntime, owner string) (delegation.Man
 	return binding, material
 }
 
+// managedClient connects a bound CLI bridge and exposes tool inventory change notifications.
 func managedClient(t *testing.T, ctx context.Context, url, proof string) (*mcp.ClientSession, <-chan struct{}) {
 	t.Helper()
 	exe, err := os.Executable()
@@ -441,7 +444,7 @@ func managedClient(t *testing.T, ctx context.Context, url, proof string) (*mcp.C
 	)
 	cmd.Stderr = os.Stderr
 	cmd.Env = proc.LaunchEnvironment(
-		append(cmd.Environ(), "SUBFLEET_SESSION_ID=sf-99"),
+		append(cmd.Environ(), "SUBFLEET_SESSION_ID=sf-99", raceChildEnv()),
 		map[string]string{"SUBFLEET_SESSION_ID": "sf-10", "SUBFLEET_MANAGED_PROOF": "configured"},
 		proc.ManagedEnv(proof),
 	)

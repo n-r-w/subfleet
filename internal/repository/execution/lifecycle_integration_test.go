@@ -72,10 +72,8 @@ func TestProjectArchiveBatch(t *testing.T) {
 	t.Parallel()
 	// Arrange one external origin inferred from workflow activity and two unowned runs in the same project.
 	ctx := t.Context()
-	db, err := sqlite.New(ctx, t.TempDir())
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	err = db.Transact(ctx, func(tx *sql.Tx) error {
+	db := store.OpenSeededTestDB(t, t.TempDir())
+	err := db.Transact(ctx, func(tx *sql.Tx) error {
 		const seed = `INSERT INTO orchestrators(id,initialized_at_ms) VALUES('orch-1',1);
  INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,
  stage_id,revision,status,created_at_ms,updated_at_ms,orchestrator_id,archived_at_ms) VALUES
@@ -149,10 +147,8 @@ func BenchmarkFinalizeProjectArchive(b *testing.B) {
 		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			// Arrange one owned workflow per external root, all in the same project.
 			ctx := b.Context()
-			db, err := sqlite.New(ctx, b.TempDir())
-			require.NoError(b, err)
-			b.Cleanup(func() { require.NoError(b, db.Close()) })
-			err = db.Transact(ctx, func(tx *sql.Tx) error {
+			db := store.OpenSeededTestDB(b, b.TempDir())
+			err := db.Transact(ctx, func(tx *sql.Tx) error {
 				const numbers = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?) `
 				_, err := tx.ExecContext(ctx, numbers+`INSERT INTO orchestrators(id,initialized_at_ms)
  SELECT 'orch-'||i,1 FROM n`, size)

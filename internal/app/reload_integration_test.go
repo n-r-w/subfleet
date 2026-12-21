@@ -45,6 +45,7 @@ func TestAdmittedReloadRepliesDuringShutdown(t *testing.T) {
 	entered, unblock := make(chan struct{}), make(chan struct{})
 	unblockReload := sync.OnceFunc(func() { close(unblock) })
 	level := new(slog.LevelVar)
+	stateSeed.Copy(t, initial.StateDir)
 	service, err := New(ctx, initial, func() (config.Config, error) {
 		close(entered)
 		select {

@@ -428,6 +428,7 @@ func checkReplacedRun(t *testing.T, client *mcp.ClientSession, previous, guidanc
 	return current
 }
 
+// connectACPBridge opens the stdio MCP session and forwards the environment from the ACP server entry.
 func connectACPBridge(t *testing.T, entry map[string]any) *mcp.ClientSession {
 	t.Helper()
 	require.Equal(t, "subfleet", entry["name"])
@@ -441,6 +442,7 @@ func connectACPBridge(t *testing.T, entry map[string]any) *mcp.ClientSession {
 		cmd.Env = append(cmd.Env, v["name"].(string)+"="+v["value"].(string))
 	}
 	require.NotEmpty(t, cmd.Env)
+	cmd.Env = append(cmd.Env, raceChildEnv())
 	//nolint:exhaustruct_v5 // The SDK defaults optional client metadata.
 	sdk := mcp.NewClient(&mcp.Implementation{Name: "peer", Version: "1"}, nil)
 	client, err := sdk.Connect(t.Context(),

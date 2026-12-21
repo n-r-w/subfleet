@@ -783,11 +783,9 @@ func TestSetupCodexCLICommands(t *testing.T) {
 	require.NoError(t, err)
 	binDir := t.TempDir()
 	shimPath := filepath.Join(binDir, "codex")
-	shimScript := fmt.Sprintf(
-		"#!/bin/sh\nexport GORACE=atexit_sleep_ms=0\nexport %s=1\nexec %q -test.run=^TestHelperFakeCodexCLI$ -- \"$@\"\n",
-		envWantFakeCodexCLI,
-		exe,
-	)
+	const shimFormat = "#!/bin/sh\n" + raceChildShell +
+		"export %s=1\nexec %q -test.run=^TestHelperFakeCodexCLI$ -- \"$@\"\n"
+	shimScript := fmt.Sprintf(shimFormat, envWantFakeCodexCLI, exe)
 	require.NoError(t, testfs.WriteExecutable(shimPath, []byte(shimScript)))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 

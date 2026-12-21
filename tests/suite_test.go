@@ -3,6 +3,7 @@
 package tests
 
 import (
+	"context"
 	"embed"
 	"flag"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/n-r-w/itestkit"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/testutil/sqliteseed"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/acp"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/antigravity"
 	"github.com/n-r-w/subfleet/tests/internal/fixtures/catalog"
@@ -41,25 +43,30 @@ var assignment string
 //go:embed fixtures/cold_resume.jsonc
 var coldResume string
 
-// suite owns no shared resources; every case gets its own daemon and state.
+// suite shares a closed database seed; every case gets its own daemon and copy of state.
 type suite struct{}
 
-// SetupSuite returns the empty shared context.
-func (suite) SetupSuite(*testing.T) (struct{}, error) { return struct{}{}, nil }
+// SetupSuite migrates one state directory for the suite's lifetime.
+func (suite) SetupSuite(t *testing.T) (string, error) {
+	seed := t.TempDir()
+	return seed, sqliteseed.Create(t.Context(), seed)
+}
 
-// TeardownSuite has no shared resources to close.
-func (suite) TeardownSuite(*testing.T, struct{}) error { return nil }
+// TeardownSuite leaves removal of the seed directory to testing.T.
+func (suite) TeardownSuite(*testing.T, string) error { return nil }
 
-// NewCaseHarness prepares isolated paths and fallback cleanup for a case.
-func (suite) NewCaseHarness(t *testing.T, _ struct{}) *runtimeCase {
-	return newRuntimeCase(t, *harness.BuiltDaemon)
+// NewCaseHarness seeds private state once, before the case can start or restart the daemon.
+func (suite) NewCaseHarness(t *testing.T, seed string) *runtimeCase {
+	h := newRuntimeCase(t, *harness.BuiltDaemon)
+	require.NoError(t, sqliteseed.Copy(h.daemon.StateDir(), seed))
+	return h
 }
 
 // caseOK identifies successful harness execution, including a verified public error response.
 const caseOK = "OK"
 
-// caseParallelism limits the number of isolated daemon fixtures running together.
-const caseParallelism = 4
+// caseParallelism bounds concurrency so long-lived SSE scenarios stay within their race-test deadlines.
+const caseParallelism = 8
 
 // status checks runner execution; HTTP and MCP errors are response values, not runner errors.
 type status struct{}
@@ -78,7 +85,10 @@ func (status) Success() string { return caseOK }
 // FromError does not reinterpret harness errors as expected API outcomes.
 func (status) FromError(error) (string, string, bool) { return "", "", false }
 
-// TestMain registers test-only SQLite functions and silences in-process daemon logs before parallel tests run.
+// clientBinary keeps a single lazy build alive for all test consumers.
+var clientBinary func(context.Context) (harness.ClientExecutable, error)
+
+// TestMain owns the shared client directory and registers fixture dependencies before tests run.
 func TestMain(m *testing.M) {
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.DiscardHandler))
@@ -88,7 +98,18 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	os.Exit(m.Run())
+	dir, err := os.MkdirTemp("", "subfleet-client-*")
+	if err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "create client fixture directory: %v\n", err)
+		os.Exit(1)
+	}
+	clientBinary = harness.ClientBinary(dir, *harness.BuiltDaemon)
+	code := m.Run()
+	if err := os.RemoveAll(dir); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "remove client fixture directory: %v\n", err)
+		code = 1
+	}
+	os.Exit(code)
 }
 
 // assignmentCases binds the shared assignment scenario to each native peer.
@@ -168,7 +189,7 @@ func TestRuntimeCases(t *testing.T) {
 	codexFixture := func(h *runtimeCase) *codex.Fixture { return h.codex }
 	agyFixture := func(h *runtimeCase) *antigravity.Fixture { return h.antigravity }
 	acpFixture := func(h *runtimeCase) *acp.Fixture { return h.acp }
-	binary := harness.ClientBinary(t, *harness.BuiltDaemon)
+	binary := func() (harness.ClientExecutable, error) { return clientBinary(t.Context()) }
 	registry := itestkit.NewMapRegistry(map[string]itestkit.Handler[*runtimeCase]{
 		"Prepare":                 bind(prepare),
 		"RewriteReloadConfig":     bind(rewriteReloadConfig),

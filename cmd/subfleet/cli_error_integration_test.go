@@ -39,6 +39,7 @@ func TestCLIErrorOutput(t *testing.T) {
 		t.Helper()
 		childArgs := append([]string{"-test.run=^TestCLIErrorOutput$", separator}, args...)
 		cmd := exec.CommandContext(t.Context(), exe, childArgs...)
+		cmd.Env = append(cmd.Environ(), raceChildEnv())
 		if len(args) == 1 && args[0] == mcpCommand {
 			cmd.Env = append(cmd.Environ(), "SUBFLEET_SESSION_ID=")
 		}

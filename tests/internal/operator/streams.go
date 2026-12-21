@@ -13,11 +13,16 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/n-r-w/itestkit"
 
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 )
+
+// streamReadTimeout bounds each SSE read or wait step without timing out the live stream between steps.
+const streamReadTimeout = 2 * harness.Timeout
 
 // Streams owns the real SSE response bodies opened by one case.
 type Streams struct {
@@ -40,17 +45,35 @@ func NewStreams() *Streams { return &Streams{open: make(map[string]stream)} }
 
 // Open admits an SSE request and leaves it open while other fixture steps commit data.
 func (s *Streams) Open(ctx context.Context, endpoint string, in OpenRequest) (any, error) {
+	return s.openWithTimeout(ctx, endpoint, in, harness.Timeout)
+}
+
+// openWithTimeout bounds only the SSE HTTP handshake so long-lived streams survive intervening case steps.
+func (s *Streams) openWithTimeout(
+	ctx context.Context,
+	endpoint string,
+	in OpenRequest,
+	timeout time.Duration,
+) (any, error) {
 	if _, ok := s.open[in.Name]; ok {
 		return nil, fmt.Errorf("history %q already open", in.Name)
 	}
-	ctx, cancel := context.WithTimeout(ctx, harness.Timeout)
-	resp, err := in.Request.open(ctx, endpoint)
+	streamCtx, cancel := context.WithCancel(ctx)
+	finish := guardDeadline(ctx, timeout, cancel)
+	resp, err := in.Request.open(streamCtx, endpoint)
+	if expired := finish(); expired != nil {
+		if resp != nil {
+			err = errors.Join(err, resp.Body.Close())
+		}
+		return nil, expiredError(expired, err)
+	}
 	if err != nil {
 		cancel()
 		return nil, err
 	}
+	const eventStream = "text/event-stream"
 	media, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if resp.StatusCode != http.StatusOK || media != "text/event-stream" || err != nil {
+	if resp.StatusCode != http.StatusOK || media != eventStream || err != nil {
 		cancel()
 		return nil, errors.Join(err, fmt.Errorf("history returned %d %q", resp.StatusCode, media), resp.Body.Close())
 	}
@@ -88,6 +111,11 @@ type StreamRead struct {
 
 // Read reads actual SSE message boundaries rather than waiting for the whole body.
 func (s *Streams) Read(ctx context.Context, in StreamRead) (any, error) {
+	return s.readWithTimeout(ctx, in, streamReadTimeout)
+}
+
+// readWithTimeout bounds one SSE read call without closing a healthy stream after the expected frames arrive.
+func (s *Streams) readWithTimeout(ctx context.Context, in StreamRead, timeout time.Duration) (any, error) {
 	opened, ok := s.open[in.Name]
 	if !ok {
 		return nil, fmt.Errorf("history %q is not open", in.Name)
@@ -100,20 +128,25 @@ func (s *Streams) Read(ctx context.Context, in StreamRead) (any, error) {
 			return nil, err
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	finish := guardDeadline(ctx, timeout, opened.cancel)
 	frames := make([]any, 0, in.Count)
 	for len(frames) < in.Count {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
 		frame, err := opened.next()
-		if in.AllowTruncation && errors.Is(err, io.ErrUnexpectedEOF) {
-			return map[string]any{"frames": frames, "truncated": true}, nil
-		}
-		if in.AllowEOF && errors.Is(err, io.EOF) {
-			return map[string]any{"frames": frames, "eof": true}, nil
-		}
 		if err != nil {
-			return nil, err
+			if expired := finish(); expired != nil {
+				return nil, expiredError(expired, err)
+			}
+			switch {
+			case in.AllowTruncation && errors.Is(err, io.ErrUnexpectedEOF):
+				return map[string]any{"frames": frames, "truncated": true}, nil
+			case in.AllowEOF && errors.Is(err, io.EOF):
+				return map[string]any{"frames": frames, "eof": true}, nil
+			default:
+				return nil, err
+			}
 		}
 		if in.Event != "" && frame["event"] != in.Event {
 			continue
@@ -123,7 +156,46 @@ func (s *Streams) Read(ctx context.Context, in StreamRead) (any, error) {
 		}
 		frames = append(frames, frame)
 	}
+	if expired := finish(); expired != nil {
+		return nil, expired
+	}
 	return map[string]any{"frames": frames}, nil
+}
+
+// guardDeadline aborts an in-flight stream operation if ctx ends or timeout elapses before finish runs.
+func guardDeadline(ctx context.Context, timeout time.Duration, abort context.CancelFunc) func() error {
+	limit, cancelLimit := context.WithTimeout(ctx, timeout)
+	var (
+		mu       sync.Mutex
+		finished bool
+		cause    error
+	)
+	// Abort only while the guarded operation is active so healthy streams survive between steps.
+	stop := context.AfterFunc(limit, func() {
+		mu.Lock()
+		if !finished {
+			cause = context.Cause(limit)
+			abort()
+		}
+		mu.Unlock()
+	})
+	return func() error {
+		mu.Lock()
+		finished = true
+		expired := cause
+		mu.Unlock()
+		stop()
+		cancelLimit()
+		return expired
+	}
+}
+
+// expiredError prefers the deadline or caller cancellation cause over the induced stream cancel error.
+func expiredError(expired, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return expired
+	}
+	return errors.Join(expired, err)
 }
 
 // next decodes one event, skipping keepalive comments.

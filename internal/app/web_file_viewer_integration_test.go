@@ -145,10 +145,11 @@ func TestWebFileViewer(t *testing.T) {
 agents:
   worker: {backend: fake, description: Test worker}
 `, t.TempDir(), web, bin, data)
+			path := prepareWebMonitorConfig(t, yaml)
 			var id, old string
 			// Act on the running daemon, closing all clients before stopping it.
 			func() {
-				daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
+				daemon, stop := startConfiguredWebMonitorDaemon(t, ctx, path)
 				defer stop()
 				endpoint := viewerAddress(t, daemon, mode)
 				var links map[string]string
@@ -210,7 +211,7 @@ agents:
 				}
 			}()
 			// Act by restarting against the same SQLite history without replaying the agent.
-			daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
+			daemon, stop := startConfiguredWebMonitorDaemon(t, ctx, path)
 			defer stop()
 			endpoint := viewerAddress(t, daemon, mode)
 			// Assert the old capability fails and a fresh snapshot restores access.

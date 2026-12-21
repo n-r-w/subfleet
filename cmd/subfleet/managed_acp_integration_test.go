@@ -26,8 +26,6 @@ import (
 // TestWorkbenchACP drives a real managed launch, tool evidence and native continuation through the public API.
 func TestWorkbenchACP(t *testing.T) {
 	t.Parallel()
-	// Arrange one migrated database for the isolated Workbench scenarios.
-	seed := managedStateSeed(t)
 	// Act and assert each scenario against its own daemon and native peer.
 	for _, scenario := range []string{
 		"tool", "discovery", "disconnect", "refusal", "late-tool", "controls", "clamp", "load", "wrong-id",
@@ -36,7 +34,7 @@ func TestWorkbenchACP(t *testing.T) {
 		"fixed", "generic-controls", "generic-approval", "generic-ignored", "generic-load",
 		"steer", "startup-retry", "startup-late", "startup-listed", "startup-cancel",
 	} {
-		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario, seed) })
+		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchACP(t, scenario) })
 	}
 }
 
@@ -251,21 +249,22 @@ func checkACPHistory(t *testing.T, timeline []operator.WebTaskActivity) {
 }
 
 // checkWorkbenchACP runs an ACP scenario against an isolated daemon and peer.
-func checkWorkbenchACP(t *testing.T, scenario, seed string) {
+func checkWorkbenchACP(t *testing.T, scenario string) {
 	t.Helper()
 	// Arrange the real daemon, fresh persistent store and a controllable peer replacing only the external CLI.
 	dir := t.TempDir()
-	require.NoError(t, os.CopyFS(dir, os.DirFS(seed)))
+	stateSeed.Copy(t, dir)
 	flows, worker := managedFixtures(t, dir)
 	require.NoError(t, os.Link(filepath.Join(flows, "review.yaml"), filepath.Join(flows, "build.yaml")))
 	exe, err := os.Executable()
 	require.NoError(t, err)
 	bin := filepath.Join(dir, "agy")
-	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, `#!/bin/sh
+	const peerScriptFormat = `#!/bin/sh
 if [ "$1" = --version ]; then echo 'agy 1.5.25'; exit; fi
 if [ "$1" = models ]; then exit 1; fi
-exec %q -test.run=^TestWorkbenchACPPeer$ -- "$@"
-`, exe), 0o700))
+` + raceChildShell + `exec %q -test.run=^TestWorkbenchACPPeer$ -- "$@"
+`
+	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, peerScriptFormat, exe), 0o700))
 	gate := filepath.Join(dir, "release")
 	require.NoError(t, syscall.Mkfifo(gate, 0o600))
 	signal, err := os.OpenFile(gate, os.O_RDWR|syscall.O_NONBLOCK, 0)

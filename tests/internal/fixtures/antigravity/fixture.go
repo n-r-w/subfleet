@@ -484,7 +484,7 @@ func (h *Fixture) Native(ctx context.Context, in struct {
 		return nil, appendAgyRecord(path, record+"\n")
 	case "private-tool":
 		const records = `{"type":"PLANNER_RESPONSE","source":"MODEL","tool_calls":[` +
-			`{"name":"subagent_list","args":{"orchestrator_token":"%[1]s",` +
+			`{"name":"mcp_subfleet_subagent_list","args":{"orchestrator_token":"%[1]s",` +
 			`"nested":[{"keep":"case","orchestrator_token":"private","detail":"%[1]s"}]}}]}` + "\n" +
 			`{"type":"GENERIC","source":"MODEL","status":"ERROR","error":"refused %[1]s",` +
 			`"content":"AGY_RECOVERED_ERROR"}` + "\n" +

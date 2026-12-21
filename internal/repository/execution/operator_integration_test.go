@@ -10,6 +10,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 
+	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 
 	"github.com/samber/mo"
@@ -302,14 +303,13 @@ func openOperatorRepo(t *testing.T) (*inspection.Service, *sql.DB) {
 	return inspection.New(db.Reader), writer
 }
 
+// openStores opens migrated state and a fixture writer with the initial orchestrator row installed.
 func openStores(t *testing.T) (*sqlite.Service, *sql.DB) {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := sqlite.New(t.Context(), dir)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	db := store.OpenSeededTestDB(t, dir)
 	writer := openMigrationDB(t, dir)
-	_, err = writer.ExecContext(
+	_, err := writer.ExecContext(
 		t.Context(),
 		`INSERT INTO orchestrators (id, token_hash, parent_session_id, initialized_at_ms, last_local_seq)
  VALUES ('orch-1','verifier',NULL,1,0)`,

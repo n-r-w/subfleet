@@ -765,7 +765,7 @@ func TestWebMonitorConcurrentShutdownWithActiveSSEClients(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
 		const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: 127.0.0.1\n    port: 0\n"
-		daemon, serveDone, cancelServe := startWebMonitorDaemonRaw(t, ctx, yaml)
+		daemon, serveDone, cancelServe := serveWebMonitorDaemon(t, ctx, prepareWebMonitorConfig(t, yaml))
 		drained := false
 		defer func() {
 			cancelServe()
@@ -809,7 +809,7 @@ func TestWebMonitorConcurrentShutdownWithActiveSSEClients(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
 		const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: 127.0.0.1\n    port: 0\n"
-		daemon, serveDone, cancelServe := startWebMonitorDaemonRaw(t, ctx, yaml)
+		daemon, serveDone, cancelServe := serveWebMonitorDaemon(t, ctx, prepareWebMonitorConfig(t, yaml))
 		defer cancelServe()
 
 		// Wait until the dedicated web listener is actively serving requests before forcing its socket closed.
@@ -873,9 +873,16 @@ type sseFrame struct {
 	data  string
 }
 
+// startWebMonitorDaemon prepares fresh state and launches the web monitor daemon.
 func startWebMonitorDaemon(t *testing.T, ctx context.Context, yaml string) (*Service, func()) {
 	t.Helper()
-	daemon, serveDone, cancelServe := startWebMonitorDaemonRaw(t, ctx, yaml)
+	return startConfiguredWebMonitorDaemon(t, ctx, prepareWebMonitorConfig(t, yaml))
+}
+
+// startConfiguredWebMonitorDaemon starts a daemon using previously prepared state.
+func startConfiguredWebMonitorDaemon(t *testing.T, ctx context.Context, path string) (*Service, func()) {
+	t.Helper()
+	daemon, serveDone, cancelServe := serveWebMonitorDaemon(t, ctx, path)
 	stop := func() {
 		cancelServe()
 		select {
@@ -888,20 +895,28 @@ func startWebMonitorDaemon(t *testing.T, ctx context.Context, yaml string) (*Ser
 	return daemon, stop
 }
 
-func startWebMonitorDaemonRaw(
-	t *testing.T,
-	ctx context.Context,
-	yaml string,
-) (*Service, <-chan error, context.CancelFunc) {
+// prepareWebMonitorConfig seeds the state directory once, before any daemon starts.
+func prepareWebMonitorConfig(t *testing.T, yaml string) string {
 	t.Helper()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "subfleet.yaml")
+	path := filepath.Join(t.TempDir(), "subfleet.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
 	cfg, err := LoadConfig(path)
 	require.NoError(t, err)
-	level := new(slog.LevelVar)
+	stateSeed.Copy(t, cfg.StateDir)
+	return path
+}
+
+// serveWebMonitorDaemon loads the config for each run without replacing existing state.
+func serveWebMonitorDaemon(
+	t *testing.T,
+	ctx context.Context,
+	path string,
+) (*Service, <-chan error, context.CancelFunc) {
+	t.Helper()
 	load := func() (config.Config, error) { return LoadConfig(path) }
-	daemon, err := New(ctx, cfg, load, level, "test")
+	cfg, err := load()
+	require.NoError(t, err)
+	daemon, err := New(ctx, cfg, load, new(slog.LevelVar), "test")
 	require.NoError(t, err)
 
 	serveCtx, cancelServe := context.WithCancel(ctx)

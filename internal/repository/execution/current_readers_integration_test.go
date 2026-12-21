@@ -25,7 +25,6 @@ import (
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
-	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
@@ -43,9 +42,7 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	// Arrange a verified parent and a resumable session with a completed first answer.
 	ctx := t.Context()
 	dir := t.TempDir()
-	db, err := sqlite.New(ctx, dir)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	db := store.OpenSeededTestDB(t, dir)
 	writer := openMigrationDB(t, dir)
 	repo := store.New(db, nil)
 	reads := inspection.New(db.Reader)

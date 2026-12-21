@@ -3,15 +3,13 @@
 package main
 
 import (
-	"context"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
-
 	"github.com/n-r-w/subfleet/api/operator"
-	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/testutil/sqliteseed"
 )
 
 const (
@@ -21,17 +19,11 @@ const (
 	managedScenarioTimeout = 45 * time.Second
 )
 
-// managedStateSeed migrates once before parallel cases take isolated copies of the closed database.
-func managedStateSeed(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	ctx, cancel := context.WithTimeout(t.Context(), managedOperationTimeout)
-	defer cancel()
-	db, err := sqlite.New(ctx, dir)
-	require.NoError(t, err)
-	require.NoError(t, db.Close())
-	return dir
-}
+// stateSeed supplies migrated state without being initialized in CLI or peer child processes.
+var stateSeed sqliteseed.Shared
+
+// TestMain keeps package state alive through all test and fixture lifetimes.
+func TestMain(m *testing.M) { os.Exit(stateSeed.Run(m)) }
 
 // managedOperatorClient grants each request a fresh budget within the caller's scenario context.
 func managedOperatorClient(endpoint string, opts ...operator.ClientOption) (*operator.ClientWithResponses, error) {

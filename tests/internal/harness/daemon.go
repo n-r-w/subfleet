@@ -87,6 +87,9 @@ func WriteConfig(dir, config string) error {
 // ConfigPath returns the case's private configuration path.
 func (h *Daemon) ConfigPath() string { return filepath.Join(h.dir, configFile) }
 
+// StateDir is the private SQLite directory used across all daemon runs for this case.
+func (h *Daemon) StateDir() string { return filepath.Join(h.dir, "state") }
+
 // LoadConfig loads the daemon configuration for the case directory.
 func (h *Daemon) LoadConfig() (policy.Config, error) {
 	return app.LoadConfig(h.ConfigPath())
@@ -130,7 +133,7 @@ func (h *Daemon) startWithPort(ctx context.Context, expectedPort int) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Port != expectedPort || cfg.StateDir != filepath.Join(h.dir, "state") {
+	if cfg.Port != expectedPort || cfg.StateDir != h.StateDir() {
 		return nil, errors.New("fixture must use the expected isolated port and its private state directory")
 	}
 	if h.binary != "" {

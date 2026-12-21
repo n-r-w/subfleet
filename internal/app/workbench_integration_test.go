@@ -28,7 +28,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
-	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/testutil/upload"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	mcpuc "github.com/n-r-w/subfleet/internal/usecase/mcp"
@@ -186,12 +185,6 @@ func assertPartialReply(t *testing.T, view *operator.WebTaskResponse) {
 // TestManagedFirstTurn exercises real binding discovery, operator receipts, ordered activity and cold recovery.
 func TestManagedFirstTurn(t *testing.T) {
 	t.Parallel()
-	// Arrange one migrated empty state. Copy only after closing the writer:
-	// parallel scenarios need isolated stores, not concurrent full schema upgrades.
-	empty := t.TempDir()
-	db, err := sqlite.New(t.Context(), empty)
-	require.NoError(t, err)
-	require.NoError(t, db.Close())
 	for _, scenario := range []string{
 		"tool", "discovery", "output", "shutdown", "storage", "refusal", "restart", "unsent", "auto-resume",
 		"lost", "prepare", "workflow", "invalid", "rollback", "rebind", "fifo", "pause", "selection", "commands",
@@ -204,12 +197,12 @@ func TestManagedFirstTurn(t *testing.T) {
 		"archive-stopped", "archive-drain", "archive-idle", "archive-idle-close-error", "archive-interrupt-error",
 		"archive-restart",
 	} {
-		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario, empty) })
+		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkManagedTurn(t, scenario) })
 	}
 }
 
 // checkManagedTurn runs a single managed-turn scenario through the real daemon.
-func checkManagedTurn(t *testing.T, scenario, empty string) {
+func checkManagedTurn(t *testing.T, scenario string) {
 	t.Helper()
 	const operationTimeout = 10 * time.Second
 	const scenarioWatchdog = 35 * time.Second
@@ -218,7 +211,7 @@ func checkManagedTurn(t *testing.T, scenario, empty string) {
 	load := func() (cfg config.Config, err error) { return LoadConfig(cfgPath) }
 	cfg, err := load()
 	require.NoError(t, err)
-	require.NoError(t, os.CopyFS(cfg.StateDir, os.DirFS(empty)))
+	stateSeed.Copy(t, cfg.StateDir)
 	peer, opened, submitted, submittedDone := managedPeer(t, dir, scenario)
 	var managed uc.ManagedDriver = peer
 	if scenario == "tool" {

@@ -4,7 +4,6 @@ package tests
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -24,6 +23,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
+	"github.com/n-r-w/subfleet/internal/testutil/sqliteseed"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
@@ -46,10 +46,9 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 	// Migrate once and close both pools before copying the seed to the isolated cases.
 	seed := t.TempDir()
 	seedCtx, cancelSeed := context.WithTimeout(t.Context(), setupTimeout)
-	db, err := sqlite.New(seedCtx, seed)
+	err := sqliteseed.Create(seedCtx, seed)
 	cancelSeed()
 	require.NoError(t, err)
-	require.NoError(t, db.Close())
 	for _, tc := range []struct {
 		fixture string
 		trigger string
@@ -68,7 +67,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 			cwd := prepareDiagnosticPeer(t, setup, h, tc.fixture)
 			cfg, err := h.daemon.LoadConfig()
 			require.NoError(t, err)
-			require.NoError(t, os.CopyFS(cfg.StateDir, os.DirFS(seed)))
+			require.NoError(t, sqliteseed.Copy(cfg.StateDir, seed))
 			db, err := sqlite.New(setup, cfg.StateDir)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, db.Close()) })

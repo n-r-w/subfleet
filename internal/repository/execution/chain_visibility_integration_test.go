@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/domain/execution"
-	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 )
 
@@ -334,12 +334,11 @@ func TestOperatorChainVisibilityCycleSafety(t *testing.T) {
 	require.Equal(t, mo.Some[int64](3), boundary)
 }
 
+// openEmptyOperatorRepo opens inspection and fixture-write handles on the same empty, migrated store.
 func openEmptyOperatorRepo(t *testing.T) (*inspection.Service, *sql.DB) {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := sqlite.New(t.Context(), dir)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	db := store.OpenSeededTestDB(t, dir)
 	return inspection.New(db.Reader), openMigrationDB(t, dir)
 }
 

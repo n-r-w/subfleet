@@ -31,8 +31,6 @@ import (
 // TestWorkbenchCodex exercises the generated client, daemon and bound stdio bridge against an app-server peer.
 func TestWorkbenchCodex(t *testing.T) {
 	t.Parallel()
-	// Arrange one migrated database for the isolated Workbench scenarios.
-	seed := managedStateSeed(t)
 	// Act and assert each scenario against its own daemon and native peer.
 	for _, scenario := range []string{
 		"tool-disconnect", "confirmation", "controls", "clamp", "resume", "wrong-thread", "inventory", "policy",
@@ -40,7 +38,7 @@ func TestWorkbenchCodex(t *testing.T) {
 		"active", "lost-reply", "catalog-hidden",
 		"failed", "aborted", "switch", "initial-clamp", "internal", "malformed", "contradiction", "catalog-malformed",
 	} {
-		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchCodex(t, scenario, seed) })
+		t.Run(scenario, func(t *testing.T) { t.Parallel(); checkWorkbenchCodex(t, scenario) })
 	}
 }
 
@@ -48,8 +46,6 @@ func TestWorkbenchCodex(t *testing.T) {
 //
 //nolint:paralleltest // These cases capture the process-wide default logger.
 func TestCodexModelDiscovery(t *testing.T) {
-	// Arrange a migrated database before exercising the catalog failures.
-	seed := managedStateSeed(t)
 	for _, scenario := range []string{"catalog-unsupported", "catalog-failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			// Arrange a captured daemon log and a peer with a failing model/list.
@@ -59,7 +55,7 @@ func TestCodexModelDiscovery(t *testing.T) {
 			t.Cleanup(func() { slog.SetDefault(previous) })
 
 			// Act by opening and qualifying a thread without a model catalog.
-			checkWorkbenchCodex(t, scenario, seed)
+			checkWorkbenchCodex(t, scenario)
 
 			// Assert only actual provider failures retain a diagnostic, without credential values.
 			if scenario == "catalog-unsupported" {
@@ -76,11 +72,11 @@ func TestCodexModelDiscovery(t *testing.T) {
 }
 
 // checkWorkbenchCodex runs a Codex scenario against an isolated daemon and peer.
-func checkWorkbenchCodex(t *testing.T, scenario, seed string) {
+func checkWorkbenchCodex(t *testing.T, scenario string) {
 	t.Helper()
 	// Arrange an isolated installation, an actual delegated process and a permitted initial workflow.
 	dir := t.TempDir()
-	require.NoError(t, os.CopyFS(dir, os.DirFS(seed)))
+	stateSeed.Copy(t, dir)
 	flows, worker := managedFixtures(t, dir)
 	require.NoError(t, os.Link(filepath.Join(flows, "review.yaml"), filepath.Join(flows, "build.yaml")))
 	exe, err := os.Executable()
@@ -94,10 +90,11 @@ func checkWorkbenchCodex(t *testing.T, scenario, seed string) {
 		version = "0.179.0"
 	}
 	bin := filepath.Join(dir, "codex")
-	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, `#!/bin/sh
+	const peerScriptFormat = `#!/bin/sh
 if [ "$1" = --version ]; then echo 'codex-cli %s'; exit; fi
-exec %q -test.run=^TestWorkbenchCodexPeer$ -- "$@"
-`, version, exe), 0o700))
+` + raceChildShell + `exec %q -test.run=^TestWorkbenchCodexPeer$ -- "$@"
+`
+	require.NoError(t, os.WriteFile(bin, fmt.Appendf(nil, peerScriptFormat, version, exe), 0o700))
 	cfgPath := filepath.Join(dir, "config.yaml")
 	writeConfig := func(grant string) {
 		t.Helper()
@@ -701,6 +698,7 @@ func TestWorkbenchCodexPeer(t *testing.T) {
 	}
 }
 
+// connectCodexBridge opens the stdio MCP session described by the Codex fixture configuration.
 func connectCodexBridge(t *testing.T, entry map[string]any) *mcp.ClientSession {
 	t.Helper()
 	require.Equal(t, true, entry["required"])
@@ -719,7 +717,7 @@ func connectCodexBridge(t *testing.T, entry map[string]any) *mcp.ClientSession {
 		args[1].(string),
 		args[2].(string),
 	)
-	cmd.Env = []string{"SUBFLEET_MANAGED_PROOF=" + os.Getenv("SUBFLEET_MANAGED_PROOF")}
+	cmd.Env = []string{"SUBFLEET_MANAGED_PROOF=" + os.Getenv("SUBFLEET_MANAGED_PROOF"), raceChildEnv()}
 	//nolint:exhaustruct_v5 // The SDK defaults optional client metadata.
 	sdk := mcp.NewClient(&mcp.Implementation{Name: "peer", Version: "1"}, nil)
 	client, err := sdk.Connect(

@@ -41,15 +41,25 @@ func TestServeConfigPrecedence(t *testing.T) {
 	require.ErrorContains(t, cliErr, cliError)
 }
 
-// TestServeLogsVersionAtStartup checks that daemon startup logs the build version alongside the listening address.
+// TestServeLogsVersionAtStartup checks that a cold boot creates state and logs the address and build version.
 func TestServeLogsVersionAtStartup(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a minimal isolated daemon config on an ephemeral port and a pipe to observe the startup log line.
+	// Arrange an ephemeral listener with no state directory and a pipe to observe readiness.
+	const (
+		stateDir        = "state"
+		databaseFile    = "subfleet.db"
+		configYAML      = "server: {port: 0, state_dir: " + stateDir + "}\n"
+		startupWatchdog = 20 * time.Second
+	)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "subfleet.yaml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte("server: {port: 0, state_dir: state}\n"), 0o600))
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	require.NoError(t, os.WriteFile(cfgPath, []byte(configYAML), 0o600))
+	statePath := filepath.Join(dir, stateDir)
+	dbPath := filepath.Join(statePath, databaseFile)
+	require.NoDirExists(t, statePath)
+	require.NoFileExists(t, dbPath)
+	ctx, cancel := context.WithTimeout(t.Context(), startupWatchdog)
 	defer cancel()
 	logReader, logWriter := io.Pipe()
 	done := make(chan error, 1)
@@ -74,7 +84,8 @@ func TestServeLogsVersionAtStartup(t *testing.T) {
 	require.NoError(t, scanner.Err())
 	require.NoError(t, <-done)
 
-	// Assert the startup line preserves the address field and includes the resolved build version.
+	// Assert startup created the database and reported the address and resolved build version.
+	require.FileExists(t, dbPath)
 	require.Contains(t, startupLine, `msg="`+listening+`" address=`)
 	require.Contains(t, startupLine, "version="+currentVersion())
 }
