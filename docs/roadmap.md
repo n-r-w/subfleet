@@ -46,7 +46,7 @@ All 19 [scenarios](specs/features/web-workbench/scenarios.md) have relevant test
 
 ## RM13[planned]: Web Workbench embedded bottom terminal panel
 
-Add a collapsible, resizable bottom terminal panel to Web Workbench with a top-bar toggle, multi-tab shell sessions anchored to the active chat or subagent worktree directory, lazy-loaded browser emulation (`@xterm/xterm` + fit/web-links addons), and daemon-managed PTY sessions (`creack/pty`) over Origin-checked WebSockets with ring-buffer replay across tab switches and page reloads.
+Add a collapsible, resizable bottom terminal panel to Web Workbench with multi-tab shell sessions anchored to the active chat or subagent worktree directory, lazy-loaded browser emulation (`@xterm/xterm` + fit/web-links addons), and daemon-managed PTY sessions (`creack/pty`) over Origin-checked WebSockets with ring-buffer replay across tab switches and page reloads. Consolidate all top-bar panel toggles (`Chats`, `Terminal`, `Activity` in left / bottom / right order) into a single right-aligned layout control group (VS Code style) after the utility controls divider, keeping collapsed-panel badge spacing readable and defining placement on narrow viewports.
 
 ## RM14[planned]: Web Workbench project file browser
 
