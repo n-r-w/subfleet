@@ -3,6 +3,7 @@ import { Button, Input, Tag } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import type { TaskSnapshot, WebSessionSummary } from '../api/types';
 import { isActiveStatus, type SessionSort, sessionRows } from '../state/sessionTree';
+import { useFrozenWhilePressed } from '../state/useFrozenWhilePressed';
 import {
   abbreviateHomePath,
   formatElapsed,
@@ -113,6 +114,8 @@ export function SessionsPane({
     }
     return result;
   }, [rows, selectedSessionId, filtering, overrides]);
+  const { value: renderedRows, onPointerDown: handleListPointerDown } =
+    useFrozenWhilePressed(visibleRows);
   function toggleBranch(id: string, currentlyExpanded: boolean) {
     setOverrides((prev) => {
       const next = new Map(prev);
@@ -185,8 +188,12 @@ export function SessionsPane({
           </Button>
         </div>
       )}
-      <ul className="sf-scroll sf-session-list" aria-label="Subagents">
-        {visibleRows.map(({ session, depth, stats, expanded }) => {
+      <ul
+        className="sf-scroll sf-session-list"
+        aria-label="Subagents"
+        onPointerDown={handleListPointerDown}
+      >
+        {renderedRows.map(({ session, depth, stats, expanded }) => {
           const last = session.latest_activity_at;
           const running = isActiveStatus(session.status);
           const run = running ? workflows?.get(session.id) : undefined;

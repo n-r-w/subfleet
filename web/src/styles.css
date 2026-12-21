@@ -1152,6 +1152,7 @@ details[open] > summary > .sf-chevron,
 }
 .sf-session-card {
   position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
@@ -1182,13 +1183,16 @@ details[open] > summary > .sf-chevron,
   content: "";
   position: absolute;
   inset: 0;
+  /* Keep the full-card click target above positioned decorative siblings (e.g. Ant tags). */
+  z-index: 1;
 }
 .sf-session-meta {
   flex-wrap: wrap;
 }
 .sf-session-toggle {
   position: relative;
-  z-index: 1;
+  /* Sit above the stretched card selection overlay so branch expand/collapse stays independent. */
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 2px;

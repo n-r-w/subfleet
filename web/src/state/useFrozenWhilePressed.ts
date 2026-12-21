@@ -1,0 +1,79 @@
+import { type PointerEvent, useCallback, useEffect, useRef, useState } from 'react';
+
+/**
+ * Snapshot state returned by useFrozenWhilePressed so callers can render a
+ * stable value during a pointer press and attach the press handler to the
+ * interactive container.
+ */
+export interface FrozenWhilePressed<T> {
+  /** Current value, or the snapshot captured when the primary pointer went down. */
+  value: T;
+  /** Attach to the list container to freeze updates for the duration of a primary press. */
+  onPointerDown: (event: PointerEvent) => void;
+}
+
+/**
+ * Defers updates to a live-sorted list value while the primary pointer button
+ * is held down inside the container so rows do not shift between pointerdown
+ * and click.
+ */
+export function useFrozenWhilePressed<T>(value: T): FrozenWhilePressed<T> {
+  const [frozen, setFrozen] = useState<{ snapshot: T } | null>(null);
+  const latestRef = useRef(value);
+  latestRef.current = value;
+  const releaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const release = useCallback(() => {
+    if (releaseTimerRef.current !== null) {
+      clearTimeout(releaseTimerRef.current);
+      releaseTimerRef.current = null;
+    }
+    setFrozen(null);
+  }, []);
+
+  const scheduleRelease = useCallback(() => {
+    // Defer unfreeze past the browser's pointerup -> mouseup -> click dispatch
+    // so a pending reorder cannot move the target before click fires.
+    if (releaseTimerRef.current !== null) return;
+    releaseTimerRef.current = setTimeout(release, 0);
+  }, [release]);
+
+  const onPointerDown = useCallback((event: PointerEvent) => {
+    // Only primary pointer presses produce activation clicks.
+    if (event.button !== 0) return;
+    if (releaseTimerRef.current !== null) {
+      clearTimeout(releaseTimerRef.current);
+      releaseTimerRef.current = null;
+    }
+    setFrozen({ snapshot: latestRef.current });
+  }, []);
+
+  const isFrozen = frozen !== null;
+  useEffect(() => {
+    if (!isFrozen) return;
+    // Capture-phase pointerup/pointercancel ensure release even when a nested
+    // control stops event propagation; window click releases immediately after
+    // normal activation without waiting for the fallback timer.
+    window.addEventListener('pointerup', scheduleRelease, true);
+    window.addEventListener('pointercancel', release, true);
+    window.addEventListener('blur', release);
+    window.addEventListener('click', release);
+    return () => {
+      window.removeEventListener('pointerup', scheduleRelease, true);
+      window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('blur', release);
+      window.removeEventListener('click', release);
+    };
+  }, [isFrozen, release, scheduleRelease]);
+
+  useEffect(
+    () => () => {
+      if (releaseTimerRef.current !== null) {
+        clearTimeout(releaseTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  return { value: frozen ? frozen.snapshot : value, onPointerDown };
+}

@@ -1,6 +1,7 @@
 import { Button, Spin } from 'antd';
 import { useNavigate } from 'react-router';
 import type { TaskCard } from '../api/types';
+import { useFrozenWhilePressed } from '../state/useFrozenWhilePressed';
 import { taskPath } from '../state/useReview';
 import { activityStatus, formatShortTime, formatTimestamp } from '../utils/format';
 import { ChatListControls } from './ChatListControls';
@@ -149,6 +150,8 @@ export function Chats({
     archivedCount,
     activeFilterCount,
   } = chatList;
+  const { value: renderedSections, onPointerDown: handleListPointerDown } =
+    useFrozenWhilePressed(sections);
   return (
     <>
       <ChatListControls chatList={chatList} launch={launch} />
@@ -161,7 +164,11 @@ export function Chats({
           </Button>
         </div>
       )}
-      <div className="sf-scroll" key={JSON.stringify(filters)}>
+      <div
+        className="sf-scroll"
+        key={JSON.stringify(filters)}
+        onPointerDown={handleListPointerDown}
+      >
         {list.isLoading && <Spin />}
         {first && !first.total && (
           <div className="sf-empty-pad">{archived ? 'Archive is empty' : 'No chats yet'}</div>
@@ -178,7 +185,7 @@ export function Chats({
             </Button>
           </div>
         )}
-        {sections.map(({ key, project, closed, extra, more, visible, hidden }) => {
+        {renderedSections.map(({ key, project, closed, extra, more, visible, hidden }) => {
           const hiddenActivity =
             grouped && hidden.length ? summarizeHiddenActivity(hidden, unseen) : undefined;
           return (

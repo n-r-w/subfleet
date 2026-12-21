@@ -218,4 +218,53 @@ describe('SessionsPane', () => {
     expect(timing(done)).toHaveTextContent('10m');
     expect(screen.queryByText(/elapsed/)).toBeNull();
   });
+
+  // Verifies live status transitions between pointerdown and click keep row order stable until click completes.
+  it('defers live row reordering while a pointer press is in progress', () => {
+    // Arrange two running sessions with sf-1 ordered ahead of sf-2.
+    const select = vi.fn();
+    const first = makeSession({
+      id: 'sf-1',
+      status: 'running',
+      outcome: undefined,
+      description: 'First agent',
+      latest_activity_at: '2026-12-17T10:06:00Z',
+    });
+    const second = makeSession({
+      id: 'sf-2',
+      status: 'running',
+      outcome: undefined,
+      description: 'Second agent',
+      latest_activity_at: '2026-12-17T10:05:00Z',
+    });
+    const { rerender } = render(
+      <SessionsPane sessions={[first, second]} onSelectSession={select} />,
+    );
+
+    // Act by pressing the first card while sf-1 completes and would sort below sf-2.
+    const firstButton = screen.getByRole('button', { name: 'First agent' });
+    fireEvent.pointerDown(firstButton, { button: 0 });
+    rerender(
+      <SessionsPane
+        sessions={[
+          makeSession({
+            id: 'sf-1',
+            status: 'idle',
+            outcome: 'completed',
+            description: 'First agent',
+            latest_activity_at: '2026-12-17T10:06:00Z',
+          }),
+          second,
+        ]}
+        onSelectSession={select}
+      />,
+    );
+
+    // Assert row order stays stable until the click finishes, then applies the new order.
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('First agent');
+    fireEvent.pointerUp(firstButton);
+    fireEvent.click(firstButton);
+    expect(select).toHaveBeenCalledWith('sf-1');
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Second agent');
+  });
 });
