@@ -105,15 +105,19 @@ func (a *actor) recordCheckpoint(ctx context.Context, ev DriverEvent) error {
 func (a *actor) commitObservation(
 	ctx context.Context, progress []execution.Progress, final TurnUpdate, following ...TurnUpdate,
 ) error {
-	if len(progress) == 0 {
-		return a.commit(ctx, final, following...)
-	}
 	updates := make([]TurnUpdate, 0, len(progress)+1+len(following))
 	output := a.update(execution.Output)
 	output.At = final.At
 	for i := range progress {
-		output.Progress = progress[i]
+		normalized, keep := normalizeProgress(progress[i])
+		if !keep {
+			continue
+		}
+		output.Progress = normalized
 		updates = append(updates, output)
+	}
+	if len(updates) == 0 {
+		return a.commit(ctx, final, following...)
 	}
 	if final.Event == execution.CheckpointSaved {
 		updates[len(updates)-1].DriverState = final.DriverState
@@ -145,11 +149,30 @@ func (a *actor) recordOutput(ctx context.Context, ev DriverEvent) error {
 	if a.view.Status != execution.Running {
 		return nil
 	}
+	progress, keep := normalizeProgress(ev.Progress.OrEmpty())
+	if !keep {
+		if ev.DriverState == (DriverState{}) {
+			return nil
+		}
+		// Preserve the observation cursor even when whitespace-only thinking is dropped.
+		update := a.update(execution.CheckpointSaved)
+		update.DriverState = ev.DriverState
+		return a.commit(ctx, update)
+	}
 	update := a.update(execution.Output)
-	update.Progress = ev.Progress.OrEmpty()
+	update.Progress = progress
 	update.DriverState = ev.DriverState
 	update.EventPromptNumber -= ev.PriorTurns
 	return a.commit(ctx, update)
+}
+
+// normalizeProgress normalizes thinking progress text and reports whether the record should be persisted.
+func normalizeProgress(p execution.Progress) (execution.Progress, bool) {
+	if p.Kind != execution.Thinking {
+		return p, true
+	}
+	p.Text = normalizeThinking(p.Text)
+	return p, p.Text != ""
 }
 
 // acceptTurn replaces the current view only after the backend acknowledgment commits.

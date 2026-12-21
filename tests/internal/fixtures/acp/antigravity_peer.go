@@ -333,8 +333,8 @@ func handleAgyPrompt(
 
 // handleAgyLifecyclePrompt emits normalized mixed-case tool calls, coalesced text, and idle background noise.
 func handleAgyLifecyclePrompt(send func(any), id jsontext.Value, promptText string) {
-	sendAgyChunk(send, "agy-sess-1", "agent_thought_chunk", "thinking ")
-	sendAgyChunk(send, "agy-sess-1", "agent_thought_chunk", "step")
+	sendAgyChunk(send, "agy-sess-1", "agent_thought_chunk", "\n\nthinking ")
+	sendAgyChunk(send, "agy-sess-1", "agent_thought_chunk", "step\n\n")
 	send(framing.Notification{
 		Version: framing.RPCVersion,
 		Method:  framing.MethodSessionUpdate,
