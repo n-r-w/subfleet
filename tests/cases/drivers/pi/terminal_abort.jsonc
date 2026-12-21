@@ -63,10 +63,10 @@
     {"id": "check-mixed-timeout", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.mixed-timeout.response}}", "expected": {"is_error": false, "structured": {"results": [], "timed_out": true, "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}},
 
 
-    // Act by releasing the held turn with an empty answer.
+    // Act by releasing the empty answer and waiting with both targets repeated.
     {"id": "empty-release", "kind": "action", "handler": "ReleasePi", "request": {"cwd": "{{steps.empty-gate.response.cwd}}", "command": "empty"}},
-    {"id": "empty-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-4", "sf-1"], "timeout_seconds": 2}}},
-    // Assert that empty text is a successful completion and is stored as empty rather than absent.
+    {"id": "empty-wait", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_wait", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_ids": ["sf-1", "sf-4", "sf-1", "sf-4"], "timeout_seconds": 2}}},
+    // Assert one result, one inactive ID, and an empty answer stored as empty rather than absent.
     {"id": "check-empty-wait", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-wait.response}}", "expected": {"is_error": false, "structured": {"results": [{"session_id": "sf-4", "outcome": "completed", "response": ""}], "inactive_session_ids": ["sf-1"], "notice": {"$not_empty": true}}}}},
     {"id": "empty-status", "kind": "action", "handler": "CallMCP", "request": {"client": "a", "tool": "subagent_status", "arguments": {"orchestrator_token": "{{steps.owner.response.structured.orchestrator_token}}", "session_id": "sf-4"}}},
     {"id": "check-empty-status", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.empty-status.response}}", "expected": {"is_error": false, "structured": {"sessions": [{"session_id": "sf-4", "subagent": "worker", "description": "empty", "status": "idle", "outcome": "completed"}]}}}},

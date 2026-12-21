@@ -53,21 +53,37 @@
     {"id":"check-new-snapshot-body-history-4-action","kind":"verify","handler":"Verify","request":{"actual":"{{steps.new-snapshot.response.body.history.5.action}}","expected":"{{steps.snapshot.response.body.history.5.action}}"}},
     {"id":"check-replayed-frames-0-data-actions-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replayed.response.frames.0.data.actions.1}}","expected":{"tool":"subagent_wait","any":{"$absent":true},"targets":[{"local_id":"sf-1","outcome":"completed","response":"original response"}]},"mode":"partial"}},
     {"id":"check-replayed-frames-0-data-actions-3","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replayed.response.frames.0.data.actions.3}}","expected":"{{steps.snapshot.response.body.history.5.action}}"}},
-    // Arrange a running child, then stop it via the reviewed Operator HTTP stop scope.
+    // Arrange a running child and obtain its reviewed Operator HTTP stop scope.
     {"id":"stop-child-project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
     {"id":"stop-child","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.stop-child-project.response.cwd}}","description":"operator stop child","prompt":"hold"}}},
     {"id":"scope","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","task":"{{steps.create.response.body.task_id}}","raw_query":"session_id=sf-4"}},
     {"id":"check-scope","kind":"verify","handler":"Verify","request":{"actual":"{{steps.scope.response}}","expected":{"status":200,"body":{"available":true,"scope_token":{"$not_empty":true}}},"mode":"partial"}},
+    // Act by requesting an operator stop through the reviewed scope.
     {"id":"operator-stop","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/stops","headers":{"Content-Type":"application/json"},"body":{"operation_id":"stop-child","task_id":"{{steps.create.response.body.task_id}}","session_id":"sf-4","scope_token":"{{steps.scope.response.body.scope_token}}"}}},
+    // Assert the request was accepted asynchronously, then await the committed stop before sending.
     {"id":"check-operator-stop","kind":"verify","handler":"Verify","request":{"actual":"{{steps.operator-stop.response}}","expected":{"status":202},"mode":"partial"}},
-    // Act by reading the stopped result twice through the nested MCP owner.
+    {"id":"await-user-stopped","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/sessions/sf-4"},"expected":{"status":200,"body":{"session":{"status":"suspended","outcome":"stopped","stopped_by":"user"}}}}},
+    {"id":"send-before-stop-read","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_id":"sf-3","message":"must not submit"}}},
+    // Assert the unread stop refuses the follow-up without advancing the attempt or marking it delivered.
+    {"id":"check-stopped-send-refusal","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-before-stop-read.response}}","mode":"partial","expected":{"is_error":true}}},
+    {"id":"stop-remains-unread","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT attempt_id||':'||(delivered_at_ms IS NULL) FROM execution_attempts WHERE session_id='sf-4' ORDER BY attempt_id","expected":{"values":["1:1"]}}},
+    // Act by reading the stopped result through the nested MCP owner.
     {"id":"user-stopped","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":3}}},
+    // Assert the first wait delivers the original user-attributed stop.
     {"id":"check-user-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.user-stopped.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"stopped","stopped_by":"user"}]}}}},
+    // Act by waiting again after delivery.
     {"id":"user-inactive","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":3}}},
+    // Assert the second wait reports inactivity and the original stop is marked delivered.
     {"id":"check-user-inactive","kind":"verify","handler":"Verify","request":{"actual":"{{steps.user-inactive.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-3"],"notice":{"$not_empty":true}}}}},
     {"id":"stored-stop","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT r.outcome||':'||r.stopped_by||':'||(a.delivered_at_ms IS NOT NULL) FROM turn_results r JOIN execution_attempts a ON a.session_id=r.session_id AND a.prompt_number=r.prompt_number WHERE r.session_id='sf-4'","expected":{"values":["stopped:user:1"]}}},
     // Act by reading the current task timeline separate from session history.
-    {"id":"workbench","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"]}}}
+    {"id":"workbench","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"]}}},
+    // Act by sending again after the stopped turn has been consumed.
+    {"id":"send-after-stop-read","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_id":"sf-3","message":"resumed after user stop"}}},
+    // Assert the resumed child accepts the new input and returns its answer.
+    {"id":"check-stopped-resume","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-after-stop-read.response}}","expected":{"is_error":false,"structured":{}}}},
+    {"id":"resumed-stop-result","kind":"action","handler":"CallMCP","request":{"client":"nested","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.nested-init.response.structured.orchestrator_token}}","session_ids":["sf-3"],"timeout_seconds":3}}},
+    {"id":"check-resumed-stop-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed-stop-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-3","outcome":"completed","response":"resumed after user stop"}]}}}}
   ],
   // Assert task history includes inactive facts without mode or responses.
   "assert": {"code":"OK","response_from_step":"workbench","response_mode":"partial","response":{"status":200,"body":{"timeline":[{"action":{"tool":"subagent_wait","any":{"$absent":true},"targets":[{"local_id":"sf-3","inactive":true,"response":{"$absent":true}}]}}]}}}

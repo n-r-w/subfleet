@@ -72,11 +72,37 @@ func verify(_ context.Context, _ *runtimeCase, in struct {
 	if err != nil {
 		return nil, fmt.Errorf("decode expected: %w", err)
 	}
-	mode := itestkit.MatchModeExact
-	if in.Mode == "partial" {
-		mode = itestkit.MatchModePartial
-	} else if in.Mode != "" {
+	const (
+		partial     = "partial"
+		eitherOrder = "either_order"
+	)
+	switch in.Mode {
+	case "":
+		return nil, itestkit.MatchExpectedJSON(expected, actual, itestkit.MatchModeExact)
+	case partial:
+		return nil, itestkit.MatchExpectedJSON(expected, actual, itestkit.MatchModePartial)
+	case eitherOrder:
+		return nil, matchPairEitherOrder(expected, actual)
+	default:
 		return nil, fmt.Errorf("unsupported comparison mode %q", in.Mode)
 	}
-	return nil, itestkit.MatchExpectedJSON(expected, actual, mode)
+}
+
+// matchPairEitherOrder matches two independent replies without assigning either reply to a caller.
+func matchPairEitherOrder(expected, actual any) error {
+	const pairSize = 2
+	want, wantOK := expected.([]any)
+	got, gotOK := actual.([]any)
+	if !wantOK || !gotOK || len(want) != pairSize || len(got) != pairSize {
+		return fmt.Errorf("either-order comparison requires two expected and two actual replies")
+	}
+	forward := itestkit.MatchExpectedJSON(want, got, itestkit.MatchModeExact)
+	if forward == nil {
+		return nil
+	}
+	reverse := itestkit.MatchExpectedJSON(want, []any{got[1], got[0]}, itestkit.MatchModeExact)
+	if reverse == nil {
+		return nil
+	}
+	return fmt.Errorf("neither reply order matched: forward: %w; reverse: %w", forward, reverse)
 }
