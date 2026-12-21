@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { TranscriptEntry } from '../api/types';
+import type { TranscriptEntry, TranscriptSubagentCall } from '../api/types';
 import {
   abbreviateHomePath,
   buildEntryPreview,
   formatElapsed,
   formatShortTime,
+  hasSubagentCallBody,
   hasWorkflowCallBody,
   stoppedChat,
   subagentCallPreview,
@@ -75,6 +76,58 @@ it('builds subagent previews from structured fields rather than wire content', (
   expect(setup).toEqual({ title: 'Setup', detail: '' });
   expect(failed).toEqual({ title: 'Start subagent', detail: '' });
   expect(stopped).toEqual({ title: 'Stopped · coder', detail: 'completed' });
+});
+
+// Empty parsed subagent discovery/status stay flat, while multi-target waits remain expandable.
+it('expands subagent calls only when body content is present', () => {
+  // Arrange empty parsed results and a pending multi-target wait.
+  const flags = {
+    list_parsed: false,
+    status_parsed: false,
+    wait_parsed: false,
+    wait_timeout: false,
+  };
+  const emptyList: TranscriptSubagentCall = {
+    ...flags,
+    op: 'subagent_list',
+    state: 'succeeded',
+    list_parsed: true,
+    list_items: [],
+  };
+  const emptyStatus: TranscriptSubagentCall = {
+    ...flags,
+    op: 'subagent_status',
+    state: 'succeeded',
+    status_parsed: true,
+    sessions: [],
+  };
+  const emptyWait: TranscriptSubagentCall = {
+    ...flags,
+    op: 'subagent_wait',
+    state: 'succeeded',
+    wait_parsed: true,
+    wait_results: [],
+  };
+  const timedOutWait: TranscriptSubagentCall = {
+    ...flags,
+    op: 'subagent_wait',
+    state: 'succeeded',
+    wait_parsed: true,
+    wait_timeout: true,
+  };
+  const multiTargetWait: TranscriptSubagentCall = {
+    ...flags,
+    op: 'subagent_wait',
+    state: 'pending',
+    session_ids: ['sf-1', 'sf-2'],
+  };
+
+  // Act and assert expandability for each shape.
+  expect(hasSubagentCallBody(emptyList)).toBe(false);
+  expect(hasSubagentCallBody(emptyStatus)).toBe(false);
+  expect(hasSubagentCallBody(emptyWait)).toBe(false);
+  expect(hasSubagentCallBody(timedOutWait)).toBe(true);
+  expect(hasSubagentCallBody(multiTargetWait)).toBe(true);
 });
 
 describe('formatElapsed', () => {

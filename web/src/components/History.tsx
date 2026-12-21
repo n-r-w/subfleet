@@ -126,8 +126,12 @@ function ActivityItem({
     const heading = (
       <>
         <EntityIcon kind="subagent" title="Subagent" />
-        <span>{title}</span>
-        {detail && <span className="sf-step-preview">{detail}</span>}
+        <span title={title}>{title}</span>
+        {detail && (
+          <span className="sf-step-preview" title={detail}>
+            {detail}
+          </span>
+        )}
         {call.state === 'failed' && <b data-state="failed">Failed</b>}
         {timestamp}
       </>
@@ -438,7 +442,6 @@ export function History({
     for (const session of snapshot.sessions) {
       // Only direct children use local IDs in the managed caller's namespace.
       if (session.orchestrator_id === id) roles[session.local_id] = session.agent;
-      roles[session.id] = session.agent;
     }
     return roles;
   }, [id, snapshot.sessions]);

@@ -393,9 +393,11 @@ export function hasSubagentCallBody(call: TranscriptSubagentCall) {
       call.mode ||
       call.timeout_seconds !== undefined ||
       call.stop_outcome ||
-      call.wait_parsed ||
-      call.list_parsed ||
-      call.status_parsed ||
+      call.wait_results?.length ||
+      call.wait_timeout ||
+      call.session_ids?.length ||
+      call.list_items?.length ||
+      call.sessions?.length ||
       call.init_subagents?.length ||
       call.available_workflows?.length ||
       call.error_text ||

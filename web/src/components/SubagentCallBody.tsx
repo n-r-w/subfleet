@@ -6,7 +6,6 @@ import {
   subagentRawFallback,
   subagentRole,
 } from '../utils/format';
-import { DisclosureSummary } from './Disclosure';
 
 export interface SubagentCallBodyProps {
   call: TranscriptSubagentCall;
@@ -24,6 +23,17 @@ function stateTagColor(state: TranscriptSubagentCall['state']): string {
   }
 }
 
+function stateLabel(state: TranscriptSubagentCall['state']): string {
+  switch (state) {
+    case 'succeeded':
+      return 'Succeeded';
+    case 'failed':
+      return 'Failed';
+    case 'pending':
+      return 'Pending';
+  }
+}
+
 export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps) {
   const resolvedRole = subagentRole(call, subagentRoles);
   const rawFallback = subagentRawFallback(call);
@@ -33,7 +43,7 @@ export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps)
     {
       key: 'state',
       label: 'State',
-      children: <Tag color={stateTagColor(call.state)}>{call.state}</Tag>,
+      children: <Tag color={stateTagColor(call.state)}>{stateLabel(call.state)}</Tag>,
     },
   ];
 
@@ -150,6 +160,20 @@ export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps)
         </div>
       ) : null}
 
+      {call.session_ids &&
+      call.session_ids.length > 0 &&
+      !(call.wait_results && call.wait_results.length > 0) ? (
+        <div className="sf-section">
+          <div className="sf-section-label">Targets</div>
+          <ul className="sf-structured-list">
+            {call.session_ids.map((id) => {
+              const role = subagentRoles[id];
+              return <li key={id}>{role ? <Tag>{role}</Tag> : <code>{id}</code>}</li>;
+            })}
+          </ul>
+        </div>
+      ) : null}
+
       {call.wait_results && call.wait_results.length > 0 ? (
         <div className="sf-section">
           <div className="sf-section-label">Wait results</div>
@@ -172,10 +196,7 @@ export function SubagentCallBody({ call, subagentRoles }: SubagentCallBodyProps)
 
       {call.error_text ? (
         <div className="sf-section">
-          <details>
-            <DisclosureSummary>Technical details</DisclosureSummary>
-            <pre className="sf-code-block sf-code-error">{call.error_text}</pre>
-          </details>
+          <pre className="sf-code-block sf-code-error">{call.error_text}</pre>
         </div>
       ) : null}
 

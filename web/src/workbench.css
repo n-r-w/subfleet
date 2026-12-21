@@ -363,8 +363,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sf-step summary :where([data-entity="workflow"]) ~ .sf-step-preview:where(:not(.sf-pill)) {
+.sf-step
+  summary
+  :where([data-entity="workflow"], [data-entity="subagent"])
+  ~ .sf-step-preview:where(:not(.sf-pill)) {
   flex: 1 1 0;
+  min-width: 0;
   color: var(--sf-text-muted);
 }
 .sf-notice {

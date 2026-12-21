@@ -12,9 +12,11 @@ import { History } from './History';
 function Timeline({
   setFollowing,
   rows,
+  sessions,
 }: {
   setFollowing: (value: boolean) => void;
   rows?: Activity[];
+  sessions?: TaskSnapshot['sessions'];
 }) {
   const timeline: Activity[] =
     rows ??
@@ -35,7 +37,11 @@ function Timeline({
       kind: 'tool' in chat ? 'tool_result' : 'thinking',
       chat: { attempt_id: 1, item_id: String(cursor), ...chat },
     }));
-  const snapshot = taskState({ ...detail, timeline } as TaskSnapshot);
+  const snapshot = taskState({
+    ...detail,
+    sessions: sessions ?? detail.sessions,
+    timeline,
+  } as TaskSnapshot);
   const [positions] = useState(() => new Map());
   const list = useRef<VirtuosoHandle>(null);
   const [following, update] = useState(true);
@@ -58,12 +64,12 @@ function Timeline({
     />
   );
 }
-function history(rows?: Activity[]) {
+function history(rows?: Activity[], sessions?: TaskSnapshot['sessions']) {
   const setFollowing = vi.fn();
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 50 }}>
-        <Timeline setFollowing={setFollowing} rows={rows} />
+        <Timeline setFollowing={setFollowing} rows={rows} sessions={sessions} />
       </VirtuosoMockContext.Provider>
     </QueryClientProvider>,
   );
@@ -272,8 +278,14 @@ it('renders structured setup, discovery, stop and failed start', async () => {
   for (const summary of summaries) fireEvent.click(summary);
 
   // Assert structured previews and details replace generic and duplicate JSON output.
-  expect(summaries).toHaveLength(5);
-  expect(summaries.map((node) => node.textContent)).toEqual([
+  expect(summaries).toHaveLength(4);
+  expect(container.querySelectorAll('.sf-step.sf-row')).toHaveLength(1);
+  expect((await findByText('Subagents · No sessions')).closest('details')).toBeNull();
+  expect(
+    Array.from(container.querySelectorAll('summary.sf-row, .sf-step.sf-row')).map(
+      (node) => node.textContent,
+    ),
+  ).toEqual([
     expect.stringContaining('Setup'),
     expect.stringContaining('Subagents · 1 available'),
     expect.stringContaining('Subagents · No sessions'),
@@ -282,8 +294,106 @@ it('renders structured setup, discovery, stop and failed start', async () => {
   ]);
   expect(container).toHaveTextContent('Checks changes');
   expect(container.querySelector('[data-state="failed"]')).toHaveTextContent('Failed');
-  expect(container).toHaveTextContent(/OperationStartStatefailed/);
+  expect(container).toHaveTextContent(/OperationStartStateFailed/);
   expect(container).not.toHaveTextContent(/orchestrator_token|private-value|Raw result|duplicate/);
+});
+
+// Grandchild global IDs must not falsely resolve unknown local IDs in the root timeline.
+it('resolves subagent roles only for direct children keyed by local ID', async () => {
+  // Arrange a two-level tree where child local ID is sf-1 and grandchild global ID is sf-2.
+  const sessions = [
+    {
+      id: 'sf-1',
+      local_id: 'sf-1',
+      orchestrator_id: detail.task.id,
+      agent: 'coder',
+      status: 'idle',
+      description: 'Child coder',
+      created_at: '2026-01-01T00:00:00Z',
+    },
+    {
+      id: 'sf-2',
+      local_id: 'sf-1',
+      orchestrator_id: 'sf-1',
+      agent: 'reviewer',
+      status: 'idle',
+      description: 'Grandchild reviewer',
+      created_at: '2026-01-01T00:00:00Z',
+    },
+  ] as TaskSnapshot['sessions'];
+  const rejectedStop: Activity = {
+    created_at: '2026-01-01T00:00:00Z',
+    kind: 'tool_result',
+    cursor: 1,
+    subagent: {
+      op: 'subagent_stop',
+      state: 'failed',
+      target_session_id: 'sf-2',
+      error_text: 'session sf-2 not found',
+      list_parsed: false,
+      status_parsed: false,
+      wait_parsed: false,
+      wait_timeout: false,
+    },
+  };
+
+  // Act by rendering and expanding the rejected subagent_stop row.
+  const { container, findByText } = history([rejectedStop], sessions);
+  const summary = await findByText('Stop subagent');
+  fireEvent.click(summary);
+
+  // Assert the grandchild's role does not appear in either the summary or expanded body.
+  expect(summary.closest('summary')).not.toHaveTextContent('reviewer');
+  expect(container).not.toHaveTextContent('reviewer');
+  expect(container).toHaveTextContent('session sf-2 not found');
+});
+
+// Failed multi-target waits list requested targets and show the error inline.
+it('renders requested targets and inline error text for failed multi-target wait', async () => {
+  // Arrange one known direct child and one unresolved reference.
+  const sessions = [
+    {
+      id: 'sf-1',
+      local_id: 'sf-1',
+      orchestrator_id: detail.task.id,
+      agent: 'coder',
+      status: 'idle',
+      description: 'Child coder',
+      created_at: '2026-01-01T00:00:00Z',
+    },
+  ] as TaskSnapshot['sessions'];
+  const failedWait: Activity = {
+    created_at: '2026-01-01T00:00:00Z',
+    kind: 'tool_result',
+    cursor: 1,
+    subagent: {
+      op: 'subagent_wait',
+      state: 'failed',
+      session_ids: ['sf-1', 'sf-99'],
+      error_text: 'unknown session sf-99',
+      list_parsed: false,
+      status_parsed: false,
+      wait_parsed: false,
+      wait_timeout: false,
+    },
+  };
+
+  // Act by opening the failed wait disclosure once.
+  const { container, findByText } = history([failedWait], sessions);
+  const summary = await findByText('Wait for subagent');
+  expect(summary.closest('details')).not.toBeNull();
+  fireEvent.click(summary);
+
+  // Assert both targets, sentence-case state, and inline error render without nested disclosure.
+  const details = summary.closest('details');
+  expect(details).toHaveAttribute('open');
+  expect(details).toHaveTextContent('Targets');
+  expect(details).toHaveTextContent('coder');
+  expect(details).toHaveTextContent('sf-99');
+  expect(details).toHaveTextContent(/StateFailed/);
+  expect(details?.querySelector('pre.sf-code-error')).toHaveTextContent('unknown session sf-99');
+  expect(details?.querySelector('details')).toBeNull();
+  expect(container).not.toHaveTextContent('Technical details');
 });
 
 // Only readers at the end should move when layout measurements change.
