@@ -274,41 +274,6 @@
   @keyframes sf-ic-pulse-halo { to { opacity: 0; transform: scale(1.38); } }
   @keyframes sf-pulse { to { opacity: 0.55; box-shadow: 0 0 0 4px transparent; } }
 
-  .sf-sim-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 0 4px 10px 4px;
-    margin-bottom: 10px;
-    border-bottom: 1px solid var(--sf-border);
-  }
-
-  .sf-sim-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--sf-text-muted);
-  }
-
-  .sf-quiet-btn {
-    appearance: none;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--sf-text-muted);
-    font: inherit;
-    font-size: 11.5px;
-    font-weight: 500;
-    height: 22px;
-    padding: 0 7px;
-    border-radius: 5px;
-    cursor: pointer;
-  }
-
-  .sf-quiet-btn:hover {
-    background: var(--sf-surface-hover);
-    color: var(--sf-text);
-  }
-
   .sf-list {
     display: flex;
     flex-direction: column;
@@ -602,7 +567,6 @@
   <!-- Simulated Subfleet Web UI -->
   <section class="sf-sim" id="simRoot" data-theme="dark" aria-label="Simulated Subfleet Timeline">
     <header class="sf-session-head" id="sessionHeader"></header>
-    <div class="sf-sim-toolbar" id="simToolbar"></div>
     <div class="sf-list" id="simList"></div>
   </section>
 
@@ -613,7 +577,7 @@
       <li><strong>Collapsed group header (Variant C):</strong> displays top 4 distinct tools ordered by descending count (<code>name (count)</code>, plus <code>+N more</code> when &gt;4), optional thought count, muted trailing context peek from the latest reasoning entry (omitted when expanded, when no thoughts exist, or on viewports &le;560 px), elapsed duration, and right-aligned end timestamp on the peer column.</li>
       <li><strong>Pinned anchors:</strong> <code>Prompt</code>, <code>Answer</code>, failed tool or Subfleet calls, workflow mutations, subagent delegations/waits, and in-flight <code>pending</code> calls stay visible at top level and split adjacent runs. Succeeded read-only Subfleet calls (<code>workflow_inspect</code>, <code>subagent_status</code>, etc.) fold into intermediate runs.</li>
       <li><strong>Single-step rule:</strong> an isolated single intermediate step (<code>N = 1</code>, such as a completed <code>read</code> before <code>Answer</code> in Subagent Transcript) renders directly as a normal one-line row without wrapping in a group.</li>
-      <li><strong>Nested expansion:</strong> expanding a group reveals its child rows indented under a 2 px guide rail in collapsed one-line form; clicking any child reveals its body. In Subagent Transcript, <code>Expand all</code> / <code>Collapse all</code> toggles both groups and expandable entries.</li>
+      <li><strong>Nested expansion:</strong> expanding a group reveals its child rows indented under a 2 px guide rail in collapsed one-line form; clicking any child reveals its body.</li>
     </ul>
   </aside>
 </div>
@@ -939,19 +903,6 @@
       : TRANSCRIPT_ITEMS;
   }
 
-  function collectToggleableKeys(items) {
-    const keys = [];
-    for (const item of items) {
-      if (item.type === 'group') {
-        keys.push(item.id);
-        for (const c of item.children) keys.push(c.id);
-      } else if (item.type === 'prompt' || item.type === 'answer' || item.type === 'tool_failed' || item.type === 'workflow' || item.type === 'single_tool') {
-        keys.push(item.id);
-      }
-    }
-    return keys;
-  }
-
   // A fixed English date in the tooltip keeps the compact operation rows locale-independent.
   function operationTiming({ time, duration }) {
     return `${duration ? `<span class="sf-duration">${duration}</span>` : ''}<time class="sf-time" title="Dec 22, ${time}">${time.slice(0, 5)}</time>`;
@@ -1179,29 +1130,11 @@
     });
   }
 
-  // Refreshes the shell, aggregate disclosure control, and rows for the selected fixture.
+  // Refreshes the shell and rows for the selected fixture.
   function render() {
     renderHeader();
     const items = currentItems();
-    const rawCount = items.reduce((acc, it) => acc + (it.type === 'group' ? it.children.length : 1), 0);
     document.getElementById('simRoot').dataset.theme = state.theme;
-
-    const toolbar = document.getElementById('simToolbar');
-    if (state.surface === 'transcript') {
-      const toggleKeys = collectToggleableKeys(items);
-      const allOpen = toggleKeys.length > 0 && toggleKeys.every((k) => !!state.open[k]);
-      toolbar.innerHTML = `
-        <span class="sf-sim-title">Transcript (${rawCount} entries)</span>
-        <button type="button" class="sf-quiet-btn" id="toggleAllBtn">${allOpen ? 'Collapse all' : 'Expand all'}</button>
-      `;
-      document.getElementById('toggleAllBtn').addEventListener('click', () => {
-        const next = !allOpen;
-        for (const k of toggleKeys) state.open[k] = next;
-        render();
-      });
-    } else {
-      toolbar.innerHTML = `<span class="sf-sim-title">Main chat timeline</span>`;
-    }
 
     const listEl = document.getElementById('simList');
     listEl.innerHTML = items.map(renderItem).join('');

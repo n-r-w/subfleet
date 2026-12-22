@@ -99,4 +99,5 @@ When multiple items share a single-line row or compact metadata strip in Web Wor
 
 ## 7. Relationship to Planned Features
 
-- Upcoming Web Workbench features (`RM21` unified stream headers, `RM22` collapsible intermediate steps, and `RM23` compact tool call expansion) must import and reuse the shared timing module, `WorkflowLabel`, priority classes, and operation-row alignment defined in this guideline rather than introducing local duration formatters or ad-hoc flex/truncation rules.
+- For Web Workbench buttons, panel headers, Back/Close transitions, and floating stream scroll navigation, see [`ui-controls-and-navigation.md`](ui-controls-and-navigation.md).
+- Upcoming Web Workbench features (`RM21` unified controls, headers, and stream navigation, `RM22` collapsible intermediate steps, `RM23` compact tool call expansion, and `RM28` subagent transcript pagination) must import and reuse the shared timing module, `WorkflowLabel`, priority classes, and operation-row alignment defined in this guideline rather than introducing local duration formatters or ad-hoc flex/truncation rules.

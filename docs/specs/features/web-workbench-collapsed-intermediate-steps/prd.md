@@ -26,7 +26,7 @@ Make both Web Workbench timelines immediately scannable by collapsing consecutiv
 - Default collapsing of consecutive intermediate steps in both Web Workbench timelines: Subagent Transcript (`TranscriptView`) and Main Chat Timeline (`History`).
 - Classification rules distinguishing foldable intermediate steps from pinned anchor entries (including read-only vs. mutating Subfleet calls and `pending` vs. `succeeded` / `failed` tool states).
 - Collapsed group header presentation with tool-call frequency counts, thought count, latest-thought context peek, duration, and right-aligned end timestamp (Variant C in [mockup.html](mockup.html)).
-- Expanding/collapsing groups inline, preserving fold state across virtualization and session switches, and coordinating with `TranscriptView`'s `Expand all` / `Collapse all` control.
+- Expanding/collapsing groups inline and preserving fold state across virtualization and session switches.
 - Frontend unit and component tests plus visual verification in dark and light themes.
 
 ### Out of Scope
@@ -34,7 +34,7 @@ Make both Web Workbench timelines immediately scannable by collapsing consecutiv
 - Terminal UI (`subfleet watch`) history rendering.
 - Backend storage, transcript projector, or Operator/Web HTTP API schema changes.
 - In-timeline search, kind filters, or custom user configuration for grouping rules.
-- Unified stream header layout and adding an `Expand all` toolbar button to Main Chat (tracked under `RM21` in [docs/roadmap.md](../../../roadmap.md)).
+- Unified controls, panel headers, and floating stream navigation (tracked under `RM21` in [docs/roadmap.md](../../../roadmap.md)) and subagent transcript backward pagination/virtualization (tracked under `RM28`).
 
 ## Requirements
 
@@ -63,10 +63,9 @@ Make both Web Workbench timelines immediately scannable by collapsing consecutiv
     - **Thought count:** `1 thought` or `<N> thoughts` appended when the group contains reasoning entries (omitted when 0; shown alone when the group contains only reasoning entries).
     - **Context peek:** when the group is collapsed and contains at least one reasoning entry, display a muted separator followed by a single-line truncated excerpt of the latest reasoning entry (with inline Markdown formatting matching existing thinking previews). Omit the context peek when expanded, when no reasoning entries are present, or on narrow viewports where horizontal space is constrained.
     - **Right metadata:** human-readable elapsed duration across the group (when `>= 1s`, hidden on narrow viewports) followed by the right-aligned end timestamp aligned on the same vertical axis as peer rows, with the full time range in the hover tooltip.
-- [ ] **FRQ.06 (Nested disclosure, state persistence, and bulk toggle):**
+- [ ] **FRQ.06 (Nested disclosure and state persistence):**
   - Clicking a collapsed group expands it inline beneath its header inside an indented left vertical guide rail, displaying each child entry in its existing one-line collapsed representation (preserving per-entry expand/collapse, copy actions, file links, and timestamps).
   - User-toggled group open/closed states persist across live SSE updates appending to the group, virtualized list scroll unmount/remount in `History`, and switching between tasks or subagent sessions within the browser tab.
-  - In `TranscriptView`, `Expand all` expands all intermediate step groups and all expandable entries, and `Collapse all` collapses all expandable entries and all intermediate step groups.
 
 ### Non-Functional Requirements
 
@@ -83,7 +82,7 @@ Make both Web Workbench timelines immediately scannable by collapsing consecutiv
 - `FRQ.01`, `FRQ.02`, and `FRQ.03` directly eliminate `PRM.01 / PRB.01` and `PRB.02` by collapsing routine execution noise while preserving every high-signal anchor event at top level.
 - `FRQ.04` keeps live operational visibility intact while an agent is actively executing tools.
 - `FRQ.05` gives operators immediate awareness of what tools ran, how long the burst took, and what the agent was working on without requiring expansion.
-- `FRQ.06`, `NRQ.01`, `NRQ.02`, and `NRQ.03` ensure grouping works reliably with `TranscriptView` controls, `History` virtualization, live streaming, and both UI themes.
+- `FRQ.06`, `NRQ.01`, `NRQ.02`, and `NRQ.03` ensure grouping works reliably with `TranscriptView`, `History` virtualization, live streaming, and both UI themes.
 
 ## Critical Scenarios
 
@@ -97,7 +96,6 @@ Make both Web Workbench timelines immediately scannable by collapsing consecutiv
   - A group with 6 distinct tool names displays the top 4 by descending frequency followed by `+2 more`, with all 6 listed in the hover tooltip.
 - **SCN.06 (Fold persistence across virtualization and session switching):** In `History`, the operator opens a collapsed group, scrolls several screens away so `Virtuoso` unmounts that item, and scrolls back (or switches to another chat and returns). The group remains open and reading position is preserved; scrolling to the bottom re-enables auto-follow without unexpectedly collapsing open groups.
 - **SCN.07 (Backward pagination coalescing in `History`):** The operator clicks `Earlier activity` while the top display item is an intermediate step group. Older intermediate rows prepended from the previous page coalesce cleanly into the top group without shifting the operator's viewport position or losing the group's open state if it was already expanded.
-- **SCN.08 (`Expand all` / `Collapse all` in `TranscriptView`):** Clicking `Expand all` opens all intermediate step groups and expands all expandable entries inside and outside groups. Clicking `Collapse all` collapses all entries and folds all groups back into summary rows.
 
 ## Open Questions
 

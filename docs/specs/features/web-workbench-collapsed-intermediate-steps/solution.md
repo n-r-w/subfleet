@@ -135,13 +135,8 @@ Render Variant C consistently on both surfaces:
 - **Disclosure state & persistence:**
   - Reuse `overrides: Record<string, boolean>` in `TranscriptPosition` (`MonitorShell.tsx:110`) for both entry keys (`"42"`, `"action:7"`) and group keys (`"group:42"`). The `group:` prefix guarantees disjoint namespaces.
   - Default expanded state: `overrides[key] ?? (entry?.kind === 'answer' || entry?.kind === 'prompt')` for entries; `overrides[groupKey] ?? false` for groups.
-- **`Expand all` / `Collapse all`:**
-  - Collect all toggleable keys: `expandableEntryKeys` + `groupKeys`.
-  - `allExpanded` is `true` only when every group is open AND every expandable entry is active.
-  - `handleToggleAll()` sets all group keys and all expandable entry keys to `!allExpanded`.
-  - Keep the toolbar label displaying the total visible entry count (`panels.length`), not the collapsed visual row count, so operators still see true transcript size.
 - **Scroll anchoring:** `data-entry` sits on both top-level single panels and `<StepGroup>` wrappers (plus nested child headers when expanded), so existing `positions` scroll restoration across session switches works seamlessly.
-- **`RM21` compatibility:** Because grouping (`stepGroups.ts`), group rendering (`StepGroup.tsx`), and `overrides` toggle callbacks are independent of `.sf-transcript-toolbar`, moving `Expand all` / `Collapse all` into a unified stream header under `RM21` requires no changes to the grouping layer.
+- **`RM21` / `RM28` compatibility:** Because grouping (`stepGroups.ts`), group rendering (`StepGroup.tsx`), and `overrides` toggle callbacks are independent of header chrome and floating stream navigation (`RM21`), they compose cleanly with unified quiet-chrome headers (which omit `TRANSCRIPT` sub-toolbars and `Expand all` / `Collapse all`) and with future `TranscriptView` pagination/virtualization (`RM28`).
 
 ### 5. `History.tsx`, `TaskActivity.tsx`, and `MonitorShell.tsx` Integration
 
@@ -170,7 +165,7 @@ Render Variant C consistently on both surfaces:
   - Classification of all `TranscriptEntryKind` and `HistoryRow` shapes, including read-only vs. mutating Subfleet calls, failed calls, and `pending` tools.
   - Tool frequency ordering (descending count, first-seen tie-breaker), foreign MCP `server/tool` naming, truncation at >4 distinct tools, thoughts-only and tools-only summaries, duration formatting edge cases (`< 1s`, seconds, minutes+seconds, hours+minutes), and stable `group:<firstChildKey>` identity on tail appends.
 - **Component tests (`web/src/components/TranscriptView.test.tsx`, `web/src/components/History.test.tsx`):**
-  - `SCN.01`–`SCN.08`: default collapse of runs, pinned anchors (`Prompt`, `Answer`, failed tools, workflow mutations, delegations, pending tools), nested expansion, `Expand all` / `Collapse all` in `TranscriptView`, live `tool_call` -> `tool_result` folding without losing auto-follow, Virtuoso scroll persistence, and `Earlier activity` pagination coalescing in `History`.
+  - `SCN.01`–`SCN.07`: default collapse of runs, pinned anchors (`Prompt`, `Answer`, failed tools, workflow mutations, delegations, pending tools), nested expansion, live `tool_call` -> `tool_result` folding without losing auto-follow, Virtuoso scroll persistence, and `Earlier activity` pagination coalescing in `History`.
 - **Visual verification:**
   - Render both timelines in a real browser against a local build (`task build-web`) in both dark and light themes at desktop and narrow widths to verify chevron/timestamp alignment, truncation, hover states, expanded guide rail, and contrast.
 
@@ -195,7 +190,7 @@ No impact on authentication, access control, trust boundaries, or secret visibil
 - **Justified shared module (`stepGroups.ts` + `StepGroup.tsx`):** Extracting one small pure grouper and one presentation component avoids duplicating run-boundary logic, read-only Subfleet classification, frequency sorting, duration formatting, and Variant C styling across `TranscriptView` and `History`, directly reducing drift risk across the two Web UI timelines.
 - **Deliberately omitted complexity:**
   - No server-side grouping or new API fields (grouping is strictly a human UI presentation concern; durable APIs and `subfleet watch` remain untouched).
-  - No user-configurable grouping rules, filter drawers, or new `History` toolbar chrome (aligned with `RM21`).
+  - No user-configurable grouping rules, filter drawers, or stream sub-toolbar chrome (aligned with `RM21` and `docs/guidelines/ui-controls-and-navigation.md`).
   - No forced lifting of individual inner `<details>` open state in `History` beyond group open state unless needed during implementation.
 - **Left to implementer judgment:** Exact CSS class names and stylesheet placement (`styles.css` vs. `workbench.css`), whether the stacked-layers icon lives inside `EntityIcon.tsx` or locally in `StepGroup.tsx`, and whether `History` stores expanded group keys in a sibling `Map` or a nested field on `HistoryPositions` (provided scrolling to bottom never clears expanded groups and never breaks `following` detection).
 
@@ -214,4 +209,4 @@ None.
 - `web/src/state/taskHistory.ts` — client-side activity projection and `tool_call` / `tool_result` folding
 - `web/src/components/TaskActivity.tsx` and `web/src/components/MonitorShell.tsx` — timeline state ownership and `following` initialization
 - `web/src/components/Thinking.tsx` and `web/src/utils/format.ts` — inline thinking formatting, `toolDisplayName`, and time formatting helpers
-- `docs/roadmap.md` (`RM21`, `RM22`) — compatibility with planned stream header unification
+- `docs/roadmap.md` (`RM21`, `RM22`, `RM28`) — compatibility with planned controls/header unification and transcript pagination

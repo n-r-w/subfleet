@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Conceptual Mockup: Web Workbench unified stream header navigation (RM21)</title>
+<title>Conceptual Mockup: Web Workbench Unified Controls, Headers, and Stream Navigation (RM21)</title>
 <style>
   *, *::before, *::after {
     box-sizing: border-box;
@@ -22,368 +22,162 @@
   .review-container {
     max-width: 1120px;
     margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
   }
 
-  /* Reviewer chrome outside the simulated Subfleet interface */
-  .review-header {
-    margin-bottom: 14px;
-  }
+  /* Reviewer chrome outside simulated Subfleet screens */
   .review-header h1 {
     margin: 0 0 4px;
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 600;
     color: #f0f6fc;
   }
   .review-header p {
     margin: 0;
-    font-size: 12px;
+    font-size: 12.5px;
     color: #8b949e;
   }
 
-  .review-bar {
+  .rv-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .rv-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 14px;
+    gap: 8px 12px;
   }
-  .review-presets {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
+
+  .rv-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: #f0f6fc;
   }
-  .review-label {
+
+  .rv-sub {
+    margin: 2px 0 0;
     font-size: 12px;
     color: #8b949e;
-    margin-right: 2px;
   }
-  .review-pill {
+
+  .rv-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 7px;
+    background: #161b22;
+    border: 1px solid #30363d;
+    gap: 2px;
+  }
+
+  .rv-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #9da7b3;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+    white-space: nowrap;
+  }
+  .rv-btn:hover {
+    background: #212830;
+    color: #f0f6fc;
+  }
+  .rv-btn[aria-pressed="true"] {
+    background: #1677ff;
+    color: #ffffff;
+  }
+
+  .rv-pill-btn {
     appearance: none;
     border: 1px solid #30363d;
     background: #161b22;
     color: #c9d1d9;
     font: inherit;
-    font-size: 12px;
+    font-size: 11.5px;
+    font-weight: 500;
     padding: 4px 10px;
     border-radius: 6px;
     cursor: pointer;
-    transition: background 0.12s, border-color 0.12s, color 0.12s;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
   }
-  .review-pill:hover {
+  .rv-pill-btn:hover {
     background: #212830;
-    border-color: #484f58;
     color: #f0f6fc;
   }
-  .review-pill[aria-pressed="true"] {
-    background: #1f6feb;
-    border-color: #388bfd;
-    color: #ffffff;
-  }
-  .review-hint {
-    font-size: 12px;
-    color: #8b949e;
+  .rv-pill-btn[aria-pressed="true"] {
+    border-color: #1677ff;
+    background: rgba(22, 119, 255, 0.18);
+    color: #f0f6fc;
   }
 
-  .compare-grid {
+  .rv-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: #8b949e;
+    margin-bottom: 5px;
+  }
+  .rv-caption-state {
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .rv-grid-2 {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
     gap: 16px;
   }
 
-  .pane-wrap {
+  .rv-stack {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-  }
-  .pane-caption {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: #8b949e;
-  }
-  .pane-caption .state-tag {
-    font-weight: 500;
-    text-transform: none;
-    letter-spacing: 0;
-  }
-
-  /* Workbench dark tokens are kept inline so this preview works offline. */
-  .sf-screen {
-    color-scheme: dark;
-    --sf-bg: #0d1117;
-    --sf-surface: #161b22;
-    --sf-surface-hover: #1c2128;
-    --sf-btn-bg: #212830;
-    --sf-border: #30363d;
-    --sf-text: #e6edf3;
-    --sf-muted: #8b949e;
-    --sf-text-secondary: color-mix(in srgb, var(--sf-text) 45%, var(--sf-muted));
-    --sf-hl-value: #79c0ff;
-    --sf-hl-keyword: #ff7b72;
-    --sf-hl-symbol: #d2a8ff;
-    --sf-entity-workflow: #2dd4bf;
-    --sf-active-pulse: 1.8s ease-in-out infinite alternate;
-    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-
-    background: var(--sf-bg);
-    color: var(--sf-text);
-    border: 1px solid var(--sf-border);
-    border-radius: 10px;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    height: 410px;
-  }
-
-  .sf-head {
-    background: var(--sf-surface);
-    border-bottom: 1px solid var(--sf-border);
-    padding: 8px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-  .sf-head-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     gap: 10px;
-    min-width: 0;
-  }
-  .sf-title-wrap {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-  .sf-title {
-    font-size: 14px;
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
-  }
-  .sf-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-  .sf-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 3px 8px;
-    font-size: 11.5px;
-    color: var(--sf-muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .sf-meta time { white-space: nowrap; }
-  .sf-root-workflow {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--sf-text-secondary);
-  }
-  .sf-pill-role {
-    padding: 0 7px;
-    border: 1px solid #443163;
-    border-radius: 4px;
-    font-size: 12px;
-    background: #241838;
-    color: var(--sf-hl-symbol);
-  }
-  .sf-running { color: var(--sf-hl-value); white-space: nowrap; }
-  .sf-running::before {
-    content: "";
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-inline-end: 5px;
-    border-radius: 50%;
-    background: currentColor;
-    box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 24%, transparent);
   }
 
-  /* EntityIcon corner marks share the active-count color and pulse. */
-  [data-entity] { flex: none; vertical-align: middle; overflow: visible; }
-  [data-entity="tool"], [data-entity="wait"] { color: var(--sf-muted); }
-  [data-entity="tool"][data-call-state="pending"],
-  [data-entity="wait"][data-call-state="pending"],
-  [data-entity="chat"][data-call-state="pending"] { color: var(--sf-hl-value); }
-  [data-entity="tool"][data-call-state="failed"] { color: var(--sf-hl-keyword); }
-  [data-entity="subagent"] { color: var(--sf-hl-symbol); }
-  [data-entity="thinking"] { color: #eab650; }
-  [data-entity="workflow"] { color: var(--sf-entity-workflow); }
-  .sf-ic-badge-err { stroke: var(--sf-hl-keyword); }
-  .sf-ic-pulse-dot { fill: var(--sf-hl-value); stroke: none; }
-  .sf-ic-pulse-halo {
-    stroke: var(--sf-hl-value);
-    stroke-width: 2.2;
-    opacity: 0.28;
-    transform-origin: 18.5px 18.5px;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .sf-running::before { animation: sf-pulse var(--sf-active-pulse); }
-    .sf-ic-pulse-dot { animation: sf-dot-pulse var(--sf-active-pulse); }
-    .sf-ic-pulse-halo { animation: sf-halo-pulse var(--sf-active-pulse); }
-  }
-  @keyframes sf-pulse { to { opacity: 0.55; box-shadow: 0 0 0 4px transparent; } }
-  @keyframes sf-dot-pulse { to { opacity: 0.55; } }
-  @keyframes sf-halo-pulse { to { opacity: 0; transform: scale(1.38); } }
-
-  .sf-btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 9px;
-    border-radius: 6px;
-    border: 1px solid var(--sf-border);
-    background: var(--sf-btn-bg);
-    color: var(--sf-text);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-    transition: background 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s;
-  }
-  .sf-btn:hover:not(:disabled) {
-    background: var(--sf-surface-hover);
-    border-color: #484f58;
-  }
-  .sf-btn:disabled {
-    opacity: 0.35;
-    cursor: default;
-  }
-  .sf-btn-icon {
-    width: 26px;
-    padding: 0;
-    justify-content: center;
-    color: #b7c0d0;
-  }
-  .sf-btn-icon:hover:not(:disabled) {
-    color: var(--sf-text);
-  }
-  .sf-btn-accent {
-    border-color: rgba(59, 130, 246, 0.55);
-    background: rgba(59, 130, 246, 0.14);
-    color: #93c5fd;
-  }
-  .sf-btn-accent:hover:not(:disabled) {
-    background: rgba(59, 130, 246, 0.24);
-    border-color: rgba(96, 165, 250, 0.75);
-    color: #dbeafe;
-  }
-  .sf-sep {
-    width: 1px;
-    height: 14px;
-    background: var(--sf-border);
-    margin: 0 3px;
-  }
-
-  .sf-scroll {
-    flex: 1;
-    overflow-y: auto;
-    min-height: 0;
-    padding: 6px 12px 10px;
+  .rv-card-label {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .sf-scroll::-webkit-scrollbar { width: 6px; }
-  .sf-scroll::-webkit-scrollbar-thumb { background: rgba(139, 148, 158, 0.35); border-radius: 3px; }
-
-  /* Non-disclosure rows and summaries share the same flush-left icon axis. */
-  .sf-row {
-    flex: none;
-    font-size: 12px;
-    border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent);
-  }
-  .sf-row-line {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 32px;
-    padding: 4px 0;
-  }
-  summary.sf-row-line { list-style: none; cursor: pointer; }
-  summary.sf-row-line::-webkit-details-marker { display: none; }
-  summary.sf-row-line:hover { background: var(--sf-surface-hover); }
-  .sf-row-main {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-  .sf-row-text {
-    flex: 0 1 auto;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .sf-chevron { flex: none; color: var(--sf-muted); }
-  .sf-chevron::before { content: "›"; }
-  details[open] .sf-chevron::before { content: "⌄"; }
-  .sf-row-detail {
-    margin: 0 0 5px 22px;
-    padding: 5px 8px;
-    border-radius: 5px;
-    background: var(--sf-surface);
-    border: 1px solid var(--sf-border);
-    color: var(--sf-muted);
-    overflow-wrap: anywhere;
-  }
-  .sf-row-detail[data-error] { color: var(--sf-hl-keyword); }
-  .sf-op-timing {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
-    margin-inline-start: auto;
-    color: var(--sf-muted);
-    font: 11px var(--sf-font-mono);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .sf-op-time { inline-size: 5ch; text-align: end; }
-  .sf-code { font: 11px var(--sf-font-mono); color: var(--sf-muted); }
-
-  .sf-composer {
-    background: var(--sf-surface);
-    border: 1px solid var(--sf-border);
-    border-radius: 10px;
-    margin: 0 12px 10px;
-    padding: 8px 10px;
-    display: flex;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
     gap: 8px;
-    flex-shrink: 0;
+    margin-bottom: 4px;
+    font-size: 11.5px;
   }
-  .sf-composer-input {
-    font-size: 12px;
-    color: var(--sf-muted);
+  .rv-card-label b {
+    color: #e6edf3;
+    font-weight: 600;
   }
-  .sf-composer-send {
+  .rv-card-label span {
+    color: #8b949e;
     font-size: 11px;
-    padding: 3px 10px;
-    border-radius: 5px;
-    background: var(--sf-btn-bg);
-    color: var(--sf-muted);
   }
 
-  /* Reviewer notes outside simulated UI */
   .review-notes {
-    margin-top: 14px;
     padding: 14px 16px;
     border-radius: 8px;
     background: #161b22;
@@ -406,108 +200,736 @@
     font-size: 11px;
     color: #c9d1d9;
   }
+
+  /* Scoped Subfleet Web Workbench tokens (Dark + Light) */
+  .sf-scope {
+    color-scheme: dark;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-accent: #1677ff;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-entity-workflow: #2dd4bf;
+    --sf-prompt-bg: #171f29;
+    --sf-float-bg: #1f252e;
+    --sf-float-border: #3d444d;
+    --sf-float-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    --sf-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+    color: var(--sf-text);
+  }
+
+  .sf-scope[data-sf-theme="light"] {
+    color-scheme: light;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #eef2f6;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-btn-bg: #f6f8fa;
+    --sf-btn-border: #b6bec8;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-accent: #1677ff;
+    --sf-hl-value: #0550ae;
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-symbol: #6639ba;
+    --sf-entity-workflow: #0d9488;
+    --sf-prompt-bg: #eaeff6;
+    --sf-float-bg: #ffffff;
+    --sf-float-border: #c5ccd5;
+    --sf-float-shadow: 0 4px 14px rgba(31, 35, 40, 0.16);
+  }
+
+  .sf-screen {
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    color: var(--sf-text);
+  }
+  .sf-screen.is-tall {
+    height: 380px;
+  }
+
+  .sf-header {
+    flex: none;
+    background: var(--sf-surface);
+    border-bottom: 1px solid var(--sf-border);
+    padding: 8px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .sf-header.is-single {
+    padding: 6px 12px;
+    min-height: 40px;
+    justify-content: center;
+  }
+
+  .sf-hrow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+    min-width: 0;
+  }
+
+  .sf-htitle-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .sf-htitle {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--sf-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sf-htitle.is-mono {
+    font-family: var(--sf-mono);
+    font-size: 12.5px;
+  }
+
+  .sf-hactions {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+
+  .sf-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--sf-border);
+    margin: 0 2px;
+    flex: none;
+  }
+
+  .sf-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    min-width: 0;
+  }
+  .sf-meta-mono {
+    font-family: var(--sf-mono);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Unified Button Styles */
+  .sf-b {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 26px;
+    min-height: 26px;
+    padding: 0 9px;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--sf-text-muted);
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+    flex: none;
+    white-space: nowrap;
+  }
+  .sf-b.is-icon {
+    width: 26px;
+    padding: 0;
+  }
+
+  /* Zone A: Quiet Chrome ghost utilities (neutral + red Stop) */
+  .sf-b.t-ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--sf-text-muted);
+  }
+  .sf-b.t-ghost:hover {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+  .sf-b.t-ghost.is-delete:hover {
+    color: var(--sf-hl-keyword);
+    background: color-mix(in srgb, var(--sf-hl-keyword) 12%, transparent);
+  }
+  .sf-b.t-ghost-danger {
+    background: transparent;
+    border-color: transparent;
+    color: var(--sf-hl-keyword);
+  }
+  .sf-b.t-ghost-danger:hover {
+    background: color-mix(in srgb, var(--sf-hl-keyword) 14%, transparent);
+    color: var(--sf-hl-keyword);
+  }
+
+  /* Zone B: Dialogs and critical-path CTAs */
+  .sf-b.t-primary {
+    background: var(--sf-accent);
+    color: #ffffff;
+    border-color: transparent;
+  }
+  .sf-b.t-primary:hover {
+    filter: brightness(1.1);
+  }
+  .sf-b.t-danger {
+    color: var(--sf-hl-keyword);
+    background: color-mix(in srgb, var(--sf-hl-keyword) 12%, transparent);
+    border-color: color-mix(in srgb, var(--sf-hl-keyword) 50%, transparent);
+  }
+  .sf-b.t-danger:hover {
+    background: color-mix(in srgb, var(--sf-hl-keyword) 20%, transparent);
+    border-color: color-mix(in srgb, var(--sf-hl-keyword) 70%, transparent);
+  }
+  .sf-b.t-secondary {
+    background: var(--sf-btn-bg);
+    border-color: var(--sf-btn-border);
+    color: var(--sf-text);
+  }
+  .sf-b.t-secondary.is-muted-icon {
+    color: var(--sf-text-muted);
+  }
+  .sf-b.t-secondary:hover {
+    background: var(--sf-surface-hover);
+    color: var(--sf-text);
+  }
+
+  .sf-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
+    flex: none;
+  }
+  .sf-tag.is-role {
+    background: color-mix(in srgb, var(--sf-hl-symbol) 15%, transparent);
+    border: 1px solid color-mix(in srgb, var(--sf-hl-symbol) 35%, transparent);
+    color: var(--sf-hl-symbol);
+  }
+  .sf-tag.is-branch {
+    background: var(--sf-btn-bg);
+    border: 1px solid var(--sf-border);
+    color: var(--sf-text-muted);
+    font-family: var(--sf-mono);
+    font-size: 10.5px;
+  }
+  .sf-tag.is-count {
+    border-radius: 999px;
+    background: var(--sf-btn-bg);
+    color: var(--sf-text-muted);
+    font-size: 10.5px;
+    padding: 0 6px;
+  }
+
+  .sf-chip-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
+    cursor: pointer;
+    background: transparent;
+    border: 1px solid var(--sf-border);
+    color: var(--sf-hl-value);
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .sf-chip-btn:hover {
+    background: var(--sf-surface-hover);
+    border-color: var(--sf-hl-value);
+  }
+  .sf-chip-btn.is-workflow {
+    color: var(--sf-entity-workflow);
+  }
+  .sf-chip-btn.is-workflow:hover {
+    border-color: var(--sf-entity-workflow);
+  }
+
+  .sf-segmented {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 6px;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    gap: 1px;
+    height: 26px;
+  }
+  .sf-segmented span {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 7px;
+    border-radius: 4px;
+    color: var(--sf-text-muted);
+  }
+  .sf-segmented span.is-on {
+    background: var(--sf-accent);
+    color: #fff;
+  }
+
+  .sf-running {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--sf-hl-value);
+    font-weight: 500;
+  }
+  .sf-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--sf-hl-value);
+  }
+  .sf-stop-sq {
+    width: 8px;
+    height: 8px;
+    border-radius: 1.5px;
+    background: currentColor;
+  }
+
+  .sf-legacy-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 12px;
+    border-bottom: 1px solid var(--sf-border);
+    background: var(--sf-bg);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    gap: 8px;
+  }
+  .sf-legacy-toolbar .sf-pane-label {
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  /* Stream viewport + floating jump control */
+  .sf-viewport-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sf-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 12px 44px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sf-scroll::-webkit-scrollbar { width: 6px; }
+  .sf-scroll::-webkit-scrollbar-thumb { background: rgba(139, 148, 158, 0.35); border-radius: 3px; }
+
+  .sf-prompt-card {
+    background: var(--sf-prompt-bg);
+    border: 1px solid color-mix(in srgb, var(--sf-accent) 32%, var(--sf-border));
+    border-radius: 7px;
+    padding: 7px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .sf-prompt-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+  }
+  .sf-badge-prompt {
+    color: var(--sf-hl-value);
+    background: color-mix(in srgb, var(--sf-accent) 16%, transparent);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-weight: 500;
+  }
+  .sf-prompt-text { font-size: 12px; }
+
+  .sf-op-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 26px;
+    padding: 3px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 45%, transparent);
+    font-size: 12px;
+  }
+  .sf-op-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .sf-op-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sf-op-text.is-muted { color: var(--sf-text-muted); }
+  .sf-op-time {
+    flex: none;
+    margin-left: auto;
+    font-family: var(--sf-mono);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    gap: 6px;
+  }
+
+  .sf-answer-card {
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    border-radius: 7px;
+    padding: 8px 10px;
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .sf-answer-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-float-bottom {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%) translateY(8px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+    z-index: 4;
+  }
+  .sf-float-bottom.is-shown {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+    pointer-events: auto;
+  }
+
+  .sf-fab {
+    appearance: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    border: 1px solid var(--sf-float-border);
+    background: var(--sf-float-bg);
+    color: var(--sf-text);
+    box-shadow: var(--sf-float-shadow);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, transform 0.12s;
+  }
+  .sf-fab:hover {
+    background: var(--sf-surface-hover);
+    border-color: var(--sf-hl-value);
+    color: var(--sf-hl-value);
+    transform: scale(1.05);
+  }
+
+  .sf-composer {
+    flex: none;
+    margin: 0 10px 10px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sf-composer-ph { font-size: 12px; color: var(--sf-text-muted); }
+
+  /* Two-zone policy comparison */
+  .sf-zones {
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 8px;
+    padding: 16px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 14px;
+  }
+  .sf-zone-card {
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    border-radius: 7px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sf-zone-head {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sf-text);
+  }
+  .sf-zone-desc {
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+    line-height: 1.45;
+  }
+  .sf-demo-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+  }
+  .sf-modal-mock {
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 7px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sf-modal-title { font-size: 12.5px; font-weight: 600; color: var(--sf-text); }
+  .sf-modal-body { font-size: 11.5px; color: var(--sf-text-muted); }
+  .sf-modal-foot { display: flex; justify-content: flex-end; gap: 6px; }
+
+  .sf-icon-svg { display: block; flex: none; }
 </style>
 </head>
 <body>
 <div class="review-container">
   <div class="review-header">
-    <h1>RM21 Conceptual Mockup: Unified Stream Header Navigation</h1>
-    <p>Approved direction (Style A): consistent two-row headers across Main Chat and Subagent Detail with compact fixed-slot icon controls and no redundant TRANSCRIPT sub-toolbar.</p>
+    <h1>RM21 Conceptual Mockup: Unified Controls, Headers, and Stream Navigation</h1>
+    <p>Canonical policy preview matching <code>docs/guidelines/ui-controls-and-navigation.md</code>: quiet ghost icon headers (including red circle-stop), leading-left Back, framed buttons reserved for dialogs and critical paths, and a shared floating Jump-to-latest control.</p>
   </div>
 
-  <div class="review-bar">
-    <div class="review-presets" role="group" aria-label="Scroll position presets">
-      <span class="review-label">Preview state:</span>
-      <button type="button" class="review-pill" id="preset-mid" aria-pressed="true">Mid-stream</button>
-      <button type="button" class="review-pill" id="preset-bottom" aria-pressed="false">At bottom (auto-follow)</button>
-      <button type="button" class="review-pill" id="preset-top" aria-pressed="false">At top</button>
-    </div>
-    <span class="review-hint">You can also scroll either list directly and click ↑, ↓, or ⤢</span>
-  </div>
-
-  <div class="compare-grid">
-    <!-- Main Chat -->
-    <div class="pane-wrap">
-      <div class="pane-caption">
-        <span>Main Chat (TaskHeader + History)</span>
-        <span class="state-tag" id="chat-state">Mid-stream</span>
+  <!-- Section 1: All 5 headers Before / After -->
+  <div class="rv-section">
+    <div class="rv-head">
+      <div>
+        <h2 class="rv-title">1. Unified Panel Headers Across All Five Views</h2>
+        <p class="rv-sub">Toggle Proposed vs. Legacy to compare leading Back placement, quiet 26×26 utility icons, quiet red Stop, chevron file steppers, and persistent drawer Close.</p>
       </div>
-      <div class="sf-screen">
-        <div class="sf-head">
-          <div class="sf-head-row">
-            <div class="sf-title-wrap">
-              <span id="chat-icon"></span>
-              <strong class="sf-title" title="RM19: Any-only subagent_wait and single-delivery result semantics">RM19: Any-only subagent_wait and single-delivery result semantics</strong>
-            </div>
-            <div class="sf-actions">
-              <button type="button" class="sf-btn sf-btn-icon" id="chat-top" title="Jump to top" aria-label="Jump to top">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg>
-              </button>
-              <button type="button" class="sf-btn sf-btn-icon" id="chat-latest" title="Jump to latest" aria-label="Jump to latest">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M4 9l4 4 4-4"/></svg>
-              </button>
-              <span class="sf-sep" aria-hidden="true"></span>
-              <button type="button" class="sf-btn sf-btn-icon" title="Archive" aria-label="Archive">
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="3" rx="1"/><path d="M3 6v6.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V6"/><path d="M6.5 9.5h3"/></svg>
-              </button>
-              <button type="button" class="sf-btn sf-btn-icon" title="Delete" aria-label="Delete">
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.5"/></svg>
-              </button>
-            </div>
-          </div>
-          <div class="sf-meta">
-            <span class="sf-root-workflow" id="chat-workflow" title="Workflow coding · stage verify">coding · verify</span>
-            <span>~/dev/nrw/subfleet-go</span>
-            <span class="sf-running">1 active</span>
-          </div>
+      <div class="rv-controls">
+        <div class="rv-seg" role="group" aria-label="Header comparison">
+          <button type="button" class="rv-btn" id="hdr-after" aria-pressed="true">Proposed (Unified Policy)</button>
+          <button type="button" class="rv-btn" id="hdr-before" aria-pressed="false">Legacy (Before RM21)</button>
         </div>
-
-        <div class="sf-scroll" id="chat-scroll"></div>
-
-        <div class="sf-composer">
-          <span class="sf-composer-input">Message orchestrator…</span>
-          <span class="sf-composer-send">Send</span>
+        <div class="rv-seg" role="group" aria-label="Theme">
+          <button type="button" class="rv-btn" data-sf-theme-btn="dark" aria-pressed="true">Dark</button>
+          <button type="button" class="rv-btn" data-sf-theme-btn="light" aria-pressed="false">Light</button>
         </div>
       </div>
     </div>
 
-    <!-- Subagent Detail (no TRANSCRIPT sub-toolbar) -->
-    <div class="pane-wrap">
-      <div class="pane-caption">
-        <span>Subagent Detail (SessionHeader + TranscriptView)</span>
-        <span class="state-tag" id="sub-state">Mid-stream</span>
-      </div>
-      <div class="sf-screen">
-        <div class="sf-head">
-          <div class="sf-head-row">
-            <div class="sf-title-wrap">
-              <span id="sub-icon"></span>
-              <strong class="sf-title" title="Final cumulative architectural assessment of RM19 implementation">Final cumulative architectural assessment of RM19 implementation</strong>
-            </div>
-            <div class="sf-actions">
-              <button type="button" class="sf-btn sf-btn-icon" id="sub-top" title="Jump to top" aria-label="Jump to top">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg>
-              </button>
-              <button type="button" class="sf-btn sf-btn-icon" id="sub-latest" title="Jump to latest" aria-label="Jump to latest">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M4 9l4 4 4-4"/></svg>
-              </button>
-              <button type="button" class="sf-btn sf-btn-icon" id="sub-expand" title="Expand all" aria-label="Expand all">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9.5 3H13v3.5M13 3L8.8 7.2M6.5 13H3V9.5M3 13l4.2-4.2"/></svg>
-              </button>
-              <span class="sf-sep" aria-hidden="true"></span>
-              <button type="button" class="sf-btn">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3M7 4L3 8l4 4"/></svg>
-                Back
-              </button>
-            </div>
+    <div class="sf-scope" data-sf-theme="dark">
+      <div class="rv-stack" id="headers-gallery"></div>
+    </div>
+  </div>
+
+  <!-- Section 2: Surface Separation (Zone A vs Zone B) -->
+  <div class="rv-section">
+    <div>
+      <h2 class="rv-title">2. Surface Separation: Quiet Chrome vs. Dialogs and Critical Path</h2>
+      <p class="rv-sub">Hover specimens below to compare the quiet header/toolbar chrome against expressive dialog and primary submission controls.</p>
+    </div>
+
+    <div class="sf-scope" data-sf-theme="dark">
+      <div class="sf-zones">
+        <div class="sf-zone-card">
+          <div class="sf-zone-head">Zone A: Quiet Chrome (Headers, Top Bar, Toolbars, Sidebars)</div>
+          <div class="sf-zone-desc">Borderless 26×26 ghost icons with transparent rest state. In-header Stop uses the same 26×26 rhythm in red; Delete shifts red on hover.</div>
+          <div class="sf-demo-strip">
+            <button type="button" class="sf-b t-ghost is-icon" title="Back"><span class="sf-entity-slot" data-icon="back"></span></button>
+            <button type="button" class="sf-b t-ghost is-icon" title="Previous file"><span class="sf-entity-slot" data-icon="prev-chev"></span></button>
+            <button type="button" class="sf-b t-ghost is-icon" title="Next file"><span class="sf-entity-slot" data-icon="next-chev"></span></button>
+            <button type="button" class="sf-b t-ghost is-icon" title="Refresh"><span class="sf-entity-slot" data-icon="refresh"></span></button>
+            <span class="sf-sep"></span>
+            <button type="button" class="sf-b t-ghost-danger is-icon" title="Stop active work"><span class="sf-entity-slot" data-icon="stop-circle"></span></button>
+            <span class="sf-sep"></span>
+            <button type="button" class="sf-b t-ghost is-icon" title="Archive"><span class="sf-entity-slot" data-icon="archive"></span></button>
+            <button type="button" class="sf-b t-ghost is-icon is-delete" title="Delete permanently"><span class="sf-entity-slot" data-icon="delete"></span></button>
+            <button type="button" class="sf-b t-ghost is-icon" title="Close"><span class="sf-entity-slot" data-icon="close"></span></button>
           </div>
-          <div class="sf-meta">
-            <span class="sf-pill-role">arch-assessor</span>
-            <span>pi · ~/dev/nrw/subfleet-go · <time datetime="2026-12-22T22:45:21" title="Dec 22, 22:45:21">Dec 22, 22:45</time>, 6m</span>
+          <div class="sf-zone-desc">Viewport scroll navigation floats inside the scroll container (32×32 circular button) and never modifies header layout.</div>
+          <div class="sf-demo-strip">
+            <button type="button" class="sf-fab" title="Jump to latest"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M4 9l4 4 4-4"/></svg></button>
+            <span style="font-size:11.5px;color:var(--sf-text-muted)">Visible only when scrolled up from the live tail</span>
           </div>
         </div>
 
-        <div class="sf-scroll" id="sub-scroll"></div>
+        <div class="sf-zone-card">
+          <div class="sf-zone-head">Zone B: Dialogs and Critical Path</div>
+          <div class="sf-zone-desc">Framed and filled buttons appear only in confirmation modals/popovers, chat submission, and blocked-state recovery (Resume, Restore, Reconnect).</div>
+          <div class="sf-modal-mock">
+            <div class="sf-modal-title">Stop subagent?</div>
+            <div class="sf-modal-body">extractor · 2 active subagents. Changes will not be undone.</div>
+            <div class="sf-modal-foot">
+              <button type="button" class="sf-b t-secondary">Cancel</button>
+              <button type="button" class="sf-b t-danger">Stop subagent</button>
+            </div>
+          </div>
+          <div class="sf-composer" style="margin:0">
+            <span class="sf-composer-ph">Message orchestrator…</span>
+            <button type="button" class="sf-b t-primary">Send ↵</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 3: Interactive Streams -->
+  <div class="rv-section">
+    <div class="rv-head">
+      <div>
+        <h2 class="rv-title">3. Interactive Streams: Main Chat and Subagent Detail</h2>
+        <p class="rv-sub">Scroll either list directly or switch presets. Neither view renders header scroll buttons, a TRANSCRIPT sub-toolbar, or Expand all.</p>
+      </div>
+      <div class="rv-controls">
+        <button type="button" class="rv-pill-btn" id="preset-mid" aria-pressed="true">Mid-stream (floating ↓ shown)</button>
+        <button type="button" class="rv-pill-btn" id="preset-tail" aria-pressed="false">At bottom (auto-follow)</button>
+      </div>
+    </div>
+
+    <div class="sf-scope" data-sf-theme="dark">
+      <div class="rv-grid-2">
+        <div>
+          <div class="rv-caption">
+            <span>Main Chat (TaskHeader + History)</span>
+            <span class="rv-caption-state" id="chat-pos-label">Mid-stream</span>
+          </div>
+          <div class="sf-screen is-tall">
+            <header class="sf-header">
+              <div class="sf-hrow">
+                <div class="sf-htitle-wrap">
+                  <span class="sf-entity-slot" data-icon="chat-active"></span>
+                  <span class="sf-htitle">Unify workbench headers, buttons, and stream navigation</span>
+                </div>
+                <div class="sf-hactions">
+                  <button type="button" class="sf-b t-ghost-danger is-icon" title="Stop active work" aria-label="Stop active work">
+                    <span class="sf-entity-slot" data-icon="stop-circle"></span>
+                  </button>
+                  <span class="sf-sep"></span>
+                  <button type="button" class="sf-b t-ghost is-icon" title="Archive" aria-label="Archive">
+                    <span class="sf-entity-slot" data-icon="archive"></span>
+                  </button>
+                  <button type="button" class="sf-b t-ghost is-icon is-delete" title="Delete permanently" aria-label="Delete permanently">
+                    <span class="sf-entity-slot" data-icon="delete"></span>
+                  </button>
+                </div>
+              </div>
+              <div class="sf-meta">
+                <button type="button" class="sf-chip-btn is-workflow">
+                  <span class="sf-entity-slot" data-icon="workflow-sm"></span>
+                  coding · verify
+                </button>
+                <span>~/dev/nrw/subfleet-go</span>
+                <span class="sf-running"><span class="sf-dot"></span>1 active</span>
+              </div>
+            </header>
+
+            <div class="sf-viewport-wrap">
+              <div class="sf-scroll" id="chat-scroll"></div>
+              <div class="sf-float-bottom" id="chat-fab-bottom">
+                <button type="button" class="sf-fab" title="Jump to latest" aria-label="Jump to latest">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M4 9l4 4 4-4"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="sf-composer">
+              <span class="sf-composer-ph">Message orchestrator…</span>
+              <button type="button" class="sf-b t-primary">Send ↵</button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="rv-caption">
+            <span>Subagent Detail (SessionHeader + TranscriptView)</span>
+            <span class="rv-caption-state" id="sub-pos-label">Mid-stream</span>
+          </div>
+          <div class="sf-screen is-tall">
+            <header class="sf-header">
+              <div class="sf-hrow">
+                <button type="button" class="sf-b t-ghost is-icon" title="Back" aria-label="Back">
+                  <span class="sf-entity-slot" data-icon="back"></span>
+                </button>
+                <div class="sf-htitle-wrap">
+                  <span class="sf-entity-slot" data-icon="subagent-active"></span>
+                  <span class="sf-htitle">Final verification: full build, fmt, lint, task check and Vitest</span>
+                </div>
+                <div class="sf-hactions">
+                  <button type="button" class="sf-b t-ghost-danger is-icon" title="Stop subagent" aria-label="Stop subagent">
+                    <span class="sf-entity-slot" data-icon="stop-circle"></span>
+                  </button>
+                </div>
+              </div>
+              <div class="sf-meta">
+                <span class="sf-tag is-role">extractor</span>
+                <span>antigravity · gemini-helium-medium · ~/dev/nrw/subfleet-go · Dec 22, 19:17, 3m</span>
+              </div>
+            </header>
+
+            <div class="sf-viewport-wrap">
+              <div class="sf-scroll" id="sub-scroll"></div>
+              <div class="sf-float-bottom" id="sub-fab-bottom">
+                <button type="button" class="sf-fab" title="Jump to latest" aria-label="Jump to latest">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M4 9l4 4 4-4"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -515,183 +937,318 @@
   <div class="review-notes">
     <strong>Design &amp; engineering notes (outside the simulated interface):</strong>
     <ul>
-      <li>This conceptual mockup fixes the user interaction model, visual hierarchy, and key states while leaving concrete Ant Design primitives and CSS tokens to the target stack.</li>
-      <li>Both views share an identical two-row header directly above the scrollable stream: the legacy <code>TRANSCRIPT (&lt;N&gt; ENTRIES)</code> sub-toolbar is removed from Subagent Detail.</li>
-      <li>Stream controls (<code>↑</code> jump to top, <code>↓</code> jump to latest, and <code>⤢</code> expand/collapse all where applicable) occupy fixed 26 px icon slots left of the header divider, matching <code>DiffView</code> (<code>←</code> <code>→</code> <code>↻</code>) and chat lifecycle icons (<code>Archive</code> / <code>Delete</code>) without shifting titles or neighboring buttons during scroll.</li>
-      <li>While auto-follow is paused (scrolled up from the live tail), <code>↓</code> receives a subtle accent highlight; at the top or bottom bound, the corresponding arrow is disabled. In Main Chat, jumping to top moves to the top of the currently loaded window and triggers paginated earlier-history loading when more pages exist.</li>
-      <li>Implementation must extract shared header/stream-navigation components and shared scroll-tracking/auto-follow logic rather than duplicating parallel implementations across views.</li>
+      <li>This conceptual mockup fixes the user interaction model, surface hierarchy, header anatomy, and key scroll states while leaving concrete Ant Design primitives and CSS tokens to the target stack.</li>
+      <li>All view headers use borderless <code>26×26px</code> ghost icon buttons (including a quiet red circle-stop icon for in-header <code>Stop</code>, with a red spinner in the same fixed slot while stopping). Framed/filled buttons remain restricted to confirmation dialogs, chat submission, and blocked-state recovery (<code>Resume chat</code>, <code>Restore</code>, <code>Reconnect</code>).</li>
+      <li>Drilled-in views (Subagent Detail, Diff View, nested File Viewer, Chats Archive) place <code>←</code> Back on the leading left edge, separating navigation from right-side actions (<code>Stop</code>, Diff chevron steppers <code>‹</code> / <code>›</code>, tools, and persistent <code>×</code> Close on drawers).</li>
+      <li><code>↓ Latest</code> is removed from <code>TaskHeader</code>, and the legacy <code>TRANSCRIPT (&lt;N&gt; ENTRIES)</code> sub-toolbar (<code>Top</code>, <code>Latest</code>, <code>Expand all</code>) is removed from <code>TranscriptView</code>. One shared circular floating <code>↓</code> control handles jump-to-latest across all chronological streams without shifting header layout.</li>
+      <li>Subagent transcript backward pagination and virtualization are tracked separately under <code>RM28</code> and will share the same floating scroll control.</li>
     </ul>
   </div>
 </div>
 
 <script>
-  // Workbench EntityIcon paths and lifecycle corner marks, inlined for offline preview.
-  const entityShapes = {
-    chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
-    subagent: '<rect x="2.5" y="6.5" width="19" height="14.5" rx="3.5"/><path d="M12 6.5V3"/><circle cx="12" cy="2.6" r="0.8" fill="currentColor"/><circle cx="8.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/>',
-    workflow: '<rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/>',
-    tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/>',
-    wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-    thinking: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>'
+  const ICONS = {
+    'chat-active': `<svg class="sf-icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><circle cx="19" cy="19" r="3.6" fill="#79c0ff" stroke="var(--sf-surface)" stroke-width="1.8"/></svg>`,
+    'subagent': `<svg class="sf-icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6.5" width="19" height="14.5" rx="3.5"/><path d="M12 6.5V3"/><circle cx="8.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/></svg>`,
+    'subagent-active': `<svg class="sf-icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6.5" width="19" height="14.5" rx="3.5"/><path d="M12 6.5V3"/><circle cx="8.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/><circle cx="19.5" cy="19.5" r="3.6" fill="#79c0ff" stroke="var(--sf-surface)" stroke-width="1.8"/></svg>`,
+    'workflow-sm': `<svg class="sf-icon-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/></svg>`,
+    'tool': `<svg class="sf-icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--sf-text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg>`,
+    'stop-circle': `<svg class="sf-icon-svg" width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><rect x="5.6" y="5.6" width="4.8" height="4.8" rx="0.9" fill="currentColor"/></svg>`,
+    'back': `<svg class="sf-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3M7 4L3 8l4 4"/></svg>`,
+    'close': `<svg class="sf-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>`,
+    'prev-chev': `<svg class="sf-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8 10 12.5"/></svg>`,
+    'next-chev': `<svg class="sf-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>`,
+    'prev-arr': `<svg class="sf-icon-svg" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3M7 4L3 8l4 4"/></svg>`,
+    'next-arr': `<svg class="sf-icon-svg" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg>`,
+    'refresh': `<svg class="sf-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.4-3.5M13 2.5v2.8h-2.8"/></svg>`,
+    'archive': `<svg class="sf-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="3" rx="0.8"/><path d="M3.2 5.5v7.2a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V5.5M6.5 8.5h3"/></svg>`,
+    'delete': `<svg class="sf-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.5"/></svg>`,
+    'copy': `<svg class="sf-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5" y="5" width="8.5" height="8.5" rx="1.2"/><path d="M11 5V3.5A1.2 1.2 0 0 0 9.8 2.3H3.5A1.2 1.2 0 0 0 2.3 3.5v6.3A1.2 1.2 0 0 0 3.5 11H5"/></svg>`,
+    'download': `<svg class="sf-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.5M5 7.5l3 3 3-3M2.5 12.5h11"/></svg>`,
+    'external-tab': `<svg class="sf-icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5M12.5 9.5v3a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3"/></svg>`
   };
-  // Accessible entity names and the state suffixes used on labeled icons.
-  const entityLabels = { chat: 'Chat', subagent: 'Subagent', workflow: 'Workflow', tool: 'Tool', wait: 'Wait', thinking: 'Thinking' };
-  const callStates = {
-    pending: { label: 'running', radius: 5.8, mark: '<circle class="sf-ic-pulse-halo" cx="18.5" cy="18.5" r="5.1"/><circle class="sf-ic-pulse-dot" cx="18.5" cy="18.5" r="4.5"/>' },
-    failed: { label: 'failed', radius: 5.5, mark: '<path class="sf-ic-badge-err" stroke-width="2.5" d="M15.8 15.8 21.2 21.2M21.2 15.8 15.8 21.2"/>' },
-    succeeded: { label: 'succeeded' }
-  };
-  // Mask IDs are document-wide because each SVG references its own corner cutout.
-  let maskSequence = 0;
 
-  // Successful or idle entities keep a clean base shape.
-  function entityIcon(kind, state, size = 16) {
-    const status = callStates[state];
-    const label = status ? `${entityLabels[kind]}: ${status.label}` : entityLabels[kind];
-    let body = entityShapes[kind];
-    if (status?.mark) {
-      const id = `sf-icon-mask-${++maskSequence}`;
-      body = `<defs><mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="white"/><circle cx="18.5" cy="18.5" r="${status.radius}" fill="black"/></mask></defs><g mask="url(#${id})">${body}</g>${status.mark}`;
-    }
-    return `<svg data-entity="${kind}" ${state ? `data-call-state="${state}"` : ''} width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${label}"><title>${label}</title>${body}</svg>`;
+  document.querySelectorAll('.sf-entity-slot').forEach((el) => {
+    const key = el.dataset.icon;
+    if (ICONS[key]) el.innerHTML = ICONS[key];
+  });
+
+  const galleryEl = document.getElementById('headers-gallery');
+  let headerMode = 'after';
+
+  function renderGallery() {
+    const isAfter = headerMode === 'after';
+
+    galleryEl.innerHTML = [
+      `<div>
+        <div class="rv-card-label">
+          <b>Main Chat (Active)</b>
+          <span>${isAfter ? 'Quiet red Stop + divider + ghost Archive/Delete; Latest moved to floating viewport button' : 'Framed Latest shifts header on scroll; bordered Stop, Archive, and Delete'}</span>
+        </div>
+        <div class="sf-screen">
+          <header class="sf-header">
+            <div class="sf-hrow">
+              <div class="sf-htitle-wrap">
+                ${ICONS['chat-active']}
+                <span class="sf-htitle">Unify workbench headers, button tiers, and stream navigation</span>
+              </div>
+              <div class="sf-hactions">
+                ${isAfter ? '' : '<button type="button" class="sf-b t-secondary">↓ Latest</button>'}
+                ${isAfter
+                  ? `<button type="button" class="sf-b t-ghost-danger is-icon" title="Stop active work" aria-label="Stop active work">${ICONS['stop-circle']}</button>`
+                  : `<button type="button" class="sf-b t-danger"><span class="sf-stop-sq"></span>Stop</button>`}
+                <span class="sf-sep"></span>
+                <button type="button" class="sf-b ${isAfter ? 't-ghost' : 't-secondary is-muted-icon'} is-icon" title="Archive" aria-label="Archive">${ICONS.archive}</button>
+                <button type="button" class="sf-b ${isAfter ? 't-ghost is-delete' : 't-secondary is-muted-icon'} is-icon" title="Delete permanently" aria-label="Delete permanently">${ICONS.delete}</button>
+              </div>
+            </div>
+            <div class="sf-meta">
+              <button type="button" class="sf-chip-btn is-workflow">${ICONS['workflow-sm']} coding · verify</button>
+              <span>~/dev/nrw/subfleet-go</span>
+              <span class="sf-running"><span class="sf-dot"></span>1 active</span>
+            </div>
+          </header>
+        </div>
+      </div>`,
+
+      `<div>
+        <div class="rv-card-label">
+          <b>Subagent Detail (Active)</b>
+          <span>${isAfter ? 'Leading ghost ← Back separated from trailing red Stop; TRANSCRIPT toolbar and Expand all removed' : 'Framed Stop and ← Back adjacent on the right + redundant TRANSCRIPT toolbar'}</span>
+        </div>
+        <div class="sf-screen">
+          <header class="sf-header">
+            <div class="sf-hrow">
+              ${isAfter ? `<button type="button" class="sf-b t-ghost is-icon" title="Back" aria-label="Back">${ICONS.back}</button>` : ''}
+              <div class="sf-htitle-wrap">
+                ${ICONS['subagent-active']}
+                <span class="sf-htitle">Final verification: full build, fmt, fix_dry_run, lint and Vitest</span>
+              </div>
+              <div class="sf-hactions">
+                ${isAfter
+                  ? `<button type="button" class="sf-b t-ghost-danger is-icon" title="Stop subagent" aria-label="Stop subagent">${ICONS['stop-circle']}</button>`
+                  : `<button type="button" class="sf-b t-danger"><span class="sf-stop-sq"></span>Stop</button><span class="sf-sep"></span><button type="button" class="sf-b t-secondary">${ICONS.back} Back</button>`}
+              </div>
+            </div>
+            <div class="sf-meta">
+              <span class="sf-tag is-role">extractor</span>
+              <span>antigravity · gemini-helium-medium · ~/dev/nrw/subfleet-go · Dec 22, 19:17, 3m</span>
+            </div>
+          </header>
+          ${isAfter ? '' : `<div class="sf-legacy-toolbar">
+            <span class="sf-pane-label">TRANSCRIPT (30 ENTRIES)</span>
+            <span class="sf-hactions">
+              <button type="button" class="sf-b t-ghost">↑ Top</button>
+              <button type="button" class="sf-b t-ghost">↓ Latest</button>
+              <button type="button" class="sf-b t-ghost">↗ Expand all</button>
+            </span>
+          </div>`}
+        </div>
+      </div>`,
+
+      `<div>
+        <div class="rv-card-label">
+          <b>Diff View</b>
+          <span>${isAfter ? 'Leading ghost ← Back on the left; trailing ghost chevrons ‹ › (file paging) and ↻ refresh' : 'Two identical ← arrows side by side on the right (Previous file and Back)'}</span>
+        </div>
+        <div class="sf-screen">
+          <header class="sf-header is-single">
+            <div class="sf-hrow">
+              ${isAfter ? `<button type="button" class="sf-b t-ghost is-icon" title="Back" aria-label="Back">${ICONS.back}</button>` : ''}
+              <div class="sf-htitle-wrap">
+                <span class="sf-htitle is-mono">web/src/components/TaskHeader.tsx</span>
+                <span class="sf-tag is-branch">master</span>
+              </div>
+              <div class="sf-hactions">
+                <button type="button" class="sf-b ${isAfter ? 't-ghost' : 't-secondary'} is-icon" title="Previous file" aria-label="Previous file">${isAfter ? ICONS['prev-chev'] : ICONS['prev-arr']}</button>
+                <button type="button" class="sf-b ${isAfter ? 't-ghost' : 't-secondary'} is-icon" title="Next file" aria-label="Next file">${isAfter ? ICONS['next-chev'] : ICONS['next-arr']}</button>
+                <button type="button" class="sf-b ${isAfter ? 't-ghost' : 't-secondary'} is-icon" title="Refresh diff" aria-label="Refresh diff">${ICONS.refresh}</button>
+                ${isAfter ? '' : `<button type="button" class="sf-b t-secondary">${ICONS.back} Back</button>`}
+              </div>
+            </div>
+          </header>
+        </div>
+      </div>`,
+
+      `<div>
+        <div class="rv-card-label">
+          <b>File Viewer Drawer (Nested File)</b>
+          <span>${isAfter ? 'Leading ghost ← Back; trailing ghost file actions + divider + persistent × Close' : 'Bordered action buttons; × Close disappears whenever ← Back is shown'}</span>
+        </div>
+        <div class="sf-screen">
+          <header class="sf-header">
+            <div class="sf-hrow">
+              <button type="button" class="sf-b ${isAfter ? 't-ghost' : 't-secondary'} is-icon" title="Back" aria-label="Back">${ICONS.back}</button>
+              <div class="sf-htitle-wrap">
+                <span class="sf-htitle is-mono">ui-controls-and-navigation.md</span>
+                <span class="sf-tag is-branch">6.2 KiB</span>
+              </div>
+              <div class="sf-hactions">
+                <span class="sf-segmented"><span class="is-on">Preview</span><span>Raw</span></span>
+                <button type="button" class="sf-b ${isAfter ? 't-ghost' : 't-secondary'} is-icon" title="Copy" aria-label="Copy">${ICONS.copy}</button>
+                <button type="button" class="sf-b ${isAfter ? 't-ghost' : 't-secondary'} ${isAfter ? 'is-icon' : ''}" title="Download" aria-label="Download">${ICONS.download}${isAfter ? '' : ' Download'}</button>
+                <button type="button" class="sf-b ${isAfter ? 't-ghost' : 't-secondary'} is-icon" title="Open in new tab" aria-label="Open in new tab">${ICONS['external-tab']}</button>
+                ${isAfter ? `<span class="sf-sep"></span><button type="button" class="sf-b t-ghost is-icon" title="Close" aria-label="Close">${ICONS.close}</button>` : ''}
+              </div>
+            </div>
+            <div class="sf-meta-mono">~/dev/nrw/subfleet-go/docs/guidelines/ui-controls-and-navigation.md</div>
+          </header>
+        </div>
+      </div>`,
+
+      `<div>
+        <div class="rv-card-label">
+          <b>Chats Sidebar: Archive</b>
+          <span>${isAfter ? 'Same leading ghost ← icon directly before title and count' : 'Ad-hoc text link "← Back to chats" pushing title to the right'}</span>
+        </div>
+        <div class="sf-screen" style="max-width: 340px;">
+          <header class="sf-header is-single">
+            <div class="sf-hrow">
+              ${isAfter
+                ? `<button type="button" class="sf-b t-ghost is-icon" title="Back to chats" aria-label="Back to chats">${ICONS.back}</button>
+                   <span class="sf-htitle">Archive</span>
+                   <span class="sf-tag is-count">14</span>`
+                : `<button type="button" class="sf-b t-ghost">← Back to chats</button>
+                   <span class="sf-htitle" style="margin-left:auto">Archive</span>
+                   <span class="sf-tag is-count">14</span>`}
+            </div>
+          </header>
+        </div>
+      </div>`
+    ].join('');
   }
 
-  // Matched completions are folded into their delegation rows; unmatched results remain visible.
-  const chatItems = [
-    ['subagent', 'succeeded', 'coder: Fix RM19 Web UI verify findings (UX-01..UX-04)', '22:26:23', '', 'Verified the Web UI fixes.'],
-    ['subagent', 'succeeded', 'coder: Fix E2E coverage findings (B2 FND.02, FND.03)', '22:26:23', '', 'Verified the E2E coverage fixes.'],
-    ['subagent', 'succeeded', 'coder: Fix FND.02: disambiguate same-role wait targets', '22:27:10'],
-    ['workflow', '', 'subagent-coding · prepare → implement', '22:27:23', '', 'Confirmed baseline.'],
-    ['workflow', '', 'subagent-coding · implement → verify', '22:36:15', '', 'Observed 10 targeted tests.'],
-    ['workflow', '', 'subagent-coding · exited', '22:36:40', '', 'Verified final web/src diff.'],
-    ['subagent', 'pending', 'arch-assessor: Final cumulative architectural assessment', '22:45:21'],
-    ['wait', 'pending', 'arch-assessor', '22:48:12', '3m', 'arch-assessor'],
-    ['subagent', 'succeeded', 'code-quality: Final RM19 code-quality assessment (Go)', '22:48:38'],
-    ['subagent', 'succeeded', 'code-quality: Final RM19 code-quality assessment (Web)', '22:48:49'],
-    ['thinking', '', 'Prepared summary for final acceptance check', '22:50:14'],
-    ['chat', '', 'All 287 Vitest cases and Go race checks passed', '22:51:02']
+  const hdrAfter = document.getElementById('hdr-after');
+  const hdrBefore = document.getElementById('hdr-before');
+  hdrAfter.addEventListener('click', () => {
+    headerMode = 'after';
+    hdrAfter.setAttribute('aria-pressed', 'true');
+    hdrBefore.setAttribute('aria-pressed', 'false');
+    renderGallery();
+  });
+  hdrBefore.addEventListener('click', () => {
+    headerMode = 'before';
+    hdrAfter.setAttribute('aria-pressed', 'false');
+    hdrBefore.setAttribute('aria-pressed', 'true');
+    renderGallery();
+  });
+  renderGallery();
+
+  const chatEntries = [
+    { kind: 'prompt', time: '17:41', text: 'Audit header controls and scroll navigation across Web Workbench views.' },
+    { kind: 'op', icon: 'workflow-sm', label: 'coding · scope', time: '17:42', dur: '' },
+    { kind: 'op', icon: 'subagent', label: 'investigator: Inventory all buttons and return links in web/src', time: '17:44', dur: '2m' },
+    { kind: 'op', icon: 'tool', label: 'read · web/src/components/TaskHeader.tsx', time: '17:45', dur: '1s' },
+    { kind: 'op', icon: 'tool', label: 'read · web/src/components/SessionHeader.tsx', time: '17:45', dur: '1s' },
+    { kind: 'op', icon: 'tool', label: 'read · web/src/components/TranscriptView.tsx', time: '17:45', dur: '1s' },
+    { kind: 'op', icon: 'tool', label: 'read · web/src/components/Changes.tsx', time: '17:46', dur: '1s' },
+    { kind: 'op', icon: 'tool', label: 'read · web/src/components/fileviewer/FileViewerHeader.tsx', time: '17:46', dur: '1s' },
+    { kind: 'op', icon: 'workflow-sm', label: 'coding · implement', time: '17:49', dur: '' },
+    { kind: 'op', icon: 'subagent', label: 'coder: Unify header controls and add floating Jump-to-latest', time: '17:58', dur: '9m' },
+    { kind: 'op', icon: 'subagent', label: 'extractor: Run task fmt, task lint, task check and Vitest suite', time: '18:02', dur: '4m' },
+    { kind: 'answer', time: '18:10', text: 'Unified all panel headers onto quiet icon utilities and one shared floating Jump-to-latest control.' }
   ];
 
-  // Transcript fixtures keep separate start stamps and elapsed time, as in OperationTiming.
-  const subItems = [
-    ['Preparing temporary test', 'internal/usecase/execution/control_test.go', '22:49:07', '10s'],
-    ['Preparing integration probe', 'internal/usecase/execution/worker.go', '22:49:17', '5s'],
-    ['Getting a test fixture', 'internal/repository/execution/turns_test.go', '22:49:22', '8s'],
-    ['Testing barrier submission', 'store("/tmp/rm19arch")', '22:49:41', '12s'],
-    ['Checking driver paths', 'internal/infra/driver/acp/protocol.go', '22:49:56', '7s'],
-    ['Checking for serious findings', 'internal/usecase/execution/actor.go', '22:50:09', '9s'],
-    ['Preparing temporary test page', 'web/src/components/TranscriptView.test.tsx', '22:50:18', '6s'],
-    ['Preparing temporary build file', 'vite.config.ts', '22:50:36', '10s'],
-    ['Verifying wait semantics', 'internal/usecase/status/wait.go', '22:50:48', '14s'],
-    ['Cross-checking OpenAPI types', 'api/operator/main.tsp', '22:51:02', '6s'],
-    ['Summarizing architectural verdict', 'no blocking findings', '22:51:18', '7s'],
-    ['Writing final assessment report', 'report persisted', '22:51:34', '4s']
+  const subEntries = [
+    { kind: 'prompt', time: '19:17', text: 'Run full build, fmt, fix_dry_run, lint, task check and Vitest on HEAD without modifying repository files.' },
+    { kind: 'op', icon: 'tool', label: 'bash · git rev-parse --short HEAD && git status --short', time: '19:17', dur: '1s' },
+    { kind: 'op', icon: 'tool', label: 'bash · task fmt && git status --short', time: '19:17', dur: '2s' },
+    { kind: 'op', icon: 'tool', label: 'bash · task fix_dry_run', time: '19:18', dur: '8s' },
+    { kind: 'op', icon: 'tool', label: 'bash · task lint', time: '19:18', dur: '14s' },
+    { kind: 'op', icon: 'tool', label: 'bash · task build-web', time: '19:18', dur: '6s' },
+    { kind: 'op', icon: 'tool', label: 'bash · task check', time: '19:19', dur: '43s' },
+    { kind: 'op', icon: 'tool', label: 'bash · cd web && npm test', time: '19:19', dur: '11s' },
+    { kind: 'op', icon: 'tool', label: 'bash · npx vitest run TaskLifecycleRecovery.test.tsx', time: '19:20', dur: '5s' },
+    { kind: 'answer', time: '19:20', text: 'All checks passed: coverage 90.1% (>= 88.0%), 37 test files / 323 tests green, zero drift.' }
   ];
 
-  // All operation stamps come from the same preview day; seconds are hover-only.
-  function operationTiming(time, duration) {
-    return `<span class="sf-op-timing">${duration ? `<span>${duration}</span>` : ''}<time class="sf-op-time" datetime="2026-12-22T${time}" title="Dec 22, ${time}">${time.slice(0, 5)}</time></span>`;
+  function renderEntries(container, items) {
+    container.innerHTML = items.map((item) => {
+      if (item.kind === 'prompt') {
+        return `<div class="sf-prompt-card">
+          <div class="sf-prompt-top"><span class="sf-badge-prompt">Prompt</span><span class="sf-op-time">${item.time}</span></div>
+          <div class="sf-prompt-text">${item.text}</div>
+        </div>`;
+      }
+      if (item.kind === 'answer') {
+        return `<div class="sf-answer-card">
+          <div class="sf-answer-top"><span>Answer</span><span class="sf-op-time">${item.time}</span></div>
+          <div>${item.text}</div>
+        </div>`;
+      }
+      return `<div class="sf-op-row">
+        <div class="sf-op-main">
+          ${ICONS[item.icon] || ''}
+          <span class="sf-op-text ${item.icon === 'tool' ? 'is-muted' : ''}">${item.label}</span>
+        </div>
+        <span class="sf-op-time">${item.dur ? `<span>${item.dur}</span>` : ''}<span>${item.time}</span></span>
+      </div>`;
+    }).join('');
   }
-
-  // A native disclosure keeps the row label, chevron and timing on one line.
-  function streamRow(kind, state, text, time, duration, body) {
-    const heading = `<span class="sf-row-main">${entityIcon(kind, state)}<span class="sf-row-text">${text}</span>${body ? '<span class="sf-chevron" aria-hidden="true"></span>' : ''}</span>${operationTiming(time, duration)}`;
-    return body
-      ? `<details class="sf-row"><summary class="sf-row-line">${heading}</summary><div class="sf-row-detail"${state === 'failed' ? ' data-error' : ''}>${body}</div></details>`
-      : `<div class="sf-row"><div class="sf-row-line">${heading}</div></div>`;
-  }
-
-  document.getElementById('chat-icon').innerHTML = entityIcon('chat', 'pending');
-  document.getElementById('chat-workflow').insertAdjacentHTML('afterbegin', entityIcon('workflow', '', 12));
-  document.getElementById('sub-icon').innerHTML = entityIcon('subagent', 'pending');
 
   const chatScroll = document.getElementById('chat-scroll');
-  chatScroll.innerHTML = chatItems.map((item) => streamRow(...item)).join('');
-
-  // Transcript viewport and its native disclosures share one open state per row.
   const subScroll = document.getElementById('sub-scroll');
-  subScroll.innerHTML = subItems.map(([title, cmd, time, duration]) =>
-    streamRow('tool', 'succeeded', `${title} <span class="sf-code">· ${cmd}</span>`, time, duration, `codemode: checked <code>${cmd}</code>`)
-  ).join('');
+  renderEntries(chatScroll, chatEntries);
+  renderEntries(subScroll, subEntries);
 
-  // Returns whether the next bulk action should collapse every transcript row.
-  function allTranscriptRowsOpen() {
-    return !subScroll.querySelector('details:not([open])');
+  function bindScroller(el, fabBottom, statusLabel) {
+    function update() {
+      const max = Math.max(0, el.scrollHeight - el.clientHeight);
+      const atBottom = max - el.scrollTop <= 14;
+      fabBottom.classList.toggle('is-shown', !atBottom && max > 20);
+      statusLabel.textContent = atBottom ? 'At bottom (auto-follow)' : 'Mid-stream (auto-follow paused)';
+    }
+    el.addEventListener('scroll', update);
+    fabBottom.querySelector('button').addEventListener('click', () => {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    });
+    return {
+      setMid() {
+        const max = Math.max(0, el.scrollHeight - el.clientHeight);
+        el.scrollTop = Math.round(max * 0.45);
+        update();
+      },
+      setTail() {
+        el.scrollTop = el.scrollHeight;
+        update();
+      }
+    };
   }
 
-  const chatTop = document.getElementById('chat-top');
-  const chatLatest = document.getElementById('chat-latest');
-  const chatState = document.getElementById('chat-state');
-
-  const subTop = document.getElementById('sub-top');
-  const subLatest = document.getElementById('sub-latest');
-  const subExpand = document.getElementById('sub-expand');
-  const subState = document.getElementById('sub-state');
+  const chatCtrl = bindScroller(chatScroll, document.getElementById('chat-fab-bottom'), document.getElementById('chat-pos-label'));
+  const subCtrl = bindScroller(subScroll, document.getElementById('sub-fab-bottom'), document.getElementById('sub-pos-label'));
 
   const presetMid = document.getElementById('preset-mid');
-  const presetBottom = document.getElementById('preset-bottom');
-  const presetTop = document.getElementById('preset-top');
-
-  // Keep the fixed navigation slots in sync with scroll bounds and disclosure state.
-  function syncUI() {
-    const chatFromTop = chatScroll.scrollTop > 10;
-    const chatFromBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight > 10;
-    chatState.textContent = !chatFromTop ? 'At top' : !chatFromBottom ? 'At bottom (auto-follow)' : 'Mid-stream';
-    chatTop.disabled = !chatFromTop;
-    chatLatest.disabled = !chatFromBottom;
-    chatLatest.classList.toggle('sf-btn-accent', chatFromBottom);
-
-    const subFromTop = subScroll.scrollTop > 10;
-    const subFromBottom = subScroll.scrollHeight - subScroll.scrollTop - subScroll.clientHeight > 10;
-    subState.textContent = !subFromTop ? 'At top' : !subFromBottom ? 'At bottom (auto-follow)' : 'Mid-stream';
-    subTop.disabled = !subFromTop;
-    subLatest.disabled = !subFromBottom;
-    subLatest.classList.toggle('sf-btn-accent', subFromBottom);
-
-    const disclosureAction = allTranscriptRowsOpen() ? 'Collapse all' : 'Expand all';
-    subExpand.title = disclosureAction;
-    subExpand.setAttribute('aria-label', disclosureAction);
-  }
-
-  function applyPreset(mode) {
-    presetMid.setAttribute('aria-pressed', String(mode === 'mid'));
-    presetBottom.setAttribute('aria-pressed', String(mode === 'bottom'));
-    presetTop.setAttribute('aria-pressed', String(mode === 'top'));
-    if (mode === 'top') {
-      chatScroll.scrollTop = 0;
-      subScroll.scrollTop = 0;
-    } else if (mode === 'bottom') {
-      chatScroll.scrollTop = chatScroll.scrollHeight;
-      subScroll.scrollTop = subScroll.scrollHeight;
-    } else {
-      chatScroll.scrollTop = 45;
-      subScroll.scrollTop = 55;
-    }
-    syncUI();
-  }
-
-  presetMid.addEventListener('click', () => applyPreset('mid'));
-  presetBottom.addEventListener('click', () => applyPreset('bottom'));
-  presetTop.addEventListener('click', () => applyPreset('top'));
-
-  chatTop.addEventListener('click', () => chatScroll.scrollTo({ top: 0, behavior: 'smooth' }));
-  chatLatest.addEventListener('click', () => chatScroll.scrollTo({ top: chatScroll.scrollHeight, behavior: 'smooth' }));
-
-  subTop.addEventListener('click', () => subScroll.scrollTo({ top: 0, behavior: 'smooth' }));
-  subLatest.addEventListener('click', () => subScroll.scrollTo({ top: subScroll.scrollHeight, behavior: 'smooth' }));
-  subExpand.addEventListener('click', () => {
-    const open = !allTranscriptRowsOpen();
-    const previousTop = subScroll.scrollTop;
-    subScroll.querySelectorAll('details').forEach((row) => { row.open = open; });
-    subScroll.scrollTop = previousTop;
-    syncUI();
+  const presetTail = document.getElementById('preset-tail');
+  presetMid.addEventListener('click', () => {
+    chatCtrl.setMid();
+    subCtrl.setMid();
+    presetMid.setAttribute('aria-pressed', 'true');
+    presetTail.setAttribute('aria-pressed', 'false');
   });
-  subScroll.addEventListener('toggle', syncUI, { capture: true });
+  presetTail.addEventListener('click', () => {
+    chatCtrl.setTail();
+    subCtrl.setTail();
+    presetMid.setAttribute('aria-pressed', 'false');
+    presetTail.setAttribute('aria-pressed', 'true');
+  });
 
-  chatScroll.addEventListener('scroll', syncUI);
-  subScroll.addEventListener('scroll', syncUI);
+  requestAnimationFrame(() => {
+    chatCtrl.setMid();
+    subCtrl.setMid();
+  });
 
-  requestAnimationFrame(() => applyPreset('mid'));
+  document.querySelectorAll('[data-sf-theme-btn]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const theme = btn.dataset.sfThemeBtn;
+      document.querySelectorAll('[data-sf-theme-btn]').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b === btn))
+      );
+      document.querySelectorAll('.sf-scope').forEach((scope) => {
+        scope.dataset.sfTheme = theme;
+      });
+    });
+  });
 </script>
 </body>
 </html>

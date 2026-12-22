@@ -261,41 +261,6 @@
   .sf-surface[data-view="workbench"] .sf-session-transcript,
   .sf-surface[data-view="transcript"] .sf-session-chat { display: none; }
 
-  .sf-transcript-bar {
-    display: none;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 4px 10px;
-    margin-bottom: 8px;
-    border-bottom: 1px solid var(--sf-border);
-  }
-
-  .sf-surface[data-view="transcript"] .sf-transcript-bar {
-    display: flex;
-  }
-
-  .sf-pane-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--sf-text);
-  }
-
-  .sf-quiet-btn {
-    appearance: none;
-    border: none;
-    background: transparent;
-    color: var(--sf-text-muted);
-    font: 12px var(--sf-font-sans);
-    padding: 2px 6px;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-
-  .sf-quiet-btn:hover {
-    background: var(--sf-surface-hover);
-    color: var(--sf-text);
-  }
-
   .sf-timeline {
     display: flex;
     flex-direction: column;
@@ -732,10 +697,6 @@
         <span>antigravity · gemini-4-neon · high · ~/dev/nrw/subfleet-go · <span class="sf-entity-time"><time title="Dec 22, 01:18:12">Dec 22, 01:18</time>, 5h:10m</span></span>
       </div>
     </header>
-    <div class="sf-transcript-bar">
-      <span class="sf-pane-title">Transcript (7 entries)</span>
-      <button type="button" class="sf-quiet-btn" id="toggleAllBtn">Expand all</button>
-    </div>
 
     <div class="sf-timeline" id="timeline">
       <!-- 1. Collapsed shell command -->
@@ -1185,22 +1146,10 @@ pod/api-backend-5c9b-9r4p       2/2     Running   0          6d</pre>
     });
   });
 
-  const toggleAllBtn = document.getElementById('toggleAllBtn');
   const steps = () => Array.from(document.querySelectorAll('#timeline details.sf-step'));
-  const syncToggleAll = () => {
-    toggleAllBtn.textContent = steps().every((d) => d.open) ? 'Collapse all' : 'Expand all';
-  };
-  toggleAllBtn.addEventListener('click', () => {
-    const next = !steps().every((d) => d.open);
-    steps().forEach((d) => { d.open = next; });
-    syncToggleAll();
-    allBlocks.forEach(measureBlock);
-  });
   steps().forEach((d) => d.addEventListener('toggle', () => {
-    syncToggleAll();
     d.querySelectorAll('.sf-block').forEach(measureBlock);
   }));
-  syncToggleAll();
 
   function updateStatus() {
     const { mode, view } = surface.dataset;

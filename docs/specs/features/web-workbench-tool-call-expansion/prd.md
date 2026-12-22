@@ -35,7 +35,7 @@ Give expanded tool calls and all potentially large tool outputs across Web Workb
 - Bounding the height of `Prompt`, `Answer`, or `thinking` entries.
 - Syntax highlighting / language parsers inside tool argument or output blocks.
 - User-configurable height-cap settings or backend output truncation.
-- Collapsible intermediate step grouping (`RM22`) and stream header unification (`RM21`), while maintaining full compatibility with both.
+- Collapsible intermediate step grouping (`RM22`) and unified controls, headers, and stream navigation (`RM21`), while maintaining full compatibility with both.
 - Terminal monitor (`subfleet watch`), backend storage, and Operator/Web API schemas.
 
 ## Requirements

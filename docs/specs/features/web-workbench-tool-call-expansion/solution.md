@@ -139,7 +139,7 @@ Migrate all remaining potentially large tool call blocks onto `FramedCodeBlock` 
 ### 5. Compatibility with Planned Features (`RM21`, `RM22`, `RM17`)
 
 - **`RM22` (Collapsible intermediate steps):** `RM22` folds consecutive steps at the timeline projection layer and renders surface-native child items inside `.sf-step-group-children`. Because `RM23` operates strictly inside individual tool rows and their expanded bodies, both features compose cleanly in either implementation order.
-- **`RM21` (Unified stream header):** Touches only top-of-stream navigation headers and does not overlap with per-entry tool disclosure.
+- **`RM21` (Unified controls, headers, and stream navigation):** Touches panel header chrome and floating stream navigation and does not overlap with per-entry tool disclosure.
 - **`RM17` (Frontend structure):** Adding one focused reusable primitive (`FramedCodeBlock.tsx`) and unifying duplicated `.sf-block` / tool-output rendering across `History`, `TranscriptEntryBody`, and `WaitResultsList` directly reduces cross-view divergence.
 
 ### 6. Testing and Visual Verification Strategy
@@ -155,7 +155,7 @@ Migrate all remaining potentially large tool call blocks onto `FramedCodeBlock` 
 ## Performance and Resource Considerations
 
 - **DOM and observer cost:** In `TranscriptView`, Ant Design `<Collapse destroyOnHidden>` unmounts collapsed tool bodies, so `ResizeObserver` runs only for expanded framed blocks. In `History`, `Virtuoso` mounts only visible rows in the viewport; closed `<details>` blocks remain `0x0` with idle observers until opened, and `ResizeObserver` fires once on open and on pane resize.
-- **Improved scroll ergonomics:** Capping expanded tool inputs and outputs to `220px` substantially reduces layout height spikes in `Virtuoso` (`History`) and long `TranscriptView` sessions, avoiding huge multi-thousand-pixel DOM expansions on `Expand all`.
+- **Improved scroll ergonomics:** Capping expanded tool inputs and outputs to `220px` substantially reduces layout height spikes in `Virtuoso` (`History`) and long `TranscriptView` sessions, avoiding huge multi-thousand-pixel DOM expansions when inspecting multiple verbose tool calls.
 
 ## Rollout and Data Migration
 
