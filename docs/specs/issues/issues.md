@@ -47,3 +47,4 @@
 | ISS.43 | Fixed | [Inconsistent card timing, verbose subagent header metadata, and fragmented date/time/duration formatting across UI views](web-ui-time-and-metadata-consistency/problem.md) |
 | ISS.44 | Canceled | [Inconsistent icons and verbose status and badge labels in `subfleet watch`](watch-tui-icons-and-labels/problem.md) (`subfleet watch` removal planned as [`RM27`](../../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor)) |
 | ISS.45 | Fixed | [Unprioritized single-line truncation crushes workflow labels and primary metadata behind free-text previews](web-information-display-priority/problem.md) |
+| ISS.46 | Open | [Main Chat mixes child subagent workflow transitions into the parent stream, overloads entity icons, and formats delegation and wait rows inconsistently](web-timeline-event-taxonomy-and-session-boundaries/problem.md) |
