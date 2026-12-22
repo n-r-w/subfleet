@@ -45,3 +45,4 @@
 | ISS.41 | Open | [Artificial host image limits and Web Workbench image attachment UI defects](web-image-limits-and-attachment-ux/problem.md) |
 | ISS.42 | Open | [`TaskLifecycleRecovery.test.tsx` intermittently fails on `Stop & Delete` button loading state](web-task-lifecycle-recovery-test-flake/problem.md) |
 | ISS.43 | Open | [Inconsistent card timing, verbose subagent header metadata, and fragmented date/time/duration formatting across UI views](web-ui-time-and-metadata-consistency/problem.md) |
+| ISS.44 | Open | [Inconsistent icons and verbose status and badge labels in `subfleet watch`](watch-tui-icons-and-labels/problem.md) |

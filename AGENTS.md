@@ -18,11 +18,10 @@ Write for the reader's task:
 1. `docs/terms.md`: domain glossary
 2. `docs/arch.md`: architecture overview (keep it high-level)
 3. `docs/artefacts/`: various artefacts (external research, etc.)
-4. `docs/roadmap.md`: project roadmap. MUST keep up to date.
+4. `docs/roadmap.md`: project roadmap for planned and implemented features and structural refactorings. Keep up to date.
 5. `docs/specs/features/`: features
-6. `docs/specs/issues/`: issues. `docs/specs/issues/issues.md` contains list of all issues with status, keep up to date.
+6. `docs/specs/issues/`: defects and UI or behavioral inconsistencies. `docs/specs/issues/issues.md` lists all issues with status; keep up to date.
 7. `docs/guidelines/`: user and developer guidelines
-8. `docs/tech-debt.md`: technical debt
 
 For regular features and issues:
 1. `docs/specs/{features or issues}/{feature/issue name}/problem.md`: problem statement and user story
