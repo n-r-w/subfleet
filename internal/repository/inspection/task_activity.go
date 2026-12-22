@@ -147,6 +147,7 @@ func taskSlice(
 ) (_ webmonitor.ActivityPage, err error) {
 	const query = `SELECT a.cursor,a.session_id,a.seq,coalesce(x.prompt_number,a.prompt_number),
  coalesce(a.phase,m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
+ coalesce(started_act.created_at_ms,call_start.created_at_ms),
  ` + "coalesce(m.outcome," + settlementOutcome + `),
  case when m.outcome='stopped' then 'user' else json_extract(x.payload_json,'$.stopped_by') end,
  m.id,coalesce(o.physical_cwd,''),coalesce(t.attempt_id,m.attempt_id,0),
@@ -168,6 +169,7 @@ func taskSlice(
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
  LEFT JOIN managed_events m ON m.id=a.managed_event` + nativeStartJoin + `
+ LEFT JOIN session_activity started_act ON started_act.managed_event=started.id
  LEFT JOIN orchestrators o ON o.id=m.owner
  LEFT JOIN managed_attempts i ON i.owner=m.owner AND i.id=m.attempt_id
  LEFT JOIN managed_operations op ON m.kind='` + string(execution.TurnSteered) + `'
@@ -176,6 +178,8 @@ func taskSlice(
  AND g.attempt_id=m.attempt_id AND g.item_id=m.item_id
  LEFT JOIN managed_messages msg ON msg.owner=g.owner AND msg.id=g.message_id
  LEFT JOIN managed_calls t ON t.id=a.call_id
+ LEFT JOIN session_activity call_start ON call_start.call_id=a.call_id AND call_start.phase='tool_call'
+ AND a.phase='tool_result' AND t.tool NOT IN ` + verifiedTools + `
  LEFT JOIN session_activity eff ON ` + workflowEffectPosition + ` AND eff.phase='tool_effect'
  LEFT JOIN managed_calls w ON w.id=eff.call_id AND w.target_id=a.run_id AND w.owner=a.task_id
  WHERE a.task_id=? AND (
@@ -215,13 +219,14 @@ func taskSlice(
 		var images, toolArgs []byte
 		var eventID mo.Option[int64]
 		var ms int64
+		var startedMS sql.NullInt64
 		event, scanErr := eventrow.Scan(
 			rows,
 			&item.Cursor,
 			&item.SessionID, &item.Seq,
 			&item.PromptNumber,
 			&item.Kind,
-			&ms,
+			&ms, &startedMS,
 			&item.Outcome, &item.StoppedBy,
 			&eventID, &item.ManagedCWD,
 			&fact.AttemptID,
@@ -239,7 +244,7 @@ func taskSlice(
 		if scanErr != nil {
 			return webmonitor.ActivityPage{}, fmt.Errorf("scan task activity: %w", scanErr)
 		}
-		item.CreatedAt = time.UnixMilli(ms).UTC()
+		item.CreatedAt, item.CompletedAt = taskActivityTiming(ms, startedMS)
 		item.Workflow = event
 		if len(images) > 0 {
 			if decodeErr := json.Unmarshal(images, &fact.Images); decodeErr != nil {
@@ -272,4 +277,13 @@ func taskSlice(
 		Attempts: attempts,
 		More:     more,
 	}, err
+}
+
+// taskActivityTiming returns an interval only for a result with an observed call start.
+func taskActivityTiming(activityMS int64, startMS sql.NullInt64) (time.Time, mo.Option[time.Time]) {
+	at := time.UnixMilli(activityMS).UTC()
+	if startMS.Valid {
+		return time.UnixMilli(startMS.Int64).UTC(), mo.Some(at)
+	}
+	return at, mo.None[time.Time]()
 }

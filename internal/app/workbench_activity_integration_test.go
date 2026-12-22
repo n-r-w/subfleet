@@ -187,6 +187,7 @@ func checkInstructionHistory(t *testing.T, ctx context.Context, addr string, vie
 	}
 }
 
+// checkActionReplay compares invocation and return frames with the settled snapshot.
 func checkActionReplay(
 	t *testing.T,
 	ctx context.Context,
@@ -235,6 +236,10 @@ func checkActionReplay(
 	}
 	require.Len(t, phases, 2)
 	require.Nil(t, phases[0].Returned)
+	require.Nil(t, phases[0].ReturnedAt)
+	require.NotNil(t, phases[1].ReturnedAt)
+	require.NotNil(t, wait.ReturnedAt)
+	require.False(t, wait.ReturnedAt.Before(wait.InvokedAt))
 	require.Nil(t, phases[0].Targets[0].Outcome)
 	require.Equal(t, *wait, phases[1])
 	// Act by following the verified start into the session's transcript.

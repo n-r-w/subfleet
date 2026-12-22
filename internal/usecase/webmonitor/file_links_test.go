@@ -32,6 +32,7 @@ func fileEntry(kind transcript.EntryKind, body string, args []transcript.ToolArg
 		Hidden:       false,
 		TurnNumber:   1,
 		CreatedAt:    time.Time{},
+		CompletedAt:  mo.None[time.Time](),
 		Settlement:   "",
 		EventKind:    "",
 		Outcome:      "",

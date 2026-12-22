@@ -42,6 +42,7 @@ func mapActionValue(a *delegation.Action) webapi.WebAction {
 		CallerPrompt:    a.CallerPrompt.ToPointer(),
 		Invoked:         a.Invoked,
 		InvokedAt:       a.InvokedAt,
+		ReturnedAt:      a.ReturnedAt.ToPointer(),
 		Effect:          a.Effect.ToPointer(),
 		Returned:        a.Returned.ToPointer(),
 		TargetId:        a.TargetID.ToPointer(),

@@ -74,6 +74,12 @@ func TestTaskOrdering(t *testing.T) {
 		var ids, groups []string
 		for _, card := range page.Tasks {
 			ids = append(ids, card.ID)
+			for _, row := range rows {
+				if row.ID == card.ID {
+					require.Equal(t, row.CreatedAt, card.CreatedAt)
+					break
+				}
+			}
 		}
 		names := make(map[string]string)
 		for _, project := range page.Projects {
@@ -160,6 +166,7 @@ func TestManagedSetupProjection(t *testing.T) {
 		Chat:         mo.Some(item),
 		Cursor:       1,
 		CreatedAt:    time.Time{},
+		CompletedAt:  mo.None[time.Time](),
 		Kind:         execution.EventKind(execution.ToolCall),
 		SessionID:    mo.None[string](),
 		PromptNumber: mo.None[int64](),

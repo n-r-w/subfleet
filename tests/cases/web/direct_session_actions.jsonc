@@ -9,18 +9,33 @@
     {"id":"open","kind":"action","handler":"OpenHistory","request":{"name":"before","request":{"method":"GET","path":"/api/v1/web/stream","raw_query":"session=sf-1","headers":{"Accept":"text/event-stream"}}}},
     {"id":"observed","kind":"action","handler":"ReadHistory","request":{"name":"before","count":2,"event":"transcript_patches"}},
     // Assert complete failure text, filtered display arguments, and an unmatched visible send.
-    {"id":"check-observed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.observed.response}}","mode":"partial","expected":{"frames":[{"id":"1","data":{"actions":{"$absent":true},"patches":[{"op":"append","entry":{"index":0,"hidden":false,"tool_args":[{"key":"to","value":"verify"}],"result":"rejected opaque at revision 4"}}]}},{"id":"2","data":{"actions":{"$absent":true},"patches":[{"op":"append","entry":{"index":1,"hidden":false,"tool_name":"subagent_send"}}]}}]}}},
+    {"id":"check-observed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.observed.response}}","mode":"partial","expected":{"frames":[{"id":"1","data":{"actions":{"$absent":true},"patches":[{"op":"append","entry":{"index":0,"hidden":false,"completed_at":{"$absent":true},"tool_args":[{"key":"to","value":"verify"}],"result":"rejected opaque at revision 4"}}]}},{"id":"2","data":{"actions":{"$absent":true},"patches":[{"op":"append","entry":{"index":1,"hidden":false,"completed_at":{"$absent":true},"tool_name":"subagent_send"}}]}}]}}},
     {"id":"drop","kind":"action","handler":"DisconnectHistory","request":{"name":"before"}},
-    // Arrange an admitted and completed action with no new native event.
-    {"id":"journal","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO managed_calls(id,owner,epoch,tool,caller_session,caller_prompt) VALUES('send-call','nested',0,'subagent_send','sf-1',1); INSERT INTO call_targets(call_id,ordinal,local_id) VALUES('send-call',0,'sf-local'); INSERT INTO session_activity(task_id,caller_id,created_at_ms,call_id,phase) VALUES('orch-1','nested',3,'send-call','tool_call'),('orch-1','nested',4,'send-call','tool_result'); COMMIT;"}},
+    // Arrange an admitted action with no new native event.
+    {"id":"invoked","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO managed_calls(id,owner,epoch,tool,caller_session,caller_prompt) VALUES('send-call','nested',0,'subagent_send','sf-1',1); INSERT INTO call_targets(call_id,ordinal,local_id) VALUES('send-call',0,'sf-local'); INSERT INTO session_activity(task_id,caller_id,created_at_ms,call_id,phase) VALUES('orch-1','nested',3,'send-call','tool_call'); COMMIT;"}},
+    // Act by fetching the session while the verified action is outstanding.
+    {"id":"pending-snapshot","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert a pending action has neither a return position nor a return time.
+    {"id":"check-pending","kind":"verify","handler":"Verify","request":{"actual":"{{steps.pending-snapshot.response.body.history.2.action}}","mode":"partial","expected":{"id":"send-call","returned":{"$absent":true},"returned_at":{"$absent":true}}}},
+    // Arrange the corresponding completed action, still without any new native event.
+    {"id":"journal","kind":"prepare","handler":"ExecSQLite","request":{"sql":"INSERT INTO session_activity(task_id,caller_id,created_at_ms,call_id,phase) VALUES('orch-1','nested',4,'send-call','tool_result');"}},
     // Act by resuming at the prior SSE ID and fetching both snapshot forms.
     {"id":"resume","kind":"action","handler":"OpenHistory","request":{"name":"after","request":{"method":"GET","path":"/api/v1/web/stream","raw_query":"session=sf-1","headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.observed.response.frames.1.id}}"}}}},
     {"id":"replayed","kind":"action","handler":"ReadHistory","request":{"name":"after","count":1,"event":"transcript_patches"}},
     {"id":"snapshot","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
     // Assert the persisted action is the same in the snapshot and replay, and the native entry is retracted.
     {"id":"check-replay","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replayed.response}}","mode":"partial","expected":{"frames":[{"id":"2","data":{"seq":2,"patches":[{"op":"update","entry":{"index":1,"hidden":true}}],"actions":["{{steps.snapshot.response.body.history.2.action}}"]}}]}}},
-    {"id":"check-action","kind":"verify","handler":"Verify","request":{"actual":"{{steps.snapshot.response.body.history.2.action}}","mode":"partial","expected":{"id":"send-call","tool":"subagent_send","returned":4,"targets":[{"local_id":"sf-local"}]}}},
-    {"id":"raw","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events"}}
+    {"id":"check-action","kind":"verify","handler":"Verify","request":{"actual":"{{steps.snapshot.response.body.history.2.action}}","mode":"partial","expected":{"id":"send-call","tool":"subagent_send","returned":4,"returned_at":{"$same_instant":"1970-01-01T00:00:00.004Z"},"targets":[{"local_id":"sf-local"}]}}},
+    {"id":"raw","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events"}},
+    // Arrange a paired native tool invocation after the earlier unmatched entries.
+    {"id":"paired-tool","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO session_events VALUES('sf-1',3,1,'output','{\"kind\":\"tool_call\",\"tool\":\"bash\",\"tool_id\":\"shell\"}',1000),('sf-1',4,1,'output','{\"kind\":\"tool_result\",\"tool_id\":\"shell\",\"text\":\"done\"}',3000); UPDATE sessions SET last_event_seq=4 WHERE id='sf-1'; INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES('orch-1','orch-1','sf-1',3),('orch-1','orch-1','sf-1',4); COMMIT;"}},
+    // Act by replaying the tool from its invocation and reading the settled transcript.
+    {"id":"open-paired","kind":"action","handler":"OpenHistory","request":{"name":"paired","request":{"method":"GET","path":"/api/v1/web/stream","raw_query":"session=sf-1&after_seq=2","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"paired-replay","kind":"action","handler":"ReadHistory","request":{"name":"paired","count":2,"event":"transcript_patches","match":{"data":{"actions":{"$absent":true}}}}},
+    {"id":"paired-snapshot","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert the pending frame has no completion time and the settled frame matches the snapshot.
+    {"id":"check-paired-replay","kind":"verify","handler":"Verify","request":{"actual":"{{steps.paired-replay.response}}","mode":"partial","expected":{"frames":[{"id":"3","data":{"patches":[{"op":"append","entry":{"index":2,"tool_state":"pending","completed_at":{"$absent":true}}}]}},{"id":"4","data":{"patches":[{"op":"update","entry":"{{steps.paired-snapshot.response.body.entries.2}}"}]}}]}}},
+    {"id":"check-paired-snapshot","kind":"verify","handler":"Verify","request":{"actual":"{{steps.paired-snapshot.response.body.entries.2}}","mode":"partial","expected":{"tool_name":"bash","tool_state":"succeeded","created_at":{"$same_instant":"1970-01-01T00:00:01Z"},"completed_at":{"$same_instant":"1970-01-01T00:00:03Z"}}}}
   ],
   // Assert the raw Operator API retained all original arguments and the full failure text.
   "assert":{"code":"OK","response_from_step":"raw","response_mode":"partial","response":{"status":200,"body":[{"seq":1,"payload":{"args":{"run_id":"opaque","revision":4,"orchestrator_token":"fixture-token","to":"verify"},"text":"rejected opaque at revision 4"}},{"seq":2}]}}

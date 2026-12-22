@@ -157,6 +157,7 @@ type Entry struct {
 	Hidden       bool                                // Hidden hides redundant tool rows suppressed by a workflow card.
 	TurnNumber   int64                               // Containing prompt number.
 	CreatedAt    time.Time                           // CreatedAt is the timestamp of the originating history event.
+	CompletedAt  mo.Option[time.Time]                // CompletedAt is the result time when the tool call start is known.
 	Settlement   string                              // Settlement annotates stopped prompts (interrupted or canceled).
 	EventKind    execution.EventKind                 // EventKind preserves the originating history event kind.
 	Outcome      execution.Outcome                   // Outcome records the turn outcome on TurnFinished entries.

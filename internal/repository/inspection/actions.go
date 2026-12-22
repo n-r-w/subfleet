@@ -89,6 +89,7 @@ func actionAt(action delegation.Action, cursor int64) delegation.Action {
 	}
 	if action.Returned.OrEmpty() > cursor {
 		action.Returned = mo.None[int64]()
+		action.ReturnedAt = mo.None[time.Time]()
 		action.Diagnostic = mo.None[string]()
 		action.TimedOut = mo.None[bool]()
 		action.Canceled = false
@@ -108,7 +109,7 @@ func actionAt(action delegation.Action, cursor int64) delegation.Action {
 // selected is a fixed ID lookup, either the current page or the acting session.
 func readActions(ctx context.Context, tx *sql.Tx, selected string, args ...any) (_ []delegation.Action, err error) {
 	const query = `SELECT t.id,t.owner,t.tool,t.caller_session,coalesce(t.caller_attempt,t.attempt_id),t.caller_prompt,
- i.cursor,i.created_at_ms,e.cursor,r.cursor,t.target_id,s.local_session_id,t.target_attempt,
+ i.cursor,i.created_at_ms,e.cursor,r.cursor,r.created_at_ms,t.target_id,s.local_session_id,t.target_attempt,
  x.prompt_number,x.seq,h.cursor,
  t.timeout_ns,t.timed_out,t.canceled,r.diagnostic,
  g.local_id,g.session_id,g.attempt,g.outcome,g.stopped_by,g.diagnostic,coalesce(g.inactive,0)
@@ -134,6 +135,7 @@ func readActions(ctx context.Context, tx *sql.Tx, selected string, args ...any) 
 		var target delegation.Target
 		var local mo.Option[string]
 		var ms int64
+		var returnedMS sql.NullInt64
 		if err = rows.Scan(
 			&a.ID,
 			&a.Owner,
@@ -145,6 +147,7 @@ func readActions(ctx context.Context, tx *sql.Tx, selected string, args ...any) 
 			&ms,
 			&a.Effect,
 			&a.Returned,
+			&returnedMS,
 			&a.TargetID,
 			&a.TargetLocalID,
 			&a.TargetAttempt,
@@ -167,6 +170,7 @@ func readActions(ctx context.Context, tx *sql.Tx, selected string, args ...any) 
 		}
 		if len(actions) == 0 || actions[len(actions)-1].ID != a.ID {
 			a.InvokedAt = time.UnixMilli(ms).UTC()
+			a.ReturnedAt = mo.TupleToOption(time.UnixMilli(returnedMS.Int64).UTC(), returnedMS.Valid)
 			actions = append(actions, a)
 		}
 		if id, ok := local.Get(); ok {

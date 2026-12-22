@@ -125,6 +125,8 @@ type Task struct {
 	Project TaskProject
 	// ActiveCount is the number of currently active sessions in the task.
 	ActiveCount int
+	// CreatedAt is when the chat or standalone workflow run was created.
+	CreatedAt time.Time
 	// LatestActivityAt is the timestamp of the most recent recorded activity.
 	LatestActivityAt time.Time
 	// Workflow holds the active or latest workflow summary when present.
@@ -190,8 +192,10 @@ type TaskActivity struct {
 	Chat mo.Option[chat.Item]
 	// Cursor is the global monotonic timeline cursor.
 	Cursor int64
-	// CreatedAt is when the activity occurred.
+	// CreatedAt is when the activity occurred, or when a paired tool call started.
 	CreatedAt time.Time
+	// CompletedAt is the result time when the tool call start is known.
+	CompletedAt mo.Option[time.Time]
 	// Kind classifies the event type.
 	Kind execution.EventKind
 	// SessionID identifies the originating session when session-scoped.

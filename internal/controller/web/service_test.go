@@ -59,6 +59,7 @@ func makeTranscriptEntry(index int, kind, status string, now time.Time) Transcri
 		Hidden:       false,
 		TurnNumber:   1,
 		CreatedAt:    now,
+		CompletedAt:  mo.None[time.Time](),
 		Settlement:   "",
 		EventKind:    "",
 		Outcome:      "",

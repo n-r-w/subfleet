@@ -55,6 +55,7 @@ func (s *Service) taskActivity(taskID string, row *ActivityRow) webcontroller.Ta
 		Chat:         row.Chat,
 		Cursor:       row.Cursor,
 		CreatedAt:    row.CreatedAt,
+		CompletedAt:  row.CompletedAt,
 		Kind:         row.Kind,
 		SessionID:    row.SessionID,
 		PromptNumber: row.PromptNumber,

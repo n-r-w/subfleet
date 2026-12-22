@@ -526,6 +526,7 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 		Hidden:       false,
 		TurnNumber:   2,
 		CreatedAt:    now,
+		CompletedAt:  mo.Some(now.Add(time.Second)),
 		Settlement:   transcript.SettlementInterrupted,
 		EventKind:    execution.Output,
 		Outcome:      execution.Stopped,
@@ -578,6 +579,7 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 
 	// Assert all nested slices, options, and fields survived losslessly.
 	require.Equal(t, 4, mapped.Index)
+	require.Equal(t, src.CompletedAt, mapped.CompletedAt)
 	require.Equal(
 		t,
 		[]webcontroller.TranscriptToolArgument{{Key: "mode", Value: "all", FileLinks: nil}},

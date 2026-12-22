@@ -731,6 +731,8 @@ model WebTask {
   project: WebTaskProject;
   status: "external" | "created" | "working" | "failed" | "finished";
   active_count: integer;
+  /** When the chat or standalone workflow run was created. */
+  created_at: utcDateTime;
   latest_activity_at: utcDateTime;
   workflow?: WebTaskWorkflow;
 }
@@ -1357,6 +1359,8 @@ model WebAction {
   invoked_at: utcDateTime;
   effect?: int64;
   returned?: int64;
+  /** When the action returned, if its return is visible at this cursor. */
+  returned_at?: utcDateTime;
   target_id?: string;
   target_attempt?: int64;
   target_prompt?: int64;
@@ -1376,7 +1380,10 @@ model WebTaskActivity {
   stopped_by?: string;
   chat?: WebChatItem;
   cursor: int64;
+  /** When the activity occurred, or when the call began for a paired tool result. */
   created_at: utcDateTime;
+  /** When a tool result arrived, if its call start is known. */
+  completed_at?: utcDateTime;
   kind: string;
   session_id?: string;
   prompt_number?: int64;
@@ -1728,6 +1735,8 @@ model TranscriptEntry {
   hidden: boolean;
   turn_number: int64;
   created_at: utcDateTime;
+  /** When a tool result arrived, if its call start is known. */
+  completed_at?: utcDateTime;
   status: TranscriptEntryStatus;
   settlement?: TranscriptSettlement;
   event_kind?: string;

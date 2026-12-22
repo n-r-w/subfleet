@@ -58,6 +58,7 @@ func (s *Service) mapTranscriptEntry(
 		Hidden:       entry.Hidden,
 		TurnNumber:   entry.TurnNumber,
 		CreatedAt:    entry.CreatedAt,
+		CompletedAt:  entry.CompletedAt,
 		Settlement:   entry.Settlement,
 		EventKind:    string(entry.EventKind),
 		Outcome:      string(entry.Outcome),

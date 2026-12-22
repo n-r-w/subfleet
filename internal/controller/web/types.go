@@ -391,6 +391,8 @@ type TranscriptEntry struct {
 	TurnNumber int64
 	// CreatedAt is when the entry was recorded.
 	CreatedAt time.Time
+	// CompletedAt is the result time when the tool call start is known.
+	CompletedAt mo.Option[time.Time]
 	// Settlement describes how a tool call or turn settled.
 	Settlement string
 	// EventKind is the underlying durable event kind when present.

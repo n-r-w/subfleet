@@ -15,11 +15,11 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
-// nativeStartJoin recovers missing result fields from the same observation within its owning attempt.
+// nativeStartJoin finds the preceding tool call for a result within its owning attempt.
 const nativeStartJoin = `
  LEFT JOIN managed_events started ON started.id=(
  SELECT s.id FROM managed_events s WHERE m.kind='tool_result' AND m.tool_id IS NOT NULL
- AND (m.tool IS NULL OR m.tool_server IS NULL OR m.tool_args IS NULL)
+ AND s.id < m.id
  AND s.owner=m.owner AND s.attempt_id=m.attempt_id AND s.kind='tool_call' AND s.tool_id=m.tool_id
  ORDER BY s.id DESC LIMIT 1)`
 

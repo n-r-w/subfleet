@@ -2866,6 +2866,10 @@ components:
         created_at:
           type: string
           format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          description: When a tool result arrived, if its call start is known.
         status:
           $ref: '#/components/schemas/TranscriptEntryStatus'
         settlement:
@@ -3227,6 +3231,10 @@ components:
         returned:
           type: integer
           format: int64
+        returned_at:
+          type: string
+          format: date-time
+          description: When the action returned, if its return is visible at this cursor.
         target_id:
           type: string
         target_attempt:
@@ -4523,6 +4531,7 @@ components:
         - project
         - status
         - active_count
+        - created_at
         - latest_activity_at
       properties:
         archived:
@@ -4565,6 +4574,10 @@ components:
             - finished
         active_count:
           type: integer
+        created_at:
+          type: string
+          format: date-time
+          description: When the chat or standalone workflow run was created.
         latest_activity_at:
           type: string
           format: date-time
@@ -4593,6 +4606,11 @@ components:
         created_at:
           type: string
           format: date-time
+          description: When the activity occurred, or when the call began for a paired tool result.
+        completed_at:
+          type: string
+          format: date-time
+          description: When a tool result arrived, if its call start is known.
         kind:
           type: string
         session_id:

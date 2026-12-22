@@ -218,6 +218,7 @@ func taskCard(row *TaskRow) web.Task {
 		PhysicalCWD:      mo.EmptyableToOption(row.PhysicalCWD),
 		Project:          project,
 		ActiveCount:      row.ActiveCount,
+		CreatedAt:        row.CreatedAt,
 		LatestActivityAt: row.LatestActivityAt,
 		Workflow:         mo.TupleToOption(taskWorkflow(&current), ok),
 	}

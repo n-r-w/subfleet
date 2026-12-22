@@ -370,8 +370,11 @@ func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
 	c1.ToolName = mo.Some("first")
 	c1.ToolCallID = mo.Some("shared-id")
 	c1.ToolSubject = mo.Some("cmd-1")
+	// Act by observing the first call before any result.
 	r1 := p.Apply(makeEvent(1, 1, execution.Output, ts, c1))
+	// Assert the pending entry has no completion time.
 	require.Len(t, r1.Patches, 1)
+	require.True(t, r1.Patches[0].Entry.CompletedAt.IsNone())
 	require.Equal(t, ToolPending, r1.Patches[0].Entry.ToolState)
 	require.Equal(t, "first", r1.Patches[0].Entry.ToolName)
 
@@ -387,14 +390,15 @@ func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
 	res1.ToolCallID = mo.Some("shared-id")
 	res1.Failed = mo.Some(true)
 	res1.Text = mo.Some("boom")
-	out1 := p.Apply(makeEvent(3, 1, execution.Output, ts, res1))
+	completed := ts.Add(time.Second)
+	out1 := p.Apply(makeEvent(3, 1, execution.Output, completed, res1))
 
 	res2 := emptyFacts()
 	res2.OutputKind = mo.Some(execution.ToolResult)
 	res2.ToolCallID = mo.Some("shared-id")
 	res2.Failed = mo.Some(false)
 	res2.Text = mo.Some("ok output")
-	out2 := p.Apply(makeEvent(4, 2, execution.Output, ts, res2))
+	out2 := p.Apply(makeEvent(4, 2, execution.Output, completed, res2))
 
 	// Assert each result updated its matching turn's entry in place and preserved original ToolName.
 	require.Len(t, out1.Patches, 1)
@@ -404,6 +408,8 @@ func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
 	require.Equal(t, ToolFailed, out1.Patches[0].Entry.ToolState)
 	require.Equal(t, StatusFailure, out1.Patches[0].Entry.Status)
 	require.Equal(t, "boom", out1.Patches[0].Entry.Result)
+	require.Equal(t, ts, out1.Patches[0].Entry.CreatedAt)
+	require.Equal(t, mo.Some(completed), out1.Patches[0].Entry.CompletedAt)
 
 	require.Len(t, out2.Patches, 1)
 	require.Equal(t, PatchUpdate, out2.Patches[0].Op)
@@ -413,4 +419,17 @@ func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
 	require.Equal(t, StatusSuccess, out2.Patches[0].Entry.Status)
 	require.Equal(t, "ok output", out2.Patches[0].Entry.Detail)
 	require.Empty(t, out2.Patches[0].Entry.Result)
+
+	// Act by correcting the paired result and observing an orphan result with the same ID in a third turn.
+	corrected := completed.Add(time.Second)
+	pairedCorrection := p.Apply(makeEvent(5, 2, execution.Output, corrected, res1))
+	orphan := p.Apply(makeEvent(6, 3, execution.Output, completed, res2))
+	orphanCorrection := p.Apply(makeEvent(7, 3, execution.Output, corrected, res1))
+	// Assert only the paired correction has a completion time; neither correction moves the entry start.
+	require.Equal(t, ts, pairedCorrection.Patches[0].Entry.CreatedAt)
+	require.Equal(t, mo.Some(corrected), pairedCorrection.Patches[0].Entry.CompletedAt)
+	require.True(t, orphan.Patches[0].Entry.CompletedAt.IsNone())
+	require.Equal(t, PatchUpdate, orphanCorrection.Patches[0].Op)
+	require.Equal(t, completed, orphanCorrection.Patches[0].Entry.CreatedAt)
+	require.True(t, orphanCorrection.Patches[0].Entry.CompletedAt.IsNone())
 }

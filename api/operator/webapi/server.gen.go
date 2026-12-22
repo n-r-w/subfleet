@@ -1294,12 +1294,14 @@ type Sessions struct {
 
 // TranscriptEntry One projected semantic transcript entry.
 type TranscriptEntry struct {
-	CreatedAt time.Time             `json:"created_at"`
-	Detail    *string               `json:"detail,omitempty"`
-	EventKind *string               `json:"event_kind,omitempty"`
-	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
-	Hidden    bool                  `json:"hidden"`
-	Index     int                   `json:"index"`
+	// CompletedAt When a tool result arrived, if its call start is known.
+	CompletedAt *time.Time            `json:"completed_at,omitempty"`
+	CreatedAt   time.Time             `json:"created_at"`
+	Detail      *string               `json:"detail,omitempty"`
+	EventKind   *string               `json:"event_kind,omitempty"`
+	FileLinks   *[]TranscriptFileLink `json:"file_links,omitempty"`
+	Hidden      bool                  `json:"hidden"`
+	Index       int                   `json:"index"`
 
 	// Kind Semantic category of a projected transcript entry.
 	Kind    TranscriptEntryKind `json:"kind"`
@@ -1452,14 +1454,17 @@ type WebAction struct {
 	CallerSessionId *string `json:"caller_session_id,omitempty"`
 
 	// Canceled True when the caller canceled the call without a failure.
-	Canceled       *bool             `json:"canceled,omitempty"`
-	Diagnostic     *string           `json:"diagnostic,omitempty"`
-	Effect         *int64            `json:"effect,omitempty"`
-	Id             string            `json:"id"`
-	Invoked        int64             `json:"invoked"`
-	InvokedAt      time.Time         `json:"invoked_at"`
-	Owner          string            `json:"owner"`
-	Returned       *int64            `json:"returned,omitempty"`
+	Canceled   *bool     `json:"canceled,omitempty"`
+	Diagnostic *string   `json:"diagnostic,omitempty"`
+	Effect     *int64    `json:"effect,omitempty"`
+	Id         string    `json:"id"`
+	Invoked    int64     `json:"invoked"`
+	InvokedAt  time.Time `json:"invoked_at"`
+	Owner      string    `json:"owner"`
+	Returned   *int64    `json:"returned,omitempty"`
+
+	// ReturnedAt When the action returned, if its return is visible at this cursor.
+	ReturnedAt     *time.Time        `json:"returned_at,omitempty"`
 	TargetAttempt  *int64            `json:"target_attempt,omitempty"`
 	TargetCursor   *int64            `json:"target_cursor,omitempty"`
 	TargetId       *string           `json:"target_id,omitempty"`
@@ -2112,10 +2117,13 @@ type WebStreamTranscriptPatches struct {
 
 // WebTask External means observation only, never a claim about the external client's availability or completion.
 type WebTask struct {
-	ActiveCount      int            `json:"active_count"`
-	Archived         bool           `json:"archived"`
-	ArchivedAt       *time.Time     `json:"archived_at,omitempty"`
-	Configuration    *string        `json:"configuration,omitempty"`
+	ActiveCount   int        `json:"active_count"`
+	Archived      bool       `json:"archived"`
+	ArchivedAt    *time.Time `json:"archived_at,omitempty"`
+	Configuration *string    `json:"configuration,omitempty"`
+
+	// CreatedAt When the chat or standalone workflow run was created.
+	CreatedAt        time.Time      `json:"created_at"`
 	Cwd              *string        `json:"cwd,omitempty"`
 	Id               string         `json:"id"`
 	Initiator        *string        `json:"initiator,omitempty"`
@@ -2144,9 +2152,14 @@ type WebTaskActivity struct {
 	Action *WebAction `json:"action,omitempty"`
 
 	// Chat Stable item coordinates within a managed attempt. A full update replaces prior deltas.
-	Chat      *WebChatItem `json:"chat,omitempty"`
-	CreatedAt time.Time    `json:"created_at"`
-	Cursor    int64        `json:"cursor"`
+	Chat *WebChatItem `json:"chat,omitempty"`
+
+	// CompletedAt When a tool result arrived, if its call start is known.
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+
+	// CreatedAt When the activity occurred, or when the call began for a paired tool result.
+	CreatedAt time.Time `json:"created_at"`
+	Cursor    int64     `json:"cursor"`
 
 	// Hidden Server-side visibility decision; hidden items retain their cursor for pagination.
 	Hidden *bool  `json:"hidden,omitempty"`

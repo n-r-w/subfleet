@@ -60,7 +60,8 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 		Seq:          mo.None[int64](),
 		Chat:         mo.None[chat.Item](),
 		Cursor:       14,
-		CreatedAt:    time.Unix(1, 0),
+		CreatedAt:    time.Unix(1, 0).UTC(),
+		CompletedAt:  mo.Some(time.Unix(2, 0).UTC()),
 		Kind:         execution.EventKind(execution.ToolResult),
 		SessionID:    mo.None[string](),
 		PromptNumber: mo.None[int64](),
@@ -90,6 +91,7 @@ func TestTaskActivitySubagentFrame(t *testing.T) {
 
 	// Assert resume identity and payload parity without leaking raw setup contents.
 	require.Contains(t, string(frame), "id: 14\nevent: task_activity\ndata: "+string(snapshot))
+	require.Contains(t, string(snapshot), `"completed_at":"1970-01-01T00:00:02Z"`)
 	require.Contains(t, string(snapshot), `"init_subagents":[{"description":"Writes code","name":"coder"}]`)
 	require.NotContains(t, string(snapshot), "fixture-secret")
 }

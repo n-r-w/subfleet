@@ -32,6 +32,10 @@ func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled
 	meta := entryMeta{}
 	if update {
 		entry, meta = p.entries[index], p.meta[index]
+		// Corrections to orphan results still lack an observed call start.
+		if entry.ToolState == ToolPending || entry.CompletedAt.IsSome() {
+			entry.CompletedAt = mo.Some(ev.CreatedAt)
+		}
 	}
 	// The result may supply the first canonical identity; don't let a later unqualified label overwrite it.
 	if entry.ToolServer == "" || facts.ToolServer.IsSome() {

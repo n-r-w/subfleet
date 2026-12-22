@@ -83,6 +83,20 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	// Act by decoding the embedded OpenAPI specification.
 	require.NoError(t, yaml.Unmarshal(historySpec, &contract))
 
+	// Assert entity creation is required and elapsed operations expose optional date-time endpoints.
+	task := contract.Components.Schemas["WebTask"]
+	require.Contains(t, task.Required, "created_at")
+	require.Equal(t, "date-time", task.Properties["created_at"].Format)
+	for model, field := range map[string]string{
+		"TranscriptEntry": "completed_at",
+		"WebTaskActivity": "completed_at",
+		"WebAction":       "returned_at",
+	} {
+		schema := contract.Components.Schemas[model]
+		require.Equal(t, "date-time", schema.Properties[field].Format, model)
+		require.NotContains(t, schema.Required, field, model)
+	}
+
 	// Assert reload tag and all Web Monitoring endpoints exist with expected tags and status codes.
 	reloadOp := contract.Paths["/api/v1/reload"].Post
 	require.NotNil(t, reloadOp)

@@ -168,6 +168,7 @@ func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 		Hidden:       e.Hidden,
 		TurnNumber:   e.TurnNumber,
 		CreatedAt:    e.CreatedAt,
+		CompletedAt:  e.CompletedAt.ToPointer(),
 		Status:       webapi.TranscriptEntryStatus(e.Status),
 		Settlement:   settlement,
 		EventKind:    optionalStringPtr(e.EventKind),

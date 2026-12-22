@@ -149,8 +149,12 @@ func TestManagedToolProjection(t *testing.T) {
 	require.Len(t, all.Timeline, 8)
 	require.Equal(t, "schema", all.Timeline[4].Chat.MustGet().ToolID)
 	require.Empty(t, all.Timeline[4].Chat.MustGet().Diagnostic)
+	require.Equal(t, time.UnixMilli(6).UTC(), all.Timeline[4].CreatedAt)
+	require.True(t, all.Timeline[4].CompletedAt.IsNone())
 	require.True(t, all.Timeline[1].Hidden)
 	require.Equal(t, "unobserved rejection", all.Timeline[3].Chat.MustGet().Diagnostic)
+	require.Equal(t, time.UnixMilli(5).UTC(), all.Timeline[3].CreatedAt)
+	require.Equal(t, mo.Some(time.UnixMilli(6).UTC()), all.Timeline[3].CompletedAt)
 	require.False(t, all.Timeline[3].Hidden)
 	require.NoError(t, pageErr)
 	require.False(t, gap)
@@ -161,7 +165,7 @@ func TestManagedToolProjection(t *testing.T) {
  id,owner,attempt_id,kind,item_id,tool_id,tool_server,tool,body,tool_output,tool_subject,tool_args)
  VALUES(9,'managed',1,'tool_call','search','search','subfleet','workflow_find','',NULL,'/old','{"cwd":"/old"}'),
  (11,'managed',1,'tool_result','search','search','subfleet','workflow_find','raw envelope','{"runs":[]}',NULL,'{}');
- INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',11,9),('managed',11,11);`
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',11,9),('managed',12,11);`
 	_, err = writer.ExecContext(ctx, read)
 	require.NoError(t, err)
 
@@ -177,6 +181,8 @@ func TestManagedToolProjection(t *testing.T) {
 	require.Len(t, parsed.JSON200.Timeline, 1)
 	result := parsed.JSON200.Timeline[0]
 	require.NotNil(t, result.Chat)
+	require.Equal(t, time.UnixMilli(11).UTC(), result.CreatedAt)
+	require.Equal(t, new(time.UnixMilli(12).UTC()), result.CompletedAt)
 	require.Equal(t, new("subfleet"), result.Chat.ToolServer)
 	require.Equal(t, new(false), result.Chat.ToolFailed)
 	require.NotNil(t, result.WorkflowCall)
@@ -228,6 +234,36 @@ func TestManagedToolProjection(t *testing.T) {
 	require.Equal(t, native.Cursor, updated.Cursor)
 	require.Equal(t, "delayed operator rejection", updated.Chat.MustGet().Diagnostic)
 	require.True(t, nextManagedActivity(t, ctx, stream).Hidden)
+
+	// Arrange a regular tool with no Subfleet identity and a result on its own page.
+	const regular = `INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool,tool_args)
+ VALUES(13,'managed',1,'tool_call','shell','shell','bash','{}'),
+ (14,'managed',1,'tool_result','shell','shell','bash','{}');
+ INSERT INTO session_activity(task_id,created_at_ms,managed_event) VALUES('managed',15,13),('managed',16,14);`
+	_, err = writer.ExecContext(ctx, regular)
+	require.NoError(t, err)
+	source.CallCommitted("managed")
+	// Act by reading both stream phases.
+	call := nextManagedActivity(t, ctx, stream)
+	settled := nextManagedActivity(t, ctx, stream)
+	// Assert the result supplies both ends of the span and the invocation has no completion time.
+	require.Equal(t, "bash", call.Chat.MustGet().Tool)
+	require.True(t, call.CompletedAt.IsNone())
+	require.Equal(t, call.CreatedAt, settled.CreatedAt)
+	require.Equal(t, time.UnixMilli(15).UTC(), settled.CreatedAt)
+	require.Equal(t, mo.Some(time.UnixMilli(16).UTC()), settled.CompletedAt)
+	for _, limit := range []int{1, 2} {
+		// Act by paging the result with and without its invocation row.
+		page, pageErr := monitor.GetTask(ctx, web.TaskQuery{
+			ID:     "managed",
+			Limit:  limit,
+			Before: mo.None[int64](),
+		})
+		// Assert the snapshot is identical to the streamed result regardless of page size.
+		require.NoError(t, pageErr)
+		require.Len(t, page.Timeline, limit)
+		require.Equal(t, settled, page.Timeline[limit-1])
+	}
 }
 
 // nextManagedActivity ignores notification-only frames while collecting task activity.

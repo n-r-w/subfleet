@@ -156,6 +156,7 @@ func mapTask(task *Task) webapi.WebTask {
 		PhysicalCwd:      task.PhysicalCWD.ToPointer(),
 		Project:          mapTaskProject(task.Project),
 		ActiveCount:      task.ActiveCount,
+		CreatedAt:        task.CreatedAt,
 		LatestActivityAt: task.LatestActivityAt,
 		Workflow:         run,
 	}
@@ -221,6 +222,7 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 		Cursor:       item.Cursor,
 		Kind:         string(item.Kind),
 		CreatedAt:    item.CreatedAt,
+		CompletedAt:  item.CompletedAt.ToPointer(),
 		SessionId:    item.SessionID.ToPointer(),
 		PromptNumber: item.PromptNumber.ToPointer(),
 		Outcome:      mapOutcome(item.Outcome),

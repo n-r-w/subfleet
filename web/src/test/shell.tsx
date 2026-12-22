@@ -86,6 +86,7 @@ export const task = {
   project: ALPHA_PROJECT,
   waiting: false,
   active_count: 0,
+  created_at: PRIOR_DAY_ISO,
   latest_activity_at: PRIOR_DAY_ISO,
 };
 export const page = {

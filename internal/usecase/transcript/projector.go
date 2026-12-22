@@ -261,6 +261,7 @@ func newEntry(
 		Hidden:       false,
 		TurnNumber:   turnNumber,
 		CreatedAt:    createdAt,
+		CompletedAt:  mo.None[time.Time](),
 		Settlement:   "",
 		EventKind:    eventKind,
 		Outcome:      "",

@@ -1066,6 +1066,11 @@ export interface components {
             turn_number: number;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description When a tool result arrived, if its call start is known.
+             */
+            completed_at?: string;
             status: components["schemas"]["TranscriptEntryStatus"];
             settlement?: components["schemas"]["TranscriptSettlement"];
             event_kind?: string;
@@ -1211,6 +1216,11 @@ export interface components {
             effect?: number;
             /** Format: int64 */
             returned?: number;
+            /**
+             * Format: date-time
+             * @description When the action returned, if its return is visible at this cursor.
+             */
+            returned_at?: string;
             target_id?: string;
             /** Format: int64 */
             target_attempt?: number;
@@ -1784,6 +1794,11 @@ export interface components {
             /** @enum {string} */
             status: "external" | "created" | "working" | "failed" | "finished";
             active_count: number;
+            /**
+             * Format: date-time
+             * @description When the chat or standalone workflow run was created.
+             */
+            created_at: string;
             /** Format: date-time */
             latest_activity_at: string;
             workflow?: components["schemas"]["WebTaskWorkflow"];
@@ -1796,8 +1811,16 @@ export interface components {
             chat?: components["schemas"]["WebChatItem"];
             /** Format: int64 */
             cursor: number;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the activity occurred, or when the call began for a paired tool result.
+             */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description When a tool result arrived, if its call start is known.
+             */
+            completed_at?: string;
             kind: string;
             session_id?: string;
             /** Format: int64 */

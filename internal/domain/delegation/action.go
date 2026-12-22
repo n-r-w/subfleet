@@ -31,6 +31,8 @@ type Action struct {
 	InvokedAt time.Time
 	// Effect and Returned record the history sequence positions for the committed effect and tool return.
 	Effect, Returned mo.Option[int64]
+	// ReturnedAt is the timestamp of the tool return, when visible.
+	ReturnedAt mo.Option[time.Time]
 	// TargetID holds the global ID of the targeted session for start or send actions.
 	TargetID mo.Option[string]
 	// TargetLocalID is the caller-visible ID of the resolved target.

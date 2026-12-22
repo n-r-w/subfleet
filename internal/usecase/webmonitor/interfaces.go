@@ -122,7 +122,8 @@ type ActivityRow struct {
 	Seq          mo.Option[int64]             // Optional underlying session history sequence number.
 	Chat         mo.Option[chat.Item]         // Optional managed chat item payload.
 	Cursor       int64                        // Monotonic task timeline cursor for this event.
-	CreatedAt    time.Time                    // Timestamp when the activity was recorded.
+	CreatedAt    time.Time                    // Activity time, or start of a paired tool call.
+	CompletedAt  mo.Option[time.Time]         // Result time when the tool call start is known.
 	Kind         execution.EventKind          // Execution event kind for the activity.
 	SessionID    mo.Option[string]            // Associated session identifier, when present.
 	PromptNumber mo.Option[int64]             // Prompt turn number associated with the event.
