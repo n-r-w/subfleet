@@ -119,3 +119,12 @@ Consolidate and clarify internal boundaries left after `RM12` while preserving e
 8. **Share verified delegation membership (`FND.38`):** share one definition of the delegation operations producing verified actions across [MCP recording](../internal/usecase/mcp/call.go) and [activity projection](../internal/repository/inspection/actions.go).
 9. **Consolidate repeated Pi identity and idle checks (`FND.41`):** deduplicate ID resolution and cold-qualification checks across [Pi launch](../internal/infra/driver/pi/launch/managed_bridge.go), [managed session](../internal/infra/driver/pi/submission/managed_session.go), and [native state](../internal/infra/driver/pi/submission/get_state.go), keeping the extra saved-history and directory checks.
 10. **Clarify ownership of instruction composition (`FND.43`):** unify where frozen instructions and current guidance are combined across [execution guidance](../internal/usecase/execution/chat_actor.go), [Pi refresh](../internal/infra/driver/pi/launch/managed_bridge.go), and [ACP delivery](../internal/infra/driver/acp/submission/managed.go), keeping native delivery adapter-specific.
+
+## RM27[planned]: Remove `subfleet watch` (`sfw`) terminal monitor
+
+Remove the standalone `subfleet watch` terminal monitor now that Web Workbench covers live session, transcript, workflow, and error monitoring:
+1. Delete the CLI command and launcher (`cmd/subfleet/watch.go`, `scripts/sfw`, and `sfw` install step in `Taskfile.yml`), watch packages (`internal/controller/watch/`, `internal/usecase/watch/`, `internal/config/watch/`, `internal/infra/operatorclient/`, `internal/infra/projectdir/watch/`), and `tests/cases/watch/`.
+2. Remove the TUI-only Go dependencies (`charm.land/bubbletea/v2`, `charm.land/glamour/v2`, and any now-unused transitive packages).
+3. Migrate affected driver and recovery end-to-end assertions in `tests/cases/drivers/` and `tests/cases/recovery/` to query the Operator HTTP API directly.
+4. Audit Operator HTTP endpoints and remove any watch-only endpoints no longer used by Web Workbench, CLI commands, or E2E tests.
+5. Update user and developer documentation to drop `subfleet watch` / `sfw` references and point monitoring instructions to Web Workbench. (Supersedes [ISS.44](specs/issues/watch-tui-icons-and-labels/problem.md) and Section 6 of [ISS.43](specs/issues/web-ui-time-and-metadata-consistency/prd.md).)

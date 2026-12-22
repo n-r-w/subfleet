@@ -5,7 +5,7 @@ This guideline defines the single canonical convention for formatting dates, tim
 ## 1. Single Source of Truth
 
 - **Web UI**: All date, time, and duration formatting must live in one dedicated module (`web/src/utils/time.ts`). Components and hooks must never call `toLocaleString`, `toLocaleDateString`, `toLocaleTimeString`, or hand-assemble elapsed-time strings directly. A unit test guards `web/src/` against direct `toLocale*` calls outside `web/src/utils/time.ts`.
-- **TUI (`subfleet watch`)**: All human-facing timestamp and duration formatting must live in one shared helper (`internal/controller/watch/render/time.go`). Individual renderers must never define ad-hoc `time.Format` layouts or duplicate duration formatting logic.
+- **TUI (`subfleet watch`)**: Deprecated and scheduled for removal in [`RM27`](../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor); Web Workbench is the active human-facing surface. Until removal, any remaining TUI timestamp formatting follows the same atomic formats.
 - **Locale independence**: Visible UI dates and times use fixed English short month names and 24-hour clocks rather than the host or browser locale, so formatting stays consistent across machines and tests.
 
 ## 2. Canonical Atomic Formats
@@ -35,6 +35,7 @@ Dec 21, 18:35, 5h:10m
 
 - **Navigation cards (both left Chats list and right Activity/Subagents list)**:
   - Render entity timing on a dedicated bottom row aligned under the title text (indented past the leading entity icon).
+  - Place active workflow badges inline inside the metadata row on both left Chats cards and right Activity/Subagents cards with single-line ellipsis truncation (preserving full `title` tooltips) so workflow activation and exit never shift vertical card height.
   - Never place entity timestamps in the top-right title row of one panel and on the bottom row of another panel, and never hide timestamps behind hover action controls.
   - Both chat cards and subagent cards compute elapsed duration identically: from `created_at` to `latest_activity_at` (ticking live while active).
 - **Detail headers (for example, Subagent Detail header)**:
@@ -73,7 +74,7 @@ antigravity · gemini-4-neon-high · ~/dev/nrw/subfleet-go · Dec 22, 01:21, 3m
 
 - **Single icon component and uniform default size (Web UI)**: Render all entity pictograms through `web/src/components/EntityIcon.tsx` at a uniform default size (`16px`). Pass an explicit smaller size (for example, `12px`) only for inline metadata badges such as compact workflow stage chips. Orient entity shapes (for example, the diagonal workflow icon) so the bottom-right corner remains legible when a status mark is applied.
 - **Icon-first lifecycle status**: Convey baseline lifecycle states (in progress, failed, or normal completion and readiness, for example `pending`, `running`, `starting`, `Working`, `succeeded`, `completed`, `idle`, `Ready`, or `failed`) on the entity icon rather than with text pills, parenthesized suffixes, `State` metadata rows, standalone completion rows, or progress ellipses (for example, `(succeeded)`, `Inspecting…`, or `Starting subagent…`):
-  - **In progress**: show a spinning blue corner arc on the entity icon (respecting `prefers-reduced-motion`).
+  - **In progress**: show a pulsing 6px blue corner dot (`--sf-hl-value`) matching the active count indicator (`1 active`), respecting `prefers-reduced-motion`.
   - **Failed**: show a red corner cross on the entity icon. Keep error output styled as errors inside expanded bodies, and reserve full-row red failure cards for turn- or session-level errors rather than call rows (for example, `tool`, `workflow`, `subagent`, and `wait` calls).
   - **Baseline completion or readiness**: render the clean base entity icon with no corner checkmark and no completion text badge.
   - Keep `title` and `aria-label` on stateful icons so hover tooltips and assistive technology expose the exact state.

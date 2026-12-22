@@ -57,17 +57,19 @@ All timestamps needed for chat duration and tool/wait execution duration are alr
 2. **Subagent transcript tool completion timestamp (`TranscriptEntry.completed_at`):**
    - Add `completed_at?: utcDateTime;` to `model TranscriptEntry` in `api/operator/main.tsp`.
    - Add `CompletedAt mo.Option[time.Time]` to `internal/usecase/transcript/types.go` (`Entry`) and `internal/controller/web/types.go`.
-   - In `internal/usecase/transcript/tool.go` (`projectTool`), when `settled` is true, record `entry.CompletedAt = mo.Some(ev.CreatedAt)` (preserving the original `tool_call`'s `entry.CreatedAt` on `update == true`; when a result arrives without a prior `tool_call`, `CreatedAt == CompletedAt`, yielding `0s` or omitted when no start exists — omit `CompletedAt` if `!update` so orphan results without a call start do not fabricate `0s`).
+   - In `internal/usecase/transcript/tool.go` (`projectTool`), when `settled` is true, record `entry.CompletedAt = mo.Some(ev.CreatedAt)` for initial results with an observed start; on `update == true`, guard assignment with `entry.ToolState == ToolPending || entry.CompletedAt.IsSome()` (checked before mutating `entry.ToolState`) so orphan `tool_result` corrections never fabricate a result-to-result duration.
 3. **Managed chat timeline tool completion timestamp (`WebTaskActivity.completed_at`):**
    - Add `completed_at?: utcDateTime;` to `model WebTaskActivity` in `api/operator/main.tsp`.
-   - In `internal/usecase/webmonitor/task_projection.go`, while scanning attempt rows to project tool calls/results (`tool_call` and `tool_result` sharing `tool_id`), pair each settled `tool_result`'s `CreatedAt` with its `tool_call`'s `CreatedAt`:
-     - Populate `completed_at` on the projected settled tool row (and preserve `created_at` as the call start time when a paginated window includes `tool_result` whose `tool_call` lies in an earlier page, or carry both on the settled row from the attempt index).
-   - In `web/src/state/taskHistory.ts` (`combine`), when live SSE merges an arriving `tool_result` onto a cached `tool_call`, preserve `created_at: previous.created_at` and set `completed_at: row.completed_at ?? row.created_at` so live settlement immediately freezes the duration without waiting for a full reload.
+   - Resolve pairing in SQL inside `taskSlice` (`internal/repository/inspection/task_activity.go`) so snapshots, `limit=1` pagination, and SSE stay consistent for both regular tools and Subfleet calls:
+     - Update `nativeStartJoin` (`internal/repository/inspection/task_attempts.go`) by removing the missing-field skip guard and adding `AND s.id < m.id` so every settled native `tool_result` locates its preceding `tool_call` within the same attempt.
+     - Join `started_act` on `session_activity(managed_event)` and `call_start` on `session_activity(call_id)` (`phase='tool_call'`) for failed non-verified workflow journal `tool_result` rows; `taskActivityTiming` sets `item.CreatedAt` to the call start and `item.CompletedAt` to the result time when paired, and omits `CompletedAt` for orphan results.
+   - Wire `CompletedAt` through `internal/usecase/webmonitor/interfaces.go`, `file_links.go`, `internal/controller/web/task_types.go`, and `tasks.go`.
+   - In `web/src/state/taskHistory.ts` (`combine` and `appendActivity`), when live SSE merges an arriving `tool_result` onto a cached `tool_call`, preserve `created_at` and record `completed_at` without fabricating `completed_at` on non-result updates.
 4. **Delegation action return timestamp (`WebAction.returned_at`):**
    - Add `returned_at?: utcDateTime;` to `model WebAction` in `api/operator/main.tsp`.
-   - Add `ReturnedAt mo.Option[time.Time]` to `internal/domain/delegation/action.go` (`Action`) and populate it from the existing `session_activity` row where `call_id = mc.id AND phase = 'returned'` in the repository query that already reads `returned` cursor.
-   - Map `ReturnedAt` through `internal/controller/web/tasks.go` / `mapping.go` onto `WebAction.returned_at`.
-   - For `subagent_wait` (and `subagent_start` / `subagent_send` when `returned_at` is present), duration is `(pending ? now : returned_at) - invoked_at`. For fast synchronous calls (`subagent_start`, `subagent_send`) or `subagent_wait`, displaying duration only for operations that have execution duration (`tool` calls and `subagent_wait` / delegation calls with `returned_at` or `pending`) stays consistent with the guideline.
+   - Add `ReturnedAt mo.Option[time.Time]` to `internal/domain/delegation/action.go` (`Action`), select `r.created_at_ms` from the existing `phase = 'tool_result'` join `r` in `readActions` (`internal/repository/inspection/actions.go`), and clear `action.ReturnedAt = mo.None[time.Time]()` inside `actionAt` whenever `action.Returned.OrEmpty() > cursor` so coalesced SSE `tool_call` frames never leak `returned_at`.
+   - Map `ReturnedAt` in `internal/controller/web/activity.go` (`mapActionValue`) onto `WebAction.returned_at`.
+   - In `Delegation.tsx`, display execution duration on `subagent_wait` (freezing on `action.returned_at`) and on pending RPCs only, rather than driving duration or ticking from `iconCallState === 'pending'`.
 
 ### 3. Left and Right Navigation Card Parity (`Chats.tsx`, `SessionsPane.tsx`, `styles.css`)
 
@@ -75,14 +77,18 @@ All timestamps needed for chat duration and tool/wait execution duration are alr
   - Remove `<time>` from the top `.sf-row` of `Card`, freeing the full top row for the entity icon, title, and optional outcome dot.
   - Add a dedicated bottom timing row `<div className="sf-card-time">` indented identically to `.sf-card-meta` (`padding-inline-start: 20px`), rendering `<EntityTiming createdAt={task.created_at} latestActivityAt={task.latest_activity_at} active={isActiveChat} now={now} />` (`Dec 22, 01:23, 5m`).
   - Remove the CSS rules in `web/src/styles.css` (lines 364-393) that hid `.sf-row time` on `:hover`, `:focus-within`, and `@media (hover: none)`. Keep `.sf-card-actions` (`...`) anchored in the top-right corner of the card; it no longer collides with the timestamp.
-  - Tick `now` in `Chats` via `useLiveNow(hasActiveChat)` only when at least one visible chat card is active (`working`, `starting`, or `active_count > 0`, and not stopped/archived).
+  - Tick `now` in `Chats` via `useLiveNow(hasActiveChat)` only when at least one visible chat card in `renderedSections` is active (`!task.archived && !(task.kind === 'managed' && stopped) && (task.status === 'working' || task.waiting || task.active_count > 0)`).
 - **`SessionsPane.tsx`:**
-  - Indent `.sf-session-meta`, `.sf-session-stage`, `.sf-item-path`, and the bottom timing row by `padding-inline-start: 20px` so both left and right panels align metadata strictly beneath the title text (matching `Chats.tsx`).
+  - Move the active workflow badge (`.sf-session-stage`) inline inside `.sf-session-meta` (matching `Chats.tsx`) with single-line ellipsis truncation (preserving full `title` tooltip) so workflow activation and exit do not shift vertical card height.
+  - Scope right-card indentation to `.sf-session-card > .sf-session-meta, .sf-session-card > .sf-item-path, .sf-card-time` so inline workflow badges are never double-indented and both left and right panels align metadata strictly beneath the title text.
   - Replace the split left/right `.sf-session-time` flex row (`01:21:45` left, `1m` right) with the same `.sf-card-time` bottom row rendering `<EntityTiming createdAt={session.created_at} latestActivityAt={session.latest_activity_at} active={running} now={now} />` (`Dec 22, 01:21, 1m`, `Dec 21, 18:35, 5h:10m`).
   - Reuse `useLiveNow(active)` instead of inline `setInterval`.
 
-### 4. Compact Subagent Detail Header and Parent Chip (`SessionHeader.tsx`, `EntityIcon.tsx`, `styles.css`)
+### 4. Compact Subagent Detail Header, Parent Chip, and Unified Active Dot (`SessionHeader.tsx`, `EntityIcon.tsx`, `styles.css`, `workbench.css`)
 
+- **`EntityIcon.tsx`:**
+  - Add the `parent` (`corner-left-up`) shape for clickable parent navigation chips.
+  - Replace the spinning corner arc in `callStateBadges.pending` with a solid 6px pulsing blue dot (`r="4.5"` plus halo `r="5.1"`, centered at `(18.5, 18.5)`, knockout mask `r="5.8"`, `overflow: visible`) matching `.sf-running::before` and respecting `prefers-reduced-motion`.
 - **`SessionHeader.tsx`:**
   - Keep `<SessionStatus session={session} />`, `<Tag color="purple">{session.agent}</Tag>`, and the active workflow tag ahead of the factual metadata strip.
   - Replace the `Parent` chip (`<span className="sf-meta-key">Parent</span>` + plain link) with a compact clickable `<button type="button" className="sf-parent-chip" title={...}>` containing a 12px `corner-left-up` SVG icon (added to `EntityIcon.tsx` or a dedicated inline icon helper matching existing `strokeWidth` and `currentColor` conventions) and `{parentLabel || 'Parent session'}`. When `onSelectSession` is absent, render a non-interactive `<span className="sf-parent-chip">` with the same icon.
@@ -105,14 +111,9 @@ All timestamps needed for chat duration and tool/wait execution duration are alr
 - Pending operation live ticking:
   - In `History.tsx` and `TranscriptView.tsx`, check whether any rendered tool or wait row is currently pending (`tool_state === 'pending'`, `kind === 'tool_call'` without `completed_at`, or `action` without `returned_at`). Only when true, subscribe to `useLiveNow(hasPending)` so active tools/waits tick live (`0s`, `1s`, ..., `1m`) and freeze when settled.
 
-### 6. `subfleet watch` TUI Unification
+### 6. `subfleet watch` TUI Unification (Omitted)
 
-- Add `internal/controller/watch/render/time.go` exporting `formatEntityDateTime(t time.Time) string` (`t.Local().Format("Jan 2, 15:04")`) and `formatEventTime(t time.Time) string` (`t.Local().Format("15:04")`).
-- Replace hardcoded layouts in:
-  - `internal/controller/watch/render/session.go` (`"02.01.2006 15:04"` -> `formatEntityDateTime`)
-  - `internal/controller/watch/render/runs.go` (`"15:04"` and `time.RFC3339` on human-facing run detail lines -> `formatEntityDateTime` / `formatEventTime`)
-  - `internal/controller/watch/render/workflow.go` (`"15:04:05"` -> `formatEventTime`)
-- Leave `internal/controller/watch/workflow_errors.go` (`time.RFC3339Nano`) untouched if it belongs to diagnostic/error log dumps rather than human UI strips; verify during implementation and align if operator-facing.
+- Intentionally omitted by user decision because `subfleet watch` is scheduled for removal in [`RM27`](../../../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor). No changes were made under `internal/controller/watch/`.
 
 ### 7. Planned-Feature Compatibility (`RM21`, `RM22`)
 

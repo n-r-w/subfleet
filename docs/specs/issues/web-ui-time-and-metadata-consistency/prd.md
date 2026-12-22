@@ -2,7 +2,7 @@
 
 ## Definitions
 
-See [terms.md](terms.md), the [Web Workbench glossary](../web-workbench/terms.md), the [Subfleet glossary](../../../terms.md), and the [UI Date, Time, Duration, and Entity Metadata Guidelines](../../../guidelines/ui-time-and-metadata.md).
+See [terms.md](terms.md), the [Web Workbench glossary](../../features/web-workbench/terms.md), the [Subfleet glossary](../../../terms.md), and the [UI Date, Time, Duration, and Entity Metadata Guidelines](../../../guidelines/ui-time-and-metadata.md).
 
 ## Context and Problem
 
@@ -62,14 +62,14 @@ Establish a single, locale-independent date/time/duration standard (`Dec 21`, `H
   - Momentary operations inside Main Chat Timeline and Subagent Transcript (tool calls, delegation actions/waits, workflow events, lifecycle events, prompts, and answers) omit the date from visible row text and display `HH:MM` consistently (never mixing `HH:MM:SS` with `Dec 21, HH:MM` in the same list). Full `Dec 21, HH:MM:SS` remains available in the hover tooltip.
   - Settled tool calls and delegation waits expose their execution duration (`completed_at - created_at` or `returned_at - invoked_at`), and active (`pending`) tool calls or waits tick live from invocation time.
   - In every timeline and transcript row, `HH:MM` is pinned to the right edge at fixed width (`tabular-nums`), and optional execution duration is rendered right-aligned **to the left of `HH:MM`** (`1s  01:21`, `10s  01:21`, `4m  01:25`, `5h:10m  06:35`) so instantaneous rows (`01:21`) and messages (`[copy]  01:21`) keep the `HH:MM` column strictly aligned without an empty trailing column.
-- [X] **FRQ.05 (TUI timestamp unification):**
-  - Human-facing views in `subfleet watch` replace their four disparate hardcoded time layouts with the same canonical convention (`Dec 21, HH:MM` for session/run entity dates and `HH:MM` for intra-run workflow events) routed through one shared formatting helper.
+- [ ] **FRQ.05 (TUI timestamp unification — omitted):**
+  - Intentionally omitted by user decision because `subfleet watch` is scheduled for removal in [`RM27`](../../../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor).
 
 ### Non-Functional Requirements
 
 - [X] **NRQ.01 (Single formatting owner and drift guard):**
   - Web UI routes all human-facing date, time, and duration formatting through one module (`web/src/utils/time.ts`), enforced by an automated test that fails if `toLocaleString`, `toLocaleDateString`, or `toLocaleTimeString` is called directly elsewhere in `web/src/`.
-  - `subfleet watch` routes all human-facing date and time formatting through one helper (`internal/controller/watch/render/time.go`).
+  - `subfleet watch` helper unification was omitted by user decision (see `FRQ.05` / [`RM27`](../../../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor)).
 - [X] **NRQ.02 (Zero schema migration and stable live layout):**
   - Backend API additions (`created_at`, `completed_at`, `returned_at`) derive solely from already-persisted SQLite timestamps with no database migration.
   - Live ticking timers run only when at least one visible entity or pending operation is active and use `tabular-nums` so rows never jitter horizontally as digits change.
@@ -105,10 +105,8 @@ Establish a single, locale-independent date/time/duration standard (`Dec 21`, `H
   - Actor: Operator running Web Workbench under a non-US browser locale (for example, `ru-RU` or `de-DE`) and contributor running `task check`.
   - Trigger: Render timestamps under non-US locale; add an ad-hoc `toLocaleString` call in a React component.
   - Expected: Dates still render as `Dec 21`, times as 24-hour `HH:MM`, and durations as `5h:10m`. The unit guard test fails if any code outside `web/src/utils/time.ts` invokes `toLocaleString`, `toLocaleDateString`, or `toLocaleTimeString`.
-- **SCN.06 (`subfleet watch` TUI parity):**
-  - Actor: Operator inspecting sessions and workflow runs in `subfleet watch`.
-  - Trigger: Open session list and run detail views in TUI.
-  - Expected: Session/run entity timestamps render as `Dec 21, 15:04` and intra-run workflow events render as `15:04`, formatted through one shared helper.
+- **SCN.06 (`subfleet watch` TUI parity — omitted):**
+  - Intentionally omitted by user decision because `subfleet watch` is scheduled for removal in [`RM27`](../../../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor).
 
 ## Open Questions
 

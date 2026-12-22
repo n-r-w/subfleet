@@ -2,6 +2,8 @@
 
 [Issue register](../issues.md)
 
+**Status:** Canceled — `subfleet watch` is scheduled for removal in [`RM27`](../../../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor).
+
 ## Key definitions and abbreviations
 
 - **`subfleet watch` (`sfw`)**: Subfleet's terminal monitoring UI for inspecting sessions, transcripts, workflow runs, and errors.

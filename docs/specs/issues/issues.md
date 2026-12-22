@@ -43,6 +43,6 @@
 | ISS.39 | Fixed | [Chat header shows a pointless Cancel button while starting](web-starting-cancel-button/problem.md) |
 | ISS.40 | Fixed | [Pasting images during chat startup fails with "Images unavailable" and exposes internal startup state in the composer](web-starting-composer-and-images/problem.md) |
 | ISS.41 | Open | [Artificial host image limits and Web Workbench image attachment UI defects](web-image-limits-and-attachment-ux/problem.md) |
-| ISS.42 | Open | [`TaskLifecycleRecovery.test.tsx` intermittently fails on `Stop & Delete` button loading state](web-task-lifecycle-recovery-test-flake/problem.md) |
-| ISS.43 | Open | [Inconsistent card timing, verbose subagent header metadata, and fragmented date/time/duration formatting across UI views](web-ui-time-and-metadata-consistency/problem.md) |
-| ISS.44 | Open | [Inconsistent icons and verbose status and badge labels in `subfleet watch`](watch-tui-icons-and-labels/problem.md) |
+| ISS.42 | Fixed | [`TaskLifecycleRecovery.test.tsx` intermittently fails on `Stop & Delete` button loading state](web-task-lifecycle-recovery-test-flake/problem.md) |
+| ISS.43 | Fixed | [Inconsistent card timing, verbose subagent header metadata, and fragmented date/time/duration formatting across UI views](web-ui-time-and-metadata-consistency/problem.md) |
+| ISS.44 | Canceled | [Inconsistent icons and verbose status and badge labels in `subfleet watch`](watch-tui-icons-and-labels/problem.md) (`subfleet watch` removal planned as [`RM27`](../../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor)) |
