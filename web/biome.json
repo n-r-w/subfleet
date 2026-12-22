@@ -3,6 +3,7 @@
   "files": {
     "includes": [
       "src/**",
+      "build/**",
       "vite.config.ts",
       "vitest.config.ts",
       "!src/api/schema.gen.ts",

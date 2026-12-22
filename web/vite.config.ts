@@ -1,8 +1,13 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { extname, resolve } from 'node:path';
+import { extname, relative, resolve } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import {
+  type StartupBundlePolicy,
+  verifyStartupBundle,
+  type WrittenAssetSize,
+} from './build/startupBudget.ts';
 
 // Only write sidecars when transfer savings justify adding them to the binary.
 const MIN_COMPRESS_BYTES = 1024;
@@ -19,6 +24,23 @@ const GZIP_OS = 9;
 const GZIP_SUFFIX = '.gz';
 const BROTLI_SUFFIX = '.br';
 
+// Cold-load transfer limits and lazy-load boundaries enforced on every production build.
+const STARTUP_BUNDLE_POLICY: StartupBundlePolicy = {
+  minCompressBytes: MIN_COMPRESS_BYTES,
+  maxEntryBrotliBytes: 140 * 1024,
+  maxTotalStartupBrotliBytes: 550 * 1024,
+  deferredModules: [
+    { label: 'highlight.js', pattern: /(^|\/)node_modules\/highlight\.js\// },
+    { label: '@pierre/diffs', pattern: /(^|\/)node_modules\/@pierre\/diffs\// },
+    { label: 'shiki', pattern: /(^|\/)node_modules\/(@shikijs|shiki)\// },
+    { label: 'FileViewer', pattern: /(^|\/)src\/components\/fileviewer\/FileViewer\.tsx(\?|$)/ },
+    {
+      label: 'FileViewerPage',
+      pattern: /(^|\/)src\/components\/fileviewer\/FileViewerPage\.tsx(\?|$)/,
+    },
+  ],
+};
+
 // Cache third-party code separately without grouping the viewer or diff dependencies.
 const VENDOR_GROUPS = [
   { name: 'vendor-react', test: /node_modules\/(react|react-dom|scheduler)\// },
@@ -34,22 +56,27 @@ const VENDOR_GROUPS = [
   { name: 'vendor-markdown', test: /node_modules\/(marked|dompurify)\// },
 ];
 
-// Pre-compresses written production assets without touching development or no-write builds.
+// Pre-compresses written production assets and enforces cold-load transfer budgets without touching dev builds.
 function compressedAssets(): Plugin {
   return {
     name: 'subfleet-precompressed-assets',
     apply: 'build',
-    async writeBundle(options) {
+    async writeBundle(options, bundle) {
       if (!options.dir) throw new Error('Cannot compress web assets without an output directory');
       const directory = resolve(options.dir);
       // Listing the written output includes Vite's copied public assets.
       const entries = await readdir(directory, { recursive: true, withFileTypes: true });
+      const assetSizes = new Map<string, WrittenAssetSize>();
       await Promise.all(
         entries.map(async (entry) => {
           if (!entry.isFile() || !COMPRESSIBLE_EXTENSIONS.has(extname(entry.name))) return;
           const filename = resolve(entry.parentPath, entry.name);
+          const relPath = relative(directory, filename).replaceAll('\\', '/');
           const original = await readFile(filename);
-          if (original.length < MIN_COMPRESS_BYTES) return;
+          if (original.length < MIN_COMPRESS_BYTES) {
+            assetSizes.set(relPath, { rawBytes: original.length });
+            return;
+          }
 
           const gzip = gzipSync(original, { level: GZIP_LEVEL });
           gzip.fill(0, GZIP_MTIME_START, GZIP_MTIME_END);
@@ -60,12 +87,20 @@ function compressedAssets(): Plugin {
               [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
             },
           });
+          const wroteGzip = gzip.length < original.length;
+          const wroteBrotli = brotli.length < original.length;
           await Promise.all([
-            gzip.length < original.length && writeFile(filename + GZIP_SUFFIX, gzip),
-            brotli.length < original.length && writeFile(filename + BROTLI_SUFFIX, brotli),
+            wroteGzip && writeFile(filename + GZIP_SUFFIX, gzip),
+            wroteBrotli && writeFile(filename + BROTLI_SUFFIX, brotli),
           ]);
+          assetSizes.set(relPath, {
+            rawBytes: original.length,
+            gzipBytes: wroteGzip ? gzip.length : undefined,
+            brotliBytes: wroteBrotli ? brotli.length : undefined,
+          });
         }),
       );
+      verifyStartupBundle(bundle, assetSizes, STARTUP_BUNDLE_POLICY);
     },
   };
 }
