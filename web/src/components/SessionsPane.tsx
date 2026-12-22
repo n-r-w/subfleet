@@ -45,7 +45,7 @@ function computeSubtreeStats(
 }
 
 interface SessionsPaneProps {
-  visible?: boolean;
+  visible?: boolean; // Whether the panel is shown; pauses its live clock when hidden.
   homePath?: string;
   workspace?: string;
   sessions: WebSessionSummary[];

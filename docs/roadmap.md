@@ -127,4 +127,4 @@ Remove the standalone `subfleet watch` terminal monitor now that Web Workbench c
 2. Remove the TUI-only Go dependencies (`charm.land/bubbletea/v2`, `charm.land/glamour/v2`, and any now-unused transitive packages).
 3. Migrate affected driver and recovery end-to-end assertions in `tests/cases/drivers/` and `tests/cases/recovery/` to query the Operator HTTP API directly.
 4. Audit Operator HTTP endpoints and remove any watch-only endpoints no longer used by Web Workbench, CLI commands, or E2E tests.
-5. Update user and developer documentation to drop `subfleet watch` / `sfw` references and point monitoring instructions to Web Workbench. (Supersedes [ISS.44](specs/issues/watch-tui-icons-and-labels/problem.md) and Section 6 of [ISS.43](specs/issues/web-ui-time-and-metadata-consistency/prd.md).)
+5. Update user and developer documentation to drop `subfleet watch` / `sfw` references and point monitoring instructions to Web Workbench. (Supersedes [ISS.44](specs/issues/watch-tui-icons-and-labels/problem.md) and Section 6 of [ISS.43](specs/issues/web-ui-time-and-metadata-consistency/solution.md#6-subfleet-watch-tui-unification-omitted).)

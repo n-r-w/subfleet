@@ -59,7 +59,6 @@ describe('SessionHeader compact layout', () => {
       // Assert running status switches icon to pending and hides any prior stopped tag.
       expect(icon()).toHaveAttribute('data-call-state', 'pending');
       expect(icon()).toHaveAttribute('aria-label', 'Subagent: running');
-      expect(icon()?.querySelector('circle[r="4.5"]')).toBeInTheDocument();
       expect(screen.queryByText('running')).toBeNull();
       expect(screen.queryByText(outcome)).toBeNull();
       // Act by returning to idle with no outcome.

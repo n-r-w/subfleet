@@ -1,13 +1,6 @@
 import ts from 'typescript';
 import { expect, it } from 'vitest';
-import {
-  formatDate,
-  formatDateTime,
-  formatDuration,
-  formatEntityTiming,
-  formatFullDateTime,
-  formatTime,
-} from './time';
+import { formatDateTime, formatDuration, formatFullDateTime, formatTime } from './time';
 
 // Dates use local clock fields with fixed English labels, including midnight and full tooltip precision.
 it('formats dates and times without locale or day-relative output', () => {
@@ -15,12 +8,11 @@ it('formats dates and times without locale or day-relative output', () => {
   const stamp = new Date(2026, 11, 21, 1, 21, 38).toISOString();
   const midnight = new Date(2026, 0, 5).toISOString();
   // Act and assert each visible and tooltip format.
-  expect(formatDate(stamp)).toBe('Dec 21');
   expect(formatTime(stamp)).toBe('01:21');
   expect(formatDateTime(stamp)).toBe('Dec 21, 01:21');
   expect(formatFullDateTime(stamp)).toBe('Dec 21, 01:21:38');
   expect(formatFullDateTime(midnight)).toBe('Jan 5, 00:00:00');
-  for (const format of [formatDate, formatTime, formatDateTime, formatFullDateTime]) {
+  for (const format of [formatTime, formatDateTime, formatFullDateTime]) {
     expect(format('now')).toBe('now');
     expect(format()).toBe('');
     expect(format('')).toBe('');
@@ -41,19 +33,6 @@ it.each([
   [18600000, '5h:10m'],
 ])('formats %d milliseconds as %s', (ms, expected) => {
   expect(formatDuration(ms)).toBe(expected);
-});
-
-// Entity timing adds a duration only when the caller provides a finite elapsed span.
-it('composes entity date, time and optional duration', () => {
-  // Arrange a valid local timestamp.
-  const stamp = new Date(2026, 11, 21, 1, 21, 38).toISOString();
-  // Act and assert both complete and date-only compositions.
-  expect(formatEntityTiming(stamp, 240000)).toBe('Dec 21, 01:21, 4m');
-  for (const duration of [undefined, Number.NaN, Number.POSITIVE_INFINITY]) {
-    expect(formatEntityTiming(stamp, duration)).toBe('Dec 21, 01:21');
-  }
-  expect(formatEntityTiming('now')).toBe('now');
-  expect(formatEntityTiming()).toBe('');
 });
 
 // Reports executable locale formatting calls rather than source text that merely mentions them.

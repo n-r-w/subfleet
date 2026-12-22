@@ -22,13 +22,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
-export function formatDate(iso?: string): string;          // "Dec 21"
 export function formatTime(iso?: string): string;          // "01:21"
 export function formatDateTime(iso?: string): string;      // "Dec 21, 01:21"
 export function formatFullDateTime(iso?: string): string;  // "Dec 21, 01:21:38" (tooltips)
 export function formatDuration(ms: number): string;        // "0s", "10s", "4m", "1h:00m", "5h:10m"
-export function formatEntityTiming(iso?: string, durationMs?: number): string;
-// -> "Dec 21, 01:21, 4m" when durationMs is finite, otherwise "Dec 21, 01:21"
 ```
 
 - **Local-time extraction without `toLocaleString`:** Construct `new Date(iso)` once, validate `!Number.isNaN(date.getTime())`, and read `date.getMonth()`, `date.getDate()`, `date.getHours()`, `date.getMinutes()`, `date.getSeconds()`. This is deterministic in every browser and `jsdom` locale (`en-US`, `ru-RU`, `de-DE`), eliminates locale formatting overhead on virtualized lists, and guarantees `Dec 5` / `Dec 21` and 24-hour `00:00`-`23:59`.
@@ -44,7 +41,7 @@ export function formatEntityTiming(iso?: string, durationMs?: number): string;
     - Note on which timestamp displays on cards vs detail header:
       - Navigation cards (`Chats.tsx`, `SessionsPane.tsx`) display `latest_activity_at` (matching their sort order and current card behavior) together with elapsed duration `(active ? now : latest_activity_at) - created_at`.
       - Subagent Detail header (`SessionHeader.tsx`) displays `created_at` (matching its current creation-time semantics) together with elapsed duration `(active ? now : latest_activity_at) - created_at`.
-  - `<OperationTiming timestamp={...} completedAt={...} pending={...} now={...} showTitle={...} leading={...} />`: renders optional leading inline control (such as `<CopyButton />`), optional right-aligned duration span (`<span className="sf-op-duration">10s</span>`), and fixed-width right-aligned `<time className="sf-op-time" title={formatFullDateTime(timestamp)}>{formatTime(timestamp)}</time>`.
+  - `<OperationTiming timestamp={...} completedAt={...} pending={...} now={...} leading={...} />`: renders optional leading inline control (such as `<CopyButton />`), optional right-aligned duration span (`<span className="sf-op-duration">10s</span>`), and fixed-width right-aligned `<time className="sf-op-time" title={formatFullDateTime(timestamp)}>{formatTime(timestamp)}</time>`.
 - **Automated drift guard (`web/src/utils/time.test.ts`):** Add a Vitest guard test that scans all non-test `.ts`/`.tsx` files under `web/src/` (excluding `web/src/utils/time.ts`) and fails on any `.toLocaleString(`, `.toLocaleDateString(`, or `.toLocaleTimeString(` call.
 
 ### 2. Backend and OpenAPI Additions (Zero Database Migration)
@@ -109,7 +106,7 @@ All timestamps needed for chat duration and tool/wait execution duration are alr
   - `.sf-op-duration`: `color: var(--sf-text-secondary); text-align: end;` placed directly to the left of `.sf-op-time`.
   - Optional `<CopyButton />` sits to the left of `.sf-op-duration` (or directly left of `.sf-op-time` on prompts/answers), keeping `.sf-op-time` identically aligned across prompts, answers, tool calls, waits, and instantaneous workflow/lifecycle events.
 - Pending operation live ticking:
-  - In `History.tsx` and `TranscriptView.tsx`, check whether any rendered tool or wait row is currently pending (`tool_state === 'pending'`, `kind === 'tool_call'` without `completed_at`, or `action` without `returned_at`). Only when true, subscribe to `useLiveNow(hasPending)` so active tools/waits tick live (`0s`, `1s`, ..., `1m`) and freeze when settled.
+  - In `History.tsx` and `TranscriptView.tsx`, check whether any rendered tool or wait row is genuinely pending (excluding unmatched calls belonging to settled/stopped attempts or turns and inactive sessions, while keeping earlier active tools live across delivered `turn_steered` continuations). Only when visible and pending, subscribe to `useLiveNow(visible && hasPending)` so active tools/waits tick live (`0s`, `1s`, ..., `1m`) and freeze when settled.
 
 ### 6. `subfleet watch` TUI Unification (Omitted)
 
@@ -158,4 +155,3 @@ None.
 - [UI Date, Time, Duration, and Entity Metadata Guidelines](../../../guidelines/ui-time-and-metadata.md) - Project-wide formatting and layout standard.
 - `api/operator/main.tsp` - TypeSpec contract for `WebTask`, `WebAction`, `WebTaskActivity`, and `TranscriptEntry`.
 - `web/src/utils/format.ts`, `web/src/components/Chats.tsx`, `web/src/components/SessionsPane.tsx`, `web/src/components/SessionHeader.tsx`, `web/src/components/History.tsx`, `web/src/components/Delegation.tsx`, `web/src/components/TranscriptView.tsx` - Affected Web Workbench modules.
-- `internal/controller/watch/render/` - Affected `subfleet watch` TUI renderers.

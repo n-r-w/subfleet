@@ -56,17 +56,6 @@ function isTimedEntry(entry: TranscriptEntry) {
   return entry.kind === 'tool' || entry.kind === 'subagent' || !!entry.workflow_call;
 }
 
-// Only unfinished calls in the active, unsettled turn keep this view's clock active.
-function isPendingPanel({ entry, row }: TranscriptPanel, activeTurn?: number) {
-  if (!entry) return !!row?.action && row.action.returned === undefined;
-  if (entry.completed_at || entry.turn_number !== activeTurn) return false;
-  return (
-    (entry.kind === 'tool' && entry.tool_state === 'pending') ||
-    (entry.kind === 'subagent' && entry.subagent?.state === 'pending') ||
-    entry.workflow_call?.state === 'pending'
-  );
-}
-
 export interface TranscriptPosition {
   overrides: Record<string, boolean>;
   autoFollow: boolean;
@@ -78,7 +67,7 @@ export interface TranscriptPosition {
 export interface TranscriptViewProps {
   positions?: Map<string, TranscriptPosition>;
   sessionId: string;
-  sessionActive?: boolean;
+  sessionActive?: boolean; // Whether native calls can still be running in this session.
   sessions?: WebSessionSummary[];
   lastEventSeq?: number;
   onOpenFile?: OpenFile;
@@ -232,30 +221,47 @@ export function TranscriptView({
     for (const entry of remaining.values()) addEntry(entry);
     return ordered;
   }, [visible, history]);
-  const activeTurn = useMemo(() => {
-    if (!sessionActive) return undefined;
-    let latest = 0;
-    const settled = new Set<number>();
+  const isPendingPanel = useMemo(() => {
+    let latestTurn = 0;
+    let latestIndependentPrompt: number | undefined;
+    const settledTurns = new Set<number>();
     for (const entry of entries) {
-      latest = Math.max(latest, entry.turn_number);
+      latestTurn = Math.max(latestTurn, entry.turn_number);
+      if (entry.kind === 'prompt' && entry.event_kind !== 'turn_steered') {
+        latestIndependentPrompt = Math.max(latestIndependentPrompt ?? 0, entry.turn_number);
+      }
       if (
         entry.kind === 'turn_failed' ||
         entry.kind === 'turn_finished_other' ||
         (entry.kind === 'prompt' && entry.settlement)
       )
-        settled.add(entry.turn_number);
+        settledTurns.add(entry.turn_number);
     }
     for (const row of history ?? []) {
-      latest = Math.max(latest, row.prompt_number);
+      latestTurn = Math.max(latestTurn, row.prompt_number);
       if (row.outcome || row.kind === 'turn_failed' || row.kind === 'turn_finished')
-        settled.add(row.prompt_number);
+        settledTurns.add(row.prompt_number);
     }
-    return settled.has(latest) ? undefined : latest;
+    // A delivered steer advances the prompt number without starting a separate run.
+    const activeTurnStart = latestIndependentPrompt ?? latestTurn;
+    const runActive = sessionActive && !settledTurns.has(latestTurn);
+    return ({ entry, row }: TranscriptPanel) => {
+      if (!entry) return !!row?.action && row.action.returned === undefined;
+      if (
+        !runActive ||
+        entry.completed_at ||
+        entry.turn_number < activeTurnStart ||
+        settledTurns.has(entry.turn_number)
+      )
+        return false;
+      return (
+        (entry.kind === 'tool' && entry.tool_state === 'pending') ||
+        (entry.kind === 'subagent' && entry.subagent?.state === 'pending') ||
+        entry.workflow_call?.state === 'pending'
+      );
+    };
   }, [entries, history, sessionActive]);
-  const hasPending = useMemo(
-    () => panels.some((panel) => isPendingPanel(panel, activeTurn)),
-    [panels, activeTurn],
-  );
+  const hasPending = useMemo(() => panels.some(isPendingPanel), [panels, isPendingPanel]);
   const now = useLiveNow(hasPending);
   const expandable = useMemo(() => panels.filter((panel) => panel.expandable), [panels]);
   const active = useMemo(
@@ -305,7 +311,7 @@ export function TranscriptView({
                   action={action}
                   onSelect={onSelect}
                   now={now}
-                  pending={isPendingPanel(item, activeTurn)}
+                  pending={isPendingPanel(item)}
                 />
               ) : (
                 <div className="sf-row">
@@ -414,7 +420,7 @@ export function TranscriptView({
               className="sf-entry-time"
               timestamp={timestamp}
               completedAt={completedAt}
-              pending={isPendingPanel(item, activeTurn)}
+              pending={isPendingPanel(item)}
               now={now}
               leading={copy?.trim() && <CopyButton message={message} text={copy} />}
             />
@@ -432,7 +438,7 @@ export function TranscriptView({
       };
     }
     return panels.map(panel);
-  }, [panels, sessions, onSelect, subagentRoles, onOpenFile, active, activeTurn, now]);
+  }, [panels, sessions, onSelect, subagentRoles, onOpenFile, active, isPendingPanel, now]);
 
   return (
     <div className="sf-transcript-wrapper">

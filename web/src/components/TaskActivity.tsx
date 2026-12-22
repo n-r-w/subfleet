@@ -14,7 +14,7 @@ import { ChatNotice, TaskHeader } from './TaskHeader';
 import type { TaskLifecycle } from './useTaskLifecycle';
 
 interface ActivityProps {
-  visible?: boolean;
+  visible?: boolean; // Whether the activity surface is shown and may tick.
   homePath?: string;
   snapshot: TaskState;
   onSelect: (id: string) => void;

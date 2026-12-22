@@ -23,11 +23,6 @@ function clockTime(date: Date) {
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
-// Formats a date as a fixed English month and day.
-export function formatDate(iso?: string) {
-  return formatLocal(iso, calendarDate);
-}
-
 // Formats a local clock time to minute precision.
 export function formatTime(iso?: string) {
   return formatLocal(iso, clockTime);
@@ -54,10 +49,4 @@ export function formatDuration(ms: number) {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m`;
   return `${Math.floor(minutes / 60)}h:${pad2(minutes % 60)}m`;
-}
-
-// Composes the plain-text equivalent of an entity timing row.
-export function formatEntityTiming(iso?: string, durationMs?: number) {
-  const duration = durationMs === undefined ? '' : formatDuration(durationMs);
-  return [formatDateTime(iso), duration].filter(Boolean).join(', ');
 }

@@ -387,6 +387,74 @@ it('omits unknown execution duration on a failed or inactive turn', () => {
   }
 });
 
+// Steering keeps an earlier call live, but never supplies an execution end time.
+it.each(['result', 'stop'] as const)(
+  'keeps an earlier tool ticking through steering until %s',
+  (end) => {
+    // Arrange an accepted prompt and a pending tool on the first turn.
+    vi.useFakeTimers();
+    try {
+      const start = new Date('2026-01-01T00:00:00Z');
+      vi.setSystemTime(start);
+      const accepted = makeEntry(1, {
+        kind: 'prompt',
+        event_kind: 'turn_accepted',
+        text: 'Start the work',
+      });
+      const tool = makeEntry(2, {
+        kind: 'tool',
+        tool_state: 'pending',
+        created_at: start.toISOString(),
+      });
+      const steer = makeEntry(3, {
+        kind: 'prompt',
+        event_kind: 'turn_steered',
+        turn_number: 2,
+        text: 'Adjust the work',
+      });
+      const view = (entries: TranscriptEntry[], sessionActive = true) => (
+        <TranscriptView
+          sessionId="sf-steered"
+          entries={entries}
+          sessionActive={sessionActive}
+          subagentRoles={{}}
+        />
+      );
+      const { rerender } = render(view([accepted, tool]));
+      act(() => vi.advanceTimersByTime(1000));
+      expect(screen.getByText('1s')).toBeVisible();
+
+      // Act by adding a delivered steer and advancing the clock.
+      rerender(view([accepted, tool, steer]));
+      act(() => vi.advanceTimersByTime(2000));
+      // Assert the earlier tool keeps ticking after the new prompt.
+      expect(screen.getByText('3s')).toBeVisible();
+
+      if (end === 'result') {
+        // Act by applying a late result to the original tool.
+        const completed = {
+          ...tool,
+          tool_state: 'succeeded' as const,
+          completed_at: new Date(start.getTime() + 2000).toISOString(),
+        };
+        rerender(view([accepted, completed, steer]));
+        act(() => vi.advanceTimersByTime(5000));
+        // Assert the recorded interval replaces the live duration and stays fixed.
+        expect(screen.getByText('2s')).toBeVisible();
+        expect(screen.queryByText('3s')).toBeNull();
+      } else {
+        // Act by ending the steered run without an observed tool result.
+        rerender(view([accepted, tool, steer], false));
+        act(() => vi.advanceTimersByTime(5000));
+        // Assert the unmatched tool has no displayed duration.
+        expect(screen.queryByText(/^\d+s$/)).toBeNull();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
 // A pending native call ticks until its completion stamp arrives; adjacent outcomes remain instantaneous.
 it('ticks pending transcript entries and freezes at the recorded completion', () => {
   // Arrange a pending native tool and adjacent standalone outcome.
