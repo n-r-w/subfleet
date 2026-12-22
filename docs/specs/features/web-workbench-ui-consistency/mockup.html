@@ -88,7 +88,7 @@
 
   .compare-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
     gap: 16px;
   }
 
@@ -113,16 +113,23 @@
     letter-spacing: 0;
   }
 
-  /* Simulated Subfleet Web Workbench dark interface */
+  /* Workbench dark tokens are kept inline so this preview works offline. */
   .sf-screen {
-    --sf-bg: #111419;
-    --sf-surface: #161a21;
-    --sf-surface-2: #1c222c;
-    --sf-border: #272e3b;
-    --sf-text: #e6eaf2;
-    --sf-muted: #8b95a7;
-    --sf-blue-soft: rgba(59, 130, 246, 0.16);
-    --sf-green-soft: rgba(34, 197, 94, 0.14);
+    color-scheme: dark;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-btn-bg: #212830;
+    --sf-border: #30363d;
+    --sf-text: #e6edf3;
+    --sf-muted: #8b949e;
+    --sf-text-secondary: color-mix(in srgb, var(--sf-text) 45%, var(--sf-muted));
+    --sf-hl-value: #79c0ff;
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-entity-workflow: #2dd4bf;
+    --sf-active-pulse: 1.8s ease-in-out infinite alternate;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
     background: var(--sf-bg);
     color: var(--sf-text);
@@ -137,10 +144,10 @@
   .sf-head {
     background: var(--sf-surface);
     border-bottom: 1px solid var(--sf-border);
-    padding: 10px 16px;
+    padding: 8px 12px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
     flex-shrink: 0;
   }
   .sf-head-row {
@@ -153,16 +160,11 @@
   .sf-title-wrap {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     min-width: 0;
   }
-  .sf-title-icon {
-    color: var(--sf-muted);
-    flex-shrink: 0;
-    display: inline-flex;
-  }
   .sf-title {
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -177,38 +179,66 @@
   }
   .sf-meta {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    font-size: 11px;
+    gap: 3px 8px;
+    font-size: 11.5px;
     color: var(--sf-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
   }
-  .sf-pill-status {
+  .sf-meta time { white-space: nowrap; }
+  .sf-root-workflow {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 1px 6px;
-    border-radius: 4px;
-    font-size: 11px;
-    font-weight: 500;
-    background: var(--sf-blue-soft);
-    color: #93c5fd;
+    color: var(--sf-text-secondary);
   }
   .sf-pill-role {
-    padding: 1px 6px;
+    padding: 0 7px;
+    border: 1px solid #443163;
     border-radius: 4px;
-    font-size: 11px;
-    background: #232936;
-    color: #c7d0df;
+    font-size: 12px;
+    background: #241838;
+    color: var(--sf-hl-symbol);
   }
-  .sf-dot {
+  .sf-running { color: var(--sf-hl-value); white-space: nowrap; }
+  .sf-running::before {
+    content: "";
+    display: inline-block;
     width: 6px;
     height: 6px;
+    margin-inline-end: 5px;
     border-radius: 50%;
-    background: #60a5fa;
+    background: currentColor;
+    box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 24%, transparent);
   }
+
+  /* EntityIcon corner marks share the active-count color and pulse. */
+  [data-entity] { flex: none; vertical-align: middle; overflow: visible; }
+  [data-entity="tool"], [data-entity="wait"] { color: var(--sf-muted); }
+  [data-entity="tool"][data-call-state="pending"],
+  [data-entity="wait"][data-call-state="pending"],
+  [data-entity="chat"][data-call-state="pending"] { color: var(--sf-hl-value); }
+  [data-entity="tool"][data-call-state="failed"] { color: var(--sf-hl-keyword); }
+  [data-entity="subagent"] { color: var(--sf-hl-symbol); }
+  [data-entity="thinking"] { color: #eab650; }
+  [data-entity="workflow"] { color: var(--sf-entity-workflow); }
+  .sf-ic-badge-err { stroke: var(--sf-hl-keyword); }
+  .sf-ic-pulse-dot { fill: var(--sf-hl-value); stroke: none; }
+  .sf-ic-pulse-halo {
+    stroke: var(--sf-hl-value);
+    stroke-width: 2.2;
+    opacity: 0.28;
+    transform-origin: 18.5px 18.5px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .sf-running::before { animation: sf-pulse var(--sf-active-pulse); }
+    .sf-ic-pulse-dot { animation: sf-dot-pulse var(--sf-active-pulse); }
+    .sf-ic-pulse-halo { animation: sf-halo-pulse var(--sf-active-pulse); }
+  }
+  @keyframes sf-pulse { to { opacity: 0.55; box-shadow: 0 0 0 4px transparent; } }
+  @keyframes sf-dot-pulse { to { opacity: 0.55; } }
+  @keyframes sf-halo-pulse { to { opacity: 0; transform: scale(1.38); } }
 
   .sf-btn {
     appearance: none;
@@ -219,7 +249,7 @@
     padding: 0 9px;
     border-radius: 6px;
     border: 1px solid var(--sf-border);
-    background: var(--sf-surface-2);
+    background: var(--sf-btn-bg);
     color: var(--sf-text);
     font: inherit;
     font-size: 12px;
@@ -227,8 +257,8 @@
     transition: background 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s;
   }
   .sf-btn:hover:not(:disabled) {
-    background: #252d3b;
-    border-color: #3a4458;
+    background: var(--sf-surface-hover);
+    border-color: #484f58;
   }
   .sf-btn:disabled {
     opacity: 0.35;
@@ -263,76 +293,76 @@
   .sf-scroll {
     flex: 1;
     overflow-y: auto;
-    padding: 10px 16px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .sf-scroll::-webkit-scrollbar { width: 6px; }
-  .sf-scroll::-webkit-scrollbar-thumb { background: #2c3444; border-radius: 3px; }
-
-  .sf-row {
+    min-height: 0;
+    padding: 6px 12px 10px;
     display: flex;
     flex-direction: column;
     gap: 4px;
+  }
+  .sf-scroll::-webkit-scrollbar { width: 6px; }
+  .sf-scroll::-webkit-scrollbar-thumb { background: rgba(139, 148, 158, 0.35); border-radius: 3px; }
+
+  /* Non-disclosure rows and summaries share the same flush-left icon axis. */
+  .sf-row {
+    flex: none;
     font-size: 12px;
-    padding: 4px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent);
   }
   .sf-row-line {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 10px;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 4px 0;
   }
+  summary.sf-row-line { list-style: none; cursor: pointer; }
+  summary.sf-row-line::-webkit-details-marker { display: none; }
+  summary.sf-row-line:hover { background: var(--sf-surface-hover); }
   .sf-row-main {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     min-width: 0;
-    overflow: hidden;
   }
   .sf-row-text {
+    flex: 0 1 auto;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: #cfd6e3;
   }
+  .sf-chevron { flex: none; color: var(--sf-muted); }
+  .sf-chevron::before { content: "›"; }
+  details[open] .sf-chevron::before { content: "⌄"; }
   .sf-row-detail {
-    margin-left: 14px;
+    margin: 0 0 5px 22px;
     padding: 5px 8px;
     border-radius: 5px;
-    background: #161b23;
-    border: 1px solid #222834;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 11px;
-    color: #9ba5b8;
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border);
+    color: var(--sf-muted);
+    overflow-wrap: anywhere;
   }
-  .sf-row-time {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 11px;
-    color: #6b7485;
-    flex-shrink: 0;
+  .sf-row-detail[data-error] { color: var(--sf-hl-keyword); }
+  .sf-op-timing {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    margin-inline-start: auto;
+    color: var(--sf-muted);
+    font: 11px var(--sf-font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
-  .sf-badge {
-    font-size: 11px;
-    font-weight: 500;
-    padding: 1px 6px;
-    border-radius: 4px;
-    flex-shrink: 0;
-  }
-  .sf-badge.done { background: var(--sf-green-soft); color: #86efac; }
-  .sf-badge.started { background: var(--sf-blue-soft); color: #93c5fd; }
-  .sf-code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 11px;
-    color: #8b95a7;
-  }
+  .sf-op-time { inline-size: 5ch; text-align: end; }
+  .sf-code { font: 11px var(--sf-font-mono); color: var(--sf-muted); }
 
   .sf-composer {
     background: var(--sf-surface);
-    border-top: 1px solid var(--sf-border);
-    padding: 8px 16px;
+    border: 1px solid var(--sf-border);
+    border-radius: 10px;
+    margin: 0 12px 10px;
+    padding: 8px 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -341,14 +371,14 @@
   }
   .sf-composer-input {
     font-size: 12px;
-    color: #6b7485;
+    color: var(--sf-muted);
   }
   .sf-composer-send {
     font-size: 11px;
     padding: 3px 10px;
     border-radius: 5px;
-    background: #232a36;
-    color: #9aa4b6;
+    background: var(--sf-btn-bg);
+    color: var(--sf-muted);
   }
 
   /* Reviewer notes outside simulated UI */
@@ -406,10 +436,8 @@
         <div class="sf-head">
           <div class="sf-head-row">
             <div class="sf-title-wrap">
-              <span class="sf-title-icon" aria-hidden="true">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5 3v10M11 3v5a2 2 0 0 1-2 2H5"/><circle cx="5" cy="3" r="1.3"/><circle cx="11" cy="3" r="1.3"/><circle cx="5" cy="13" r="1.3"/></svg>
-              </span>
-              <div class="sf-title">RM19: Any-only subagent_wait and single-delivery result semantics</div>
+              <span id="chat-icon"></span>
+              <strong class="sf-title" title="RM19: Any-only subagent_wait and single-delivery result semantics">RM19: Any-only subagent_wait and single-delivery result semantics</strong>
             </div>
             <div class="sf-actions">
               <button type="button" class="sf-btn sf-btn-icon" id="chat-top" title="Jump to top" aria-label="Jump to top">
@@ -428,9 +456,9 @@
             </div>
           </div>
           <div class="sf-meta">
-            <span>coding · verify</span>
+            <span class="sf-root-workflow" id="chat-workflow" title="Workflow coding · stage verify">coding · verify</span>
             <span>~/dev/nrw/subfleet-go</span>
-            <span class="sf-pill-status"><span class="sf-dot"></span>1 active</span>
+            <span class="sf-running">1 active</span>
           </div>
         </div>
 
@@ -453,10 +481,8 @@
         <div class="sf-head">
           <div class="sf-head-row">
             <div class="sf-title-wrap">
-              <span class="sf-title-icon" aria-hidden="true">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="4" width="10" height="8" rx="2"/><path d="M8 4V2M6 8h.01M10 8h.01"/></svg>
-              </span>
-              <div class="sf-title">Final cumulative architectural assessment of RM19 implementation</div>
+              <span id="sub-icon"></span>
+              <strong class="sf-title" title="Final cumulative architectural assessment of RM19 implementation">Final cumulative architectural assessment of RM19 implementation</strong>
             </div>
             <div class="sf-actions">
               <button type="button" class="sf-btn sf-btn-icon" id="sub-top" title="Jump to top" aria-label="Jump to top">
@@ -476,10 +502,8 @@
             </div>
           </div>
           <div class="sf-meta">
-            <span class="sf-pill-status"><span class="sf-dot"></span>running</span>
             <span class="sf-pill-role">arch-assessor</span>
-            <span>Backend pi</span>
-            <span>Duration 6m</span>
+            <span>pi · ~/dev/nrw/subfleet-go · <time datetime="2026-12-22T22:45:21" title="Dec 22, 22:45:21">Dec 22, 22:45</time>, 6m</span>
           </div>
         </div>
 
@@ -501,60 +525,99 @@
 </div>
 
 <script>
+  // Workbench EntityIcon paths and lifecycle corner marks, inlined for offline preview.
+  const entityShapes = {
+    chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    subagent: '<rect x="2.5" y="6.5" width="19" height="14.5" rx="3.5"/><path d="M12 6.5V3"/><circle cx="12" cy="2.6" r="0.8" fill="currentColor"/><circle cx="8.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/>',
+    workflow: '<rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/>',
+    tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/>',
+    wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    thinking: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>'
+  };
+  // Accessible entity names and the state suffixes used on labeled icons.
+  const entityLabels = { chat: 'Chat', subagent: 'Subagent', workflow: 'Workflow', tool: 'Tool', wait: 'Wait', thinking: 'Thinking' };
+  const callStates = {
+    pending: { label: 'running', radius: 5.8, mark: '<circle class="sf-ic-pulse-halo" cx="18.5" cy="18.5" r="5.1"/><circle class="sf-ic-pulse-dot" cx="18.5" cy="18.5" r="4.5"/>' },
+    failed: { label: 'failed', radius: 5.5, mark: '<path class="sf-ic-badge-err" stroke-width="2.5" d="M15.8 15.8 21.2 21.2M21.2 15.8 15.8 21.2"/>' },
+    succeeded: { label: 'succeeded' }
+  };
+  // Mask IDs are document-wide because each SVG references its own corner cutout.
+  let maskSequence = 0;
+
+  // Successful or idle entities keep a clean base shape.
+  function entityIcon(kind, state, size = 16) {
+    const status = callStates[state];
+    const label = status ? `${entityLabels[kind]}: ${status.label}` : entityLabels[kind];
+    let body = entityShapes[kind];
+    if (status?.mark) {
+      const id = `sf-icon-mask-${++maskSequence}`;
+      body = `<defs><mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="white"/><circle cx="18.5" cy="18.5" r="${status.radius}" fill="black"/></mask></defs><g mask="url(#${id})">${body}</g>${status.mark}`;
+    }
+    return `<svg data-entity="${kind}" ${state ? `data-call-state="${state}"` : ''} width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${label}"><title>${label}</title>${body}</svg>`;
+  }
+
+  // Matched completions are folded into their delegation rows; unmatched results remain visible.
   const chatItems = [
-    ['Started', 'started', 'coder: Fix RM19 Web UI verify findings (UX-01..UX-04)', '22:26:23'],
-    ['Started', 'started', 'coder: Fix E2E coverage findings (B2 FND.02, FND.03)', '22:26:23'],
-    ['Done', 'done', 'coder: Fix FND.02: disambiguate same-role wait targets', '22:27:10'],
-    ['Step', '', 'subagent-coding · prepare -> implement · Confirmed baseline', '22:27:23'],
-    ['Step', '', 'subagent-coding · implement -> verify · Observed 10 targeted tests', '22:36:15'],
-    ['Step', '', 'subagent-coding · exited · Verified final web/src diff', '22:36:40'],
-    ['Done', 'done', 'coder: Fix RM19 Web UI verify findings (UX-01..UX-04)', '22:36:46'],
-    ['Done', 'done', 'coder: Fix E2E coverage findings (B2 FND.02, FND.03)', '22:37:47'],
-    ['Started', 'started', 'arch-assessor: Final cumulative architectural assessment', '22:45:21'],
-    ['Step', '', 'Waiting for arch-assessor result…', '22:48:12'],
-    ['Done', 'done', 'code-quality: Final RM19 code-quality assessment (Web)', '22:48:49'],
-    ['Done', 'done', 'code-quality: Final RM19 code-quality assessment (Go)', '22:48:38'],
-    ['Step', '', 'Prepared summary for final acceptance check', '22:50:14'],
-    ['Step', '', 'All 287 Vitest cases and Go race checks passed', '22:51:02']
+    ['subagent', 'succeeded', 'coder: Fix RM19 Web UI verify findings (UX-01..UX-04)', '22:26:23', '', 'Verified the Web UI fixes.'],
+    ['subagent', 'succeeded', 'coder: Fix E2E coverage findings (B2 FND.02, FND.03)', '22:26:23', '', 'Verified the E2E coverage fixes.'],
+    ['subagent', 'succeeded', 'coder: Fix FND.02: disambiguate same-role wait targets', '22:27:10'],
+    ['workflow', '', 'subagent-coding · prepare → implement', '22:27:23', '', 'Confirmed baseline.'],
+    ['workflow', '', 'subagent-coding · implement → verify', '22:36:15', '', 'Observed 10 targeted tests.'],
+    ['workflow', '', 'subagent-coding · exited', '22:36:40', '', 'Verified final web/src diff.'],
+    ['subagent', 'pending', 'arch-assessor: Final cumulative architectural assessment', '22:45:21'],
+    ['wait', 'pending', 'arch-assessor', '22:48:12', '3m', 'arch-assessor'],
+    ['subagent', 'succeeded', 'code-quality: Final RM19 code-quality assessment (Go)', '22:48:38'],
+    ['subagent', 'succeeded', 'code-quality: Final RM19 code-quality assessment (Web)', '22:48:49'],
+    ['thinking', '', 'Prepared summary for final acceptance check', '22:50:14'],
+    ['chat', '', 'All 287 Vitest cases and Go race checks passed', '22:51:02']
   ];
 
+  // Transcript fixtures keep separate start stamps and elapsed time, as in OperationTiming.
   const subItems = [
-    ['Preparing temporary test', 'internal/usecase/execution/control_test.go', '22:49:07'],
-    ['Preparing integration probe', 'internal/usecase/execution/worker.go', '22:49:17'],
-    ['Getting a test fixture', 'internal/repository/execution/turns_test.go', '22:49:22'],
-    ['Testing barrier submission', 'store("/tmp/rm19arch")', '22:49:41'],
-    ['Checking driver paths', 'internal/infra/driver/acp/protocol.go', '22:49:56'],
-    ['Checking for serious findings', 'internal/usecase/execution/actor.go', '22:50:09'],
-    ['Preparing temporary test page', 'web/src/components/TranscriptView.test.tsx', '22:50:18'],
-    ['Preparing temporary build file', 'vite.config.ts', '22:50:36'],
-    ['Verifying wait semantics', 'internal/usecase/status/wait.go', '22:50:48'],
-    ['Cross-checking OpenAPI types', 'api/operator/main.tsp', '22:51:02'],
-    ['Summarizing architectural verdict', 'no blocking findings', '22:51:18'],
-    ['Writing final assessment report', 'report persisted', '22:51:34']
+    ['Preparing temporary test', 'internal/usecase/execution/control_test.go', '22:49:07', '10s'],
+    ['Preparing integration probe', 'internal/usecase/execution/worker.go', '22:49:17', '5s'],
+    ['Getting a test fixture', 'internal/repository/execution/turns_test.go', '22:49:22', '8s'],
+    ['Testing barrier submission', 'store("/tmp/rm19arch")', '22:49:41', '12s'],
+    ['Checking driver paths', 'internal/infra/driver/acp/protocol.go', '22:49:56', '7s'],
+    ['Checking for serious findings', 'internal/usecase/execution/actor.go', '22:50:09', '9s'],
+    ['Preparing temporary test page', 'web/src/components/TranscriptView.test.tsx', '22:50:18', '6s'],
+    ['Preparing temporary build file', 'vite.config.ts', '22:50:36', '10s'],
+    ['Verifying wait semantics', 'internal/usecase/status/wait.go', '22:50:48', '14s'],
+    ['Cross-checking OpenAPI types', 'api/operator/main.tsp', '22:51:02', '6s'],
+    ['Summarizing architectural verdict', 'no blocking findings', '22:51:18', '7s'],
+    ['Writing final assessment report', 'report persisted', '22:51:34', '4s']
   ];
+
+  // All operation stamps come from the same preview day; seconds are hover-only.
+  function operationTiming(time, duration) {
+    return `<span class="sf-op-timing">${duration ? `<span>${duration}</span>` : ''}<time class="sf-op-time" datetime="2026-12-22T${time}" title="Dec 22, ${time}">${time.slice(0, 5)}</time></span>`;
+  }
+
+  // A native disclosure keeps the row label, chevron and timing on one line.
+  function streamRow(kind, state, text, time, duration, body) {
+    const heading = `<span class="sf-row-main">${entityIcon(kind, state)}<span class="sf-row-text">${text}</span>${body ? '<span class="sf-chevron" aria-hidden="true"></span>' : ''}</span>${operationTiming(time, duration)}`;
+    return body
+      ? `<details class="sf-row"><summary class="sf-row-line">${heading}</summary><div class="sf-row-detail"${state === 'failed' ? ' data-error' : ''}>${body}</div></details>`
+      : `<div class="sf-row"><div class="sf-row-line">${heading}</div></div>`;
+  }
+
+  document.getElementById('chat-icon').innerHTML = entityIcon('chat', 'pending');
+  document.getElementById('chat-workflow').insertAdjacentHTML('afterbegin', entityIcon('workflow', '', 12));
+  document.getElementById('sub-icon').innerHTML = entityIcon('subagent', 'pending');
 
   const chatScroll = document.getElementById('chat-scroll');
-  chatItems.forEach(([badge, cls, text, time]) => {
-    const row = document.createElement('div');
-    row.className = 'sf-row';
-    row.innerHTML = `<div class="sf-row-line"><div class="sf-row-main">${cls ? `<span class="sf-badge ${cls}">${badge}</span>` : ''}<span class="sf-row-text">${text}</span></div><span class="sf-row-time">${time}</span></div>`;
-    chatScroll.appendChild(row);
-  });
+  chatScroll.innerHTML = chatItems.map((item) => streamRow(...item)).join('');
 
+  // Transcript viewport and its native disclosures share one open state per row.
   const subScroll = document.getElementById('sub-scroll');
-  let expandedAll = false;
-  function renderSubItems() {
-    const prevTop = subScroll.scrollTop;
-    subScroll.innerHTML = '';
-    subItems.forEach(([title, cmd, time]) => {
-      const row = document.createElement('div');
-      row.className = 'sf-row';
-      row.innerHTML = `<div class="sf-row-line"><div class="sf-row-main"><span class="sf-row-text">${expandedAll ? '⌄' : '›'} ${title} <span class="sf-code">· ${cmd}</span></span></div><span class="sf-row-time">${time}</span></div>${expandedAll ? `<div class="sf-row-detail">codemode (succeeded): checked ${cmd}</div>` : ''}`;
-      subScroll.appendChild(row);
-    });
-    subScroll.scrollTop = prevTop;
+  subScroll.innerHTML = subItems.map(([title, cmd, time, duration]) =>
+    streamRow('tool', 'succeeded', `${title} <span class="sf-code">· ${cmd}</span>`, time, duration, `codemode: checked <code>${cmd}</code>`)
+  ).join('');
+
+  // Returns whether the next bulk action should collapse every transcript row.
+  function allTranscriptRowsOpen() {
+    return !subScroll.querySelector('details:not([open])');
   }
-  renderSubItems();
 
   const chatTop = document.getElementById('chat-top');
   const chatLatest = document.getElementById('chat-latest');
@@ -569,6 +632,7 @@
   const presetBottom = document.getElementById('preset-bottom');
   const presetTop = document.getElementById('preset-top');
 
+  // Keep the fixed navigation slots in sync with scroll bounds and disclosure state.
   function syncUI() {
     const chatFromTop = chatScroll.scrollTop > 10;
     const chatFromBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight > 10;
@@ -584,8 +648,9 @@
     subLatest.disabled = !subFromBottom;
     subLatest.classList.toggle('sf-btn-accent', subFromBottom);
 
-    subExpand.title = expandedAll ? 'Collapse all' : 'Expand all';
-    subExpand.setAttribute('aria-label', expandedAll ? 'Collapse all' : 'Expand all');
+    const disclosureAction = allTranscriptRowsOpen() ? 'Collapse all' : 'Expand all';
+    subExpand.title = disclosureAction;
+    subExpand.setAttribute('aria-label', disclosureAction);
   }
 
   function applyPreset(mode) {
@@ -615,10 +680,13 @@
   subTop.addEventListener('click', () => subScroll.scrollTo({ top: 0, behavior: 'smooth' }));
   subLatest.addEventListener('click', () => subScroll.scrollTo({ top: subScroll.scrollHeight, behavior: 'smooth' }));
   subExpand.addEventListener('click', () => {
-    expandedAll = !expandedAll;
-    renderSubItems();
+    const open = !allTranscriptRowsOpen();
+    const previousTop = subScroll.scrollTop;
+    subScroll.querySelectorAll('details').forEach((row) => { row.open = open; });
+    subScroll.scrollTop = previousTop;
     syncUI();
   });
+  subScroll.addEventListener('toggle', syncUI, { capture: true });
 
   chatScroll.addEventListener('scroll', syncUI);
   subScroll.addEventListener('scroll', syncUI);

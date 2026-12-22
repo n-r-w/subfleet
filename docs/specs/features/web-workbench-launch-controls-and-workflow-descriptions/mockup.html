@@ -83,8 +83,9 @@
     color: #e6edf3;
   }
 
-  /* Scoped Subfleet dark UI stage */
+  /* Workbench dark tokens are kept inline so this preview works offline. */
   .sf-stage {
+    color-scheme: dark;
     --sf-bg: #0d1117;
     --sf-surface: #161b22;
     --sf-surface-hover: #1c2128;
@@ -94,9 +95,11 @@
     --sf-btn-border: #484f58;
     --sf-text: #e6edf3;
     --sf-text-muted: #8b949e;
+    --sf-text-secondary: color-mix(in srgb, var(--sf-text) 45%, var(--sf-text-muted));
     --sf-accent: #1677ff;
     --sf-accent-soft: rgba(22, 119, 255, 0.16);
     --sf-entity-workflow: #2dd4bf;
+    --sf-hl-value: #79c0ff;
     --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
     position: relative;
@@ -455,7 +458,7 @@
   }
 
   .sf-option-check {
-    color: #79c0ff;
+    color: var(--sf-hl-value);
     font-size: 11px;
     flex-shrink: 0;
     margin-left: 4px;
@@ -587,11 +590,9 @@
     border-color: rgba(22, 119, 255, 0.45);
   }
 
-  .sf-folder-icon {
-    color: #d29922;
-    flex-shrink: 0;
-    font-size: 13px;
-  }
+  [data-entity] { flex: none; vertical-align: middle; overflow: visible; }
+  [data-entity="project"] { color: #eab650; }
+  [data-entity="workflow"] { color: var(--sf-entity-workflow); }
 
   .sf-dir-name {
     font-weight: 600;
@@ -653,34 +654,48 @@
     background: var(--sf-bg);
     border: 1px solid var(--sf-border);
     border-radius: 10px;
-    padding: 16px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
   }
 
-  .sf-chat-msg {
-    font-size: 13px;
-    color: var(--sf-text-muted);
-    padding: 4px 2px 10px;
-    border-bottom: 1px solid rgba(48, 54, 61, 0.45);
+  .sf-task-head {
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--sf-border);
+    border-radius: 10px 10px 0 0;
+    background: var(--sf-surface);
   }
+
+  .sf-task-title, .sf-task-meta, .sf-root-workflow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .sf-task-title { font-size: 14px; }
+  .sf-task-meta {
+    flex-wrap: wrap;
+    margin-top: 4px;
+    color: var(--sf-text-muted);
+    font-size: 11.5px;
+  }
+  .sf-root-workflow { color: var(--sf-text-secondary); font-weight: 500; }
+  .sf-composer { padding: 6px 14px 10px; }
 
   .sf-composer-box {
     background: var(--sf-surface);
     border: 1px solid var(--sf-border);
     border-radius: 10px;
-    padding: 10px 10px 8px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
   }
 
+  .sf-composer-box:focus-within { border-color: var(--sf-accent); }
+
   .sf-composer-input {
-    min-height: 44px;
+    min-height: 40px;
     color: var(--sf-text-muted);
     font-size: 13px;
-    padding: 2px 4px;
+    padding: 6px 6px 2px 10px;
   }
 
   .sf-toolbar {
@@ -688,6 +703,7 @@
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
+    padding: 4px 6px 6px;
   }
 
   .sf-settings-inline {
@@ -876,6 +892,18 @@
   const chevronSvg = `<svg class="sf-chevron" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const refreshSvg = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.36-3.62M13.5 2.5v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
+  // Workbench entity shapes used by the standalone launch and composer previews.
+  const entityShapes = {
+    project: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    workflow: '<rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/>'
+  };
+
+  // Renders a production-shaped icon; adjacent text provides its label.
+  function entityIcon(kind, size = 16) {
+    return `<svg data-entity="${kind}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${entityShapes[kind]}</svg>`;
+  }
+
   function esc(s) {
     return String(s).replace(/[&<>"']/g, (ch) => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -975,7 +1003,7 @@
           <section class="sf-directories" aria-label="Recent workspaces">
             ${PROJECTS.map((p) => `
               <button type="button" class="sf-dir-row" data-project="${esc(p.path)}" aria-pressed="${state.selectedProject === p.path}">
-                <span class="sf-folder-icon" aria-hidden="true">&#128193;</span>
+                ${entityIcon('project')}
                 <span class="sf-dir-name">${esc(p.name)}</span>
                 <span class="sf-dir-parent">${esc(p.parent)}</span>
               </button>
@@ -985,6 +1013,7 @@
           <div class="sf-launch-footer">
             <div class="sf-select-wrap sf-workflow-wrap">
               <button type="button" class="sf-select-trigger" data-toggle="workflow" aria-expanded="${state.openPopup === 'workflow'}" aria-label="Workflow">
+                ${entityIcon('workflow', 12)}
                 <span class="sf-select-value">
                   ${state.workflow
                     ? `<span class="sf-select-prefix">Workflow: </span>${esc(state.workflow)}`
@@ -1021,55 +1050,63 @@
     const levels = currentObj ? currentObj.thinking : [];
     return `
       <div class="sf-chat-frame">
-        <div class="sf-chat-msg">Active chat: subfleet-go · antigravity</div>
-        <div class="sf-composer-box">
-          <div class="sf-composer-input">Message antigravity… (/ for commands &amp; skills, @ for files)</div>
-          <div class="sf-toolbar">
-            <button type="button" class="sf-icon-btn sf-icon-ghost" aria-label="Add" title="Add">+</button>
-            <div class="sf-settings-inline">
-              <div class="sf-select-wrap sf-composer-model">
-                <button type="button" class="sf-select-trigger" data-composer-toggle="model" aria-expanded="${state.composerPopup === 'model'}" ${state.refreshingComposer ? 'disabled' : ''}>
-                  <span class="sf-select-value">${esc(state.composerModel)}</span>
-                  ${chevronSvg}
-                </button>
-                <div class="sf-popup sf-popup-up sf-popup-model ${state.composerPopup === 'model' ? 'open' : ''}">
-                  <div class="sf-popup-list" role="listbox">
-                    ${cfg.catalog.map((m) => `
-                      <button type="button" class="sf-option" role="option" data-composer-model="${esc(m.model)}" aria-selected="${m.model === state.composerModel}">
-                        <span class="sf-select-value">${esc(m.model)}</span>
-                        ${m.model === state.composerModel ? '<span class="sf-option-check">&#10003;</span>' : ''}
-                      </button>
-                    `).join('')}
-                  </div>
-                </div>
-              </div>
-              ${levels.length ? `
-                <div class="sf-select-wrap sf-composer-thinking">
-                  <button type="button" class="sf-select-trigger" data-composer-toggle="thinking" aria-expanded="${state.composerPopup === 'thinking'}" ${state.refreshingComposer ? 'disabled' : ''}>
-                    <span class="sf-select-value">${esc(state.composerThinking)}</span>
+        <header class="sf-task-head">
+          <div class="sf-task-title">${entityIcon('chat')}<strong>subfleet-go</strong></div>
+          <div class="sf-task-meta">
+            <span class="sf-root-workflow">${entityIcon('workflow', 12)} ${esc(state.activeChatWorkflow)}</span>
+            <span>antigravity · ~/dev/nrw/subfleet-go</span>
+          </div>
+        </header>
+        <section class="sf-composer" aria-label="Chat composer">
+          <div class="sf-composer-box">
+            <div class="sf-composer-input">Message antigravity… (/ for commands &amp; skills, @ for files)</div>
+            <div class="sf-toolbar">
+              <button type="button" class="sf-icon-btn sf-icon-ghost" aria-label="Add" title="Add">+</button>
+              <div class="sf-settings-inline">
+                <div class="sf-select-wrap sf-composer-model">
+                  <button type="button" class="sf-select-trigger" data-composer-toggle="model" aria-expanded="${state.composerPopup === 'model'}" ${state.refreshingComposer ? 'disabled' : ''}>
+                    <span class="sf-select-value">${esc(state.composerModel)}</span>
                     ${chevronSvg}
                   </button>
-                  <div class="sf-popup sf-popup-up sf-popup-thinking ${state.composerPopup === 'thinking' ? 'open' : ''}">
+                  <div class="sf-popup sf-popup-up sf-popup-model ${state.composerPopup === 'model' ? 'open' : ''}">
                     <div class="sf-popup-list" role="listbox">
-                      ${levels.map((lvl) => `
-                        <button type="button" class="sf-option" role="option" data-composer-thinking="${esc(lvl)}" aria-selected="${lvl === state.composerThinking}">
-                          <span class="sf-select-value">${esc(lvl)}</span>
-                          ${lvl === state.composerThinking ? '<span class="sf-option-check">&#10003;</span>' : ''}
+                      ${cfg.catalog.map((m) => `
+                        <button type="button" class="sf-option" role="option" data-composer-model="${esc(m.model)}" aria-selected="${m.model === state.composerModel}">
+                          <span class="sf-select-value">${esc(m.model)}</span>
+                          ${m.model === state.composerModel ? '<span class="sf-option-check">&#10003;</span>' : ''}
                         </button>
                       `).join('')}
                     </div>
                   </div>
                 </div>
-              ` : ''}
-              <button type="button" class="sf-icon-btn sf-icon-ghost ${state.refreshingComposer ? 'sf-spinning' : ''}" data-refresh-composer="1" ${state.refreshingComposer ? 'disabled' : ''} title="Refresh models" aria-label="Refresh models">
-                ${refreshSvg}
-              </button>
-            </div>
-            <div class="sf-submit-right">
-              <button type="button" class="sf-btn sf-btn-primary">Send &#8629;</button>
+                ${levels.length ? `
+                  <div class="sf-select-wrap sf-composer-thinking">
+                    <button type="button" class="sf-select-trigger" data-composer-toggle="thinking" aria-expanded="${state.composerPopup === 'thinking'}" ${state.refreshingComposer ? 'disabled' : ''}>
+                      <span class="sf-select-value">${esc(state.composerThinking)}</span>
+                      ${chevronSvg}
+                    </button>
+                    <div class="sf-popup sf-popup-up sf-popup-thinking ${state.composerPopup === 'thinking' ? 'open' : ''}">
+                      <div class="sf-popup-list" role="listbox">
+                        ${levels.map((lvl) => `
+                          <button type="button" class="sf-option" role="option" data-composer-thinking="${esc(lvl)}" aria-selected="${lvl === state.composerThinking}">
+                            <span class="sf-select-value">${esc(lvl)}</span>
+                            ${lvl === state.composerThinking ? '<span class="sf-option-check">&#10003;</span>' : ''}
+                          </button>
+                        `).join('')}
+                      </div>
+                    </div>
+                  </div>
+                ` : ''}
+                <button type="button" class="sf-icon-btn sf-icon-ghost ${state.refreshingComposer ? 'sf-spinning' : ''}" data-refresh-composer="1" ${state.refreshingComposer ? 'disabled' : ''} title="Refresh models" aria-label="Refresh models">
+                  ${refreshSvg}
+                </button>
+              </div>
+              <div class="sf-submit-right">
+                <button type="button" class="sf-btn sf-btn-primary">Send &#8629;</button>
+              </div>
             </div>
           </div>
-        </div>
+        </section>
       </div>
     `;
   }
