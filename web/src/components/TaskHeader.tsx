@@ -10,6 +10,7 @@ import { chatCallState, EntityIcon } from './EntityIcon';
 import { RenameChat } from './ManagedControls';
 import { ConfirmItemDelete, deletePermanently } from './TaskLifecycleMenu';
 import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
+import { WorkflowLabel } from './WorkflowBadge';
 
 // Labels for terminal metadata and chat icon states.
 const archivedLabel = 'Archived';
@@ -226,8 +227,13 @@ export function TaskHeader({
               </div>
             }
           >
-            <button type="button" className="sf-root-workflow">
-              <EntityIcon kind="workflow" size={12} /> {root.workflow_id} · {root.stage_id}
+            <button
+              type="button"
+              className="sf-root-workflow"
+              title={`${root.workflow_id} · ${root.stage_id}`}
+            >
+              <EntityIcon kind="workflow" size={12} />
+              <WorkflowLabel workflow={root.workflow_id} detail={root.stage_id} />
             </button>
           </Popover>
         )}

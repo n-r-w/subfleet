@@ -5,6 +5,7 @@ import { type VirtuosoHandle, VirtuosoMockContext } from 'react-virtuoso';
 import { expect, it, vi } from 'vitest';
 import type { Activity, TaskSnapshot } from '../api/types';
 import { appendActivity, replaceTimeline, taskState } from '../state/taskHistory';
+import baseStyles from '../styles.css?inline';
 import { detail } from '../test/shell';
 import styles from '../workbench.css?inline';
 import { History } from './History';
@@ -552,4 +553,123 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+// Single-line timeline rows protect primary workflow/call identities over secondary previews.
+it('prioritizes workflow labels, role badges, and context tags over free-text previews', async () => {
+  // Arrange a workflow transition, workflow call, subagent call, and tool call with long previews.
+  const base = {
+    created_at: new Date(2026, 11, 21, 18, 52, 10).toISOString(),
+    completed_at: new Date(2026, 11, 21, 18, 52, 15).toISOString(),
+  };
+  const longBasis = 'All cumulative checks and independent assessments passed across all modules.';
+  const longDetail = 'Investigate every single flex container across the entire workbench.';
+  const { container, findByText, findByTitle } = history([
+    {
+      ...base,
+      cursor: 1,
+      kind: 'workflow_transition',
+      session_id: 'sf-1',
+      workflow: {
+        kind: 'transition',
+        run_id: 'run-1',
+        workflow_id: 'subagent-coding',
+        revision: 2,
+        created_at: base.created_at,
+        from: { id: 'implement', summary: 'Implement changes' },
+        to: { id: 'verify', summary: 'Verify implementation' },
+        ground: 'user_changes_scope',
+        basis: longBasis,
+      },
+    },
+    {
+      ...base,
+      cursor: 2,
+      kind: 'tool_result',
+      workflow_call: {
+        op: 'workflow_inspect',
+        state: 'succeeded',
+        workflow_id: 'coding',
+        stage_id: 'verify',
+        stage_summary: longDetail,
+      },
+    },
+    {
+      ...base,
+      cursor: 3,
+      kind: 'tool_result',
+      subagent: {
+        op: 'subagent_start',
+        state: 'succeeded',
+        target_role: 'coder',
+        description: longDetail,
+        list_parsed: false,
+        status_parsed: false,
+        wait_parsed: false,
+        wait_timeout: false,
+      },
+    },
+    {
+      ...base,
+      cursor: 4,
+      kind: 'tool_result',
+      chat: {
+        attempt_id: 1,
+        item_id: 'tool-1',
+        tool: 'read',
+        tool_subject: 'web/src/components/History.tsx',
+        text: 'ok',
+      },
+    },
+  ]);
+  render(
+    <>
+      <style>{baseStyles}</style>
+      <style>{styles}</style>
+    </>,
+  );
+
+  // Act by waiting for all four rows to render.
+  const wfAction = await findByTitle('subagent-coding · implement → verify');
+  const wfCallTitle = await findByText('coding · Inspected · verify');
+  const subagentTitle = await findByText('Started · coder');
+  const toolSummary = (await findByText('read')).closest('span.sf-priority-primary');
+
+  // Assert Tier 2 composite workflow label protects the transition stage over its workflow prefix.
+  expect(wfAction).toHaveAttribute('title', 'subagent-coding · implement → verify');
+  expect(wfAction).toHaveStyle({ flexGrow: '0', flexShrink: '1' });
+  const wfPrefix = wfAction.querySelector('.sf-wf-label-prefix');
+  const wfDetail = wfAction.querySelector('.sf-wf-label-detail');
+  expect(wfPrefix).toHaveTextContent('subagent-coding');
+  expect(wfDetail).toHaveTextContent('implement → verify');
+  expect(wfPrefix).toHaveStyle({ flexShrink: '1000' });
+  expect(wfDetail).toHaveStyle({ flexShrink: '1' });
+
+  // Assert Tier 1 role pill stays fixed, Tier 3 ground pill yields before Tier 2, and Tier 4 basis yields first.
+  const wfSummary = wfAction.closest('summary');
+  const rolePill = wfSummary?.querySelector(':scope > .sf-pill');
+  const groundWrap = wfSummary?.querySelector('.sf-priority-context');
+  const basisPreview = wfSummary?.querySelector('.sf-priority-preview');
+  expect(rolePill).toHaveStyle({ flexShrink: '0' });
+  expect(rolePill).not.toHaveStyle({ maxWidth: '24%' });
+  expect(groundWrap).toHaveAttribute('title', 'User changes scope');
+  expect(groundWrap).toHaveStyle({ flexGrow: '1000', flexBasis: '0px' });
+  expect(basisPreview).toHaveAttribute('title', longBasis);
+  expect(basisPreview).toHaveStyle({ flexGrow: '1', flexBasis: '0px' });
+
+  // Assert workflow call and subagent call rows protect Tier 2 titles over Tier 4 detail previews.
+  expect(wfCallTitle).toHaveStyle({ flexGrow: '0', flexShrink: '1' });
+  expect(wfCallTitle.parentElement?.querySelector('.sf-priority-preview')).toHaveStyle({
+    flexGrow: '1',
+    flexBasis: '0px',
+  });
+  expect(subagentTitle).toHaveStyle({ flexGrow: '0', flexShrink: '1' });
+  expect(subagentTitle.parentElement?.querySelector('.sf-priority-preview')).toHaveStyle({
+    flexGrow: '1',
+    flexBasis: '0px',
+  });
+
+  // Assert tool row exposes the full truncated label in its hover tooltip.
+  expect(toolSummary).toHaveAttribute('title', 'read · web/src/components/History.tsx');
+  expect(container.querySelectorAll('article > .sf-step')).toHaveLength(4);
 });

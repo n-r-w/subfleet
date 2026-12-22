@@ -317,6 +317,11 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
     </>,
   );
   const inspected = screen.getByText('coding · Inspected · replaced');
+  expect(inspected).toHaveStyle({ flexGrow: '0', flexShrink: '1' });
+  expect(inspected.parentElement?.querySelector('.sf-workflow-call-preview')).toHaveStyle({
+    flexGrow: '1',
+    flexBasis: '0px',
+  });
   expect(screen.getByText('Workflows · None active').closest('.sf-entry-panel')).toHaveClass(
     'sf-entry-static',
   );

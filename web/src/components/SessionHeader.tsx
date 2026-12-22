@@ -8,6 +8,7 @@ import { DisclosureSummary } from './Disclosure';
 import { EntityIcon, sessionCallState } from './EntityIcon';
 import { SessionStatus } from './SessionStatus';
 import { EntityTiming } from './Timing';
+import { WorkflowLabel } from './WorkflowBadge';
 
 // Resolved session identity and optional contextual links.
 interface SessionInfoProps {
@@ -94,7 +95,7 @@ function SessionInfo({
             className="sf-detail-workflow-tag"
             title={workflowTitle}
           >
-            {activeWorkflow.workflow_id} · {activeWorkflow.stage_id}
+            <WorkflowLabel workflow={activeWorkflow.workflow_id} detail={activeWorkflow.stage_id} />
           </Tag>
         ) : null}
         {parentId &&

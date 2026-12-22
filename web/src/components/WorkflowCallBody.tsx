@@ -8,11 +8,14 @@ export function WorkflowCallHeading({ call }: { call: WorkflowCall }) {
   return (
     <>
       <EntityIcon kind="workflow" callState={call.state} title="Workflow" />
-      <span className="sf-workflow-call-title" title={title}>
+      <span className="sf-workflow-call-title sf-priority-primary" title={title}>
         {title}
       </span>
       {detail && (
-        <span className="sf-workflow-call-preview sf-step-preview" title={detail}>
+        <span
+          className="sf-workflow-call-preview sf-step-preview sf-priority-preview"
+          title={detail}
+        >
           {detail}
         </span>
       )}

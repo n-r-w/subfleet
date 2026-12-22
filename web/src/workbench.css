@@ -412,8 +412,14 @@
   color: var(--sf-text-muted);
   font-size: 12px;
 }
+.sf-directories button strong {
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .sf-directories button small {
-  flex-shrink: 2;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
 }
 .sf-selected {
   overflow-x: auto;
@@ -436,7 +442,8 @@
   font-weight: 500;
   color: var(--sf-text-secondary);
   cursor: pointer;
-  max-width: 48%;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -455,20 +462,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.55;
-}
-.sf-step :where(summary span).sf-pill {
-  display: block;
-  max-width: 24%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sf-step
-  summary
-  :where([data-entity="workflow"], [data-entity="subagent"])
-  ~ .sf-step-preview:where(:not(.sf-pill)) {
-  flex: 0 1 auto;
-  min-width: 0;
-  color: var(--sf-text-muted);
 }
 .sf-notice {
   padding: 7px 14px;
@@ -728,7 +721,16 @@
 .sf-step > summary.sf-row > b + .sf-op-timing {
   margin-inline-start: 0;
 }
-.sf-step.sf-row > span:not(.sf-workflow-call-title, .sf-workflow-call-preview, .sf-op-timing) {
+.sf-step.sf-row
+  > span:not(
+    .sf-priority-primary,
+    .sf-priority-context,
+    .sf-priority-preview,
+    .sf-wf-label,
+    .sf-workflow-call-title,
+    .sf-workflow-call-preview,
+    .sf-op-timing
+  ) {
   min-width: 0;
   overflow-wrap: anywhere;
 }

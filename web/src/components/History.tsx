@@ -38,6 +38,7 @@ import { thinking } from './Thinking';
 import { OperationTiming } from './Timing';
 import { ToolArgumentsList } from './ToolArgumentsList';
 import { Answer } from './TranscriptEntryBody';
+import { WorkflowLabel } from './WorkflowBadge';
 import { WorkflowCallBody, WorkflowCallHeading } from './WorkflowCallBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
@@ -183,9 +184,11 @@ function ActivityItem({
           </>
         ) : (
           <>
-            <span title={title}>{title}</span>
+            <span className="sf-priority-primary" title={title}>
+              {title}
+            </span>
             {detail && (
-              <span className="sf-step-preview" title={detail}>
+              <span className="sf-step-preview sf-priority-preview" title={detail}>
                 {detail}
               </span>
             )}
@@ -209,22 +212,43 @@ function ActivityItem({
   }
   if (row.workflow) {
     const event = row.workflow;
-    const action = event.successor_workflow_id
-      ? `${event.workflow_id} → ${event.successor_workflow_id}`
-      : `${event.workflow_id} · ${event.kind === 'exit' ? 'exited' : workflowStages(event) || event.kind}`;
+    const workflowDetail =
+      event.successor_workflow_id ||
+      (event.kind === 'exit' ? 'exited' : workflowStages(event) || event.kind);
+    const workflowSeparator = event.successor_workflow_id ? ' → ' : ' · ';
+    const action = `${event.workflow_id}${workflowSeparator}${workflowDetail}`;
+    const roleLabel = session?.agent || 'Subagent';
+    const groundLabel = event.ground ? workflowGround(event.ground) : undefined;
+    const previewText = event.basis || event.reason;
 
     return (
       <article data-anchor={itemKey(row)} className={id ? 'sf-subagent-step' : undefined}>
         <details className="sf-step">
           <DisclosureSummary className="sf-row">
             <EntityIcon kind="workflow" title="Workflow" />
-            <span title={action}>{action}</span>
-            {id && <span className="sf-pill">{session?.agent || 'Subagent'}</span>}
-            {event.ground && (
-              <span className="sf-pill sf-step-preview">{workflowGround(event.ground)}</span>
+            <WorkflowLabel
+              workflow={event.workflow_id}
+              detail={workflowDetail}
+              separator={workflowSeparator}
+              title={action}
+            />
+            {id && (
+              <span className="sf-pill" title={roleLabel}>
+                {roleLabel}
+              </span>
             )}
-            {(event.basis || event.reason) && (
-              <span className="sf-step-preview">{event.basis || event.reason}</span>
+            {groundLabel && (
+              <span
+                className="sf-priority-context sf-priority-context-pill sf-step-preview"
+                title={groundLabel}
+              >
+                <span className="sf-pill">{groundLabel}</span>
+              </span>
+            )}
+            {previewText && (
+              <span className="sf-step-preview sf-priority-preview" title={previewText}>
+                {previewText}
+              </span>
             )}
             {timestamp}
           </DisclosureSummary>
@@ -241,6 +265,8 @@ function ActivityItem({
       tool &&
       (!expanded || chat?.tool_subject?.trim()) &&
       toolContext(chat?.tool_subject, chat?.tool_args, text);
+    const toolTitle = [toolName, context].filter(Boolean).join(' · ') || undefined;
+    const thinkingTitle = !tool ? singleLine(text) || undefined : undefined;
     return (
       <article data-anchor={itemKey(row)}>
         <details className="sf-step" onToggle={(event) => setExpanded(event.currentTarget.open)}>
@@ -251,7 +277,7 @@ function ActivityItem({
               title={tool ? 'Tool' : 'Thinking'}
             />
             {tool ? (
-              <span>
+              <span className="sf-priority-primary" title={toolTitle}>
                 {toolName}
                 {context && (
                   <span>
@@ -261,7 +287,9 @@ function ActivityItem({
                 )}
               </span>
             ) : (
-              <span className="sf-step-preview">{thinking(singleLine(text))}</span>
+              <span className="sf-step-preview sf-priority-preview" title={thinkingTitle}>
+                {thinking(singleLine(text))}
+              </span>
             )}
             {tool && kind !== 'thinking' ? callTiming : timestamp}
           </DisclosureSummary>

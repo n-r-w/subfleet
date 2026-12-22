@@ -149,23 +149,25 @@ describe('SessionHeader compact layout', () => {
       <SessionHeader session={makeDetail({ status: 'running' })} activeWorkflow={activeWorkflow} />,
     );
 
-    // Assert active workflow tag shows workflow ID, stage ID, and stage summary tooltip.
+    // Assert active workflow tag shows composite workflow ID and stage ID with stage summary tooltip.
     expect(document.querySelector('[data-entity="subagent"]')).toBeVisible();
     expect(document.querySelector('[data-entity="workflow"]')).toBeVisible();
-    const wfBadge = screen.getByText('subagent-arch-assessment · business_model');
-    expect(wfBadge).toBeInTheDocument();
-    expect(wfBadge.closest('.sf-detail-workflow-tag')).toHaveAttribute(
-      'title',
+    const wfBadge = screen.getByTitle(
       'Workflow subagent-arch-assessment · stage business_model: Build independent domain model',
     );
+    expect(wfBadge).toHaveTextContent('subagent-arch-assessment · business_model');
+    expect(wfBadge.querySelector('.sf-wf-label-prefix')).toHaveTextContent(
+      'subagent-arch-assessment',
+    );
+    expect(wfBadge.querySelector('.sf-wf-label-detail')).toHaveTextContent('business_model');
 
     // A suspended session can still have an active workflow.
     rerender(<SessionHeader session={makeDetail()} activeWorkflow={activeWorkflow} />);
 
-    expect(screen.queryByText('subagent-arch-assessment · business_model')).not.toBeInTheDocument();
+    expect(document.querySelector('.sf-detail-workflow-tag')).toBeNull();
 
     // A resumed session without a workflow also has no stage badge.
     rerender(<SessionHeader session={makeDetail({ status: 'running' })} />);
-    expect(screen.queryByText('subagent-arch-assessment · business_model')).not.toBeInTheDocument();
+    expect(document.querySelector('.sf-detail-workflow-tag')).toBeNull();
   });
 });

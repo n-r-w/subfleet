@@ -1066,13 +1066,15 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await waitFor(() => expect(screen.getByText('Exercise changes')).toBeVisible());
     expect(screen.getByText('Build feature')).toBeVisible();
     expect(screen.getByText('/other')).toBeVisible();
-    const step = await screen.findByText('coding · build → test');
+    const step = await screen.findByTitle('coding · build → test');
+    expect(step).toHaveTextContent('coding · build → test');
     expect(step.closest('summary')).toHaveTextContent('Patch built');
     expect(step.closest('summary')).toHaveTextContent('Fix requested');
     expect(step.closest('details')).not.toHaveAttribute('open');
     fireEvent.click(step);
     expect(step.closest('details')).toHaveTextContent('Build the patch');
-    const replacement = screen.getByText('coding → review');
+    const replacement = screen.getByTitle('coding → review');
+    expect(replacement).toHaveTextContent('coding → review');
     await waitFor(() => expect(replacement).toBeVisible());
     fireEvent.click(replacement);
     expect(replacement.closest('details')).toHaveTextContent('review · inspect');
@@ -1164,8 +1166,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(activity.queryByText(/orchestrate|legacy/)).toBeNull();
     expect(activity.getAllByTitle(/· plan · active/)).toHaveLength(1);
     expect(await session.findByText('audit · Workflow selected · plan')).toBeVisible();
-    expect(session.queryByText('audit · plan')).toBeNull();
-    expect(session.queryByText('other · plan')).toBeNull();
+    expect(session.queryByTitle(/^Workflow audit · stage plan/)).toBeNull();
+    expect(session.queryByTitle(/^Workflow other · stage plan/)).toBeNull();
 
     // Act on fresh task snapshots while the historical entries stay unchanged.
     const refresh = () =>
@@ -1175,11 +1177,15 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     runs = [run, next];
     refresh();
     // Assert activation and a stage transition come from the selected session's current run.
-    expect(await session.findByText('coding · plan')).toBeVisible();
+    expect(await session.findByTitle(/^Workflow coding · stage plan/)).toHaveTextContent(
+      'coding · plan',
+    );
     const advanced = { ...next, stage_id: 'build', revision: 2 };
     runs = [run, advanced];
     refresh();
-    expect(await session.findByText('coding · build')).toBeVisible();
+    expect(await session.findByTitle(/^Workflow coding · stage build/)).toHaveTextContent(
+      'coding · build',
+    );
     expect(activity.queryByText(/orchestrate/)).toBeNull();
     expect(card.getByTitle(/^coding · build · active/m)).toHaveAttribute('data-state', 'active');
     expect(activity.queryByTitle(/^audit · plan/m)).toBeNull();
@@ -1190,19 +1196,23 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     runs = [run, replaced, successor];
     refresh();
     // Assert the replacement is visible in both views and exit removes only the badge.
-    expect(await session.findByText('review · plan')).toBeVisible();
+    expect(await session.findByTitle(/^Workflow review · stage plan/)).toHaveTextContent(
+      'review · plan',
+    );
     expect(activity.getByTitle(/^review · plan · active/m)).toHaveAttribute('data-state', 'active');
     runs = [run, replaced, { ...successor, status: 'exited', revision: 2 }];
     refresh();
     await waitFor(() => expect(card.queryByTitle(/^review · plan/m)).toBeNull());
     expect(activity.queryByTitle(/^coding · build/m)).toBeNull();
-    expect(session.queryByText('review · plan')).toBeNull();
+    expect(session.queryByTitle(/^Workflow review · stage plan/)).toBeNull();
 
     // Act by activating a new run after exit.
     runs = [...runs, { ...next, run_id: 'run-4', workflow_id: 'check' }];
     refresh();
     // Assert a prior exit cannot hide the new stage.
-    expect(await session.findByText('check · plan')).toBeVisible();
+    expect(await session.findByTitle(/^Workflow check · stage plan/)).toHaveTextContent(
+      'check · plan',
+    );
   });
 
   it.each(['/sessions/sf-cached-1', '/tasks/orch-alpha/sessions/sf-cached-1'])(

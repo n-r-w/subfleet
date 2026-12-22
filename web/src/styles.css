@@ -1191,6 +1191,10 @@ details[open] > summary > .sf-chevron,
 .sf-session-meta {
   flex-wrap: nowrap;
 }
+.sf-session-meta > .ant-tag,
+.sf-session-toggle {
+  flex: none;
+}
 .sf-session-toggle {
   display: inline-flex;
   align-items: center;
@@ -1252,31 +1256,74 @@ details[open] > summary > .sf-chevron,
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex: 1 1 80px;
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
   font-size: 11.5px;
   line-height: 1.35;
 }
-:where(.sf-card-meta) .sf-session-stage {
+/* Four-tier horizontal space allocation: Tier 2 primary > Tier 3 context > Tier 4 preview. */
+.sf-priority-primary,
+.sf-wf-label,
+.sf-workflow-call-title {
   flex: 0 1 auto;
-  max-width: 100%;
-}
-.sf-session-stage-wf,
-.sf-session-stage-step {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sf-session-stage-wf {
-  flex: 0 1 auto;
+.sf-wf-label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+.sf-wf-label-prefix,
+.sf-wf-label-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   min-width: 0;
 }
-.sf-session-stage-sep,
-.sf-session-stage-step {
-  flex: 0 0 auto;
+/* Preserve the distinguishing stage or transition longer than the workflow prefix. */
+.sf-wf-label-prefix {
+  flex: 0 1000 auto;
 }
-.sf-session-stage-step {
-  max-width: 55%;
+.sf-wf-label-sep {
+  flex: 0 0 auto;
+  padding-inline: 4px;
+}
+.sf-wf-label-detail {
+  flex: 0 1 auto;
+}
+.sf-priority-context {
+  flex: 1000 1 0;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-priority-context-pill {
+  display: inline-flex;
+  align-items: center;
+}
+.sf-priority-context-pill > .sf-pill {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-priority-preview {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.sf-priority-primary, .sf-wf-label, .sf-workflow-call-title) ~ .sf-priority-preview {
+  color: var(--sf-text-muted);
 }
 .sf-card-time {
   color: var(--sf-text-muted);
@@ -1347,6 +1394,8 @@ details[open] > summary > .sf-chevron,
 }
 
 .sf-detail-workflow-tag {
+  display: inline-flex;
+  align-items: center;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1918,16 +1967,7 @@ button.sf-parent-chip:hover {
   overflow-wrap: anywhere;
 }
 
-.sf-workflow-call-title,
 .sf-workflow-call-preview {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sf-workflow-call-preview {
-  flex: 0 1 auto;
   color: var(--sf-text-muted);
 }
 
@@ -1936,6 +1976,7 @@ button.sf-parent-chip:hover {
 }
 
 .sf-entry-header-left > b {
+  flex: none;
   margin-inline-start: auto;
   white-space: nowrap;
 }
