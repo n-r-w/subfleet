@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { expect, it } from 'vitest';
 import {
   formatDate,
@@ -55,6 +56,38 @@ it('composes entity date, time and optional duration', () => {
   expect(formatEntityTiming()).toBe('');
 });
 
+// Reports executable locale formatting calls rather than source text that merely mentions them.
+function hasLocaleCall(source: string, path = 'sample.tsx') {
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest);
+  const names = new Set(['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']);
+  function visit(node: ts.Node): true | undefined {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const name = ts.isPropertyAccessExpression(callee)
+        ? callee.name.text
+        : ts.isElementAccessExpression(callee) && ts.isStringLiteral(callee.argumentExpression)
+          ? callee.argumentExpression.text
+          : undefined;
+      if (name && names.has(name)) return true;
+    }
+    return ts.forEachChild(node, visit);
+  }
+  return visit(file) === true;
+}
+
+// Locale formatting syntax may be optional, bracketed or split across lines.
+it.each([
+  ['date.toLocaleTimeString()', true],
+  ['date.\n toLocaleString()', true],
+  ['date?.toLocaleDateString?.()', true],
+  ['date["toLocaleString"]()', true],
+  ['date?.["toLocaleTimeString"]?.()', true],
+  ['// date.toLocaleString()\n"date.toLocaleTimeString()"', false],
+  ['const method = date.toLocaleDateString;', false],
+])('recognizes locale calls in %j: %s', (source, expected) => {
+  expect(hasLocaleCall(source)).toBe(expected);
+});
+
 // Production modules must not bypass the timing formatter with locale-specific calls.
 it('keeps locale-dependent formatting out of other modules', () => {
   // Arrange the production source tree, excluding this formatter and test modules.
@@ -66,7 +99,7 @@ it('keeps locale-dependent formatting out of other modules', () => {
   expect(Object.keys(sources)).not.toContain('./time.ts');
   // Act by collecting source paths using locale-dependent calls.
   const offenders = Object.entries(sources)
-    .filter(([, source]) => /\.toLocale(?:Date|Time)?String\s*\(/u.test(source))
+    .filter(([path, source]) => hasLocaleCall(source, path))
     .map(([path]) => path);
   // Assert no other module calls those methods.
   expect(offenders).toEqual([]);

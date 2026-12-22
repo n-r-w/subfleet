@@ -349,6 +349,44 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
   expect(container).not.toHaveTextContent(/opaque-run|opaque-successor|run_id|revision|47/);
 });
 
+// Turn failure and session inactivity end the clock for an unmatched native start.
+it('omits unknown execution duration on a failed or inactive turn', () => {
+  // Arrange one unmatched call and its failed turn followed by a new call.
+  vi.useFakeTimers();
+  try {
+    const start = new Date('2026-01-01T00:00:00Z').toISOString();
+    vi.setSystemTime(new Date(start));
+    const first = makeEntry(1, { kind: 'tool', tool_state: 'pending', created_at: start });
+    const failed = makeEntry(2, { kind: 'turn_failed', status: 'failure', created_at: start });
+    const next = makeEntry(3, { ...first, index: 3, turn_number: 2 });
+    const view = (sessionActive: boolean, entries = [first, failed, next]) => (
+      <TranscriptView
+        sessionId="sf-turn"
+        entries={entries}
+        sessionActive={sessionActive}
+        subagentRoles={{}}
+      />
+    );
+    // Act by viewing the failure while the session summary still reports it as active.
+    const { container, rerender } = render(view(true, [first, failed]));
+    expect(container.querySelector('.sf-op-duration')).toBeNull();
+    // Act by viewing the second live turn.
+    rerender(view(true));
+    act(() => vi.advanceTimersByTime(2000));
+    // Assert the old call remains untimed while the new one ticks.
+    expect([...container.querySelectorAll('.sf-op-duration')].map((e) => e.textContent)).toEqual([
+      '2s',
+    ]);
+    // Act by ending the session without a tool result.
+    rerender(view(false));
+    act(() => vi.advanceTimersByTime(3000));
+    // Assert neither call claims a known duration.
+    expect(container.querySelector('.sf-op-duration')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 // A pending native call ticks until its completion stamp arrives; adjacent outcomes remain instantaneous.
 it('ticks pending transcript entries and freezes at the recorded completion', () => {
   // Arrange a pending native tool and adjacent standalone outcome.
@@ -365,7 +403,7 @@ it('ticks pending transcript entries and freezes at the recorded completion', ()
       {
         cursor: 9,
         seq: 9,
-        prompt_number: 1,
+        prompt_number: 0,
         kind: 'turn_finished',
         created_at: start.toISOString(),
         outcome: 'stopped' as const,

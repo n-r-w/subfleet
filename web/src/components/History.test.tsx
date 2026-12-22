@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { type VirtuosoHandle, VirtuosoMockContext } from 'react-virtuoso';
 import { expect, it, vi } from 'vitest';
@@ -13,10 +13,12 @@ function Timeline({
   setFollowing,
   rows,
   sessions,
+  visible,
 }: {
   setFollowing: (value: boolean) => void;
   rows?: Activity[];
   sessions?: TaskSnapshot['sessions'];
+  visible?: boolean;
 }) {
   const timeline: Activity[] =
     rows ??
@@ -49,6 +51,7 @@ function Timeline({
   return (
     <History
       snapshot={snapshot}
+      visible={visible}
       pendingMessage={{ text: 'Pending message', images: [] }}
       onFile={vi.fn()}
       onSelect={vi.fn()}
@@ -67,15 +70,77 @@ function Timeline({
 }
 function history(rows?: Activity[], sessions?: TaskSnapshot['sessions']) {
   const setFollowing = vi.fn();
-  const view = render(
-    <QueryClientProvider client={new QueryClient()}>
+  const client = new QueryClient();
+  const timeline = (activity = rows, visible = true) => (
+    <QueryClientProvider client={client}>
       <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 50 }}>
-        <Timeline setFollowing={setFollowing} rows={rows} sessions={sessions} />
+        <Timeline
+          setFollowing={setFollowing}
+          rows={activity}
+          sessions={sessions}
+          visible={visible}
+        />
       </VirtuosoMockContext.Provider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { ...view, setFollowing };
+  const view = render(timeline());
+  return {
+    ...view,
+    setFollowing,
+    update: (activity: Activity[], visible = true) => view.rerender(timeline(activity, visible)),
+  };
 }
+
+// Interrupted attempts stop showing live duration without suppressing a later call.
+it('drops an interrupted call duration and pauses a covered timeline', () => {
+  // Arrange an unmatched tool start on a controlled clock.
+  vi.useFakeTimers();
+  try {
+    const start = new Date('2026-01-01T00:00:00Z');
+    vi.setSystemTime(start);
+    const call: Activity = {
+      cursor: 1,
+      kind: 'tool_call',
+      created_at: start.toISOString(),
+      chat: { attempt_id: 1, item_id: 'tool', tool: 'read' },
+    };
+    const stopped: Activity = {
+      ...call,
+      cursor: 2,
+      kind: 'turn_finished',
+      outcome: 'stopped',
+      chat: { attempt_id: 1, item_id: '' },
+    };
+    // Act by observing the pending call before and after the stopped outcome arrives.
+    const { container, update } = history([call]);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(container.querySelector('.sf-op-duration')).toHaveTextContent('1s');
+    update([call, stopped]);
+    // Assert the unmatched call no longer shows any elapsed time.
+    expect(container.querySelector('.sf-op-duration')).toBeNull();
+    const next: Activity = {
+      ...call,
+      cursor: 3,
+      created_at: new Date().toISOString(),
+      chat: { attempt_id: 2, item_id: 'new', tool: 'read' },
+    };
+    update([call, stopped, next]);
+    act(() => vi.advanceTimersByTime(2000));
+    // Assert only the new call ticks.
+    const durations = () =>
+      [...container.querySelectorAll('.sf-op-duration')].map((e) => e.textContent);
+    expect(durations()).toEqual(['2s']);
+    // Act by hiding and reopening the timeline.
+    update([call, stopped, next], false);
+    act(() => vi.advanceTimersByTime(3000));
+    expect(durations()).toEqual(['2s']);
+    update([call, stopped, next]);
+    // Assert it immediately resamples on return.
+    expect(durations()).toEqual(['5s']);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 // A separate failure must not replace the answer or attach to a later attempt.
 it('reconciles an interrupted answer live, after reload and across pages', () => {

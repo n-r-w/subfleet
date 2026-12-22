@@ -6,6 +6,7 @@ import { useLocation, useParams } from 'react-router';
 import { ApiError, postReload } from '../api/client';
 import type { Chat, SessionDetailCache, TasksDeleted } from '../api/types';
 import { visibleTranscriptEntries } from '../state/sessionCache';
+import { isActiveStatus } from '../state/sessionTree';
 import type { TaskState } from '../state/taskHistory';
 import type { ThemeMode } from '../state/theme';
 import { useLinkedEntries } from '../state/useAvailableFiles';
@@ -328,6 +329,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           onSelect={handleSelectSession}
           history={sessionDetail.history}
           sessionId={sessionDetail.session.id}
+          sessionActive={isActiveStatus(sessionDetail.session.status)}
           lastEventSeq={sessionDetail.last_event_seq}
           entries={linkedEntries}
           sessions={snapshot?.sessions}
@@ -375,6 +377,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         )}
         <Panel panel={chats} inert={overlay === 'Activity'}>
           <Chats
+            visible={chats.visible}
             chatList={chatList}
             lifecycle={lifecycle}
             selectedStopped={stoppedChat(snapshot?.chat)}
@@ -407,6 +410,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             ) : (
               snapshot && (
                 <Timeline
+                  visible={!reviewing && !overlay && route.files.length === 0}
                   homePath={homePath}
                   snapshot={snapshot}
                   work={work}
@@ -512,6 +516,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             />
           ) : snapshot ? (
             <Inspector
+              visible={activity.visible}
               homePath={homePath}
               key={id}
               snapshot={snapshot}

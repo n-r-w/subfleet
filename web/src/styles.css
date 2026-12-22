@@ -412,7 +412,7 @@ details[open] > summary > .sf-chevron,
 .sf-card-meta {
   min-height: 18px;
   gap: 4px;
-  white-space: nowrap;
+  flex-wrap: wrap;
 }
 .sf-card-meta .sf-pill {
   padding-inline: 3px;
@@ -1162,8 +1162,6 @@ details[open] > summary > .sf-chevron,
   padding-left: 0;
 }
 .sf-session-card {
-  position: relative;
-  isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
@@ -1190,20 +1188,10 @@ details[open] > summary > .sf-chevron,
   text-align: left;
   cursor: pointer;
 }
-.sf-session-select::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  /* Keep the full-card click target above positioned decorative siblings (e.g. Ant tags). */
-  z-index: 1;
-}
 .sf-session-meta {
   flex-wrap: nowrap;
 }
 .sf-session-toggle {
-  position: relative;
-  /* Sit above the stretched card selection overlay so branch expand/collapse stays independent. */
-  z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -1269,10 +1257,26 @@ details[open] > summary > .sf-chevron,
   font-size: 11.5px;
   line-height: 1.35;
 }
-.sf-session-stage-label {
+:where(.sf-card-meta) .sf-session-stage {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.sf-session-stage-wf,
+.sf-session-stage-step {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sf-session-stage-wf {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.sf-session-stage-sep,
+.sf-session-stage-step {
+  flex: 0 0 auto;
+}
+.sf-session-stage-step {
+  max-width: 55%;
 }
 .sf-card-time {
   color: var(--sf-text-muted);

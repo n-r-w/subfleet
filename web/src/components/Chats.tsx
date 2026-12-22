@@ -12,6 +12,7 @@ import { ProjectLifecycleMenu, TaskLifecycleMenu } from './TaskLifecycleMenu';
 import { EntityTiming } from './Timing';
 import type { useChatList } from './useChatList';
 import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
+import { WorkflowBadge } from './WorkflowBadge';
 
 function cardTitle(task: TaskCard) {
   return task.kind === 'managed' && task.title === task.configuration ? '' : task.title;
@@ -88,15 +89,11 @@ function Card({
             </span>
           )}
           {workflow && (
-            <span
+            <WorkflowBadge
+              workflow={workflow.workflow_id}
+              stage={workflow.stage_id}
               title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
-              className="sf-session-stage"
-            >
-              <EntityIcon kind="workflow" size={12} />
-              <span className="sf-session-stage-label">
-                {workflow.workflow_id} · {workflow.stage_id}
-              </span>
-            </span>
+            />
           )}
         </div>
       )}
@@ -145,7 +142,9 @@ export function Chats({
   onSelect,
   onNewInProject,
   error,
+  visible = true,
 }: {
+  visible?: boolean;
   chatList: ReturnType<typeof useChatList>;
   lifecycle: TaskLifecycle;
   selectedStopped: boolean;
@@ -175,7 +174,9 @@ export function Chats({
   const isStopped = (task: TaskCard) => task.id === selected && selectedStopped;
   const isActiveChat = (task: TaskCard) =>
     itemHasActiveWork(task) && !(task.kind === 'managed' && isStopped(task));
-  const now = useLiveNow(renderedSections.some(({ visible }) => visible.some(isActiveChat)));
+  const now = useLiveNow(
+    visible && renderedSections.some(({ visible }) => visible.some(isActiveChat)),
+  );
   return (
     <>
       <ChatListControls chatList={chatList} launch={launch} />

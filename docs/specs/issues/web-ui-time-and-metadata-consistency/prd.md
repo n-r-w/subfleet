@@ -18,20 +18,18 @@ Establish a single, locale-independent date/time/duration standard (`Dec 21`, `H
 - Hovering or focusing a chat card to open its `...` lifecycle menu without obscuring its timestamp.
 - Opening a subagent's detail view (both top-level and nested subagents, with or without active workflows and separate thinking settings) to inspect its metadata and navigate up to its parent session.
 - Inspecting Main Chat Timeline and Subagent Transcript rows containing a mix of fast tool calls (`1s`, `10s`), long waits (`4m`, `5h:10m`), instantaneous workflow/lifecycle events, and user/assistant messages.
-- Viewing session and workflow timestamps in `subfleet watch`.
 
 ## Scope and Non-Scope
 
 ### In Scope
 
-- Single canonical time/date/duration formatting module in Web UI (`web/src/utils/time.ts`) with an automated guard preventing direct `toLocale*` calls outside it, plus one shared helper in `subfleet watch` (`internal/controller/watch/render/time.go`).
+- Single canonical time/date/duration formatting module in Web UI (`web/src/utils/time.ts`) with an automated guard preventing direct `toLocale*` calls outside it (`subfleet watch` TUI helper omitted; TUI scheduled for removal in `RM27`).
 - Permanent project guideline ([ui-time-and-metadata.md](../../../guidelines/ui-time-and-metadata.md)) governing UI timing and metadata formatting.
 - Exposing already-persisted timestamps (`WebTask.created_at`, `TranscriptEntry.completed_at`, `WebTaskActivity.completed_at`, `WebAction.returned_at`) in the Web Monitor API without database migrations.
 - Symmetric card structure across left Chats (`Chats.tsx`) and right Subagents (`SessionsPane.tsx`): dedicated title-aligned bottom timing row showing `Dec 21, HH:MM, <dur>`, with chat duration computed identically to subagents (`created_at` to `latest_activity_at`, ticking live while active).
 - Compact Subagent Detail header (`SessionHeader.tsx`) removing `Backend`, `Model`, `Dir`, `Created`, and `Duration` labels, rendering `antigravity · gemini-4-neon-high · ~/dev/nrw/subfleet-go · Dec 22, 01:21, 3m`, and replacing the `Parent` label with a clickable `corner-left-up` chip.
 - Consistent operation row alignment in Main Chat Timeline (`History.tsx`, `Delegation.tsx`) and Subagent Transcript (`TranscriptView.tsx`): date omitted, fixed right-aligned `HH:MM`, and optional execution duration placed to the left of `HH:MM`.
 - Unifying wait timeout durations (`Delegation.tsx`, `WaitDetails.tsx`, `SubagentCallBody.tsx`) to the same `10s / 4m / 5h:10m` format.
-- Unifying `subfleet watch` date/time display to `Dec 21, HH:MM` (entities) and `HH:MM` (events).
 - Unit, integration/end-to-end (`itestkit`), and visual verification in dark and light themes.
 
 ### Out of Scope
@@ -80,7 +78,7 @@ Establish a single, locale-independent date/time/duration standard (`Dec 21`, `H
 - `FRQ.02` directly resolves `PRM.01` (`PRB.01`, `PRB.02`, `PRB.03`) by making left Chats and right Subagents cards structurally identical, adding chat elapsed duration, and decoupling timestamps from hover actions.
 - `FRQ.03` directly resolves `PRM.02` (`PRB.04`, `PRB.05`) by removing self-evident header prefixes and distinguishing the clickable parent link with a clear level-up chip.
 - `FRQ.04` directly resolves `PRM.03` (`PRB.06`, `PRB.07`) by adding tool/wait execution durations and guaranteeing pixel-aligned `HH:MM` columns across timed operations, instantaneous events, and messages.
-- `FRQ.05` resolves the TUI portion of `PRM.03` (`PRB.06`, `PRB.08`) so Web Workbench and `subfleet watch` share one product-wide timing standard.
+- `FRQ.05` (TUI timestamp unification) was omitted by user decision because `subfleet watch` is scheduled for removal in [`RM27`](../../../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor).
 - `NRQ.02` keeps rollout risk minimal and preserves spatial stability.
 
 ## Critical Scenarios

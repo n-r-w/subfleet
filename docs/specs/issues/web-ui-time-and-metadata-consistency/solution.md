@@ -10,7 +10,7 @@ See [problem.md](problem.md) and [prd.md](prd.md).
 
 ## Proposed Solution
 
-Centralize all human-facing date, time, and duration formatting into one locale-independent module per UI surface (`web/src/utils/time.ts` for Web Workbench and `internal/controller/watch/render/time.go` for `subfleet watch`), expose already-persisted entity and operation timestamps through the existing Web Monitor TypeSpec/OpenAPI contract without database migrations, and update card, header, timeline, and transcript components to follow the two canonical compositions defined in [ui-time-and-metadata.md](../../../guidelines/ui-time-and-metadata.md).
+Centralize all human-facing date, time, and duration formatting into one locale-independent Web UI module (`web/src/utils/time.ts`; `subfleet watch` TUI unification was omitted per `RM27`), expose already-persisted entity and operation timestamps through the existing Web Monitor TypeSpec/OpenAPI contract without database migrations, and update card, header, timeline, and transcript components to follow the two canonical compositions defined in [ui-time-and-metadata.md](../../../guidelines/ui-time-and-metadata.md).
 
 ### 1. Canonical Timing Module and Enforcement Guard (Web UI)
 

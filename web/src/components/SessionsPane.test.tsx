@@ -226,11 +226,20 @@ describe('SessionsPane', () => {
       ],
     ]);
     // Act by rendering the cards with an active workflow.
-    render(
-      <SessionsPane sessions={[live, done]} workflows={workflows} onSelectSession={vi.fn()} />,
+    const select = vi.fn();
+    const child = makeSession({ id: 'sf-child', parent_session_id: live.id });
+    const view = (visible = true) => (
+      <SessionsPane
+        sessions={[live, done, child]}
+        workflows={workflows}
+        onSelectSession={select}
+        visible={visible}
+      />
     );
+    const { rerender } = render(view());
     // Assert the workflow shares the role row and timing stays beneath it.
-    const badge = screen.getByText('coding · implement');
+    const badge = screen.getByTitle(/^coding · implement · active/m);
+    expect(within(badge).getByText('implement')).toBeVisible();
     const metadata = badge.closest('.sf-session-meta') as HTMLElement;
     expect(within(metadata).getByText('coder')).toBeVisible();
     function timing(session: WebSessionSummary) {
@@ -245,6 +254,23 @@ describe('SessionsPane', () => {
     expect(timing(done)).toHaveTextContent('10m');
     act(() => vi.advanceTimersByTime(1000));
     expect(timing(live)).toHaveTextContent('1m');
+    // Act by keeping the cards mounted while hiding Activity.
+    rerender(view(false));
+    act(() => vi.advanceTimersByTime(60000));
+    expect(timing(live)).toHaveTextContent('1m');
+    rerender(view());
+    // Assert the clock catches up immediately and titled siblings select only once.
+    expect(timing(live)).toHaveTextContent('2m');
+    fireEvent.click(badge);
+    expect(select).toHaveBeenCalledExactlyOnceWith(live.id);
+    select.mockClear();
+    const card = badge.closest('.sf-session-card') as HTMLElement;
+    fireEvent.click(within(card).getByRole('button', { name: /nested subagents/ }));
+    expect(select).not.toHaveBeenCalled();
+    const time = card.querySelector('time[title]') as HTMLElement;
+    expect(time.closest('button')).toBeNull();
+    fireEvent.click(time);
+    expect(select).toHaveBeenCalledExactlyOnceWith(live.id);
     expect(timing(done)).toHaveTextContent('10m');
     expect(screen.queryByText(/elapsed/)).toBeNull();
   });

@@ -62,6 +62,37 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     vi.unstubAllGlobals();
   });
 
+  // Closing Chats pauses its clock without unmounting the list.
+  it('resamples a live chat immediately when the Chats panel reopens', async () => {
+    // Arrange a live chat with a clock close to the next duration boundary.
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      vi.setSystemTime(new Date(Date.parse(PRIOR_DAY_ISO) + 58000));
+      const live = { ...task, waiting: true };
+      globalThis.fetch = vi.fn(async (input) =>
+        Response.json(
+          String(input).endsWith('/outcomes')
+            ? { outcomes: [] }
+            : { ...page, tasks: [{ group_key: 'feed', task: live }] },
+        ),
+      );
+      const { container } = browse('/');
+      await screen.findByText('Plan migration');
+      const timing = () => container.querySelector('.sf-card-time');
+      const toggle = screen.getByRole('button', { name: 'Chats' });
+      expect(timing()).toHaveTextContent('58s');
+      // Act by hiding Chats and advancing the clock.
+      fireEvent.click(toggle);
+      act(() => vi.advanceTimersByTime(70000));
+      expect(timing()).toHaveTextContent('58s');
+      fireEvent.click(toggle);
+      // Assert reopening updates the duration before any interval callback.
+      expect(timing()).toHaveTextContent('2m');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   function availableResponse(url: string) {
     const tokens = new URL(url, location.origin).searchParams.getAll('token');
     return Response.json(tokens.filter((token) => token !== 'missing'));
@@ -1111,20 +1142,17 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         .querySelector('button[aria-current="true"]')
         ?.closest('.sf-session-card') as HTMLElement,
     );
-    expect(card.queryByText('audit · plan')).toBeNull();
-    expect(card.queryByText(/other · plan/)).toBeNull();
+    expect(card.queryByTitle(/^audit · plan/m)).toBeNull();
+    expect(card.queryByTitle(/^other · plan/m)).toBeNull();
     const sibling = within(
       activity
         .getByRole('list')
         .querySelector('button.sf-session-select:not([aria-current])')
         ?.closest('.sf-session-card') as HTMLElement,
     );
-    expect(sibling.getByText('other · plan').closest('.sf-session-stage')).toHaveAttribute(
-      'data-state',
-      'active',
-    );
+    expect(sibling.getByTitle(/^other · plan · active/m)).toHaveAttribute('data-state', 'active');
     expect(activity.queryByText(/orchestrate|legacy/)).toBeNull();
-    expect(activity.getAllByText(/· plan/)).toHaveLength(1);
+    expect(activity.getAllByTitle(/· plan · active/)).toHaveLength(1);
     expect(await session.findByText('audit · Workflow selected · plan')).toBeVisible();
     expect(session.queryByText('audit · plan')).toBeNull();
     expect(session.queryByText('other · plan')).toBeNull();
@@ -1143,11 +1171,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     refresh();
     expect(await session.findByText('coding · build')).toBeVisible();
     expect(activity.queryByText(/orchestrate/)).toBeNull();
-    expect(card.getByText('coding · build').closest('.sf-session-stage')).toHaveAttribute(
-      'data-state',
-      'active',
-    );
-    expect(activity.queryByText('audit · plan')).toBeNull();
+    expect(card.getByTitle(/^coding · build · active/m)).toHaveAttribute('data-state', 'active');
+    expect(activity.queryByTitle(/^audit · plan/m)).toBeNull();
 
     // Act by replacing that run, then exiting the successor.
     const replaced = { ...advanced, status: 'replaced', revision: 3 };
@@ -1156,14 +1181,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     refresh();
     // Assert the replacement is visible in both views and exit removes only the badge.
     expect(await session.findByText('review · plan')).toBeVisible();
-    expect(activity.getByText('review · plan').closest('.sf-session-stage')).toHaveAttribute(
-      'data-state',
-      'active',
-    );
+    expect(activity.getByTitle(/^review · plan · active/m)).toHaveAttribute('data-state', 'active');
     runs = [run, replaced, { ...successor, status: 'exited', revision: 2 }];
     refresh();
-    await waitFor(() => expect(card.queryByText('review · plan')).toBeNull());
-    expect(activity.queryByText(/coding · build/)).toBeNull();
+    await waitFor(() => expect(card.queryByTitle(/^review · plan/m)).toBeNull());
+    expect(activity.queryByTitle(/^coding · build/m)).toBeNull();
     expect(session.queryByText('review · plan')).toBeNull();
 
     // Act by activating a new run after exit.

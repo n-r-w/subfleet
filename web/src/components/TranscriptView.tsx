@@ -56,10 +56,10 @@ function isTimedEntry(entry: TranscriptEntry) {
   return entry.kind === 'tool' || entry.kind === 'subagent' || !!entry.workflow_call;
 }
 
-// Only unfinished calls, not instantaneous events, keep this view's clock active.
-function isPendingPanel({ entry, row }: TranscriptPanel) {
+// Only unfinished calls in the active, unsettled turn keep this view's clock active.
+function isPendingPanel({ entry, row }: TranscriptPanel, activeTurn?: number) {
   if (!entry) return !!row?.action && row.action.returned === undefined;
-  if (entry.completed_at) return false;
+  if (entry.completed_at || entry.turn_number !== activeTurn) return false;
   return (
     (entry.kind === 'tool' && entry.tool_state === 'pending') ||
     (entry.kind === 'subagent' && entry.subagent?.state === 'pending') ||
@@ -78,6 +78,7 @@ export interface TranscriptPosition {
 export interface TranscriptViewProps {
   positions?: Map<string, TranscriptPosition>;
   sessionId: string;
+  sessionActive?: boolean;
   sessions?: WebSessionSummary[];
   lastEventSeq?: number;
   onOpenFile?: OpenFile;
@@ -91,6 +92,7 @@ export function TranscriptView({
   positions,
   sessions,
   sessionId,
+  sessionActive = true,
   lastEventSeq,
   onOpenFile,
   entries,
@@ -230,7 +232,30 @@ export function TranscriptView({
     for (const entry of remaining.values()) addEntry(entry);
     return ordered;
   }, [visible, history]);
-  const hasPending = useMemo(() => panels.some(isPendingPanel), [panels]);
+  const activeTurn = useMemo(() => {
+    if (!sessionActive) return undefined;
+    let latest = 0;
+    const settled = new Set<number>();
+    for (const entry of entries) {
+      latest = Math.max(latest, entry.turn_number);
+      if (
+        entry.kind === 'turn_failed' ||
+        entry.kind === 'turn_finished_other' ||
+        (entry.kind === 'prompt' && entry.settlement)
+      )
+        settled.add(entry.turn_number);
+    }
+    for (const row of history ?? []) {
+      latest = Math.max(latest, row.prompt_number);
+      if (row.outcome || row.kind === 'turn_failed' || row.kind === 'turn_finished')
+        settled.add(row.prompt_number);
+    }
+    return settled.has(latest) ? undefined : latest;
+  }, [entries, history, sessionActive]);
+  const hasPending = useMemo(
+    () => panels.some((panel) => isPendingPanel(panel, activeTurn)),
+    [panels, activeTurn],
+  );
   const now = useLiveNow(hasPending);
   const expandable = useMemo(() => panels.filter((panel) => panel.expandable), [panels]);
   const active = useMemo(
@@ -275,7 +300,13 @@ export function TranscriptView({
           label: (
             <div data-entry={key}>
               {action ? (
-                <Delegation sessions={sessions} action={action} onSelect={onSelect} now={now} />
+                <Delegation
+                  sessions={sessions}
+                  action={action}
+                  onSelect={onSelect}
+                  now={now}
+                  pending={isPendingPanel(item, activeTurn)}
+                />
               ) : (
                 <div className="sf-row">
                   <b
@@ -383,7 +414,7 @@ export function TranscriptView({
               className="sf-entry-time"
               timestamp={timestamp}
               completedAt={completedAt}
-              pending={isPendingPanel(item)}
+              pending={isPendingPanel(item, activeTurn)}
               now={now}
               leading={copy?.trim() && <CopyButton message={message} text={copy} />}
             />
@@ -401,7 +432,7 @@ export function TranscriptView({
       };
     }
     return panels.map(panel);
-  }, [panels, sessions, onSelect, subagentRoles, onOpenFile, active, now]);
+  }, [panels, sessions, onSelect, subagentRoles, onOpenFile, active, activeTurn, now]);
 
   return (
     <div className="sf-transcript-wrapper">

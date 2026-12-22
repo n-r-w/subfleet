@@ -119,6 +119,7 @@ export function Delegation({
   result,
   activeTurn,
   now,
+  pending: timingPending,
 }: {
   action: Action;
   onSelect?: (id: string) => void;
@@ -126,6 +127,7 @@ export function Delegation({
   result?: SubagentSettlement;
   activeTurn?: boolean;
   now?: number;
+  pending?: boolean;
 }) {
   const wait = action.tool === 'subagent_wait';
   const start = action.tool === 'subagent_start';
@@ -209,7 +211,7 @@ export function Delegation({
       <OperationTiming
         timestamp={action.invoked_at}
         completedAt={wait ? action.returned_at : undefined}
-        pending={pending}
+        pending={timingPending ?? pending}
         now={now}
       />
     </>

@@ -14,12 +14,14 @@ import { ChatNotice, TaskHeader } from './TaskHeader';
 import type { TaskLifecycle } from './useTaskLifecycle';
 
 interface ActivityProps {
+  visible?: boolean;
   homePath?: string;
   snapshot: TaskState;
   onSelect: (id: string) => void;
 }
 
 export function Inspector({
+  visible,
   homePath,
   snapshot,
   onSelect,
@@ -34,6 +36,7 @@ export function Inspector({
   }
   return snapshot.sessions.length ? (
     <SessionsPane
+      visible={visible}
       homePath={homePath}
       workspace={workspace}
       sessions={snapshot.sessions}
@@ -107,6 +110,7 @@ function chatProgress(snapshot: TaskState): string | undefined {
 
 // Shows the task history independently of whether the current selection may be edited.
 export function Timeline({
+  visible,
   homePath,
   snapshot,
   onFile,
@@ -171,6 +175,7 @@ export function Timeline({
       {activeChat && stop.status}
       {hasEvents ? (
         <History
+          visible={visible}
           hasMore={snapshot.has_more}
           loadOlder={loadOlder}
           loadingOlder={busy || !work.live}

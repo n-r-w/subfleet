@@ -11,6 +11,7 @@ import { EntityIcon, sessionCallState } from './EntityIcon';
 import { SearchSelect } from './SearchSelect';
 import { SessionStatus } from './SessionStatus';
 import { EntityTiming } from './Timing';
+import { WorkflowBadge } from './WorkflowBadge';
 
 interface SubtreeStats {
   descendantCount: number;
@@ -44,6 +45,7 @@ function computeSubtreeStats(
 }
 
 interface SessionsPaneProps {
+  visible?: boolean;
   homePath?: string;
   workspace?: string;
   sessions: WebSessionSummary[];
@@ -53,6 +55,7 @@ interface SessionsPaneProps {
 }
 
 export function SessionsPane({
+  visible = true,
   homePath,
   workspace,
   sessions,
@@ -120,7 +123,9 @@ export function SessionsPane({
       return next;
     });
   }
-  const now = useLiveNow(renderedRows.some(({ session }) => isActiveStatus(session.status)));
+  const now = useLiveNow(
+    visible && renderedRows.some(({ session }) => isActiveStatus(session.status)),
+  );
 
   if (!sessions.length) return null;
   return (
@@ -197,8 +202,14 @@ export function SessionsPane({
               className={depth ? 'sf-nested' : undefined}
               style={{ marginInlineStart: Math.min(depth, 4) * 16 }}
             >
+              {/* biome-ignore lint/a11y/useKeyWithClickEvents: The title button is the keyboard equivalent. */}
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: The card click is a pointer shortcut for the title button. */}
               <div
                 className="sf-session-card"
+                onClick={(event) => {
+                  if (event.target instanceof Element && !event.target.closest('button, a'))
+                    onSelectSession(session.id);
+                }}
                 data-active={running}
                 data-selected={selected ? 'true' : undefined}
               >
@@ -222,9 +233,10 @@ export function SessionsPane({
                   <SessionStatus session={session} />
                   <Tag color="purple">{session.agent}</Tag>
                   {run && (
-                    <span
-                      className="sf-session-stage"
-                      data-state={run.status}
+                    <WorkflowBadge
+                      workflow={run.workflow_id}
+                      stage={run.stage_id}
+                      state={run.status}
                       title={[
                         `${run.workflow_id} · ${run.stage_id} · ${run.status}`,
                         run.description,
@@ -233,12 +245,7 @@ export function SessionsPane({
                       ]
                         .filter(Boolean)
                         .join('\n')}
-                    >
-                      <EntityIcon kind="workflow" size={12} />
-                      <span className="sf-session-stage-label">
-                        {run.workflow_id} · {run.stage_id}
-                      </span>
-                    </span>
+                    />
                   )}
                   {session.has_write_fault && (
                     <Tag color="warning" icon={<WarningOutlined />}>

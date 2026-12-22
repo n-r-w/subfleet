@@ -83,11 +83,13 @@ function ActivityItem({
   onFile,
   subagentRoles,
   activeTurn,
+  pending,
   now,
 }: Props & {
   row: HistoryRow;
   subagentRoles: Record<string, string>;
   activeTurn: boolean;
+  pending: boolean;
   now: number;
 }) {
   const { chat, kind } = row;
@@ -109,6 +111,7 @@ function ActivityItem({
           sessions={snapshot.sessions}
           result={row.subagent_result}
           activeTurn={activeTurn}
+          pending={pending}
           now={now}
         />
       </article>
@@ -119,13 +122,12 @@ function ActivityItem({
   const text = chat?.text;
   const toolState = toolCallState(row);
   const tool = toolState !== undefined;
-  const callState = activityCallState(row);
   const timestamp = <OperationTiming timestamp={row.created_at} />;
   const callTiming = (
     <OperationTiming
       timestamp={row.created_at}
       completedAt={row.completed_at}
-      pending={!row.completed_at && callState === 'pending'}
+      pending={pending}
       now={now}
     />
   );
@@ -538,6 +540,7 @@ export function History({
   loadingOlder,
   loadOlder,
   pendingMessage,
+  visible = true,
 }: Props &
   Paging & {
     positions: HistoryPositions;
@@ -546,6 +549,7 @@ export function History({
     following: boolean;
     setFollowing: (value: boolean) => void;
     pendingMessage?: PendingMessage;
+    visible?: boolean;
   }) {
   const id = snapshot.task.id;
   const { rows: rawRows, indices: rawIndices } = snapshot.history;
@@ -563,17 +567,32 @@ export function History({
     });
     return { rows: filtered, indices: map };
   }, [snapshot.task.kind, rawRows, rawIndices]);
-  // Only projected rows that can display an execution duration keep the clock active.
-  const hasPending = useMemo(
-    () =>
-      rows.some((row) =>
-        row.action
-          ? row.action.returned === undefined
-          : !row.completed_at && activityCallState(row) === 'pending',
-      ),
-    [rows],
+  const { timeline, chat, task } = snapshot;
+  const settledAttempts = useMemo(() => {
+    const attempts = new Set<number>();
+    for (const row of timeline) {
+      if ((row.kind === 'turn_finished' || row.kind === 'turn_failed') && row.chat)
+        attempts.add(row.chat.attempt_id);
+    }
+    return attempts;
+  }, [timeline]);
+  const isPending = useCallback(
+    (row: HistoryRow) => {
+      if (row.action) return row.action.returned === undefined;
+      if (row.completed_at || activityCallState(row) !== 'pending') return false;
+      const attempt = row.chat?.attempt_id;
+      if (attempt !== undefined && settledAttempts.has(attempt)) return false;
+      if (task.archived) return false;
+      if (task.kind === 'external') return true;
+      // A newer streamed attempt may arrive before the managed chat summary refreshes.
+      if (attempt !== undefined && chat?.attempt_id !== undefined && attempt !== chat.attempt_id)
+        return attempt > chat.attempt_id;
+      return chat ? chat.status === 'working' : task.status === 'working';
+    },
+    [chat, settledAttempts, task.archived, task.kind, task.status],
   );
-  const now = useLiveNow(hasPending);
+  const hasPending = useMemo(() => rows.some(isPending), [rows, isPending]);
+  const now = useLiveNow(visible && hasPending);
   const subagentRoles = useMemo(() => {
     const roles: Record<string, string> = {};
     for (const session of snapshot.sessions) {
@@ -740,6 +759,7 @@ export function History({
                 onFile={onFile}
                 subagentRoles={subagentRoles}
                 activeTurn={Boolean(row.action && latestUnsettled.has(row.action.id))}
+                pending={isPending(row)}
                 now={now}
               />
             )
