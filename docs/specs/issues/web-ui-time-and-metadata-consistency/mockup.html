@@ -130,6 +130,24 @@
     color: var(--page-muted);
   }
 
+  .rv-pill {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    margin-inline-end: 6px;
+  }
+  .rv-pill-after {
+    background: var(--page-accent);
+    color: #ffffff;
+  }
+  .rv-pill-before {
+    background: #eef2f6;
+    color: var(--page-muted);
+    border: 1px solid var(--page-border);
+  }
+
   .rv-note {
     font-size: 11.5px;
     color: var(--page-muted);
@@ -142,7 +160,8 @@
   .rv-note strong { color: var(--page-fg); }
 
   /* =========================================================
-     Simulated Subfleet Web UI (dark & light themes)
+     Simulated Subfleet Web Workbench (dark & light themes)
+     Aligned with current icon-first lifecycle UI (bf36019)
      ========================================================= */
   .sf-mock {
     --sf-bg: #0d1117;
@@ -158,7 +177,6 @@
     --sf-accent: #1677ff;
     --sf-workflow: #2dd4bf;
     --sf-blue: #79c0ff;
-    --sf-green: #7ee787;
     --sf-red: #ff7b72;
     --sf-amber: #e3b341;
     --sf-purple: #b37feb;
@@ -171,6 +189,7 @@
     --sf-chip-border: rgba(88, 166, 255, 0.28);
     --sf-chip-hover-bg: rgba(88, 166, 255, 0.16);
     --sf-chip-hover-border: rgba(88, 166, 255, 0.5);
+    --sf-meta-chip-bg: rgba(139, 148, 158, 0.10);
     --sf-sep: #484f58;
 
     background: var(--sf-bg);
@@ -198,7 +217,6 @@
     --sf-accent: #1677ff;
     --sf-workflow: #0d9488;
     --sf-blue: #0550ae;
-    --sf-green: #116329;
     --sf-red: #cf222e;
     --sf-amber: #9a6700;
     --sf-purple: #6639ba;
@@ -211,17 +229,18 @@
     --sf-chip-border: rgba(9, 105, 218, 0.28);
     --sf-chip-hover-bg: rgba(9, 105, 218, 0.14);
     --sf-chip-hover-border: rgba(9, 105, 218, 0.48);
+    --sf-meta-chip-bg: rgba(89, 99, 110, 0.08);
     --sf-sep: #afb8c1;
   }
 
   .sf-workbench {
     display: grid;
-    grid-template-columns: 265px minmax(310px, 1fr) 305px;
+    grid-template-columns: 265px minmax(310px, 1fr) 295px;
     border: 1px solid var(--sf-border);
     border-radius: 6px;
     overflow: hidden;
     background: var(--sf-bg);
-    min-width: 880px;
+    min-width: 860px;
   }
 
   .sf-pane {
@@ -296,13 +315,30 @@
     white-space: nowrap;
   }
 
-  .sf-ico { flex: none; display: inline-block; vertical-align: middle; }
-  .sf-ico-wf { color: var(--sf-workflow); }
-  .sf-ico-muted { color: var(--sf-text-muted); }
-  .sf-ico-blue { color: var(--sf-blue); }
+  /* Uniform 16px EntityIcon with corner lifecycle badges */
+  .sf-ic {
+    flex: none;
+    display: inline-block;
+    vertical-align: middle;
+    color: var(--sf-text-muted);
+  }
+  .sf-ic-wf { color: var(--sf-workflow); }
+  .sf-ic-blue { color: var(--sf-blue); }
+  .sf-ic-badge-err { stroke: var(--sf-red); }
+  .sf-ic-badge-run {
+    stroke: var(--sf-blue);
+    transform-origin: 18.5px 18.5px;
+    animation: sf-spin 1.1s linear infinite;
+  }
+  @keyframes sf-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sf-ic-badge-run { animation: none; }
+  }
 
-  .sf-card-list,
-  .sf-session-list {
+  .sf-card-list, .sf-session-list {
     list-style: none;
     margin: 0;
     padding: 0;
@@ -318,8 +354,7 @@
     border-top: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent);
   }
 
-  .sf-card,
-  .sf-session-card {
+  .sf-card, .sf-session-card {
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -328,8 +363,7 @@
     position: relative;
   }
 
-  .sf-card:hover,
-  .sf-session-card:hover { background: var(--sf-surface-hover); }
+  .sf-card:hover, .sf-session-card:hover { background: var(--sf-surface-hover); }
 
   .sf-card[data-selected="true"] {
     background: var(--sf-surface-active);
@@ -349,14 +383,13 @@
     gap: 6px;
     min-width: 0;
   }
-
-  .sf-session-head .sf-ico { margin-top: 2px; }
+  .sf-session-head .sf-ic { margin-top: 2px; }
 
   .sf-card-title {
     flex: 1;
     min-width: 0;
-    font-size: 12px;
-    font-weight: 500;
+    font-size: 13px;
+    font-weight: 600;
     color: var(--sf-text);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -366,93 +399,131 @@
   .sf-sess-desc {
     flex: 1;
     min-width: 0;
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 600;
-    line-height: 1.38;
     color: var(--sf-text);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
-    word-break: break-word;
-  }
-
-  .sf-session-card[data-active="false"] .sf-sess-desc {
-    font-weight: 500;
-    color: var(--sf-text-secondary);
+    line-height: 1.35;
   }
 
   .sf-card-more {
     position: absolute;
-    top: 5px;
-    right: 8px;
+    top: 6px;
+    right: 6px;
     width: 22px;
-    height: 20px;
+    height: 22px;
     border-radius: 4px;
-    border: 1px solid var(--sf-border);
-    background: var(--sf-btn-bg);
-    color: var(--sf-text-secondary);
+    border: 1px solid transparent;
+    color: var(--sf-text-muted);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 12px;
     opacity: 0;
-    pointer-events: none;
+    font-size: 13px;
+    background: var(--sf-surface-hover);
   }
+  .sf-card-wrap:hover .sf-card-more { opacity: 1; border-color: var(--sf-border); }
+  .mode-before .sf-card-wrap:hover .sf-legacy-time { opacity: 0; }
 
-  .sf-card-wrap:hover .sf-card-more {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
-  .sf-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
+  .sf-legacy-time {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    white-space: nowrap;
     flex: none;
-    background: var(--sf-red);
+    font-variant-numeric: tabular-nums;
   }
 
   .sf-card-meta,
-  .sf-session-meta {
+  .sf-session-meta,
+  .sf-session-extra,
+  .sf-card-time {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding-inline-start: 20px;
-    min-height: 18px;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-width: 0;
     font-size: 11.5px;
     color: var(--sf-text-muted);
-    min-width: 0;
   }
 
-  .sf-card-meta { white-space: nowrap; }
-  .sf-session-meta { flex-wrap: wrap; }
-
-  .sf-chat-context {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
-  }
+  .sf-card-meta, .sf-card-time { padding-inline-start: 22px; }
+  .mode-after .sf-session-meta,
+  .mode-after .sf-session-extra { padding-inline-start: 22px; }
+  .mode-before .sf-session-meta,
+  .mode-before .sf-session-extra { padding-inline-start: 0; }
 
   .sf-card-time {
-    padding-inline-start: 20px;
     font-family: var(--font-mono);
     font-size: 11px;
     color: var(--sf-text-muted);
     font-variant-numeric: tabular-nums;
+    gap: 0;
+  }
+
+  .sf-session-time-before {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--sf-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sf-chat-context { color: var(--sf-text-muted); }
+
+  .sf-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    height: 18px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
     white-space: nowrap;
   }
-
-  .sf-session-extra {
-    padding-inline-start: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
+  .sf-pill-blue {
+    background: rgba(22, 119, 255, 0.16);
+    color: var(--sf-blue);
+    border: 1px solid rgba(22, 119, 255, 0.3);
   }
-
+  .sf-pill-amber {
+    background: rgba(227, 179, 65, 0.15);
+    color: var(--sf-amber);
+    border: 1px solid rgba(227, 179, 65, 0.32);
+  }
+  .sf-pill-purple {
+    background: rgba(179, 127, 235, 0.15);
+    color: var(--sf-purple);
+    border: 1px solid rgba(179, 127, 235, 0.3);
+  }
+  .sf-pill-red {
+    background: rgba(255, 123, 114, 0.15);
+    color: var(--sf-red);
+    border: 1px solid rgba(255, 123, 114, 0.32);
+  }
+  .sf-pulse-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .sf-wf-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--sf-workflow);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
   .sf-item-path {
     font-family: var(--font-mono);
     font-size: 11px;
@@ -461,296 +532,227 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
-  .sf-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0 5px;
-    height: 17px;
-    border-radius: 4px;
-    font-size: 11px;
-    font-weight: 500;
-    flex: none;
-    white-space: nowrap;
-  }
-
-  .sf-pill-amber { background: color-mix(in srgb, var(--sf-amber) 18%, transparent); color: var(--sf-amber); }
-  .sf-pill-blue { background: color-mix(in srgb, var(--sf-blue) 18%, transparent); color: var(--sf-blue); }
-  .sf-pill-red { background: color-mix(in srgb, var(--sf-red) 18%, transparent); color: var(--sf-red); }
-  .sf-pill-green { background: color-mix(in srgb, var(--sf-green) 18%, transparent); color: var(--sf-green); }
-  .sf-pill-purple { background: color-mix(in srgb, var(--sf-purple) 18%, transparent); color: var(--sf-purple); }
-
-  .sf-pulse-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: currentColor;
-    box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 25%, transparent);
-    flex: none;
-  }
-
-  .sf-wf-inline {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 11.5px;
-    color: var(--sf-text-secondary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    min-width: 0;
-  }
-
   .sf-session-branch {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
     font-size: 11px;
     color: var(--sf-text-muted);
-    padding: 0 3px;
-  }
-
-  .sf-group-ind {
-    margin-inline-start: auto;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    flex: none;
+    gap: 3px;
   }
+  .sf-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--sf-border);
+    padding: 0 8px;
+    gap: 14px;
+    height: 34px;
+    align-items: center;
+    font-size: 12.5px;
+  }
+  .sf-tab { color: var(--sf-text-muted); height: 100%; display: inline-flex; align-items: center; border-bottom: 2px solid transparent; }
+  .sf-tab-active { color: var(--sf-link); border-bottom-color: var(--sf-accent); font-weight: 600; }
 
   .sf-task-head {
-    padding: 7px 12px;
-    background: var(--sf-surface);
+    padding: 10px 14px;
     border-bottom: 1px solid var(--sf-border);
+    background: var(--sf-surface);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
   }
-
-  .sf-task-title {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--sf-text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
+  .sf-task-title { font-size: 14px; font-weight: 600; }
   .sf-task-meta {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    font-size: 11.5px;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
     color: var(--sf-text-muted);
   }
 
-  /* Timeline & Transcript operation rows (duration left of fixed right-aligned HH:MM) */
   .sf-timeline-stub {
-    padding: 8px 10px;
+    padding: 12px 14px;
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    font-size: 11.5px;
-    color: var(--sf-text-secondary);
+    gap: 6px;
   }
-
   .sf-op-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 4px 6px;
-    border-radius: 4px;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-size: 12.5px;
     min-width: 0;
   }
-
+  .sf-op-row:hover { background: var(--sf-surface-hover); }
   .sf-op-msg {
     background: var(--sf-prompt-bg);
-    color: var(--sf-text);
-    padding: 6px 6px;
+    border: 1px solid var(--sf-border);
+    padding: 7px 10px;
   }
-
-  .sf-op-fail {
-    border: 1px solid color-mix(in srgb, var(--sf-red) 35%, transparent);
-    border-left: 3px solid var(--sf-red);
-    background: color-mix(in srgb, var(--sf-red) 5%, transparent);
-  }
-
-  .sf-op-text {
-    flex: 1;
+  .sf-op-label {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: var(--sf-text-secondary);
   }
-
-  .sf-op-timing {
+  .sf-op-msg .sf-op-label { color: var(--sf-text); }
+  .sf-op-sub {
+    color: var(--sf-text-muted);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .sf-inline-chev {
     flex: none;
+    color: var(--sf-text-muted);
+    font-size: 12px;
+    line-height: 1;
+    margin-inline-start: 1px;
+  }
+  .sf-op-timing {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    margin-inline-start: auto;
+    flex: none;
     font-family: var(--font-mono);
     font-size: 11px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+  .sf-op-dur { color: var(--sf-text-secondary); text-align: end; }
+  .sf-op-time { width: 5ch; text-align: end; color: var(--sf-text-muted); }
+  .sf-op-time-before { color: var(--sf-text-muted); }
 
-  .sf-op-dur {
-    color: var(--sf-text-secondary);
-    text-align: end;
-  }
-
-  .sf-op-time {
-    color: var(--sf-text-muted);
-    width: 5ch;
-    text-align: end;
-  }
-
-  .sf-tabs {
-    display: flex;
-    gap: 14px;
-    padding: 6px 10px 0;
-    border-bottom: 1px solid var(--sf-border);
-    font-size: 12px;
-  }
-
-  .sf-tab { padding-bottom: 6px; color: var(--sf-text-muted); }
-  .sf-tab-active { color: var(--sf-text); border-bottom: 2px solid var(--sf-accent); }
-
-  /* Subagent Detail Header */
   .sf-detail-shell {
     border: 1px solid var(--sf-border);
     border-radius: 6px;
     overflow: hidden;
     background: var(--sf-bg);
   }
-
   .sf-detail-head {
     background: var(--sf-surface);
     border-bottom: 1px solid var(--sf-border);
-    padding: 9px 12px;
+    padding: 10px 14px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 7px;
   }
-
   .sf-detail-top {
     display: flex;
     align-items: center;
     gap: 8px;
     min-width: 0;
   }
-
   .sf-detail-title {
     flex: 1;
     min-width: 0;
     font-size: 14px;
     font-weight: 600;
-    color: var(--sf-text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
-  .sf-detail-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
-  }
-
+  .sf-detail-actions { display: inline-flex; gap: 6px; flex: none; }
   .sf-btn-stop {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 10px;
+    padding: 2px 9px;
     border-radius: 5px;
+    font-size: 12px;
     border: 1px solid var(--sf-stop-border);
     background: var(--sf-stop-bg);
     color: var(--sf-red);
-    font-size: 12px;
-    font-weight: 500;
   }
-
   .sf-btn-back {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 10px;
+    padding: 2px 9px;
     border-radius: 5px;
+    font-size: 12px;
     border: 1px solid var(--sf-btn-border);
     background: var(--sf-btn-bg);
     color: var(--sf-text);
-    font-size: 12px;
   }
-
   .sf-detail-meta-strip {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px 8px;
-    font-size: 11.5px;
-    line-height: 1.4;
+    font-size: 12px;
+    color: var(--sf-text-muted);
   }
-
+  .sf-detail-facts {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 6px;
+    color: var(--sf-text-secondary);
+  }
+  .sf-sep { color: var(--sf-sep); }
+  .sf-detail-time {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--sf-text-muted);
+  }
   .sf-parent-chip {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 19px;
-    padding: 0 6px;
+    padding: 1px 7px;
+    height: 20px;
     border-radius: 4px;
     border: 1px solid var(--sf-chip-border);
     background: var(--sf-chip-bg);
     color: var(--sf-link);
-    font: inherit;
-    font-size: 11px;
+    font-size: 11.5px;
+    font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
   }
-
   .sf-parent-chip:hover {
     background: var(--sf-chip-hover-bg);
     border-color: var(--sf-chip-hover-border);
   }
 
-  .sf-detail-facts {
+  .sf-meta-chip {
     display: inline-flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 6px;
-    font-family: var(--font-mono);
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--sf-meta-chip-bg);
     font-size: 11.5px;
     color: var(--sf-text-secondary);
-    font-variant-numeric: tabular-nums;
   }
-
-  .sf-sep { color: var(--sf-sep); user-select: none; }
-  .sf-detail-time { color: var(--sf-text-muted); }
+  .sf-meta-key { color: var(--sf-text-muted); }
+  .sf-meta-chip code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  .sf-inline-link {
+    color: var(--sf-link);
+    text-decoration: underline;
+    cursor: pointer;
+  }
 
   .sf-transcript-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 6px 12px;
+    padding: 6px 14px;
+    background: var(--sf-bar-bg);
     border-bottom: 1px solid var(--sf-border);
     font-size: 11px;
-    letter-spacing: 0.04em;
     color: var(--sf-text-muted);
-    background: var(--sf-bar-bg);
+    letter-spacing: 0.03em;
   }
-
   .sf-transcript-rows {
-    padding: 6px 10px 10px;
+    padding: 8px 10px;
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    font-size: 12px;
-    color: var(--sf-text-secondary);
+    gap: 3px;
   }
+  .sf-copy-ic { opacity: 0.65; }
 </style>
 </head>
 <body>
@@ -763,6 +765,13 @@
   <!-- Reviewer controls outside the simulated UI -->
   <div class="rv-controls" role="region" aria-label="Mockup view controls">
     <div class="rv-group">
+      <span class="rv-label">State:</span>
+      <div class="rv-seg" data-control="mode">
+        <button type="button" class="rv-btn" data-val="after" aria-pressed="true">After (ISS.43)</button>
+        <button type="button" class="rv-btn" data-val="before" aria-pressed="false">Before (bf36019)</button>
+      </div>
+    </div>
+    <div class="rv-group">
       <span class="rv-label">Theme:</span>
       <div class="rv-seg" data-control="theme">
         <button type="button" class="rv-btn" data-val="dark" aria-pressed="true">Dark</button>
@@ -770,10 +779,10 @@
       </div>
     </div>
     <div class="rv-group">
-      <span class="rv-label">Subagent header state:</span>
+      <span class="rv-label">Subagent header:</span>
       <div class="rv-seg" data-control="detail">
-        <button type="button" class="rv-btn" data-val="simple" aria-pressed="true">Top-level subagent</button>
-        <button type="button" class="rv-btn" data-val="extended" aria-pressed="false">Nested + workflow + thinking + parent chip</button>
+        <button type="button" class="rv-btn" data-val="extended" aria-pressed="true">Nested + workflow + thinking + parent chip</button>
+        <button type="button" class="rv-btn" data-val="simple" aria-pressed="false">Top-level subagent</button>
       </div>
     </div>
   </div>
@@ -781,362 +790,303 @@
   <!-- Section 1: Three-pane Workbench -->
   <section class="rv-section">
     <div class="rv-section-head">
-      <h2 class="rv-title">1. Left Chats Pane, Center Main Chat Timeline, and Right Activity Pane</h2>
-      <span class="rv-caption">Both navigation sidebars use a dedicated title-aligned bottom timing row (<code>Dec 21, HH:MM, &lt;dur&gt;</code>); hovering a chat card reveals <code>···</code> at top-right without hiding time. Timeline operations omit the date and align duration to the left of right-aligned <code>HH:MM</code>.</span>
+      <h2 class="rv-title"><span class="rv-pill rv-pill-after" id="wb-badge">After (ISS.43)</span>1. Left Chats Pane, Center Main Chat Timeline, and Right Activity Pane</h2>
+      <span class="rv-caption" id="wb-caption"></span>
     </div>
-
-    <div class="sf-mock" data-theme="dark">
-      <div class="sf-workbench">
-
-        <!-- Left Pane: Chats -->
-        <aside class="sf-pane sf-pane-left" aria-label="Chats">
-          <div class="sf-pane-top">
-            <div class="sf-input-row">
-              <div class="sf-input">Search chats</div>
-              <span class="sf-icon-btn">+</span>
-            </div>
-            <div class="sf-input-row">
-              <div class="sf-input"><span>Project</span><span>▾</span></div>
-              <span class="sf-icon-btn">≡</span>
-            </div>
-          </div>
-
-          <div class="sf-group">
-            <span>⌄</span>
-            <svg class="sf-ico sf-ico-muted" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-            <span class="sf-group-name">subfleet-go</span>
-            <span style="font-weight:400">+ ···</span>
-          </div>
-
-          <ul class="sf-card-list">
-            <li class="sf-card-wrap">
-              <div class="sf-card" data-selected="true">
-                <div class="sf-row">
-                  <svg class="sf-ico sf-ico-blue" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                  <span class="sf-card-title">Review open issues</span>
-                </div>
-                <div class="sf-card-meta">
-                  <span class="sf-chat-context">antigravity</span>
-                  <span class="sf-pill sf-pill-amber">Waiting</span>
-                  <span class="sf-pill sf-pill-blue"><span class="sf-pulse-dot"></span>1 active</span>
-                  <span class="sf-wf-inline">
-                    <svg class="sf-ico sf-ico-wf" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="4.5" rx="1"/><rect x="9" y="9.5" width="5" height="4.5" rx="1"/><path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9"/></svg>
-                    coding · scope
-                  </span>
-                </div>
-                <div class="sf-card-time"><time title="Dec 22, 01:23:08">Dec 22, 01:23</time>, 5m</div>
-              </div>
-              <span class="sf-card-more" title="Actions">···</span>
-            </li>
-
-            <li class="sf-card-wrap">
-              <div class="sf-card">
-                <div class="sf-row">
-                  <svg class="sf-ico sf-ico-muted" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                  <span class="sf-card-title">Refactor ACP driver lifecycle and transport recovery</span>
-                </div>
-                <div class="sf-card-meta">
-                  <span class="sf-chat-context">claude-code</span>
-                </div>
-                <div class="sf-card-time"><time title="Dec 21, 18:40:12">Dec 21, 18:40</time>, 24m</div>
-              </div>
-              <span class="sf-card-more" title="Actions">···</span>
-            </li>
-
-            <li class="sf-card-wrap">
-              <div class="sf-card">
-                <div class="sf-row">
-                  <svg class="sf-ico sf-ico-muted" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></svg>
-                  <span class="sf-card-title">Investigate flaky integration suite</span>
-                  <span class="sf-dot" title="Failed"></span>
-                </div>
-                <div class="sf-card-meta">
-                  <span class="sf-chat-context">codex</span>
-                  <span class="sf-pill sf-pill-red">Failed</span>
-                </div>
-                <div class="sf-card-time"><time title="Dec 22, 00:54:12">Dec 22, 00:54</time>, 2m</div>
-              </div>
-              <span class="sf-card-more" title="Actions">···</span>
-            </li>
-          </ul>
-        </aside>
-
-        <!-- Center Pane: Main Chat Timeline -->
-        <main class="sf-pane-center">
-          <div class="sf-task-head">
-            <div class="sf-row">
-              <svg class="sf-ico sf-ico-blue" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-              <span class="sf-task-title">Review open issues</span>
-            </div>
-            <div class="sf-task-meta">
-              <span class="sf-wf-inline">
-                <svg class="sf-ico sf-ico-wf" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="4.5" rx="1"/><rect x="9" y="9.5" width="5" height="4.5" rx="1"/><path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9"/></svg>
-                coding · scope
-              </span>
-              <span>antigravity · ~/dev/nrw/subfleet-go</span>
-              <span class="sf-pill sf-pill-blue"><span class="sf-pulse-dot"></span>1 active</span>
-            </div>
-          </div>
-
-          <div class="sf-timeline-stub">
-            <div class="sf-op-row sf-op-msg">
-              <span class="sf-op-text">Check open issues and summarize priorities</span>
-              <span class="sf-op-timing">
-                <svg class="sf-ico sf-ico-muted" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                <time class="sf-op-time" title="Dec 22, 01:21:03">01:21</time>
-              </span>
-            </div>
-            <div class="sf-op-row">
-              <span>›</span>
-              <span class="sf-op-text">read · workflow_activate.json</span>
-              <span class="sf-op-timing">
-                <span class="sf-op-dur">1s</span>
-                <time class="sf-op-time" title="Dec 22, 01:21:10">01:21</time>
-              </span>
-            </div>
-            <div class="sf-op-row">
-              <span>›</span>
-              <svg class="sf-ico sf-ico-wf" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="4.5" rx="1"/><rect x="9" y="9.5" width="5" height="4.5" rx="1"/><path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9"/></svg>
-              <span class="sf-op-text">coding · scope</span>
-              <span class="sf-op-timing">
-                <time class="sf-op-time" title="Dec 22, 01:21:14">01:21</time>
-              </span>
-            </div>
-            <div class="sf-op-row">
-              <span>›</span>
-              <span class="sf-op-text">Waited · investigator</span>
-              <span class="sf-op-timing">
-                <span class="sf-op-dur">4m</span>
-                <time class="sf-op-time" title="Dec 22, 01:25:00">01:25</time>
-              </span>
-            </div>
-            <div class="sf-op-row">
-              <span>›</span>
-              <span class="sf-op-text">Waited · full-suite</span>
-              <span class="sf-op-timing">
-                <span class="sf-op-dur">5h:10m</span>
-                <time class="sf-op-time" title="Dec 21, 18:40:00">18:40</time>
-              </span>
-            </div>
-          </div>
-        </main>
-
-        <!-- Right Pane: Activity / Subagents -->
-        <aside class="sf-pane sf-pane-right" aria-label="Activity">
-          <div class="sf-tabs">
-            <span class="sf-tab sf-tab-active">Activity</span>
-            <span class="sf-tab">Changes</span>
-          </div>
-          <div class="sf-pane-top">
-            <div class="sf-input">Search subagents</div>
-            <div class="sf-input-row">
-              <div class="sf-input"><span>All</span><span>▾</span></div>
-              <div class="sf-input"><span>Running first</span><span>▾</span></div>
-            </div>
-          </div>
-
-          <ul class="sf-session-list">
-            <li>
-              <div class="sf-session-card" data-active="true">
-                <div class="sf-session-head">
-                  <svg class="sf-ico sf-ico-muted" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/></svg>
-                  <span class="sf-sess-desc">Investigate ISS.40 backend lifecycle, images, API, and web composer</span>
-                </div>
-                <div class="sf-session-meta">
-                  <span class="sf-pill sf-pill-blue"><span class="sf-pulse-dot"></span>running</span>
-                  <span class="sf-pill sf-pill-purple">investigator</span>
-                </div>
-                <div class="sf-card-time"><time title="Dec 22, 01:21:45">Dec 22, 01:21</time>, 1m</div>
-              </div>
-            </li>
-
-            <li>
-              <div class="sf-session-card" data-active="true">
-                <div class="sf-session-head">
-                  <svg class="sf-ico sf-ico-muted" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/></svg>
-                  <span class="sf-sess-desc">Verify MCP schema contract</span>
-                </div>
-                <div class="sf-session-meta">
-                  <span class="sf-pill sf-pill-blue"><span class="sf-pulse-dot"></span>running</span>
-                  <span class="sf-pill sf-pill-purple">arch-assessor</span>
-                  <span class="sf-session-branch">› 2</span>
-                  <span class="sf-group-ind">
-                    <span class="sf-pill sf-pill-blue"><span class="sf-pulse-dot"></span>1</span>
-                    <span class="sf-pill sf-pill-red">1</span>
-                  </span>
-                </div>
-                <div class="sf-session-extra">
-                  <span class="sf-wf-inline">
-                    <svg class="sf-ico sf-ico-wf" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="4.5" rx="1"/><rect x="9" y="9.5" width="5" height="4.5" rx="1"/><path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9"/></svg>
-                    subagent-arch-assessment · business_model
-                  </span>
-                </div>
-                <div class="sf-card-time"><time title="Dec 22, 01:18:12">Dec 22, 01:18</time>, 4m</div>
-              </div>
-            </li>
-
-            <li>
-              <div class="sf-session-card" data-active="false">
-                <div class="sf-session-head">
-                  <svg class="sf-ico sf-ico-muted" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/></svg>
-                  <span class="sf-sess-desc">Check OAuth token refresh flow across reconnects</span>
-                </div>
-                <div class="sf-session-meta">
-                  <span class="sf-pill sf-pill-green">completed</span>
-                  <span class="sf-pill sf-pill-purple">coder</span>
-                </div>
-                <div class="sf-session-extra">
-                  <span class="sf-item-path">~/dev/nrw/subfleet-go/.worktrees/auth</span>
-                </div>
-                <div class="sf-card-time"><time title="Dec 21, 18:35:04">Dec 21, 18:35</time>, 5h:10m</div>
-              </div>
-            </li>
-          </ul>
-        </aside>
-
-      </div>
-    </div>
+    <div class="sf-mock mode-after" id="mock-workbench" data-theme="dark"></div>
   </section>
 
   <!-- Section 2: Subagent Detail View -->
   <section class="rv-section">
     <div class="rv-section-head">
-      <h2 class="rv-title">2. Subagent Detail Header and Transcript</h2>
-      <span class="rv-caption">Compact metadata strip without <code>Backend</code>/<code>Model</code>/<code>Dir</code>/<code>Created</code>/<code>Duration</code> prefixes, clickable <code>corner-left-up</code> parent chip for nested subagents, and duration aligned left of fixed <code>HH:MM</code> in transcript rows.</span>
+      <h2 class="rv-title"><span class="rv-pill rv-pill-after" id="dt-badge">After (ISS.43)</span>2. Subagent Detail Header and Transcript</h2>
+      <span class="rv-caption" id="dt-caption"></span>
     </div>
+    <div class="sf-mock mode-after" id="mock-detail" data-theme="dark"></div>
+  </section>
 
-    <div class="sf-mock" data-theme="dark">
+  <!-- Conceptual mockup scope note (outside simulated UI) -->
+  <div class="rv-note">
+    <strong>Conceptual mockup scope:</strong> Layered directly on the current icon-first Web Workbench UI (16px entity icons with corner status marks, no baseline <code>running</code>/<code>completed</code>/<code>Failed</code> pills, flush-left row axis with inline disclosure chevrons). Fixes information hierarchy, left/right card symmetry, compact header composition, clickable <code>corner-left-up</code> parent chip iconography, and operation-row alignment across dark and light themes while leaving concrete widget implementation to the project's existing React, Ant Design, and CSS primitives.
+  </div>
+</div>
+
+<script>
+  const uiState = { mode: 'after', theme: 'dark', detail: 'extended' };
+
+  function entityIcon(kind, callState, size = 16, extraCls = '') {
+    const shapes = {
+      project: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+      chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+      external: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/>',
+      subagent: '<rect x="2.5" y="6.5" width="19" height="14.5" rx="3.5"/><path d="M12 6.5V3"/><circle cx="12" cy="2.6" r="0.8" fill="currentColor"/><circle cx="8.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/>',
+      workflow: '<rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/>',
+      tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/>',
+      wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    };
+    const badges = {
+      pending: '<path class="sf-ic-badge-run" stroke-width="2.4" d="M22.2 18.5a3.7 3.7 0 1 1-1.1-2.6"/>',
+      failed: '<path class="sf-ic-badge-err" stroke-width="2.5" d="M15.8 15.8 21.2 21.2M21.2 15.8 15.8 21.2"/>',
+    };
+    const cls = ['sf-ic', kind === 'workflow' ? 'sf-ic-wf' : '', extraCls].filter(Boolean).join(' ');
+    return `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shapes[kind]}${callState && badges[callState] ? badges[callState] : ''}</svg>`;
+  }
+
+  const copySvg = '<svg class="sf-ic sf-copy-ic" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  const parentSvg = '<svg class="sf-ic" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:currentColor"><polyline points="14 9 9 4 4 9"/><path d="M20 20h-7a4 4 0 0 1-4-4V4"/></svg>';
+
+  function renderWorkbench(after) {
+    const chatCards = [
+      {
+        sel: true, kind: 'chat', state: 'pending', title: 'Review open issues',
+        meta: `<span class="sf-chat-context">antigravity</span><span class="sf-pill sf-pill-amber">Waiting</span><span class="sf-pill sf-pill-blue"><span class="sf-pulse-dot"></span>1 active</span><span class="sf-wf-inline">${entityIcon('workflow', null, 12)} coding · scope</span>`,
+        beforeTime: '01:23:08', afterTime: 'Dec 22, 01:23', afterDur: ', 5m', full: 'Dec 22, 01:23:08'
+      },
+      {
+        sel: false, kind: 'chat', state: 'succeeded', title: 'Refactor ACP driver lifecycle and recovery',
+        meta: '<span class="sf-chat-context">claude-code</span>',
+        beforeTime: 'Dec 21, 18:40', afterTime: 'Dec 21, 18:40', afterDur: ', 24m', full: 'Dec 21, 18:40:12'
+      },
+      {
+        sel: false, kind: 'chat', state: 'failed', title: 'Investigate flaky integration suite',
+        meta: '<span class="sf-chat-context">codex</span>',
+        beforeTime: '00:54:12', afterTime: 'Dec 22, 00:54', afterDur: ', 2m', full: 'Dec 22, 00:54:12'
+      }
+    ];
+
+    const subCards = [
+      {
+        state: 'pending', desc: 'Investigate ISS.43 backend API and web timing',
+        meta: '<span class="sf-pill sf-pill-purple">investigator</span>',
+        extra: '', beforeTime: '01:21:45', beforeDur: '1m', afterTime: 'Dec 22, 01:21', afterDur: ', 1m', full: 'Dec 22, 01:21:45'
+      },
+      {
+        state: 'pending', desc: 'Verify MCP schema contract',
+        meta: '<span class="sf-pill sf-pill-purple">arch-assessor</span><span class="sf-session-branch">› 2</span><span class="sf-pill sf-pill-blue"><span class="sf-pulse-dot"></span>1</span><span class="sf-pill sf-pill-red">1</span>',
+        extra: `<div class="sf-session-extra"><span class="sf-wf-inline">${entityIcon('workflow', null, 12)} subagent-arch · review</span></div>`,
+        beforeTime: '01:18:12', beforeDur: '4m', afterTime: 'Dec 22, 01:18', afterDur: ', 4m', full: 'Dec 22, 01:18:12'
+      },
+      {
+        state: 'succeeded', desc: 'Check OAuth token refresh flow across reconnects',
+        meta: '<span class="sf-pill sf-pill-purple">coder</span>',
+        extra: '<div class="sf-session-extra"><span class="sf-item-path">~/dev/nrw/subfleet-go/.worktrees/auth</span></div>',
+        beforeTime: 'Dec 21, 18:35', beforeDur: '5h 10m', afterTime: 'Dec 21, 18:35', afterDur: ', 5h:10m', full: 'Dec 21, 18:35:04'
+      }
+    ];
+
+    const opRows = [
+      { msg: true, icon: '', label: 'Check open issues and summarize priorities', chev: false, copy: true, dur: '', beforeT: '01:21:03', afterT: '01:21', full: 'Dec 22, 01:21:03' },
+      { msg: false, icon: entityIcon('tool', 'succeeded'), label: 'read <span class="sf-op-sub">· workflow_activate.json</span>', chev: true, copy: false, dur: '1s', beforeT: '01:21:10', afterT: '01:21', full: 'Dec 22, 01:21:10' },
+      { msg: false, icon: entityIcon('tool', 'failed'), label: 'edit <span class="sf-op-sub">· web/src/components/History.tsx</span>', chev: true, copy: false, dur: '2s', beforeT: '01:21:12', afterT: '01:21', full: 'Dec 22, 01:21:12' },
+      { msg: false, icon: entityIcon('workflow', null), label: 'coding <span class="sf-op-sub">· scope</span>', chev: true, copy: false, dur: '', beforeT: '01:21:14', afterT: '01:21', full: 'Dec 22, 01:21:14' },
+      { msg: false, icon: entityIcon('wait', 'succeeded'), label: 'investigator', chev: true, copy: false, dur: '4m', beforeT: '01:25:00', afterT: '01:25', full: 'Dec 22, 01:25:00' },
+      { msg: false, icon: entityIcon('wait', 'succeeded'), label: 'full-suite', chev: true, copy: false, dur: '5h:10m', beforeT: 'Dec 21, 18:40', afterT: '18:40', full: 'Dec 21, 18:40:00' },
+    ];
+
+    return `
+      <div class="sf-workbench">
+        <aside class="sf-pane sf-pane-left" aria-label="Chats">
+          <div class="sf-pane-top">
+            <div class="sf-input-row"><div class="sf-input">Search chats</div><span class="sf-icon-btn">+</span></div>
+            <div class="sf-input-row"><div class="sf-input"><span>Project</span><span>▾</span></div><span class="sf-icon-btn">≡</span></div>
+          </div>
+          <div class="sf-group">
+            <span>⌄</span>${entityIcon('project', null, 14)}<span class="sf-group-name">subfleet-go</span><span style="font-weight:400">+ ···</span>
+          </div>
+          <ul class="sf-card-list">
+            ${chatCards.map(c => `
+              <li class="sf-card-wrap">
+                <div class="sf-card" ${c.sel ? 'data-selected="true"' : ''}>
+                  <div class="sf-row">
+                    ${entityIcon(c.kind, c.state, 16, c.sel ? 'sf-ic-blue' : '')}
+                    <span class="sf-card-title">${c.title}</span>
+                    ${after ? '' : `<time class="sf-legacy-time" title="${c.full}">${c.beforeTime}</time>`}
+                  </div>
+                  <div class="sf-card-meta">${c.meta}</div>
+                  ${after ? `<div class="sf-card-time"><time title="${c.full}">${c.afterTime}</time>${c.afterDur}</div>` : ''}
+                </div>
+                <span class="sf-card-more" title="Actions">···</span>
+              </li>`).join('')}
+          </ul>
+        </aside>
+
+        <main class="sf-pane-center">
+          <div class="sf-task-head">
+            <div class="sf-row">${entityIcon('chat', 'pending', 16, 'sf-ic-blue')}<span class="sf-task-title">Review open issues</span></div>
+            <div class="sf-task-meta">
+              <span class="sf-wf-inline">${entityIcon('workflow', null, 12)} coding · scope</span>
+              <span>antigravity · ~/dev/nrw/subfleet-go</span>
+              <span class="sf-pill sf-pill-blue"><span class="sf-pulse-dot"></span>1 active</span>
+            </div>
+          </div>
+          <div class="sf-timeline-stub">
+            ${opRows.map(r => `
+              <div class="sf-op-row ${r.msg ? 'sf-op-msg' : ''}">
+                ${r.icon}
+                <span class="sf-op-label">${r.label}</span>
+                ${r.chev ? '<span class="sf-inline-chev">›</span>' : ''}
+                <span class="sf-op-timing">
+                  ${r.copy ? copySvg : ''}
+                  ${after && r.dur ? `<span class="sf-op-dur">${r.dur}</span>` : ''}
+                  <time class="${after ? 'sf-op-time' : 'sf-op-time-before'}" title="${r.full}">${after ? r.afterT : r.beforeT}</time>
+                </span>
+              </div>`).join('')}
+          </div>
+        </main>
+
+        <aside class="sf-pane sf-pane-right" aria-label="Activity">
+          <div class="sf-tabs"><span class="sf-tab sf-tab-active">Activity</span><span class="sf-tab">Changes</span></div>
+          <div class="sf-pane-top">
+            <div class="sf-input">Search subagents</div>
+            <div class="sf-input-row"><div class="sf-input"><span>All</span><span>▾</span></div><div class="sf-input"><span>Running first</span><span>▾</span></div></div>
+          </div>
+          <ul class="sf-session-list">
+            ${subCards.map(s => `
+              <li>
+                <div class="sf-session-card">
+                  <div class="sf-session-head">${entityIcon('subagent', s.state, 16)}<span class="sf-sess-desc">${s.desc}</span></div>
+                  <div class="sf-session-meta">${s.meta}</div>
+                  ${s.extra}
+                  ${after
+                    ? `<div class="sf-card-time"><time title="${s.full}">${s.afterTime}</time>${s.afterDur}</div>`
+                    : `<div class="sf-session-time-before"><time title="${s.full}">${s.beforeTime}</time><span>${s.beforeDur}</span></div>`}
+                </div>
+              </li>`).join('')}
+          </ul>
+        </aside>
+      </div>`;
+  }
+
+  function renderDetail(after, extended) {
+    const title = extended
+      ? 'Verify MCP schema contract'
+      : 'Investigate ISS.43 backend API and web timing';
+    const role = extended ? 'arch-assessor' : 'investigator';
+    const wfTag = extended
+      ? `<span class="sf-wf-inline">${entityIcon('workflow', null, 12)} subagent-arch · review</span>`
+      : '';
+
+    let metaHtml = '';
+    if (after) {
+      const parentChip = extended
+        ? `<button type="button" class="sf-parent-chip" title="Parent session: coder: Review">${parentSvg} coder: Review</button>`
+        : '';
+      const model = extended ? 'gemini-4-neon · high' : 'gemini-4-neon-high';
+      const timeStr = extended ? 'Dec 22, 01:18, 5h:10m' : 'Dec 22, 01:21, 3m';
+      const fullStr = extended ? 'Dec 22, 01:18:12' : 'Dec 22, 01:21:38';
+      metaHtml = `
+        <span class="sf-pill sf-pill-purple">${role}</span>
+        ${wfTag}
+        ${parentChip}
+        <span class="sf-detail-facts">
+          <span>antigravity</span><span class="sf-sep">·</span>
+          <span>${model}</span><span class="sf-sep">·</span>
+          <span title="/home/rvnikulenk/dev/nrw/subfleet-go">~/dev/nrw/subfleet-go</span><span class="sf-sep">·</span>
+          <span class="sf-detail-time" title="${fullStr}">${timeStr}</span>
+        </span>`;
+    } else {
+      const parentLegacy = extended
+        ? '<span class="sf-meta-chip"><span class="sf-meta-key">Parent</span> <span class="sf-inline-link">coder: Review</span></span>'
+        : '';
+      const model = extended ? 'gemini-4-neon · high' : 'gemini-4-neon-high';
+      const created = extended ? 'Dec 22, 01:18:12' : 'Dec 22, 01:21:38';
+      const dur = extended ? '5h 10m' : '3m';
+      metaHtml = `
+        <span class="sf-pill sf-pill-purple">${role}</span>
+        ${wfTag}
+        ${parentLegacy}
+        <span class="sf-meta-chip"><span class="sf-meta-key">Backend</span> <code>antigravity</code></span>
+        <span class="sf-meta-chip"><span class="sf-meta-key">Model</span> <code>${model}</code></span>
+        <span class="sf-meta-chip"><span class="sf-meta-key">Dir</span> <code>~/dev/nrw/subfleet-go</code></span>
+        <span class="sf-detail-time"><span class="sf-meta-key">Created</span> ${created} · <span class="sf-meta-key">Duration</span> ${dur}</span>`;
+    }
+
+    const rows = [
+      { icon: entityIcon('tool', 'succeeded'), label: 'read <span class="sf-op-sub">· web/src/components/SessionHeader.tsx</span>', chev: true, copy: true, dur: '1s', beforeT: '01:23:12', afterT: '01:23', full: 'Dec 22, 01:23:12' },
+      { icon: entityIcon('tool', 'failed'), label: 'read <span class="sf-op-sub">· web/src/components/History.tsx</span>', chev: true, copy: true, dur: '2s', beforeT: '01:23:14', afterT: '01:23', full: 'Dec 22, 01:23:14' },
+      { icon: entityIcon('workflow', null), label: 'subagent-arch <span class="sf-op-sub">· review</span>', chev: true, copy: false, dur: '', beforeT: '01:23:15', afterT: '01:23', full: 'Dec 22, 01:23:15' },
+      { icon: entityIcon('tool', 'pending'), label: 'run_command <span class="sf-op-sub">· task check</span>', chev: true, copy: false, dur: '14s', beforeT: '01:23:18', afterT: '01:23', full: 'Dec 22, 01:23:18' },
+    ];
+
+    return `
       <div class="sf-detail-shell">
         <header class="sf-detail-head">
           <div class="sf-detail-top">
-            <svg class="sf-ico sf-ico-muted" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/></svg>
-            <span class="sf-detail-title" id="detail-title">Investigate ISS.40 backend lifecycle, images, API, and web composer</span>
+            ${entityIcon('subagent', 'pending', 16)}
+            <span class="sf-detail-title">${title}</span>
             <div class="sf-detail-actions">
               <span class="sf-btn-stop">■ Stop</span>
               <span class="sf-btn-back">← Back</span>
             </div>
           </div>
-
-          <div class="sf-detail-meta-strip" id="detail-meta-simple">
-            <span class="sf-pill sf-pill-blue"><span class="sf-pulse-dot"></span>running</span>
-            <span class="sf-pill sf-pill-purple">investigator</span>
-            <span class="sf-detail-facts">
-              <span>antigravity</span>
-              <span class="sf-sep" aria-hidden="true">·</span>
-              <span>gemini-4-neon-high</span>
-              <span class="sf-sep" aria-hidden="true">·</span>
-              <span title="/home/rvnikulenk/dev/nrw/subfleet-go">~/dev/nrw/subfleet-go</span>
-              <span class="sf-sep" aria-hidden="true">·</span>
-              <span class="sf-detail-time" title="Dec 22, 01:21:38">Dec 22, 01:21, 3m</span>
-            </span>
-          </div>
-
-          <div class="sf-detail-meta-strip" id="detail-meta-extended" style="display:none">
-            <span class="sf-pill sf-pill-blue"><span class="sf-pulse-dot"></span>running</span>
-            <span class="sf-pill sf-pill-purple">arch-assessor</span>
-            <span class="sf-wf-inline" title="Workflow subagent-arch-assessment · stage business_model">
-              <svg class="sf-ico sf-ico-wf" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="4.5" rx="1"/><rect x="9" y="9.5" width="5" height="4.5" rx="1"/><path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9"/></svg>
-              subagent-arch-assessment · business_model
-            </span>
-            <button type="button" class="sf-parent-chip" title="Parent session: coder: Review">
-              <svg class="sf-ico" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="14 9 9 4 4 9"/><path d="M20 20h-7a4 4 0 0 1-4-4V4"/></svg>
-              coder: Review
-            </button>
-            <span class="sf-detail-facts">
-              <span>antigravity</span>
-              <span class="sf-sep" aria-hidden="true">·</span>
-              <span>gemini-4-neon · high</span>
-              <span class="sf-sep" aria-hidden="true">·</span>
-              <span title="/home/rvnikulenk/dev/nrw/subfleet-go">~/dev/nrw/subfleet-go</span>
-              <span class="sf-sep" aria-hidden="true">·</span>
-              <span class="sf-detail-time" title="Dec 22, 01:18:12">Dec 22, 01:18, 5h:10m</span>
-            </span>
-          </div>
+          <div class="sf-detail-meta-strip">${metaHtml}</div>
         </header>
-
         <div class="sf-transcript-bar">
           <span>TRANSCRIPT (81 ENTRIES)</span>
           <span>↑ Top &nbsp;&nbsp; ⤢ Expand all</span>
         </div>
-
         <div class="sf-transcript-rows">
-          <div class="sf-op-row">
-            <span>›</span>
-            <span class="sf-op-text">read (succeeded) · web/src/components/ManagedControls.tsx</span>
-            <span class="sf-op-timing">
-              <svg class="sf-ico sf-ico-muted" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-              <span class="sf-op-dur">1s</span>
-              <time class="sf-op-time" title="Dec 22, 01:23:12">01:23</time>
-            </span>
-          </div>
-          <div class="sf-op-row sf-op-fail">
-            <span>›</span>
-            <span class="sf-op-text">read (failed) · web/src/components/History.tsx</span>
-            <span class="sf-op-timing">
-              <svg class="sf-ico sf-ico-muted" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-              <span class="sf-op-dur">2s</span>
-              <time class="sf-op-time" title="Dec 22, 01:23:12">01:23</time>
-            </span>
-          </div>
-          <div class="sf-op-row">
-            <span>›</span>
-            <svg class="sf-ico sf-ico-wf" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="4.5" rx="1"/><rect x="9" y="9.5" width="5" height="4.5" rx="1"/><path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9"/></svg>
-            <span class="sf-op-text">subagent-arch-assessment · business_model</span>
-            <span class="sf-op-timing">
-              <time class="sf-op-time" title="Dec 22, 01:23:15">01:23</time>
-            </span>
-          </div>
-          <div class="sf-op-row">
-            <span>›</span>
-            <span class="sf-op-text">mcp_asteria_get_symbols_overview (succeeded) · web/src/state/useWorkbench.ts</span>
-            <span class="sf-op-timing">
-              <svg class="sf-ico sf-ico-muted" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-              <span class="sf-op-dur">10s</span>
-              <time class="sf-op-time" title="Dec 22, 01:23:18">01:23</time>
-            </span>
-          </div>
+          ${rows.map(r => `
+            <div class="sf-op-row">
+              ${r.icon}
+              <span class="sf-op-label">${r.label}</span>
+              ${r.chev ? '<span class="sf-inline-chev">›</span>' : ''}
+              <span class="sf-op-timing">
+                ${r.copy ? copySvg : ''}
+                ${after && r.dur ? `<span class="sf-op-dur">${r.dur}</span>` : ''}
+                <time class="${after ? 'sf-op-time' : 'sf-op-time-before'}" title="${r.full}">${after ? r.afterT : r.beforeT}</time>
+              </span>
+            </div>`).join('')}
         </div>
-      </div>
-    </div>
-  </section>
+      </div>`;
+  }
 
-  <!-- Conceptual mockup scope note (outside simulated UI) -->
-  <div class="rv-note">
-    <strong>Conceptual mockup scope:</strong> This mockup fixes information hierarchy, left/right card symmetry, compact header composition, parent navigation chip iconography, and operation-row alignment across dark and light themes while leaving concrete widget implementation and styling to the project's existing React, Ant Design, and CSS primitives.
-  </div>
-</div>
+  function renderAll() {
+    const after = uiState.mode === 'after';
+    const extended = uiState.detail === 'extended';
 
-<script>
-  (function () {
-    function setPressed(group, value) {
-      document.querySelectorAll('[data-control="' + group + '"] .rv-btn').forEach(function (btn) {
-        btn.setAttribute('aria-pressed', btn.dataset.val === value ? 'true' : 'false');
-      });
-    }
+    const wb = document.getElementById('mock-workbench');
+    const dt = document.getElementById('mock-detail');
+    wb.className = 'sf-mock ' + (after ? 'mode-after' : 'mode-before');
+    dt.className = 'sf-mock ' + (after ? 'mode-after' : 'mode-before');
+    wb.setAttribute('data-theme', uiState.theme);
+    dt.setAttribute('data-theme', uiState.theme);
 
-    document.querySelectorAll('[data-control="theme"] .rv-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        const val = btn.dataset.val;
-        setPressed('theme', val);
-        document.querySelectorAll('.sf-mock').forEach(function (el) {
-          el.setAttribute('data-theme', val);
+    wb.innerHTML = renderWorkbench(after);
+    dt.innerHTML = renderDetail(after, extended);
+
+    const badgeTxt = after ? 'After (ISS.43)' : 'Before (bf36019)';
+    const badgeCls = 'rv-pill ' + (after ? 'rv-pill-after' : 'rv-pill-before');
+    document.getElementById('wb-badge').textContent = badgeTxt;
+    document.getElementById('wb-badge').className = badgeCls;
+    document.getElementById('dt-badge').textContent = badgeTxt;
+    document.getElementById('dt-badge').className = badgeCls;
+
+    document.getElementById('wb-caption').textContent = after
+      ? 'Both navigation sidebars indent metadata under the title text and show a dedicated bottom timing row (Dec 22, 01:23, 5m); hovering ··· no longer hides chat time; timeline operations align execution duration left of fixed HH:MM.'
+      : 'Chats places HH:MM:SS in the top-right corner without duration and hides it on hover; Activity omits title indentation and uses space-separated hours (5h 10m); timeline mixes HH:MM:SS with Dec 21, HH:MM and omits tool/wait durations.';
+
+    document.getElementById('dt-caption').textContent = after
+      ? 'Compact metadata strip without Backend/Model/Dir/Created/Duration labels, clickable corner-left-up parent chip, and aligned execution durations (including live pending ticking) in transcript rows.'
+      : 'Repeated Parent/Backend/Model/Dir/Created/Duration prefix labels, timestamps with seconds, and no tool execution durations in transcript rows.';
+  }
+
+  function bindGroup(group, key) {
+    document.querySelectorAll('[data-control="' + group + '"] .rv-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        uiState[key] = btn.dataset.val;
+        document.querySelectorAll('[data-control="' + group + '"] .rv-btn').forEach(b => {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
         });
+        renderAll();
       });
     });
+  }
 
-    document.querySelectorAll('[data-control="detail"] .rv-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        const val = btn.dataset.val;
-        setPressed('detail', val);
-        const simple = val === 'simple';
-        document.getElementById('detail-meta-simple').style.display = simple ? 'flex' : 'none';
-        document.getElementById('detail-meta-extended').style.display = simple ? 'none' : 'flex';
-        document.getElementById('detail-title').textContent = simple
-          ? 'Investigate ISS.40 backend lifecycle, images, API, and web composer'
-          : 'Verify MCP schema contract';
-      });
-    });
-  })();
+  bindGroup('mode', 'mode');
+  bindGroup('theme', 'theme');
+  bindGroup('detail', 'detail');
+  renderAll();
 </script>
 </body>
 </html>
