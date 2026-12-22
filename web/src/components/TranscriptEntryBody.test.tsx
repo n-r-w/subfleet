@@ -57,17 +57,20 @@ it('uses roles instead of session identifiers in subagent previews and results',
       subagentRoles={{ 'sf-2': 'Reviewer', 'sf-3': 'Analyst' }}
     />,
   );
-  // Assert the collapsed row previews the target roles.
-  const header = screen.getByText('Waited').closest('.sf-entry-header');
-  expect(header).toHaveTextContent('· Reviewer, Analyst');
+  // Assert the collapsed row previews the target roles without redundant Waited text.
+  const header = screen.getByText('Reviewer, Analyst').closest('.sf-entry-header');
+  expect(header?.querySelector('svg[data-entity="wait"]')).toHaveAttribute(
+    'data-call-state',
+    'succeeded',
+  );
+  expect(container).not.toHaveTextContent(/Waited|Waiting/);
   expect(container).toHaveTextContent('Analyst');
-  expect(screen.getByText(/Started.*Analyst/).closest('.sf-entry-static')).not.toBeNull();
+  expect(screen.getByText(/Start.*Analyst/).closest('.sf-entry-static')).not.toBeNull();
   expect(container).not.toHaveTextContent(/sf-\d/);
   // Act by expanding the wait.
   fireEvent.click(screen.getByText('Expand all'));
 
-  // Assert the expanded row drops the preview and accounts for both targets.
-  expect(header).not.toHaveTextContent('Reviewer');
+  // Assert the expanded row accounts for both targets.
   await waitFor(() =>
     expect(screen.getByText('(empty response)', { selector: 'em' })).toBeVisible(),
   );

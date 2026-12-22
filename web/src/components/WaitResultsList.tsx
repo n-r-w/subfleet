@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { attributed } from '../utils/format';
 import { CopyButton } from './CopyButton';
 import { DisclosureSummary } from './Disclosure';
+import { EntityIcon } from './EntityIcon';
 
 // A role can be opened when the Monitor resolved it to a session.
 export type WaitTarget = {
@@ -95,8 +96,16 @@ function WaitResultCard({ result }: { result: WaitResult }) {
     <div className="sf-block sf-wait-result" data-expanded={expanded}>
       <div className="sf-block-head">
         <div className="sf-wait-roles">
+          <EntityIcon
+            kind="subagent"
+            size={14}
+            callState={outcome === 'failed' ? 'failed' : 'succeeded'}
+            title={result.role}
+          />
           <WaitRole target={result} tone="result" />
-          <Tag color={color}>{attributed(outcome, stoppedBy)}</Tag>
+          {outcome !== 'completed' && outcome !== 'failed' && (
+            <Tag color={color}>{attributed(outcome, stoppedBy)}</Tag>
+          )}
           {result.diagnostic && (
             <details className="sf-wait-target-diagnostic">
               <DisclosureSummary>{technicalDetails}</DisclosureSummary>

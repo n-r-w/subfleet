@@ -34,28 +34,37 @@ function makeDetail(overrides: Partial<WebSessionDetail> = {}): WebSessionDetail
 }
 
 describe('SessionHeader compact layout', () => {
-  // A settled or resumed subagent shows its status and role in metadata, not alongside the title.
-  it.each(['completed', 'failed', 'stopped'] as const)(
-    'shows %s instead of idle but prioritizes a resumed turn',
-    (outcome) => {
+  // A settled or resumed subagent reflects baseline state on its icon and shows only non-baseline text qualifiers.
+  it.each([
+    ['completed', 'succeeded', false],
+    ['failed', 'failed', false],
+    ['stopped', 'succeeded', true],
+  ] as const)(
+    'reflects %s on the icon without idle clutter and prioritizes a resumed turn',
+    (outcome, expectedState, showsTextTag) => {
       // Arrange a settled session.
-      const { rerender } = render(
+      const { container, rerender } = render(
         <SessionHeader session={makeDetail({ status: 'idle', outcome })} />,
       );
-      // Assert status and role are grouped in metadata.
+      // Assert icon state reflects outcome and baseline text tags are omitted.
+      const icon = () => container.querySelector('svg[data-entity="subagent"]');
       const metadata = screen.getByText('Created').closest('.sf-detail-meta-strip') as HTMLElement;
-      expect(metadata).toContainElement(screen.getByText(outcome));
+      expect(icon()).toHaveAttribute('data-call-state', expectedState);
+      if (showsTextTag) expect(metadata).toContainElement(screen.getByText(outcome));
+      else expect(screen.queryByText(outcome)).toBeNull();
       expect(screen.queryByText('idle')).toBeNull();
       expect(metadata).toContainElement(screen.getByText('analyst'));
       // Act by resuming the session.
       rerender(<SessionHeader session={makeDetail({ status: 'running', outcome })} />);
-      // Assert running status replaces the prior outcome.
-      expect(screen.getByText('running')).toBeVisible();
+      // Assert running status switches icon to pending and hides any prior stopped tag.
+      expect(icon()).toHaveAttribute('data-call-state', 'pending');
+      expect(screen.queryByText('running')).toBeNull();
       expect(screen.queryByText(outcome)).toBeNull();
       // Act by returning to idle with no outcome.
       rerender(<SessionHeader session={makeDetail({ status: 'idle', outcome: undefined })} />);
-      // Assert idle is displayed.
-      expect(screen.getByText('idle')).toBeVisible();
+      // Assert clean base icon without idle text clutter.
+      expect(icon()).toHaveAttribute('data-call-state', 'succeeded');
+      expect(screen.queryByText('idle')).toBeNull();
     },
   );
   // Verifies compact header shows only creation time and duration, omits removed fields, and links Parent.

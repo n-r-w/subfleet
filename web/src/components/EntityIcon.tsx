@@ -1,3 +1,31 @@
+import { type ReactNode, useId } from 'react';
+
+// CallIconState tracks the execution lifecycle shown as a corner badge on call entity icons.
+export type CallIconState = 'pending' | 'succeeded' | 'failed';
+
+// Maps a subagent session's live status and optional terminal outcome to an icon badge state.
+export function sessionCallState(status: string, outcome?: string): CallIconState {
+  if (status === 'running' || status === 'starting') return 'pending';
+  if (status === 'error' || outcome === 'failed') return 'failed';
+  return 'succeeded';
+}
+
+// Maps a chat or task status label to an icon badge state (non-baseline states stay clean).
+export function chatCallState(status: string): CallIconState | undefined {
+  const normalized = status.toLowerCase();
+  if (normalized === 'working' || normalized === 'starting') return 'pending';
+  if (normalized === 'failed' || normalized === 'error') return 'failed';
+  return undefined;
+}
+
+// Accessible state suffixes appended to entity icon labels.
+const callStateLabels: Record<CallIconState, string> = {
+  pending: 'running',
+  succeeded: 'succeeded',
+  failed: 'failed',
+};
+
+// Base 24x24 vector paths for each entity icon kind.
 const shapes = {
   project: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
   chat: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
@@ -11,18 +39,18 @@ const shapes = {
   ),
   subagent: (
     <>
-      <rect x="4" y="8" width="16" height="12" rx="3" />
-      <path d="M12 4v4" />
-      <circle cx="12" cy="3" r="1" />
-      <circle cx="9" cy="14" r="1" fill="currentColor" />
-      <circle cx="15" cy="14" r="1" fill="currentColor" />
+      <rect x="2.5" y="6.5" width="19" height="14.5" rx="3.5" />
+      <path d="M12 6.5V3" />
+      <circle cx="12" cy="2.6" r="0.8" fill="currentColor" />
+      <circle cx="8.5" cy="13.5" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="15.5" cy="13.5" r="1.25" fill="currentColor" stroke="none" />
     </>
   ),
   workflow: (
     <>
-      <rect x="2" y="2" width="5" height="4.5" rx="1" />
-      <rect x="9" y="9.5" width="5" height="4.5" rx="1" />
-      <path d="M4.5 6.5V10a1.75 1.75 0 0 0 1.75 1.75H9" />
+      <rect x="3" y="13.5" width="6.5" height="6" rx="1.4" />
+      <rect x="13.5" y="3" width="6.5" height="6" rx="1.4" />
+      <path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25" />
     </>
   ),
   tool: (
@@ -43,40 +71,81 @@ const shapes = {
   ),
 };
 
+// Corner status marks rendered only for non-baseline call states (running or failed).
+const callStateBadges: Partial<Record<CallIconState, ReactNode>> = {
+  failed: (
+    <path
+      className="sf-ic-badge sf-ic-badge-err"
+      strokeWidth={2.5}
+      d="M15.8 15.8 21.2 21.2M21.2 15.8 15.8 21.2"
+    />
+  ),
+  pending: (
+    <path
+      className="sf-ic-badge sf-ic-badge-run"
+      strokeWidth={2.4}
+      d="M22.2 18.5a3.7 3.7 0 1 1-1.1-2.6"
+    />
+  ),
+};
+
+// Props for rendering a shared entity icon with an optional call-state corner badge.
 interface EntityIconProps {
-  kind: keyof typeof shapes;
-  className?: string;
-  title?: string;
-  size?: number;
-  'data-state'?: string;
+  kind: keyof typeof shapes; // Entity category selecting the base SVG shape.
+  className?: string; // Optional extra CSS classes applied to the root SVG element.
+  title?: string; // Base accessible label and hover tooltip text.
+  size?: number; // Explicit square size in pixels; defaults to 16 across all surfaces.
+  callState?: CallIconState; // Lifecycle state for call rows; pending and failed add a corner badge.
+  'data-state'?: string; // Optional non-call state attribute used for chat status coloring.
 }
 
+// EntityIcon renders a single unified entity pictogram with an optional corner status badge.
 export function EntityIcon({
   kind,
   className,
   title,
-  size = 14,
+  size = 16,
+  callState,
   'data-state': state,
 }: EntityIconProps) {
+  const maskId = useId();
+  // Chat icons already receive the exact status as title; entity nouns append the call state.
+  const label =
+    title && callState && kind !== 'chat' ? `${title}: ${callStateLabels[callState]}` : title;
+  const badge = callState ? callStateBadges[callState] : undefined;
   return (
     <svg
       className={className}
       data-entity={kind}
       data-state={state}
+      data-call-state={callState}
       width={size}
       height={size}
-      viewBox={kind === 'workflow' ? '0 0 16 16' : '0 0 24 24'}
+      viewBox="0 0 24 24"
       stroke="currentColor"
       fill="none"
-      strokeWidth={kind === 'workflow' ? 1.6 : 2}
+      strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
-      role={title ? 'img' : undefined}
-      aria-label={title}
-      aria-hidden={!title}
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={!label}
     >
-      {title && <title>{title}</title>}
-      {shapes[kind]}
+      {label && <title>{label}</title>}
+      {badge ? (
+        <>
+          <defs>
+            <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+              <rect x="0" y="0" width="24" height="24" fill="white" />
+              <circle cx="18.5" cy="18.5" r="5.5" fill="black" />
+            </mask>
+          </defs>
+          <g mask={`url(#${maskId})`}>{shapes[kind]}</g>
+          {badge}
+        </>
+      ) : (
+        shapes[kind]
+      )}
     </svg>
   );
 }

@@ -200,11 +200,40 @@
 [data-entity] {
   flex: none;
   vertical-align: middle;
+  overflow: visible;
 }
 [data-entity="external"],
 [data-entity="tool"],
 [data-entity="wait"] {
   color: var(--sf-text-muted);
+}
+[data-entity="tool"][data-call-state="pending"],
+[data-entity="wait"][data-call-state="pending"],
+[data-entity="chat"][data-call-state="pending"] {
+  color: var(--sf-hl-value);
+}
+[data-entity="tool"][data-call-state="failed"],
+[data-entity="wait"][data-call-state="failed"],
+[data-entity="chat"][data-call-state="failed"] {
+  color: var(--sf-hl-keyword);
+}
+.sf-ic-badge-err {
+  stroke: var(--sf-hl-keyword);
+}
+.sf-ic-badge-run {
+  stroke: var(--sf-hl-value);
+  transform-origin: 18.5px 18.5px;
+  animation: sf-ic-spin 0.9s linear infinite;
+}
+@keyframes sf-ic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-ic-badge-run {
+    animation: none;
+  }
 }
 [data-entity="project"],
 [data-entity="thinking"] {
@@ -422,7 +451,7 @@
   summary
   :where([data-entity="workflow"], [data-entity="subagent"])
   ~ .sf-step-preview:where(:not(.sf-pill)) {
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
   color: var(--sf-text-muted);
 }
@@ -484,7 +513,6 @@
 }
 .sf-subagent-result > .sf-row {
   flex-wrap: nowrap;
-  padding-inline-start: 20px;
 }
 .sf-timeline article.sf-subagent-step {
   margin-inline-start: 19px;
@@ -503,8 +531,8 @@
   padding: 0 8px;
 }
 .sf-step[open] > :not(summary) {
-  margin-inline-start: 20px;
-  padding-inline-start: 10px;
+  margin-inline-start: 11px;
+  padding-inline-start: 12px;
 }
 .sf-step[open] > :not(summary, .sf-code-error) {
   border-inline-start: 2px solid var(--sf-border);
@@ -575,15 +603,26 @@
 .sf-message .sf-message-copy:focus-visible {
   opacity: 1;
 }
-/* A flat peer reserves the same 12px disclosure slot and row gap as a summary. */
+/* Flat and expandable step rows align flush left; the chevron sits inline after text. */
 .sf-step.sf-row {
-  padding: 3px 4px 3px 22px;
+  padding: 3px 4px;
   flex-wrap: nowrap;
 }
 .sf-step > summary.sf-row {
   flex-wrap: nowrap;
   padding: 3px 4px;
   border-radius: 5px;
+}
+.sf-step > summary.sf-row > .sf-chevron {
+  order: 1;
+  color: var(--sf-text-muted);
+  opacity: 0.75;
+  transition:
+    transform 120ms ease,
+    opacity 120ms ease;
+}
+.sf-step > summary.sf-row:hover > .sf-chevron {
+  opacity: 1;
 }
 .sf-wait-step > summary.sf-row {
   white-space: nowrap;
@@ -600,17 +639,69 @@
 .sf-wait-step > div > :not(.sf-wait-caption) {
   overflow-wrap: anywhere;
 }
+.sf-wait-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.sf-wait-group-label {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--sf-text-muted);
+  margin-bottom: 3px;
+}
+.sf-wait-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sf-wait-chip-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sf-wait-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sf-text-muted) 14%, transparent);
+  color: var(--sf-text);
+  font-size: 11.5px;
+}
+.sf-wait-chip-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--sf-hl-value);
+  cursor: pointer;
+}
+.sf-wait-chip-btn:hover {
+  text-decoration: underline;
+}
 .sf-step:where([open]) > summary {
   margin-bottom: 6px;
 }
 .sf-step > summary > b {
   white-space: nowrap;
 }
-/* Keep failure metadata together when the collapsed preview disappears. */
-.sf-step > summary.sf-row > b[data-state="failed"] {
+/* Keep trailing outcome notes aligned with the timestamp on all step rows. */
+.sf-step.sf-row > b,
+.sf-step > summary.sf-row > b {
+  order: 2;
   margin-inline-start: auto;
+  white-space: nowrap;
+  flex: none;
 }
-.sf-step > summary.sf-row > b[data-state="failed"] + time {
+.sf-step > summary.sf-row > time {
+  order: 3;
+}
+.sf-step.sf-row > b + time,
+.sf-step > summary.sf-row > b + time {
   margin-left: 0;
 }
 .sf-step.sf-row > span:not(.sf-workflow-call-title):not(.sf-workflow-call-preview) {

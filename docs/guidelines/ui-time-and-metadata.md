@@ -1,6 +1,6 @@
-# UI Date, Time, Duration, and Entity Metadata Guidelines
+# UI Date, Time, Duration, Icons, Status, and Entity Metadata Guidelines
 
-This guideline defines the single canonical convention for formatting dates, times, durations, and compact entity metadata across Subfleet's human-facing interfaces (Web Workbench and `subfleet watch` TUI).
+This guideline defines the single canonical convention for formatting dates, times, durations, entity icons, lifecycle statuses, disclosure rows, and compact entity metadata across Subfleet's human-facing interfaces (Web Workbench and `subfleet watch` TUI).
 
 ## 1. Single Source of Truth
 
@@ -50,8 +50,8 @@ Operations executed inside a chat or subagent (tool calls, delegation actions/wa
 ```text
 read · workflow_activate.json              1s  01:21
 coding · scope                                 01:21
-Waited · investigator                      4m  01:25
-Waited · full-suite                    5h:10m  06:35
+investigator                               4m  01:25
+full-suite                             5h:10m  06:35
 ```
 
 - Never switch formats within the same column based on whether a timestamp falls on today versus a prior day (for example, mixing `01:21:10` and `Dec 21, 18:40`).
@@ -69,6 +69,20 @@ antigravity · gemini-4-neon-high · ~/dev/nrw/subfleet-go · Dec 22, 01:21, 3m
   When a separate `thinking` level is present, append it directly after `model` with ` · ` (`gemini-4-neon · high`).
 - **Parent session navigation**: When a nested subagent links to its parent session, render a compact interactive chip with a `corner-left-up` ("up one level") icon and the parent session label (without the word `Parent` and without a downward `↳` arrow), visually distinguishing the clickable control from adjacent non-interactive tags such as active workflow progress.
 
-## 5. Relationship to Planned Features
+## 5. Entity Icons, Lifecycle Status, and Row Alignment
+
+- **Single icon component and uniform default size (Web UI)**: Render all entity pictograms through `web/src/components/EntityIcon.tsx` at a uniform default size (`16px`). Pass an explicit smaller size (for example, `12px`) only for inline metadata badges such as compact workflow stage chips. Orient entity shapes (for example, the diagonal workflow icon) so the bottom-right corner remains legible when a status mark is applied.
+- **Icon-first lifecycle status**: Convey baseline lifecycle states (in progress, failed, or normal completion and readiness, for example `pending`, `running`, `starting`, `Working`, `succeeded`, `completed`, `idle`, `Ready`, or `failed`) on the entity icon rather than with text pills, parenthesized suffixes, `State` metadata rows, standalone completion rows, or progress ellipses (for example, `(succeeded)`, `Inspecting…`, or `Starting subagent…`):
+  - **In progress**: show a spinning blue corner arc on the entity icon (respecting `prefers-reduced-motion`).
+  - **Failed**: show a red corner cross on the entity icon. Keep error output styled as errors inside expanded bodies, and reserve full-row red failure cards for turn- or session-level errors rather than call rows (for example, `tool`, `workflow`, `subagent`, and `wait` calls).
+  - **Baseline completion or readiness**: render the clean base entity icon with no corner checkmark and no completion text badge.
+  - Keep `title` and `aria-label` on stateful icons so hover tooltips and assistive technology expose the exact state.
+- **Non-baseline text qualifiers**: Show concise text qualifiers only for states that cannot be distinguished by the two `16px` corner marks alone (for example, `stopped by ...`, `Timed out`, `Canceled`, `Inactive`, `storage fault`, `Waiting`, or active counts such as `2 active`), placed right-aligned before the timestamp on rows or in card metadata. Do not invent extra sub-5px corner shapes that become illegible at `16px`.
+- **Flush-left row axis and inline disclosure**: Align all timeline and transcript row icons flush left on one vertical axis without reserving an empty leading gutter on non-expandable rows. Place the disclosure chevron inline immediately after the row label or preview, and size labels to content (`flex: 0 1 auto`) so short text does not push the inline chevron to the right edge.
+- **Delegation and wait deduplication**:
+  - Fold a subagent's matching `turn_finished` event into its `subagent_start` or `subagent_send` row so one live row transitions from spinner to final icon state without duplicating the entry; render unmatched completions on the same flush-left axis.
+  - Omit routine `subagent_wait` rows from external session timelines (where live subagent rows already show progress) and show waits there only on timeout, cancellation, or error. Whenever a wait row is shown, omit `Waiting` or `Waited` words next to the clock icon, collapse repeated target roles in headers (for example, `investigator ×2`), and group expanded targets under section labels as compact chips with entity-icon status rather than repeating full launch links or `completed`/`failed` text tags.
+
+## 6. Relationship to Planned Features
 
 - Upcoming Web Workbench features (`RM21` unified stream headers and `RM22` collapsible intermediate steps) must import and reuse the shared timing module and operation-row alignment defined in this guideline rather than introducing local duration or timestamp formatters.

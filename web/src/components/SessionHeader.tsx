@@ -4,7 +4,7 @@ import type { TaskSnapshot, WebSessionDetail } from '../api/types';
 import { isActiveStatus } from '../state/sessionTree';
 import { abbreviateHomePath, formatElapsed, formatTimestamp } from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
-import { EntityIcon } from './EntityIcon';
+import { EntityIcon, sessionCallState } from './EntityIcon';
 import { SessionStatus } from './SessionStatus';
 
 // Resolved session identity and optional contextual links.
@@ -46,7 +46,11 @@ export function SessionHeader({
       <div className="sf-detail-title-left">
         {session && (
           <>
-            <EntityIcon kind="subagent" />
+            <EntityIcon
+              kind="subagent"
+              callState={sessionCallState(session.status, session.outcome)}
+              title="Subagent"
+            />
             <strong title={session.description || session.agent}>
               {session.description || session.agent}
             </strong>

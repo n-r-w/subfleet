@@ -6,7 +6,7 @@ import { taskPath } from '../state/useReview';
 import { activityStatus, formatShortTime, formatTimestamp } from '../utils/format';
 import { ChatListControls } from './ChatListControls';
 import { Chevron } from './Disclosure';
-import { EntityIcon } from './EntityIcon';
+import { chatCallState, EntityIcon } from './EntityIcon';
 import { ProjectLifecycleMenu, TaskLifecycleMenu } from './TaskLifecycleMenu';
 import type { useChatList } from './useChatList';
 import type { TaskLifecycle } from './useTaskLifecycle';
@@ -33,8 +33,8 @@ function Card({
   const managed = task.kind === 'managed';
   const config = task.configuration || (task.initiator !== 'orchestrator' && task.initiator);
   const status = managed && stopped ? 'Stopped' : activityStatus(task);
-  const showStatus =
-    !stopped && status !== 'external' && status !== 'finished' && status !== 'created';
+  // Baseline working/failed/finished states live on the chat icon; keep only Waiting as a pill.
+  const showStatus = status === 'Waiting';
   const context = [config, grouped ? undefined : task.project.name]
     .filter((value, i, values) => value && values.indexOf(value) === i)
     .join(' · ');
@@ -42,7 +42,12 @@ function Card({
     <>
       <div className="sf-row">
         {managed ? (
-          <EntityIcon kind="chat" data-state={status} title={status} />
+          <EntityIcon
+            kind="chat"
+            callState={chatCallState(status)}
+            data-state={status}
+            title={status}
+          />
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}

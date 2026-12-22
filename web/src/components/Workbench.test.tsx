@@ -239,7 +239,11 @@ describe('Managed workbench', () => {
 
     // Assert navigation stays focused as the scope becomes available.
     expect(back).toHaveFocus();
-    expect(pane.getByText('completed')).toBeVisible();
+    expect(pane.getByRole('img', { name: 'Subagent: succeeded' })).toHaveAttribute(
+      'data-call-state',
+      'succeeded',
+    );
+    expect(pane.queryByText('completed')).toBeNull();
     // Act: request a stop on the idle parent.
     fireEvent.click(stop);
     // Assert descendants require review before submission.
@@ -1414,7 +1418,12 @@ describe('Managed workbench', () => {
       await screen.findByText('Waiting for subagents…', { selector: '.sf-chat-progress > span' }),
     ).toBeVisible();
     expect(screen.queryByText('Waiting', { selector: '.sf-task-head-actions *' })).toBeNull();
-    await waitFor(() => expect(screen.getByText('Waiting')).toBeVisible());
+    await waitFor(() =>
+      expect(screen.getByRole('img', { name: 'Wait: running' })).toHaveAttribute(
+        'data-call-state',
+        'pending',
+      ),
+    );
     expect(screen.getByText(/10 active/)).toBeVisible();
     const stream = StubEventSource.instances.at(-1);
     async function refresh() {
@@ -1443,7 +1452,11 @@ describe('Managed workbench', () => {
     await screen.findByText('stopped by you');
     const entries = await screen.findAllByRole('article');
     expect(entries).toHaveLength(paged ? 4 : 3);
-    expect(entries[0]).toHaveTextContent('Waited');
+    expect(entries[0]?.querySelector('svg[data-entity="wait"]')).toHaveAttribute(
+      'data-call-state',
+      'succeeded',
+    );
+    expect(entries[0]?.querySelector('summary')).not.toHaveTextContent(/Waited|Waiting/);
     expect(entries[0]).toHaveTextContent(/1 of 2/);
     expect(entries[0]).toHaveTextContent('stopped by you');
     expect(entries[1]).toHaveTextContent('unit tests');

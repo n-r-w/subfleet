@@ -2,14 +2,12 @@ import type { WorkflowCall } from '../api/types';
 import { workflowCallPreview, workflowRawFallback } from '../utils/format';
 import { EntityIcon } from './EntityIcon';
 
-const failedLabel = 'Failed';
-
-// The same title, preview, and failure badge travel with each read row.
+// The same title, preview, and icon status travel with each workflow call row.
 export function WorkflowCallHeading({ call }: { call: WorkflowCall }) {
   const { title, detail } = workflowCallPreview(call);
   return (
     <>
-      <EntityIcon kind="workflow" title="Workflow" />
+      <EntityIcon kind="workflow" callState={call.state} title="Workflow" />
       <span className="sf-workflow-call-title" title={title}>
         {title}
       </span>
@@ -18,7 +16,6 @@ export function WorkflowCallHeading({ call }: { call: WorkflowCall }) {
           {detail}
         </span>
       )}
-      {call.state === 'failed' && <b data-state="failed">{failedLabel}</b>}
     </>
   );
 }

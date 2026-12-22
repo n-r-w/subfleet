@@ -11,7 +11,7 @@ import {
   formatTimestamp,
 } from '../utils/format';
 import { Chevron } from './Disclosure';
-import { EntityIcon } from './EntityIcon';
+import { EntityIcon, sessionCallState } from './EntityIcon';
 import { SearchSelect } from './SearchSelect';
 import { SessionStatus } from './SessionStatus';
 
@@ -221,7 +221,10 @@ export function SessionsPane({
                   onClick={() => onSelectSession(session.id)}
                 >
                   <span className="sf-row">
-                    <EntityIcon kind="subagent" />
+                    <EntityIcon
+                      kind="subagent"
+                      callState={sessionCallState(session.status, session.outcome)}
+                    />
                     <strong className="sf-sess-desc" title={headline}>
                       {headline}
                     </strong>

@@ -6,7 +6,7 @@ import type { TaskState } from '../state/taskHistory';
 import type { Workbench } from '../state/useWorkbench';
 import { abbreviateHomePath, attributed, stoppedChat } from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
-import { EntityIcon } from './EntityIcon';
+import { chatCallState, EntityIcon } from './EntityIcon';
 import { RenameChat } from './ManagedControls';
 import { ConfirmItemDelete, deletePermanently } from './TaskLifecycleMenu';
 import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
@@ -162,7 +162,7 @@ export function TaskHeader({
     <header className="sf-task-head">
       <div className="sf-row">
         {chat ? (
-          <EntityIcon kind="chat" data-state={state} />
+          <EntityIcon kind="chat" callState={chatCallState(state)} data-state={state} />
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}

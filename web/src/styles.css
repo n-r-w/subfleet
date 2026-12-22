@@ -1494,7 +1494,13 @@ details[open] > summary > .sf-chevron,
 }
 
 .sf-transcript-collapse.ant-collapse
-  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure:not(:where(.sf-entry-wait))) {
+  > :is(
+    .sf-entry-prompt,
+    .sf-entry-answer,
+    .sf-status-failure:not(
+      :where(.sf-entry-wait, .sf-entry-tool, .sf-entry-workflow, .sf-entry-subagent)
+    )
+  ) {
   margin-block: 4px;
   border: 1px solid var(--sf-border);
   border-radius: 6px;
@@ -1510,26 +1516,47 @@ details[open] > summary > .sf-chevron,
   border-left: 3px solid #52c41a;
 }
 
-.sf-transcript-collapse.ant-collapse > .sf-status-failure:not(:where(.sf-entry-wait)) {
+.sf-transcript-collapse.ant-collapse
+  > .sf-status-failure:not(
+    :where(.sf-entry-wait, .sf-entry-tool, .sf-entry-workflow, .sf-entry-subagent)
+  ) {
   border-left: 3px solid var(--sf-err-border);
 }
 
 .sf-transcript-collapse.ant-collapse
-  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure:not(:where(.sf-entry-wait)))
+  > :is(
+    .sf-entry-prompt,
+    .sf-entry-answer,
+    .sf-status-failure:not(
+      :where(.sf-entry-wait, .sf-entry-tool, .sf-entry-workflow, .sf-entry-subagent)
+    )
+  )
   > .ant-collapse-header {
   padding: 6px 7px 6px 10px;
   border-radius: 0;
 }
 
 .sf-transcript-collapse.ant-collapse
-  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure:not(:where(.sf-entry-wait)))
+  > :is(
+    .sf-entry-prompt,
+    .sf-entry-answer,
+    .sf-status-failure:not(
+      :where(.sf-entry-wait, .sf-entry-tool, .sf-entry-workflow, .sf-entry-subagent)
+    )
+  )
   > .ant-collapse-panel {
   background: var(--sf-surface);
   border-top: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent);
 }
 
 .sf-transcript-collapse.ant-collapse
-  > :is(.sf-entry-prompt, .sf-entry-answer, .sf-status-failure:not(:where(.sf-entry-wait)))
+  > :is(
+    .sf-entry-prompt,
+    .sf-entry-answer,
+    .sf-status-failure:not(
+      :where(.sf-entry-wait, .sf-entry-tool, .sf-entry-workflow, .sf-entry-subagent)
+    )
+  )
   > .ant-collapse-panel
   > .ant-collapse-body {
   margin: 0;
@@ -1543,23 +1570,22 @@ details[open] > summary > .sf-chevron,
   > .ant-collapse-header {
   cursor: default;
   color: var(--sf-text);
-  padding-inline-start: var(--sf-workflow-header-start, 34px);
 }
 
-.sf-entry-workflow {
-  --sf-workflow-header-start: 8px;
+.ant-collapse-header .sf-entry-header-left > .sf-chevron {
+  color: var(--sf-text-muted);
+  opacity: 0.75;
+  transition:
+    transform 120ms ease,
+    opacity 120ms ease;
 }
 
-/* Invisible disclosure arrows reserve Ant's actual theme-dependent slot. */
-.sf-entry-workflow.sf-entry-static .ant-collapse-expand-icon {
-  visibility: hidden;
+.ant-collapse-header:hover .sf-entry-header-left > .sf-chevron {
+  opacity: 1;
 }
 
-/* The compact failure border uses three pixels of the peer rows' leading inset. */
-.sf-transcript-collapse.ant-collapse
-  > :is(.sf-entry-workflow, .sf-entry-tool).sf-status-failure
-  > .ant-collapse-header {
-  padding-inline-start: 5px;
+.ant-collapse-header[aria-expanded="true"] .sf-entry-header-left > .sf-chevron {
+  transform: rotate(90deg);
 }
 
 .sf-transcript-collapse.ant-collapse
@@ -1730,15 +1756,17 @@ details[open] > summary > .sf-chevron,
   gap: 10px;
 }
 
-/* Wait previews shrink without displacing the title, status, or timestamp. */
+/* Wait headings shrink on narrow panes without stretching away from the inline chevron. */
 .sf-wait-heading {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   white-space: nowrap;
 }
 .sf-wait-heading > :first-child {
-  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sf-wait-heading .sf-step-preview {
   min-width: 0;
@@ -1942,7 +1970,7 @@ details[open] > summary > .sf-chevron,
 }
 
 .sf-workflow-call-preview {
-  flex: 1;
+  flex: 0 1 auto;
   color: var(--sf-text-muted);
 }
 
@@ -1950,7 +1978,7 @@ details[open] > summary > .sf-chevron,
   display: none;
 }
 
-.sf-entry-header-left > b[data-state="failed"] {
+.sf-entry-header-left > b {
   margin-inline-start: auto;
   white-space: nowrap;
 }

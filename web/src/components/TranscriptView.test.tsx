@@ -4,12 +4,12 @@ import type { Action, TranscriptEntry, WebSessionSummary } from '../api/types';
 import styles from '../styles.css?inline';
 import { type TranscriptPosition, TranscriptView } from './TranscriptView';
 
-// Verified waits show the matching status and result sections across the five operator scenarios.
+// Verified waits show the matching status note and result sections across the five operator scenarios.
 it.each([
   [
     'Incremental',
     [{ outcome: 'completed', response: 'First report' }, {}],
-    '1 of 2 results',
+    undefined,
     false,
     false,
     false,
@@ -17,17 +17,17 @@ it.each([
   [
     'Mixed',
     [{ inactive: true }, { outcome: 'completed', response: 'Second report' }],
-    '1 result · 1 inactive',
+    undefined,
     true,
     false,
     false,
   ],
   ['All inactive', [{ inactive: true }], 'Inactive', true, false, false],
   ['Timed out mixed', [{ inactive: true }, {}], 'Timed out', true, true, true],
-  ['Operator stop', [{ outcome: 'stopped', stopped_by: 'user' }], '1 result', false, false, false],
+  ['Operator stop', [{ outcome: 'stopped', stopped_by: 'user' }], undefined, false, false, false],
 ] as const)(
   'renders verified wait details for %s',
-  async (_, targets, status, inactive, waiting, timedOut) => {
+  async (_, targets, note, inactive, waiting, timedOut) => {
     // Arrange a verified action with role metadata from the monitor snapshot.
     const action: Action = {
       id: 'wait',
@@ -60,14 +60,15 @@ it.each([
     );
 
     // Act by opening the compact disclosure.
-    const summary = screen.getByRole('button', { name: /Waited\s*· investigator/ });
+    const summary = screen.getByRole('button', { name: /investigator/ });
     expect(summary).toHaveAttribute('aria-expanded', 'false');
+    expect(summary).not.toHaveTextContent(/Waited|Waiting/);
     fireEvent.click(summary);
 
-    // Assert matching summary and body sections without repeating the preview.
-    expect(within(summary).getByText(status)).toBeVisible();
+    // Assert matching summary note and body sections.
+    if (note) expect(within(summary).getByText(note)).toBeVisible();
+    else expect(within(summary).queryByText(/result|Pending|Error/)).toBeNull();
     expect(summary).toHaveAttribute('aria-expanded', 'true');
-    expect(within(summary).queryByText(/· investigator/)).toBeNull();
     expect(screen.queryByText(/^(Any|All|Operation|State)$/)).toBeNull();
     await waitFor(() => expect(screen.getByText('5m')).toBeVisible());
     expect(Boolean(screen.queryByText('Inactive sessions'))).toBe(inactive);
@@ -117,7 +118,7 @@ it('copies and toggles a long verified wait response', async () => {
     );
 
     // Act by opening the wait and copying its result.
-    fireEvent.click(screen.getByRole('button', { name: /Waited/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Subagent/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
 
     // Assert the clipboard receives the original multiline response.
@@ -186,12 +187,12 @@ it('folds verified and native waits together and restores their saved overrides'
   // Act by expanding every panel in the transcript.
   fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
 
-  // Assert all three waits open and drop their target previews.
-  const waits = screen.getAllByRole('button', { name: /Waited/ });
+  // Assert all three waits open without Waited text.
+  const waits = screen.getAllByRole('button', { name: /Wait/ });
   expect(waits).toHaveLength(3);
   for (const wait of waits) {
     expect(wait).toHaveAttribute('aria-expanded', 'true');
-    expect(wait).not.toHaveTextContent('· Subagent');
+    expect(wait).not.toHaveTextContent(/Waited|Waiting/);
   }
   await waitFor(() => expect(screen.getByText('Native diagnostic')).toBeVisible());
 
@@ -200,7 +201,7 @@ it('folds verified and native waits together and restores their saved overrides'
   render(transcript);
 
   // Assert the transcript restores the expanded waits.
-  const restored = screen.getAllByRole('button', { name: /Waited/ });
+  const restored = screen.getAllByRole('button', { name: /Wait/ });
   expect(restored).toHaveLength(3);
   for (const wait of restored) expect(wait).toHaveAttribute('aria-expanded', 'true');
 
@@ -209,7 +210,7 @@ it('folds verified and native waits together and restores their saved overrides'
 
   // Assert all waits are collapsed, including the verified action rows.
   for (const wait of restored) expect(wait).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.getAllByRole('button', { name: /Waited\s*· Subagent/ })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: /Subagent/ })).toHaveLength(2);
 });
 
 // Builds an action-only history row, without a corresponding native transcript entry.
@@ -319,15 +320,21 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
   expect(screen.getByText('Workflows · None active').closest('.sf-entry-panel')).toHaveClass(
     'sf-entry-static',
   );
-  const failedTool = screen.getByText('other/workflow_transition (failed)');
+  const failedTool = screen.getByText('other/workflow_transition');
   expect(failedTool).toBeVisible();
-  expect(failedTool.closest('.ant-collapse-header')).toHaveStyle({ paddingInlineStart: '5px' });
+  expect(
+    failedTool.closest('.sf-entry-header')?.querySelector('svg[data-entity="tool"]'),
+  ).toHaveAttribute('data-call-state', 'failed');
+  expect(container).not.toHaveTextContent(/\(failed\)|\(succeeded\)|\(pending\)/);
   expect(container).not.toHaveTextContent(/opaque-run|run_id|revision|47/);
   fireEvent.click(inspected);
-  const failureHeader = screen.getByText('Failed').closest('.ant-collapse-header');
+  const failedWorkflowIcon = container.querySelector(
+    'svg[data-entity="workflow"][data-call-state="failed"]',
+  );
+  const failureHeader = failedWorkflowIcon?.closest('.ant-collapse-header');
   if (!failureHeader) throw new Error('Missing failed workflow header');
   fireEvent.click(failureHeader);
-  // Assert expanded details and failure styling without metadata.
+  // Assert expanded details and failure icon state without text badge or card border.
   expect(screen.getByText('replaced')).toBeInTheDocument();
   expect(
     screen.getByText('Switched workflows.', { selector: '.sf-structured-body div' }),
@@ -337,7 +344,8 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
     selector: '.sf-code-block.sf-code-error',
   });
   expect(workflowError).toHaveStyle({ color: '#ff7b72' });
-  expect(screen.getByText('Failed').closest('.sf-entry-panel')).toHaveClass('sf-status-failure');
+  expect(failedWorkflowIcon?.closest('.sf-entry-panel')).toHaveClass('sf-status-failure');
+  expect(screen.queryByText('Failed')).toBeNull();
   expect(container).not.toHaveTextContent(/opaque-run|opaque-successor|run_id|revision|47/);
 });
 
@@ -372,7 +380,9 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(screen.queryByText('UNIQUE_TOOL_RESULT_BODY')).not.toBeInTheDocument();
 
     // Act expand entry 2 (tool) by clicking its collapse header.
-    expect(screen.getByRole('img', { name: 'Tool' })).toBeVisible();
+    const toolIcon = screen.getByRole('img', { name: 'Tool: running' });
+    expect(toolIcon).toBeVisible();
+    expect(toolIcon).toHaveAttribute('data-call-state', 'pending');
     const toolHeader = screen.getByText(/run_command/i).closest('.ant-collapse-header');
     expect(toolHeader).not.toBeNull();
     if (!toolHeader) {
@@ -753,17 +763,20 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(staticPanels).toHaveLength(1);
     for (const panel of staticPanels) {
       expect(panel.querySelector('.ant-collapse-expand-icon')).toBeNull();
+      expect(panel.querySelector('.sf-chevron')).toBeNull();
     }
 
     // Act expand all expandable entries.
     fireEvent.click(screen.getByRole('button', { name: /expand all/i }));
 
-    // Assert thinking row is expandable and visible without a redundant internal "output" pill, while unknown_event keeps its raw event_kind tag.
+    // Assert thinking row is expandable with an inline chevron and without a redundant internal "output" pill.
+    const thinkingPreview = screen.getByText('Checking internal layout carefully.', {
+      selector: '.sf-entry-preview',
+    });
+    expect(thinkingPreview.closest('.sf-entry-static')).toBeNull();
     expect(
-      screen
-        .getByText('Checking internal layout carefully.', { selector: '.sf-entry-preview' })
-        .closest('.sf-entry-static'),
-    ).toBeNull();
+      thinkingPreview.closest('.sf-entry-header-left')?.querySelector('.sf-chevron'),
+    ).not.toBeNull();
     const copy = screen
       .getByText('opaque payload', { selector: '.sf-entry-preview' })
       .closest('.sf-entry-header')

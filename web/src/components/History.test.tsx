@@ -149,14 +149,19 @@ it('keeps peer activity columns and shows collapsible thoughts and useful tool c
     textOverflow: 'ellipsis',
   });
   expect(rows[1]?.querySelector('pre em')).toHaveTextContent('First');
-  expect(rows[2]?.querySelector('summary')).toHaveTextContent('read · line one line twoFailed');
-  const failureBadge = rows[2]?.querySelector('summary > b[data-state="failed"]');
-  expect(failureBadge).toHaveStyle({ marginInlineStart: 'auto' });
-  expect(failureBadge?.nextElementSibling).toHaveStyle({ marginLeft: '0px' });
+  expect(rows[2]?.querySelector('summary')).toHaveTextContent('read · line one line two');
+  expect(rows[2]?.querySelector('summary > b[data-state="failed"]')).toBeNull();
+  const failedToolIcon = rows[2]?.querySelector('svg[data-entity="tool"]');
+  expect(failedToolIcon).toHaveAttribute('data-call-state', 'failed');
+  expect(failedToolIcon).toHaveAttribute('aria-label', 'Tool: failed');
+  expect(failedToolIcon?.querySelector('.sf-ic-badge-err')).not.toBeNull();
   expect(rows[2]?.querySelector('.sf-code-block.sf-code-error[role="alert"]')).toHaveTextContent(
     'operator cause',
   );
   expect(rows[3]?.querySelector('summary')).toHaveTextContent(/run · .*code.*execute/);
+  const succeededToolIcon = rows[3]?.querySelector('svg[data-entity="tool"]');
+  expect(succeededToolIcon).toHaveAttribute('data-call-state', 'succeeded');
+  expect(succeededToolIcon?.querySelector('.sf-ic-badge')).toBeNull();
   expect(rows[3]?.querySelector('dl.sf-args-list dt')).toHaveTextContent('code');
   expect(rows[3]?.querySelector('dl.sf-args-list dd')).toHaveTextContent(/^execute$/);
 });
@@ -203,7 +208,7 @@ it('shows compact managed workflow reads and ordinary foreign tools', async () =
     },
   ]);
   // Act by waiting for virtual rows and opening the completed workflow.
-  expect((await findByText('Workflow · Inspecting…')).closest('details')).toBeNull();
+  expect((await findByText('Workflow · Inspect')).closest('details')).toBeNull();
   const summary = await findByText('coding · Inspected · replaced');
   const disclosure = summary.closest('details');
   expect(disclosure).not.toHaveAttribute('open');
@@ -211,9 +216,15 @@ it('shows compact managed workflow reads and ordinary foreign tools', async () =
   // Assert opening the row reveals its details without exposing opaque fields.
   expect(disclosure).toHaveAttribute('open');
   expect(disclosure).toHaveTextContent('Apply the changes.');
-  expect(container.querySelector('summary:has([aria-label="Tool"])')).toHaveTextContent(
+  expect(container.querySelector('summary:has([aria-label="Tool: succeeded"])')).toHaveTextContent(
     'other/workflow_transition',
   );
+  expect(
+    container.querySelector('svg[data-entity="workflow"][data-call-state="pending"]'),
+  ).not.toBeNull();
+  expect(
+    container.querySelector('svg[data-entity="workflow"][data-call-state="succeeded"]'),
+  ).not.toBeNull();
   expect(disclosure).toHaveTextContent(/replaced.*Switched workflows/);
   expect(container).not.toHaveTextContent(/private-run|private-successor|run_id|revision|23871/);
 });
@@ -293,8 +304,12 @@ it('renders structured setup, discovery, stop and failed start', async () => {
     expect.stringContaining('Start subagent'),
   ]);
   expect(container).toHaveTextContent('Checks changes');
-  expect(container.querySelector('[data-state="failed"]')).toHaveTextContent('Failed');
-  expect(container).toHaveTextContent(/OperationStartStateFailed/);
+  expect(
+    container.querySelector('svg[data-entity="subagent"][data-call-state="failed"]'),
+  ).toHaveAttribute('aria-label', 'Subagent: failed');
+  expect(container.querySelector('summary > b[data-state="failed"]')).toBeNull();
+  expect(container).toHaveTextContent(/OperationStart/);
+  expect(container).not.toHaveTextContent(/StateFailed|StateSucceeded|StatePending/);
   expect(container).not.toHaveTextContent(/orchestrator_token|private-value|Raw result|duplicate/);
 });
 
@@ -379,14 +394,18 @@ it('renders requested targets and inline error text for failed multi-target wait
   };
 
   // Act by opening the failed wait disclosure once.
-  const { container, findAllByText } = history([failedWait], sessions);
-  const [summary] = await findAllByText('Waited');
-  if (!summary) throw new Error('Missing wait row');
-  expect(summary.closest('details')).not.toBeNull();
-  fireEvent.click(summary);
+  const { container, findByText } = history([failedWait], sessions);
+  const heading = await findByText('coder, Subagent');
+  const details = heading.closest('details');
+  expect(details).not.toBeNull();
+  expect(details?.querySelector('svg[data-entity="wait"]')).toHaveAttribute(
+    'data-call-state',
+    'failed',
+  );
+  expect(container).not.toHaveTextContent(/Waited|Waiting|Error/);
+  fireEvent.click(heading);
 
   // Assert compact target labels and the original diagnostic without duplicated state.
-  const details = summary.closest('details');
   expect(details).toHaveAttribute('open');
   expect(details).toHaveTextContent('coder');
   expect(details).toHaveTextContent('Subagent');

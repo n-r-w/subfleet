@@ -5,7 +5,6 @@ import type {
   TranscriptEntryStatus,
   TranscriptSubagentCall,
   WebSessionOutcome,
-  WebSessionStatus,
   WorkflowCall,
   WorkflowEvent,
 } from '../api/types';
@@ -85,21 +84,6 @@ export function truncateOneLine(raw: string | undefined, maxLength = PREVIEW_MAX
   const line = singleLine(raw);
   if (line.length <= maxLength) return line;
   return `${line.slice(0, maxLength - 1)}…`;
-}
-
-export function sessionStatusColor(status: WebSessionStatus): string {
-  switch (status) {
-    case 'running':
-      return 'processing';
-    case 'starting':
-      return 'cyan';
-    case 'idle':
-      return 'default';
-    case 'suspended':
-      return 'warning';
-    case 'error':
-      return 'error';
-  }
 }
 
 export function stoppedChat(chat?: Chat) {
@@ -185,11 +169,11 @@ export function entryStatusColor(status: TranscriptEntryStatus, kind: Transcript
   }
 }
 
-// Header labels for terminal and in-progress workflow reads.
+// Header labels for workflow reads; in-progress state is shown on the entity icon.
 const workflowReadLabels = {
-  workflow_inspect: ['Workflow · Inspect', 'Workflow · Inspecting…'],
-  workflow_find: ['Workflows · Find', 'Workflows · Finding…'],
-  workflow_list: ['Workflows · List', 'Workflows · Listing…'],
+  workflow_inspect: ['Workflow · Inspect', 'Workflow · Inspect'],
+  workflow_find: ['Workflows · Find', 'Workflows · Find'],
+  workflow_list: ['Workflows · List', 'Workflows · List'],
 } as const;
 
 // Allow fallback only when no typed result can explain the response.
@@ -314,30 +298,30 @@ export function subagentRole(call: TranscriptSubagentCall, roles: Record<string,
   return call.target_role || (id && roles[id]);
 }
 
-// Labels distinguish the operation itself from its lifecycle and compact outcome.
+// Labels distinguish the operation itself from its terminal context; progress lives on the icon.
 const subagentLabels = {
-  init: { operation: 'Setup', pending: 'Setup…', success: 'Setup', failure: 'Setup' },
+  init: { operation: 'Setup', pending: 'Setup', success: 'Setup', failure: 'Setup' },
   subagent_list: {
     operation: 'Subagents',
-    pending: 'Subagents · Listing…',
+    pending: 'Subagents',
     success: 'Subagents',
     failure: 'Subagents',
   },
   subagent_status: {
     operation: 'Status',
-    pending: 'Subagents · Checking status…',
+    pending: 'Status',
     success: 'Status',
     failure: 'Subagents · Status',
   },
   subagent_start: {
     operation: 'Start',
-    pending: 'Starting subagent…',
+    pending: 'Start',
     success: 'Started',
     failure: 'Start subagent',
   },
   subagent_send: {
     operation: 'Send',
-    pending: 'Sending message…',
+    pending: 'Send',
     success: 'Sent',
     failure: 'Send message',
   },
@@ -349,7 +333,7 @@ const subagentLabels = {
   },
   subagent_stop: {
     operation: 'Stop',
-    pending: 'Subagent · Stopping…',
+    pending: 'Stop',
     success: 'Stopped',
     failure: 'Stop subagent',
   },
@@ -358,12 +342,6 @@ const subagentLabels = {
 // The operation name is independent of the call's execution state.
 export function subagentOperation(call: TranscriptSubagentCall) {
   return subagentLabels[call.op].operation;
-}
-
-export function subagentLabel(call: TranscriptSubagentCall) {
-  if (call.state === 'failed' || call.error_text) return 'Error';
-  if (call.state === 'pending') return call.op === 'subagent_wait' ? 'Waiting' : 'Pending';
-  return subagentLabels[call.op].success;
 }
 
 // Shared labels and tones for all wait disclosures.
@@ -376,6 +354,15 @@ export const waitLabels = {
   timeout: 'Timeout',
   subagent: 'Subagent',
 } as const;
+
+// Collapse repeated role names in wait headers (for example, "investigator ×2").
+export function formatWaitTargets(names: string[]) {
+  const counts = new Map<string, number>();
+  for (const name of names) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return Array.from(counts, ([name, count]) => (count > 1 ? `${name} ×${count}` : name)).join(', ');
+}
 
 // Keep the preview separator with the preview so both disappear when expanded.
 export const waitPreviewSeparator = ' · ';
@@ -425,7 +412,23 @@ export function waitStatus({
       : inactive > 0 && inactive === total
         ? { label: waitLabels.inactive, state: 'inactive' }
         : { label: results });
-  return { badge, outcome, results };
+  // Icon state replaces Pending/Error text; only non-obvious terminal outcomes keep a trailing note.
+  const callState = error
+    ? ('failed' as const)
+    : pending
+      ? ('pending' as const)
+      : ('succeeded' as const);
+  const note =
+    error || pending
+      ? undefined
+      : canceled
+        ? { label: waitLabels.canceled, state: 'canceled' }
+        : timedOut
+          ? { label: waitLabels.timedOut, state: 'Waiting' }
+          : inactive > 0 && inactive === total
+            ? { label: waitLabels.inactive, state: 'inactive' }
+            : undefined;
+  return { badge, outcome, results, callState, note };
 }
 
 // Native arguments can repeat a target; wait observes each session only once.
@@ -433,8 +436,8 @@ export function nativeWaitTargetIDs(call: TranscriptSubagentCall) {
   return [...new Set(call.session_ids)];
 }
 
-// Derives the shared badge from a native transcript result.
-export function nativeWaitStatus(call: TranscriptSubagentCall) {
+// Derives the shared wait icon state, trailing note, and diagnostic badge from a native result.
+export function nativeWaitSummary(call: TranscriptSubagentCall) {
   const settled = call.wait_results?.length ?? 0;
   const inactive = call.wait_inactive_session_ids?.length ?? 0;
   return waitStatus({
@@ -444,7 +447,12 @@ export function nativeWaitStatus(call: TranscriptSubagentCall) {
     pending: call.state === 'pending',
     error: call.state === 'failed' || !!call.error_text,
     timedOut: call.wait_timeout,
-  }).badge;
+  });
+}
+
+// Derives the shared badge from a native transcript result.
+export function nativeWaitStatus(call: TranscriptSubagentCall) {
+  return nativeWaitSummary(call).badge;
 }
 
 // Only an unparsed successful result may fall back to raw output, never setup or a diagnostic.
@@ -491,9 +499,9 @@ export function subagentCallPreview(call: TranscriptSubagentCall, roles: Record<
   if (call.op === 'subagent_wait') {
     return {
       title: waitTitle(call.state === 'pending'),
-      detail: nativeWaitTargetIDs(call)
-        .map((id) => roles[id] || waitLabels.subagent)
-        .join(', '),
+      detail: formatWaitTargets(
+        nativeWaitTargetIDs(call).map((id) => roles[id] || waitLabels.subagent),
+      ),
     };
   }
   const labels = subagentLabels[call.op];
@@ -603,9 +611,8 @@ export function buildEntryPreview(
 ): string {
   if (entry.kind === 'tool') {
     const name = toolDisplayName(entry.tool_name, entry.tool_server) ?? 'tool';
-    const state = entry.tool_state ? ` (${entry.tool_state})` : '';
     const detail = toolContext(entry.detail, entry.tool_args, toolOutput(entry));
-    return `${name}${state}${detail ? ` — ${detail}` : ''}`;
+    return `${name}${detail ? ` · ${detail}` : ''}`;
   }
   if (entry.kind === 'subagent' && entry.subagent) {
     const call = entry.subagent;
@@ -616,7 +623,7 @@ export function buildEntryPreview(
     const target = subagentRole(call, subagentRoles);
     const summary = call.description ?? call.message ?? call.prompt ?? '';
     return truncateOneLine(
-      [subagentLabel(call), target ? `[${target}]` : '', summary ? `— ${summary}` : '']
+      [subagentOperation(call), target ? `[${target}]` : '', summary ? `· ${summary}` : '']
         .filter(Boolean)
         .join(' '),
     );

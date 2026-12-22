@@ -56,8 +56,11 @@ describe('SessionsPane', () => {
     expect(items).toHaveLength(3);
     for (const item of items) expect(item.querySelector('[data-entity="subagent"]')).toBeVisible();
     expect(items[0]).toHaveTextContent(/^coder/);
-    expect(items[0]).toHaveTextContent('completed');
-    expect(items[0]).not.toHaveTextContent(/idle|sf-1|by orchestrator|\/repo/);
+    expect(items[0]?.querySelector('svg[data-entity="subagent"]')).toHaveAttribute(
+      'data-call-state',
+      'succeeded',
+    );
+    expect(items[0]).not.toHaveTextContent(/completed|idle|sf-1|by orchestrator|\/repo/);
     expect(screen.queryByText(/orch-1/)).toBeNull();
 
     const child = screen.getByRole('button', { name: /sf-2/ });
@@ -116,12 +119,14 @@ describe('SessionsPane', () => {
     expect(matches).toHaveLength(2);
     for (const match of matches) expect(match).not.toHaveClass('sf-nested');
     change('Search subagents', '');
-    // Completed subtree collapses by default; expanding reveals the nested failed child.
+    // Completed subtree collapses by default; expanding reveals the nested failed child with failed icon.
     fireEvent.click(screen.getByRole('button', { name: /Expand 1 nested subagents/ }));
     expect(
       screen
         .getAllByRole('listitem')
-        .find((item) => /Analyze.*failed/i.test(item.textContent ?? '')),
+        .find((item) =>
+          item.querySelector('svg[data-entity="subagent"][data-call-state="failed"]'),
+        ),
     ).toHaveClass('sf-nested');
     fireEvent.mouseDown(status);
     fireEvent.click(screen.getByRole('option', { name: 'Failed' }));

@@ -193,3 +193,68 @@ it('folds a read result and accepts a same-cursor outcome correction', () => {
   expect(replaced?.chat?.tool_subject).toBeUndefined();
   expect(replaced?.chat?.tool_args).toEqual({});
 });
+
+// Subagent turn completions fold into their matching start/send action while unmatched completions stay visible.
+it('folds subagent turn_finished into its matching delegation row and preserves standalone completions', () => {
+  // Arrange an earlier standalone completion followed by a matched start and completion pair.
+  const base = { created_at: '2026-01-01T00:00:00Z' };
+  const priorFinish: Activity = {
+    ...base,
+    cursor: 1,
+    kind: 'turn_finished',
+    session_id: 'sf-1',
+    prompt_number: 1,
+    outcome: 'completed',
+  };
+  const launchAction = {
+    id: 'start-2',
+    owner: 'task',
+    tool: 'subagent_start' as const,
+    target_id: 'sf-1',
+    target_prompt: 2,
+    invoked: 2,
+    invoked_at: base.created_at,
+    returned: 3,
+    timeout_seconds: 0,
+    targets: [],
+  };
+  const launch: Activity = {
+    ...base,
+    cursor: 2,
+    kind: 'tool_call',
+    action: launchAction,
+  };
+  const state = taskState({
+    ...detail,
+    cursor: 3,
+    timeline: [priorFinish, launch],
+  } as TaskSnapshot);
+
+  // Act by streaming the matching failed turn_finished and then an action update.
+  const settled = appendActivity(state, {
+    ...base,
+    cursor: 4,
+    kind: 'turn_finished',
+    session_id: 'sf-1',
+    prompt_number: 2,
+    outcome: 'failed',
+  });
+  const afterUpdate = appendActivity(settled, {
+    ...launch,
+    cursor: 5,
+    action: { ...launchAction, returned: 5 },
+  });
+
+  // Assert the prior unmatched completion stays standalone while the matched pair folds into one row.
+  expect(settled?.history.rows.size).toBe(2);
+  expect(settled?.history.rows.get(0)?.kind).toBe('turn_finished');
+  expect(settled?.history.rows.get(1)?.action?.id).toBe('start-2');
+  expect(settled?.history.rows.get(1)?.subagent_result).toEqual({
+    outcome: 'failed',
+    stopped_by: undefined,
+    text: undefined,
+    error: undefined,
+  });
+  expect(afterUpdate?.history.rows.size).toBe(2);
+  expect(afterUpdate?.history.rows.get(1)?.subagent_result?.outcome).toBe('failed');
+});

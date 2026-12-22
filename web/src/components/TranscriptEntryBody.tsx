@@ -135,7 +135,7 @@ export function TranscriptEntryBody({
   }
 
   const showUnknownEventKind = entry.kind === 'unknown_event' && Boolean(entry.event_kind);
-  const showOutcome = Boolean(entry.outcome);
+  const showOutcome = Boolean(entry.outcome && entry.outcome !== 'completed');
   const hasActions = showUnknownEventKind || showOutcome;
 
   return (

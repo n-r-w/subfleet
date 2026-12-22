@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react';
 import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
-import type { Activity } from '../api/types';
+import type { Action, Activity } from '../api/types';
 import { type HistoryRow, itemKey, type TaskState } from '../state/taskHistory';
 import { useTaskFiles } from '../state/useTask';
 import type { Attachment } from '../state/useWorkbench';
@@ -20,12 +20,11 @@ import {
   formatTimestamp,
   hasSubagentCallBody,
   hasWorkflowCallBody,
-  nativeWaitStatus,
+  nativeWaitSummary,
   singleLine,
   subagentCallPreview,
   toolContext,
   toolDisplayName,
-  waitPreviewSeparator,
   workflowGround,
   workflowStages,
 } from '../utils/format';
@@ -68,7 +67,8 @@ function ActivityItem({
   onSelect,
   onFile,
   subagentRoles,
-}: Props & { row: HistoryRow; subagentRoles: Record<string, string> }) {
+  activeTurn,
+}: Props & { row: HistoryRow; subagentRoles: Record<string, string>; activeTurn: boolean }) {
   const { chat, kind } = row;
   const [expanded, setExpanded] = useState(false);
   const available = useTaskFiles(snapshot.task.id, row);
@@ -82,7 +82,13 @@ function ActivityItem({
   if (row.action)
     return (
       <article data-anchor={itemKey(row)}>
-        <Delegation action={row.action} onSelect={onSelect} sessions={snapshot.sessions} />
+        <Delegation
+          action={row.action}
+          onSelect={onSelect}
+          sessions={snapshot.sessions}
+          result={row.subagent_result}
+          activeTurn={activeTurn}
+        />
       </article>
     );
   const steer = kind === 'turn_steered';
@@ -126,22 +132,22 @@ function ActivityItem({
     const call = row.subagent;
     const { title, detail } = subagentCallPreview(call, subagentRoles);
     const wait = call.op === 'subagent_wait';
-    const waitBadge = wait ? nativeWaitStatus(call) : undefined;
+    const waitSummary = wait ? nativeWaitSummary(call) : undefined;
     const heading = (
       <>
-        <EntityIcon kind={wait ? 'wait' : 'subagent'} title={wait ? title : 'Subagent'} />
-        {waitBadge ? (
+        <EntityIcon
+          kind={wait ? 'wait' : 'subagent'}
+          callState={wait ? waitSummary?.callState : call.state}
+          title={wait ? 'Wait' : 'Subagent'}
+        />
+        {waitSummary ? (
           <>
-            <span className="sf-wait-heading">
-              <span>{title}</span>
-              {detail && (
-                <span className="sf-step-preview" title={detail}>
-                  {waitPreviewSeparator}
-                  {detail}
-                </span>
-              )}
+            <span className="sf-wait-heading" title={detail || 'Wait'}>
+              <span>{detail || 'Wait'}</span>
             </span>
-            <b data-state={waitBadge.state}>{waitBadge.label}</b>
+            {waitSummary.note && (
+              <b data-state={waitSummary.note.state}>{waitSummary.note.label}</b>
+            )}
           </>
         ) : (
           <>
@@ -151,7 +157,6 @@ function ActivityItem({
                 {detail}
               </span>
             )}
-            {call.state === 'failed' && <b data-state="failed">Failed</b>}
           </>
         )}
         {timestamp}
@@ -199,6 +204,13 @@ function ActivityItem({
   }
   if (tool || kind === 'thinking') {
     const toolName = toolDisplayName(chat?.tool, chat?.tool_server);
+    const toolState = tool
+      ? chat?.tool_failed
+        ? 'failed'
+        : kind === 'tool_call'
+          ? 'pending'
+          : 'succeeded'
+      : undefined;
     // Expanded tools already display their full arguments and output in the body.
     const context =
       tool &&
@@ -208,7 +220,11 @@ function ActivityItem({
       <article data-anchor={itemKey(row)}>
         <details className="sf-step" onToggle={(event) => setExpanded(event.currentTarget.open)}>
           <DisclosureSummary className="sf-row">
-            <EntityIcon kind={tool ? 'tool' : 'thinking'} title={tool ? 'Tool' : 'Thinking'} />
+            <EntityIcon
+              kind={tool ? 'tool' : 'thinking'}
+              callState={toolState}
+              title={tool ? 'Tool' : 'Thinking'}
+            />
             {tool ? (
               <span>
                 {toolName}
@@ -222,7 +238,6 @@ function ActivityItem({
             ) : (
               <span className="sf-step-preview">{thinking(singleLine(text))}</span>
             )}
-            {chat?.tool_failed && <b data-state="failed">Failed</b>}
             {timestamp}
           </DisclosureSummary>
           {sessionButton}
@@ -323,6 +338,55 @@ function ActivityItem({
       </article>
     );
   }
+  if (finished && id) {
+    const standaloneError =
+      chat?.error &&
+      (chat.error !== snapshot.chat?.error || chat.attempt_id !== snapshot.chat?.attempt_id)
+        ? chat.error
+        : undefined;
+    const standaloneHeader = (
+      <>
+        <EntityIcon
+          kind="subagent"
+          callState={row.outcome === 'failed' ? 'failed' : 'succeeded'}
+          title="Agent"
+        />
+        <button type="button" className="sf-action-link" onClick={() => onSelect(id)}>
+          {label}
+        </button>
+        {row.outcome === 'stopped' && (
+          <b
+            data-state="stopped"
+            title={row.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
+          >
+            Stopped
+          </b>
+        )}
+        {timestamp}
+      </>
+    );
+    return (
+      <article className="sf-subagent-result" data-speaker={speaker} data-anchor={itemKey(row)}>
+        {text || standaloneError ? (
+          <details className="sf-step">
+            <DisclosureSummary className="sf-row">{standaloneHeader}</DisclosureSummary>
+            <div>
+              {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
+              {text && <pre className="sf-plain-text">{text}</pre>}
+              {standaloneError && (
+                <details className="sf-failure">
+                  <DisclosureSummary>Technical details</DisclosureSummary>
+                  <pre className="sf-plain-text">{standaloneError}</pre>
+                </details>
+              )}
+            </div>
+          </details>
+        ) : (
+          <div className="sf-step sf-row">{standaloneHeader}</div>
+        )}
+      </article>
+    );
+  }
   return (
     <article
       className={finished ? 'sf-subagent-result' : ''}
@@ -337,17 +401,7 @@ function ActivityItem({
         >
           {finished ? finishLabel(row.outcome) : activityLabel(kind)}
         </strong>
-        {id &&
-          (finished ? (
-            <>
-              <EntityIcon kind="subagent" title="Agent" />
-              <button type="button" className="sf-action-link" onClick={() => onSelect(id)}>
-                {label}
-              </button>
-            </>
-          ) : (
-            sessionButton
-          ))}
+        {id && sessionButton}
         {!finished && row.outcome && (
           <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
         )}
@@ -434,6 +488,16 @@ function TimelineFooter({ context }: { context: TimelineContext }) {
   return <LiveActivityFooter taskId={context.taskId} pendingMessage={context.pendingMessage} />;
 }
 
+// Problematic waits surface timeout, cancellation, or call/target diagnostics in external sessions.
+function isProblemWait(action: Action) {
+  return Boolean(
+    action.timed_out ||
+      action.canceled ||
+      action.diagnostic ||
+      action.targets.some((t) => t.diagnostic),
+  );
+}
+
 // Renders the durable history and follows live additions until the user scrolls away.
 export function History({
   snapshot,
@@ -457,7 +521,21 @@ export function History({
     pendingMessage?: PendingMessage;
   }) {
   const id = snapshot.task.id;
-  const { rows, indices } = snapshot.history;
+  const { rows: rawRows, indices: rawIndices } = snapshot.history;
+  // External sessions omit routine wait rows because live subagent rows already show progress.
+  const { rows, indices } = useMemo(() => {
+    if (snapshot.task.kind !== 'external') {
+      return { rows: rawRows, indices: rawIndices };
+    }
+    const filtered = rawRows.filter(
+      (row) => row.action?.tool !== 'subagent_wait' || isProblemWait(row.action),
+    );
+    const map = new Map<string, number>();
+    filtered.forEach((row, index) => {
+      map.set(itemKey(row), index);
+    });
+    return { rows: filtered, indices: map };
+  }, [snapshot.task.kind, rawRows, rawIndices]);
   const subagentRoles = useMemo(() => {
     const roles: Record<string, string> = {};
     for (const session of snapshot.sessions) {
@@ -466,13 +544,33 @@ export function History({
     }
     return roles;
   }, [id, snapshot.sessions]);
+  // Track the latest unsettled delegation per subagent so live running status binds only to it.
+  const latestUnsettled = useMemo(() => {
+    const latestByTarget = new Map<string, string>();
+    rows.forEach((row) => {
+      const a = row.action;
+      if (
+        !a ||
+        (a.tool !== 'subagent_start' && a.tool !== 'subagent_send') ||
+        !a.target_id ||
+        a.diagnostic
+      )
+        return;
+      if (row.subagent_result) {
+        latestByTarget.delete(a.target_id);
+      } else {
+        latestByTarget.set(a.target_id, a.id);
+      }
+    });
+    return new Set(latestByTarget.values());
+  }, [rows]);
   const [saved] = useState(() => positions.get(id));
   const [origin] = useState(() => {
     const first = rows.first();
     return first && itemKey(first);
   });
-  const firstItemIndex = 1000000 - (origin ? indices.get(origin, 0) : 0);
-  const anchor = saved ? indices.get(saved.key, -1) : -1;
+  const firstItemIndex = 1000000 - (origin ? (indices.get(origin) ?? 0) : 0);
+  const anchor = saved ? (indices.get(saved.key) ?? -1) : -1;
   const at = (index: number) =>
     index >= firstItemIndex ? rows.get(index - firstItemIndex) : undefined;
   const viewport = useRef<HTMLElement | null>(null);
@@ -603,6 +701,7 @@ export function History({
                 onSelect={onSelect}
                 onFile={onFile}
                 subagentRoles={subagentRoles}
+                activeTurn={Boolean(row.action && latestUnsettled.has(row.action.id))}
               />
             )
           );

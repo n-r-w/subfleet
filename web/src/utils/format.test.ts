@@ -28,7 +28,7 @@ it('distinguishes a pending workflow read from an exhausted search', () => {
   const empty = { op: 'workflow_find', state: 'succeeded', runs: [] } as const;
   const emptySearch = { ...empty, runs: [] };
   // Act and assert the resulting labels and disclosure affordances.
-  expect(workflowCallPreview(pending).title).toBe('Workflow · Inspecting…');
+  expect(workflowCallPreview(pending).title).toBe('Workflow · Inspect');
   expect(hasWorkflowCallBody(pending)).toBe(false);
   expect(hasWorkflowCallBody({ op: pending.op, state: 'succeeded', successor_id: 'opaque' })).toBe(
     false,
@@ -224,14 +224,12 @@ describe('buildEntryPreview', () => {
     // Act supply argument and subject variants.
     const args = { ...entry, tool_args: [{ key: 'code', value: 'run'.repeat(300) }] };
     const excerpt = buildEntryPreview(args, {});
-    // Assert selection and truncation policy.
-    expect(buildEntryPreview(entry, {})).toBe(`read (failed) — ${'a b'.repeat(300)}`);
+    // Assert selection and truncation policy without redundant status text.
+    expect(buildEntryPreview(entry, {})).toBe(`read · ${'a b'.repeat(300)}`);
     expect(excerpt).toContain('code');
     expect(excerpt).toContain('run');
     expect(excerpt.length).toBeLessThan(550);
-    expect(buildEntryPreview({ ...args, detail: ' src/file ' }, {})).toBe(
-      'read (failed) — src/file',
-    );
+    expect(buildEntryPreview({ ...args, detail: ' src/file ' }, {})).toBe('read · src/file');
   });
 
   // Verifies long single-line previews stay intact past 110 chars so CSS handles width-based ellipsis, and outcome precedes event_kind.

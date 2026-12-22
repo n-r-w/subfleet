@@ -17,12 +17,12 @@ import {
   formatShortTime,
   formatTimestamp,
   hasExpandableTranscriptBody,
-  nativeWaitStatus,
+  nativeWaitSummary,
   subagentCallPreview,
-  waitPreviewSeparator,
 } from '../utils/format';
 import { CopyButton } from './CopyButton';
 import { Delegation, verifiedWait } from './Delegation';
+import { Chevron } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import type { OpenFile } from './fileviewer/linkText';
 import { thinking } from './Thinking';
@@ -203,7 +203,7 @@ export function TranscriptView({
           continue;
         }
       }
-      if (!row.action && !row.outcome) continue;
+      if (!row.action && (!row.outcome || row.outcome === 'completed')) continue;
       ordered.push({
         key: row.action ? `action:${row.action.id}` : `result:${row.cursor}`,
         row,
@@ -275,12 +275,15 @@ export function TranscriptView({
       }
       const workflowCall = entry?.workflow_call;
       const nativeWait = entry?.subagent?.op === 'subagent_wait' ? entry.subagent : undefined;
+      const nativeWaitState = nativeWait ? nativeWaitSummary(nativeWait) : undefined;
       const wait =
         verified ??
-        (nativeWait && {
-          ...subagentCallPreview(nativeWait, subagentRoles),
-          badge: nativeWaitStatus(nativeWait),
-        });
+        (nativeWait &&
+          nativeWaitState && {
+            detail: subagentCallPreview(nativeWait, subagentRoles).detail,
+            callState: nativeWaitState.callState,
+            note: nativeWaitState.note,
+          });
       const copy =
         !entry || workflowCall || wait
           ? undefined
@@ -298,8 +301,8 @@ export function TranscriptView({
       return {
         key,
         collapsible: expandable ? undefined : 'disabled',
-        // Static workflow reads retain the same leading icon slot as expandable peers.
-        showArrow: expandable || !!workflowCall,
+        // Inline chevron after the label keeps every icon aligned flush left without a gutter.
+        showArrow: false,
         className: `sf-entry-panel${entryClass}${waitClass}${expandable ? '' : ' sf-entry-static'}`,
         label: (
           <div className="sf-entry-header" data-entry={key}>
@@ -308,17 +311,10 @@ export function TranscriptView({
                 <WorkflowCallHeading call={workflowCall} />
               ) : wait ? (
                 <>
-                  <EntityIcon kind="wait" title={waitIconLabel} />
-                  <span className="sf-wait-heading">
-                    <span>{wait.title}</span>
-                    {!active.has(key) && wait.detail && (
-                      <span className="sf-step-preview" title={wait.detail}>
-                        {waitPreviewSeparator}
-                        {wait.detail}
-                      </span>
-                    )}
+                  <EntityIcon kind="wait" callState={wait.callState} title={waitIconLabel} />
+                  <span className="sf-wait-heading" title={wait.detail || waitIconLabel}>
+                    <span>{wait.detail || waitIconLabel}</span>
                   </span>
-                  <b data-state={wait.badge.state}>{wait.badge.label}</b>
                 </>
               ) : (
                 entry &&
@@ -326,15 +322,22 @@ export function TranscriptView({
                 entry.kind === 'thinking' ||
                 entry.kind === 'workflow' ||
                 entry.kind === 'subagent' ? (
-                  <EntityIcon kind={entry.kind} title={entryKindLabel(entry.kind)} />
+                  <EntityIcon
+                    kind={entry.kind}
+                    callState={
+                      entry.kind === 'tool'
+                        ? entry.tool_state
+                        : entry.kind === 'subagent'
+                          ? entry.subagent?.state
+                          : undefined
+                    }
+                    title={entryKindLabel(entry.kind)}
+                  />
                 ) : (
                   <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
                     {entryKindLabel(entry.kind)}
                   </Tag>
                 ))
-              )}
-              {entry && row?.outcome && (
-                <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
               )}
               {entry?.settlement ? (
                 <Tag color="warning" className="sf-entry-tag">
@@ -346,6 +349,11 @@ export function TranscriptView({
                   {entry?.kind === 'thinking' ? thinking(preview) : preview}
                 </span>
               ) : null}
+              {expandable && <Chevron />}
+              {entry && row?.outcome && (
+                <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
+              )}
+              {wait?.note && <b data-state={wait.note.state}>{wait.note.label}</b>}
             </div>
             <span className="sf-entry-time">
               {copy?.trim() && <CopyButton message={message} text={copy} />}

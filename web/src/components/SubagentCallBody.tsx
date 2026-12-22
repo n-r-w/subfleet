@@ -9,6 +9,7 @@ import {
   subagentRole,
   waitLabels,
 } from '../utils/format';
+import { EntityIcon, sessionCallState } from './EntityIcon';
 import { WaitDetails, waitTimeoutText } from './WaitDetails';
 
 // Rendering inputs for one structured native subagent call.
@@ -21,28 +22,6 @@ export interface SubagentCallBodyProps {
   compactWait?: boolean;
 }
 
-function stateTagColor(state: TranscriptSubagentCall['state']): string {
-  switch (state) {
-    case 'succeeded':
-      return 'success';
-    case 'failed':
-      return 'error';
-    case 'pending':
-      return 'processing';
-  }
-}
-
-function stateLabel(state: TranscriptSubagentCall['state']): string {
-  switch (state) {
-    case 'succeeded':
-      return 'Succeeded';
-    case 'failed':
-      return 'Failed';
-    case 'pending':
-      return 'Pending';
-  }
-}
-
 // Renders the structured fields and diagnostics for a native subagent operation.
 export function SubagentCallBody({ call, subagentRoles, compactWait }: SubagentCallBodyProps) {
   if (call.op === 'subagent_wait')
@@ -52,11 +31,6 @@ export function SubagentCallBody({ call, subagentRoles, compactWait }: SubagentC
 
   const metaItems: { key: string; label: string; children: React.ReactNode }[] = [
     { key: 'op', label: 'Operation', children: subagentOperation(call) },
-    {
-      key: 'state',
-      label: 'State',
-      children: <Tag color={stateTagColor(call.state)}>{stateLabel(call.state)}</Tag>,
-    },
   ];
 
   if (resolvedRole) {
@@ -142,15 +116,29 @@ export function SubagentCallBody({ call, subagentRoles, compactWait }: SubagentC
         <div className="sf-section">
           <div className="sf-section-label">Sessions</div>
           <ul className="sf-structured-list">
-            {call.sessions.map((sess) => (
-              <li key={sess.id}>
-                <Tag>{sess.subagent || subagentRoles[sess.id] || 'Subagent'}</Tag>{' '}
-                {sess.outcome && ['idle', 'suspended'].includes(sess.status)
+            {call.sessions.map((sess) => {
+              const role = sess.subagent || subagentRoles[sess.id] || 'Subagent';
+              const qualifier =
+                sess.outcome &&
+                ['idle', 'suspended'].includes(sess.status) &&
+                sess.outcome !== 'completed' &&
+                sess.outcome !== 'failed'
                   ? sess.outcome
-                  : sess.status}{' '}
-                — {sess.description}
-              </li>
-            ))}
+                  : undefined;
+              return (
+                <li key={sess.id} className="sf-row">
+                  <EntityIcon
+                    kind="subagent"
+                    size={14}
+                    callState={sessionCallState(sess.status, sess.outcome)}
+                    title={role}
+                  />
+                  <Tag>{role}</Tag>
+                  {qualifier && <b data-state={qualifier}>{qualifier}</b>}
+                  <span>{sess.description}</span>
+                </li>
+              );
+            })}
           </ul>
         </div>
       ) : null}
@@ -193,16 +181,30 @@ function NativeWaitBody({ call, subagentRoles, compactWait }: SubagentCallBodyPr
           {waitLabels.timeout} {waitTimeoutText(call.timeout_seconds)}
         </span>
         {waiting.map(({ key, role }) => (
-          <div key={key}>{role}</div>
+          <div key={key} className="sf-row">
+            <EntityIcon kind="subagent" size={14} callState="pending" title={role} />
+            <span>{role}</span>
+          </div>
         ))}
         {results.map(({ key, role, outcome, stoppedBy }) => (
-          <div key={key}>
-            {role} <b data-state={outcome}>{attributed(outcome, stoppedBy)}</b>
+          <div key={key} className="sf-row">
+            <EntityIcon
+              kind="subagent"
+              size={14}
+              callState={outcome === 'failed' ? 'failed' : 'succeeded'}
+              title={role}
+            />
+            <span>{role}</span>
+            {outcome !== 'completed' && outcome !== 'failed' && (
+              <b data-state={outcome}>{attributed(outcome, stoppedBy)}</b>
+            )}
           </div>
         ))}
         {inactive.map(({ key, role }) => (
-          <div key={key}>
-            {role} <b data-state="inactive">{waitLabels.inactive}</b>
+          <div key={key} className="sf-row">
+            <EntityIcon kind="subagent" size={14} title={role} />
+            <span>{role}</span>
+            <b data-state="inactive">{waitLabels.inactive}</b>
           </div>
         ))}
         {call.error_text && <pre className="sf-code-block sf-code-error">{call.error_text}</pre>}

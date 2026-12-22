@@ -12,7 +12,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
 import { browse, detail, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
-import { formatShortTime, formatTimestamp } from '../utils/format';
+import { formatTimestamp } from '../utils/format';
 import { FeedbackProvider } from './FeedbackProvider';
 import { MonitorShell } from './MonitorShell';
 
@@ -840,7 +840,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     expect(start).not.toHaveAttribute('title');
     expect(start.closest('details')).toBeNull();
-    expect(start.parentElement).toHaveTextContent('Started');
+    expect(start.parentElement?.querySelector('svg[data-entity="subagent"]')).toHaveAttribute(
+      'data-call-state',
+      'pending',
+    );
+    expect(start.parentElement).not.toHaveTextContent('Started');
     fireEvent.click(start);
     await screen.findByLabelText('Session detail');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
@@ -889,6 +893,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         outcome: 'completed',
       },
       action('subagent_wait', 9),
+      {
+        ...action('subagent_wait', 10),
+        action: {
+          ...action('subagent_wait', 10).action,
+          id: 'timed-out-wait',
+          timed_out: true,
+        },
+      },
       action('subagent_send', 11),
       {
         ...action('subagent_start', 12),
@@ -916,9 +928,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const main = within(screen.getByRole('main'));
     const preview = await main.findByText('Check dependencies', { selector: 'summary span' });
     expect(preview.closest('article')).toHaveClass('sf-subagent-step');
-    const pill = main.getByText('Done', { selector: 'strong' });
-    expect(pill).toHaveAttribute('data-state', 'completed');
-    const finished = pill.closest('article');
+    const finished = preview
+      .closest('.sf-timeline')
+      ?.querySelector('article.sf-subagent-result') as HTMLElement | null;
     if (!finished) throw Error('Missing result article');
     const result = await within(finished).findByRole('button', {
       name: 'coder: Cached task description',
@@ -927,36 +939,35 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(finished.querySelector('[data-entity="subagent"]')).toBeVisible();
     expect(main.getByRole('img', { name: 'Workflow' })).toBeVisible();
     expect(result).not.toHaveAttribute('title', session.id);
-    expect(finished).not.toHaveTextContent(/Turn|#1|completed/);
+    expect(finished).not.toHaveTextContent(/Turn|#1|completed|Done/);
     expect(finished).toHaveTextContent('Cached task description');
-    await waitFor(() => expect(main.getByText('1 result')).toBeVisible());
-    expect(main.queryByText('Started')).toBeNull();
-    expect(main.getByText('Pending').closest('details')).toBeNull();
-    const error = main.getByText('Error');
-    expect(error.closest('details')).not.toBeNull();
-    fireEvent.click(error);
+    expect(main.queryByText(/Started|Sent|Pending|Error/)).toBeNull();
+    const pendingIcon = main.getByRole('img', { name: 'Agent: running' });
+    expect(pendingIcon).toHaveAttribute('data-call-state', 'pending');
+    expect(pendingIcon.closest('details')).toBeNull();
+    const failedIcon = main.getByRole('img', { name: 'Agent: failed' });
+    expect(failedIcon).toHaveAttribute('data-call-state', 'failed');
+    expect(failedIcon.closest('details')).not.toBeNull();
+    fireEvent.click(failedIcon.closest('summary') as HTMLElement);
     fireEvent.click(main.getByText('Technical details'));
     expect(main.getByText('no resources')).toBeVisible();
-    const sentPill = main.getByText('Sent', { selector: 'strong.sf-pill' });
-    const sentSummary = sentPill.parentElement;
-    expect(sentPill.closest('details')).toBeNull();
-    if (!sentSummary) throw Error('Missing sent summary');
-    const send = within(sentSummary).getByRole('button', {
-      name: 'coder: Cached task description',
-    });
-    expect(send).not.toHaveAttribute('title', session.id);
-    for (const icon of [main.getByRole('img', { name: 'Wait' })]) {
-      fireEvent.click(icon);
-      const expanded = icon.closest('details');
-      if (!expanded) throw Error('Missing action details');
-      expect(expanded).toHaveAttribute('open');
-      expect(expanded).not.toHaveTextContent(/sf-cached|instruction #/i);
-      const body = expanded.querySelector('div');
-      if (!body) throw Error('Missing action body');
-      expect(
-        within(body).getByRole('button', { name: 'coder: Cached task description' }),
-      ).not.toHaveAttribute('title', session.id);
-    }
+    const waitIcons = main.getAllByRole('img', { name: 'Wait: succeeded' });
+    // Routine wait is omitted in external sessions; only the timed-out wait renders.
+    expect(waitIcons).toHaveLength(1);
+    const waitIcon = waitIcons[0] as HTMLElement;
+    fireEvent.click(waitIcon);
+    const expanded = waitIcon.closest('details');
+    if (!expanded) throw Error('Missing action details');
+    expect(expanded).toHaveAttribute('open');
+    expect(expanded).toHaveTextContent('Timed out');
+    expect(expanded).toHaveTextContent('1 result');
+    expect(expanded).not.toHaveTextContent(/sf-cached|instruction #|Waited/i);
+    const body = expanded.querySelector('div');
+    if (!body) throw Error('Missing action body');
+    expect(within(body).getByRole('button', { name: 'coder' })).toHaveAttribute(
+      'title',
+      'coder: Cached task description',
+    );
   });
 
   it('opens root progress in the header and expands readable workflow changes without run identifiers', async () => {
@@ -1234,13 +1245,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Act by entering the session directly or through its task.
     browse(path);
     const history = await screen.findByTestId('transcript-scroll-container');
-    // Assert the same interleaving and subscription on both routes.
-    expect(history).toHaveTextContent(
-      /First answer.*completed.*Second request.*Waiting.*Subagent.*Second answer/,
+    // Assert the same interleaving and subscription on both routes, omitting standalone completed rows.
+    expect(history).toHaveTextContent(/First answer.*Second request.*Subagent.*Second answer/);
+    expect(within(history).queryByText('completed')).toBeNull();
+    expect(within(history).getByRole('img', { name: 'Wait: running' })).toHaveAttribute(
+      'data-call-state',
+      'pending',
     );
-    const outcome = within(history).getByText('completed');
-    expect(outcome.parentElement).toHaveTextContent(formatShortTime(PRIOR_DAY_ISO));
-    expect(outcome.parentElement).not.toHaveTextContent(/#1|turn finished/i);
     expect(within(history).getByText('Second answer').closest('.sf-entry-panel')).toHaveTextContent(
       'stopped by parent',
     );
@@ -1275,8 +1286,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       }),
     );
     // Assert the wait header updates without disturbing the ordered history.
-    expect(await within(history).findByRole('button', { name: /Waited.*Timed out/ })).toBeVisible();
-    expect(history).toHaveTextContent(/First answer.*completed.*Second request/);
+    expect(
+      await within(history).findByRole('button', { name: /Subagent.*Timed out/ }),
+    ).toBeVisible();
+    expect(history).toHaveTextContent(/First answer.*Second request/);
     expect(reads).toBe(2);
 
     cursor = 13;
@@ -1353,7 +1366,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     act(() => stream?.emitEvent('task_reset', {}));
     await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('after_seq=18'));
     expect(await within(history).findByText('Reset answer')).toBeVisible();
-    expect(within(history).getByRole('button', { name: /Waited.*Timed out/ })).toBeVisible();
+    expect(within(history).getByRole('button', { name: /Subagent.*Timed out/ })).toBeVisible();
   }
 
   it('scopes changes and diff paging to the selected physical checkout and keeps review open independently', async () => {
