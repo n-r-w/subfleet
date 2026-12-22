@@ -73,7 +73,8 @@ it.each(['stop', 'refreshed work', 'summary error', 'excluded'])(
     if (scenario === 'refreshed work') expect(refreshed).toHaveTextContent('1 active subagent');
     expect(calls.filter(([path]) => path.startsWith(`projects/${project}?`))).toHaveLength(1);
     expect(refreshed).toHaveTextContent(/external CLI processes.*not.*closed/i);
-    fireEvent.click(within(refreshed).getByRole('button', { name: 'Stop & Delete' }));
+    // Wait until the refreshed confirmation button clears its loading state before clicking.
+    fireEvent.click(await within(refreshed).findByRole('button', { name: 'Stop & Delete' }));
     await waitFor(() =>
       expect(
         calls.filter(([path]) => path.startsWith(`projects/${project}?`)).map(([path]) => path),
