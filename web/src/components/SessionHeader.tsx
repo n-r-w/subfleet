@@ -135,7 +135,6 @@ function SessionInfo({
             createdAt={session.created_at}
             latestActivityAt={session.latest_activity_at}
             active={active}
-            displayAt="created"
             now={now}
           />
         </span>

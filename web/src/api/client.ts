@@ -75,6 +75,16 @@ function parseErrorDetail(response: Response, body: string): ParsedError {
   return { error: fallback };
 }
 
+// Formats the API diagnostic and any actionable recovery as separate sentences.
+function formatApiErrorMessage(error: string, recovery?: string): string {
+  const diagnostic = error.trim();
+  const guidance = recovery?.trim() ?? '';
+  if (!diagnostic || !guidance) return diagnostic || guidance;
+  const separator = /[.!?]$/.test(diagnostic) ? ' ' : '. ';
+  return `${diagnostic}${separator}${guidance}`;
+}
+
+// Requests JSON and preserves structured API failure details for callers.
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
@@ -87,7 +97,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     const detail = parseErrorDetail(response, await response.text().catch(() => ''));
     throw new ApiError(
       response.status,
-      [detail.error, detail.recovery].filter(Boolean).join(' '),
+      formatApiErrorMessage(detail.error, detail.recovery),
       detail.field,
       detail.scope,
       detail.code ? (detail as ReviewError) : undefined,

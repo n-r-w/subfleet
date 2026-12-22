@@ -2,8 +2,8 @@ import { render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { EntityTiming, OperationTiming } from './Timing';
 
-// Card timing uses latest activity and header timing uses creation, but both share the same elapsed span.
-it('shows entity timing with the chosen timestamp and the settled elapsed span', () => {
+// Entity timing pairs creation with the settled or live elapsed span.
+it('shows creation time and measures elapsed time to last activity or the live clock', () => {
   // Arrange known local timestamps and a later wall clock.
   const createdAt = new Date(2026, 11, 21, 1, 21, 38).toISOString();
   const latestActivityAt = new Date(2026, 11, 21, 1, 25, 38).toISOString();
@@ -13,17 +13,21 @@ it('shows entity timing with the chosen timestamp and the settled elapsed span',
     active: false,
     now: Date.parse(latestActivityAt) + 60000,
   };
-  // Act by rendering a card timestamp.
+  // Act by rendering a settled entity.
   const { rerender, container } = render(<EntityTiming {...props} />);
-  // Assert the visible date, elapsed duration and full tooltip.
-  expect(container).toHaveTextContent('Dec 21, 01:25, 4m');
-  expect(screen.getByTitle('Dec 21, 01:25:38')).toHaveAttribute('datetime', latestActivityAt);
-  // Act and assert the header preserves elapsed duration while changing the displayed moment.
-  rerender(<EntityTiming {...props} displayAt="created" />);
+  // Assert creation time, its full tooltip, and elapsed time to the last activity.
   expect(container).toHaveTextContent('Dec 21, 01:21, 4m');
-  // Act and assert invalid creation cannot supply an elapsed duration.
-  rerender(<EntityTiming {...props} createdAt="now" />);
-  expect(container).toHaveTextContent(/^Dec 21, 01:25$/);
+  expect(screen.getByTitle('Dec 21, 01:21:38')).toHaveAttribute('datetime', createdAt);
+
+  // Act by making the entity active.
+  rerender(<EntityTiming {...props} active />);
+  // Assert only the duration changes to use the live clock.
+  expect(container).toHaveTextContent('Dec 21, 01:21, 5m');
+
+  // Act by removing the creation time.
+  rerender(<EntityTiming {...props} createdAt={undefined} />);
+  // Assert there is no misleading fallback timestamp or duration.
+  expect(container).toBeEmptyDOMElement();
 });
 
 // Operation timing places a leading control before duration and minute-only time, and omits unavailable spans.

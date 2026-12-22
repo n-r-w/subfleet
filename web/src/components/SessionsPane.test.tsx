@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
+import { formatFullDateTime } from '../utils/time';
 import { SessionsPane } from './SessionsPane';
 
 function makeSession(overrides: Partial<WebSessionSummary> & { id: string }): WebSessionSummary {
@@ -199,7 +200,7 @@ describe('SessionsPane', () => {
   });
 
   // Live and settled cards share a bottom timing row with the workflow inline beside the role.
-  it('keeps elapsed time next to last activity and only advances live sessions', () => {
+  it('keeps elapsed time next to creation time and only advances live sessions', () => {
     // Arrange active and settled sessions at a controlled wall clock.
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-17T10:00:59Z'));
@@ -247,7 +248,8 @@ describe('SessionsPane', () => {
         screen.getByRole('button', { name: new RegExp(session.id) }).closest('li') as HTMLElement,
       );
       const stamp = card.getByText(/Dec 17, \d{2}:\d{2}/);
-      expect(stamp).toHaveAttribute('datetime', session.latest_activity_at);
+      expect(stamp).toHaveAttribute('datetime', session.created_at);
+      expect(stamp).toHaveAttribute('title', formatFullDateTime(session.created_at));
       return stamp.closest('.sf-card-time');
     }
     expect(timing(live)).toHaveTextContent('59s');

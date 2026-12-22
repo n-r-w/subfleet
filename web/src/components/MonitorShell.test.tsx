@@ -564,26 +564,36 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.getByText('Collapse all')).toBeVisible();
   });
 
+  // Settled chat cards keep their creation time and duration even after a refresh fails.
   it('keeps cached cards and standalone workflow activity on failed refresh', async () => {
+    // Arrange a settled chat whose last activity happened after creation.
+    const latestActivityAt = new Date(Date.parse(PRIOR_DAY_ISO) + 300000).toISOString();
     let fail = false;
     globalThis.fetch = vi.fn(async (input) => {
       if (fail) throw new TypeError('Network unavailable');
       const url = String(input);
       if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
-      const external = { ...task, initiator: 'orchestrator' };
+      const external = { ...task, initiator: 'orchestrator', latest_activity_at: latestActivityAt };
       return Response.json(
         url.includes('/tasks/')
           ? { ...detail, task: external }
           : { ...page, tasks: [{ group_key: 'feed', task: external }] },
       );
     });
+    // Act by opening the workbench on the settled chat.
     browse('/tasks/orch-alpha');
     await waitFor(() =>
       expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible(),
     );
-    expect(screen.getAllByTitle(formatFullDateTime(PRIOR_DAY_ISO)).length).toBeGreaterThan(0);
+    // Assert the card shows creation time, with elapsed time to the last activity.
     const card = await screen.findByRole('button', { name: /^(?!Actions for).*Plan migration/ });
-    expect(card.querySelector('.sf-card-time')).toHaveTextContent(/, \d{2}:\d{2}, 0s/);
+    const cardTiming = card.querySelector('.sf-card-time');
+    expect(cardTiming).toHaveTextContent(/, \d{2}:\d{2}, 5m/);
+    expect(cardTiming?.querySelector('time')).toHaveAttribute('datetime', PRIOR_DAY_ISO);
+    expect(cardTiming?.querySelector('time')).toHaveAttribute(
+      'title',
+      formatFullDateTime(PRIOR_DAY_ISO),
+    );
     expect(card.querySelector('.sf-row time')).toBeNull();
     expect(screen.queryByText(/view only/i)).toBeNull();
     expect(

@@ -386,7 +386,7 @@
 
   .sf-card:hover, .sf-session-card:hover { background: var(--sf-surface-hover); }
 
-  .sf-card[data-selected="true"] {
+  .sf-card[data-selected="true"], .sf-session-card[data-selected="true"] {
     background: var(--sf-surface-active);
     box-shadow: inset 3px 0 var(--sf-accent);
   }
@@ -878,7 +878,13 @@
   const copySvg = '<svg class="sf-ic sf-copy-ic" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
   const parentSvg = '<svg class="sf-ic" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:currentColor"><polyline points="14 9 9 4 4 9"/><path d="M20 20h-7a4 4 0 0 1-4-4V4"/></svg>';
 
-  function renderWorkbench(after) {
+  // Share each subagent's creation time and elapsed duration across the After card and header.
+  const detailTiming = {
+    simple: { created: 'Dec 22, 01:21:38', duration: '1m' },
+    extended: { created: 'Dec 22, 01:18:12', duration: '4m' },
+  };
+
+  function renderWorkbench(after, extended) {
     const chatCards = [
       {
         sel: true, kind: 'chat', state: 'pending', title: 'Review open issues',
@@ -901,7 +907,8 @@
       {
         state: 'pending', desc: 'Investigate ISS.43 backend API and web timing',
         meta: '<span class="sf-pill sf-pill-purple">investigator</span>',
-        extra: '', beforeTime: '01:21:45', beforeDur: '1m', afterTime: 'Dec 22, 01:21', afterDur: ', 1m', full: 'Dec 22, 01:21:45'
+        selected: after && !extended, timing: detailTiming.simple,
+        extra: '', beforeTime: '01:21:45', beforeDur: '1m', full: 'Dec 22, 01:21:45'
       },
       {
         state: 'pending', desc: 'Verify MCP schema contract',
@@ -911,13 +918,15 @@
         extra: after
           ? ''
           : `<div class="sf-session-extra"><span class="sf-wf-inline">${entityIcon('workflow', null, 12)} subagent-arch · review</span></div>`,
-        beforeTime: '01:18:12', beforeDur: '4m', afterTime: 'Dec 22, 01:18', afterDur: ', 4m', full: 'Dec 22, 01:18:12'
+        selected: after && extended, timing: detailTiming.extended,
+        beforeTime: '01:18:12', beforeDur: '4m', full: 'Dec 22, 01:18:12'
       },
       {
         state: 'succeeded', desc: 'Check OAuth token refresh flow across reconnects',
         meta: '<span class="sf-pill sf-pill-purple">coder</span>',
         extra: '<div class="sf-session-extra"><span class="sf-item-path">~/dev/nrw/subfleet-go/.worktrees/auth</span></div>',
-        beforeTime: 'Dec 21, 18:35', beforeDur: '5h 10m', afterTime: 'Dec 21, 18:35', afterDur: ', 5h:10m', full: 'Dec 21, 18:35:04'
+        timing: { created: 'Dec 21, 18:35:04', duration: '5h:10m' },
+        beforeTime: 'Dec 21, 18:35', beforeDur: '5h 10m', full: 'Dec 21, 18:35:04'
       }
     ];
 
@@ -990,12 +999,12 @@
           <ul class="sf-session-list">
             ${subCards.map(s => `
               <li>
-                <div class="sf-session-card">
+                <div class="sf-session-card" ${s.selected ? 'data-selected="true"' : ''}>
                   <div class="sf-session-head">${entityIcon('subagent', s.state, 16)}<span class="sf-sess-desc">${s.desc}</span></div>
                   <div class="sf-session-meta">${s.meta}</div>
                   ${s.extra}
                   ${after
-                    ? `<div class="sf-card-time"><time title="${s.full}">${s.afterTime}</time>${s.afterDur}</div>`
+                    ? `<div class="sf-card-time"><time title="${s.timing.created}">${s.timing.created.slice(0, -3)}</time>, ${s.timing.duration}</div>`
                     : `<div class="sf-session-time-before"><time title="${s.full}">${s.beforeTime}</time><span>${s.beforeDur}</span></div>`}
                 </div>
               </li>`).join('')}
@@ -1019,8 +1028,7 @@
         ? `<button type="button" class="sf-parent-chip" title="Parent session: coder: Review">${parentSvg} coder: Review</button>`
         : '';
       const model = extended ? 'gemini-4-neon · high' : 'gemini-4-neon-high';
-      const timeStr = extended ? 'Dec 22, 01:18, 5h:10m' : 'Dec 22, 01:21, 3m';
-      const fullStr = extended ? 'Dec 22, 01:18:12' : 'Dec 22, 01:21:38';
+      const { created, duration } = extended ? detailTiming.extended : detailTiming.simple;
       metaHtml = `
         <span class="sf-pill sf-pill-purple">${role}</span>
         ${wfTag}
@@ -1029,7 +1037,7 @@
           <span>antigravity</span><span class="sf-sep">·</span>
           <span>${model}</span><span class="sf-sep">·</span>
           <span title="/home/rvnikulenk/dev/nrw/subfleet-go">~/dev/nrw/subfleet-go</span><span class="sf-sep">·</span>
-          <span class="sf-detail-time" title="${fullStr}">${timeStr}</span>
+          <span class="sf-detail-time"><time title="${created}">${created.slice(0, -3)}</time>, ${duration}</span>
         </span>`;
     } else {
       const parentLegacy = extended
@@ -1099,7 +1107,7 @@
     wb.setAttribute('data-theme', uiState.theme);
     dt.setAttribute('data-theme', uiState.theme);
 
-    wb.innerHTML = renderWorkbench(after);
+    wb.innerHTML = renderWorkbench(after, extended);
     dt.innerHTML = renderDetail(after, extended);
 
     const badgeTxt = after ? 'After (ISS.43)' : 'Before (bf36019)';

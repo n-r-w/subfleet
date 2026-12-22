@@ -5,6 +5,7 @@ import {
   buildWebStreamUrl,
   fetchTasks,
   fetchWebFile,
+  listDirectories,
   WebFileApiError,
 } from './client';
 
@@ -37,6 +38,31 @@ describe('API URL builders', () => {
     expect(buildWebStreamUrl(null, 5)).toBe('/api/v1/web/stream');
     expect(buildWebStreamUrl('sf-1', 0)).toBe('/api/v1/web/stream?session=sf-1&after_seq=0');
     expect(buildWebStreamUrl('sf-1', 42)).toBe('/api/v1/web/stream?session=sf-1&after_seq=42');
+  });
+});
+
+describe('JSON API errors', () => {
+  // The client presents diagnostics and optional recovery as separate sentences.
+  it.each([
+    [' Device fault ', '', 'Device fault'],
+    ['Device fault', '   ', 'Device fault'],
+    [' Device fault ', ' Choose another path. ', 'Device fault. Choose another path.'],
+    ['Device fault. ', 'Choose another path.', 'Device fault. Choose another path.'],
+    ['Device fault!', 'Choose another path.', 'Device fault! Choose another path.'],
+    ['Device fault?', 'Choose another path.', 'Device fault? Choose another path.'],
+  ])('formats error %j with recovery %j', async (error, recovery, message) => {
+    // Arrange a structured API failure returned through fetch.
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ error, recovery }, { status: 400 }));
+    try {
+      // Act by requesting a directory listing.
+      const request = listDirectories('/', false, new AbortController().signal);
+      // Assert the original status and the human-readable error message.
+      await expect(request).rejects.toMatchObject({ status: 400, message });
+    } finally {
+      fetch.mockRestore();
+    }
   });
 });
 

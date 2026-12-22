@@ -63,11 +63,10 @@ func mapReceipt(r chat.Receipt) webapi.WebReceipt {
 
 // commandError maps a command failure to its Web API detail and HTTP status code.
 func commandError(err error) (message webapi.WebCommandError, code int) {
-	const retry = "Check the cause and reconcile the operation before retrying."
 	detail := webapi.WebCommandError{
 		Error:    err.Error(),
 		Field:    nil,
-		Recovery: retry,
+		Recovery: "",
 		Current:  nil,
 	}
 	if errors.Is(err, branch.ErrFenced) {

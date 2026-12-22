@@ -7,28 +7,19 @@ interface EntityTimingProps {
   latestActivityAt?: string; // Most recent recorded activity stamp.
   active: boolean; // Whether the entity is still running.
   now: number; // Current wall-clock sample in milliseconds.
-  displayAt?: 'latest' | 'created'; // Moment shown alongside the elapsed span.
 }
 
-// Shows the chosen entity date and time alongside the elapsed span when known.
-export function EntityTiming({
-  createdAt,
-  latestActivityAt,
-  active,
-  now,
-  displayAt = 'latest',
-}: EntityTimingProps) {
-  const stamp = displayAt === 'created' ? createdAt : latestActivityAt;
+// Shows when the entity started and how long it has run.
+export function EntityTiming({ createdAt, latestActivityAt, active, now }: EntityTimingProps) {
+  if (!createdAt) return null;
   const end = active ? now : Date.parse(latestActivityAt ?? '');
-  const duration = formatDuration(end - Date.parse(createdAt ?? ''));
+  const duration = formatDuration(end - Date.parse(createdAt));
   return (
     <>
-      {stamp && (
-        <time dateTime={stamp} title={formatFullDateTime(stamp)}>
-          {formatDateTime(stamp)}
-        </time>
-      )}
-      {duration && (stamp ? `, ${duration}` : duration)}
+      <time dateTime={createdAt} title={formatFullDateTime(createdAt)}>
+        {formatDateTime(createdAt)}
+      </time>
+      {duration && `, ${duration}`}
     </>
   );
 }

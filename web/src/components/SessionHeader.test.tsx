@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { WebSessionDetail } from '../api/types';
+import { formatFullDateTime } from '../utils/time';
 import { SessionHeader } from './SessionHeader';
 
 function makeDetail(overrides: Partial<WebSessionDetail> = {}): WebSessionDetail {
@@ -84,7 +85,12 @@ describe('SessionHeader compact layout', () => {
     expect(document.body).not.toHaveTextContent(/sf-|orch-|Initiator|Orchestrator/);
 
     // Assert compact dates and metadata chips are shown without removed noisy fields.
-    expect(document.querySelector('.sf-detail-facts')).toHaveTextContent(
+    const facts = document.querySelector('.sf-detail-facts');
+    const stamp = facts?.querySelector('time');
+    const createdAt = makeDetail().created_at;
+    expect(stamp).toHaveAttribute('datetime', createdAt);
+    expect(stamp).toHaveAttribute('title', formatFullDateTime(createdAt));
+    expect(facts).toHaveTextContent(
       /antigravity · gemini-4-neon-xhigh · high · ~\/subfleet-go · Dec 17, \d{2}:\d{2}, 10m/,
     );
     expect(screen.queryByText(/^(Backend|Model|Dir|Created|Duration|Parent)$/)).toBeNull();

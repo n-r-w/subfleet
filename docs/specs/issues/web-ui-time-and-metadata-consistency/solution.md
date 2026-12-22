@@ -37,10 +37,7 @@ export function formatDuration(ms: number): string;        // "0s", "10s", "4m",
   - All existing `formatElapsed` consumers (`SessionsPane`, `SessionHeader`, `Delegation`, `WaitDetails`, `SubagentCallBody`) switch to `formatDuration` so wait timeouts (`Timeout 1h:30m`), subagent durations, chat durations, and tool durations share one formatter.
 - **Shared live-clock hook (`useLiveNow`):** Extract the existing 1-second ticking interval (currently duplicated in `SessionsPane.tsx` and `SessionHeader.tsx`) into one small hook `useLiveNow(active: boolean)` in `web/src/state/useLiveNow.ts` (or colocated with `TimingMeta`), reused by `Chats.tsx`, `SessionsPane.tsx`, `SessionHeader.tsx`, and live pending tool/wait rows so inactive views mount zero timers.
 - **Shared presentation components (`web/src/components/Timing.tsx`):**
-  - `<EntityTiming createdAt={...} latestActivityAt={...} active={...} now={...} />`: renders `<time dateTime={stamp} title={formatFullDateTime(stamp)}>{formatDateTime(stamp)}</time>` plus `, ${formatDuration(elapsed)}` when `createdAt` is valid.
-    - Note on which timestamp displays on cards vs detail header:
-      - Navigation cards (`Chats.tsx`, `SessionsPane.tsx`) display `latest_activity_at` (matching their sort order and current card behavior) together with elapsed duration `(active ? now : latest_activity_at) - created_at`.
-      - Subagent Detail header (`SessionHeader.tsx`) displays `created_at` (matching its current creation-time semantics) together with elapsed duration `(active ? now : latest_activity_at) - created_at`.
+  - `<EntityTiming createdAt={...} latestActivityAt={...} active={...} now={...} />`: both navigation cards (`Chats.tsx`, `SessionsPane.tsx`) and the Subagent Detail header (`SessionHeader.tsx`) show `created_at` in `<time dateTime={createdAt} title={formatFullDateTime(createdAt)}>{formatDateTime(createdAt)}</time>`, followed by the formatted elapsed duration `(active ? now : latest_activity_at) - created_at` when known. If `created_at` is absent, omit timing. Navigation card activity sorting still uses `latest_activity_at`.
   - `<OperationTiming timestamp={...} completedAt={...} pending={...} now={...} leading={...} />`: renders optional leading inline control (such as `<CopyButton />`), optional right-aligned duration span (`<span className="sf-op-duration">10s</span>`), and fixed-width right-aligned `<time className="sf-op-time" title={formatFullDateTime(timestamp)}>{formatTime(timestamp)}</time>`.
 - **Automated drift guard (`web/src/utils/time.test.ts`):** Add a Vitest guard test that scans all non-test `.ts`/`.tsx` files under `web/src/` (excluding `web/src/utils/time.ts`) and fails on any `.toLocaleString(`, `.toLocaleDateString(`, or `.toLocaleTimeString(` call.
 
@@ -94,7 +91,7 @@ All timestamps needed for chat duration and tool/wait execution duration are alr
     - `session.backend`
     - `modelDisplay` (`[session.model, session.thinking].filter(Boolean).join(' · ')`, omitted when empty)
     - Abbreviated working directory (`abbreviateHomePath(path, homePath)` with full `title={path}`)
-    - `<EntityTiming createdAt={session.created_at} latestActivityAt={session.latest_activity_at} active={isActiveStatus(session.status)} displayAt="created" />` (`Dec 22, 01:21, 3m`, with full `title="Dec 22, 01:21:38"`).
+    - Use the same `<EntityTiming />` as the navigation cards (see §1), so the header shows the session's creation time and elapsed duration (`Dec 22, 01:21, 3m`, with full `title="Dec 22, 01:21:38"`).
   - Delete unused CSS rules (`.sf-meta-key`, `.sf-meta-chip`, `.sf-meta-chip-cwd`, `.sf-detail-dates`) once no callers remain.
 
 ### 5. Aligned Operation Rows (`History.tsx`, `Delegation.tsx`, `TranscriptView.tsx`, `workbench.css`, `styles.css`)

@@ -33,11 +33,12 @@ Dec 22, 01:21, 3m
 Dec 21, 18:35, 5h:10m
 ```
 
+Navigation cards and detail headers show `created_at` and elapsed duration: “started at X, ran for Y.” Measure elapsed time from `created_at` to `latest_activity_at`, or to the live clock while active. Navigation cards still sort by latest activity when using activity order.
+
 - **Navigation cards (both left Chats list and right Activity/Subagents list)**:
   - Render entity timing on a dedicated bottom row aligned under the title text (indented past the leading entity icon).
   - Place active workflow badges inline inside the metadata row on both left Chats cards and right Activity/Subagents cards with single-line ellipsis truncation (preserving full `title` tooltips) so workflow activation and exit never shift vertical card height.
   - Never place entity timestamps in the top-right title row of one panel and on the bottom row of another panel, and never hide timestamps behind hover action controls.
-  - Both chat cards and subagent cards compute elapsed duration identically: from `created_at` to `latest_activity_at` (ticking live while active).
 - **Detail headers (for example, Subagent Detail header)**:
   - Render entity timing at the end of the compact `·`-separated metadata strip without `Created` or `Duration` prefix labels.
 
