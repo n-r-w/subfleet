@@ -12,7 +12,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
 import { browse, detail, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
-import { formatTimestamp } from '../utils/format';
+import { formatFullDateTime } from '../utils/time';
 import { FeedbackProvider } from './FeedbackProvider';
 import { MonitorShell } from './MonitorShell';
 
@@ -550,7 +550,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await waitFor(() =>
       expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible(),
     );
-    expect(screen.getAllByTitle(formatTimestamp(PRIOR_DAY_ISO)).length).toBeGreaterThan(0);
+    expect(screen.getAllByTitle(formatFullDateTime(PRIOR_DAY_ISO)).length).toBeGreaterThan(0);
+    const card = await screen.findByRole('button', { name: /^(?!Actions for).*Plan migration/ });
+    expect(card.querySelector('.sf-card-time')).toHaveTextContent(/, \d{2}:\d{2}, 0s/);
+    expect(card.querySelector('.sf-row time')).toBeNull();
     expect(screen.queryByText(/view only/i)).toBeNull();
     expect(
       await screen.findByRole('button', { name: /^(?!Actions for).*Plan migration/ }),
@@ -1116,7 +1119,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         .querySelector('button.sf-session-select:not([aria-current])')
         ?.closest('.sf-session-card') as HTMLElement,
     );
-    expect(sibling.getByText('other · plan')).toHaveAttribute('data-state', 'active');
+    expect(sibling.getByText('other · plan').closest('.sf-session-stage')).toHaveAttribute(
+      'data-state',
+      'active',
+    );
     expect(activity.queryByText(/orchestrate|legacy/)).toBeNull();
     expect(activity.getAllByText(/· plan/)).toHaveLength(1);
     expect(await session.findByText('audit · Workflow selected · plan')).toBeVisible();
@@ -1137,7 +1143,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     refresh();
     expect(await session.findByText('coding · build')).toBeVisible();
     expect(activity.queryByText(/orchestrate/)).toBeNull();
-    expect(card.getByText('coding · build')).toHaveAttribute('data-state', 'active');
+    expect(card.getByText('coding · build').closest('.sf-session-stage')).toHaveAttribute(
+      'data-state',
+      'active',
+    );
     expect(activity.queryByText('audit · plan')).toBeNull();
 
     // Act by replacing that run, then exiting the successor.
@@ -1147,7 +1156,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     refresh();
     // Assert the replacement is visible in both views and exit removes only the badge.
     expect(await session.findByText('review · plan')).toBeVisible();
-    expect(activity.getByText('review · plan')).toHaveAttribute('data-state', 'active');
+    expect(activity.getByText('review · plan').closest('.sf-session-stage')).toHaveAttribute(
+      'data-state',
+      'active',
+    );
     runs = [run, replaced, { ...successor, status: 'exited', revision: 2 }];
     refresh();
     await waitFor(() => expect(card.queryByText('review · plan')).toBeNull());

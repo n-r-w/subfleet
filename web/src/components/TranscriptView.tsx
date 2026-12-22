@@ -8,14 +8,13 @@ import type { CollapseProps } from 'antd';
 import { Button, Collapse, Empty, Space, Tag } from 'antd';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../api/types';
+import { useLiveNow } from '../state/useLiveNow';
 import {
   attributed,
   buildEntryPreview,
   entryContent,
   entryKindLabel,
   entryStatusColor,
-  formatShortTime,
-  formatTimestamp,
   hasExpandableTranscriptBody,
   nativeWaitSummary,
   subagentCallPreview,
@@ -26,6 +25,7 @@ import { Chevron } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import type { OpenFile } from './fileviewer/linkText';
 import { thinking } from './Thinking';
+import { OperationTiming } from './Timing';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 import { WorkflowCallHeading } from './WorkflowCallBody';
 
@@ -50,6 +50,22 @@ type TranscriptPanel = {
   /** Whether the row participates in the transcript's disclosure controls. */
   expandable: boolean;
 };
+
+// Native transcript calls can carry execution timing independently of any folded journal row.
+function isTimedEntry(entry: TranscriptEntry) {
+  return entry.kind === 'tool' || entry.kind === 'subagent' || !!entry.workflow_call;
+}
+
+// Only unfinished calls, not instantaneous events, keep this view's clock active.
+function isPendingPanel({ entry, row }: TranscriptPanel) {
+  if (!entry) return !!row?.action && row.action.returned === undefined;
+  if (entry.completed_at) return false;
+  return (
+    (entry.kind === 'tool' && entry.tool_state === 'pending') ||
+    (entry.kind === 'subagent' && entry.subagent?.state === 'pending') ||
+    entry.workflow_call?.state === 'pending'
+  );
+}
 
 export interface TranscriptPosition {
   overrides: Record<string, boolean>;
@@ -214,6 +230,8 @@ export function TranscriptView({
     for (const entry of remaining.values()) addEntry(entry);
     return ordered;
   }, [visible, history]);
+  const hasPending = useMemo(() => panels.some(isPendingPanel), [panels]);
+  const now = useLiveNow(hasPending);
   const expandable = useMemo(() => panels.filter((panel) => panel.expandable), [panels]);
   const active = useMemo(
     () =>
@@ -241,7 +259,8 @@ export function TranscriptView({
   };
   const collapseItems = useMemo<NonNullable<CollapseProps['items']>>(() => {
     type Panel = NonNullable<CollapseProps['items']>[number];
-    function panel({ key, entry, row, expandable }: TranscriptPanel): Panel {
+    function panel(item: TranscriptPanel): Panel {
+      const { key, entry, row, expandable } = item;
       const action = row?.action;
       const verified =
         !entry && action?.tool === 'subagent_wait'
@@ -256,7 +275,7 @@ export function TranscriptView({
           label: (
             <div data-entry={key}>
               {action ? (
-                <Delegation sessions={sessions} action={action} onSelect={onSelect} />
+                <Delegation sessions={sessions} action={action} onSelect={onSelect} now={now} />
               ) : (
                 <div className="sf-row">
                   <b
@@ -266,7 +285,7 @@ export function TranscriptView({
                   >
                     {row?.outcome}
                   </b>
-                  {row && <time>{formatShortTime(row.created_at)}</time>}
+                  {row && <OperationTiming timestamp={row.created_at} />}
                 </div>
               )}
             </div>
@@ -297,7 +316,12 @@ export function TranscriptView({
           : buildEntryPreview(entry, subagentRoles);
       const entryClass = entry ? ` sf-entry-${entry.kind} sf-status-${entry.status}` : '';
       const waitClass = wait ? ' sf-entry-wait' : '';
-      const time = entry?.created_at ?? action?.invoked_at ?? '';
+      const timestamp = entry?.created_at ?? action?.invoked_at;
+      const completedAt = entry
+        ? isTimedEntry(entry)
+          ? entry.completed_at
+          : undefined
+        : action?.returned_at;
       return {
         key,
         collapsible: expandable ? undefined : 'disabled',
@@ -355,12 +379,14 @@ export function TranscriptView({
               )}
               {wait?.note && <b data-state={wait.note.state}>{wait.note.label}</b>}
             </div>
-            <span className="sf-entry-time">
-              {copy?.trim() && <CopyButton message={message} text={copy} />}
-              <time title={verified ? formatTimestamp(time) : undefined}>
-                {formatShortTime(time)}
-              </time>
-            </span>
+            <OperationTiming
+              className="sf-entry-time"
+              timestamp={timestamp}
+              completedAt={completedAt}
+              pending={isPendingPanel(item)}
+              now={now}
+              leading={copy?.trim() && <CopyButton message={message} text={copy} />}
+            />
           </div>
         ),
         children: verified ? (
@@ -375,7 +401,7 @@ export function TranscriptView({
       };
     }
     return panels.map(panel);
-  }, [panels, sessions, onSelect, subagentRoles, onOpenFile, active]);
+  }, [panels, sessions, onSelect, subagentRoles, onOpenFile, active, now]);
 
   return (
     <div className="sf-transcript-wrapper">

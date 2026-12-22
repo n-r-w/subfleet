@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
-import { formatShortTime } from '../utils/format';
 import { SessionsPane } from './SessionsPane';
 
 function makeSession(overrides: Partial<WebSessionSummary> & { id: string }): WebSessionSummary {
@@ -199,7 +198,9 @@ describe('SessionsPane', () => {
     expect(within(rootLiveItem).getByTitle('1 active')).toHaveTextContent('1');
   });
 
+  // Live and settled cards share a bottom timing row with the workflow inline beside the role.
   it('keeps elapsed time next to last activity and only advances live sessions', () => {
+    // Arrange active and settled sessions at a controlled wall clock.
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-17T10:00:59Z'));
     const live = makeSession({
@@ -209,12 +210,36 @@ describe('SessionsPane', () => {
       latest_activity_at: '2026-12-17T10:00:30Z',
     });
     const done = makeSession({ id: 'sf-2', latest_activity_at: '2026-12-17T10:10:15Z' });
-    render(<SessionsPane sessions={[live, done]} onSelectSession={vi.fn()} />);
+    const workflows = new Map([
+      [
+        live.id,
+        {
+          run_id: 'wf-1',
+          workflow_id: 'coding',
+          revision: 1,
+          stage_id: 'implement',
+          stage_summary: 'Implement changes',
+          status: 'active' as const,
+          cwd: '/repo',
+          physical_cwd: '/repo',
+        },
+      ],
+    ]);
+    // Act by rendering the cards with an active workflow.
+    render(
+      <SessionsPane sessions={[live, done]} workflows={workflows} onSelectSession={vi.fn()} />,
+    );
+    // Assert the workflow shares the role row and timing stays beneath it.
+    const badge = screen.getByText('coding · implement');
+    const metadata = badge.closest('.sf-session-meta') as HTMLElement;
+    expect(within(metadata).getByText('coder')).toBeVisible();
     function timing(session: WebSessionSummary) {
       const card = within(
         screen.getByRole('button', { name: new RegExp(session.id) }).closest('li') as HTMLElement,
       );
-      return card.getByText(formatShortTime(session.latest_activity_at)).parentElement;
+      const stamp = card.getByText(/Dec 17, \d{2}:\d{2}/);
+      expect(stamp).toHaveAttribute('datetime', session.latest_activity_at);
+      return stamp.closest('.sf-card-time');
     }
     expect(timing(live)).toHaveTextContent('59s');
     expect(timing(done)).toHaveTextContent('10m');

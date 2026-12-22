@@ -1,19 +1,16 @@
 import { WarningOutlined } from '@ant-design/icons';
 import { Button, Input, Tag } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { TaskSnapshot, WebSessionSummary } from '../api/types';
 import { isActiveStatus, type SessionSort, sessionRows } from '../state/sessionTree';
 import { useFrozenWhilePressed } from '../state/useFrozenWhilePressed';
-import {
-  abbreviateHomePath,
-  formatElapsed,
-  formatShortTime,
-  formatTimestamp,
-} from '../utils/format';
+import { useLiveNow } from '../state/useLiveNow';
+import { abbreviateHomePath } from '../utils/format';
 import { Chevron } from './Disclosure';
 import { EntityIcon, sessionCallState } from './EntityIcon';
 import { SearchSelect } from './SearchSelect';
 import { SessionStatus } from './SessionStatus';
+import { EntityTiming } from './Timing';
 
 interface SubtreeStats {
   descendantCount: number;
@@ -123,13 +120,7 @@ export function SessionsPane({
       return next;
     });
   }
-  const active = sessions.some((s) => isActiveStatus(s.status));
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [active]);
+  const now = useLiveNow(renderedRows.some(({ session }) => isActiveStatus(session.status)));
 
   if (!sessions.length) return null;
   return (
@@ -194,12 +185,9 @@ export function SessionsPane({
         onPointerDown={handleListPointerDown}
       >
         {renderedRows.map(({ session, depth, stats, expanded }) => {
-          const last = session.latest_activity_at;
           const running = isActiveStatus(session.status);
           const run = running ? workflows?.get(session.id) : undefined;
           const headline = session.description || session.agent;
-          const end = running ? now : Date.parse(last);
-          const elapsed = formatElapsed(end - Date.parse(session.created_at));
           const path = session.physical_cwd || session.cwd;
           const selected = session.id === selectedSessionId;
           const hasChildren = stats.descendantCount > 0;
@@ -233,6 +221,25 @@ export function SessionsPane({
                 <div className="sf-row sf-session-meta">
                   <SessionStatus session={session} />
                   <Tag color="purple">{session.agent}</Tag>
+                  {run && (
+                    <span
+                      className="sf-session-stage"
+                      data-state={run.status}
+                      title={[
+                        `${run.workflow_id} · ${run.stage_id} · ${run.status}`,
+                        run.description,
+                        run.stage_summary,
+                        run.reason,
+                      ]
+                        .filter(Boolean)
+                        .join('\n')}
+                    >
+                      <EntityIcon kind="workflow" size={12} />
+                      <span className="sf-session-stage-label">
+                        {run.workflow_id} · {run.stage_id}
+                      </span>
+                    </span>
+                  )}
                   {session.has_write_fault && (
                     <Tag color="warning" icon={<WarningOutlined />}>
                       storage fault
@@ -276,32 +283,18 @@ export function SessionsPane({
                       </span>
                     )}
                 </div>
-                {run && (
-                  <span
-                    className="sf-session-stage"
-                    data-state={run.status}
-                    title={[
-                      `${run.workflow_id} · ${run.stage_id} · ${run.status}`,
-                      run.description,
-                      run.stage_summary,
-                      run.reason,
-                    ]
-                      .filter(Boolean)
-                      .join('\n')}
-                  >
-                    <EntityIcon kind="workflow" size={12} /> {run.workflow_id} · {run.stage_id}
-                  </span>
-                )}
                 {path !== workspace && (
                   <span className="sf-item-path" title={path}>
                     {path ? abbreviateHomePath(path, homePath) : 'Unknown directory'}
                   </span>
                 )}
-                <span className="sf-session-time">
-                  <time dateTime={last} title={formatTimestamp(last)}>
-                    {formatShortTime(last)}
-                  </time>
-                  <span title="Elapsed time">{elapsed}</span>
+                <span className="sf-card-time">
+                  <EntityTiming
+                    createdAt={session.created_at}
+                    latestActivityAt={session.latest_activity_at}
+                    active={running}
+                    now={now}
+                  />
                 </span>
               </div>
             </li>

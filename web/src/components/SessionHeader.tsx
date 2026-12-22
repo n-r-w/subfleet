@@ -1,11 +1,13 @@
 import { Alert, Tag } from 'antd';
-import { type ReactNode, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { TaskSnapshot, WebSessionDetail } from '../api/types';
 import { isActiveStatus } from '../state/sessionTree';
-import { abbreviateHomePath, formatElapsed, formatTimestamp } from '../utils/format';
+import { useLiveNow } from '../state/useLiveNow';
+import { abbreviateHomePath } from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
 import { EntityIcon, sessionCallState } from './EntityIcon';
 import { SessionStatus } from './SessionStatus';
+import { EntityTiming } from './Timing';
 
 // Resolved session identity and optional contextual links.
 interface SessionInfoProps {
@@ -21,20 +23,6 @@ interface SessionInfoProps {
   onSelectSession?: (sessionId: string) => void;
 }
 
-// Keeps elapsed time live only while the session is active.
-function Duration({ session }: { session: WebSessionDetail }) {
-  const active = isActiveStatus(session.status);
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [active]);
-  return formatElapsed(
-    (active ? now : Date.parse(session.latest_activity_at)) - Date.parse(session.created_at),
-  );
-}
 // Keeps navigation mounted even when the session information cannot be displayed.
 export function SessionHeader({
   session,
@@ -72,6 +60,21 @@ function SessionInfo({
   parentLabel,
 }: SessionInfoProps) {
   const path = session.physical_cwd || session.cwd;
+  const active = isActiveStatus(session.status);
+  const now = useLiveNow(active);
+  const initiator =
+    session.initiator !== 'orchestrator' && session.initiator !== session.backend
+      ? session.initiator
+      : undefined;
+  const parentId = session.parent_session_id;
+  const parentName = parentLabel || 'Parent session';
+  const parentTitle = `Parent session: ${parentName}`;
+  const parentContent = (
+    <>
+      <EntityIcon kind="parent" size={12} />
+      {parentName}
+    </>
+  );
   const modelDisplay = [session.model, session.thinking].filter(Boolean).join(' · ');
   const workflowTitle = activeWorkflow
     ? activeWorkflow.stage_summary
@@ -84,68 +87,57 @@ function SessionInfo({
       <div className="sf-detail-meta-strip">
         <SessionStatus session={session} />
         <Tag color="purple">{session.agent}</Tag>
-        {activeWorkflow && isActiveStatus(session.status) ? (
+        {activeWorkflow && active ? (
           <Tag
             variant="filled"
-            icon={<EntityIcon kind="workflow" />}
+            icon={<EntityIcon kind="workflow" size={12} />}
             className="sf-detail-workflow-tag"
             title={workflowTitle}
           >
             {activeWorkflow.workflow_id} · {activeWorkflow.stage_id}
           </Tag>
         ) : null}
-        {session.initiator && session.initiator !== 'orchestrator' && (
-          <span className="sf-meta-chip">
-            <span className="sf-meta-key">Initiator</span>
-            <code>{session.initiator}</code>
-          </span>
-        )}
-        {session.parent_session_id ? (
-          <span className="sf-meta-chip">
-            <span className="sf-meta-key">Parent</span>
-            {onSelectSession ? (
-              <button
-                type="button"
-                className="sf-inline-link"
-                onClick={() => {
-                  if (session.parent_session_id) {
-                    onSelectSession(session.parent_session_id);
-                  }
-                }}
-              >
-                {parentLabel || 'Parent session'}
-              </button>
-            ) : (
-              <span>{parentLabel || 'Parent session'}</span>
-            )}
-          </span>
-        ) : null}
-        <span className="sf-meta-chip">
-          <span className="sf-meta-key">Backend</span>
-          <code>{session.backend}</code>
-        </span>
-        {modelDisplay ? (
-          <span className="sf-meta-chip">
-            <span className="sf-meta-key">Model</span>
-            <code>{modelDisplay}</code>
-          </span>
-        ) : null}
-        <span className="sf-meta-chip sf-meta-chip-cwd">
-          <span className="sf-meta-key">Dir</span>
-          <code title={path} className="sf-wrap-code">
+        {parentId &&
+          (onSelectSession ? (
+            <button
+              type="button"
+              className="sf-parent-chip"
+              title={parentTitle}
+              onClick={() => onSelectSession(parentId)}
+            >
+              {parentContent}
+            </button>
+          ) : (
+            <span className="sf-parent-chip" title={parentTitle}>
+              {parentContent}
+            </span>
+          ))}
+        <span className="sf-detail-facts">
+          {initiator && (
+            <>
+              <span title="Initiator">{initiator}</span>
+              {' · '}
+            </>
+          )}
+          <span>{session.backend}</span>
+          {' · '}
+          {modelDisplay && (
+            <>
+              <span>{modelDisplay}</span>
+              {' · '}
+            </>
+          )}
+          <span title={path}>
             {path ? abbreviateHomePath(path, homePath) : 'Unknown directory'}
-          </code>
-        </span>
-        <span className="sf-detail-dates">
-          <span>
-            <span className="sf-meta-key">Created</span> {formatTimestamp(session.created_at)}
           </span>
-          <span className="sf-meta-sep" aria-hidden="true">
-            ·
-          </span>
-          <span>
-            <span className="sf-meta-key">Duration</span> <Duration session={session} />
-          </span>
+          {' · '}
+          <EntityTiming
+            createdAt={session.created_at}
+            latestActivityAt={session.latest_activity_at}
+            active={active}
+            displayAt="created"
+            now={now}
+          />
         </span>
       </div>
 

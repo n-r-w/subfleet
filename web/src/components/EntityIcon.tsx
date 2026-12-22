@@ -46,6 +46,7 @@ const shapes = {
       <circle cx="15.5" cy="13.5" r="1.25" fill="currentColor" stroke="none" />
     </>
   ),
+  parent: <path d="m14 9-5-5-5 5M20 20h-7a4 4 0 0 1-4-4V4" />,
   workflow: (
     <>
       <rect x="3" y="13.5" width="6.5" height="6" rx="1.4" />
@@ -81,11 +82,10 @@ const callStateBadges: Partial<Record<CallIconState, ReactNode>> = {
     />
   ),
   pending: (
-    <path
-      className="sf-ic-badge sf-ic-badge-run"
-      strokeWidth={2.4}
-      d="M22.2 18.5a3.7 3.7 0 1 1-1.1-2.6"
-    />
+    <>
+      <circle className="sf-ic-pulse-halo" cx="18.5" cy="18.5" r="5.1" />
+      <circle className="sf-ic-badge sf-ic-pulse-dot" cx="18.5" cy="18.5" r="4.5" />
+    </>
   ),
 };
 
@@ -137,7 +137,7 @@ export function EntityIcon({
           <defs>
             <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
               <rect x="0" y="0" width="24" height="24" fill="white" />
-              <circle cx="18.5" cy="18.5" r="5.5" fill="black" />
+              <circle cx="18.5" cy="18.5" r={callState === 'pending' ? 5.8 : 5.5} fill="black" />
             </mask>
           </defs>
           <g mask={`url(#${maskId})`}>{shapes[kind]}</g>

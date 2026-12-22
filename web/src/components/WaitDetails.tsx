@@ -1,5 +1,6 @@
 import { Tag } from 'antd';
-import { formatElapsed, waitLabels } from '../utils/format';
+import { waitLabels } from '../utils/format';
+import { formatDuration } from '../utils/time';
 import { type WaitResult, WaitResultsList, WaitRole, type WaitTarget } from './WaitResultsList';
 
 // Section labels and the operator-facing explanation of inactivity.
@@ -10,7 +11,7 @@ const unspecifiedTimeout = '—';
 
 // Native tool arguments can omit the configured timeout; do not imply that it was zero.
 export function waitTimeoutText(timeoutSeconds?: number) {
-  return timeoutSeconds === undefined ? unspecifiedTimeout : formatElapsed(timeoutSeconds * 1000);
+  return timeoutSeconds === undefined ? unspecifiedTimeout : formatDuration(timeoutSeconds * 1000);
 }
 
 // Renders the scalar and grouped details shared by verified and native Monitor waits.

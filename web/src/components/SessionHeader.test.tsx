@@ -48,7 +48,7 @@ describe('SessionHeader compact layout', () => {
       );
       // Assert icon state reflects outcome and baseline text tags are omitted.
       const icon = () => container.querySelector('svg[data-entity="subagent"]');
-      const metadata = screen.getByText('Created').closest('.sf-detail-meta-strip') as HTMLElement;
+      const metadata = screen.getByText('analyst').closest('.sf-detail-meta-strip') as HTMLElement;
       expect(icon()).toHaveAttribute('data-call-state', expectedState);
       if (showsTextTag) expect(metadata).toContainElement(screen.getByText(outcome));
       else expect(screen.queryByText(outcome)).toBeNull();
@@ -58,6 +58,8 @@ describe('SessionHeader compact layout', () => {
       rerender(<SessionHeader session={makeDetail({ status: 'running', outcome })} />);
       // Assert running status switches icon to pending and hides any prior stopped tag.
       expect(icon()).toHaveAttribute('data-call-state', 'pending');
+      expect(icon()).toHaveAttribute('aria-label', 'Subagent: running');
+      expect(icon()?.querySelector('circle[r="4.5"]')).toBeInTheDocument();
       expect(screen.queryByText('running')).toBeNull();
       expect(screen.queryByText(outcome)).toBeNull();
       // Act by returning to idle with no outcome.
@@ -83,8 +85,14 @@ describe('SessionHeader compact layout', () => {
     expect(document.body).not.toHaveTextContent(/sf-|orch-|Initiator|Orchestrator/);
 
     // Assert compact dates and metadata chips are shown without removed noisy fields.
-    expect(screen.getByText('Created')).toBeInTheDocument();
-    expect(screen.getByText('Duration').parentElement).toHaveTextContent('10m');
+    expect(document.querySelector('.sf-detail-facts')).toHaveTextContent(
+      /antigravity · gemini-4-neon-xhigh · high · ~\/subfleet-go · Dec 17, \d{2}:\d{2}, 10m/,
+    );
+    expect(screen.queryByText(/^(Backend|Model|Dir|Created|Duration|Parent)$/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'coder: Review' })).toHaveAttribute(
+      'title',
+      'Parent session: coder: Review',
+    );
     expect(screen.queryByText('suspended')).toBeNull();
     expect(screen.getByText('~/subfleet-go')).toHaveAttribute('title', '/home/user/subfleet-go');
     expect(screen.queryByText(/Local ID/i)).not.toBeInTheDocument();
@@ -100,15 +108,20 @@ describe('SessionHeader compact layout', () => {
     expect(onSelectSession).toHaveBeenCalledWith('sf-179');
   });
 
+  // Pending durations tick until the session becomes inactive.
   it('ticks only while active and freezes at the final activity', () => {
+    // Arrange a live session and a controlled wall clock.
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date('2026-12-17T13:09:10Z'));
       const { rerender } = render(<SessionHeader session={makeDetail({ status: 'running' })} />);
-      const duration = () => screen.getByText('Duration').parentElement;
+      const duration = () => document.querySelector('.sf-detail-facts');
+      // Assert the initial duration.
       expect(duration()).toHaveTextContent('4s');
+      // Act by advancing time and assert the live display.
       act(() => vi.advanceTimersByTime(1000));
       expect(duration()).toHaveTextContent('5s');
+      // Act by settling the session and assert time no longer changes the duration.
       rerender(<SessionHeader session={makeDetail()} />);
       act(() => vi.advanceTimersByTime(60000));
       expect(duration()).toHaveTextContent('10m');

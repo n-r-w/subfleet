@@ -2,29 +2,36 @@ import { Button, Spin } from 'antd';
 import { useNavigate } from 'react-router';
 import type { TaskCard } from '../api/types';
 import { useFrozenWhilePressed } from '../state/useFrozenWhilePressed';
+import { useLiveNow } from '../state/useLiveNow';
 import { taskPath } from '../state/useReview';
-import { activityStatus, formatShortTime, formatTimestamp } from '../utils/format';
+import { activityStatus } from '../utils/format';
 import { ChatListControls } from './ChatListControls';
 import { Chevron } from './Disclosure';
 import { chatCallState, EntityIcon } from './EntityIcon';
 import { ProjectLifecycleMenu, TaskLifecycleMenu } from './TaskLifecycleMenu';
+import { EntityTiming } from './Timing';
 import type { useChatList } from './useChatList';
-import type { TaskLifecycle } from './useTaskLifecycle';
+import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
 
 function cardTitle(task: TaskCard) {
   return task.kind === 'managed' && task.title === task.configuration ? '' : task.title;
 }
 
+// Renders the chat title, supporting metadata and always-visible entity timing.
 function Card({
   task,
   branch,
   grouped,
   stopped,
+  active,
+  now,
   outcome,
 }: {
   task: TaskCard;
   branch?: string;
   stopped: boolean;
+  active: boolean;
+  now: number;
   grouped: boolean;
   outcome?: string;
 }) {
@@ -63,9 +70,6 @@ function Card({
             aria-label={outcome}
           />
         )}
-        <time title={formatTimestamp(task.latest_activity_at)}>
-          {formatShortTime(task.latest_activity_at)}
-        </time>
       </div>
       {(context || showStatus || task.active_count > 0 || workflow) && (
         <div
@@ -88,11 +92,22 @@ function Card({
               title={`${workflow.workflow_id} · ${workflow.stage_id} · ${workflow.status}`}
               className="sf-session-stage"
             >
-              <EntityIcon kind="workflow" size={12} /> {workflow.workflow_id} · {workflow.stage_id}
+              <EntityIcon kind="workflow" size={12} />
+              <span className="sf-session-stage-label">
+                {workflow.workflow_id} · {workflow.stage_id}
+              </span>
             </span>
           )}
         </div>
       )}
+      <div className="sf-card-time">
+        <EntityTiming
+          createdAt={task.created_at}
+          latestActivityAt={task.latest_activity_at}
+          active={active}
+          now={now}
+        />
+      </div>
     </>
   );
 }
@@ -157,6 +172,10 @@ export function Chats({
   } = chatList;
   const { value: renderedSections, onPointerDown: handleListPointerDown } =
     useFrozenWhilePressed(sections);
+  const isStopped = (task: TaskCard) => task.id === selected && selectedStopped;
+  const isActiveChat = (task: TaskCard) =>
+    itemHasActiveWork(task) && !(task.kind === 'managed' && isStopped(task));
+  const now = useLiveNow(renderedSections.some(({ visible }) => visible.some(isActiveChat)));
   return (
     <>
       <ChatListControls chatList={chatList} launch={launch} />
@@ -285,7 +304,9 @@ export function Chats({
                     }}
                   >
                     <Card
-                      stopped={task.id === selected && selectedStopped}
+                      stopped={isStopped(task)}
+                      active={isActiveChat(task)}
+                      now={now}
                       outcome={unseen.get(task.id)}
                       task={task}
                       branch={branch(task.physical_cwd)}

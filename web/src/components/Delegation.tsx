@@ -2,9 +2,6 @@ import type { Action, WebSessionSummary } from '../api/types';
 import type { SubagentSettlement } from '../state/taskHistory';
 import {
   attributed,
-  formatElapsed,
-  formatShortTime,
-  formatTimestamp,
   formatWaitTargets,
   waitLabels,
   waitPreviewSeparator,
@@ -12,7 +9,8 @@ import {
 } from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
 import { type CallIconState, EntityIcon } from './EntityIcon';
-import { WaitDetails } from './WaitDetails';
+import { OperationTiming } from './Timing';
+import { WaitDetails, waitTimeoutText } from './WaitDetails';
 
 // Combines a resolved role and task description for Workbench target links.
 export function sessionLabel(session: WebSessionSummary | undefined, fallback: string) {
@@ -120,12 +118,14 @@ export function Delegation({
   sessions,
   result,
   activeTurn,
+  now,
 }: {
   action: Action;
   onSelect?: (id: string) => void;
   sessions?: WebSessionSummary[];
   result?: SubagentSettlement;
   activeTurn?: boolean;
+  now?: number;
 }) {
   const wait = action.tool === 'subagent_wait';
   const start = action.tool === 'subagent_start';
@@ -206,7 +206,12 @@ export function Delegation({
           {trailingNote.label}
         </b>
       )}
-      <time title={formatTimestamp(action.invoked_at)}>{formatShortTime(action.invoked_at)}</time>
+      <OperationTiming
+        timestamp={action.invoked_at}
+        completedAt={wait ? action.returned_at : undefined}
+        pending={pending}
+        now={now}
+      />
     </>
   );
   const hasNonWaitBody = Boolean(
@@ -285,7 +290,7 @@ export function Delegation({
       <div>
         {wait && (
           <span className="sf-wait-caption">
-            {waitLabels.timeout} {formatElapsed((action.timeout_seconds ?? 0) * 1000)}
+            {waitLabels.timeout} {waitTimeoutText(action.timeout_seconds ?? 0)}
             {waitResultsSummary}
           </span>
         )}

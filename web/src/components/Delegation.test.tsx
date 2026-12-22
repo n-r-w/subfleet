@@ -26,7 +26,8 @@ it.each([
       invoked: 1,
       returned: 2,
       invoked_at: PRIOR_DAY_ISO,
-      timeout_seconds: 1800,
+      returned_at: new Date(Date.parse(PRIOR_DAY_ISO) + 10000).toISOString(),
+      timeout_seconds: 5400,
       targets: [{ local_id: 'a' }, { local_id: 'b' }],
       ...outcome,
     };
@@ -46,10 +47,13 @@ it.each([
     }
     expect(
       screen.getByText(
-        outcome.timed_out && label === 'Timed out' ? 'Timeout 30m' : 'Timeout 30m · 0 of 2 results',
+        outcome.timed_out && label === 'Timed out'
+          ? 'Timeout 1h:30m'
+          : 'Timeout 1h:30m · 0 of 2 results',
       ),
     ).toBeVisible();
     expect(screen.queryAllByText('Technical details')).toHaveLength(diagnostic ? 1 : 0);
+    expect(screen.getByText('10s')).toBeVisible();
   },
 );
 
@@ -91,7 +95,7 @@ it('keeps expanded wait rows compact when a target returned a response', () => {
   expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
 });
 
-// Active subagent launches show a pending spinner icon until settled into completed, failed, or stopped.
+// An active subagent keeps its in-progress badge after launch returns, without showing RPC duration.
 it('tracks live subagent status on one delegation row without Started or Failed pills', () => {
   // Arrange a launched subagent session currently running.
   const action: Action = {
@@ -102,6 +106,7 @@ it('tracks live subagent status on one delegation row without Started or Failed 
     invoked: 1,
     returned: 2,
     invoked_at: PRIOR_DAY_ISO,
+    returned_at: new Date(Date.parse(PRIOR_DAY_ISO) + 1000).toISOString(),
     timeout_seconds: 0,
     targets: [],
   };
@@ -115,15 +120,22 @@ it('tracks live subagent status on one delegation row without Started or Failed 
     created_at: PRIOR_DAY_ISO,
   } as WebSessionSummary;
   const { container, rerender } = render(
-    <Delegation action={action} sessions={[runningSession]} onSelect={vi.fn()} activeTurn />,
+    <Delegation
+      action={action}
+      sessions={[runningSession]}
+      onSelect={vi.fn()}
+      activeTurn
+      now={Date.parse(PRIOR_DAY_ISO) + 10000}
+    />,
   );
 
-  // Assert running subagent shows pending spinner and no Started text.
+  // Assert the pending icon represents the turn, not an unfinished RPC.
   expect(container.querySelector('svg[data-entity="subagent"]')).toHaveAttribute(
     'data-call-state',
     'pending',
   );
   expect(screen.queryByText(/Started|Pending/)).toBeNull();
+  expect(screen.queryByText(/^(1|10)s$/)).toBeNull();
 
   // Act settle the turn as failed.
   rerender(

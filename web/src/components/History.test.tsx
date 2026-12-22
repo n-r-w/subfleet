@@ -32,7 +32,8 @@ function Timeline({
       },
       { tool: 'run', tool_args: { code: 'execute' }, text: 'done' },
     ].map((chat, cursor) => ({
-      created_at: new Date().toISOString(),
+      created_at: new Date(2026, 11, 21, 1, 21, 38).toISOString(),
+      completed_at: cursor % 2 === 0 ? new Date(2026, 11, 21, 1, 21, 48).toISOString() : undefined,
       cursor,
       kind: 'tool' in chat ? 'tool_result' : 'thinking',
       chat: { attempt_id: 1, item_id: String(cursor), ...chat },
@@ -150,6 +151,10 @@ it('keeps peer activity columns and shows collapsible thoughts and useful tool c
   });
   expect(rows[1]?.querySelector('pre em')).toHaveTextContent('First');
   expect(rows[2]?.querySelector('summary')).toHaveTextContent('read · line one line two');
+  expect(rows[0]?.querySelector('summary')).not.toHaveTextContent('10s');
+  expect(rows[2]?.querySelector('summary')).toHaveTextContent('10s');
+  expect(rows[2]?.querySelector('time')).toHaveTextContent(/^01:21$/);
+  expect(rows[2]?.querySelector('time')).toHaveAttribute('title', 'Dec 21, 01:21:38');
   expect(rows[2]?.querySelector('summary > b[data-state="failed"]')).toBeNull();
   const failedToolIcon = rows[2]?.querySelector('svg[data-entity="tool"]');
   expect(failedToolIcon).toHaveAttribute('data-call-state', 'failed');

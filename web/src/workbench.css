@@ -220,19 +220,34 @@
 .sf-ic-badge-err {
   stroke: var(--sf-hl-keyword);
 }
-.sf-ic-badge-run {
-  stroke: var(--sf-hl-value);
-  transform-origin: 18.5px 18.5px;
-  animation: sf-ic-spin 0.9s linear infinite;
+.sf-ic-pulse-dot {
+  fill: var(--sf-hl-value);
+  stroke: none;
 }
-@keyframes sf-ic-spin {
-  to {
-    transform: rotate(360deg);
+.sf-ic-pulse-halo {
+  fill: none;
+  stroke: var(--sf-hl-value);
+  stroke-width: 2.2;
+  opacity: 0.28;
+  transform-origin: 18.5px 18.5px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sf-ic-pulse-dot {
+    animation: sf-ic-pulse-dot var(--sf-active-pulse);
+  }
+  .sf-ic-pulse-halo {
+    animation: sf-ic-pulse-halo var(--sf-active-pulse);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .sf-ic-badge-run {
-    animation: none;
+@keyframes sf-ic-pulse-dot {
+  to {
+    opacity: 0.55;
+  }
+}
+@keyframes sf-ic-pulse-halo {
+  to {
+    transform: scale(1.38);
+    opacity: 0;
   }
 }
 [data-entity="project"],
@@ -585,14 +600,22 @@
   justify-content: flex-end;
   margin-top: 4px;
 }
-.sf-message-meta time,
-.sf-message-foot time,
-.sf-message-time time,
-.sf-step time {
+
+/* Duration and copy controls expand left; time always occupies the same right edge. */
+.sf-op-timing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-inline-start: auto;
   color: var(--sf-text-muted);
   font: 11px var(--sf-font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.sf-op-time {
+  inline-size: 5ch;
+  text-align: end;
 }
 .sf-message-meta .sf-message-copy,
 .sf-message-foot .sf-message-copy {
@@ -633,7 +656,7 @@
 .sf-step[open] summary .sf-step-preview {
   display: none;
 }
-.sf-wait-step > summary > :is(b, time) {
+.sf-wait-step > summary > :is(b, .sf-op-timing) {
   flex: none;
 }
 .sf-wait-step > div > :not(.sf-wait-caption) {
@@ -697,18 +720,19 @@
   white-space: nowrap;
   flex: none;
 }
-.sf-step > summary.sf-row > time {
+.sf-step.sf-row > .sf-op-timing,
+.sf-step > summary.sf-row > .sf-op-timing {
   order: 3;
 }
-.sf-step.sf-row > b + time,
-.sf-step > summary.sf-row > b + time {
-  margin-left: 0;
+.sf-step.sf-row > b + .sf-op-timing,
+.sf-step > summary.sf-row > b + .sf-op-timing {
+  margin-inline-start: 0;
 }
-.sf-step.sf-row > span:not(.sf-workflow-call-title):not(.sf-workflow-call-preview) {
+.sf-step.sf-row > span:not(.sf-workflow-call-title, .sf-workflow-call-preview, .sf-op-timing) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.sf-step:not([open]) > summary > :is(span, .sf-action-link) {
+.sf-step:not([open]) > summary > :is(span, .sf-action-link):not(.sf-op-timing) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

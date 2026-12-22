@@ -11,13 +11,12 @@ import {
 import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { Action, Activity } from '../api/types';
 import { type HistoryRow, itemKey, type TaskState } from '../state/taskHistory';
+import { useLiveNow } from '../state/useLiveNow';
 import { useTaskFiles } from '../state/useTask';
 import type { Attachment } from '../state/useWorkbench';
 import {
   activityLabel,
   attributed,
-  formatShortTime,
-  formatTimestamp,
   hasSubagentCallBody,
   hasWorkflowCallBody,
   nativeWaitSummary,
@@ -32,10 +31,11 @@ import { Attachments } from './Attachments';
 import { CopyButton } from './CopyButton';
 import { Delegation, sessionLabel } from './Delegation';
 import { DisclosureSummary } from './Disclosure';
-import { EntityIcon } from './EntityIcon';
+import { type CallIconState, EntityIcon } from './EntityIcon';
 import { type FileRequest, renderTextWithFileLinks } from './fileviewer/linkText';
 import { SubagentCallBody } from './SubagentCallBody';
 import { thinking } from './Thinking';
+import { OperationTiming } from './Timing';
 import { ToolArgumentsList } from './ToolArgumentsList';
 import { Answer } from './TranscriptEntryBody';
 import { WorkflowCallBody, WorkflowCallHeading } from './WorkflowCallBody';
@@ -60,6 +60,21 @@ function finishLabel(outcome: Activity['outcome']) {
   }
 }
 
+// Plain tool rows use the native event kind and explicit failures for their execution state.
+function toolCallState({ kind, chat }: HistoryRow): CallIconState | undefined {
+  if (!(kind === 'tool_call' || kind === 'tool_result' || chat?.tool)) return undefined;
+  return chat?.tool_failed ? 'failed' : kind === 'tool_call' ? 'pending' : 'succeeded';
+}
+
+// Structured calls take precedence over plain tool facts when determining timing.
+function activityCallState(row: HistoryRow): CallIconState | undefined {
+  return (
+    row.workflow_call?.state ??
+    row.subagent?.state ??
+    (row.kind === 'thinking' ? undefined : toolCallState(row))
+  );
+}
+
 // ActivityItem renders one projected fact without interpreting native tool output.
 function ActivityItem({
   row,
@@ -68,7 +83,13 @@ function ActivityItem({
   onFile,
   subagentRoles,
   activeTurn,
-}: Props & { row: HistoryRow; subagentRoles: Record<string, string>; activeTurn: boolean }) {
+  now,
+}: Props & {
+  row: HistoryRow;
+  subagentRoles: Record<string, string>;
+  activeTurn: boolean;
+  now: number;
+}) {
   const { chat, kind } = row;
   const [expanded, setExpanded] = useState(false);
   const available = useTaskFiles(snapshot.task.id, row);
@@ -88,6 +109,7 @@ function ActivityItem({
           sessions={snapshot.sessions}
           result={row.subagent_result}
           activeTurn={activeTurn}
+          now={now}
         />
       </article>
     );
@@ -95,9 +117,17 @@ function ActivityItem({
   const prompt = chat && (kind === 'input_sent' || kind === 'turn_accepted' || steer);
   const answer = chat && (kind === 'text' || (kind === 'turn_finished' && chat.text));
   const text = chat?.text;
-  const tool = kind === 'tool_call' || kind === 'tool_result' || !!chat?.tool;
-  const timestamp = (
-    <time title={formatTimestamp(row.created_at)}>{formatShortTime(row.created_at)}</time>
+  const toolState = toolCallState(row);
+  const tool = toolState !== undefined;
+  const callState = activityCallState(row);
+  const timestamp = <OperationTiming timestamp={row.created_at} />;
+  const callTiming = (
+    <OperationTiming
+      timestamp={row.created_at}
+      completedAt={row.completed_at}
+      pending={!row.completed_at && callState === 'pending'}
+      now={now}
+    />
   );
   const label = sessionLabel(session, 'Open subagent');
   const sessionButton = id && (
@@ -110,7 +140,7 @@ function ActivityItem({
     const heading = (
       <>
         <WorkflowCallHeading call={call} />
-        {timestamp}
+        {callTiming}
       </>
     );
     return (
@@ -159,7 +189,7 @@ function ActivityItem({
             )}
           </>
         )}
-        {timestamp}
+        {callTiming}
       </>
     );
     return (
@@ -204,13 +234,6 @@ function ActivityItem({
   }
   if (tool || kind === 'thinking') {
     const toolName = toolDisplayName(chat?.tool, chat?.tool_server);
-    const toolState = tool
-      ? chat?.tool_failed
-        ? 'failed'
-        : kind === 'tool_call'
-          ? 'pending'
-          : 'succeeded'
-      : undefined;
     // Expanded tools already display their full arguments and output in the body.
     const context =
       tool &&
@@ -238,7 +261,7 @@ function ActivityItem({
             ) : (
               <span className="sf-step-preview">{thinking(singleLine(text))}</span>
             )}
-            {timestamp}
+            {tool && kind !== 'thinking' ? callTiming : timestamp}
           </DisclosureSummary>
           {sessionButton}
           {chat?.tool_args && <ToolArgumentsList args={chat.tool_args} />}
@@ -301,8 +324,10 @@ function ActivityItem({
         <div className="sf-message-meta">
           {promptStatus && <span className="sf-pill">{promptStatus}</span>}
           {showOutcome && <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>}
-          {text && <CopyButton message text={text} />}
-          {timestamp}
+          <OperationTiming
+            timestamp={row.created_at}
+            leading={text && <CopyButton message text={text} />}
+          />
         </div>
       </article>
     );
@@ -332,8 +357,10 @@ function ActivityItem({
             <span className="sf-pill">Partial</span>
           )}
           {showOutcome && <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>}
-          {text && <CopyButton message text={text} />}
-          {timestamp}
+          <OperationTiming
+            timestamp={row.created_at}
+            leading={text && <CopyButton message text={text} />}
+          />
         </div>
       </article>
     );
@@ -405,7 +432,7 @@ function ActivityItem({
         {!finished && row.outcome && (
           <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
         )}
-        <span className="sf-message-time">{timestamp}</span>
+        {timestamp}
       </div>
 
       {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
@@ -536,6 +563,17 @@ export function History({
     });
     return { rows: filtered, indices: map };
   }, [snapshot.task.kind, rawRows, rawIndices]);
+  // Only projected rows that can display an execution duration keep the clock active.
+  const hasPending = useMemo(
+    () =>
+      rows.some((row) =>
+        row.action
+          ? row.action.returned === undefined
+          : !row.completed_at && activityCallState(row) === 'pending',
+      ),
+    [rows],
+  );
+  const now = useLiveNow(hasPending);
   const subagentRoles = useMemo(() => {
     const roles: Record<string, string> = {};
     for (const session of snapshot.sessions) {
@@ -702,6 +740,7 @@ export function History({
                 onFile={onFile}
                 subagentRoles={subagentRoles}
                 activeTurn={Boolean(row.action && latestUnsettled.has(row.action.id))}
+                now={now}
               />
             )
           );

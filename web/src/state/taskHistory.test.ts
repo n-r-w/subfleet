@@ -153,6 +153,7 @@ it('folds a read result and accepts a same-cursor outcome correction', () => {
   const result = {
     ...call,
     cursor: 2,
+    created_at: '2026-01-01T00:00:10Z',
     kind: 'tool_result',
     chat: { attempt_id: 1, item_id: 'invoke', tool_id: 'one', tool_failed: true },
     workflow_call: { op: 'workflow_find', state: 'failed', error_text: 'Cannot search' },
@@ -166,6 +167,11 @@ it('folds a read result and accepts a same-cursor outcome correction', () => {
   });
   // Assert the result replaced stale failure but retained call context.
   expect(failed?.history.rows.first()?.chat?.tool_failed).toBe(true);
+  expect(succeeded?.history.rows.first()).toMatchObject({
+    created_at: call.created_at,
+    completed_at: result.created_at,
+  });
+  expect(state.history.rows.first()?.completed_at).toBeUndefined();
   expect(succeeded?.history.rows.first()?.chat).toMatchObject({
     tool_server: 'subfleet',
     tool_failed: false,
@@ -192,6 +198,16 @@ it('folds a read result and accepts a same-cursor outcome correction', () => {
   expect(replaced?.workflow_call).toEqual(terminalPage.history.rows.first()?.workflow_call);
   expect(replaced?.chat?.tool_subject).toBeUndefined();
   expect(replaced?.chat?.tool_args).toEqual({});
+  expect(terminalPage.history.rows.first()?.completed_at).toBeUndefined();
+
+  // Act with a correction explicitly omitting the previously recorded authoritative completion.
+  const completed_at = '2026-01-01T00:00:12Z';
+  const authoritative = appendActivity(state, { ...result, completed_at });
+  // Assert replay cannot replace the authoritative completion with the result's fallback time.
+  expect(
+    appendActivity(authoritative, { ...replacement, completed_at: undefined })?.history.rows.first()
+      ?.completed_at,
+  ).toBe(completed_at);
 });
 
 // Subagent turn completions fold into their matching start/send action while unmatched completions stay visible.

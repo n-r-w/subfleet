@@ -18,63 +18,6 @@ export function abbreviateHomePath(path: string, homePath?: string) {
 
 const PREVIEW_MAX_LENGTH = 500;
 
-export function formatTimestamp(iso?: string): string {
-  if (!iso) {
-    return '—';
-  }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
-  }
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
-}
-
-export function formatElapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-
-export function formatShortTime(iso?: string, now: Date = new Date()): string {
-  if (!iso) {
-    return '';
-  }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
-  }
-  const sameLocalDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-  if (sameLocalDay) {
-    return date.toLocaleTimeString(undefined, {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    });
-  }
-  const sameLocalYear = date.getFullYear() === now.getFullYear();
-  return date.toLocaleString(undefined, {
-    ...(sameLocalYear ? {} : { year: 'numeric' }),
-    month: 'short',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
-
 // Preserve the full preview for width-based clipping unless a caller requests a bound.
 export function singleLine(raw?: string) {
   return raw?.replace(/\s+/g, ' ').trim() ?? '';

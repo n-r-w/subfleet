@@ -349,6 +349,65 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
   expect(container).not.toHaveTextContent(/opaque-run|opaque-successor|run_id|revision|47/);
 });
 
+// A pending native call ticks until its completion stamp arrives; adjacent outcomes remain instantaneous.
+it('ticks pending transcript entries and freezes at the recorded completion', () => {
+  // Arrange a pending native tool and adjacent standalone outcome.
+  vi.useFakeTimers();
+  try {
+    const start = new Date(2026, 11, 21, 1, 21, 38);
+    vi.setSystemTime(start);
+    const tool = makeEntry(1, {
+      kind: 'tool',
+      tool_state: 'pending',
+      created_at: start.toISOString(),
+    });
+    const history = [
+      {
+        cursor: 9,
+        seq: 9,
+        prompt_number: 1,
+        kind: 'turn_finished',
+        created_at: start.toISOString(),
+        outcome: 'stopped' as const,
+      },
+    ];
+    // Act by rendering the pending tool and advancing its clock.
+    const { rerender } = render(
+      <TranscriptView
+        sessionId="sf-timing"
+        entries={[tool]}
+        history={history}
+        subagentRoles={{}}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(2000));
+    // Assert the duration ticks and both timestamps expose hover precision.
+    expect(screen.getByText('2s')).toBeVisible();
+    expect(screen.getAllByTitle('Dec 21, 01:21:38')).toHaveLength(2);
+    expect(screen.getByText('stopped').parentElement).not.toHaveTextContent('2s');
+    // Act by settling the call at the recorded finish time and advancing the clock again.
+    const completed = {
+      ...tool,
+      tool_state: 'succeeded' as const,
+      completed_at: new Date(start.getTime() + 1000).toISOString(),
+    };
+    rerender(
+      <TranscriptView
+        sessionId="sf-timing"
+        entries={[completed]}
+        history={history}
+        subagentRoles={{}}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(5000));
+    // Assert the settled duration reflects the actual finish rather than elapsed wall time.
+    expect(screen.getByText('1s')).toBeVisible();
+    expect(screen.queryByText('2s')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe('TranscriptView folding and auto-follow', () => {
   it('shows messages in full, folds activity and preserves manual toggles across live patches', () => {
     // Arrange prompt, answer, thinking, and tool entries.
@@ -605,7 +664,11 @@ describe('TranscriptView folding and auto-follow', () => {
         value: { writeText },
       });
 
-      const entry = makeEntry(1, { kind: 'prompt', text: 'Payload text' });
+      const entry = makeEntry(1, {
+        kind: 'prompt',
+        text: 'Payload text',
+        created_at: new Date(2026, 11, 21, 1, 21, 38).toISOString(),
+      });
       const { unmount } = render(
         <TranscriptView
           sessionId="sf-copy"
@@ -627,6 +690,8 @@ describe('TranscriptView folding and auto-follow', () => {
       ).toBeTruthy();
       expect(copyButton).toBeVisible();
       expect(timeEl).toBeVisible();
+      expect(timeEl).toHaveTextContent(/^01:21$/);
+      expect(timeEl).toHaveAttribute('title', 'Dec 21, 01:21:38');
 
       // Act click Copy, advance 1000ms, then click again so the reset timer must extend.
       await act(async () => {

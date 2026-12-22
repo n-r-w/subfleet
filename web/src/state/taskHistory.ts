@@ -133,6 +133,9 @@ function combine(previous: HistoryRow | undefined, row: Activity): HistoryRow {
     ...row,
     cursor: row.kind === 'turn_accepted' ? previous.cursor : row.cursor,
     created_at: previous.created_at,
+    // Live results without separate completion evidence still have their result stamp.
+    completed_at:
+      row.completed_at ?? (row.kind === 'tool_result' ? row.created_at : previous.completed_at),
     chat: {
       ...combineChat(previous.chat, row, replacedInput),
       text,
@@ -334,6 +337,7 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
         snapshot.timeline.set(index, {
           ...known,
           ...row,
+          completed_at: row.completed_at ?? known.completed_at,
           chat:
             known.chat && row.chat
               ? combineChat(known.chat, row, replacedInput)

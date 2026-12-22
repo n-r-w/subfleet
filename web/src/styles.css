@@ -3,6 +3,7 @@
 :root {
   color-scheme: dark;
   --sf-entity-workflow: #2dd4bf;
+  --sf-active-pulse: 1.8s ease-in-out infinite alternate;
   --sf-text-secondary: color-mix(in srgb, var(--sf-text) 45%, var(--sf-text-muted));
   --sf-font-sans:
     -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -226,11 +227,6 @@ pre {
 .sf-stop-status:empty {
   display: none;
 }
-.sf-row time {
-  margin-left: auto;
-  color: var(--sf-text-muted);
-  font-size: 11.5px;
-}
 .sf-side > header,
 .sf-review > header,
 .sf-task-head,
@@ -336,7 +332,7 @@ details[open] > summary > .sf-chevron,
   flex-wrap: nowrap;
 }
 .sf-card strong,
-.sf-card-meta span:not(.sf-pill),
+.sf-chat-context,
 .sf-group-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -361,12 +357,6 @@ details[open] > summary > .sf-chevron,
 [data-grouping="project"] > .sf-card-wrap {
   margin-inline-start: 16px;
 }
-:where(.sf-card-wrap) .sf-row time {
-  flex: none;
-  min-width: 24px;
-  text-align: end;
-  white-space: nowrap;
-}
 .sf-card-actions {
   position: absolute;
   inset-block-start: 2px;
@@ -374,25 +364,24 @@ details[open] > summary > .sf-chevron,
   opacity: 0;
   pointer-events: none;
 }
-:where(.sf-card-wrap:is(:hover, :focus-within, :has(.sf-card-actions[data-open]))) .sf-row time {
-  visibility: hidden;
-}
 .sf-card-wrap:is(:hover, :focus-within) .sf-card-actions,
 .sf-card-actions[data-open] {
   opacity: 1;
   pointer-events: auto;
 }
 @media (hover: none) {
-  :where(.sf-card-wrap) .sf-row time {
-    visibility: hidden;
-  }
   .sf-card-actions {
     opacity: 1;
     pointer-events: auto;
   }
 }
-.sf-card .sf-row {
+.sf-card .sf-row,
+.sf-session-select .sf-row {
   gap: 6px;
+}
+/* Reserve the title's trailing action space even when the menu button is hidden. */
+:where(.sf-card-wrap:has(.sf-card-actions)) .sf-card > .sf-row {
+  padding-inline-end: 24px;
 }
 .sf-card strong {
   font-weight: 500;
@@ -415,17 +404,18 @@ details[open] > summary > .sf-chevron,
   color: var(--sf-text-muted);
   font-size: 11.5px;
 }
+/* Match the title offset: 16px entity icon plus the 6px title gap. */
+.sf-card > :is(.sf-card-meta, .sf-card-time),
+.sf-session-card > :is(.sf-session-meta, .sf-item-path, .sf-card-time) {
+  padding-inline-start: 22px;
+}
 .sf-card-meta {
-  padding-inline-start: 20px;
   min-height: 18px;
   gap: 4px;
   white-space: nowrap;
 }
 .sf-card-meta .sf-pill {
   padding-inline: 3px;
-}
-:where(.sf-card-meta) .sf-session-stage {
-  flex-shrink: 2;
 }
 .sf-group {
   position: sticky;
@@ -1208,7 +1198,7 @@ details[open] > summary > .sf-chevron,
   z-index: 1;
 }
 .sf-session-meta {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 .sf-session-toggle {
   position: relative;
@@ -1241,9 +1231,6 @@ details[open] > summary > .sf-chevron,
 .sf-session-card:where(:hover) {
   background: var(--sf-surface-hover);
 }
-.sf-session-card .sf-row {
-  gap: 4px;
-}
 .sf-session-card .ant-tag {
   margin-inline-end: 0;
   padding-inline: 4px;
@@ -1260,7 +1247,7 @@ details[open] > summary > .sf-chevron,
 }
 @media (prefers-reduced-motion: no-preference) {
   .sf-running::before {
-    animation: sf-pulse 1.8s ease-in-out infinite alternate;
+    animation: sf-pulse var(--sf-active-pulse);
   }
 }
 @keyframes sf-pulse {
@@ -1274,19 +1261,24 @@ details[open] > summary > .sf-chevron,
   color: var(--sf-text-secondary);
 }
 .sf-session-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 80px;
+  min-width: 0;
   font-size: 11.5px;
   line-height: 1.35;
 }
-.sf-session-time {
-  display: flex;
-  align-items: center;
-  color: var(--sf-text-muted);
-  font: 11px var(--sf-font-mono);
-  gap: 4px;
+.sf-session-stage-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sf-session-time time {
-  margin-inline-end: auto;
+.sf-card-time {
+  color: var(--sf-text-muted);
+  font: 11px var(--sf-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1356,26 +1348,6 @@ details[open] > summary > .sf-chevron,
   text-overflow: ellipsis;
 }
 
-.sf-detail-dates {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  font-family: var(--sf-font-mono);
-  color: var(--sf-text-muted);
-}
-
-.sf-meta-key {
-  font-family: var(--sf-font-sans);
-  font-size: 11px;
-  color: var(--sf-text-muted);
-}
-
-.sf-meta-sep {
-  color: var(--sf-border);
-}
-
 .sf-detail-title-left strong {
   font-size: 14px;
   overflow: hidden;
@@ -1386,45 +1358,37 @@ details[open] > summary > .sf-chevron,
 .sf-detail-meta-strip {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 14px;
-  row-gap: 3px;
+  align-items: center;
+  gap: 3px 8px;
   font-size: 11.5px;
   line-height: 1.35;
 }
-
-.sf-meta-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
+.sf-detail-facts {
   min-width: 0;
+  color: var(--sf-text-muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
-
-.sf-meta-chip code {
-  font-size: 11.5px;
-  color: var(--sf-text);
+.sf-detail-facts time {
+  white-space: nowrap;
 }
-
-.sf-meta-chip-cwd {
-  max-width: 100%;
-}
-
-.sf-inline-link {
-  border: none;
+.sf-parent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--sf-border);
+  border-radius: 4px;
   background: transparent;
-  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+button.sf-parent-chip {
   color: var(--sf-accent);
   cursor: pointer;
-  font-family: inherit;
-  font-size: inherit;
 }
-
-.sf-inline-link:hover {
-  text-decoration: underline;
-}
-
-.sf-wrap-code {
-  word-break: break-all;
+button.sf-parent-chip:hover {
+  background: var(--sf-surface-hover);
 }
 
 .sf-transcript-wrapper {
@@ -1632,22 +1596,11 @@ details[open] > summary > .sf-chevron,
   min-width: 0;
 }
 
-.sf-entry-time {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  font-family: var(--sf-font-mono);
-  font-size: 11px;
-  color: var(--sf-text-muted);
-  flex-shrink: 0;
+.sf-entry-panel .sf-step.sf-row,
+.sf-entry-panel .sf-step > summary.sf-row {
+  padding-inline: 0;
 }
 
-.sf-message-time {
-  position: relative;
-  margin-left: auto;
-}
 .sf-entry-time .sf-message-copy.ant-btn {
   color: var(--sf-text-muted);
   opacity: 0.7;
