@@ -27,16 +27,40 @@ func TestCommandError(t *testing.T) {
 		recovery         string
 		nonEmptyRecovery bool
 	}{
-		{name: "generic", err: errors.New("device fault"), status: http.StatusInternalServerError, recovery: "", nonEmptyRecovery: false},
-		{name: "fenced", err: branch.ErrFenced, status: http.StatusConflict, recovery: "", nonEmptyRecovery: false},
-		{name: "archived", err: chat.ErrArchived, status: http.StatusConflict, recovery: "", nonEmptyRecovery: true},
-		{name: "actionable", err: CommandError{
-			Cause:    errors.New("permission denied"),
-			Field:    "path",
-			Recovery: recovery,
-			Conflict: false,
-			Current:  mo.None[chat.State](),
-		}, status: http.StatusBadRequest, recovery: recovery, nonEmptyRecovery: false},
+		{
+			name:             "generic",
+			err:              errors.New("device fault"),
+			status:           http.StatusInternalServerError,
+			recovery:         "",
+			nonEmptyRecovery: false,
+		},
+		{
+			name:             "fenced",
+			err:              branch.ErrFenced,
+			status:           http.StatusConflict,
+			recovery:         "",
+			nonEmptyRecovery: false,
+		},
+		{
+			name:             "archived",
+			err:              chat.ErrArchived,
+			status:           http.StatusConflict,
+			recovery:         "",
+			nonEmptyRecovery: true,
+		},
+		{
+			name: "actionable",
+			err: CommandError{
+				Cause:    errors.New("permission denied"),
+				Field:    "path",
+				Recovery: recovery,
+				Conflict: false,
+				Current:  mo.None[chat.State](),
+			},
+			status:           http.StatusBadRequest,
+			recovery:         recovery,
+			nonEmptyRecovery: false,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
