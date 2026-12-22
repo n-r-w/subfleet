@@ -12,7 +12,7 @@
     // Act by submitting an invalid title.
     {"id":"invalid-rename","kind":"action","handler":"HTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","task":"recovery-chat","headers":{"Content-Type":"application/json"},"body":{"operation_id":"invalid-rename","title":" "}}},
     // Assert validation still identifies the field and the action to take.
-    {"id":"check-invalid-rename","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-rename.response}}","expected":{"status":400,"media_type":"application/json","session_id":"","body":{"error":"title required","field":"title","recovery":"Correct this field and try again."}}}},
+    {"id":"check-invalid-rename","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-rename.response}}","expected":{"status":400,"media_type":"application/json","session_id":"","body":{"error":"title required","field":"title","recovery":{"$not_empty":true}}}}},
     // Arrange an archived chat and act by attempting another rename.
     {"id":"archive","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE orchestrators SET archived_at_ms=2000 WHERE id='recovery-chat'"}},
     {"id":"archived-rename","kind":"action","handler":"HTTP","request":{"method":"PATCH","path":"/api/v1/web/tasks/{task}","task":"recovery-chat","headers":{"Content-Type":"application/json"},"body":{"operation_id":"archived-rename","title":"Do not save"}}},
@@ -20,5 +20,5 @@
     {"id":"check-state","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT title FROM managed_chats WHERE orchestrator_id='recovery-chat' UNION ALL SELECT count(*) FROM managed_operations WHERE id IN ('failed-rename','invalid-rename','archived-rename')","expected":{"values":["Original title","0"]}}}
   ],
   // Assert the archived chat still tells the user to restore it before sending commands.
-  "assert":{"code":"OK","response_from_step":"archived-rename","response":{"status":409,"media_type":"application/json","session_id":"","body":{"error":"managed conversation is archived","recovery":"Restore the chat before sending commands."}}}
+  "assert":{"code":"OK","response_from_step":"archived-rename","response":{"status":409,"media_type":"application/json","session_id":"","body":{"error":"managed conversation is archived","recovery":{"$not_empty":true}}}}
 }

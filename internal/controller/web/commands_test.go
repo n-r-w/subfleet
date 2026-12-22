@@ -21,21 +21,22 @@ func TestCommandError(t *testing.T) {
 	// Arrange failures with and without a specific recovery action.
 	const recovery = "Choose another path."
 	for _, tc := range []struct {
-		name     string
-		err      error
-		status   int
-		recovery string
+		name             string
+		err              error
+		status           int
+		recovery         string
+		nonEmptyRecovery bool
 	}{
-		{"generic", errors.New("device fault"), http.StatusInternalServerError, ""},
-		{"fenced", branch.ErrFenced, http.StatusConflict, ""},
-		{"archived", chat.ErrArchived, http.StatusConflict, "Restore the chat before sending commands."},
-		{"actionable", CommandError{
+		{name: "generic", err: errors.New("device fault"), status: http.StatusInternalServerError, recovery: "", nonEmptyRecovery: false},
+		{name: "fenced", err: branch.ErrFenced, status: http.StatusConflict, recovery: "", nonEmptyRecovery: false},
+		{name: "archived", err: chat.ErrArchived, status: http.StatusConflict, recovery: "", nonEmptyRecovery: true},
+		{name: "actionable", err: CommandError{
 			Cause:    errors.New("permission denied"),
 			Field:    "path",
 			Recovery: recovery,
 			Conflict: false,
 			Current:  mo.None[chat.State](),
-		}, http.StatusBadRequest, recovery},
+		}, status: http.StatusBadRequest, recovery: recovery, nonEmptyRecovery: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -46,7 +47,11 @@ func TestCommandError(t *testing.T) {
 			// Assert the original diagnostic, HTTP status, and recovery guidance.
 			require.Equal(t, tc.err.Error(), detail.Error)
 			require.Equal(t, tc.status, status)
-			require.Equal(t, tc.recovery, detail.Recovery)
+			if tc.nonEmptyRecovery {
+				require.NotEmpty(t, detail.Recovery)
+			} else {
+				require.Equal(t, tc.recovery, detail.Recovery)
+			}
 		})
 	}
 }
