@@ -47,9 +47,13 @@ import { WaitHeading } from './WaitDetails';
 import { WorkflowCallBody, WorkflowCallHeading } from './WorkflowCallBody';
 import { WorkflowEventBody, WorkflowEventHeading } from './WorkflowEventBody';
 
+// Task facts and navigation shared by the timeline and its rows.
 interface Props {
+  /** Current bounded task window and metadata. */
   snapshot: TaskState;
+  /** Opens a subagent from the current task. */
   onSelect: (id: string) => void;
+  /** Opens a file backed by a grant from this stream. */
   onFile: (request: FileRequest) => void;
 }
 
@@ -117,7 +121,8 @@ function ActivityItem({
     () => chat?.file_links?.filter((l) => available.has(l.token)),
     [available, chat?.file_links],
   );
-  const source = { kind: 'task' as const, cursor: row.cursor, item: itemKey(row) };
+  const { cursor } = row;
+  const source = useMemo(() => ({ kind: 'task' as const, cursor, item: key }), [cursor, key]);
   const open = onFile;
   const argLinks =
     chat?.tool_arg_links &&
@@ -422,11 +427,19 @@ export type HistoryPositions = Map<
   { key: string; offset: number; state?: StateSnapshot; index?: number }
 >;
 
-export type PendingMessage = { text: string; images: Attachment[] };
+// Composer content rendered while the durable prompt is not yet visible.
+export type PendingMessage = {
+  /** Submitted prose, if any. */
+  text: string;
+  /** Submitted images, in composer order. */
+  images: Attachment[];
+};
 
 // The footer receives only the pending message from the attached timeline.
 interface TimelineContext {
+  /** Owner of the pending attachments. */
   taskId: string;
+  /** Local message visible at the attached tail, if present. */
   pendingMessage?: PendingMessage;
 }
 
@@ -482,24 +495,39 @@ export function History({
   expandedMembers,
   visible = true,
 }: Props & {
+  /** Whether another older page exists. */
   hasMore: boolean;
+  /** Activity state of the earlier-page control. */
   loadingOlder: boolean;
+  /** Prepends one page. */
   loadOlder: () => void | Promise<void>;
+  /** Appends one page to a detached window. */
   loadNewer?: () => void | Promise<void>;
+  /** Opens the oldest window. */
   jumpTop?: () => void | Promise<void>;
+  /** Returns directly to the live tail. */
   jumpLatest?: () => void | Promise<void>;
+  /** Whether any paging operation is running. */
   pagingBusy?: boolean;
+  /** Latest navigation failure. */
   pagingError?: Error;
+  /** Reports the cursor of the newest visible member. */
   setVisibleEnd?: (cursor: number) => void;
+  /** Opens at the head when there is no saved position. */
   startAtTop?: boolean;
+  /** Reading positions retained across view switches. */
   positions: HistoryPositions;
+  /** Parent-owned handle for imperative scroll navigation. */
   list: RefObject<VirtuosoHandle | null>;
-  // Follow intent is independent of transient list measurements.
+  /** Follow intent independent of transient list measurements. */
   following: boolean;
+  /** Persists a change in follow intent. */
   setFollowing: (value: boolean) => void;
+  /** Submitted message not yet in the durable timeline. */
   pendingMessage?: PendingMessage;
   /** Full membership of the stream's expanded groups. */
   expandedMembers?: Set<string>;
+  /** Whether paging controls may react to viewport input. */
   visible?: boolean;
 }) {
   const id = snapshot.task.id;
@@ -558,15 +586,8 @@ export function History({
   );
   const { rows: rendered, toggle } = useStepGroups(items, classify, expandedMembers);
   const [saved] = useState(() => positions.get(id));
-  const keys = useMemo(() => rendered.map(({ key }) => key), [rendered]);
-  const indices = useMemo(() => new Map(keys.map((key, index) => [key, index])), [keys]);
-  const firstItemIndex = useStreamIndex(indices, keys);
-  const anchor = saved
-    ? (indices.get(saved.key) ??
-      rendered.findIndex(
-        (row) => row.kind === 'group-header' && row.members.some((item) => item.key === saved.key),
-      ))
-    : -1;
+  const { origin: firstItemIndex, indices } = useStreamIndex(rendered);
+  const anchor = saved ? (indices.get(saved.key) ?? -1) : -1;
   const at = (index: number) => rendered[index - firstItemIndex];
   const viewport = useRef<HTMLElement | null>(null);
   const nav = useStreamScroll(
@@ -609,8 +630,8 @@ export function History({
       measure();
     });
   }, [list, measure]);
-  const latest = useRef(indices);
-  latest.current = indices;
+  const latest = useRef({ indices, rendered });
+  latest.current = { indices, rendered };
   const lastRow = rows.last();
   const tailKey = `${lastRow ? itemKey(lastRow) : ''}:${lastRow?.chat?.text?.length ?? 0}:${pendingMessage?.text ?? ''}:${pendingMessage?.images.length ?? 0}`;
   const prevTailKey = useRef(tailKey);
@@ -625,7 +646,7 @@ export function History({
       if (reading)
         list.current?.getState((state) => {
           reading.state = state;
-          reading.index = latest.current.get(reading.key);
+          reading.index = latest.current.indices.get(reading.key);
         });
     },
     [positions, id, list],
@@ -668,7 +689,9 @@ export function History({
       if (following) return followTail();
       const reading = positions.get(id);
       if (!reading) return;
-      const row = items().find((item) => item.dataset.anchor === reading.key);
+      const index = latest.current.indices.get(reading.key);
+      const key = index === undefined ? undefined : latest.current.rendered[index]?.item.key;
+      const row = items().findLast((item) => item.dataset.anchor === key);
       if (row && reading.offset >= row.offsetHeight) {
         el.scrollTop -= reading.offset - Math.max(0, row.offsetHeight - 18);
       }
@@ -724,7 +747,7 @@ export function History({
           if (!item) return null;
           if (item.kind === 'group-header')
             return (
-              <div className="sf-step-group-header" data-anchor={item.key}>
+              <div className="sf-step-group-header" data-anchor={item.item.key}>
                 <StepGroupRow
                   steps={item.steps}
                   expanded={item.expanded}

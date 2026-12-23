@@ -151,14 +151,20 @@ describe('TopBar reload config and status indicators', () => {
     });
   });
 
+  // A disconnected Workbench offers reconnect rather than a live-only reload.
   it('replaces Live in place and disables reload when disconnected', () => {
+    // Arrange a reconnect handler and render the disconnected toolbar.
     const onReconnect = vi.fn();
     renderTopBar(vi.fn(), { connectionState: 'disconnected', onReconnect });
+
+    // Assert a quiet disconnected state with reload disabled.
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('button', { name: /reload config/i })).toBeDisabled();
     expect(screen.getByAltText('Subfleet')).toHaveAttribute('src', '/favicon.svg');
-    const reconnectBtn = screen.getByRole('button', { name: /reconnect/i });
-    fireEvent.click(reconnectBtn);
+    // Act by clicking the connection action.
+    fireEvent.click(screen.getByRole('button', { name: /reconnect/i }));
+
+    // Assert it requests a reconnect.
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 });

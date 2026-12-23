@@ -56,11 +56,9 @@ describe('SessionsPane', () => {
     const items = within(screen.getByRole('list')).getAllByRole('listitem');
     expect(items).toHaveLength(3);
     for (const item of items) expect(item.querySelector('[data-entity="subagent"]')).toBeVisible();
-    expect(items[0]).toHaveTextContent(/^coder/);
-    expect(items[0]?.querySelector('svg[data-entity="subagent"]')).toHaveAttribute(
-      'data-call-state',
-      'succeeded',
-    );
+    const completed = within(items[0] as HTMLElement);
+    expect(completed.getByRole('button', { name: /coder/ })).toBeVisible();
+    expect(completed.getByRole('img', { name: 'Subagent: succeeded' })).toBeVisible();
     expect(items[0]).not.toHaveTextContent(/completed|idle|sf-1|by orchestrator|\/repo/);
     expect(screen.queryByText(/orch-1/)).toBeNull();
 
@@ -136,7 +134,7 @@ describe('SessionsPane', () => {
     ).toHaveClass('sf-nested');
     fireEvent.mouseDown(status);
     fireEvent.click(screen.getByRole('option', { name: 'Failed' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+    fireEvent.click(screen.getByRole('button', { name: /Analyze/ }));
     expect(select).toHaveBeenCalledWith('sf-3');
     expect(screen.queryByText('Scout')).toBeNull();
   });
@@ -306,7 +304,7 @@ describe('SessionsPane', () => {
     );
 
     // Act by pressing the first card while sf-1 completes and would sort below sf-2.
-    const firstButton = screen.getByRole('button', { name: 'First agent' });
+    const firstButton = screen.getByRole('button', { name: /First agent/ });
     fireEvent.pointerDown(firstButton, { button: 0 });
     rerender(
       <SessionsPane

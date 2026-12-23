@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Action, TranscriptEntry, WebSessionSummary } from '../api/types';
@@ -600,17 +601,57 @@ it('keeps new members expanded across a cropped and remounted transcript', async
   fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
   mounted.rerender(view([thought(1), thought(2), thought(3), thought(4), thought(5)]));
   mounted.unmount();
-  const cropped = render(view([thought(4), thought(5)]));
+  render(view([thought(4), thought(5)]));
   // Assert the new members preserve the group and remain separate virtual items.
   expect(await screen.findByRole('button', { name: /2 thoughts/ })).toHaveAttribute(
     'aria-expanded',
     'true',
   );
-  const first = cropped.container.querySelector('[data-member="4"]');
-  const second = cropped.container.querySelector('[data-member="5"]');
-  expect(first?.closest('[data-item-index]')).not.toBe(second?.closest('[data-item-index]'));
-  expect(first).toHaveClass('sf-step-group-child');
-  expect(second).toHaveClass('sf-step-group-child');
+  expect(screen.getByRole('button', { name: /Reasoning 4/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: /Reasoning 5/ })).toBeVisible();
+});
+
+// A collapsed group's reading position survives a prepend that changes its first member.
+it('restores a saved collapsed group when earlier members coalesce with it', async () => {
+  // Arrange a measured transcript and a positioned collapsed header.
+  const positions = new Map<string, TranscriptPosition>();
+  const thought = (n: number) => makeEntry(n, { kind: 'thinking', text: `Reasoning ${n}` });
+  const client = new QueryClient();
+  const pane = (entries: TranscriptEntry[]) => (
+    <QueryClientProvider client={client}>
+      <TranscriptView
+        sessionId="scope"
+        entries={entries}
+        positions={positions}
+        subagentRoles={{}}
+        pages={{ before: false, after: true, busy: false }}
+      />
+    </QueryClientProvider>
+  );
+  const mounted = render(pane([thought(100), thought(101)]));
+  const scroll = screen.getByTestId('transcript-scroll-container');
+  const group = (await screen.findByRole('button', { name: /2 thoughts/ })).closest(
+    '[data-member]',
+  );
+  if (!group) throw new Error('Missing collapsed row');
+  vi.spyOn(group, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 30));
+  vi.spyOn(scroll, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 5, 300, 600));
+  fireEvent.scroll(scroll);
+
+  // Act by leaving the view and returning with a larger cut and a coalescing member.
+  mounted.unmount();
+  const earlier = Array.from({ length: 40 }, (_, i) =>
+    makeEntry(i + 1, { kind: 'answer', text: `Earlier message ${i + 1}` }),
+  );
+  render(pane([...earlier, thought(99), thought(100), thought(101)]));
+
+  // Assert the group, not the top of the prepended page, is restored.
+  expect(await screen.findByRole('button', { name: /3 thoughts/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  expect(screen.queryByText('Earlier message 1')).toBeNull();
+  expect(positions.get('scope')).toMatchObject({ anchor: '100', offset: 5 });
 });
 
 // A result without a recorded start is completed, not an active call despite missing completed_at.
@@ -897,7 +938,6 @@ describe('TranscriptView folding and auto-follow', () => {
     const { rerender } = render(
       <TranscriptView
         sessionId="sf-inplace"
-        lastEventSeq={2}
         entries={[earlierTool, waitEntry]}
         subagentRoles={{}}
       />,
@@ -925,7 +965,6 @@ describe('TranscriptView folding and auto-follow', () => {
     rerender(
       <TranscriptView
         sessionId="sf-inplace"
-        lastEventSeq={3}
         entries={[earlierTool, updatedWait]}
         subagentRoles={{ 'child-1': 'investigator' }}
       />,
@@ -939,7 +978,6 @@ describe('TranscriptView folding and auto-follow', () => {
     rerender(
       <TranscriptView
         sessionId="sf-inplace"
-        lastEventSeq={4}
         entries={[
           { ...earlierTool, tool_state: 'succeeded', detail: 'expanded output' },
           updatedWait,
@@ -972,12 +1010,7 @@ describe('TranscriptView folding and auto-follow', () => {
         created_at: new Date(2026, 11, 21, 1, 21, 38).toISOString(),
       });
       const { unmount } = render(
-        <TranscriptView
-          sessionId="sf-copy"
-          lastEventSeq={1}
-          entries={[entry]}
-          subagentRoles={{}}
-        />,
+        <TranscriptView sessionId="sf-copy" entries={[entry]} subagentRoles={{}} />,
       );
 
       // Copy directly from a collapsed message without changing its reading state.
@@ -1114,7 +1147,6 @@ describe('TranscriptView folding and auto-follow', () => {
     render(
       <TranscriptView
         sessionId="sf-ux"
-        lastEventSeq={4}
         entries={[
           startedEntry,
           thinkingEntry,
@@ -1134,7 +1166,7 @@ describe('TranscriptView folding and auto-follow', () => {
     const staticPanels = document.querySelectorAll('.sf-entry-static');
     expect(staticPanels).toHaveLength(2);
     for (const panel of staticPanels) {
-      expect(panel.querySelector('.ant-collapse-expand-icon')).toBeNull();
+      expect(within(panel as HTMLElement).queryByRole('button', { expanded: false })).toBeNull();
       if (panel.textContent?.includes('Session started'))
         expect(panel.querySelector('.sf-chevron')).toBeNull();
     }

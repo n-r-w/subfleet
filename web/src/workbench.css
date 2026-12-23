@@ -311,14 +311,28 @@
   scrollbar-gutter: stable;
 }
 .sf-diff-head strong {
+  display: flex;
   font-family: var(--sf-font-mono);
   font-size: 12.5px;
 }
+.sf-diff-directory,
+.sf-diff-filename {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-diff-directory {
+  flex: 0 8 auto;
+}
+.sf-diff-filename {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
 .sf-pill.sf-diff-branch {
   display: block;
-  flex: 0 1 auto;
+  flex: 0 8 auto;
   min-width: 0;
-  max-width: 60%;
+  max-width: 35%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -504,7 +518,7 @@
   margin-inline-start: 11px;
   padding-inline-start: 12px;
 }
-.sf-step[open] > :not(summary, .sf-code-error) {
+.sf-step[open] > :not(summary) {
   border-inline-start: 2px solid var(--sf-border);
   color: var(--sf-text);
 }

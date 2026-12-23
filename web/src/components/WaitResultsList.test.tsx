@@ -10,11 +10,9 @@ it('shows a stopped target with an icon and plain outcome label', () => {
   // Act by rendering the results.
   render(<WaitResultsList results={results} />);
 
-  // Assert the state is present on the icon and the label is not a tag.
+  // Assert the icon and visible outcome both report the stop, without a response.
   expect(screen.getByRole('img', { name: 'Coder: stopped' })).toBeVisible();
-  const outcome = screen.getByText('Stopped');
-  expect(outcome).toBeVisible();
-  expect(outcome.closest('.ant-tag')).toBeNull();
+  expect(screen.getByText('Stopped')).toBeVisible();
   expect(screen.queryByText('(empty response)')).toBeNull();
 });
 

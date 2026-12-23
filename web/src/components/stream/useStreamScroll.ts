@@ -10,7 +10,7 @@ const SCROLL_INPUT_MS = 250;
 const MEASURED_ITEM = '[data-known-size]:not([data-known-size="0"])';
 
 // Geometry is measured at the scroll viewport, not at an overscanned virtual row.
-export interface StreamGeometry {
+interface StreamGeometry {
   /** Offset into the currently loaded window. */
   scrollTop: number;
   /** Full physical height of the loaded window. */

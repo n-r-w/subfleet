@@ -93,7 +93,7 @@ export function attachTask(state: TaskState | undefined, page: TaskSnapshot, seq
   const pending = state?.handoff ?? [];
   const installed = taskState(page, state);
   const cursor = Math.max(page.cursor, state?.transportCursor ?? 0);
-  const atCut = {
+  const atCut: TaskState = {
     ...installed,
     ...(state ? overlayTask(state, page, seq) : { metadataSeq: seq }),
     timeline: installed.timeline,
@@ -107,9 +107,6 @@ export function attachTask(state: TaskState | undefined, page: TaskSnapshot, seq
     revalidateEnd: undefined,
     transportCursor: page.cursor,
   };
-  const replayed = pending.reduce(
-    (acc, row) => appendActivity(acc, row) ?? acc,
-    atCut as TaskState,
-  );
+  const replayed = pending.reduce((acc, row) => appendActivity(acc, row) ?? acc, atCut);
   return { ...replayed, transportCursor: cursor };
 }

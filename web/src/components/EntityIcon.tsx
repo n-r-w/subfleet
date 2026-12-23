@@ -16,12 +16,13 @@ export function sessionCallState(status: string, outcome?: string): CallIconStat
   return settledCallState(outcome === 'stopped' || status !== 'error' ? outcome : 'failed');
 }
 
-// Maps a chat or task status label to an icon badge state (non-baseline states stay clean).
-export function chatCallState(status: string): CallIconState | undefined {
+// Maps a chat status and retained outcome to a badge, giving current work and failure precedence.
+export function chatCallState(status: string, outcome?: string): CallIconState | undefined {
   const normalized = status.toLowerCase();
-  if (normalized === 'working' || normalized === 'starting') return 'pending';
+  if (normalized === 'working' || normalized === 'starting' || normalized === 'active')
+    return 'pending';
   if (normalized === 'failed' || normalized === 'error') return 'failed';
-  if (normalized === 'stopped') return normalized;
+  if (normalized === 'stopped' || outcome === 'stopped') return 'stopped';
   return undefined;
 }
 
@@ -32,6 +33,9 @@ const callStateLabels: Record<CallIconState, string> = {
   failed: 'failed',
   stopped: 'stopped',
 };
+
+// Pending chats describe work, rather than a running subagent.
+const workingChatLabel = 'working';
 
 // Base 24x24 vector paths for each entity icon kind.
 const shapes = {
@@ -143,9 +147,13 @@ export function EntityIcon({
   'data-state': state,
 }: EntityIconProps) {
   const maskId = useId();
-  // Chat icons already receive the exact status as title; entity nouns append the call state.
+  // Explicit chat titles already name the status; other titles name the entity.
   const label =
-    title && callState && kind !== 'chat' ? `${title}: ${callStateLabels[callState]}` : title;
+    callState && !(title && kind === 'chat')
+      ? `${title || kind[0]?.toUpperCase() + kind.slice(1)}: ${
+          kind === 'chat' && callState === 'pending' ? workingChatLabel : callStateLabels[callState]
+        }`
+      : title;
   const badge = callState ? callStateBadges[callState] : undefined;
   return (
     <svg

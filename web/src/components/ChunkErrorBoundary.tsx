@@ -10,8 +10,10 @@ const SPINNER_DELAY_MS = 150;
 
 // ChunkErrorBoundaryProps keeps caller-owned navigation available in the recovery state.
 interface ChunkErrorBoundaryProps {
-  /** Navigation out of the unavailable viewer. */
-  navigation: ReactNode;
+  /** Navigation out of the unavailable viewer, if owned by this boundary. */
+  navigation?: ReactNode;
+  /** Recovery title for viewers that do not use the File Viewer copy. */
+  errorTitle?: string;
   /** The lazy viewer subtree, including its Suspense boundary. */
   children: ReactNode;
 }
@@ -44,7 +46,7 @@ export class ChunkErrorBoundary extends Component<
         <div className="sf-empty-pad">
           <Alert
             type="error"
-            title={VIEWER_LOAD_ERROR}
+            title={this.props.errorTitle ?? VIEWER_LOAD_ERROR}
             action={<Button onClick={() => location.reload()}>{RELOAD_PAGE}</Button>}
           />
         </div>

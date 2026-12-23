@@ -1,6 +1,15 @@
 import { LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Spin } from 'antd';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ApiError, fetchChanges, fetchDiff } from '../api/client';
+import type { Changes, Diff } from '../api/types';
+import type { TaskState } from '../state/taskHistory';
+import type { ThemeMode } from '../state/theme';
+import type { Review } from '../state/useReview';
+import { abbreviateHomePath } from '../utils/format';
+import { ChunkErrorBoundary } from './ChunkErrorBoundary';
+import { DisclosureSummary } from './Disclosure';
 import { IconButton, ViewHeader } from './ui/ViewHeader';
 
 // Diff paging describes the file action, never a pane transition.
@@ -11,15 +20,10 @@ const refreshDiffLabel = 'Refresh diff';
 // Branch label for a checkout with no named branch.
 const detachedBranchLabel = 'Detached HEAD';
 
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ApiError, fetchChanges, fetchDiff } from '../api/client';
-import type { Changes, Diff } from '../api/types';
-import type { TaskState } from '../state/taskHistory';
-import type { ThemeMode } from '../state/theme';
-import type { Review } from '../state/useReview';
-import { abbreviateHomePath } from '../utils/format';
-import { DisclosureSummary } from './Disclosure';
+// Recovery copy for a failed deferred diff renderer.
+const diffLoadError = 'The diff preview could not be loaded.';
 
+// Loads the patch renderer only for textual hunks.
 const PatchDiff = lazy(() =>
   import('@pierre/diffs/react').then(({ PatchDiff }) => ({ default: PatchDiff })),
 );
@@ -305,6 +309,7 @@ export function ChangeList({
   );
 }
 
+// Renders the available patch layers without replacing file navigation on failure.
 function Patch({ diff, theme }: { diff: Diff; theme: ThemeMode }) {
   const { file } = diff;
   const both = !!diff.index && !!diff.worktree;
@@ -356,6 +361,7 @@ function Patch({ diff, theme }: { diff: Diff; theme: ThemeMode }) {
   );
 }
 
+// Keeps file navigation outside the deferred patch renderer.
 export function DiffView({
   task,
   session,
@@ -365,6 +371,7 @@ export function DiffView({
   back,
 }: Props & { task: string; theme: ThemeMode; back?: () => void }) {
   const { path, root } = review;
+  const basenameStart = (path?.lastIndexOf('/') ?? -1) + 1;
   const { data, error, refetch } = checkout;
   const files = data?.files ?? [];
   const index = files.findIndex((file) => file.path === path);
@@ -401,7 +408,12 @@ export function DiffView({
         onBack={back}
         heading={
           <>
-            <strong title={`${root}/${path}`}>{path}</strong>
+            <strong title={`${root}/${path}`}>
+              {!!basenameStart && (
+                <span className="sf-diff-directory">{path?.slice(0, basenameStart)}</span>
+              )}
+              <span className="sf-diff-filename">{path?.slice(basenameStart)}</span>
+            </strong>
             {branch && (
               <span className="sf-pill sf-diff-branch" title={branch}>
                 {branch}
@@ -440,7 +452,9 @@ export function DiffView({
         ) : query.error ? (
           <Problem error={query.error} />
         ) : query.data ? (
-          <Patch diff={query.data} theme={theme} />
+          <ChunkErrorBoundary errorTitle={diffLoadError}>
+            <Patch diff={query.data} theme={theme} />
+          </ChunkErrorBoundary>
         ) : (
           <Spin />
         )}

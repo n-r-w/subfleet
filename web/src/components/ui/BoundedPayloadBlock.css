@@ -11,15 +11,6 @@
   padding-inline: 8px 4px;
   color: var(--sf-text-muted);
 }
-.sf-payload-copy.ant-btn {
-  width: 26px;
-  height: 26px;
-  color: var(--sf-text-muted);
-}
-.sf-payload-copy.ant-btn:hover {
-  background: var(--sf-surface-hover);
-  color: var(--sf-text);
-}
 .sf-payload-viewport {
   position: relative;
 }

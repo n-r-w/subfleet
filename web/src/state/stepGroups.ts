@@ -11,7 +11,7 @@ export type Step = {
 };
 
 // A rendered row or an aggregate header, with individually virtualized children.
-export type StreamItem<T> =
+type StreamItem<T> =
   | { kind: 'item' | 'group-child'; key: string; item: T }
   | { kind: 'group-header'; key: string; item: T; members: T[]; steps: Step[]; expanded: boolean };
 

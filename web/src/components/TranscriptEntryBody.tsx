@@ -18,6 +18,7 @@ import { BoundedPayloadBlock } from './ui/BoundedPayloadBlock';
 import { WorkflowCallBody } from './WorkflowCallBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
+// Renders sanitized Markdown and keeps file navigation bound to its source row.
 export function Answer({
   text,
   links,
@@ -67,18 +68,24 @@ export function Answer({
   return <div ref={markdownRef} className="sf-markdown" />;
 }
 
-export interface TranscriptEntryBodyProps {
+// Inputs for rendering one transcript body with optional grant navigation.
+interface TranscriptEntryBodyProps {
+  /** Native entry and its currently available file grants. */
   entry: TranscriptEntry;
+  /** Opens a file with the exact source identity. */
   onOpenFile?: OpenFile;
+  /** Display roles keyed by local subagent ID. */
   subagentRoles: Record<string, string>;
 }
 
+// Presents a native entry as prose, a structured call, or a plain diagnostic.
 export function TranscriptEntryBody({
   entry,
   subagentRoles,
   onOpenFile,
 }: TranscriptEntryBodyProps) {
-  const source: FileSource = { kind: 'session', cursor: entry.index, slot: entry.slot ?? 0 };
+  const { index: cursor, slot = 0 } = entry;
+  const source = useMemo<FileSource>(() => ({ kind: 'session', cursor, slot }), [cursor, slot]);
   if (entry.kind === 'answer') {
     return (
       <div className="sf-entry-body">

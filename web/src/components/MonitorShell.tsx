@@ -16,7 +16,6 @@ import { useTask } from '../state/useTask';
 import { useWebStream } from '../state/useWebStream';
 import type { Workbench } from '../state/useWorkbench';
 import { useWorkbench } from '../state/useWorkbench';
-import { stoppedChat } from '../utils/format';
 import { ChangeList, DiffView, useBranches, useCheckout } from './Changes';
 import { Chats } from './Chats';
 import { FileViewerDrawer } from './fileviewer/FileViewerDrawer';
@@ -194,9 +193,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     }
     const predicate = ({ queryKey: [family, key] }: { queryKey: readonly unknown[] }) =>
       typeof key === 'string' &&
-      (family === 'sessionDetail'
+      (family === 'sessionDetail' || family === 'sessionPage'
         ? sessions.has(key)
-        : (family === 'task' || family === 'earlier' || family === 'stopScope') &&
+        : (family === 'task' || family === 'taskPage' || family === 'stopScope') &&
           deleted.has(key));
     void queryClient.cancelQueries({ predicate });
     queryClient.removeQueries({ predicate });
@@ -346,7 +345,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           sessionId={sessionDetail.session.id}
           sessionActive={sessionDetail.session.status === 'running'}
           expandedMembers={sessionGroup?.members}
-          lastEventSeq={sessionDetail.last_event_seq}
           entries={visibleEntries}
           activeTurn={sessionDetail.active_turn}
           pages={{
@@ -406,7 +404,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             visible={chats.visible}
             chatList={chatList}
             lifecycle={lifecycle}
-            selectedStopped={stoppedChat(snapshot?.chat)}
             branch={branch}
             launch={<Launch homePath={homePath} work={work} dismiss={dismiss} />}
             selected={id}

@@ -3,7 +3,12 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fetchSessionDetail } from '../api/client';
-import type { SessionDetailResponse, TaskSnapshot, WebSessionDetail } from '../api/types';
+import type {
+  SessionDetailResponse,
+  TaskSnapshot,
+  TranscriptEntry,
+  WebSessionDetail,
+} from '../api/types';
 import { detail } from '../test/shell';
 import { transcriptHistory } from '../test/transcript';
 import { nextReadSequence } from './readSequence';
@@ -31,7 +36,7 @@ function fact(index: number, text = `answer ${index}`) {
 // Build a server snapshot with a fixed session identity and an independent metadata watermark.
 function page(
   transcript: number,
-  rows: ReturnType<typeof fact>[],
+  rows: TranscriptEntry[],
   hasBefore = false,
 ): SessionDetailResponse {
   const session = {
@@ -195,6 +200,84 @@ it.each(['overlapping tail', 'forward reattachment'])(
     }
   },
 );
+
+// Rerendering a settled detached viewport does not authorize a read on every live cursor.
+it('keeps stationary detached spans quiet until navigation, pending work or recovery', async () => {
+  // Arrange a detached window with two settled rows and one visible-on-demand pending call.
+  const pending = { ...fact(3), kind: 'tool' as const, tool_state: 'pending' as const };
+  const detached = { ...page(10, [fact(1), fact(2), pending]), has_after: true };
+  vi.mocked(fetchSessionDetail).mockImplementation(async (_id, params) =>
+    params.before
+      ? {
+          ...page(
+            13,
+            [fact(1), fact(2), pending].filter((row) => row.index < (params.before ?? 0)),
+          ),
+          has_after: true,
+        }
+      : detached,
+  );
+  const { result, rerender } = harness();
+  await waitFor(() => expect(result.current.sessionDetail).toBeDefined());
+  act(() => result.current.setViewport(1, 1, false));
+  vi.mocked(fetchSessionDetail).mockClear();
+
+  // Act and assert: live advances re-report the same range without reading it.
+  for (const cursor of [11, 12]) {
+    rerender({ task: summary(page(cursor, [])) });
+    await waitFor(() =>
+      expect(result.current.sessionDetail?.session.transcript_cursor).toBe(cursor),
+    );
+    await act(async () => result.current.setViewport(1, 1, false));
+    expect(fetchSessionDetail).not.toHaveBeenCalled();
+  }
+
+  // Arrange a recovery read still in flight for row 1.
+  const recovery = holdPage();
+  vi.mocked(fetchSessionDetail).mockImplementationOnce(() => recovery.pending);
+  act(() => {
+    void result.current.sessionDetailQuery.refetch();
+  });
+
+  // Act by entering a different dirty row before the recovery read finishes.
+  act(() => result.current.setViewport(2, 2, false));
+  expect(fetchSessionDetail).toHaveBeenCalledTimes(1);
+  await act(async () => recovery.release(page(13, [fact(1)])));
+
+  // Assert the newly visible range gets one bounded read after recovery.
+  await waitFor(() => expect(fetchSessionDetail).toHaveBeenCalledTimes(2));
+  expect(fetchSessionDetail).toHaveBeenLastCalledWith(
+    's',
+    { limit: 50, before: 3 },
+    expect.any(AbortSignal),
+  );
+  await waitFor(() => expect(result.current.sessionDetailQuery.isFetching).toBe(false));
+
+  // Act and assert: pending work refreshes even if the visible range stays unchanged.
+  act(() => result.current.setViewport(3, 3, false));
+  await waitFor(() => expect(result.current.sessionDetailQuery.isFetching).toBe(false));
+  vi.mocked(fetchSessionDetail).mockClear();
+  rerender({ task: summary(page(14, [])) });
+  await waitFor(() =>
+    expect(fetchSessionDetail).toHaveBeenCalledExactlyOnceWith(
+      's',
+      { limit: 50, before: 4 },
+      expect.any(AbortSignal),
+    ),
+  );
+  await waitFor(() => expect(result.current.sessionDetailQuery.isFetching).toBe(false));
+
+  // Act and assert: a direct refetch still revalidates the detached viewport.
+  vi.mocked(fetchSessionDetail).mockClear();
+  await act(async () => {
+    await result.current.sessionDetailQuery.refetch();
+  });
+  expect(fetchSessionDetail).toHaveBeenCalledExactlyOnceWith(
+    's',
+    { limit: 50, before: 4 },
+    expect.any(AbortSignal),
+  );
+});
 
 // Allow navigation and viewport changes while a live response is still in flight.
 function holdPage() {

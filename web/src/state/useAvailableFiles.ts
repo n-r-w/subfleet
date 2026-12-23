@@ -6,6 +6,7 @@ import { FileGrantEpoch } from './fileGrantEpoch';
 // Keep repeated query parameters below common request-line limits.
 const BATCH_SIZE = 128;
 
+// Checks mounted grants in bounded batches and reports missing tokens once per pass.
 export function useAvailableFiles(
   links: TranscriptFileLink[] | undefined,
   onMissing?: (signal: AbortSignal, missing: ReadonlySet<string>) => Promise<void>,
@@ -42,33 +43,50 @@ export function useAvailableFiles(
       (token) =>
         active.get(token)?.count !== counts.get(token) || active.get(token)?.epoch !== epoch,
     );
+    if (!fresh.length) return;
+    const request = new AbortController();
+    const batches = [];
     for (let i = 0; i < fresh.length; i += BATCH_SIZE) {
       const batch = fresh.slice(i, i + BATCH_SIZE);
-      const request = new AbortController();
       for (const token of batch)
         active.set(token, { count: counts.get(token) ?? 0, request, epoch });
-      fetchAvailableFiles(batch, request.signal)
-        .then((found) => {
-          const current = batch.filter((token) => active.get(token)?.request === request);
-          if (!current.length) return;
-          const confirmed = new Set(found);
-          setAvailable((previous) => {
-            const next = new Set(previous);
-            for (const token of current) {
-              if (confirmed.has(token)) next.add(token);
-              else next.delete(token);
+      batches.push(
+        fetchAvailableFiles(batch, request.signal)
+          .then((found) => {
+            const current = batch.filter((token) => active.get(token)?.request === request);
+            if (!current.length) return [];
+            const confirmed = new Set(found);
+            setAvailable((previous) => {
+              const next = new Set(previous);
+              for (const token of current) {
+                if (confirmed.has(token)) next.add(token);
+                else next.delete(token);
+              }
+              return next;
+            });
+            return current.filter((token) => !confirmed.has(token));
+          })
+          .catch(() => {
+            for (const token of batch) {
+              if (active.get(token)?.request === request) active.delete(token);
             }
-            return next;
-          });
-          const missing = new Set(current.filter((token) => !confirmed.has(token)));
-          if (missing.size) return onMissing?.(request.signal, missing);
-        })
-        .catch(() => {
-          for (const token of batch) {
-            if (active.get(token)?.request === request) active.delete(token);
-          }
-        });
+            return [];
+          }),
+      );
     }
+    // A row renews at most once per epoch, so no individual batch can spend that retry.
+    void Promise.all(batches)
+      .then((missing) => {
+        const current = new Set(
+          missing.flat().filter((token) => active.get(token)?.request === request),
+        );
+        if (current.size && !request.signal.aborted) return onMissing?.(request.signal, current);
+      })
+      .catch(() => {
+        for (const token of fresh) {
+          if (active.get(token)?.request === request) active.delete(token);
+        }
+      });
   }, [epoch, links, onMissing]);
   return available;
 }

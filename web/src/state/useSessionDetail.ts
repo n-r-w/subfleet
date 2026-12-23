@@ -33,12 +33,14 @@ export function useSessionDetail(sessionId?: string) {
   const working = useRef<object | undefined>(undefined);
   const [pagingError, setPagingError] = useState<Error>();
   const viewport = useRef<SessionViewport | undefined>(undefined);
+  const checkedViewport = useRef<SessionViewport | undefined>(undefined);
   const intent = useRef<'live' | 'dirty' | undefined>(undefined);
   const queryKey = sessionDetailQueryKey(sessionId ?? '');
   const current = () => queryClient.getQueryData<SessionDetailCache>(queryKey);
   useLayoutEffect(() => {
     working.current = undefined;
     viewport.current = undefined;
+    checkedViewport.current = undefined;
     intent.current = undefined;
     setPaging(false);
     setPagingError(undefined);
@@ -89,27 +91,48 @@ export function useSessionDetail(sessionId?: string) {
       return reconcileSessionTail(cached, page, seq, viewport.current?.following ?? true);
     },
   });
-  const { refetch } = sessionDetailQuery;
+  const { refetch, isFetching, data: sessionDetail } = sessionDetailQuery;
   const request = useCallback(
     (reason: 'live' | 'dirty', supersede = false) => {
-      intent.current = reason;
+      // A deduplicated refetch will not run queryFn to consume a new intent.
+      if (
+        supersede ||
+        !queryClient.isFetching({ queryKey: sessionDetailQueryKey(sessionId ?? ''), exact: true })
+      ) {
+        intent.current = reason;
+      }
       return refetch({ cancelRefetch: supersede });
     },
-    [refetch],
+    [queryClient, refetch, sessionId],
   );
-  const setViewport = useCallback(
-    (first: number, last: number, following: boolean) => {
-      const span = { first, last, following };
-      viewport.current = span;
-      if (!sessionId || working.current) return;
-      const cache = queryClient.getQueryData<SessionDetailCache>(sessionDetailQueryKey(sessionId));
-      if (!cache || unvalidatedDirtyEnd(cache, span) === undefined) return;
-      if (queryClient.isFetching({ queryKey: sessionDetailQueryKey(sessionId), exact: true }))
+  const checkViewport = useCallback(
+    (onlyMoved = false) => {
+      const span = viewport.current;
+      if (!sessionId || !span) return;
+      const key = sessionDetailQueryKey(sessionId);
+      const cache = queryClient.getQueryData<SessionDetailCache>(key);
+      if (!cache) return;
+      const previous = checkedViewport.current;
+      const moved = previous?.first !== span.first || previous.last !== span.last;
+      const eligible = (!onlyMoved || moved) && shouldRevalidate(cache, span, moved);
+      if (eligible && (working.current || queryClient.isFetching({ queryKey: key, exact: true })))
         return;
-      void request('dirty');
+      checkedViewport.current = span;
+      if (eligible) void request('dirty');
     },
     [queryClient, request, sessionId],
   );
+  const setViewport = useCallback(
+    (first: number, last: number, following: boolean) => {
+      viewport.current = { first, last, following };
+      checkViewport();
+    },
+    [checkViewport],
+  );
+  // A range entered during a read is eligible once that read completes, without another scroll.
+  useEffect(() => {
+    if (sessionDetail && !isFetching && !paging) checkViewport(true);
+  }, [checkViewport, isFetching, paging, sessionDetail]);
 
   async function navigate(mode: 'older' | 'newer' | 'top' | 'latest') {
     const base = current();
@@ -180,7 +203,7 @@ export function useSessionDetail(sessionId?: string) {
         const span = viewport.current;
         if (newer && !page.has_after && cached.dirtyBeforeCursor !== undefined) {
           queryClient.setQueryData(queryKey, state);
-          if (span && unvalidatedDirtyEnd(state, span) !== undefined) {
+          if (span && shouldRevalidate(state, span)) {
             const refreshed = await request('dirty', true);
             // Failed or superseded reads leave the marker available to Retry.
             if (
@@ -213,7 +236,6 @@ export function useSessionDetail(sessionId?: string) {
       }
     }
   }
-  const sessionDetail = sessionDetailQuery.data;
   return {
     sessionDetail,
     sessionDetailQuery,
@@ -254,6 +276,26 @@ function unvalidatedDirtyEnd(cache: SessionDetailCache, span: SessionViewport) {
   if (start === undefined) return;
   const first = start;
   if (!validatedRanges.some((range) => range.first <= first && range.last >= end)) return end;
+}
+
+// A dirty attached prefix always needs coverage. Detached reads require movement or visible work.
+function shouldRevalidate(cache: SessionDetailCache, span: SessionViewport, rangeChanged = false) {
+  return (
+    unvalidatedDirtyEnd(cache, span) !== undefined &&
+    (!cache.has_after ||
+      rangeChanged ||
+      cache.history.some(
+        (row) =>
+          row.cursor >= span.first &&
+          row.cursor <= span.last &&
+          ((row.action && row.action.returned === undefined) ||
+            (row.entry &&
+              !row.entry.completed_at &&
+              (row.entry.tool_state === 'pending' ||
+                row.entry.subagent?.state === 'pending' ||
+                row.entry.workflow_call?.state === 'pending'))),
+      ))
+  );
 }
 
 // Apply fresher summary metadata without HTTP; only changed transcript bodies need a page read.
@@ -297,8 +339,7 @@ export function useRefreshSessionDetail(
       if (overlaid !== state) client.setQueryData(key, overlaid);
       void request('live').then(({ data }) => {
         const span = viewport.current;
-        if (data && span && !data.has_after && unvalidatedDirtyEnd(data, span) !== undefined)
-          void request('dirty');
+        if (data && span && shouldRevalidate(data, span)) void request('dirty');
       });
       return;
     }
@@ -310,21 +351,7 @@ export function useRefreshSessionDetail(
     };
     client.setQueryData(key, next);
     const span = viewport.current;
-    if (
-      span &&
-      state.history.some(
-        (row) =>
-          row.cursor >= span.first &&
-          row.cursor <= span.last &&
-          ((row.action && row.action.returned === undefined) ||
-            (row.entry &&
-              !row.entry.completed_at &&
-              (row.entry.tool_state === 'pending' ||
-                row.entry.subagent?.state === 'pending' ||
-                row.entry.workflow_call?.state === 'pending'))),
-      )
-    )
-      void request('dirty');
+    if (span && shouldRevalidate(next, span)) void request('dirty');
   }, [
     client,
     detailNotFound,

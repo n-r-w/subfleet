@@ -300,7 +300,7 @@ export function formatWaitTargets(names: string[]) {
 }
 
 // Keep the preview separator with the preview so both disappear when expanded.
-export const waitPreviewSeparator = ' · ';
+const waitPreviewSeparator = ' · ';
 
 // Counts remain available for the Workbench metadata when a diagnostic takes precedence.
 export function waitStatus({

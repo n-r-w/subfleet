@@ -1,7 +1,13 @@
 import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { type ComponentProps, useEffect, useRef, useState } from 'react';
+import { IconButton } from './ui/ViewHeader';
 import { useCopyText } from './useCopyText';
+
+// Accessible names for the shared clipboard control and its confirmation.
+const copyLabel = 'Copy';
+const copyMessageLabel = 'Copy message';
+const copiedLabel = 'Copied';
 
 // Copies the original text, with manual copy as a fallback when the clipboard is unavailable.
 export function CopyButton({
@@ -37,23 +43,33 @@ export function CopyButton({
     }, 1500);
   };
 
-  const label = copied ? 'Copied' : message ? 'Copy message' : 'Copy';
+  const label = copied ? copiedLabel : message ? copyMessageLabel : copyLabel;
+  const control: Pick<
+    ComponentProps<typeof Button>,
+    'icon' | 'onMouseDown' | 'onKeyDown' | 'onClick'
+  > = {
+    icon: copied ? <CheckOutlined /> : <CopyOutlined />,
+    onMouseDown: (event) => event.preventDefault(),
+    onKeyDown: (event) => event.stopPropagation(),
+    onClick: (event) => {
+      event.stopPropagation();
+      void handleCopy();
+    },
+  };
   return (
     <>
-      <Button
-        size="small"
-        type="text"
-        className={payload ? 'sf-payload-copy' : 'sf-message-copy'}
-        aria-label={label}
-        title={label}
-        icon={copied ? <CheckOutlined /> : <CopyOutlined />}
-        onMouseDown={(event) => event.preventDefault()}
-        onKeyDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          void handleCopy();
-        }}
-      />
+      {payload ? (
+        <IconButton label={label} {...control} />
+      ) : (
+        <Button
+          size="small"
+          type="text"
+          className="sf-message-copy"
+          aria-label={label}
+          title={label}
+          {...control}
+        />
+      )}
       {manualDialog}
     </>
   );

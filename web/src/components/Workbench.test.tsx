@@ -4,6 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { browse, PRIOR_DAY_ISO, page, StubEventSource, task, wheelEarlier } from '../test/shell';
 import { chooseOption, connect, managed, peer, ready, typeText } from '../test/workbench';
 
+vi.mock('@pierre/diffs/react', () => {
+  throw new Error('Diff chunk unavailable');
+});
+
 describe('Managed workbench', () => {
   const activity = (
     cursor: number,
@@ -615,7 +619,7 @@ describe('Managed workbench', () => {
   // Sidebar cards omit the profile even when an untitled chat still needs it in the header.
   it('marks a stopped chat and limits flat card context to its project', async () => {
     // Arrange an untitled stopped chat whose profile matches the stored title.
-    const card = { ...managed.task, title: 'Plan', status: 'finished' };
+    const card = { ...managed.task, title: 'Plan', status: 'finished', outcome: 'stopped' };
     peer((path) =>
       path.startsWith('tasks?')
         ? Response.json({ ...page, tasks: [{ group_key: 'feed', task: card }] })
@@ -656,6 +660,93 @@ describe('Managed workbench', () => {
       'stopped',
     );
   });
+  // List reload and archive navigation do not depend on selected chat details.
+  it('preserves stopped badges across reload and archive until work resumes', async () => {
+    // Arrange a stopped chat and an archived chat, both with recorded outcomes.
+    const stopped = { ...managed.task, title: 'Stopped task', outcome: 'stopped' };
+    const archived = { ...stopped, id: 'archived-task', title: 'Archived task', archived: true };
+    let status = 'finished';
+    let activeCount = 0;
+    peer((path) => {
+      if (!path.startsWith('tasks?')) return;
+      const inArchive = new URLSearchParams(path.split('?')[1]).get('archived') === 'true';
+      return Response.json({
+        ...page,
+        archived_count: 1,
+        tasks: [
+          {
+            group_key: 'feed',
+            task: inArchive
+              ? { ...archived, status: 'finished' }
+              : { ...stopped, status, active_count: activeCount },
+          },
+        ],
+      });
+    });
+    const sidebar = () => within(screen.getByRole('complementary', { name: 'Chats' }));
+    const badge = async (name: RegExp, label: string) =>
+      within(
+        await sidebar().findByRole('button', {
+          name: new RegExp(`^(?!Actions for ).*${name.source}`),
+        }),
+      ).findByRole('img', { name: label });
+
+    // Act and assert: both a cold list and a reloaded list show the unselected stop.
+    const first = browse();
+    expect(await badge(/Stopped task/, 'Stopped')).toBeVisible();
+    first.unmount();
+    browse();
+    expect(await badge(/Stopped task/, 'Stopped')).toBeVisible();
+
+    // Act and assert: archive uses the same summary field.
+    fireEvent.click(sidebar().getByRole('button', { name: /Archive 1/ }));
+    expect(await badge(/Archived task/, 'Stopped')).toBeVisible();
+
+    // Act and assert: active work and failure override a retained stop outcome.
+    status = 'working';
+    activeCount = 1;
+    fireEvent.click(sidebar().getByRole('button', { name: 'Back to chats' }));
+    await waitFor(async () =>
+      expect(await badge(/Stopped task/, 'working')).toHaveAttribute('data-call-state', 'pending'),
+    );
+    status = 'failed';
+    activeCount = 0;
+    fireEvent.click(sidebar().getByRole('button', { name: /Archive 1/ }));
+    await badge(/Archived task/, 'Stopped');
+    fireEvent.click(sidebar().getByRole('button', { name: 'Back to chats' }));
+    expect(await badge(/Stopped task/, 'failed')).toHaveAttribute('data-call-state', 'failed');
+  });
+
+  // An unavailable diff renderer does not remove navigation or the rest of the Workbench.
+  it('contains a rejected lazy diff and keeps Back usable', async () => {
+    // Arrange a text file with a hunk so opening it loads the rejected module.
+    const file = { path: 'src/Header.tsx', worktree: { status: 'M' }, index: {}, preview: 'text' };
+    peer((path) => {
+      if (path === 'tasks/orch-alpha/changes')
+        return Response.json({ root: '/actual', branch: 'main', files: [file], workspaces: [] });
+      if (path.startsWith('tasks/orch-alpha/diff?'))
+        return Response.json({
+          file,
+          worktree: '--- a/src/Header.tsx\n+++ b/src/Header.tsx\n@@ -1 +1 @@\n-old\n+new',
+        });
+    });
+    browse('/tasks/orch-alpha');
+
+    // Act by opening the hunk from the workbench inspector.
+    fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Header\.tsx/ }));
+
+    // Assert the failure is inline with a recovery action and Back still works.
+    const diff = within(await screen.findByRole('region', { name: 'Diff' }));
+    expect(await diff.findByText('The diff preview could not be loaded.')).toBeVisible();
+    expect(diff.getByRole('button', { name: 'Reload page' })).toBeVisible();
+    expect(diff.getByText('Header.tsx')).toBeVisible();
+    fireEvent.click(diff.getByRole('button', { name: 'Back' }));
+    expect(screen.queryByRole('region', { name: 'Diff' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Header\.tsx/ })).toBeVisible();
+    expect(screen.getByLabelText('Instruction')).toBeVisible();
+  });
+
   it('offers the retained catalog and sends directly from a released chat without running live-only commands', async () => {
     const sent: Record<string, string>[] = [];
     const controls = {
@@ -1564,6 +1655,66 @@ describe('Managed workbench', () => {
       '/files/new',
     );
   });
+
+  // A row consumes its bounded renewal only after all availability batches are accounted for.
+  it.each([false, true])(
+    'renews 129 expired grants together (second batch first: %s)',
+    async (reverse) => {
+      // Arrange one answer with enough independent grants to require two availability requests.
+      const files = Array.from({ length: 129 }, (_, i) => `file-${i}.md`);
+      const renewal = 'tasks/orch-alpha?before=8&limit=5';
+      const renewals: string[] = [];
+      const availability = new Map<number, () => void>();
+      peer((path) => {
+        if (path === 'tasks/orch-alpha' || path === renewal) {
+          const refresh = path === renewal;
+          if (refresh) renewals.push(path);
+          const row = activity(
+            7,
+            'turn_finished',
+            files.map((name) => `[${name}](${name})`).join(' '),
+          );
+          return Response.json({
+            ...managed,
+            timeline: [
+              {
+                ...row,
+                chat: {
+                  ...row.chat,
+                  file_links: files.map((raw_target, i) => ({
+                    raw_target,
+                    token: `${refresh ? 'new' : 'old'}-${i}`,
+                  })),
+                },
+              },
+            ],
+          });
+        }
+        if (path.startsWith('file-availability?')) {
+          const tokens = new URLSearchParams(path.split('?')[1]).getAll('token');
+          if (tokens[0]?.startsWith('old-'))
+            return new Promise<Response>((resolve) =>
+              availability.set(tokens.length, () => resolve(Response.json([]))),
+            );
+          return Response.json(tokens);
+        }
+      });
+      browse('/tasks/orch-alpha');
+      await waitFor(() => expect([...availability.keys()].sort((a, b) => a - b)).toEqual([1, 128]));
+
+      // Act: complete both batches in the chosen order.
+      await act(async () => availability.get(reverse ? 1 : 128)?.());
+      await act(async () => availability.get(reverse ? 128 : 1)?.());
+
+      // Assert every renewed target is clickable after exactly one source read.
+      await waitFor(() => {
+        expect(screen.getByRole('link', { name: 'file-0.md' })).toBeVisible();
+        expect(screen.getByRole('link', { name: 'file-128.md' })).toBeVisible();
+        expect(screen.getAllByRole('link', { name: /^file-\d+\.md$/ })).toHaveLength(129);
+      });
+      expect(renewals).toEqual([renewal]);
+    },
+  );
 
   function linkedPage(kept: string, removed: string) {
     const row = activity(7, 'turn_finished', '[keep](kept.md) [remove](removed.md)');

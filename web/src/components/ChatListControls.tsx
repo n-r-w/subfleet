@@ -4,12 +4,11 @@ import type { TaskFilters } from '../api/types';
 import { abbreviateHomePath } from '../utils/format';
 import { SearchSelect } from './SearchSelect';
 import { IconButton, ViewHeader } from './ui/ViewHeader';
+import type { useChatList } from './useChatList';
 
 // Archive navigation returns to the active chat list, not the current chat.
 const archiveTitle = 'Archive';
 const backToChatsLabel = 'Back to chats';
-
-import type { useChatList } from './useChatList';
 
 // Stable accessibility and tooltip labels for the filter drawer toggle.
 const FILTERS_LABEL = 'Filters';

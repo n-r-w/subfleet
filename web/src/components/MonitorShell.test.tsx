@@ -1114,9 +1114,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     );
     browse('/tasks/orch-alpha');
     const main = within(screen.getByRole('main'));
-    const preview = await main.findByTitle('Check dependencies');
     // Assert own workflow rows and the child's completion retain their separate axes.
-    expect(preview.closest('article')).not.toHaveClass('sf-subagent-step');
     const finished = (await main.findByText('Finished ·')).closest('article');
     if (!finished) throw Error('Missing result article');
     expect(

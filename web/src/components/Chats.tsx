@@ -16,6 +16,7 @@ import type { useChatList } from './useChatList';
 import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
 import { WorkflowBadge } from './WorkflowBadge';
 
+// Omits the profile name when an untitled chat still uses it as its stored title.
 function cardTitle(task: TaskCard) {
   return task.kind === 'managed' && task.title === task.configuration ? '' : task.title;
 }
@@ -25,14 +26,12 @@ function Card({
   task,
   branch,
   grouped,
-  stopped,
   active,
   now,
   outcome,
 }: {
   task: TaskCard;
   branch?: string;
-  stopped: boolean;
   active: boolean;
   now: number;
   grouped: boolean;
@@ -41,7 +40,10 @@ function Card({
   const workflow = task.workflow?.status === 'active' ? task.workflow : undefined;
   const title = cardTitle(task);
   const managed = task.kind === 'managed';
-  const status = managed && stopped ? stoppedLabel : activityStatus(task);
+  const status = activityStatus(task);
+  const iconStatus = active ? 'working' : task.status;
+  const callState = chatCallState(iconStatus, task.outcome);
+  const label = callState === 'stopped' ? stoppedLabel : iconStatus;
   // Lifecycle states live on the chat icon; keep only Waiting as a pill.
   const showStatus = status === 'Waiting';
   const context = grouped ? undefined : task.project.name;
@@ -50,12 +52,7 @@ function Card({
     <>
       <div className="sf-row">
         {managed ? (
-          <EntityIcon
-            kind="chat"
-            callState={chatCallState(status)}
-            data-state={status}
-            title={status}
-          />
+          <EntityIcon kind="chat" callState={callState} data-state={label} title={label} />
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}
@@ -144,7 +141,6 @@ function summarizeHiddenActivity(items: TaskCard[], unseen: Map<string, string>)
 export function Chats({
   chatList,
   lifecycle,
-  selectedStopped,
   branch,
   selected,
   launch,
@@ -157,7 +153,6 @@ export function Chats({
   visible?: boolean;
   chatList: ReturnType<typeof useChatList>;
   lifecycle: TaskLifecycle;
-  selectedStopped: boolean;
   branch: (cwd?: string) => string | undefined;
   selected?: string;
   launch: React.ReactNode;
@@ -181,11 +176,8 @@ export function Chats({
   } = chatList;
   const { value: renderedSections, onPointerDown: handleListPointerDown } =
     useFrozenWhilePressed(sections);
-  const isStopped = (task: TaskCard) => task.id === selected && selectedStopped;
-  const isActiveChat = (task: TaskCard) =>
-    itemHasActiveWork(task) && !(task.kind === 'managed' && isStopped(task));
   const now = useLiveNow(
-    visible && renderedSections.some(({ visible }) => visible.some(isActiveChat)),
+    visible && renderedSections.some(({ visible }) => visible.some(itemHasActiveWork)),
   );
   return (
     <>
@@ -311,8 +303,7 @@ export function Chats({
                     }}
                   >
                     <Card
-                      stopped={isStopped(task)}
-                      active={isActiveChat(task)}
+                      active={itemHasActiveWork(task)}
                       now={now}
                       outcome={unseen.get(task.id)}
                       task={task}

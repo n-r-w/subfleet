@@ -7,11 +7,6 @@ import { OperationTiming } from './Timing';
 import { BoundedPayloadBlock } from './ui/BoundedPayloadBlock';
 import { WaitDetails, WaitHeading } from './WaitDetails';
 
-// Combines a resolved role and description for parent navigation outside the streams.
-export function sessionLabel(session: WebSessionSummary | undefined, fallback: string) {
-  return [session?.agent, session?.description].filter(Boolean).join(': ') || fallback;
-}
-
 // Adapts the verified journal payload to the same presentation used for typed native waits.
 export function verifiedWait(
   action: Action,

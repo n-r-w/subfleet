@@ -63,5 +63,5 @@ it('keeps multiline errors verbatim and shows fallback only on unparsed success'
   );
   // Assert the fallback is visible, without failure styling.
   expect(screen.getByText('unparsed')).toBeVisible();
-  expect(container.querySelector('.sf-code-error')).toBeNull();
+  expect(screen.queryByText(/Cannot open workflow/)).toBeNull();
 });

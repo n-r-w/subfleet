@@ -64,11 +64,17 @@ function isTimedEntry(entry: TranscriptEntry) {
   return entry.kind === 'tool' || entry.kind === 'subagent' || !!entry.workflow_call;
 }
 
+// Reader state retained when the transcript is unmounted.
 export interface TranscriptPosition {
+  /** Explicit row disclosure choices keyed by source member. */
   overrides: Record<string, boolean>;
+  /** Whether to follow new output on return. */
   autoFollow: boolean;
+  /** Fallback scroll position when no member was measured. */
   top: number;
+  /** First visible source member key, including collapsed groups. */
   anchor?: string;
+  /** Vertical offset into the anchor row. */
   offset: number;
 }
 
@@ -84,30 +90,42 @@ function LinkedEntryBody({
 
 // TranscriptView accepts both a bounded history and its current paging controls.
 export interface TranscriptViewProps {
+  /** Per-session reader state retained by the shell. */
   positions?: Map<string, TranscriptPosition>;
+  /** Session that owns the transcript and its file grants. */
   sessionId: string;
-  sessionActive?: boolean; // Whether native calls can still be running in this session.
+  /** Whether native calls can still be running in this session. */
+  sessionActive?: boolean;
+  /** Known sessions used to label delegation targets. */
   sessions?: WebSessionSummary[];
-  lastEventSeq?: number;
+  /** Opens a file with its source identity. */
   onOpenFile?: OpenFile;
+  /** Native entries available in the current window. */
   entries: TranscriptEntry[];
+  /** Ordered session facts including delegation actions and settlements. */
   history?: SessionDetailCache['history'];
+  /** Opens a subagent from a delegation row. */
   onSelect?: (id: string) => void;
+  /** Display roles keyed by local subagent ID. */
   subagentRoles: Record<string, string>;
+  /** Adjacent and direct-start/end navigation for the loaded window. */
   pages?: StreamPages;
+  /** Latest navigation failure. */
   pagingError?: Error;
+  /** Turn that can still contain native pending work. */
   activeTurn?: number;
   /** Full membership of the stream's expanded groups. */
   expandedMembers?: Set<string>;
+  /** Reports the visible cursor span and current follow intent. */
   setViewport?: (first: number, last: number, following: boolean) => void;
 }
 
+// Virtualizes transcript rows while preserving disclosure and reading position across windows.
 export function TranscriptView({
   positions,
   sessions,
   sessionId,
   sessionActive = false,
-
   onOpenFile,
   entries,
   history,
@@ -237,9 +255,7 @@ export function TranscriptView({
     [isPendingPanel],
   );
   const { rows: rendered, toggle: toggleGroup } = useStepGroups(panels, classify, expandedMembers);
-  const keys = useMemo(() => rendered.map(({ key }) => key), [rendered]);
-  const indices = useMemo(() => new Map(keys.map((key, index) => [key, index])), [keys]);
-  const origin = useStreamIndex(indices, keys, jumpVersion);
+  const { origin, indices } = useStreamIndex(rendered, jumpVersion);
   const navigate = async (top: boolean) => {
     const action = top ? pages?.top : pages?.latest;
     if (action) {
@@ -532,14 +548,7 @@ export function TranscriptView({
       ) : null,
     };
   }
-  const savedIndex =
-    jumpVersion === 0 && saved?.anchor
-      ? (indices.get(saved.anchor) ??
-        rendered.findIndex(
-          (row) =>
-            row.kind === 'group-header' && row.members.some((item) => item.key === saved.anchor),
-        ))
-      : -1;
+  const savedIndex = jumpVersion === 0 && saved?.anchor ? (indices.get(saved.anchor) ?? -1) : -1;
   return (
     <div className="sf-transcript-wrapper sf-stream-viewport">
       <Virtuoso
@@ -594,7 +603,7 @@ export function TranscriptView({
             return (
               <div
                 className="sf-step-group-header"
-                data-member={virtual.key}
+                data-member={virtual.item.key}
                 data-cursor={cursor(virtual.item)}
                 data-cursor-end={cursor(virtual.members.at(-1) ?? virtual.item)}
               >

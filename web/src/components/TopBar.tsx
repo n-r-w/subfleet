@@ -15,9 +15,13 @@ const reloadLabel = 'Reload config';
 const settingsLabel = 'Settings';
 const themeLabel = 'Toggle theme';
 
+// Feedback for the last explicit configuration reload.
 interface ReloadBannerState {
+  /** Severity presented by the alert. */
   type: 'success' | 'warning' | 'error';
+  /** Short reload result. */
   title: string;
+  /** Actionable detail when the result needs explanation. */
   description?: string;
 }
 
@@ -136,23 +140,38 @@ function SendingSettings({ sending: [mode, update] }: Pick<TopBarProps, 'sending
   );
 }
 
+// Connection feedback, workspace navigation and global actions.
 export interface TopBarProps {
+  /** Live connection state controlling reconnect and reload availability. */
   connectionState: StreamConnectionState;
+  /** Workspace side panes, absent on routes without docked navigation. */
   navigation: {
+    /** Chat list visibility and toggle state. */
     chats: Panel;
+    /** Inspector visibility and toggle state. */
     activity: Panel;
+    /** Focus return target when dismissing the inspector. */
     inspectorButton: React.Ref<HTMLButtonElement>;
+    /** Chats with unseen outcomes. */
     unseen: number;
+    /** Failed sessions in the inspector. */
     failures: number;
+    /** Active sessions in the inspector. */
     active: number;
   } | null;
+  /** Current submit operation, if any. */
   sending: Workbench['sending'];
+  /** Active color theme. */
   themeMode: ThemeMode;
+  /** Switches between light and dark themes. */
   onToggleTheme: () => void;
+  /** Reloads the daemon configuration and supplies feedback. */
   onReloadConfig: () => Promise<ReloadResult>;
+  /** Reopens the live connection. */
   onReconnect: () => void;
 }
 
+// Keeps global controls and connection feedback in stable positions.
 export function TopBar({
   connectionState,
   navigation,

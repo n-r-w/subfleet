@@ -202,19 +202,24 @@ function useRowGrants(origin: FileOrigin, grants: Grants) {
 // Select available prose and tool-argument grants from a mounted task row.
 export function useTaskFiles(id: string, row: Activity) {
   const grants = useMemo(() => taskGrants(row), [row]);
-  return useRowGrants(
-    { id, source: { kind: 'task', cursor: row.cursor, item: itemKey(row) } },
-    grants,
+  const { cursor } = row;
+  const item = itemKey(row);
+  const origin = useMemo<FileOrigin>(
+    () => ({ id, source: { kind: 'task', cursor, item } }),
+    [id, cursor, item],
   );
+  return useRowGrants(origin, grants);
 }
 
 // Select available prose and tool-argument grants from a mounted transcript row.
 export function useSessionFiles(id: string, entry: TranscriptEntry) {
   const grants = useMemo(() => sessionGrants(entry), [entry]);
-  const available = useRowGrants(
-    { id, source: { kind: 'session', cursor: entry.index, slot: entry.slot ?? 0 } },
-    grants,
+  const { index: cursor, slot = 0 } = entry;
+  const origin = useMemo<FileOrigin>(
+    () => ({ id, source: { kind: 'session', cursor, slot } }),
+    [id, cursor, slot],
   );
+  const available = useRowGrants(origin, grants);
   return useMemo(
     () => ({
       ...entry,

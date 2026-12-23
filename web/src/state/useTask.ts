@@ -12,6 +12,9 @@ import {
   unsettledTaskEdge,
 } from './taskWindow';
 
+// Item target for task history paging and reconciliation.
+const PAGE_SIZE = 50;
+
 // Select the freshness and scope of a refresh independently of the visible window.
 export function useTask(id?: string) {
   const client = useQueryClient();
@@ -94,7 +97,7 @@ export function useTask(id?: string) {
             : undefined);
         const page = await fetchTask(
           id,
-          end ? { before: end + 1, limit: 50 } : { limit: 1 },
+          end ? { before: end + 1, limit: PAGE_SIZE } : { limit: 1 },
           signal,
         );
         const cached = current() ?? started;
@@ -122,7 +125,7 @@ export function useTask(id?: string) {
       ) {
         const before = page.timeline[0]?.cursor;
         if (before === undefined) break;
-        const gap = await fetchTask(id, { before, limit: 50 }, signal);
+        const gap = await fetchTask(id, { before, limit: PAGE_SIZE }, signal);
         if (current()?.windowGen !== started?.windowGen) break;
         page = {
           ...page,
@@ -176,7 +179,7 @@ export function useTask(id?: string) {
             {
               before: older ? firstCursor : undefined,
               after: newer ? lastCursor : mode === 'top' ? 0 : undefined,
-              limit: 50,
+              limit: PAGE_SIZE,
             },
             signal,
           ),
@@ -198,7 +201,7 @@ export function useTask(id?: string) {
           const refreshSeq = nextReadSequence();
           const patch = await client.fetchQuery({
             queryKey: ['taskPage', id, gen, 'reconcile', end],
-            queryFn: ({ signal }) => fetchTask(id, { before: end + 1, limit: 50 }, signal),
+            queryFn: ({ signal }) => fetchTask(id, { before: end + 1, limit: PAGE_SIZE }, signal),
             gcTime: 0,
           });
           const latest = current();
