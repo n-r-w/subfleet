@@ -9,7 +9,7 @@ function isTrackedFamily(key: unknown): key is FleetQueryFamily {
 
 export interface FleetRefreshCoalescer {
   requestFamily: (family: FleetQueryFamily) => void;
-  requestAll: () => void;
+  requestAll: (skip?: FleetQueryFamily) => void;
   dispose: () => void;
 }
 
@@ -72,9 +72,9 @@ export function createFleetRefreshCoalescer(queryClient: QueryClient): FleetRefr
     triggerInvalidation(family);
   };
 
-  const requestAll = (): void => {
+  const requestAll = (skip?: FleetQueryFamily): void => {
     for (const family of TRACKED_FAMILIES) {
-      requestFamily(family);
+      if (family !== skip) requestFamily(family);
     }
   };
 

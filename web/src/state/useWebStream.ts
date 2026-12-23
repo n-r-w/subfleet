@@ -3,7 +3,8 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { buildWebStreamUrl } from '../api/client';
 import type { Activity, TasksDeleted } from '../api/types';
 import { createFleetRefreshCoalescer, type FleetRefreshCoalescer } from './fleetRefresh';
-import { appendActivity, type TaskState } from './taskHistory';
+import { appendActivity, itemKey, type TaskState } from './taskHistory';
+import { unsettledTaskEdge } from './taskWindow';
 
 export type StreamConnectionState = 'connecting' | 'live' | 'disconnected';
 
@@ -18,7 +19,10 @@ export interface UseWebStreamOptions {
   sessionId?: string;
   taskId?: string;
   reset?: Set<string>;
-  onReconnect?: () => void;
+  /** Read an authoritative cut before resuming a detached task. */
+  onReconnect?: () => void | Promise<void>;
+  /** Changes when a tail read overtakes the old task subscription. */
+  resumeVersion?: number;
   /** Reconcile committed deletions without changing the stream subscription. */
   onTasksDeleted?: (event: TasksDeleted) => void;
 }
@@ -26,6 +30,8 @@ export interface UseWebStreamOptions {
 export interface UseWebStreamResult {
   connectionState: StreamConnectionState;
   reconnectNow: () => void;
+  /** Advances when process-local file grants may have been lost. */
+  grantEpoch: number;
 }
 
 export function useWebStream({
@@ -33,11 +39,13 @@ export function useWebStream({
   taskId,
   reset,
   onReconnect,
+  resumeVersion,
   onTasksDeleted,
 }: UseWebStreamOptions): UseWebStreamResult {
   const queryClient = useQueryClient();
   const [connectionState, setConnectionState] = useState<StreamConnectionState>('connecting');
   const [reconnectNonce, setReconnectNonce] = useState(0);
+  const [grantEpoch, setGrantEpoch] = useState(0);
 
   const wasDisconnectedRef = useRef<boolean>(false);
   const fleetRefreshRef = useRef<FleetRefreshCoalescer | null>(null);
@@ -68,148 +76,195 @@ export function useWebStream({
     clearReconnectTimer();
     backoffAttemptRef.current = 0;
     setConnectionState('connecting');
+    wasDisconnectedRef.current = true;
     setReconnectNonce((value) => value + 1);
   }, [clearReconnectTimer]);
 
   useEffect(() => {
     // Reference reconnectNonce so manual/backoff increments recreate the EventSource.
     void reconnectNonce;
+    void resumeVersion;
     clearReconnectTimer();
-
-    const url = buildWebStreamUrl(
-      null,
-      queryClient.getQueryData<TaskState>(['task', taskId])?.cursor,
-      taskId,
-    );
-
-    const eventSource = new EventSource(url);
+    const taskKey = ['task', taskId];
+    const detachedReconnect =
+      wasDisconnectedRef.current && queryClient.getQueryData<TaskState>(taskKey)?.has_after;
     let disposed = false;
-    let resetting = false;
-
-    const scheduleReconnect = () => {
-      if (disposed || reconnectTimerRef.current !== null) {
-        return;
-      }
-      const delay = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** backoffAttemptRef.current);
-      backoffAttemptRef.current += 1;
-      reconnectTimerRef.current = setTimeout(() => {
-        reconnectTimerRef.current = null;
-        if (!disposed) {
-          setReconnectNonce((value) => value + 1);
-        }
-      }, delay);
-    };
-
-    eventSource.onopen = () => {
-      if (disposed) {
-        return;
-      }
-      clearReconnectTimer();
-      backoffAttemptRef.current = 0;
-      setConnectionState('live');
-
-      if (wasDisconnectedRef.current) {
-        wasDisconnectedRef.current = false;
-        onReconnect?.();
-
-        // A restart invalidates grants even for previously healthy sessions.
-        void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
-        const session = currentSession();
-        if (session) {
-          void queryClient.refetchQueries({
-            queryKey: sessionDetailQueryKey(session),
-            exact: true,
-          });
-        }
-      }
-      // Even the first connection can miss changes after the initial HTTP reads.
-      fleetRefreshRef.current?.requestAll();
-    };
-
-    eventSource.onerror = () => {
-      if (disposed) {
-        return;
-      }
-      wasDisconnectedRef.current = true;
-      setConnectionState('disconnected');
-
-      if (eventSource.readyState === EventSource.CLOSED) {
-        eventSource.close();
-        scheduleReconnect();
-      }
-    };
-
-    const onFleetChanged = () => {
-      if (disposed) {
-        return;
-      }
-      fleetRefreshRef.current?.requestAll();
-    };
-
-    const onTaskChanged = () => {
-      if (!disposed && taskId) {
-        fleetRefreshRef.current?.requestFamily('task');
-        fleetRefreshRef.current?.requestFamily('stopScope');
-      }
-    };
-    const onTaskReset = async () => {
-      if (disposed || !taskId || resetting) return;
-      // Stop applying the stale task cursor, but keep receiving fleet deletions during the read.
-      resetting = true;
-      setConnectionState('connecting');
-      reset?.add(taskId);
-      // A missed nested action may no longer be present on the latest page.
-      void queryClient.invalidateQueries({ queryKey: ['sessionDetail'] });
-      await queryClient.invalidateQueries({ queryKey: ['task', taskId] });
-      if (!disposed) setReconnectNonce((value) => value + 1);
-    };
-    const onTaskActivity = (event: Event) => {
-      if (disposed || !taskId || resetting) return;
-      try {
-        const row = JSON.parse((event as MessageEvent<string>).data) as Activity;
-        queryClient.setQueryData<TaskState>(['task', taskId], (snapshot) =>
-          appendActivity(snapshot, row),
-        );
-      } catch {
-        void onTaskReset();
-      }
-    };
-
-    const onDeleted = (event: Event) => {
+    let detach: (() => void) | undefined;
+    const open = () => {
       if (disposed) return;
-      let payload: TasksDeleted;
-      try {
-        payload = JSON.parse((event as MessageEvent<string>).data) as TasksDeleted;
-      } catch {
-        return;
-      }
-      if (
-        Array.isArray(payload?.task_ids) &&
-        payload.task_ids.every((id) => typeof id === 'string')
-      )
-        handleDeleted(payload);
+      detach = subscribe();
     };
-
-    eventSource.addEventListener('tasks_deleted', onDeleted);
-    eventSource.addEventListener('task_changed', onTaskChanged);
-    eventSource.addEventListener('task_reset', onTaskReset);
-    eventSource.addEventListener('task_activity', onTaskActivity);
-    eventSource.addEventListener('fleet_changed', onFleetChanged);
-
+    if (detachedReconnect) {
+      void Promise.resolve(onReconnect?.()).then(open, open);
+    } else open();
     return () => {
       disposed = true;
       clearReconnectTimer();
-      eventSource.removeEventListener('tasks_deleted', onDeleted);
-      eventSource.removeEventListener('task_changed', onTaskChanged);
-      eventSource.removeEventListener('task_reset', onTaskReset);
-      eventSource.removeEventListener('task_activity', onTaskActivity);
-      eventSource.removeEventListener('fleet_changed', onFleetChanged);
-      eventSource.close();
+      detach?.();
     };
-  }, [clearReconnectTimer, queryClient, reconnectNonce, taskId, reset, onReconnect]);
+
+    function subscribe() {
+      const url = buildWebStreamUrl(
+        null,
+        queryClient.getQueryData<TaskState>(taskKey)?.transportCursor,
+        taskId,
+      );
+
+      const eventSource = new EventSource(url);
+      let resetting = false;
+      // The daemon emits one bootstrap task_changed after each new subscription.
+      let skipBootstrapTask =
+        detachedReconnect && !queryClient.getQueryData<TaskState>(taskKey)?.dirty;
+
+      const scheduleReconnect = () => {
+        if (disposed || reconnectTimerRef.current !== null) {
+          return;
+        }
+        const delay = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** backoffAttemptRef.current);
+        backoffAttemptRef.current += 1;
+        reconnectTimerRef.current = setTimeout(() => {
+          reconnectTimerRef.current = null;
+          if (!disposed) {
+            setReconnectNonce((value) => value + 1);
+          }
+        }, delay);
+      };
+
+      eventSource.onopen = () => {
+        if (disposed) {
+          return;
+        }
+        clearReconnectTimer();
+        backoffAttemptRef.current = 0;
+        setConnectionState('live');
+
+        if (wasDisconnectedRef.current) {
+          wasDisconnectedRef.current = false;
+          setGrantEpoch((epoch) => epoch + 1);
+          if (!queryClient.getQueryData<TaskState>(taskKey)?.has_after) void onReconnect?.();
+
+          // A restart invalidates grants even for previously healthy sessions.
+          void queryClient.invalidateQueries({ queryKey: ['sessionDetail'], refetchType: 'none' });
+          const session = currentSession();
+          if (session) {
+            void queryClient.refetchQueries({
+              queryKey: sessionDetailQueryKey(session),
+              exact: true,
+            });
+          }
+        }
+        // Even the first connection can miss changes after the initial HTTP reads.
+        fleetRefreshRef.current?.requestAll(skipBootstrapTask ? 'task' : undefined);
+      };
+
+      eventSource.onerror = () => {
+        if (disposed) {
+          return;
+        }
+        wasDisconnectedRef.current = true;
+        setConnectionState('disconnected');
+
+        if (
+          eventSource.readyState === EventSource.CLOSED ||
+          queryClient.getQueryData<TaskState>(taskKey)?.has_after
+        ) {
+          eventSource.close();
+          scheduleReconnect();
+        }
+      };
+
+      const onFleetChanged = () => {
+        if (disposed) return;
+        // Task streams also receive the paired task_changed signal for the same daemon sample.
+        const detached = queryClient.getQueryData<TaskState>(taskKey)?.has_after;
+        fleetRefreshRef.current?.requestAll(detached ? 'task' : undefined);
+      };
+
+      const onTaskChanged = () => {
+        if (!disposed && taskId) {
+          if (!skipBootstrapTask) fleetRefreshRef.current?.requestFamily('task');
+          skipBootstrapTask = false;
+          fleetRefreshRef.current?.requestFamily('stopScope');
+        }
+      };
+      const onTaskReset = async () => {
+        if (disposed || !taskId || resetting) return;
+        // Stop applying the stale task cursor, but keep receiving fleet deletions during the read.
+        resetting = true;
+        setConnectionState('connecting');
+        reset?.add(taskId);
+        queryClient.setQueryData<TaskState>(
+          taskKey,
+          (state) => state && { ...state, windowGen: state.windowGen + 1, handoff: undefined },
+        );
+        // A missed nested action may no longer be present on the latest page.
+        void queryClient.invalidateQueries({ queryKey: ['sessionDetail'] });
+        await queryClient.invalidateQueries({ queryKey: ['task', taskId] });
+        if (!disposed) setReconnectNonce((value) => value + 1);
+      };
+      const onTaskActivity = (event: Event) => {
+        if (disposed || !taskId || resetting) return;
+        try {
+          const row = JSON.parse((event as MessageEvent<string>).data) as Activity;
+          const cached = queryClient.getQueryData<TaskState>(taskKey);
+          const next = appendActivity(cached, row);
+          if (!cached?.has_after || !next || row.cursor <= cached.transportCursor) {
+            queryClient.setQueryData<TaskState>(taskKey, next);
+            return;
+          }
+          // Direct corrections need no HTTP, even when an action phase has a new cursor.
+          const keyed = cached.timeline.some((fact) =>
+            row.action
+              ? fact.action?.id === row.action.id
+              : fact.cursor === row.cursor && itemKey(fact) === itemKey(row),
+          );
+          const target = keyed ? undefined : unsettledTaskEdge(cached);
+          queryClient.setQueryData<TaskState>(
+            taskKey,
+            target === undefined ? next : { ...next, revalidateEnd: target },
+          );
+          if (!keyed && (target !== undefined || next.dirty))
+            fleetRefreshRef.current?.requestFamily('task');
+        } catch {
+          void onTaskReset();
+        }
+      };
+
+      const onDeleted = (event: Event) => {
+        if (disposed) return;
+        let payload: TasksDeleted;
+        try {
+          payload = JSON.parse((event as MessageEvent<string>).data) as TasksDeleted;
+        } catch {
+          return;
+        }
+        if (
+          Array.isArray(payload?.task_ids) &&
+          payload.task_ids.every((id) => typeof id === 'string')
+        )
+          handleDeleted(payload);
+      };
+
+      eventSource.addEventListener('tasks_deleted', onDeleted);
+      eventSource.addEventListener('task_changed', onTaskChanged);
+      eventSource.addEventListener('task_reset', onTaskReset);
+      eventSource.addEventListener('task_activity', onTaskActivity);
+      eventSource.addEventListener('fleet_changed', onFleetChanged);
+
+      return () => {
+        eventSource.removeEventListener('tasks_deleted', onDeleted);
+        eventSource.removeEventListener('task_changed', onTaskChanged);
+        eventSource.removeEventListener('task_reset', onTaskReset);
+        eventSource.removeEventListener('task_activity', onTaskActivity);
+        eventSource.removeEventListener('fleet_changed', onFleetChanged);
+        eventSource.close();
+      };
+    }
+  }, [clearReconnectTimer, queryClient, reconnectNonce, taskId, reset, onReconnect, resumeVersion]);
 
   return {
     connectionState,
     reconnectNow,
+    grantEpoch,
   };
 }

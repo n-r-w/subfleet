@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Action, TranscriptEntry, WebSessionSummary } from '../api/types';
 import styles from '../styles.css?inline';
+import { renderStream as render } from '../test/virtual';
 import { type TranscriptPosition, TranscriptView } from './TranscriptView';
 
 // Verified waits show the matching status note and result sections across the five operator scenarios.
@@ -184,8 +185,8 @@ it('folds verified and native waits together and restores their saved overrides'
   );
   const { unmount } = render(transcript);
 
-  // Act by expanding every panel in the transcript.
-  fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+  // Act by opening each wait independently.
+  for (const wait of screen.getAllByRole('button', { name: /Wait/ })) fireEvent.click(wait);
 
   // Assert all three waits open without Waited text.
   const waits = screen.getAllByRole('button', { name: /Wait/ });
@@ -205,8 +206,8 @@ it('folds verified and native waits together and restores their saved overrides'
   expect(restored).toHaveLength(3);
   for (const wait of restored) expect(wait).toHaveAttribute('aria-expanded', 'true');
 
-  // Act by collapsing the transcript from the toolbar.
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+  // Act by folding the same disclosures independently.
+  for (const wait of restored) fireEvent.click(wait);
 
   // Assert all waits are collapsed, including the verified action rows.
   for (const wait of restored) expect(wait).toHaveAttribute('aria-expanded', 'false');
@@ -337,7 +338,7 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
   const failedWorkflowIcon = container.querySelector(
     'svg[data-entity="workflow"][data-call-state="failed"]',
   );
-  const failureHeader = failedWorkflowIcon?.closest('.ant-collapse-header');
+  const failureHeader = failedWorkflowIcon?.closest('.sf-entry-toggle');
   if (!failureHeader) throw new Error('Missing failed workflow header');
   fireEvent.click(failureHeader);
   // Assert expanded details and failure icon state without text badge or card border.
@@ -521,6 +522,47 @@ it('ticks pending transcript entries and freezes at the recorded completion', ()
   }
 });
 
+// A long transcript renders a viewport-sized subset and separates forward paging from jumping to latest.
+it('virtualizes both cuts and routes head, adjacent, and live-tail navigation independently', async () => {
+  // Arrange distant pages of collapsed thinking rows in a measured viewport.
+  const older = vi.fn();
+  const newer = vi.fn();
+  const top = vi.fn(async () => true);
+  const latest = vi.fn(async () => true);
+  const entries = Array.from({ length: 200 }, (_, index) =>
+    makeEntry(index + 1, { kind: 'thinking', text: `Passage ${index + 1}` }),
+  );
+  const pane = (atHead: boolean) => (
+    <TranscriptView
+      sessionId="s"
+      entries={entries}
+      subagentRoles={{}}
+      pages={{ before: !atHead, after: atHead, busy: false, older, newer, top, latest }}
+    />
+  );
+  const { rerender } = render(pane(false));
+  const viewport = () => screen.getByTestId('transcript-scroll-container');
+  expect(viewport().querySelectorAll('article').length).toBeLessThan(entries.length);
+  expect(viewport().querySelectorAll('article').length).toBeGreaterThan(0);
+  expect(screen.queryByRole('button', { name: /expand all|collapse all/ })).toBeNull();
+
+  // Act by jumping from the middle to the true head, then requesting an adjacent newer page.
+  mockScrollMetrics(viewport(), { scrollHeight: 1000, clientHeight: 400, scrollTop: 200 });
+  fireEvent.scroll(viewport());
+  fireEvent.click(await screen.findByRole('button', { name: 'Jump to top' }));
+  await waitFor(() => expect(top).toHaveBeenCalledOnce());
+  rerender(pane(true));
+  mockScrollMetrics(viewport(), { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
+  fireEvent.keyDown(viewport(), { key: 'PageDown' });
+  expect(newer).toHaveBeenCalledOnce();
+  expect(latest).not.toHaveBeenCalled();
+
+  // Assert the floating tail action is separate and does not drain the skipped pages.
+  fireEvent.click(await screen.findByRole('button', { name: 'Jump to latest' }));
+  await waitFor(() => expect(latest).toHaveBeenCalledOnce());
+  expect(older).not.toHaveBeenCalled();
+});
+
 describe('TranscriptView folding and auto-follow', () => {
   it('shows messages in full, folds activity and preserves manual toggles across live patches', () => {
     // Arrange prompt, answer, thinking, and tool entries.
@@ -546,7 +588,7 @@ describe('TranscriptView folding and auto-follow', () => {
     // Assert the prompt and answer show their bodies once without expanding activity.
     expect(screen.getByText('UNIQUE_PROMPT_FULL_BODY')).toBeVisible();
     expect(screen.getByText('UNIQUE_ANSWER_SECOND_LINE')).toBeVisible();
-    const answerHeader = screen.getByText('Answer').closest('.ant-collapse-header');
+    const answerHeader = screen.getByText('Answer').closest('.sf-entry-toggle');
     fireEvent.click(screen.getByText('Answer'));
     expect(answerHeader).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('UNIQUE_TOOL_RESULT_BODY')).not.toBeInTheDocument();
@@ -555,7 +597,7 @@ describe('TranscriptView folding and auto-follow', () => {
     const toolIcon = screen.getByRole('img', { name: 'Tool: running' });
     expect(toolIcon).toBeVisible();
     expect(toolIcon).toHaveAttribute('data-call-state', 'pending');
-    const toolHeader = screen.getByText(/run_command/i).closest('.ant-collapse-header');
+    const toolHeader = screen.getByText(/run_command/i).closest('.sf-entry-toggle');
     expect(toolHeader).not.toBeNull();
     if (!toolHeader) {
       throw new Error('expected tool collapse header');
@@ -582,25 +624,14 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(answerHeader).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByText('UNIQUE_STREAMED_BODY')).toBeVisible();
 
-    // Act through the quiet Expand all utility to reveal all bodies.
-    const expandAll = screen.getByRole('button', { name: /expand all/i });
-    expect(expandAll).toHaveClass('ant-btn-text', 'sf-btn-quiet');
-    fireEvent.click(expandAll);
-    // Assert all entry bodies are revealed.
+    // Act by reopening the older answer without changing the streamed row.
+    fireEvent.click(screen.getAllByRole('button', { name: /Answer/ })[0] as HTMLElement);
+    // Assert the answer body is restored and no toolbar is necessary.
     expect(screen.getByText('UNIQUE_ANSWER_SECOND_LINE')).toBeInTheDocument();
     expect(screen.getByText('UNIQUE_STREAMED_BODY')).toBeInTheDocument();
-
-    // Act through the quiet Collapse all utility to fold every panel again.
-    const collapseAll = screen.getByRole('button', { name: /collapse all/i });
-    expect(collapseAll).toHaveClass('ant-btn-text', 'sf-btn-quiet');
-    fireEvent.click(collapseAll);
-    // Assert every panel is collapsed and Expand all is available again.
-    const headers = Array.from(document.querySelectorAll('.ant-collapse-header'));
-    expect(headers.length).toBe(5);
-    for (const header of headers) {
-      expect(header).toHaveAttribute('aria-expanded', 'false');
-    }
-    expect(screen.getByRole('button', { name: /expand all/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /expand all|collapse all/i }),
+    ).not.toBeInTheDocument();
   });
 
   // Verifies auto-follow scrolls on arrival at bottom, pauses on user scroll-up, and resumes on Jump to live tail.
@@ -631,8 +662,8 @@ describe('TranscriptView folding and auto-follow', () => {
 
     // Assert Latest button appears and incoming entries do not jump scrollTop.
     const jumpButton = screen.getByRole('button', { name: /latest/i });
-    expect(jumpButton).toHaveClass('ant-btn-text', 'sf-btn-quiet');
-    expect(screen.getByRole('button', { name: 'Top' })).toHaveClass('ant-btn-text', 'sf-btn-quiet');
+    expect(jumpButton).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Jump to top' })).toBeVisible();
 
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1500 });
     rerender(
@@ -670,7 +701,7 @@ describe('TranscriptView folding and auto-follow', () => {
 
     render(<TranscriptView sessionId="sf-init" entries={[initEntry]} subagentRoles={{}} />);
 
-    const header = document.querySelector('.ant-collapse-header');
+    const header = document.querySelector('.sf-entry-toggle');
     expect(header).not.toBeNull();
     if (!header) {
       throw new Error('expected collapse header');
@@ -792,7 +823,7 @@ describe('TranscriptView folding and auto-follow', () => {
       );
 
       // Copy directly from a collapsed message without changing its reading state.
-      fireEvent.click(screen.getByText('Collapse all'));
+      fireEvent.click(screen.getByText('Prompt'));
       const copyButton = screen.getByRole('button', { name: 'Copy message' });
       const timeBox = copyButton.closest('.sf-entry-time');
       expect(timeBox).not.toBeNull();
@@ -841,7 +872,10 @@ describe('TranscriptView folding and auto-follow', () => {
       // Assert the original text is available for manual copying without a false success.
       expect(writeText).toHaveBeenCalledTimes(3);
       expect(writeText).toHaveBeenCalledWith('Payload text');
-      expect(screen.getByText('Expand all')).toBeVisible();
+      expect(screen.getByRole('button', { name: /^Prompt/ })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
       expect(screen.getByRole('textbox', { name: 'Text to copy' })).toHaveValue('Payload text');
       expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
 
@@ -944,8 +978,8 @@ describe('TranscriptView folding and auto-follow', () => {
       expect(panel.querySelector('.sf-chevron')).toBeNull();
     }
 
-    // Act expand all expandable entries.
-    fireEvent.click(screen.getByRole('button', { name: /expand all/i }));
+    // Act open the expandable diagnostic row.
+    fireEvent.click(screen.getByRole('button', { name: /opaque payload/ }));
 
     // Assert thinking row is expandable with an inline chevron and without a redundant internal "output" pill.
     const thinkingPreview = screen.getByText('Checking internal layout carefully.', {
@@ -958,7 +992,7 @@ describe('TranscriptView folding and auto-follow', () => {
     const copy = screen
       .getByText('opaque payload', { selector: '.sf-entry-preview' })
       .closest('.sf-entry-header')
-      ?.querySelector('button');
+      ?.querySelector('.sf-entry-time button');
     expect(copy).toHaveAccessibleName('Copy');
     expect(copy).toHaveTextContent(/^$/);
     expect(screen.queryByText('output')).not.toBeInTheDocument();

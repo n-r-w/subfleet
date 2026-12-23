@@ -27,8 +27,6 @@ const restoreChatLabel = 'Restore chat';
 const restoreSessionLabel = 'Restore session';
 const resumeLabel = 'Resume chat';
 const retryLaunchLabel = 'Retry launch';
-const latestLabel = '↓ Latest';
-const jumpToLatestLabel = 'Jump to latest';
 
 // Resolves the terminal display once for metadata and the chat icon.
 function terminalState({ chat, task }: TaskState) {
@@ -136,7 +134,6 @@ export function TaskHeader({
   stop,
   lifecycle,
   recovery,
-  jumpToLatest,
 }: {
   homePath?: string;
   snapshot: TaskState;
@@ -146,7 +143,6 @@ export function TaskHeader({
   stop: ReactNode;
   lifecycle: TaskLifecycle;
   recovery: RefObject<HTMLButtonElement | null>;
-  jumpToLatest?: () => void;
 }) {
   const { task, chat } = snapshot;
   const terminal = terminalState(snapshot);
@@ -180,11 +176,6 @@ export function TaskHeader({
           <strong title={name}>{untitled ? 'New chat' : name}</strong>
         )}
         <span className="sf-task-head-actions">
-          {jumpToLatest && (
-            <Button size="small" aria-label={jumpToLatestLabel} onClick={jumpToLatest}>
-              {latestLabel}
-            </Button>
-          )}
           {canRecover && (
             <Button
               ref={recovery}
@@ -197,7 +188,7 @@ export function TaskHeader({
             </Button>
           )}
           {stopAction}
-          {confirmed && (jumpToLatest || canRecover || stopAction) && (
+          {confirmed && (canRecover || stopAction) && (
             <span className="sf-head-sep" aria-hidden="true" />
           )}
           {confirmed && <HeaderLifecycle task={task} lifecycle={lifecycle} />}

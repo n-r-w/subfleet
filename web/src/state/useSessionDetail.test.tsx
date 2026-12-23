@@ -1,0 +1,147 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { PropsWithChildren } from 'react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { fetchSessionDetail } from '../api/client';
+import type { SessionDetailResponse, TaskSnapshot, WebSessionDetail } from '../api/types';
+import { detail } from '../test/shell';
+import { transcriptHistory } from '../test/transcript';
+import { nextReadSequence } from './readSequence';
+import { taskState } from './taskHistory';
+import { useRefreshSessionDetail, useSessionDetail } from './useSessionDetail';
+
+vi.mock('../api/client', async (load) => ({
+  ...(await load<typeof import('../api/client')>()),
+  fetchSessionDetail: vi.fn(),
+}));
+
+// A projected session row whose cursor is independent of page placement.
+function fact(index: number, text = `answer ${index}`) {
+  return {
+    index,
+    text,
+    kind: 'answer',
+    created_at: '2026-01-01T00:00:00Z',
+    hidden: false,
+    turn_number: 1,
+    status: 'info',
+  } as const;
+}
+
+// Build a server snapshot with a fixed session identity and an independent metadata watermark.
+function page(
+  transcript: number,
+  rows: ReturnType<typeof fact>[],
+  hasBefore = false,
+): SessionDetailResponse {
+  const session = {
+    id: 's',
+    root_orchestrator_id: detail.task.id,
+    transcript_cursor: transcript,
+    status: 'running',
+    backend: 'backend',
+    has_write_fault: false,
+  } as WebSessionDetail;
+  return {
+    cursor: transcript,
+    session,
+    project_key: 'p',
+    last_event_seq: transcript,
+    has_before: hasBefore,
+    has_after: false,
+    subagent_roles: {},
+    history: transcriptHistory(rows),
+  };
+}
+
+// Run the detail query and its live refresh subscriber with real cache semantics.
+function harness() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return renderHook<ReturnType<typeof useSessionDetail>, { task?: ReturnType<typeof taskState> }>(
+    ({ task }: { task?: ReturnType<typeof taskState> }) => {
+      const result = useSessionDetail('s');
+      useRefreshSessionDetail(result, task, detail.task.id, 's');
+      return result;
+    },
+    { wrapper, initialProps: { task: undefined } },
+  );
+}
+
+// Simulate a later task metadata read in the same tab.
+function summary(page: SessionDetailResponse) {
+  return {
+    ...taskState({
+      ...detail,
+      cursor: page.cursor,
+      sessions: [page.session],
+      timeline: [],
+    } as TaskSnapshot),
+    metadataSeq: nextReadSequence(),
+  };
+}
+
+beforeEach(() => {
+  vi.mocked(fetchSessionDetail).mockReset();
+});
+
+// Prefix freshness is local to the visible transcript range, not a whole history refetch.
+it('revalidates an overlapping dirty prefix once when the reader enters it', async () => {
+  // Arrange a retained prefix and a newer overlapping live tail.
+  const initial = page(10, [fact(1), fact(4), fact(8)]);
+  const tail = page(12, [fact(8), fact(12)], true);
+  vi.mocked(fetchSessionDetail).mockImplementation(async (_id, params) => {
+    if (params.before === 5) return page(12, [fact(1), fact(4, 'corrected')]);
+    return params.limit === 50 ? tail : initial;
+  });
+  const { result, rerender } = harness();
+  await waitFor(() => expect(result.current.sessionDetail).toBeDefined());
+  act(() => result.current.setViewport(8, 8, false));
+
+  // Act on fresh task metadata while the viewport is out of the dirty prefix.
+  rerender({ task: summary(tail) });
+  await waitFor(() => expect(result.current.sessionDetail?.dirtyBeforeCursor).toBe(8));
+  expect(fetchSessionDetail).toHaveBeenCalledTimes(2);
+  act(() => result.current.setViewport(1, 4, false));
+  await waitFor(() =>
+    expect(result.current.sessionDetail?.history[1]?.entry?.text).toBe('corrected'),
+  );
+  act(() => result.current.setViewport(1, 4, false));
+
+  // Assert one bounded read, no jump and unchanged fresh tail membership.
+  expect(fetchSessionDetail).toHaveBeenLastCalledWith(
+    's',
+    { limit: 50, before: 5 },
+    expect.any(AbortSignal),
+  );
+  expect(fetchSessionDetail).toHaveBeenCalledTimes(3);
+  expect(result.current.sessionDetail?.history.map((row) => row.cursor)).toEqual([1, 4, 8, 12]);
+});
+
+// A burst cannot force a reader off a disjoint historical page.
+it('detaches when a fresh tail is disjoint and the reader has paused follow', async () => {
+  // Arrange a short historical view and advance the live transcript by more than a page.
+  const initial = page(10, [fact(1), fact(4), fact(8)]);
+  const tail = page(101, [fact(51), fact(101)], true);
+  vi.mocked(fetchSessionDetail).mockImplementation(async (_id, params) =>
+    params.limit === 50 ? tail : initial,
+  );
+  const { result, rerender } = harness();
+  await waitFor(() => expect(result.current.sessionDetail).toBeDefined());
+  act(() => result.current.setViewport(4, 8, false));
+
+  // Act by receiving fresher task session metadata.
+  rerender({ task: summary(tail) });
+  await waitFor(() => expect(result.current.sessionDetail?.has_after).toBe(true));
+
+  // Assert the metadata advances but the old body and dirty edge remain addressable.
+  expect(result.current.sessionDetail?.history).toEqual(initial.history);
+  expect(result.current.sessionDetail).toMatchObject({
+    dirtyBeforeCursor: 9,
+    reconciledCursor: 10,
+    session: { transcript_cursor: 101 },
+  });
+  expect(fetchSessionDetail).toHaveBeenCalledTimes(2);
+});

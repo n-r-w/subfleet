@@ -1,9 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Drawer, Space, Spin } from 'antd';
 import { lazy, Suspense, useState } from 'react';
-import { fetchSessionDetail, fetchTask, fetchWebFile, WebFileApiError } from '../../api/client';
-import type { SessionDetailCache, TaskSnapshot, TranscriptFileLink } from '../../api/types';
-import { itemKey, type TaskState } from '../../state/taskHistory';
+import { fetchWebFile, WebFileApiError } from '../../api/client';
+import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/sourceFiles';
 import type { Review } from '../../state/useReview';
 import { ChunkErrorBoundary, ChunkLoading } from '../ChunkErrorBoundary';
 
@@ -16,57 +15,51 @@ const FileViewer = lazy(() =>
 const BACK = 'Back';
 const CLOSE = 'Close';
 
-// DrawerProps supplies the source context for resolving file references.
-interface DrawerProps {
-  /** Query-backed drawer location and navigation. */
-  review: Review;
-  /** Current managed task for task-origin file links. */
-  task?: TaskState;
-  /** Transcript cache for session-origin file links. */
-  session?: SessionDetailCache;
-  /** Session that owns the originating transcript. */
-  sessionId?: string;
-  /** Refreshes the current transcript and its grants. */
-  refetch: () => Promise<{ data?: SessionDetailCache; isError: boolean }>;
+// The URL carries row identity and raw destinations, never a bearer grant.
+function readOrigin(
+  query: URLSearchParams,
+  taskId?: string,
+  sessionId?: string,
+): FileOrigin | undefined {
+  const cursor = Number(query.get('source'));
+  if (!Number.isSafeInteger(cursor) || cursor <= 0) return;
+  const item = query.get('item');
+  const argKey = query.get('arg') ?? undefined;
+  if (item !== null)
+    return taskId && !sessionId
+      ? { id: taskId, source: { kind: 'task', cursor, item, argKey } }
+      : undefined;
+  const slot = Number(query.get('slot') ?? 0);
+  return sessionId && Number.isSafeInteger(slot) && slot >= 0
+    ? { id: sessionId, source: { kind: 'session', cursor, slot, argKey } }
+    : undefined;
 }
 
-// FileViewerDrawer resolves file links and keeps dismissal independent of the lazy viewer.
-export function FileViewerDrawer({ review, session, task, sessionId, refetch }: DrawerProps) {
+// Resolve viewer and download grants from their exact source without replacing any stream window.
+export function FileViewerDrawer({
+  review,
+  taskId,
+  sessionId,
+}: {
+  /** Query-backed drawer location and navigation. */
+  review: Review;
+  /** Managed task containing the source row. */
+  taskId?: string;
+  /** Inspected session containing the source row. */
+  sessionId?: string;
+}) {
   const [positions] = useState(() => new Map<string, number>());
+  const client = useQueryClient();
   const { query, files } = review;
-  const source = Number(query.get('source'));
-  const arg = query.get('arg');
-  const item = query.get('item');
-  const taskId = task?.task.id;
-  const key = JSON.stringify([taskId, sessionId, source, item, arg, files]);
+  const origin = readOrigin(query, taskId, sessionId);
+  const key = JSON.stringify([origin, files]);
 
-  // A location identifies an original entry and raw destinations, never a
-  // bearer grant. Resolve nested paths only through the parent's new links.
   async function resolve(signal: AbortSignal, renew = false) {
-    let links: TranscriptFileLink[] | undefined;
-    if (sessionId) {
-      const find = (snapshot?: SessionDetailCache) =>
-        snapshot?.history
-          .filter((row) => row.cursor === source)
-          .flatMap(
-            ({ entry }) =>
-              (arg === null ? entry?.file_links : entry?.tool_args?.[Number(arg)]?.file_links) ??
-              [],
-          );
-      const refreshed = renew ? await refetch() : undefined;
-      links = find(refreshed ? refreshed.data : session);
-      if (!links?.some((link) => link.raw_target === files[0])) {
-        links = find(await fetchSessionDetail(sessionId, { before: source + 1, limit: 5 }, signal));
-      }
-    } else if (taskId) {
-      const find = (snapshot?: TaskSnapshot | TaskState) =>
-        snapshot?.timeline.find(
-          (row) => row.cursor === source && !!row.chat && itemKey(row) === item,
-        )?.chat?.file_links;
-      links = renew ? undefined : find(task);
-      if (!links) links = find(await fetchTask(taskId, { before: source + 1 }, signal));
-    }
-    let link = links?.find((l) => l.raw_target === files[0]);
+    const raw = files[0];
+    if (!origin || raw === undefined)
+      throw Error('File reference unavailable. Return to the source and reopen the link.');
+    let link = renew ? undefined : cachedFileGrant(client, origin, raw);
+    link ??= await renewFileGrant(client, origin, raw, signal);
     for (const target of files.slice(1)) {
       if (!link) break;
       try {
@@ -83,7 +76,7 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
   }
   const { data, error } = useQuery({
     queryKey: ['fileLocation', key],
-    enabled: !!files.length && (sessionId ? !!session : !!task),
+    enabled: files.length > 0,
     queryFn: ({ signal }) => resolve(signal),
     staleTime: Infinity,
     gcTime: 0,
@@ -125,7 +118,7 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
                 onClose={review.closeFiles}
                 onBack={back}
                 onNavigateFile={review.nestedFile}
-                recoverGrant={async (signal) => (await resolve(signal, files.length === 1)).token}
+                recoverGrant={async (signal) => (await resolve(signal, true)).token}
               />
             </Suspense>
           </ChunkErrorBoundary>

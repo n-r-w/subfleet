@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { buildFileViewerRoute } from '../../api/client';
 import type { TranscriptFileLink } from '../../api/types';
+import type { FileSource } from '../../state/sourceFiles';
 import { promptFileTokens } from '../../utils/fileTokens';
 
 export interface FileTarget {
@@ -10,8 +11,10 @@ export interface FileTarget {
   lineEnd?: number;
 }
 
+// A clicked file target keeps its source separately from the transient grant.
 export interface FileRequest extends FileTarget {
-  sourceRef: { entryIndex: number; rawTarget: string; toolArgIndex?: number };
+  /** Original location and raw spelling required to resolve the target again. */
+  sourceRef: FileSource & { rawTarget: string };
 }
 
 export type OpenFile = (request: FileRequest) => void;
@@ -56,16 +59,15 @@ export function handleFileLinkClick(
 export function renderTextWithFileLinks(
   text: string,
   links: TranscriptFileLink[] | undefined,
-  entryIndex: number,
+  source: FileSource,
   onOpenFile?: OpenFile,
-  toolArgIndex?: number,
 ): ReactNode {
   if (!links?.length) return text;
   const nodes: ReactNode[] = [];
   let cursor = 0;
   function append(link: TranscriptFileLink, start: number, length: number) {
     const { token, line_start: lineStart, line_end: lineEnd, raw_target: rawTarget } = link;
-    const sourceRef = { entryIndex, rawTarget, toolArgIndex };
+    const sourceRef = { ...source, rawTarget };
     nodes.push(
       text.slice(cursor, start),
       <a
@@ -86,7 +88,7 @@ export function renderTextWithFileLinks(
     cursor = start + length;
   }
 
-  if (toolArgIndex === undefined) {
+  if (source.argKey === undefined) {
     const byTarget = new Map(links.map((link) => [link.raw_target, link]));
     for (const { link, start, length } of promptFileTokens(text, byTarget)) {
       append(link, start, length);

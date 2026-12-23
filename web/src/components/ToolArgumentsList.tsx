@@ -1,43 +1,46 @@
-import type { TranscriptToolArgument } from '../api/types';
+import type { TranscriptFileLink, TranscriptToolArgument } from '../api/types';
+import type { FileSource } from '../state/sourceFiles';
 import { formatToolArgument } from '../utils/format';
 import { type OpenFile, renderTextWithFileLinks } from './fileviewer/linkText';
 
-// A source location is supplied only for transcript arguments with file grants.
-type Props =
-  | { args: Record<string, unknown> }
-  | { args: TranscriptToolArgument[]; entryIndex: number; onOpenFile?: OpenFile };
-
-// Presents tool arguments consistently while preserving transcript grant indices.
-export function ToolArgumentsList(props: Props) {
-  const args =
-    'entryIndex' in props
-      ? props.args.map((arg, index) => ({
-          key: arg.key,
-          value: renderTextWithFileLinks(
-            arg.value,
-            arg.file_links,
-            props.entryIndex,
-            props.onOpenFile,
-            index,
-          ),
-          index,
-        }))
-      : Object.entries(props.args).map(([key, value]) => ({
-          key,
-          value: formatToolArgument(value),
-          index: 0,
-        }));
-  if (!args.length) return null;
+// Both timelines render sorted arguments while granting by the original argument name.
+export function ToolArgumentsList({
+  args,
+  links,
+  source,
+  onOpenFile,
+}: {
+  /** Session arguments or managed native arguments. */
+  args: Record<string, unknown> | TranscriptToolArgument[];
+  /** Managed grants grouped by argument key. */
+  links?: Record<string, TranscriptFileLink[]>;
+  /** Origin row, before assigning a specific argument name. */
+  source?: FileSource;
+  /** Opens a linked file in the Workbench. */
+  onOpenFile?: OpenFile;
+}) {
+  const normalized = Array.isArray(args)
+    ? args
+    : Object.entries(args).map(([key, value]) => ({
+        key,
+        value: formatToolArgument(value),
+        file_links: links?.[key],
+      }));
+  if (!normalized.length) return null;
   return (
     <dl className="sf-args-list">
-      {args
-        .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-        .map(({ key, value, index }) => (
-          <div key={`${index}:${key}`} className="sf-arg-row">
+      {normalized
+        .toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+        .map(({ key, value, file_links }) => (
+          <div key={key} className="sf-arg-row">
             <dt>
               <code>{key}</code>
             </dt>
-            <dd>{value}</dd>
+            <dd>
+              {source
+                ? renderTextWithFileLinks(value, file_links, { ...source, argKey: key }, onOpenFile)
+                : value}
+            </dd>
           </div>
         ))}
     </dl>

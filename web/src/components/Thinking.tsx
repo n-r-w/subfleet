@@ -1,17 +1,18 @@
 import { Lexer, type Token } from 'marked';
 import { Fragment, type ReactNode } from 'react';
 import type { TranscriptFileLink } from '../api/types';
+import type { FileSource } from '../state/sourceFiles';
 import { type OpenFile, renderTextWithFileLinks } from './fileviewer/linkText';
 
 // Render only inline formatting as React nodes. Disclosure triggers never receive links or HTML.
 export function thinking(
   text: string,
   links?: TranscriptFileLink[],
-  index?: number,
+  source?: FileSource,
   onOpenFile?: OpenFile,
 ) {
   const literal = (value: string) =>
-    links && index !== undefined ? renderTextWithFileLinks(value, links, index, onOpenFile) : value;
+    links && source ? renderTextWithFileLinks(value, links, source, onOpenFile) : value;
   function inline(tokens: Token[] = []): ReactNode {
     return tokens.map((token, index) => {
       // Token order is the only identity in a stateless, streaming text fragment.

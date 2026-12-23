@@ -61,13 +61,15 @@ export function useReview(task?: string, session?: string) {
     if (worktree) params.set('worktree', worktree);
     visit(base, params, !!path && root === checkout);
   }
-  function openFile(request: FileRequest, item?: string) {
+  function openFile(request: FileRequest) {
     const params = new URLSearchParams(query);
-    const { entryIndex, rawTarget, toolArgIndex } = request.sourceRef;
-    params.set('source', String(entryIndex));
-    params.set('file', rawTarget);
-    if (item) params.set('item', item);
-    if (toolArgIndex !== undefined) params.set('arg', String(toolArgIndex));
+    const source = request.sourceRef;
+    for (const key of ['arg', 'item', 'slot']) params.delete(key);
+    params.set('source', String(source.cursor));
+    params.set('file', source.rawTarget);
+    if (source.kind === 'task') params.set('item', source.item);
+    else if (source.slot !== 0) params.set('slot', String(source.slot));
+    if (source.argKey !== undefined) params.set('arg', source.argKey);
     visit(location.pathname, params, false, depth + 1, 1);
   }
   function nestedFile(target: FileTarget) {
@@ -89,7 +91,8 @@ export function useReview(task?: string, session?: string) {
     if (files.length) {
       params.delete('file');
       for (const file of files.slice(0, -1)) params.append('file', file);
-      if (files.length === 1) for (const key of ['arg', 'item', 'source']) params.delete(key);
+      if (files.length === 1)
+        for (const key of ['arg', 'item', 'source', 'slot']) params.delete(key);
     } else if (path) {
       params.delete('diff');
       params.delete('root');

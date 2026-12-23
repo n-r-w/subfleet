@@ -10,9 +10,9 @@ import {
 } from 'react';
 import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { Action, Activity } from '../api/types';
+import { useTaskFiles } from '../state/sourceFiles';
 import { type HistoryRow, itemKey, type TaskState } from '../state/taskHistory';
 import { useLiveNow } from '../state/useLiveNow';
-import { useTaskFiles } from '../state/useTask';
 import type { Attachment } from '../state/useWorkbench';
 import {
   activityLabel,
@@ -34,6 +34,9 @@ import { DisclosureSummary } from './Disclosure';
 import { type CallIconState, EntityIcon } from './EntityIcon';
 import { type FileRequest, renderTextWithFileLinks } from './fileviewer/linkText';
 import { SubagentCallBody } from './SubagentCallBody';
+import { FloatingScrollNav } from './stream/FloatingScrollNav';
+import { useStreamIndex } from './stream/useStreamIndex';
+import { useStreamScroll } from './stream/useStreamScroll';
 import { thinking } from './Thinking';
 import { OperationTiming } from './Timing';
 import { ToolArgumentsList } from './ToolArgumentsList';
@@ -45,7 +48,7 @@ import { WorkflowEventBody } from './WorkflowEventBody';
 interface Props {
   snapshot: TaskState;
   onSelect: (id: string) => void;
-  onFile: (request: FileRequest, item: string) => void;
+  onFile: (request: FileRequest) => void;
 }
 
 function finishLabel(outcome: Activity['outcome']) {
@@ -100,7 +103,16 @@ function ActivityItem({
     () => chat?.file_links?.filter((l) => available.has(l.token)),
     [available, chat?.file_links],
   );
-  const open = (request: FileRequest) => onFile(request, itemKey(row));
+  const source = { kind: 'task' as const, cursor: row.cursor, item: itemKey(row) };
+  const open = onFile;
+  const argLinks =
+    chat?.tool_arg_links &&
+    Object.fromEntries(
+      Object.entries(chat.tool_arg_links).map(([key, grants]) => [
+        key,
+        grants.filter((link) => available.has(link.token)),
+      ]),
+    );
   const id = row.action?.target_id || chat?.target_id || row.session_id;
   const session = id ? snapshot.sessions.find((s) => s.id === id) : undefined;
   if (row.action)
@@ -294,12 +306,19 @@ function ActivityItem({
             {tool && kind !== 'thinking' ? callTiming : timestamp}
           </DisclosureSummary>
           {sessionButton}
-          {chat?.tool_args && <ToolArgumentsList args={chat.tool_args} />}
+          {chat?.tool_args && (
+            <ToolArgumentsList
+              args={chat.tool_args}
+              source={source}
+              links={argLinks}
+              onOpenFile={open}
+            />
+          )}
           {text && (
             <pre className={chat?.tool_failed ? 'sf-code-block sf-code-error' : 'sf-plain-text'}>
               {tool
-                ? renderTextWithFileLinks(text, links, row.cursor, open)
-                : thinking(text, links, row.cursor, open)}
+                ? renderTextWithFileLinks(text, links, source, open)
+                : thinking(text, links, source, open)}
             </pre>
           )}
           {chat?.error && (
@@ -339,7 +358,7 @@ function ActivityItem({
           {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
           {text && (
             <pre className="sf-plain-text">
-              {renderTextWithFileLinks(text, links, row.cursor, open)}
+              {renderTextWithFileLinks(text, links, source, open)}
             </pre>
           )}
           {chat?.error &&
@@ -370,7 +389,7 @@ function ActivityItem({
         data-anchor={itemKey(row)}
       >
         {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
-        {text && <Answer text={text} links={links} index={row.cursor} onOpenFile={open} />}
+        {text && <Answer text={text} links={links} source={source} onOpenFile={open} />}
         {chat?.error &&
           (chat.error !== snapshot.chat?.error ||
             chat.attempt_id !== snapshot.chat?.attempt_id) && (
@@ -483,6 +502,7 @@ function ActivityItem({
   );
 }
 
+// Saves the first visible member and its intra-row reading offset for each task.
 export type HistoryPositions = Map<
   string,
   { key: string; offset: number; state?: StateSnapshot; index?: number }
@@ -490,13 +510,8 @@ export type HistoryPositions = Map<
 
 export type PendingMessage = { text: string; images: Attachment[] };
 
-interface Paging {
-  hasMore: boolean;
-  loadingOlder: boolean;
-  loadOlder: () => void;
-}
-
-interface TimelineContext extends Paging {
+// The footer receives only the pending message from the attached timeline.
+interface TimelineContext {
   taskId: string;
   pendingMessage?: PendingMessage;
 }
@@ -523,21 +538,6 @@ export function LiveActivityFooter({
       </div>
     </article>
   );
-}
-
-function EarlierActivity({ context }: { context: TimelineContext }) {
-  return context.hasMore ? (
-    <div className="sf-earlier">
-      <Button
-        size="small"
-        shape="round"
-        disabled={context.loadingOlder}
-        onClick={context.loadOlder}
-      >
-        Earlier activity
-      </Button>
-    </div>
-  ) : null;
 }
 
 // Supplies the pending message as the virtualized timeline's footer.
@@ -567,18 +567,34 @@ export function History({
   hasMore,
   loadingOlder,
   loadOlder,
+  loadNewer,
+  jumpTop,
+  jumpLatest,
+  pagingBusy = loadingOlder,
+  pagingError,
+  setVisibleEnd,
+  startAtTop = false,
   pendingMessage,
   visible = true,
-}: Props &
-  Paging & {
-    positions: HistoryPositions;
-    list: RefObject<VirtuosoHandle | null>;
-    // Follow intent is independent of transient list measurements.
-    following: boolean;
-    setFollowing: (value: boolean) => void;
-    pendingMessage?: PendingMessage;
-    visible?: boolean;
-  }) {
+}: Props & {
+  hasMore: boolean;
+  loadingOlder: boolean;
+  loadOlder: () => void | Promise<void>;
+  loadNewer?: () => void | Promise<void>;
+  jumpTop?: () => void | Promise<void>;
+  jumpLatest?: () => void | Promise<void>;
+  pagingBusy?: boolean;
+  pagingError?: Error;
+  setVisibleEnd?: (cursor: number) => void;
+  startAtTop?: boolean;
+  positions: HistoryPositions;
+  list: RefObject<VirtuosoHandle | null>;
+  // Follow intent is independent of transient list measurements.
+  following: boolean;
+  setFollowing: (value: boolean) => void;
+  pendingMessage?: PendingMessage;
+  visible?: boolean;
+}) {
   const id = snapshot.task.id;
   const { rows: rawRows, indices: rawIndices } = snapshot.history;
   // External sessions omit routine wait rows because live subagent rows already show progress.
@@ -650,15 +666,34 @@ export function History({
     return new Set(latestByTarget.values());
   }, [rows]);
   const [saved] = useState(() => positions.get(id));
-  const [origin] = useState(() => {
-    const first = rows.first();
-    return first && itemKey(first);
-  });
-  const firstItemIndex = 1000000 - (origin ? (indices.get(origin) ?? 0) : 0);
+  const keys = useMemo(() => rows.map(itemKey).toArray(), [rows]);
+  const firstItemIndex = useStreamIndex(indices, keys);
   const anchor = saved ? (indices.get(saved.key) ?? -1) : -1;
   const at = (index: number) =>
     index >= firstItemIndex ? rows.get(index - firstItemIndex) : undefined;
   const viewport = useRef<HTMLElement | null>(null);
+  const nav = useStreamScroll(
+    {
+      before: visible && hasMore,
+      after: visible && snapshot.has_after,
+      busy: loadingOlder,
+      older: loadOlder,
+      newer: loadNewer,
+      top:
+        jumpTop ??
+        (() => {
+          list.current?.scrollToIndex({ index: 0 });
+        }),
+      latest:
+        jumpLatest ??
+        (() => {
+          list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
+        }),
+    },
+    snapshot.timeline,
+    pagingError,
+  );
+  const { measure } = nav;
   // Geometry can change without navigation (footer, streamed row, or composer resize).
   const frame = useRef(0);
   const scrollTrack = useRef({ top: 0, max: 0 });
@@ -674,8 +709,9 @@ export function History({
       const max = Math.max(0, el.scrollHeight - el.clientHeight);
       el.scrollTop = max;
       scrollTrack.current = { top: el.scrollTop, max };
+      measure();
     });
-  }, [list]);
+  }, [list, measure]);
   const latest = useRef(indices);
   latest.current = indices;
   const lastRow = rows.last();
@@ -707,7 +743,7 @@ export function History({
     };
     const remember = () => {
       const max = Math.max(0, el.scrollHeight - el.clientHeight);
-      const atEnd = max - el.scrollTop < 8;
+      const atEnd = !snapshot.has_after && max - el.scrollTop <= 20;
       const prev = scrollTrack.current;
       const movedUp = el.scrollTop < prev.top - 2 || el.scrollTop === 0;
       const layoutShrank = max < prev.max - 2;
@@ -747,19 +783,22 @@ export function History({
       resize.disconnect();
       el.removeEventListener('scroll', remember);
     };
-  }, [positions, id, following, setFollowing, followTail]);
+  }, [positions, id, following, setFollowing, followTail, snapshot.has_after]);
 
   return (
-    <div className="sf-history">
+    <div className="sf-history sf-stream-viewport">
       <Virtuoso
         ref={list}
-        components={{ Header: EarlierActivity, Footer: TimelineFooter }}
-        context={{ hasMore, loadingOlder, loadOlder, taskId: id, pendingMessage }}
-        startReached={() => {
-          if (hasMore && !loadingOlder) loadOlder();
-        }}
+        components={{ Footer: TimelineFooter }}
+        context={{ taskId: id, pendingMessage: snapshot.has_after ? undefined : pendingMessage }}
         scrollerRef={(el) => {
           viewport.current = el instanceof HTMLElement ? el : null;
+          nav.scrollerRef(el);
+        }}
+        tabIndex={0}
+        rangeChanged={({ endIndex }) => {
+          const row = at(endIndex);
+          if (row) setVisibleEnd?.(row.cursor);
         }}
         className="sf-timeline"
         restoreStateFrom={saved?.index === anchor ? saved.state : undefined}
@@ -772,10 +811,15 @@ export function History({
         initialTopMostItemIndex={
           anchor >= 0
             ? { index: anchor, align: 'start', offset: saved?.offset }
-            : { index: 'LAST', align: 'end' }
+            : startAtTop
+              ? 0
+              : { index: 'LAST', align: 'end' }
         }
         followOutput={() => (followingRef.current ? 'auto' : false)}
-        totalListHeightChanged={followTail}
+        totalListHeightChanged={() => {
+          measure();
+          followTail();
+        }}
         itemContent={(index) => {
           const row = at(index);
           return (
@@ -794,6 +838,7 @@ export function History({
           );
         }}
       />
+      <FloatingScrollNav nav={nav} busy={pagingBusy} error={pagingError} />
     </div>
   );
 }

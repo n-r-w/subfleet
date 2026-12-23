@@ -39,14 +39,15 @@ export function useBranches() {
   };
 }
 
+// Loads checkout status and refreshes it when the task subtree records a new outcome.
 export function useCheckout(
   snapshot: TaskState | undefined,
   session: string | undefined,
   enabled: boolean,
   remember: (data: Changes) => void,
+  outcomeCursor: number | undefined,
 ) {
   const task = snapshot?.task.id;
-  const settlement = snapshot?.history.settlement;
   const query = useQuery({
     queryKey: ['changes', task, session, snapshot?.sessions.map((member) => member.id)],
     enabled: enabled && !!task,
@@ -66,11 +67,11 @@ export function useCheckout(
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [enabled, task, refetch]);
-  const last = useRef(settlement);
+  const last = useRef(outcomeCursor);
   useEffect(() => {
-    if (enabled && task && last.current !== settlement) void refetch();
-    last.current = settlement;
-  }, [settlement, refetch, enabled, task]);
+    if (enabled && task && last.current !== outcomeCursor) void refetch();
+    last.current = outcomeCursor;
+  }, [outcomeCursor, refetch, enabled, task]);
   return query;
 }
 

@@ -19,7 +19,7 @@ export function useOutcomes(snapshot?: TaskState) {
   });
   const [seen, setSeen] = useState(new Map<string, number>());
   const id = snapshot?.task.id;
-  const cursor = snapshot?.cursor;
+  const cursor = snapshot && Math.max(snapshot.snapshotCursor, snapshot.transportCursor);
 
   useEffect(() => {
     function acknowledge(task: string, mark: number) {
@@ -61,5 +61,7 @@ export function useOutcomes(snapshot?: TaskState) {
     }
     return markers;
   }, [seen, query.data]);
-  return { unseen, error: query.error };
+  // Checkout freshness is independent of unread acknowledgement and the loaded window.
+  const outcomeCursor = query.data?.outcomes.find((item) => item.id === id)?.cursor;
+  return { unseen, error: query.error, outcomeCursor };
 }

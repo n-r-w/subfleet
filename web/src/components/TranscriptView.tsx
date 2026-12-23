@@ -1,14 +1,9 @@
-import {
-  ArrowDownOutlined,
-  ArrowUpOutlined,
-  ExpandAltOutlined,
-  ShrinkOutlined,
-} from '@ant-design/icons';
-import type { CollapseProps } from 'antd';
-import { Button, Collapse, Empty, Space, Tag } from 'antd';
+import { Empty, Tag } from 'antd';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../api/types';
 import { sessionEntryKey } from '../state/sessionCache';
+import { useSessionFiles } from '../state/sourceFiles';
 import { useLiveNow } from '../state/useLiveNow';
 import {
   attributed,
@@ -25,19 +20,15 @@ import { Delegation, verifiedWait } from './Delegation';
 import { Chevron } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import type { OpenFile } from './fileviewer/linkText';
+import { FloatingScrollNav } from './stream/FloatingScrollNav';
+import { useStreamIndex } from './stream/useStreamIndex';
+import { type StreamPages, useStreamScroll } from './stream/useStreamScroll';
 import { thinking } from './Thinking';
 import { OperationTiming } from './Timing';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 import { WorkflowCallHeading } from './WorkflowCallBody';
 
-// Minimum scroll offset treated as away from an edge.
-const SCROLL_THRESHOLD_PX = 20;
-
-// Transcript toolbar navigation and folding labels.
-const topLabel = 'Top';
-const latestLabel = 'Latest';
-const collapseLabel = 'Collapse all';
-const expandLabel = 'Expand all';
+// Fallback label for unnamed waits.
 const waitIconLabel = 'Wait';
 
 // A rendered row can wrap a native entry or represent a standalone history record.
@@ -65,6 +56,17 @@ export interface TranscriptPosition {
   offset: number;
 }
 
+// The entry owns its grant probes only while Virtuoso mounts its body.
+function LinkedEntryBody({
+  sessionId,
+  entry,
+  ...props
+}: React.ComponentProps<typeof TranscriptEntryBody> & { sessionId: string }) {
+  const linked = useSessionFiles(sessionId, entry);
+  return <TranscriptEntryBody entry={linked} {...props} />;
+}
+
+// TranscriptView accepts both a bounded history and its current paging controls.
 export interface TranscriptViewProps {
   positions?: Map<string, TranscriptPosition>;
   sessionId: string;
@@ -76,6 +78,10 @@ export interface TranscriptViewProps {
   history?: SessionDetailCache['history'];
   onSelect?: (id: string) => void;
   subagentRoles: Record<string, string>;
+  pages?: StreamPages;
+  pagingError?: Error;
+  activeTurn?: number;
+  setViewport?: (first: number, last: number, following: boolean) => void;
 }
 
 export function TranscriptView({
@@ -83,100 +89,27 @@ export function TranscriptView({
   sessions,
   sessionId,
   sessionActive = true,
-  lastEventSeq,
+
   onOpenFile,
   entries,
   history,
   onSelect,
   subagentRoles,
+  pages,
+  pagingError,
+  setViewport,
+  activeTurn,
 }: TranscriptViewProps) {
   const [saved] = useState(() => positions?.get(sessionId));
   const [overrides, setOverrides] = useState<Record<string, boolean>>(saved?.overrides ?? {});
-  const [autoFollow, setAutoFollow] = useState(saved?.autoFollow ?? true);
-  const [isScrolledFromTop, setIsScrolledFromTop] = useState(
-    (saved?.top ?? 0) > SCROLL_THRESHOLD_PX,
-  );
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el || !saved || saved.autoFollow) return;
-    const target =
-      saved.anchor &&
-      Array.from(el.querySelectorAll<HTMLElement>('[data-entry]')).find(
-        (row) => row.dataset.entry === saved.anchor,
-      );
-    el.scrollTop = target
-      ? target.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.offset
-      : saved.top;
-  }, [saved]);
-
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el || !positions) return;
-    return () => {
-      const top = el.getBoundingClientRect().top;
-      const anchor = Array.from(el.querySelectorAll<HTMLElement>('[data-entry]')).find(
-        (row) => (row.closest('.sf-entry-panel') ?? row).getBoundingClientRect().bottom > top,
-      );
-      positions.set(sessionId, {
-        autoFollow,
-        overrides,
-        top: el.scrollTop,
-        anchor: anchor?.dataset.entry,
-        offset: anchor ? anchor.getBoundingClientRect().top - top : 0,
-      });
-    };
-  }, [positions, sessionId, autoFollow, overrides]);
-
-  useLayoutEffect(() => {
-    if (!autoFollow) {
-      return;
-    }
-    if (
-      sessionId.length === 0 &&
-      lastEventSeq === undefined &&
-      entries.length === 0 &&
-      !history?.length
-    ) {
-      return;
-    }
-    const container = scrollRef.current;
-    if (container) {
-      container.scrollTop = container.scrollHeight;
-      const canScroll = container.scrollHeight - container.clientHeight > SCROLL_THRESHOLD_PX;
-      setIsScrolledFromTop(canScroll && container.scrollTop > SCROLL_THRESHOLD_PX);
-    }
-  }, [autoFollow, sessionId, lastEventSeq, entries, history]);
-
-  const handleScroll = useCallback(() => {
-    const container = scrollRef.current;
-    if (!container) {
-      return;
-    }
-    const distanceFromBottom =
-      container.scrollHeight - container.scrollTop - container.clientHeight;
-    setAutoFollow(distanceFromBottom <= SCROLL_THRESHOLD_PX);
-    setIsScrolledFromTop(container.scrollTop > SCROLL_THRESHOLD_PX);
-  }, []);
-
-  const handleJumpToTop = useCallback(() => {
-    const container = scrollRef.current;
-    if (container) {
-      container.scrollTop = 0;
-    }
-    setAutoFollow(false);
-    setIsScrolledFromTop(false);
-  }, []);
-
-  const handleJumpToLiveTail = useCallback(() => {
-    const container = scrollRef.current;
-    if (container) {
-      container.scrollTop = container.scrollHeight;
-      setIsScrolledFromTop(container.scrollTop > SCROLL_THRESHOLD_PX);
-    }
-    setAutoFollow(true);
-  }, []);
+  const [autoFollow, setAutoFollow] = useState(saved?.autoFollow ?? !pages?.after);
+  const [jumpVersion, setJumpVersion] = useState(0);
+  const list = useRef<VirtuosoHandle>(null);
+  const scroll = useRef<HTMLElement | null>(null);
+  const following = useRef(autoFollow);
+  following.current = autoFollow && !pages?.after;
+  const anchor = useRef<{ key: string; offset: number } | undefined>(undefined);
+  const priorTop = useRef(0);
 
   // Persist explicit folds, not a snapshot of the keys that existed before a live patch.
   const visible = useMemo(
@@ -247,7 +180,7 @@ export function TranscriptView({
         settledTurns.add(row.prompt_number);
     }
     // A delivered steer advances the prompt number without starting a separate run.
-    const activeTurnStart = latestIndependentPrompt ?? latestTurn;
+    const activeTurnStart = activeTurn ?? latestIndependentPrompt ?? latestTurn;
     const runActive = sessionActive && !settledTurns.has(latestTurn);
     return ({ entry, row }: TranscriptPanel) => {
       if (!entry) return !!row?.action && row.action.returned === undefined;
@@ -264,7 +197,7 @@ export function TranscriptView({
         entry.workflow_call?.state === 'pending'
       );
     };
-  }, [entries, history, sessionActive]);
+  }, [entries, history, sessionActive, activeTurn]);
   const hasPending = useMemo(() => panels.some(isPendingPanel), [panels, isPendingPanel]);
   const now = useLiveNow(hasPending);
   const expandable = useMemo(() => panels.filter((panel) => panel.expandable), [panels]);
@@ -280,240 +213,323 @@ export function TranscriptView({
       ),
     [expandable, overrides],
   );
-  const allExpanded = expandable.length === active.size;
-  function handleToggleAll() {
-    setOverrides(Object.fromEntries(expandable.map(({ key }) => [key, !allExpanded])));
-  }
-  const handleCollapseChange: CollapseProps['onChange'] = (keys) => {
-    const selected = new Set((Array.isArray(keys) ? keys : [keys]).map(String));
-    const next = { ...overrides };
-    for (const { key } of expandable) {
-      if (selected.has(key) !== active.has(key)) next[key] = selected.has(key);
+  const indices = useMemo(() => new Map(panels.map((item, index) => [item.key, index])), [panels]);
+  const keys = useMemo(() => panels.map((item) => item.key), [panels]);
+  const origin = useStreamIndex(indices, keys, jumpVersion);
+  const navigate = async (top: boolean) => {
+    const action = top ? pages?.top : pages?.latest;
+    if (action) {
+      const moved = await action();
+      if (moved !== true) return;
     }
-    setOverrides(next);
+    anchor.current = undefined;
+    priorTop.current = 0;
+    setAutoFollow(!top);
+    if (action) setJumpVersion((version) => version + 1);
+    else {
+      const el = scroll.current;
+      if (el) el.scrollTop = top ? 0 : el.scrollHeight;
+      nav.measure();
+      list.current?.scrollToIndex({ index: top ? 0 : 'LAST', align: top ? 'start' : 'end' });
+    }
   };
-  const collapseItems = useMemo<NonNullable<CollapseProps['items']>>(() => {
-    type Panel = NonNullable<CollapseProps['items']>[number];
-    function panel(item: TranscriptPanel): Panel {
-      const { key, entry, row, expandable } = item;
-      const action = row?.action;
-      const verified =
-        !entry && action?.tool === 'subagent_wait'
-          ? verifiedWait(action, sessions, onSelect)
-          : undefined;
-      if (!entry && !verified) {
-        return {
-          key,
-          collapsible: 'icon',
-          showArrow: false,
-          className: 'sf-entry-panel sf-entry-static',
-          label: (
-            <div data-entry={key}>
-              {action ? (
-                <Delegation
-                  sessions={sessions}
-                  action={action}
-                  onSelect={onSelect}
-                  now={now}
-                  pending={isPendingPanel(item)}
-                />
-              ) : (
-                <div className="sf-row">
-                  <b
-                    className="sf-pill"
-                    data-state={row?.outcome}
-                    title={row?.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
-                  >
-                    {row?.outcome}
-                  </b>
-                  {row && <OperationTiming timestamp={row.created_at} />}
-                </div>
-              )}
-            </div>
-          ),
-        };
-      }
-      const workflowCall = entry?.workflow_call;
-      const nativeWait = entry?.subagent?.op === 'subagent_wait' ? entry.subagent : undefined;
-      const nativeWaitState = nativeWait ? nativeWaitSummary(nativeWait) : undefined;
-      const wait =
-        verified ??
-        (nativeWait &&
-          nativeWaitState && {
-            detail: subagentCallPreview(nativeWait, subagentRoles).detail,
-            callState: nativeWaitState.callState,
-            note: nativeWaitState.note,
-          });
-      const copy =
-        !entry || workflowCall || wait
-          ? undefined
-          : entry.kind === 'tool'
-            ? entry.result
-            : entryContent(entry);
-      const message = entry?.kind === 'prompt' || entry?.kind === 'answer';
-      const preview =
-        !entry || workflowCall || wait || (message && active.has(key))
-          ? undefined
-          : buildEntryPreview(entry, subagentRoles);
-      const entryClass = entry ? ` sf-entry-${entry.kind} sf-status-${entry.status}` : '';
-      const waitClass = wait ? ' sf-entry-wait' : '';
-      const timestamp = entry?.created_at ?? action?.invoked_at;
-      const completedAt = entry
-        ? isTimedEntry(entry)
-          ? entry.completed_at
-          : undefined
-        : action?.returned_at;
+  const nav = useStreamScroll(
+    {
+      before: pages?.before ?? false,
+      after: pages?.after ?? false,
+      busy: pages?.busy ?? false,
+      older: pages?.older,
+      newer: pages?.newer,
+      top: () => navigate(true),
+      latest: () => navigate(false),
+    },
+    panels,
+    pagingError,
+  );
+  const report = useCallback(() => {
+    const el = scroll.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const nodes = [...el.querySelectorAll<HTMLElement>('[data-member]')].filter((node) => {
+      const bounds = node.getBoundingClientRect();
+      return bounds.bottom > rect.top && bounds.top < rect.bottom;
+    });
+    const first = nodes[0],
+      last = nodes.at(-1);
+    if (first?.dataset.member)
+      anchor.current = {
+        key: first.dataset.member,
+        offset: rect.top - first.getBoundingClientRect().top,
+      };
+    if (first && last)
+      setViewport?.(Number(first.dataset.cursor), Number(last.dataset.cursor), following.current);
+  }, [setViewport]);
+  const { measure } = nav;
+  const followTail = useCallback(() => {
+    if (following.current && scroll.current) {
+      list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
+      scroll.current.scrollTop = scroll.current.scrollHeight;
+      priorTop.current = scroll.current.scrollTop;
+    }
+    measure();
+    report();
+  }, [measure, report]);
+  useLayoutEffect(() => {
+    if (panels.length) followTail();
+  }, [panels, followTail]);
+  useLayoutEffect(() => {
+    if (saved && !saved.autoFollow && !saved.anchor && scroll.current) {
+      scroll.current.scrollTop = saved.top;
+      priorTop.current = saved.top;
+      measure();
+    }
+  }, [measure, saved]);
+  const latestPosition = useRef({ overrides, autoFollow });
+  latestPosition.current = { overrides, autoFollow };
+  useLayoutEffect(
+    () => () => {
+      positions?.set(sessionId, {
+        ...latestPosition.current,
+        top: priorTop.current,
+        anchor: anchor.current?.key,
+        offset: anchor.current?.offset ?? 0,
+      });
+    },
+    [positions, sessionId],
+  );
+
+  // Render the visible row and keep its disclosure separate from copy and timing controls.
+  function panel(item: TranscriptPanel, expanded: boolean, toggle: () => void) {
+    const { key, entry, row, expandable } = item;
+    const action = row?.action;
+    const verified =
+      !entry && action?.tool === 'subagent_wait'
+        ? verifiedWait(action, sessions, onSelect)
+        : undefined;
+    if (!entry && !verified) {
       return {
         key,
-        collapsible: expandable ? undefined : 'disabled',
-        // Inline chevron after the label keeps every icon aligned flush left without a gutter.
-        showArrow: false,
-        className: `sf-entry-panel${entryClass}${waitClass}${expandable ? '' : ' sf-entry-static'}`,
+        className: 'sf-entry-panel sf-entry-static',
         label: (
-          <div className="sf-entry-header" data-entry={key}>
-            <div className="sf-entry-header-left">
-              {workflowCall ? (
-                <WorkflowCallHeading call={workflowCall} />
-              ) : wait ? (
-                <>
-                  <EntityIcon kind="wait" callState={wait.callState} title={waitIconLabel} />
-                  <span className="sf-wait-heading" title={wait.detail || waitIconLabel}>
-                    <span>{wait.detail || waitIconLabel}</span>
-                  </span>
-                </>
-              ) : (
-                entry &&
-                (entry.kind === 'tool' ||
-                entry.kind === 'thinking' ||
-                entry.kind === 'workflow' ||
-                entry.kind === 'subagent' ? (
-                  <EntityIcon
-                    kind={entry.kind}
-                    callState={
-                      entry.kind === 'tool'
-                        ? entry.tool_state
-                        : entry.kind === 'subagent'
-                          ? entry.subagent?.state
-                          : undefined
-                    }
-                    title={entryKindLabel(entry.kind)}
-                  />
-                ) : (
-                  <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
-                    {entryKindLabel(entry.kind)}
-                  </Tag>
-                ))
-              )}
-              {entry?.settlement ? (
-                <Tag color="warning" className="sf-entry-tag">
-                  {entry.settlement}
-                </Tag>
-              ) : null}
-              {preview ? (
-                <span className="sf-entry-preview" title={preview}>
-                  {entry?.kind === 'thinking' ? thinking(preview) : preview}
-                </span>
-              ) : null}
-              {expandable && <Chevron />}
-              {entry && row?.outcome && (
-                <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
-              )}
-              {wait?.note && <b data-state={wait.note.state}>{wait.note.label}</b>}
-            </div>
-            <OperationTiming
-              className="sf-entry-time"
-              timestamp={timestamp}
-              completedAt={completedAt}
-              pending={isPendingPanel(item)}
-              now={now}
-              leading={copy?.trim() && <CopyButton message={message} text={copy} />}
-            />
+          <div data-entry={key}>
+            {action ? (
+              <Delegation
+                sessions={sessions}
+                action={action}
+                onSelect={onSelect}
+                now={now}
+                pending={isPendingPanel(item)}
+              />
+            ) : (
+              <div className="sf-row">
+                <b
+                  className="sf-pill"
+                  data-state={row?.outcome}
+                  title={row?.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
+                >
+                  {row?.outcome}
+                </b>
+                {row && <OperationTiming timestamp={row.created_at} />}
+              </div>
+            )}
           </div>
         ),
-        children: verified ? (
-          verified.body
-        ) : expandable && entry ? (
+      };
+    }
+    const workflowCall = entry?.workflow_call;
+    const nativeWait = entry?.subagent?.op === 'subagent_wait' ? entry.subagent : undefined;
+    const nativeWaitState = nativeWait ? nativeWaitSummary(nativeWait) : undefined;
+    const wait =
+      verified ??
+      (nativeWait &&
+        nativeWaitState && {
+          detail: subagentCallPreview(nativeWait, subagentRoles).detail,
+          callState: nativeWaitState.callState,
+          note: nativeWaitState.note,
+        });
+    const copy =
+      !entry || workflowCall || wait
+        ? undefined
+        : entry.kind === 'tool'
+          ? entry.result
+          : entryContent(entry);
+    const message = entry?.kind === 'prompt' || entry?.kind === 'answer';
+    const preview =
+      !entry || workflowCall || wait || (message && active.has(key))
+        ? undefined
+        : buildEntryPreview(entry, subagentRoles);
+    const entryClass = entry ? ` sf-entry-${entry.kind} sf-status-${entry.status}` : '';
+    const waitClass = wait ? ' sf-entry-wait' : '';
+    const timestamp = entry?.created_at ?? action?.invoked_at;
+    const completedAt = entry
+      ? isTimedEntry(entry)
+        ? entry.completed_at
+        : undefined
+      : action?.returned_at;
+    const heading = (
+      <span className="sf-entry-header-left">
+        {workflowCall ? (
+          <WorkflowCallHeading call={workflowCall} />
+        ) : wait ? (
+          <>
+            <EntityIcon kind="wait" callState={wait.callState} title={waitIconLabel} />
+            <span className="sf-wait-heading" title={wait.detail || waitIconLabel}>
+              <span>{wait.detail || waitIconLabel}</span>
+            </span>
+          </>
+        ) : (
+          entry &&
+          (entry.kind === 'tool' ||
+          entry.kind === 'thinking' ||
+          entry.kind === 'workflow' ||
+          entry.kind === 'subagent' ? (
+            <EntityIcon
+              kind={entry.kind}
+              callState={
+                entry.kind === 'tool'
+                  ? entry.tool_state
+                  : entry.kind === 'subagent'
+                    ? entry.subagent?.state
+                    : undefined
+              }
+              title={entryKindLabel(entry.kind)}
+            />
+          ) : (
+            <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
+              {entryKindLabel(entry.kind)}
+            </Tag>
+          ))
+        )}
+        {entry?.settlement ? (
+          <Tag color="warning" className="sf-entry-tag">
+            {entry.settlement}
+          </Tag>
+        ) : null}
+        {preview ? (
+          <span className="sf-entry-preview" title={preview}>
+            {entry?.kind === 'thinking' ? thinking(preview) : preview}
+          </span>
+        ) : null}
+        {expandable && <Chevron />}
+        {entry && row?.outcome && (
+          <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
+        )}
+        {wait?.note && <b data-state={wait.note.state}>{wait.note.label}</b>}
+      </span>
+    );
+    return {
+      key,
+      className: `sf-entry-panel${entryClass}${waitClass}${expandable ? '' : ' sf-entry-static'}`,
+      label: (
+        <div className="sf-entry-header" data-entry={key}>
+          {expandable ? (
+            <button
+              type="button"
+              className="sf-entry-toggle"
+              aria-expanded={expanded}
+              onClick={toggle}
+            >
+              {heading}
+            </button>
+          ) : (
+            heading
+          )}
+          <OperationTiming
+            className="sf-entry-time"
+            timestamp={timestamp}
+            completedAt={completedAt}
+            pending={isPendingPanel(item)}
+            now={now}
+            leading={copy?.trim() && <CopyButton message={message} text={copy} />}
+          />
+        </div>
+      ),
+      children: verified ? (
+        verified.body
+      ) : expandable && entry ? (
+        pages ? (
+          <LinkedEntryBody
+            sessionId={sessionId}
+            onOpenFile={onOpenFile}
+            entry={entry}
+            subagentRoles={subagentRoles}
+          />
+        ) : (
           <TranscriptEntryBody
             onOpenFile={onOpenFile}
             entry={entry}
             subagentRoles={subagentRoles}
           />
-        ) : null,
-      };
-    }
-    return panels.map(panel);
-  }, [panels, sessions, onSelect, subagentRoles, onOpenFile, active, isPendingPanel, now]);
-
+        )
+      ) : null,
+    };
+  }
+  const savedIndex = jumpVersion === 0 && saved?.anchor ? indices.get(saved.anchor) : undefined;
   return (
-    <div className="sf-transcript-wrapper">
-      <div className="sf-transcript-toolbar">
-        <span className="sf-pane-title">
-          Transcript ({collapseItems.length} {collapseItems.length === 1 ? 'entry' : 'entries'})
-        </span>
-        <Space size={8}>
-          {isScrolledFromTop ? (
-            <Button
-              size="small"
-              type="text"
-              className="sf-btn-quiet"
-              icon={<ArrowUpOutlined aria-hidden="true" />}
-              onClick={handleJumpToTop}
-            >
-              {topLabel}
-            </Button>
-          ) : null}
-          {!autoFollow ? (
-            <Button
-              size="small"
-              type="text"
-              className="sf-btn-quiet"
-              icon={<ArrowDownOutlined aria-hidden="true" />}
-              onClick={handleJumpToLiveTail}
-            >
-              {latestLabel}
-            </Button>
-          ) : null}
-          {expandable.length > 0 ? (
-            <Button
-              size="small"
-              type="text"
-              className="sf-btn-quiet"
-              icon={
-                allExpanded ? (
-                  <ShrinkOutlined aria-hidden="true" />
-                ) : (
-                  <ExpandAltOutlined aria-hidden="true" />
-                )
-              }
-              onClick={handleToggleAll}
-            >
-              {allExpanded ? collapseLabel : expandLabel}
-            </Button>
-          ) : null}
-        </Space>
-      </div>
-
-      <div
-        ref={scrollRef}
-        className="sf-scroll sf-transcript-scroll"
+    <div className="sf-transcript-wrapper sf-stream-viewport">
+      <Virtuoso
+        ref={list}
+        key={jumpVersion}
+        className="sf-transcript-scroll"
         data-testid="transcript-scroll-container"
-        onScroll={handleScroll}
-      >
-        {collapseItems.length === 0 ? (
-          <div className="sf-empty-pad">
-            <Empty description="No transcript entries recorded yet." />
-          </div>
-        ) : (
-          <Collapse
-            size="small"
-            destroyOnHidden
-            activeKey={[...active]}
-            onChange={handleCollapseChange}
-            items={collapseItems}
-            className="sf-transcript-collapse"
-          />
-        )}
-      </div>
+        tabIndex={0}
+        totalCount={panels.length}
+        firstItemIndex={origin}
+        computeItemKey={(index) => panels[index - origin]?.key ?? index}
+        initialTopMostItemIndex={
+          savedIndex !== undefined
+            ? { index: savedIndex, align: 'start', offset: saved?.offset }
+            : 0
+        }
+        scrollerRef={(node) => {
+          scroll.current = node instanceof HTMLElement ? node : null;
+          nav.scrollerRef(node);
+        }}
+        onScroll={() => {
+          const el = scroll.current;
+          if (!el) return;
+          const top = el.scrollTop;
+          if (!pages?.after && el.scrollHeight - top - el.clientHeight <= 20) {
+            following.current = true;
+            setAutoFollow(true);
+          } else if (top < priorTop.current || pages?.after) {
+            following.current = false;
+            setAutoFollow(false);
+          }
+          priorTop.current = top;
+          report();
+        }}
+        rangeChanged={report}
+        totalListHeightChanged={followTail}
+        followOutput={() => (following.current ? 'auto' : false)}
+        itemContent={(index) => {
+          const item = panels[index - origin];
+          if (!item) return null;
+          const expanded = active.has(item.key);
+          const toggle = () => setOverrides((old) => ({ ...old, [item.key]: !expanded }));
+          const { className, label, children } = panel(item, expanded, toggle);
+          return (
+            <article
+              className={className}
+              data-member={item.key}
+              data-cursor={item.row?.cursor ?? item.entry?.index}
+            >
+              <div className="sf-transcript-row-header">{label}</div>
+              {expanded && children && (
+                <div className="sf-transcript-row-panel">
+                  <div className="sf-transcript-row-body">{children}</div>
+                </div>
+              )}
+            </article>
+          );
+        }}
+      />
+      {panels.length === 0 && (
+        <div className="sf-transcript-empty">
+          <Empty description="No transcript entries recorded yet." />
+        </div>
+      )}
+      <FloatingScrollNav nav={nav} busy={pages?.busy ?? false} error={pagingError} />
     </div>
   );
 }

@@ -98,4 +98,16 @@ export type WorkflowEvent = components['schemas']['WorkflowEvent'];
 export type WorkflowEventKind = components['schemas']['WorkflowEventKind'];
 export type WorkflowStage = components['schemas']['WorkflowStage'];
 
-export type SessionDetailCache = SessionDetailResponse;
+// SessionDetailCache retains one paginated history window and its reconciliation cut.
+export type SessionDetailCache = SessionDetailResponse & {
+  /** Identity of the loaded window. */
+  windowGen: number;
+  /** Highest transcript cursor processed by window reconciliation. */
+  reconciledCursor: number;
+  /** Rows older than this cursor may still need viewport revalidation. */
+  dirtyBeforeCursor?: number;
+  /** Client read order for equal durable cuts. */
+  metadataSeq: number;
+  /** Dirty ranges already refreshed for the current reconciliation cut. */
+  validatedRanges: readonly { first: number; last: number }[];
+};

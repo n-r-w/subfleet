@@ -121,15 +121,25 @@ export function Timeline({
   current,
   mounted,
   loadOlder,
+  loadNewer,
+  jumpToTop,
+  jumpToLatest,
+  pagingError,
+  setVisibleEnd,
   busy,
 }: ActivityProps & {
   work: Workbench;
   lifecycle: TaskLifecycle;
   positions: HistoryPositions;
-  onFile: (request: FileRequest, item: string) => void;
+  onFile: (request: FileRequest) => void;
   current: boolean;
   mounted: boolean;
-  loadOlder: () => void;
+  loadOlder: () => Promise<boolean | undefined>;
+  loadNewer: () => Promise<boolean | undefined>;
+  jumpToTop: () => Promise<boolean | undefined>;
+  jumpToLatest: () => Promise<boolean | undefined>;
+  pagingError?: Error;
+  setVisibleEnd: (cursor: number) => void;
   busy: boolean;
 }) {
   const { task } = snapshot;
@@ -149,15 +159,25 @@ export function Timeline({
     resetKey: task.id,
     immediateHide: chat?.status === 'failed' || Boolean(chat?.error),
   });
-  const visibleProgress = task.archived ? undefined : liveProgress;
-  const hasLive = !!(pendingMessage || visibleProgress);
+  const visibleProgress = task.archived || snapshot.has_after ? undefined : liveProgress;
+  const liveMessage = snapshot.has_after ? undefined : pendingMessage;
+  const hasLive = !!(liveMessage || visibleProgress);
   const list = useRef<VirtuosoHandle>(null);
-  const [following, setFollowing] = useState(() => !positions.has(task.id));
-  const jumpToLatest = () => {
+  const [following, setFollowing] = useState(() => !snapshot.has_after && !positions.has(task.id));
+  const [jump, setJump] = useState({ version: 0, top: snapshot.has_after });
+  // Recreate Virtuoso only after an intentional disjoint navigation lands.
+  const navigate = async (top: boolean) => {
+    if (!top && !snapshot.has_after) {
+      positions.delete(task.id);
+      setFollowing(true);
+      list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
+      return;
+    }
+    const moved = await (top ? jumpToTop() : jumpToLatest());
+    if (!moved) return;
     positions.delete(task.id);
-    setFollowing(true);
-    // Align after removing Latest has settled the viewport height.
-    requestAnimationFrame(() => list.current?.scrollToIndex({ index: 'LAST', align: 'end' }));
+    setFollowing(!top);
+    setJump((old) => ({ version: old.version + 1, top }));
   };
   return (
     <>
@@ -170,28 +190,39 @@ export function Timeline({
         lifecycle={lifecycle}
         recovery={recovery}
         stop={mounted ? stop.button : undefined}
-        jumpToLatest={hasEvents && !following ? jumpToLatest : undefined}
       />
       {activeChat && stop.status}
-      {hasEvents ? (
+      {hasEvents || pagingError || busy || snapshot.has_before || snapshot.has_after ? (
         <History
+          key={jump.version}
+          startAtTop={jump.top}
           visible={visible}
           hasMore={snapshot.has_before}
-          loadOlder={loadOlder}
+          loadOlder={async () => {
+            await loadOlder();
+          }}
+          loadNewer={async () => {
+            await loadNewer();
+          }}
+          jumpTop={() => navigate(true)}
+          jumpLatest={() => navigate(false)}
+          setVisibleEnd={setVisibleEnd}
+          pagingError={pagingError}
           loadingOlder={busy || !work.live}
+          pagingBusy={busy}
           list={list}
-          following={following}
+          following={!snapshot.has_after && following}
           setFollowing={setFollowing}
           snapshot={snapshot}
           onSelect={onSelect}
           positions={positions}
           onFile={onFile}
-          pendingMessage={pendingMessage}
+          pendingMessage={liveMessage}
         />
       ) : (
         hasLive && (
           <div className="sf-history sf-timeline sf-timeline-empty-live">
-            <LiveActivityFooter taskId={task.id} pendingMessage={pendingMessage} />
+            <LiveActivityFooter taskId={task.id} pendingMessage={liveMessage} />
           </div>
         )
       )}

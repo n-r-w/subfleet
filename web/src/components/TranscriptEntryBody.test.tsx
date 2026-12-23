@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptEntry } from '../api/types';
+import { renderStream } from '../test/virtual';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
 import { TranscriptView } from './TranscriptView';
 
@@ -16,7 +17,7 @@ const base: TranscriptEntry = {
 // Native waits show role previews, unread results, and inactive sessions without exposing local IDs.
 it('uses roles instead of session identifiers in subagent previews and results', async () => {
   // Arrange a wait returning an empty response and an inactive session.
-  const { container } = render(
+  const { container } = renderStream(
     <TranscriptView
       sessionId="sf-1"
       entries={[
@@ -68,7 +69,7 @@ it('uses roles instead of session identifiers in subagent previews and results',
   expect(screen.getByText(/Start.*Analyst/).closest('.sf-entry-static')).not.toBeNull();
   expect(container).not.toHaveTextContent(/sf-\d/);
   // Act by expanding the wait.
-  fireEvent.click(screen.getByText('Expand all'));
+  fireEvent.click(screen.getByRole('button', { name: /Reviewer, Analyst/ }));
 
   // Assert the expanded row accounts for both targets.
   await waitFor(() =>
@@ -106,7 +107,7 @@ describe('transcript file links', () => {
         onOpenFile={onOpenFile}
       />
     );
-    const { rerender } = render(body('first'));
+    const { rerender } = renderStream(body('first'));
     expect(screen.getByRole('link', { name: 'source' })).toHaveAttribute(
       'href',
       '/files/first#L2-L4',
@@ -134,7 +135,7 @@ describe('transcript file links', () => {
       token: 'fresh',
       lineStart: 2,
       lineEnd: 4,
-      sourceRef: { entryIndex: 7, rawTarget: 'a.go#L2-L4' },
+      sourceRef: { kind: 'session', cursor: 7, slot: 0, rawTarget: 'a.go#L2-L4' },
     });
     // Act on the inline code itself rather than the enclosing link.
     fireEvent.click(screen.getByText('a.go#L2-L4'));
@@ -143,7 +144,7 @@ describe('transcript file links', () => {
       token: 'fresh',
       lineStart: 2,
       lineEnd: 4,
-      sourceRef: { entryIndex: 7, rawTarget: 'a.go#L2-L4' },
+      sourceRef: { kind: 'session', cursor: 7, slot: 0, rawTarget: 'a.go#L2-L4' },
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
@@ -216,7 +217,7 @@ describe('transcript file links', () => {
       expect.objectContaining({
         token: 'b',
         lineStart: 7,
-        sourceRef: { entryIndex: 7, rawTarget: long },
+        sourceRef: { kind: 'session', cursor: 7, slot: 0, rawTarget: long },
       }),
     );
   });
@@ -265,11 +266,11 @@ describe('transcript file links', () => {
     const canonical = rows.at(-1)?.querySelector('a');
     if (!canonical) throw new Error('missing canonical path');
     fireEvent.click(canonical);
-    // Assert the grant still refers to the original argument index.
+    // Assert the grant still refers to the original argument name.
     expect(onOpenFile).toHaveBeenCalledWith(
       expect.objectContaining({
         token: 'a',
-        sourceRef: { entryIndex: 7, toolArgIndex: 2, rawTarget: path },
+        sourceRef: { kind: 'session', cursor: 7, slot: 0, argKey: 'paths', rawTarget: path },
       }),
     );
   });

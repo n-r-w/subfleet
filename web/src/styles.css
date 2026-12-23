@@ -1451,145 +1451,91 @@ button.sf-parent-chip:hover {
   flex-direction: column;
 }
 
-.sf-transcript-toolbar {
-  flex-shrink: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--sf-border);
-}
-
-.sf-transcript-toolbar .ant-btn.ant-btn-sm.sf-btn-quiet {
-  height: 22px;
-  min-height: 22px;
-  line-height: 20px;
-  font-size: 11.5px;
-  padding-inline: 7px;
-}
-
 .sf-transcript-scroll {
-  padding: 8px 12px;
+  flex: 1;
+  min-height: 0;
 }
 
-.sf-transcript-collapse {
-  background: transparent;
-  border: none;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.sf-transcript-scroll [data-item-index] {
+  padding: 1px 12px;
 }
 
-.sf-transcript-collapse.ant-collapse > .ant-collapse-item {
-  border: none;
+.sf-transcript-empty {
+  position: absolute;
+  inset: 12px;
+  pointer-events: none;
+}
+
+.sf-entry-panel {
   border-radius: 5px;
-  background: transparent;
-}
-
-.sf-transcript-collapse.ant-collapse > .ant-collapse-item > .ant-collapse-header {
-  padding: 4px 8px;
-  border-radius: 5px;
-  background: transparent;
-  align-items: center;
   color: var(--sf-text);
 }
 
-.sf-transcript-collapse.ant-collapse > .ant-collapse-item > .ant-collapse-panel {
-  background: transparent;
-  border-top: none;
+.sf-transcript-row-header {
+  padding: 4px 8px;
+  border-radius: 5px;
 }
 
-.sf-transcript-collapse.ant-collapse
-  > .ant-collapse-item
-  > .ant-collapse-panel
-  > .ant-collapse-body {
+.sf-entry-toggle {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sf-transcript-row-header:has(.sf-entry-toggle:hover) {
+  background: var(--sf-surface-hover);
+}
+
+.sf-transcript-row-body {
   margin: 2px 6px 6px 16px;
   padding: 6px 10px;
   border-left: 2px solid var(--sf-border);
 }
 
-.sf-transcript-collapse.ant-collapse
-  > :is(
-    .sf-entry-prompt,
-    .sf-entry-answer,
-    .sf-status-failure:not(
-      :where(.sf-entry-wait, .sf-entry-tool, .sf-entry-workflow, .sf-entry-subagent)
-    )
-  ) {
+.sf-entry-panel:is(
+  .sf-entry-prompt,
+  .sf-entry-answer,
+  .sf-status-failure:not(
+    :where(.sf-entry-wait, .sf-entry-tool, .sf-entry-workflow, .sf-entry-subagent)
+  )
+) {
   margin-block: 4px;
   border: 1px solid var(--sf-border);
+  border-left: 3px solid var(--sf-err-border);
   border-radius: 6px;
   background: var(--sf-surface);
   overflow: hidden;
+
+  .sf-transcript-row-header {
+    padding: 6px 7px 6px 10px;
+    border-radius: 0;
+  }
+
+  .sf-transcript-row-panel {
+    border-top: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent);
+  }
+
+  .sf-transcript-row-body {
+    margin: 0;
+    padding: 8px 10px;
+    border-left: none;
+  }
 }
 
-.sf-transcript-collapse.ant-collapse > .sf-entry-prompt {
-  border-left: 3px solid #1677ff;
+.sf-entry-panel.sf-entry-prompt {
+  border-left-color: #1677ff;
+}
+.sf-entry-panel.sf-entry-answer {
+  border-left-color: #52c41a;
 }
 
-.sf-transcript-collapse.ant-collapse > .sf-entry-answer {
-  border-left: 3px solid #52c41a;
-}
-
-.sf-transcript-collapse.ant-collapse
-  > .sf-status-failure:not(
-    :where(.sf-entry-wait, .sf-entry-tool, .sf-entry-workflow, .sf-entry-subagent)
-  ) {
-  border-left: 3px solid var(--sf-err-border);
-}
-
-.sf-transcript-collapse.ant-collapse
-  > :is(
-    .sf-entry-prompt,
-    .sf-entry-answer,
-    .sf-status-failure:not(
-      :where(.sf-entry-wait, .sf-entry-tool, .sf-entry-workflow, .sf-entry-subagent)
-    )
-  )
-  > .ant-collapse-header {
-  padding: 6px 7px 6px 10px;
-  border-radius: 0;
-}
-
-.sf-transcript-collapse.ant-collapse
-  > :is(
-    .sf-entry-prompt,
-    .sf-entry-answer,
-    .sf-status-failure:not(
-      :where(.sf-entry-wait, .sf-entry-tool, .sf-entry-workflow, .sf-entry-subagent)
-    )
-  )
-  > .ant-collapse-panel {
-  background: var(--sf-surface);
-  border-top: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent);
-}
-
-.sf-transcript-collapse.ant-collapse
-  > :is(
-    .sf-entry-prompt,
-    .sf-entry-answer,
-    .sf-status-failure:not(
-      :where(.sf-entry-wait, .sf-entry-tool, .sf-entry-workflow, .sf-entry-subagent)
-    )
-  )
-  > .ant-collapse-panel
-  > .ant-collapse-body {
-  margin: 0;
-  padding: 8px 10px;
-  border-left: none;
-}
-
-.sf-transcript-collapse.ant-collapse > .sf-entry-static > .ant-collapse-header,
-.sf-transcript-collapse.ant-collapse
-  > .sf-entry-static.ant-collapse-item-disabled
-  > .ant-collapse-header {
-  cursor: default;
-  color: var(--sf-text);
-}
-
-.ant-collapse-header .sf-entry-header-left > .sf-chevron {
+.sf-transcript-row-header .sf-entry-header-left > .sf-chevron {
   color: var(--sf-text-muted);
   opacity: 0.75;
   transition:
@@ -1597,24 +1543,12 @@ button.sf-parent-chip:hover {
     opacity 120ms ease;
 }
 
-.ant-collapse-header:hover .sf-entry-header-left > .sf-chevron {
+.sf-transcript-row-header:hover .sf-entry-header-left > .sf-chevron {
   opacity: 1;
 }
 
-.ant-collapse-header[aria-expanded="true"] .sf-entry-header-left > .sf-chevron {
+.sf-entry-toggle[aria-expanded="true"] .sf-entry-header-left > .sf-chevron {
   transform: rotate(90deg);
-}
-
-.sf-transcript-collapse.ant-collapse
-  > .ant-collapse-item:not(.sf-entry-static)
-  > .ant-collapse-header:hover {
-  background: var(--sf-surface-hover);
-}
-
-.sf-transcript-collapse .ant-collapse-title {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
 }
 
 .sf-entry-header {
@@ -1789,7 +1723,7 @@ button.sf-parent-chip:hover {
   color: var(--sf-text-muted);
 }
 /* Native and verified wait panels use the same full-width detail frame. */
-.sf-transcript-collapse.ant-collapse > .sf-entry-wait > .ant-collapse-panel > .ant-collapse-body {
+.sf-entry-wait > .sf-transcript-row-panel > .sf-transcript-row-body {
   border-inline-start: 0;
   border-top: 1px solid var(--sf-border);
   margin: 0;
@@ -1971,7 +1905,7 @@ button.sf-parent-chip:hover {
   color: var(--sf-text-muted);
 }
 
-.ant-collapse-header[aria-expanded="true"] .sf-workflow-call-preview {
+.sf-entry-toggle[aria-expanded="true"] .sf-workflow-call-preview {
   display: none;
 }
 

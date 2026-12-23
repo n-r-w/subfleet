@@ -1,100 +1,325 @@
-import { replaceEqualDeep, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, fetchSessionDetail } from '../api/client';
 import type { SessionDetailCache } from '../api/types';
-import { mergeSessionDetailSnapshot } from './sessionCache';
+import { nextReadSequence } from './readSequence';
+import {
+  applySessionDetail,
+  createSessionDetailCache,
+  overlaySession,
+  reconcileSessionTail,
+  revalidateSessionRange,
+} from './sessionCache';
 import type { TaskState } from './taskHistory';
 import { sessionDetailQueryKey } from './useWebStream';
 
-// Fetch and retain the inspected session's transcript and refresh expired links on entry.
+// The current visible cursor span and attachment intent, independent of overscan.
+interface SessionViewport {
+  /** First rendered member in the viewport. */
+  first: number;
+  /** Last rendered member in the viewport. */
+  last: number;
+  /** Whether live output should stay in view. */
+  following: boolean;
+}
+
+// Read a bounded tail or revalidate a detached/dirty viewport without replacing its window.
 export function useSessionDetail(sessionId?: string) {
   const queryClient = useQueryClient();
+  const [paging, setPaging] = useState(false);
+  const working = useRef<object | undefined>(undefined);
+  const [pagingError, setPagingError] = useState<Error>();
+  const viewport = useRef<SessionViewport | undefined>(undefined);
+  const intent = useRef<'live' | 'dirty' | undefined>(undefined);
+  const queryKey = sessionDetailQueryKey(sessionId ?? '');
+  const current = () => queryClient.getQueryData<SessionDetailCache>(queryKey);
+  useLayoutEffect(() => {
+    working.current = undefined;
+    viewport.current = undefined;
+    intent.current = undefined;
+    setPaging(false);
+    setPagingError(undefined);
+    return () => {
+      void queryClient.cancelQueries({ queryKey: ['sessionPage', sessionId] });
+    };
+  }, [queryClient, sessionId]);
   const sessionDetailQuery = useQuery({
-    queryKey: sessionId ? sessionDetailQueryKey(sessionId) : (['sessionDetail', null] as const),
+    queryKey,
     enabled: Boolean(sessionId),
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: (failureCount, error) => {
-      if (error instanceof ApiError && (error.status === 404 || error.status === 400)) {
-        return false;
-      }
-      return failureCount < 1;
-    },
+    retry: (count, error) =>
+      !(error instanceof ApiError && [400, 404].includes(error.status)) && count < 1,
     queryFn: async ({ signal }) => {
-      if (!sessionId) {
-        throw new Error('session id is required');
-      }
-      const raw = await fetchSessionDetail(sessionId, {}, signal);
-      const existing = queryClient.getQueryData<SessionDetailCache>(
-        sessionDetailQueryKey(sessionId),
+      if (!sessionId) throw new Error('session id is required');
+      const seq = nextReadSequence();
+      const started = current();
+      const reason = intent.current;
+      intent.current = undefined;
+      const span = viewport.current;
+      const left = started?.history[0]?.cursor;
+      const right = started?.history.at(-1)?.cursor;
+      const end = right === undefined ? undefined : Math.min(right, span?.last ?? right);
+      const inPlace = started && (started.has_after || reason === 'dirty');
+      const requestedEnd =
+        inPlace &&
+        reason === 'dirty' &&
+        !started.has_after &&
+        started.dirtyBeforeCursor !== undefined
+          ? Math.min(end ?? 0, started.dirtyBeforeCursor - 1)
+          : end;
+      if (inPlace && requestedEnd === undefined) return started;
+      const page = await fetchSessionDetail(
+        sessionId,
+        started ? { limit: 50, before: inPlace ? (requestedEnd ?? 0) + 1 : undefined } : {},
+        signal,
       );
-      return mergeSessionDetailSnapshot(existing, raw);
+      const cached = current();
+      if (!cached) return { ...createSessionDetailCache(page), metadataSeq: seq };
+      if (
+        started &&
+        (cached.windowGen !== started.windowGen ||
+          cached.history[0]?.cursor !== left ||
+          cached.history.at(-1)?.cursor !== right)
+      )
+        return cached;
+      if (inPlace && requestedEnd !== undefined)
+        return revalidateSessionRange(cached, page, requestedEnd, seq);
+      return reconcileSessionTail(cached, page, seq, span?.following ?? true);
     },
   });
+  const { refetch } = sessionDetailQuery;
+  const request = useCallback(
+    (reason: 'live' | 'dirty', supersede = false) => {
+      intent.current = reason;
+      return refetch({ cancelRefetch: supersede });
+    },
+    [refetch],
+  );
+  const setViewport = useCallback(
+    (first: number, last: number, following: boolean) => {
+      const span = { first, last, following };
+      viewport.current = span;
+      if (!sessionId || working.current) return;
+      const cache = queryClient.getQueryData<SessionDetailCache>(sessionDetailQueryKey(sessionId));
+      if (!cache || !dirtyIntersection(cache, span)) return;
+      if (queryClient.isFetching({ queryKey: sessionDetailQueryKey(sessionId), exact: true }))
+        return;
+      void request('dirty');
+    },
+    [queryClient, request, sessionId],
+  );
 
-  const sessionDetail = sessionDetailQuery.data;
-  const detailNotFound =
-    sessionDetailQuery.error instanceof ApiError && sessionDetailQuery.error.status === 404;
-
-  // A quiet cached transcript may still contain expired native links. Refresh only on entry.
-  useEffect(() => {
-    if (!sessionId) return;
-    const queryKey = sessionDetailQueryKey(sessionId);
-    const cached = queryClient.getQueryData<SessionDetailCache>(queryKey);
+  async function navigate(mode: 'older' | 'newer' | 'top' | 'latest') {
+    const base = current();
+    if (!sessionId || !base) return;
+    const first = base.history[0]?.cursor;
+    const last = base.history.at(-1)?.cursor;
+    const older = mode === 'older';
+    const newer = mode === 'newer';
     if (
-      cached?.history.some(({ entry }) => {
-        return entry?.file_links?.length || entry?.tool_args?.some((arg) => arg.file_links?.length);
-      })
-    ) {
-      void queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false });
+      ((older || newer) && working.current) ||
+      (older && (!base.has_before || first === undefined)) ||
+      (newer && (!base.has_after || last === undefined))
+    )
+      return;
+    const gen = base.windowGen + Number(!older && !newer);
+    const ticket = {};
+    working.current = ticket;
+    setPaging(true);
+    setPagingError(undefined);
+    const seq = nextReadSequence();
+    queryClient.setQueryData(queryKey, { ...base, windowGen: gen });
+    try {
+      const page = await queryClient.fetchQuery({
+        queryKey: ['sessionPage', sessionId, gen, mode, first, last],
+        queryFn: ({ signal }) =>
+          fetchSessionDetail(
+            sessionId,
+            {
+              before: older ? first : undefined,
+              after: newer ? last : mode === 'top' ? 0 : undefined,
+              limit: 50,
+            },
+            signal,
+          ),
+        gcTime: 0,
+      });
+      const cached = current();
+      if (
+        !cached ||
+        working.current !== ticket ||
+        cached.windowGen !== gen ||
+        (older && cached.history[0]?.cursor !== first) ||
+        (newer && cached.history.at(-1)?.cursor !== last)
+      )
+        return;
+      const metadata = applySessionDetail(cached, page, seq);
+      if (!older && !newer) {
+        queryClient.setQueryData<SessionDetailCache>(queryKey, {
+          ...metadata,
+          history: page.history,
+          has_before: page.has_before,
+          has_after: page.has_after,
+          reconciledCursor: page.session.transcript_cursor,
+          dirtyBeforeCursor: undefined,
+          validatedRanges: [],
+          active_turn: page.active_turn,
+        });
+      } else {
+        const history = older
+          ? [...page.history, ...cached.history]
+          : [...cached.history, ...page.history];
+        const state = {
+          ...metadata,
+          history,
+          has_before: older ? page.has_before : cached.has_before,
+          has_after: newer ? page.has_after : cached.has_after,
+        };
+        const span = viewport.current;
+        if (newer && !page.has_after && cached.dirtyBeforeCursor !== undefined) {
+          queryClient.setQueryData(queryKey, state);
+          if (span && dirtyIntersection(state, span)) {
+            const refreshed = await request('dirty', true);
+            // Failed or superseded reads leave the marker available to Retry.
+            if (
+              working.current !== ticket ||
+              !refreshed.data ||
+              refreshed.isError ||
+              dirtyIntersection(refreshed.data, span)
+            )
+              return;
+          }
+          queryClient.setQueryData<SessionDetailCache>(queryKey, (value) =>
+            value?.windowGen === gen
+              ? {
+                  ...value,
+                  dirtyBeforeCursor: undefined,
+                  validatedRanges: [],
+                  reconciledCursor: page.session.transcript_cursor,
+                }
+              : value,
+          );
+        } else queryClient.setQueryData(queryKey, state);
+      }
+      return true;
+    } catch (error) {
+      if (working.current === ticket) setPagingError(error as Error);
+    } finally {
+      if (working.current === ticket) {
+        working.current = undefined;
+        setPaging(false);
+      }
     }
-  }, [queryClient, sessionId]);
-  return { sessionDetail, detailNotFound, sessionDetailQuery };
+  }
+  const sessionDetail = sessionDetailQuery.data;
+  return {
+    sessionDetail,
+    sessionDetailQuery,
+    request,
+    viewport,
+    setViewport,
+    pagingError,
+    paging,
+    detailNotFound:
+      sessionDetailQuery.error instanceof ApiError && sessionDetailQuery.error.status === 404,
+    loadOlder: () => navigate('older'),
+    loadNewer: () => navigate('newer'),
+    jumpToTop: () => navigate('top'),
+    jumpToLatest: () => navigate('latest'),
+  };
 }
 
-// Catch the detail up to changes in the authoritative task snapshot.
+// Decide whether a previously unvalidated part of the dirty prefix is visible.
+function dirtyIntersection(cache: SessionDetailCache, span: SessionViewport) {
+  const { dirtyBeforeCursor } = cache;
+  if (dirtyBeforeCursor === undefined || span.first >= dirtyBeforeCursor) return false;
+  const end = Math.min(span.last, dirtyBeforeCursor - 1);
+  return !cache.validatedRanges.some((range) => range.first <= span.first && range.last >= end);
+}
+
+// Apply fresher summary metadata without HTTP; only changed transcript bodies need a page read.
 export function useRefreshSessionDetail(
-  { sessionDetail, detailNotFound, sessionDetailQuery }: ReturnType<typeof useSessionDetail>,
+  {
+    sessionDetail,
+    detailNotFound,
+    sessionDetailQuery,
+    viewport,
+    request,
+  }: ReturnType<typeof useSessionDetail>,
   snapshot: TaskState | undefined,
   id: string | undefined,
   sessionId: string | undefined,
 ) {
+  const client = useQueryClient();
   const owner = sessionDetail?.session.root_orchestrator_id;
-  // A verified action can settle without advancing the native session sequence.
-  // Don't abort an in-flight read for every new frame; catch up after it returns.
   const summary = snapshot?.sessions.find((session) => session.id === sessionId);
-  const selected = sessionDetail?.session;
-  // Native output may only be reflected in the snapshot's session summary.
-  // Never apply that summary at a newer, unrelated streaming cursor.
-  const changed =
-    summary &&
-    selected &&
-    (summary.transcript_cursor !== selected.transcript_cursor ||
-      summary.updated_at !== selected.updated_at ||
-      summary.last_activity_at !== selected.last_activity_at ||
-      summary.status !== selected.status ||
-      summary.waiting !== selected.waiting ||
-      summary.has_write_fault !== selected.has_write_fault ||
-      replaceEqualDeep(summary.write_fault, selected.write_fault) !== summary.write_fault ||
-      replaceEqualDeep(summary.failure, selected.failure) !== summary.failure);
-  const cursor = Math.max(
-    sessionId ? (snapshot?.history.sessionCursors.get(sessionId) ?? 0) : 0,
-    changed ? (snapshot?.snapshotCursor ?? 0) : 0,
-  );
-  const { refetch, isFetching } = sessionDetailQuery;
-  // A live fault can change at the same cursor. A racing detail read can also
-  // be newer than the summary: reconcile once per signal, not until equal.
-  const requested = useRef<{ cursor: number; summary: typeof summary } | undefined>(undefined);
+  const seq = snapshot?.metadataSeq ?? 0;
+  const taskCursor = snapshot?.snapshotCursor ?? 0;
+  const streamHint = sessionId ? (snapshot?.history.sessionCursors.get(sessionId) ?? 0) : 0;
+  const { isFetching } = sessionDetailQuery;
+  const requested = useRef<{ id: string; cursor: number } | undefined>(undefined);
   useEffect(() => {
-    if (!sessionDetail || owner !== id || detailNotFound) return;
-    if (sessionDetail.cursor > cursor || (sessionDetail.cursor === cursor && !changed)) {
-      requested.current = undefined;
+    if (!sessionId || !summary || !sessionDetail || owner !== id || detailNotFound) return;
+    const key = sessionDetailQueryKey(sessionId);
+    const state = client.getQueryData<SessionDetailCache>(key) ?? sessionDetail;
+    const overlaid = overlaySession(state, summary, taskCursor, seq);
+    const hint = streamHint > state.cursor ? streamHint : 0;
+    const changeCursor = Math.max(summary.transcript_cursor, hint);
+    const newer =
+      changeCursor > state.reconciledCursor && changeCursor >= state.session.transcript_cursor;
+    const changed =
+      newer && !(requested.current?.id === sessionId && requested.current.cursor >= changeCursor);
+    if (!changed || isFetching) {
+      if (overlaid !== state) client.setQueryData(key, overlaid);
       return;
     }
-    const last = requested.current;
-    if (isFetching || (last?.cursor === cursor && last.summary === summary)) return;
-    requested.current = { cursor, summary };
-    void refetch();
-  }, [cursor, summary, changed, sessionDetail, owner, id, detailNotFound, isFetching, refetch]);
+    requested.current = { id: sessionId, cursor: changeCursor };
+    if (!state.has_after) {
+      if (overlaid !== state) client.setQueryData(key, overlaid);
+      void request('live').then(({ data }) => {
+        const span = viewport.current;
+        if (data && span && dirtyIntersection(data, span) && !data.has_after) void request('dirty');
+      });
+      return;
+    }
+    const last = state.history.at(-1)?.cursor;
+    const next = {
+      ...overlaid,
+      dirtyBeforeCursor: last === undefined ? undefined : last + 1,
+      validatedRanges: [],
+    };
+    client.setQueryData(key, next);
+    const span = viewport.current;
+    if (
+      span &&
+      state.history.some(
+        (row) =>
+          row.cursor >= span.first &&
+          row.cursor <= span.last &&
+          ((row.action && row.action.returned === undefined) ||
+            (row.entry &&
+              !row.entry.completed_at &&
+              (row.entry.tool_state === 'pending' ||
+                row.entry.subagent?.state === 'pending' ||
+                row.entry.workflow_call?.state === 'pending'))),
+      )
+    )
+      void request('dirty');
+  }, [
+    client,
+    detailNotFound,
+    id,
+    isFetching,
+    owner,
+    request,
+    seq,
+    sessionDetail,
+    sessionId,
+    summary,
+    streamHint,
+    taskCursor,
+    viewport,
+  ]);
 }

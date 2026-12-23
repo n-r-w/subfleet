@@ -19,7 +19,7 @@ it('retracts and restores the same visible invocation on live corrections', () =
   // Assert snapshot parity and that the raw cursor is still addressable.
   expect(retracted?.history.rows.toArray()).toEqual([newer]);
   expect(retracted?.timeline.size).toBe(2);
-  expect(retracted?.cursor).toBe(2);
+  expect(retracted?.transportCursor).toBe(2);
   expect(
     taskState({
       ...detail,
@@ -31,6 +31,30 @@ it('retracts and restores the same visible invocation on live corrections', () =
   const restored = appendActivity(retracted, { ...call, hidden: false });
   // Assert it returns in the original order.
   expect(restored?.history.rows.map((row) => row.cursor).toArray()).toEqual([1, 2]);
+});
+
+// Detached history accepts corrections, but not live rows outside its page.
+it('keeps keyed corrections in the window and advances transport past discarded facts', () => {
+  // Arrange a historical window whose transport is already at the live cut.
+  const row: Activity = {
+    cursor: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    kind: 'tool_call',
+    chat: { attempt_id: 1, item_id: 'invoke', tool_id: 'one' },
+  };
+  const head = taskState({
+    ...detail,
+    cursor: 20,
+    has_after: true,
+    timeline: [row],
+  } as TaskSnapshot);
+  // Act on a live append, then on a correction to the original row.
+  const live = appendActivity(head, { ...row, cursor: 21, kind: 'turn_finished' });
+  const amended = appendActivity(live, { ...row, hidden: true });
+  // Assert that only the correction changed the displayed window.
+  expect(live?.timeline.toArray()).toEqual([row]);
+  expect(amended?.history.rows.size).toBe(0);
+  expect(amended?.transportCursor).toBe(21);
 });
 
 // A live subagent result retains omitted input and discards explicitly replaced input.

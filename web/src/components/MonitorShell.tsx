@@ -5,11 +5,11 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import { useLocation, useParams } from 'react-router';
 import { ApiError, postReload } from '../api/client';
 import type { Chat, SessionDetailCache, TasksDeleted } from '../api/types';
+import { FileGrantEpoch } from '../state/fileGrantEpoch';
 import { visibleTranscriptEntries } from '../state/sessionCache';
 import { isActiveStatus } from '../state/sessionTree';
 import type { TaskState } from '../state/taskHistory';
 import type { ThemeMode } from '../state/theme';
-import { useLinkedEntries } from '../state/useAvailableFiles';
 import { useOutcomes } from '../state/useOutcomes';
 import { usePanels } from '../state/usePanels';
 import { useReview } from '../state/useReview';
@@ -122,7 +122,12 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     query: task,
     loading,
     loadOlder,
+    loadNewer,
+    jumpToTop,
+    jumpToLatest,
+    setVisibleEnd,
     olderError,
+    resumeVersion,
     reset,
     confirmed,
     mounted,
@@ -131,17 +136,17 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   } = useTask(leavingDeleted === locationKey ? undefined : id);
   const snapshot = task.data;
   const [historyPositions] = useState<HistoryPositions>(() => new Map());
-  const { connectionState, reconnectNow } = useWebStream({
+  const { connectionState, reconnectNow, grantEpoch } = useWebStream({
     sessionId,
     onReconnect,
     taskId: snapshot?.task.id,
     reset,
+    resumeVersion,
     onTasksDeleted,
   });
   const visibleEntries = useMemo(() => visibleTranscriptEntries(sessionDetail), [sessionDetail]);
-  const linkedEntries = useLinkedEntries(visibleEntries);
   const work = useWorkbench(connectionState === 'live', snapshot, reconcileDeleted);
-  const { unseen, error } = useOutcomes(snapshot);
+  const { unseen, error, outcomeCursor } = useOutcomes(snapshot);
   const { chats, activity, overlay, dismiss } = panels;
   const closeOverlay = overlay === 'Chats' ? chats.close : activity.close;
   const lifecycle = useTaskLifecycle({
@@ -217,6 +222,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     route.worktree,
     (activity.visible && route.panel) || !!route.path,
     remember,
+    outcomeCursor,
   );
   const handleSelectSession = (target: string) => {
     dismiss();
@@ -331,7 +337,23 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           sessionId={sessionDetail.session.id}
           sessionActive={isActiveStatus(sessionDetail.session.status)}
           lastEventSeq={sessionDetail.last_event_seq}
-          entries={linkedEntries}
+          entries={visibleEntries}
+          activeTurn={sessionDetail.active_turn}
+          pages={{
+            before: sessionDetail.has_before,
+            after: sessionDetail.has_after,
+            busy: detail.paging,
+            older: async () => {
+              await detail.loadOlder();
+            },
+            newer: async () => {
+              await detail.loadNewer();
+            },
+            top: detail.jumpToTop,
+            latest: detail.jumpToLatest,
+          }}
+          pagingError={detail.pagingError}
+          setViewport={detail.setViewport}
           sessions={snapshot?.sessions}
           subagentRoles={sessionDetail.subagent_roles}
         />
@@ -339,7 +361,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
     );
   };
 
-  return (
+  const shell = (
     <div className="sf-app-shell">
       <LifecycleModal lifecycle={lifecycle} />
       <TopBar
@@ -358,13 +380,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         }}
         sending={work.sending}
       />
-      <FileViewerDrawer
-        review={route}
-        task={snapshot}
-        session={owner === id ? sessionDetail : undefined}
-        sessionId={sessionId}
-        refetch={refetch}
-      />
+      <FileViewerDrawer review={route} taskId={id} sessionId={sessionId} />
 
       <div className="sf-work" ref={panels.container}>
         {overlay && (
@@ -392,7 +408,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
         </Panel>
         <main inert={!!overlay}>
           <section className="sf-task" inert={reviewing} key={id}>
-            {olderError && <div role="alert">{olderError.message}</div>}
             {readError && (
               <div role="alert">
                 {readError.message}{' '}
@@ -422,6 +437,11 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   onSelect={handleSelectSession}
                   busy={loading}
                   loadOlder={loadOlder}
+                  loadNewer={loadNewer}
+                  jumpToTop={jumpToTop}
+                  jumpToLatest={jumpToLatest}
+                  pagingError={olderError}
+                  setVisibleEnd={setVisibleEnd}
                 />
               )
             )}
@@ -537,4 +557,5 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       </div>
     </div>
   );
+  return <FileGrantEpoch.Provider value={grantEpoch}>{shell}</FileGrantEpoch.Provider>;
 }

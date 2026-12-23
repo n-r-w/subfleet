@@ -2,6 +2,7 @@ import { Tag } from 'antd';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { TranscriptEntry } from '../api/types';
 import { renderSafeMarkdown } from '../markdown/render';
+import type { FileSource } from '../state/sourceFiles';
 import { toolOutput } from '../utils/format';
 
 import {
@@ -19,12 +20,12 @@ import { WorkflowEventBody } from './WorkflowEventBody';
 export function Answer({
   text,
   links,
-  index,
+  source,
   onOpenFile,
 }: {
   text: string;
   links: TranscriptEntry['file_links'];
-  index: number;
+  source: FileSource;
   onOpenFile?: OpenFile;
 }) {
   const markdownRef = useRef<HTMLDivElement>(null);
@@ -53,13 +54,13 @@ export function Answer({
       if (link)
         handleFileLinkClick(
           event,
-          { ...target, sourceRef: { entryIndex: index, rawTarget: link.raw_target } },
+          { ...target, sourceRef: { ...source, rawTarget: link.raw_target } },
           onOpenFile,
         );
     };
     root.addEventListener('click', handleClick);
     return () => root.removeEventListener('click', handleClick);
-  }, [index, links, onOpenFile]);
+  }, [source, links, onOpenFile]);
 
   return <div ref={markdownRef} className="sf-markdown" />;
 }
@@ -75,6 +76,7 @@ export function TranscriptEntryBody({
   subagentRoles,
   onOpenFile,
 }: TranscriptEntryBodyProps) {
+  const source: FileSource = { kind: 'session', cursor: entry.index, slot: entry.slot ?? 0 };
   if (entry.kind === 'answer') {
     return (
       <div className="sf-entry-body">
@@ -82,7 +84,7 @@ export function TranscriptEntryBody({
           <Answer
             text={entry.text}
             links={entry.file_links}
-            index={entry.index}
+            source={source}
             onOpenFile={onOpenFile}
           />
         )}
@@ -114,11 +116,7 @@ export function TranscriptEntryBody({
         ) : null}
 
         {entry.tool_args && entry.tool_args.length > 0 ? (
-          <ToolArgumentsList
-            args={entry.tool_args}
-            entryIndex={entry.index}
-            onOpenFile={onOpenFile}
-          />
+          <ToolArgumentsList args={entry.tool_args} source={source} onOpenFile={onOpenFile} />
         ) : null}
         {output ? (
           <div className="sf-section">
@@ -149,9 +147,9 @@ export function TranscriptEntryBody({
       {entry.text ? (
         <pre className="sf-plain-text">
           {entry.kind === 'prompt'
-            ? renderTextWithFileLinks(entry.text, entry.file_links, entry.index, onOpenFile)
+            ? renderTextWithFileLinks(entry.text, entry.file_links, source, onOpenFile)
             : entry.kind === 'thinking'
-              ? thinking(entry.text, entry.file_links, entry.index, onOpenFile)
+              ? thinking(entry.text, entry.file_links, source, onOpenFile)
               : entry.text}
         </pre>
       ) : null}

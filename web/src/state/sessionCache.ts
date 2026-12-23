@@ -1,8 +1,20 @@
-import type { SessionDetailCache, SessionDetailResponse, TranscriptEntry } from '../api/types';
+import type {
+  SessionDetailCache,
+  SessionDetailResponse,
+  TranscriptEntry,
+  WebSessionSummary,
+} from '../api/types';
 
 // Keep the window in chronological wire order, with entries owned by their history rows.
 export function createSessionDetailCache(response: SessionDetailResponse): SessionDetailCache {
-  return { ...response, subagent_roles: { ...response.subagent_roles } };
+  return {
+    ...response,
+    subagent_roles: { ...response.subagent_roles },
+    windowGen: 0,
+    reconciledCursor: response.session.transcript_cursor,
+    metadataSeq: 0,
+    validatedRanges: [],
+  };
 }
 
 // Cursor and slot identify one entry independently of its placement in a response.
@@ -10,54 +22,147 @@ export function sessionEntryKey(row: { cursor: number; slot: number }) {
   return `${row.cursor}:${row.slot}`;
 }
 
-// Refresh grants from a stale response without replacing newer projected content.
-export function mergeSessionDetailSnapshot(
-  existing: SessionDetailCache | undefined,
-  incoming: SessionDetailResponse,
+// Apply just the summary fields from an authoritative sample.
+export function overlaySession(
+  cache: SessionDetailCache,
+  summary: WebSessionSummary,
+  taskCursor: number,
+  sequence: number,
 ): SessionDetailCache {
+  const transcript = summary.transcript_cursor;
   if (
-    existing &&
-    existing.session.id === incoming.session.id &&
-    (incoming.last_event_seq < existing.last_event_seq || incoming.cursor < existing.cursor)
-  ) {
-    const incomingByKey = new Map(incoming.history.map((row) => [sessionEntryKey(row), row.entry]));
-    let changed = false;
-    const history = existing.history.map((row) => {
-      const current = row.entry;
-      const entry = incomingByKey.get(sessionEntryKey(row));
-      if (!current || !entry || current.kind !== entry.kind || current.text !== entry.text)
-        return row;
-      const args = current.tool_args;
-      if (
-        args?.length !== entry.tool_args?.length ||
-        args?.some((arg, i) => {
-          const candidate = entry.tool_args?.[i];
-          return arg.key !== candidate?.key || arg.value !== candidate.value;
-        })
-      )
-        return row;
-      if (
-        !current.file_links &&
-        !entry.file_links &&
-        !args?.some((arg, i) => arg.file_links || entry.tool_args?.[i]?.file_links)
-      )
-        return row;
-      changed = true;
-      return {
-        ...row,
-        entry: {
-          ...current,
-          file_links: entry.file_links,
-          tool_args: args?.map((arg, i) => ({
-            ...arg,
-            file_links: entry.tool_args?.[i]?.file_links,
-          })),
-        },
-      };
-    });
-    return changed ? { ...existing, history } : existing;
+    transcript < cache.session.transcript_cursor ||
+    (transcript === cache.session.transcript_cursor &&
+      (taskCursor < cache.cursor || (taskCursor === cache.cursor && sequence <= cache.metadataSeq)))
+  )
+    return cache;
+  const subset: WebSessionSummary = {
+    id: summary.id,
+    local_id: summary.local_id,
+    agent: summary.agent,
+    status: summary.status,
+    orchestrator_id: summary.orchestrator_id,
+    root_orchestrator_id: summary.root_orchestrator_id,
+    parent_session_id: summary.parent_session_id,
+    initiator: summary.initiator,
+    description: summary.description,
+    cwd: summary.cwd,
+    physical_cwd: summary.physical_cwd,
+    transcript_cursor: transcript,
+    waiting: summary.waiting,
+    outcome: summary.outcome,
+    stopped_by: summary.stopped_by,
+    created_at: summary.created_at,
+    updated_at: summary.updated_at,
+    last_turn_at: summary.last_turn_at,
+    last_activity_at: summary.last_activity_at,
+    latest_activity_at: summary.latest_activity_at,
+    context_only: summary.context_only,
+    has_write_fault: summary.has_write_fault,
+    write_fault: summary.write_fault,
+    failure: summary.failure,
+  };
+  return {
+    ...cache,
+    session: { ...cache.session, ...subset },
+    cursor: Math.max(cache.cursor, taskCursor),
+    metadataSeq: sequence,
+  };
+}
+
+// A fresh page supplies detail-only fields without resurrecting an overtaken summary.
+export function applySessionDetail(
+  cache: SessionDetailCache,
+  page: SessionDetailResponse,
+  seq: number,
+): SessionDetailCache {
+  const metadata = overlaySession(cache, page.session, page.cursor, seq);
+  if (metadata === cache) return cache;
+  const {
+    backend,
+    driver,
+    model,
+    thinking,
+    last_event_seq,
+    has_runtime,
+    response,
+    turn_started_at,
+  } = page.session;
+  return {
+    ...metadata,
+    last_event_seq: page.last_event_seq,
+    active_turn: page.active_turn,
+    project_key: page.project_key,
+    subagent_roles: page.subagent_roles,
+    session: {
+      ...metadata.session,
+      backend,
+      driver,
+      model,
+      thinking,
+      last_event_seq,
+      has_runtime,
+      response,
+      turn_started_at,
+    },
+  };
+}
+
+// Splice the measured prefix only where the bounded page is authoritative.
+export function revalidateSessionRange(
+  cache: SessionDetailCache,
+  page: SessionDetailResponse,
+  end: number,
+  seq: number,
+): SessionDetailCache {
+  const first = cache.history[0]?.cursor ?? end;
+  const start = Math.max(first, page.has_before ? (page.history[0]?.cursor ?? end) : first);
+  const history = [
+    ...cache.history.filter((row) => row.cursor < start),
+    ...page.history.filter((row) => row.cursor >= start && row.cursor <= end),
+    ...cache.history.filter((row) => row.cursor > end),
+  ];
+  return {
+    ...applySessionDetail(cache, page, seq),
+    history,
+    validatedRanges: [...cache.validatedRanges, { first: start, last: end }],
+  };
+}
+
+// Reconcile a bounded live tail without discarding the user's position in a disjoint burst.
+export function reconcileSessionTail(
+  cache: SessionDetailCache,
+  page: SessionDetailResponse,
+  seq: number,
+  following: boolean,
+): SessionDetailCache {
+  if (page.session.transcript_cursor < cache.reconciledCursor) return cache;
+  const metadata = applySessionDetail(cache, page, seq);
+  const first = page.history[0]?.cursor;
+  const loadedFirst = cache.history[0]?.cursor;
+  const last = cache.history.at(-1)?.cursor;
+  if (first !== undefined && last !== undefined && first > last && !following) {
+    return { ...metadata, has_after: true, dirtyBeforeCursor: last + 1, validatedRanges: [] };
   }
-  return createSessionDetailCache(incoming);
+  const prefix =
+    page.has_before &&
+    first !== undefined &&
+    last !== undefined &&
+    first <= last &&
+    loadedFirst !== undefined &&
+    first > loadedFirst
+      ? cache.history.filter((row) => row.cursor < first)
+      : [];
+  return {
+    ...metadata,
+    history: [...prefix, ...page.history],
+    has_before: prefix.length ? cache.has_before : page.has_before,
+    has_after: false,
+    active_turn: page.active_turn,
+    reconciledCursor: page.session.transcript_cursor,
+    dirtyBeforeCursor: prefix.length ? first : undefined,
+    validatedRanges: [],
+  };
 }
 
 // Adapt the bounded REST window to the existing transcript renderer.

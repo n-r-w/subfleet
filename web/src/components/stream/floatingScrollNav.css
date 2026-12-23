@@ -1,0 +1,66 @@
+.sf-stream-viewport {
+  --sf-float-bg: rgba(31, 37, 46, 0.94);
+  --sf-float-border: #3d444d;
+  --sf-float-shadow: 0 6px 20px rgba(0, 0, 0, 0.48);
+  position: relative;
+  min-height: 0;
+}
+
+:root[data-theme="light"] .sf-stream-viewport {
+  --sf-float-bg: rgba(255, 255, 255, 0.95);
+  --sf-float-border: #c5ccd5;
+  --sf-float-shadow: 0 6px 20px rgba(31, 35, 40, 0.16);
+}
+
+.sf-float-nav {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--sf-float-border);
+  border-radius: 50%;
+  background: var(--sf-float-bg);
+  backdrop-filter: blur(6px);
+  color: var(--sf-text);
+  box-shadow: var(--sf-float-shadow);
+  font-size: 16px;
+  cursor: pointer;
+  z-index: 4;
+}
+
+.sf-float-nav:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.sf-float-nav:hover {
+  background: var(--sf-surface-active);
+}
+
+.sf-float-top {
+  top: 10px;
+}
+.sf-float-bottom {
+  bottom: 10px;
+}
+
+.sf-page-feedback {
+  position: absolute;
+  z-index: 5;
+  inset-inline: 8px;
+  bottom: 48px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin-inline: auto;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--sf-surface);
+}
+
+.sf-page-feedback-top {
+  bottom: auto;
+  top: 48px;
+}

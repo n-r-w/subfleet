@@ -11,8 +11,17 @@ import {
 } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
-import { browse, detail, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
+import {
+  browse,
+  detail,
+  PRIOR_DAY_ISO,
+  page,
+  StubEventSource,
+  task,
+  wheelEarlier,
+} from '../test/shell';
 import { transcriptHistory } from '../test/transcript';
+import { MeasuredStream } from '../test/virtual';
 import { formatFullDateTime } from '../utils/time';
 import { FeedbackProvider } from './FeedbackProvider';
 import { MonitorShell } from './MonitorShell';
@@ -116,16 +125,18 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     render(
       <QueryClientProvider client={client}>
         <FeedbackProvider>
-          <MemoryRouter initialEntries={['/sessions/sf-cached-1']}>
-            <Link to="/sessions/other">switch session</Link>
-            <Link to="/sessions/sf-cached-1">return to session</Link>
-            <Routes>
-              <Route
-                path="/sessions/:sessionId"
-                element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
-              />
-            </Routes>
-          </MemoryRouter>
+          <MeasuredStream>
+            <MemoryRouter initialEntries={['/sessions/sf-cached-1']}>
+              <Link to="/sessions/other">switch session</Link>
+              <Link to="/sessions/sf-cached-1">return to session</Link>
+              <Routes>
+                <Route
+                  path="/sessions/:sessionId"
+                  element={<MonitorShell themeMode="dark" onToggleTheme={vi.fn()} />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </MeasuredStream>
         </FeedbackProvider>
       </QueryClientProvider>,
     );
@@ -214,7 +225,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
     // Act before the host responds.
     renderSession();
-    await screen.findByRole('button', { name: /Collapse all/ });
+    await screen.findByText('Prompt', { selector: '.sf-entry-tag' });
     const scroll = await screen.findByTestId('transcript-scroll-container');
     // Assert the prompt is readable, but no link is active.
     expect(scroll).toHaveTextContent('src.go#L2 src.go missing.md');
@@ -230,8 +241,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
 
     // Act when an answer mentions the previously missing file after creating it.
     advanceSession(++cursor);
-    // Assert the original prompt also gets a working link.
-    expect(await screen.findByRole('link', { name: 'missing.md' })).toHaveAttribute(
+    // Assert the new rendered row detects the newly available file.
+    expect(await screen.findByRole('link', { name: 'created' })).toHaveAttribute(
       'href',
       '/files/missing',
     );
@@ -277,7 +288,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       expect(StubEventSource.instances.at(-1)).toBe(stream);
       recovered = true;
       advanceSession(10);
-      await screen.findByRole('button', { name: /Collapse all/ });
+      await screen.findByText('Answer', { selector: '.sf-entry-tag' });
       expect(await screen.findByRole('link', { name: 'src' })).toHaveAttribute(
         'href',
         '/files/live#L2',
@@ -293,13 +304,15 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     return { pending, resolveRefresh };
   }
 
-  it('renews native file links on cached session re-entry without a disconnect or drawer click', async () => {
+  it('renews an expired link on cached session re-entry with a targeted page', async () => {
     // Arrange two sessions; only the first has a link.
     let requests = 0;
+    let expired = false;
     const { pending, resolveRefresh } = pendingRefresh();
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('/file-availability?')) return availableResponse(url);
+      if (url.includes('/file-availability?'))
+        return expired && url.includes('token=old') ? Response.json([]) : availableResponse(url);
       if (url.endsWith('/other'))
         return Response.json({
           ...snapshot,
@@ -310,7 +323,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return pending;
     });
     renderSession();
-    await screen.findByRole('button', { name: /Collapse all/ });
+    await screen.findByText('Answer', { selector: '.sf-entry-tag' });
     expect(await screen.findByRole('link', { name: 'src' })).toHaveAttribute(
       'href',
       '/files/old#L2',
@@ -320,14 +333,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Act by switching away and back with a pending grant refresh.
     fireEvent.click(screen.getByText('switch session'));
     await screen.findByText('Alternate session');
+    expired = true;
     fireEvent.click(screen.getByText('return to session'));
-    expect(await screen.findByText('Collapse all')).toBeVisible();
+    expect(await screen.findByText('Answer', { selector: '.sf-entry-tag' })).toBeVisible();
 
     // Assert the cached answer stays visible and its native anchor is renewed in place.
-    expect(await screen.findByRole('link', { name: 'src' })).toHaveAttribute(
-      'href',
-      '/files/old#L2',
-    );
+    expect(screen.getByText('src')).not.toHaveAttribute('href');
     resolveRefresh(Response.json({ ...snapshot, history: transcriptHistory([entry('fresh')]) }));
     await waitFor(() =>
       expect(screen.getByRole('link', { name: 'src' })).toHaveAttribute('href', '/files/fresh#L2'),
@@ -350,12 +361,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       preview_kind: 'markdown',
       media_type: 'text/markdown',
     };
-    let snapshots = 0;
+    const snapshots: string[] = [];
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/file-availability?')) return availableResponse(url);
       if (url.includes('/api/v1/sessions/')) {
-        snapshots++;
+        snapshots.push(url);
         return Response.json({ ...snapshot, history: transcriptHistory([root]) });
       }
       if (url.endsWith('/root'))
@@ -383,10 +394,15 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     renderSession();
     const scroll = await screen.findByTestId('transcript-scroll-container');
-    await screen.findByRole('button', { name: /Collapse all/ });
-    const report = await screen.findByRole('link', { name: 'report' });
+    await screen.findByText('Answer', { selector: '.sf-entry-tag' });
+    await screen.findByRole('link', { name: 'report' });
     expect(screen.getByText('absent')).not.toHaveAttribute('href');
-    scroll.scrollTop = 90;
+    Object.defineProperties(scroll, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    scroll.scrollTop = 600;
+    fireEvent.scroll(scroll);
+    scroll.scrollTop = 15;
+    fireEvent.scroll(scroll);
+    const report = await screen.findByRole('link', { name: 'report' });
     fireEvent.click(report);
     const drawer = within(await screen.findByRole('dialog'));
     await drawer.findByRole('link', { name: 'next.md' });
@@ -408,7 +424,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     viewer().scrollTop = 75;
     fireEvent.click(gone);
     expect(await drawer.findByRole('alert')).toHaveAttribute('data-code', 'grant_invalid');
-    expect(snapshots).toBe(1);
+    expect(snapshots.filter((url) => !url.includes('?'))).toHaveLength(1);
+    expect(snapshots.slice(1).every((url) => url.endsWith('?before=2&limit=5'))).toBe(true);
     fireEvent.click(drawer.getByRole('button', { name: 'Back' }));
     expect(await drawer.findByRole('link', { name: 'gone' })).toBeInTheDocument();
     expect(viewer().scrollTop).toBe(75);
@@ -416,7 +433,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(await drawer.findByRole('link', { name: 'next.md' })).toBeInTheDocument();
     expect(viewer().scrollTop).toBe(320);
     expect(drawer.queryByRole('button', { name: 'Back' })).toBeNull();
-    expect(scroll.scrollTop).toBe(90);
+    expect(scroll.scrollTop).toBe(15);
     expect(report).toBeInTheDocument();
   });
 
@@ -438,14 +455,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         return Response.json({ ...snapshot, history: transcriptHistory([entry('old')]) });
       requests.push(`${init?.method ?? 'GET'} ${url}`);
       if (init?.method === 'HEAD') return new Response(null, { status: 404 });
-      if (url.endsWith('/sessions/sf-cached-1'))
+      if (url.endsWith('/sessions/sf-cached-1?before=2&limit=5'))
         return Response.json({ ...snapshot, history: transcriptHistory([entry('new')]) });
       if (url.endsWith('/new')) return Response.json({ ...file, token: 'new' });
       if (requests.length === 1) return Response.json({ ...file, token: 'old' });
       return Response.json({ code: 'grant_invalid', error: 'expired grant' }, { status: 404 });
     });
     renderSession();
-    await screen.findByRole('button', { name: /Collapse all/ });
+    await screen.findByText('Answer', { selector: '.sf-entry-tag' });
     fireEvent.click(await screen.findByRole('link', { name: 'src' }));
     const dialog = await screen.findByRole('dialog');
 
@@ -461,7 +478,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'GET /api/v1/web/files/old',
       'HEAD /api/v1/web/files/old/content?download=true',
       'GET /api/v1/web/files/old',
-      'GET /api/v1/sessions/sf-cached-1',
+      'GET /api/v1/sessions/sf-cached-1?before=2&limit=5',
       'GET /api/v1/web/files/new',
     ]);
     expect(click).toHaveBeenCalledTimes(1);
@@ -508,12 +525,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const scroll = await screen.findByTestId('transcript-scroll-container');
       await taskStream();
       advanceSession(10);
-      await screen.findByRole('button', { name: /Collapse all/ });
+      await screen.findByText('Answer', { selector: '.sf-entry-tag' });
       Object.defineProperties(scroll, {
         scrollHeight: { value: 1200 },
         clientHeight: { value: 300 },
       });
-      scroll.scrollTop = 115;
+      scroll.scrollTop = 900;
+      fireEvent.scroll(scroll);
+      scroll.scrollTop = 15;
       fireEvent.scroll(scroll);
       fireEvent.click(await screen.findByRole('link', { name: 'src' }));
       const dialog = await screen.findByRole('dialog');
@@ -539,7 +558,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         '/api/v1/web/files/fresh',
       ]);
       expect(requests.filter((u) => u.includes('/sessions/sf-cached-1'))).toHaveLength(3);
-      expect(scroll.scrollTop).toBe(115);
+      expect(scroll.scrollTop).toBe(15);
       await waitFor(() =>
         expect(scroll.querySelector('a')).toHaveAttribute('href', '/files/fresh#L2'),
       );
@@ -563,22 +582,29 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     );
     renderSession();
     // Act: expand entries, scroll up to pause follow, switch away, and return.
-    fireEvent.click(await screen.findByText('Expand all'));
+    fireEvent.click(await screen.findByRole('button', { name: /analysis/ }));
     const scroll = screen.getByTestId('transcript-scroll-container');
-    Object.defineProperty(scroll, 'scrollHeight', { value: 900 });
-    scroll.scrollTop = 118;
+    Object.defineProperties(scroll, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    scroll.scrollTop = 600;
+    fireEvent.scroll(scroll);
+    scroll.scrollTop = 18;
     fireEvent.scroll(scroll);
     fireEvent.click(screen.getByText('switch session'));
-    await screen.findByText('Expand all');
+    await screen.findByRole('button', { name: /analysis/ });
     fireEvent.click(screen.getByText('return to session'));
-    // Assert pause affordance, scroll position, and expanded state are restored.
-    expect(await screen.findByText('Latest')).toBeVisible();
-    expect(screen.getByRole('button', { name: /Latest/ })).toHaveClass(
-      'ant-btn-text',
-      'sf-btn-quiet',
+    // Assert the restored viewport stays paused and the same row stays expanded.
+    expect(await screen.findByRole('button', { name: /analysis/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
     );
-    expect(screen.getByTestId('transcript-scroll-container').scrollTop).toBe(118);
-    expect(screen.getByText('Collapse all')).toBeVisible();
+    const restored = screen.getByTestId('transcript-scroll-container');
+    expect(restored.scrollTop).toBe(18);
+    Object.defineProperties(restored, {
+      scrollHeight: { value: 900 },
+      clientHeight: { value: 300 },
+    });
+    fireEvent.scroll(restored);
+    expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
   });
 
   // Settled chat cards keep their creation time and duration even after a refresh fails.
@@ -890,10 +916,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       });
     });
     browse('/tasks/orch-alpha');
-    const earlier = await screen.findByText('Earlier activity');
-    expect(earlier.closest('.sf-timeline')).not.toBeNull();
+    expect(screen.queryByText('Earlier activity')).toBeNull();
     const main = within(screen.getByRole('main'));
-    expect(main.getByText('External session', { selector: 'header strong' })).toBeVisible();
+    expect(await main.findByText('External session', { selector: 'header strong' })).toBeVisible();
     expect(main.queryByText(/Delegated sessions/)).toBeNull();
     expect(main.queryByText(/observed origin/)).toBeNull();
     const start = await main.findByRole('button', {
@@ -910,14 +935,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await screen.findByLabelText('Session detail');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
-    fireEvent.click(earlier);
+    wheelEarlier();
     await waitFor(() => expect(screen.getByText('Session created')).toBeVisible());
     const inspector = screen.getByRole('complementary', { name: 'Activity' });
     expect(within(inspector).getByLabelText('Search subagents')).toBeVisible();
     const list = within(inspector).getByRole('list', { name: 'Subagents' });
     expect(within(list).getAllByRole('button')).toHaveLength(2);
     fireEvent.click(within(list).getAllByRole('button')[0] as HTMLElement);
-    expect(await screen.findByRole('button', { name: /Collapse all/ })).toBeVisible();
+    expect(await screen.findByText('Answer', { selector: '.sf-entry-tag' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /stop|send|steer/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.getByText('Session created')).toBeVisible());
@@ -1246,6 +1271,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     let reads = 0;
     const selectedSession = (message = fault) => ({
       ...snapshot.session,
+      transcript_cursor: stale ? 13 : cursor >= 14 ? 14 : cursor >= 12 ? cursor : 9,
       waiting: cursor < 12,
       has_write_fault: !!message,
       write_fault: message ? { code: 'storage', message, uncertain: false } : undefined,
@@ -1262,7 +1288,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
       if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
-      if (url.endsWith('/sf-cached-1')) {
+      if (new URL(url, location.origin).pathname.endsWith('/sf-cached-1')) {
         reads++;
         return Response.json({
           ...snapshot,
@@ -1392,7 +1418,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         action: { ...action, id: 'older', invoked: 3, returned: cursor },
       }),
     );
-    await waitFor(() => expect(reads).toBe(5));
+    expect(reads).toBe(4);
 
     // Act on fault changes independent of either history cursor.
     const pane = within(screen.getByRole('region', { name: 'Session detail' }));
@@ -1407,12 +1433,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     act(() => stream?.emitEvent('task_changed', {}));
     // Assert recovery clears the original diagnostic without a new event.
     await waitFor(() => expect(pane.queryByText('Storage full')).toBeNull());
-    expect(reads).toBe(8);
+    expect(reads).toBe(4);
 
-    // Act with a racing task read: the fault cleared before detail was read.
+    // Act on an older transcript summary reporting a fault already cleared.
     stale = true;
     act(() => stream?.emitEvent('task_changed', {}));
-    await waitFor(() => expect(reads).toBe(9));
+    expect(reads).toBe(4);
     act(() =>
       stream?.emitEvent('task_activity', {
         cursor: 16,
@@ -1424,7 +1450,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Assert the stale summary neither wins nor triggers a refetch loop.
     await screen.findByText('Root finished');
     expect(pane.queryByText('Already resolved')).toBeNull();
-    expect(reads).toBe(9);
+    expect(reads).toBe(4);
 
     // Act by missing a change while disconnected, then resetting the stream.
     stale = false;

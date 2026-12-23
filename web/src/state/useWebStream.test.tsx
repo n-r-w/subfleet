@@ -11,7 +11,7 @@ import type { SessionDetailResponse, TranscriptEntry, WebSessionDetail } from '.
 import { transcriptHistory } from '../test/transcript';
 import {
   createSessionDetailCache,
-  mergeSessionDetailSnapshot,
+  reconcileSessionTail,
   visibleTranscriptEntries,
 } from './sessionCache';
 import { sessionDetailQueryKey, useWebStream } from './useWebStream';
@@ -139,9 +139,11 @@ describe('sessionCache pure reconciliation', () => {
     );
 
     // Act when an older read arrives after the current snapshot.
-    const merged = mergeSessionDetailSnapshot(
+    const merged = reconcileSessionTail(
       current,
       makeDetailResponse('sf-1', 5, [makeEntry(0)]),
+      1,
+      true,
     );
 
     // Assert the current entries survive and only visible ones appear in order.
@@ -201,7 +203,7 @@ describe('useWebStream hook', () => {
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
     const refetchSpy = vi.spyOn(queryClient, 'refetchQueries');
 
-    queryClient.setQueryData(['task', 'orch-1'], { cursor: 20 });
+    queryClient.setQueryData(['task', 'orch-1'], { transportCursor: 20 });
     const { result, rerender } = renderHook(
       (sessionId: string) => useWebStream({ sessionId, taskId: 'orch-1' }),
       {
@@ -230,7 +232,7 @@ describe('useWebStream hook', () => {
     // Act switch sessions in the same task and disconnect after a newer snapshot.
     rerender('sf-2');
     expect(FakeEventSource.instances).toHaveLength(1);
-    queryClient.setQueryData(['task', 'orch-1'], { cursor: 25 });
+    queryClient.setQueryData(['task', 'orch-1'], { transportCursor: 25 });
     act(() => {
       FakeEventSource.instances[0]?.emitError(FakeEventSource.CLOSED);
     });
@@ -261,6 +263,47 @@ describe('useWebStream hook', () => {
     expect(
       refetchSpy.mock.calls.filter(([filters]) => filters?.queryKey?.[0] === 'sessionDetail'),
     ).toEqual([[{ queryKey: sessionDetailQueryKey('sf-2'), exact: true }]]);
+  });
+
+  // A fresh historical connection waits for a new snapshot cut; its loaded page never becomes a resume watermark.
+  it('resumes a detached subscription from the post-outage snapshot', async () => {
+    // Arrange a detached page and a reconnect read that has not resolved yet.
+    const queryClient = new QueryClient();
+    const key = ['task', 'orch-1'];
+    queryClient.setQueryData(key, {
+      has_after: true,
+      transportCursor: 25,
+      loadedBounds: { firstCursor: 1, lastCursor: 5 },
+    });
+    let complete!: () => void;
+    const onReconnect = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          complete = () => {
+            queryClient.setQueryData(key, {
+              has_after: true,
+              transportCursor: 30,
+              loadedBounds: { firstCursor: 1, lastCursor: 5 },
+            });
+            resolve();
+          };
+        }),
+    );
+    renderHook(() => useWebStream({ taskId: 'orch-1', onReconnect }), {
+      wrapper: ({ children }) => (
+        <TestQueryWrapper queryClient={queryClient}>{children}</TestQueryWrapper>
+      ),
+    });
+    // Act by dropping the connection and waiting for reconnect to request the cut.
+    expect(FakeEventSource.instances[0]?.url).toContain('after_seq=25');
+    act(() => FakeEventSource.instances[0]?.emitError(FakeEventSource.CLOSED));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(onReconnect).toHaveBeenCalledOnce();
+    expect(FakeEventSource.instances).toHaveLength(1);
+    await act(async () => complete());
+
+    // Assert resume selects the newly confirmed cut, not the historical bounds.
+    expect(FakeEventSource.instances[1]?.url).toBe('/api/v1/web/stream?task=orch-1&after_seq=30');
   });
 
   // Verifies fleet_changed invalidates task and tasks queries.

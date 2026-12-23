@@ -1,7 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { browse, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
+import { browse, PRIOR_DAY_ISO, page, StubEventSource, task, wheelEarlier } from '../test/shell';
 import { chooseOption, connect, managed, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed workbench', () => {
@@ -1474,7 +1474,7 @@ describe('Managed workbench', () => {
   it('opens only available task grants, refreshing the original item on expiry', async () => {
     let expired = false;
     peer((path) => {
-      if (path === 'tasks/orch-alpha' || path === 'tasks/orch-alpha?before=8')
+      if (path === 'tasks/orch-alpha' || path === 'tasks/orch-alpha?before=8&limit=5')
         return Response.json({
           ...managed,
           timeline: [
@@ -1561,7 +1561,7 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     await screen.findByText('Recent');
     await connect();
-    fireEvent.click(await screen.findByText('Earlier activity'));
+    wheelEarlier();
     const anchor = (await screen.findByRole('link', { name: 'keep' })).closest('article');
     expect(screen.getByRole('link', { name: 'remove' })).toBeVisible();
 
@@ -1626,11 +1626,12 @@ describe('Managed workbench', () => {
     await connect();
     // Wait for the virtual viewport to render the tail before prepending a page.
     await screen.findByText('Recent 19');
-    fireEvent.click(await screen.findByText('Earlier activity'));
+    wheelEarlier();
     const scroller = view.container.querySelector('.sf-timeline') as HTMLElement;
     Object.defineProperties(scroller, {
       scrollHeight: { value: 1050 },
       offsetHeight: { value: 600 },
+      clientHeight: { value: 600 },
     });
     fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
     const original = await screen.findByRole('link', { name: 'keep' });
@@ -1638,10 +1639,12 @@ describe('Managed workbench', () => {
 
     // Act by using the header shortcut and returning after grant expiry.
     const latest = await screen.findByRole('button', { name: 'Jump to latest' });
-    expect(latest.closest('header')).not.toBeNull();
+    expect(latest.closest('header')).toBeNull();
     expect(screen.queryByText('Ready')).toBeNull();
     expired = true;
     fireEvent.click(latest);
+    // jsdom does not dispatch the native scroll event produced by scrollToIndex.
+    fireEvent.scroll(scroller, { target: { scrollTop: 450 } });
     expect(await screen.findByText('Recent 19')).toBeVisible();
     await waitFor(() => expect(screen.queryByLabelText('Jump to latest')).toBeNull());
     await waitFor(() => expect(original).not.toBeInTheDocument());
@@ -1653,15 +1656,15 @@ describe('Managed workbench', () => {
       '/files/fresh',
     );
     expect(screen.getByText('remove')).not.toHaveAttribute('href');
-    expect(reads).toEqual(['tasks/orch-alpha?before=9', 'tasks/orch-alpha?before=8']);
-    expect(checks).toEqual([
-      'file-availability?token=old&token=removed',
-      'file-availability?token=old&token=removed',
-      'file-availability?token=fresh',
+    expect(reads).toEqual([
+      'tasks/orch-alpha?before=9&limit=50',
+      'tasks/orch-alpha?before=8&limit=5',
     ]);
+    expect(checks[0]).toBe('file-availability?token=old&token=removed');
+    expect(checks.at(-1)).toBe('file-availability?token=fresh');
   });
 
-  it('renders complete earlier logical items in one click', async () => {
+  it('renders complete earlier logical items from one edge request', async () => {
     // Arrange the reserved input, bodyless acceptance and a split reply before a complete page.
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
@@ -1691,16 +1694,20 @@ describe('Managed workbench', () => {
           timeline: [activity(9, 'input_sent', 'Next request', false, 3, 'instruction')],
         });
       if (path.startsWith('tasks/orch-alpha?before=')) reads.push(path);
-      if (path === 'tasks/orch-alpha?before=9')
+      if (path === 'tasks/orch-alpha?before=9&limit=50')
         return Response.json({ ...managed, has_before: true, timeline: rows });
-      if (path === 'tasks/orch-alpha?before=4') return preceding;
+      if (path === 'tasks/orch-alpha?before=4&limit=50') return preceding;
     });
     browse('/tasks/orch-alpha');
     await screen.findByText('Next request');
     await connect();
 
     // Act once, even when acceptance became a separate row at first output.
-    fireEvent.click(screen.getByText('Earlier activity'));
+    const scroller = wheelEarlier();
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 600 },
+      scrollHeight: { value: 200 },
+    });
 
     // Assert complete, ordered messages with original attachment and copy payloads.
     const first = await screen.findByText('Original request');
@@ -1722,13 +1729,16 @@ describe('Managed workbench', () => {
     expect(writeText.mock.calls).toEqual([['Original request'], ['First part']]);
     // The short page still fits the viewport, so Virtuoso reaches the new start.
     await waitFor(() =>
-      expect(reads).toEqual(['tasks/orch-alpha?before=9', 'tasks/orch-alpha?before=4']),
+      expect(reads).toEqual([
+        'tasks/orch-alpha?before=9&limit=50',
+        'tasks/orch-alpha?before=4&limit=50',
+      ]),
     );
     expect(screen.queryByText('reply')).toBeNull();
     expect(screen.queryByText('Earlier request')).toBeNull();
 
     // Act by completing the automatic request for the preceding turn.
-    expect(screen.getByRole('button', { name: 'Earlier activity' })).toBeDisabled();
+    expect(await screen.findByRole('status', { name: 'Loading activity' })).toBeVisible();
     await act(async () => finishPrior());
 
     // Assert the omitted prefix is still reachable and appears exactly once.

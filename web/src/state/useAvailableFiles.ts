@@ -1,16 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { fetchAvailableFiles } from '../api/client';
-import type { TranscriptEntry, TranscriptFileLink } from '../api/types';
+import type { TranscriptFileLink } from '../api/types';
+import { FileGrantEpoch } from './fileGrantEpoch';
 
 // Keep repeated query parameters below common request-line limits.
 const BATCH_SIZE = 128;
 
 export function useAvailableFiles(
   links: TranscriptFileLink[] | undefined,
-  onMissing?: (signal: AbortSignal) => Promise<void>,
+  onMissing?: (signal: AbortSignal, missing: ReadonlySet<string>) => Promise<void>,
 ) {
   const [available, setAvailable] = useState(new Set<string>());
-  const checks = useRef(new Map<string, { count: number; request: AbortController }>());
+  const epoch = useContext(FileGrantEpoch);
+  const checks = useRef(
+    new Map<string, { count: number; request: AbortController; epoch: number }>(),
+  );
 
   useEffect(() => {
     const active = checks.current;
@@ -35,12 +39,14 @@ export function useAvailableFiles(
     }
     // A later reference can report a file created since the original prompt.
     const fresh = [...counts.keys()].filter(
-      (token) => active.get(token)?.count !== counts.get(token),
+      (token) =>
+        active.get(token)?.count !== counts.get(token) || active.get(token)?.epoch !== epoch,
     );
     for (let i = 0; i < fresh.length; i += BATCH_SIZE) {
       const batch = fresh.slice(i, i + BATCH_SIZE);
       const request = new AbortController();
-      for (const token of batch) active.set(token, { count: counts.get(token) ?? 0, request });
+      for (const token of batch)
+        active.set(token, { count: counts.get(token) ?? 0, request, epoch });
       fetchAvailableFiles(batch, request.signal)
         .then((found) => {
           const current = batch.filter((token) => active.get(token)?.request === request);
@@ -54,7 +60,8 @@ export function useAvailableFiles(
             }
             return next;
           });
-          if (current.some((token) => !confirmed.has(token))) return onMissing?.(request.signal);
+          const missing = new Set(current.filter((token) => !confirmed.has(token)));
+          if (missing.size) return onMissing?.(request.signal, missing);
         })
         .catch(() => {
           for (const token of batch) {
@@ -62,32 +69,6 @@ export function useAvailableFiles(
           }
         });
     }
-  }, [links, onMissing]);
+  }, [epoch, links, onMissing]);
   return available;
-}
-
-export function useLinkedEntries(entries: TranscriptEntry[]) {
-  const links = useMemo(
-    () =>
-      entries.flatMap((entry) => [
-        ...(entry.file_links ?? []),
-        ...(entry.tool_args?.flatMap((arg) => arg.file_links ?? []) ?? []),
-      ]),
-    [entries],
-  );
-  const available = useAvailableFiles(links);
-  return useMemo(() => {
-    const confirmed = (link: TranscriptFileLink) => available.has(link.token);
-    return entries.map((entry) => {
-      if (!entry.file_links && !entry.tool_args) return entry;
-      return {
-        ...entry,
-        file_links: entry.file_links?.filter(confirmed),
-        tool_args: entry.tool_args?.map((arg) => ({
-          ...arg,
-          file_links: arg.file_links?.filter(confirmed),
-        })),
-      };
-    });
-  }, [entries, available]);
 }

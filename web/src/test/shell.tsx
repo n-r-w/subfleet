@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { VirtuosoMockContext } from 'react-virtuoso';
@@ -121,6 +121,15 @@ export const detail = {
 };
 
 // Renders the workbench with its production feedback and test-local routing and cache.
+// Ask for the preceding timeline page through a user wheel gesture at the current upper edge.
+export function wheelEarlier() {
+  const scroller = document.querySelector<HTMLElement>('.sf-timeline');
+  if (!scroller) throw new Error('Missing task timeline');
+  scroller.scrollTop = 0;
+  fireEvent.wheel(scroller, { deltaY: -120 });
+  return scroller;
+}
+
 export function browse(path = '/') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(

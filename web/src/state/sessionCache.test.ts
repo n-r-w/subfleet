@@ -1,64 +1,38 @@
 import { expect, it } from 'vitest';
-import type { TranscriptEntry, WebSessionDetail } from '../api/types';
-import { transcriptHistory } from '../test/transcript';
-import { createSessionDetailCache, mergeSessionDetailSnapshot } from './sessionCache';
+import type { WebSessionDetail } from '../api/types';
+import { createSessionDetailCache, overlaySession } from './sessionCache';
 
-it('refreshes only unchanged references from a snapshot overtaken by SSE', () => {
-  const base: TranscriptEntry = {
-    index: 1,
-    kind: 'answer',
-    text: '[x](x)',
-    created_at: 'now',
-    hidden: false,
-    turn_number: 1,
-    status: 'info',
-  };
-  const old = [{ raw_target: 'x', token: 'old' }];
-  const fresh = [{ raw_target: 'x', token: 'fresh' }];
-  const tool: TranscriptEntry = {
-    ...base,
-    index: 2,
-    kind: 'tool',
-    tool_args: [{ key: 'path', value: 'x', file_links: old }],
-  };
-  const snapshot = {
-    cursor: 4,
+// A later equal-cursor sample can publish and then clear an intermittent live fault.
+it('replaces absent summary values and rejects older equal-cursor samples', () => {
+  // Arrange a detailed session with a live fault at a fixed cursor.
+  const session = {
+    id: 's',
+    transcript_cursor: 6,
+    status: 'running',
+    backend: 'driver',
+    has_write_fault: true,
+    stopped_by: 'user',
+  } as WebSessionDetail;
+  const current = createSessionDetailCache({
+    session,
+    cursor: 9,
+    history: [],
+    has_after: true,
     has_before: false,
-    has_after: false,
-    session: { id: 's', status: 'running' } as WebSessionDetail,
-    last_event_seq: 4,
+    last_event_seq: 6,
     project_key: 'p',
-    subagent_roles: { child: 'coder' },
-    history: transcriptHistory([
-      { ...base, file_links: old },
-      { ...tool, result: 'new' },
-      { ...base, index: 3, text: 'changed', file_links: old },
-      { ...tool, index: 4 },
-      { ...base, index: 5 },
-    ]),
-  };
-  const existing = createSessionDetailCache(snapshot);
-  const updated = mergeSessionDetailSnapshot(existing, {
-    ...snapshot,
-    last_event_seq: 3,
     subagent_roles: {},
-    session: { ...snapshot.session, status: 'idle' },
-    history: transcriptHistory([
-      { ...base, file_links: fresh },
-      { ...tool, tool_args: [{ key: 'path', value: 'x', file_links: fresh }] },
-      { ...base, index: 3, file_links: fresh },
-      { ...tool, index: 4, tool_args: [{ key: 'path', value: 'y', file_links: fresh }] },
-    ]),
   });
-  expect(updated).toEqual({
-    ...existing,
-    history: [
-      ...transcriptHistory([
-        { ...base, file_links: fresh },
-        { ...tool, result: 'new', tool_args: [{ key: 'path', value: 'x', file_links: fresh }] },
-      ]),
-      ...existing.history.slice(2),
-    ],
-  });
-  expect(existing.history[0]?.entry?.file_links).toEqual(old);
+  // Act: apply a fresh summary without the optional fields, followed by a stale one.
+  const fresh = overlaySession(
+    current,
+    { ...session, has_write_fault: false, stopped_by: undefined },
+    9,
+    2,
+  );
+  const stale = overlaySession(fresh, session, 9, 1);
+  // Assert that only the fresh metadata is visible; detail-only data survives.
+  expect(stale.session).toMatchObject({ backend: 'driver', has_write_fault: false });
+  expect(stale.session.stopped_by).toBeUndefined();
+  expect(stale.history).toBe(current.history);
 });

@@ -100,7 +100,11 @@ function combineChat(
   return {
     ...previous,
     ...row.chat,
-    ...(replacedInput && { tool_subject: row.chat?.tool_subject }),
+    ...(replacedInput && {
+      tool_subject: row.chat?.tool_subject,
+      tool_arg_links: row.chat?.tool_arg_links,
+    }),
+    ...(row.kind !== 'turn_accepted' && !row.chat?.delta && { file_links: row.chat?.file_links }),
   };
 }
 
@@ -152,7 +156,6 @@ function emptyHistory(sessionCursors = ImmutableMap<string, number>()) {
     rows: List<HistoryRow>(),
     indices: ImmutableMap<string, number>(),
     sessionCursors,
-    settlement: undefined as number | undefined,
   };
 }
 
@@ -226,7 +229,6 @@ function project(history: ReturnType<typeof emptyHistory>, row: Activity) {
         rows: rows.set(delegationIndex, settled),
         indices,
         sessionCursors,
-        settlement: row.outcome ? row.cursor : history.settlement,
       };
     }
   }
@@ -263,25 +265,51 @@ function project(history: ReturnType<typeof emptyHistory>, row: Activity) {
     rows: projected,
     indices: indices.set(key, index),
     sessionCursors,
-    settlement: row.outcome ? row.cursor : history.settlement,
   };
 }
 
 // Persistent collections share unchanged rows and indices between query
 // versions. Keep raw facts for page boundaries, file grants and reconciliation.
 export function taskState(snapshot: TaskSnapshot, previous?: TaskState): TaskState {
+  const { cursor, timeline, ...metadata } = snapshot;
+  const facts = List(timeline);
   return {
-    ...snapshot,
-    cursor: Math.max(snapshot.cursor, previous?.cursor ?? 0),
-    snapshotCursor: snapshot.cursor,
-    timeline: List(snapshot.timeline),
-    history: projectHistory(snapshot.timeline, previous?.history.sessionCursors),
+    ...metadata,
+    transportCursor: Math.max(cursor, previous?.transportCursor ?? 0),
+    snapshotCursor: cursor,
+    metadataSeq: previous?.metadataSeq ?? 0,
+    windowGen: previous?.windowGen ?? 0,
+    loadedBounds: timelineBounds(facts),
+    dirty: false,
+    settledAttempts: previous?.settledAttempts ?? new Set(),
+    timeline: facts,
+    history: projectHistory(timeline, previous?.history.sessionCursors),
   };
 }
 
-export type TaskState = Omit<TaskSnapshot, 'timeline'> & {
+// TaskState keeps the loaded historical cut independent of live transport.
+export type TaskState = Omit<TaskSnapshot, 'timeline' | 'cursor'> & {
+  /** Applied server metadata cut. */
   snapshotCursor: number;
+  /** Watermark for reconnecting the task subscription. */
+  transportCursor: number;
+  /** Client read order for equal server cuts. */
+  metadataSeq: number;
+  /** Identity of the loaded window, incremented on disjoint navigation. */
+  windowGen: number;
+  /** First and last raw facts, independent of display filtering. */
+  loadedBounds: ReturnType<typeof timelineBounds>;
+  /** This detached cut needs revalidation after a reconnect. */
+  dirty: boolean;
+  /** Final settlement can require one more read at the formerly mutable row. */
+  revalidateEnd?: number;
+  /** Settlements observed live, including beyond a detached window. */
+  settledAttempts: ReadonlySet<number>;
+  /** Ordered live facts arriving during a tail handoff read. */
+  handoff?: readonly Activity[];
+  /** Loaded raw facts in chronological order. */
   timeline: List<Activity>;
+  /** Rendered history and its stable key lookup. */
   history: ReturnType<typeof emptyHistory>;
 };
 
@@ -291,18 +319,51 @@ function projectHistory(rows: Activity[], cursors?: ImmutableMap<string, number>
     .reduce(project, emptyHistory(cursors));
 }
 
-export function replaceTimeline(state: TaskState, timeline: List<Activity>): TaskState {
+// Bounds are derived from raw facts, not their collapsed display rows.
+function timelineBounds(timeline: List<Activity>) {
+  return { firstCursor: timeline.first()?.cursor ?? 0, lastCursor: timeline.last()?.cursor ?? 0 };
+}
+
+// Rebuild display rows after a window change or correction.
+export function replaceTimeline(
+  state: TaskState,
+  timeline: List<Activity>,
+  bounds = timelineBounds(timeline),
+): TaskState {
   return {
     ...state,
+    loadedBounds: bounds,
     timeline,
     history: projectHistory(timeline.toArray(), state.history.sessionCursors),
   };
 }
 
+// Apply a raw wire fact without attaching a live tail to a historical window.
 export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
   if (!snapshot) return snapshot;
   const { action } = row;
-  if (row.cursor > snapshot.cursor) {
+  const isNew = row.cursor > snapshot.transportCursor;
+  const attempt = row.kind === 'turn_finished' ? row.chat?.attempt_id : undefined;
+  const stateAtCursor =
+    isNew || attempt !== undefined || snapshot.handoff
+      ? {
+          ...snapshot,
+          transportCursor: Math.max(snapshot.transportCursor, row.cursor),
+          settledAttempts:
+            attempt === undefined
+              ? snapshot.settledAttempts
+              : new Set(snapshot.settledAttempts).add(attempt),
+          handoff: snapshot.handoff ? [...snapshot.handoff, row] : undefined,
+        }
+      : snapshot;
+  snapshot = stateAtCursor;
+  const knownAction = action && snapshot.timeline.some((item) => item.action?.id === action.id);
+  if (
+    isNew &&
+    !snapshot.has_after &&
+    !knownAction &&
+    row.cursor > snapshot.loadedBounds.lastCursor
+  ) {
     const timeline = snapshot.timeline.push(row);
     // An effect may introduce a call whose invocation predates the loaded page.
     if (
@@ -311,9 +372,14 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
       action.invoked < row.cursor &&
       !snapshot.history.indices.has(itemKey(row))
     ) {
-      return replaceTimeline({ ...snapshot, cursor: row.cursor }, timeline);
+      return replaceTimeline(snapshot, timeline);
     }
-    return { ...snapshot, cursor: row.cursor, timeline, history: project(snapshot.history, row) };
+    return {
+      ...snapshot,
+      loadedBounds: timelineBounds(timeline),
+      timeline,
+      history: project(snapshot.history, row),
+    };
   }
 
   // Apply a correction to its original fact, not a newer result with the same tool key.
@@ -345,6 +411,7 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
           workflow_call: combineWorkflowCall(replacedInput, known.workflow_call, row.workflow_call),
           subagent: combineSubagentCall(replacedInput, known.subagent, row.subagent),
         }),
+        snapshot.loadedBounds,
       );
     }
   }
@@ -363,5 +430,6 @@ export function appendActivity(snapshot: TaskState | undefined, row: Activity) {
   return replaceTimeline(
     state,
     state.timeline.map((item) => (item.action?.id === action.id ? { ...item, action } : item)),
+    state.loadedBounds,
   );
 }

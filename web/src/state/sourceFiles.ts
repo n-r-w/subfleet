@@ -1,0 +1,229 @@
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useContext, useMemo, useRef } from 'react';
+import { fetchSessionDetail, fetchTask } from '../api/client';
+import type {
+  Activity,
+  SessionDetailCache,
+  TranscriptEntry,
+  TranscriptFileLink,
+} from '../api/types';
+import { FileGrantEpoch } from './fileGrantEpoch';
+import { itemKey, replaceTimeline, type TaskState } from './taskHistory';
+import { useAvailableFiles } from './useAvailableFiles';
+
+// FileSource is the durable reference used to request the same grant after expiry.
+export type FileSource = (
+  | { kind: 'session'; cursor: number; slot: number }
+  | { kind: 'task'; cursor: number; item: string }
+) & { argKey?: string };
+
+// A grant owner is scoped to one task or session, not to the selected viewport.
+export type FileOrigin = {
+  /** ID of the owning task or session. */
+  id: string;
+  /** Raw row identity in that owner's timeline. */
+  source: FileSource;
+};
+
+// Links are indexed by original argument name, with undefined reserved for prose.
+type Grants = Map<string | undefined, TranscriptFileLink[]>;
+
+// Each renewal requests exact raw destinations within each original argument or prose group.
+type LinkTargets = ReadonlyMap<string | undefined, ReadonlySet<string>>;
+
+// Extract the native grant groups without inferring any additional file targets.
+function taskGrants(row?: Activity): Grants {
+  return new Map([
+    [undefined, row?.chat?.file_links ?? []],
+    ...Object.entries(row?.chat?.tool_arg_links ?? {}),
+  ]);
+}
+
+// Extract the paginated transcript entry's native grant groups.
+function sessionGrants(entry?: {
+  file_links?: TranscriptFileLink[];
+  tool_args?: TranscriptEntry['tool_args'];
+}): Grants {
+  return new Map([
+    [undefined, entry?.file_links ?? []],
+    ...(entry?.tool_args?.map((arg): [string, TranscriptFileLink[]] => [
+      arg.key,
+      arg.file_links ?? [],
+    ]) ?? []),
+  ]);
+}
+
+// Resolve a source's currently cached tokens even if the drawer was opened outside the window.
+export function cachedFileGrant(client: QueryClient, { id, source }: FileOrigin, raw: string) {
+  const grants =
+    source.kind === 'task'
+      ? taskGrants(
+          client
+            .getQueryData<TaskState>(['task', id])
+            ?.timeline.find((row) => row.cursor === source.cursor && itemKey(row) === source.item),
+        )
+      : sessionGrants(
+          client
+            .getQueryData<SessionDetailCache>(['sessionDetail', id])
+            ?.history.find((row) => row.cursor === source.cursor && row.slot === source.slot)
+            ?.entry,
+        );
+  return grants.get(source.argKey)?.find((link) => link.raw_target === raw);
+}
+
+// Renew one row through a bounded page read and patch only requested raw targets in that row.
+async function renew(
+  client: QueryClient,
+  { id, source }: FileOrigin,
+  selected: LinkTargets,
+  signal: AbortSignal,
+) {
+  const page = { before: source.cursor + 1, limit: 5 };
+  if (source.kind === 'task') {
+    const matches = (row: Activity) => row.cursor === source.cursor && itemKey(row) === source.item;
+    const fresh = taskGrants((await fetchTask(id, page, signal)).timeline.find(matches));
+    signal.throwIfAborted();
+    client.setQueryData<TaskState>(['task', id], (state) => {
+      const match = state?.timeline.findEntry(matches);
+      if (!state || !match?.[1].chat) return state;
+      const [index, row] = match;
+      const chat = match[1].chat;
+      const args = { ...chat.tool_arg_links };
+      for (const [key, targets] of selected) {
+        if (key !== undefined && targets.size)
+          args[key] = patchTargets(args[key], targets, fresh.get(key)) ?? [];
+      }
+      return replaceTimeline(
+        state,
+        state.timeline.set(index, {
+          ...row,
+          chat: {
+            ...chat,
+            file_links: patchTargets(
+              row.chat?.file_links,
+              selected.get(undefined),
+              fresh.get(undefined),
+            ),
+            tool_arg_links: Object.keys(args).length ? args : chat.tool_arg_links,
+          },
+        }),
+        state.loadedBounds,
+      );
+    });
+    return fresh;
+  }
+  const matches = (row: { cursor: number; slot: number }) =>
+    row.cursor === source.cursor && row.slot === source.slot;
+  const fresh = sessionGrants(
+    (await fetchSessionDetail(id, page, signal)).history.find(matches)?.entry,
+  );
+  signal.throwIfAborted();
+  client.setQueryData<SessionDetailCache>(['sessionDetail', id], (state) => {
+    if (!state) return state;
+    return {
+      ...state,
+      history: state.history.map((row) =>
+        !matches(row) || !row.entry
+          ? row
+          : {
+              ...row,
+              entry: {
+                ...row.entry,
+                file_links: patchTargets(
+                  row.entry.file_links,
+                  selected.get(undefined),
+                  fresh.get(undefined),
+                ),
+                tool_args: row.entry.tool_args?.map((arg) => ({
+                  ...arg,
+                  file_links: patchTargets(
+                    arg.file_links,
+                    selected.get(arg.key),
+                    fresh.get(arg.key),
+                  ),
+                })),
+              },
+            },
+      ),
+    };
+  });
+  return fresh;
+}
+
+// Preserve unrelated grants and replace only selected raw targets that still exist.
+function patchTargets(
+  current: TranscriptFileLink[] | undefined,
+  targets: ReadonlySet<string> | undefined,
+  fresh: TranscriptFileLink[] | undefined,
+) {
+  if (!targets?.size) return current;
+  return [
+    ...(current?.filter((link) => !targets.has(link.raw_target)) ?? []),
+    ...(fresh?.filter((link) => targets.has(link.raw_target)) ?? []),
+  ];
+}
+
+// Resolve a cold or expired reference by its exact origin, row, argument and raw target.
+export async function renewFileGrant(
+  client: QueryClient,
+  origin: FileOrigin,
+  raw: string,
+  signal: AbortSignal,
+) {
+  const group = origin.source.argKey;
+  const selected: LinkTargets = new Map([[group, new Set([raw])]]);
+  const fresh = await renew(client, origin, selected, signal);
+  return fresh.get(group)?.find((link) => link.raw_target === raw);
+}
+
+// Check grants only for mounted rows. Retry a source once per mount if its tokens have expired.
+function useRowGrants(origin: FileOrigin, grants: Grants) {
+  const client = useQueryClient();
+  const epoch = useContext(FileGrantEpoch);
+  const renewed = useRef<number | undefined>(undefined);
+  const links = useMemo(() => [...grants.values()].flat(), [grants]);
+  const refresh = useCallback(
+    async (signal: AbortSignal, missing: ReadonlySet<string>) => {
+      if (renewed.current === epoch) return;
+      renewed.current = epoch;
+      const selected: LinkTargets = new Map(
+        [...grants].map(([key, links]) => [
+          key,
+          new Set(links.filter((link) => missing.has(link.token)).map((link) => link.raw_target)),
+        ]),
+      );
+      await renew(client, origin, selected, signal);
+    },
+    [client, origin, grants, epoch],
+  );
+  return useAvailableFiles(links, refresh);
+}
+
+// Select available prose and tool-argument grants from a mounted task row.
+export function useTaskFiles(id: string, row: Activity) {
+  const grants = useMemo(() => taskGrants(row), [row]);
+  return useRowGrants(
+    { id, source: { kind: 'task', cursor: row.cursor, item: itemKey(row) } },
+    grants,
+  );
+}
+
+// Select available prose and tool-argument grants from a mounted transcript row.
+export function useSessionFiles(id: string, entry: TranscriptEntry) {
+  const grants = useMemo(() => sessionGrants(entry), [entry]);
+  const available = useRowGrants(
+    { id, source: { kind: 'session', cursor: entry.index, slot: entry.slot ?? 0 } },
+    grants,
+  );
+  return useMemo(
+    () => ({
+      ...entry,
+      file_links: entry.file_links?.filter((link) => available.has(link.token)),
+      tool_args: entry.tool_args?.map((arg) => ({
+        ...arg,
+        file_links: arg.file_links?.filter((link) => available.has(link.token)),
+      })),
+    }),
+    [available, entry],
+  );
+}

@@ -1,174 +1,42 @@
-import {
-  isCancelledError,
-  replaceEqualDeep,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { isCancelledError, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { fetchTask } from '../api/client';
-import type { Activity, TaskSnapshot } from '../api/types';
+import type { TaskSnapshot } from '../api/types';
+import { nextReadSequence } from './readSequence';
 import { replaceTimeline, type TaskState, taskState } from './taskHistory';
-import { useAvailableFiles } from './useAvailableFiles';
+import {
+  attachTask,
+  joinTaskPage,
+  overlayTask,
+  revalidateTaskWindow,
+  unsettledTaskEdge,
+} from './taskWindow';
 
-function prepend(snapshot: TaskSnapshot, earlier: TaskSnapshot) {
-  return {
-    ...snapshot,
-    timeline: [...earlier.timeline, ...snapshot.timeline],
-    has_before: earlier.has_before,
-  };
-}
-
-// Snapshot reads can race a newer SSE frame. Preserve the tail and any pages
-// already being read, filling gaps backwards when returning after a long absence.
-function merge(
-  previous: TaskState | undefined,
-  latest: TaskSnapshot,
-  renewed?: Map<number, Activity>,
-) {
-  if (!previous) return taskState(latest);
-  const first = latest.timeline[0]?.cursor ?? Infinity;
-  // Controls can change without activity. Compare the entire returned page
-  // (including folded actions and file links), not the loaded history.
-  const offset = previous.timeline.size - latest.timeline.length;
-  if (
-    !renewed?.size &&
-    latest.cursor === previous.cursor &&
-    (offset === 0 ||
-      (offset > 0 &&
-        latest.has_before &&
-        (previous.timeline.get(offset - 1)?.cursor ?? Infinity) < first)) &&
-    latest.timeline.every(
-      (row, i) => replaceEqualDeep(row, previous.timeline.get(offset + i)) === row,
-    )
-  ) {
-    return {
-      ...latest,
-      snapshotCursor: latest.cursor,
-      timeline: previous.timeline,
-      history: previous.history,
-      has_before: offset ? previous.has_before : latest.has_before,
-    };
-  }
-  const rows = previous.timeline.toArray();
-  // Snapshots only contain the invocation. Preserve streamed effects and
-  // returns for older invocations when replacing the recent page.
-  const updates = new Map(
-    rows.flatMap(({ action }) => (action ? [[action.id, action] as const] : [])),
-  );
-  const prefix = latest.has_before
-    ? rows
-        .filter((row) => row.cursor < first)
-        .map((row) =>
-          row.action
-            ? { ...row, action: updates.get(row.action.id) }
-            : (renewed?.get(row.cursor) ?? row),
-        )
-    : [];
-  const tail = rows.filter((row) => row.cursor > latest.cursor);
-  return taskState(
-    {
-      ...latest,
-      timeline: [...prefix, ...latest.timeline, ...tail],
-      has_before: prefix.length ? previous.has_before : latest.has_before,
-    },
-    previous,
-  );
-}
-
-// Fill a gap to the retained timeline. Each server page already closes its logical items.
-async function readPage(
-  id: string,
-  before: number | undefined,
-  signal: AbortSignal,
-  through?: number,
-) {
-  let page = await fetchTask(id, { before }, signal);
-  if (through !== undefined) {
-    while (page.has_before && page.timeline[0] && page.timeline[0].cursor > through) {
-      page = prepend(page, await fetchTask(id, { before: page.timeline[0].cursor }, signal));
-    }
-  }
-  return page;
-}
-
-// Only the daemon can renew grants. Read each affected page once, skipping
-// stretches without links and keeping the loaded range and SSE tail intact.
-async function renewLinks(
-  id: string,
-  previous: TaskState,
-  latest: TaskSnapshot,
-  signal: AbortSignal,
-) {
-  const renewed = new Map<number, Activity>();
-  let before = latest.timeline[0]?.cursor ?? Infinity;
-  for (const row of previous.timeline.toSeq().reverse()) {
-    if (row.cursor >= before || !row.chat?.file_links?.length) continue;
-    const page = await fetchTask(id, { before: row.cursor + 1 }, signal);
-    for (const item of page.timeline) {
-      if (item.chat) renewed.set(item.cursor, item);
-    }
-    before = page.timeline[0]?.cursor ?? row.cursor;
-  }
-  return renewed;
-}
-
-// A virtualized row can outlive its grants without a reconnect. Only probe
-// the source once per mount: a fresh grant can also point to a missing file.
-export function useTaskFiles(id: string, row: Activity) {
-  const client = useQueryClient();
-  const links = row.chat?.file_links;
-  const initial = useRef(links);
-  const cursor = row.cursor;
-  const renew = useCallback(
-    async (signal: AbortSignal) => {
-      if (!links || initial.current !== links) return;
-      initial.current = undefined;
-      const page = await fetchTask(id, { before: cursor + 1 }, signal);
-      const fresh = page.timeline.find((item) => item.cursor === cursor)?.chat?.file_links;
-      if (signal.aborted || !fresh || replaceEqualDeep(links, fresh) === links) return;
-      client.setQueryData<TaskState>(['task', id], (snapshot) => {
-        if (!snapshot) return;
-        const entry = snapshot.timeline.findEntry((item) => item.cursor === cursor);
-        if (!entry) return snapshot;
-        const [index, source] = entry;
-        if (source.chat?.file_links !== links) return snapshot;
-        return replaceTimeline(
-          snapshot,
-          snapshot.timeline.set(index, {
-            ...source,
-            chat: { ...source.chat, file_links: fresh },
-          }),
-        );
-      });
-    },
-    [client, id, cursor, links],
-  );
-  return useAvailableFiles(links, renew);
-}
-
-// Reads task history while tracking authoritative snapshot readiness for this selection.
+// Select the freshness and scope of a refresh independently of the visible window.
 export function useTask(id?: string) {
   const client = useQueryClient();
   const key = ['task', id];
-  const renew = useRef(true);
   const [reset] = useState(() => new Set<string>());
   const [loading, setLoading] = useState<string>();
   const [failure, setFailure] = useState<{ id: string; error: Error }>();
-  // Activity and older pages also write the query cache. Only a snapshot read
-  // confirms controls or clears a read failure after selection or reconnect.
+  const [resumeVersion, setResumeVersion] = useState(0);
+  const visibleEnd = useRef(0);
+  const activePage = useRef<object | undefined>(undefined);
   const [snapshotRead, setSnapshotRead] = useState<{
-    /** Selected task whose read produced this state. */
+    /** Task whose metadata was read. */
     id: string;
-    /** Whether this selection has ever had an authoritative snapshot. */
+    /** Whether the selected task is past its initial read. */
     mounted: boolean;
-    /** Latest read state, cleared when reconnecting. */
+    /** Latest read result. */
     result?: 'ready' | Error;
   }>();
   const read = snapshotRead?.id === id ? snapshotRead : undefined;
   useLayoutEffect(() => {
-    renew.current = true;
+    visibleEnd.current = 0;
+    activePage.current = undefined;
+    setLoading(undefined);
     setSnapshotRead(undefined);
-    return client.getQueryCache().subscribe((event) => {
+    const unsubscribe = client.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated') return;
       const [family, task] = event.query.queryKey;
       if (!id || family !== 'task' || task !== id) return;
@@ -182,14 +50,29 @@ export function useTask(id?: string) {
           result: action.error,
         }));
     });
+    return () => {
+      unsubscribe();
+      void client.cancelQueries({ queryKey: ['taskPage', id] });
+    };
   }, [client, id]);
-  const onReconnect = useCallback(() => {
+  const onReconnect = useCallback(async () => {
     if (!id) return;
-    renew.current = true;
     setSnapshotRead((prev) => (prev?.id === id ? { ...prev, result: undefined } : undefined));
-    void client.cancelQueries({ queryKey: ['earlier', id] });
-    // Let the stream refresh start a new read rather than join a pre-outage request.
-    void client.cancelQueries({ queryKey: ['task', id] });
+    const queryKey = ['task', id];
+    const state = client.getQueryData<TaskState>(queryKey);
+    await client.cancelQueries({ queryKey, exact: true }, { revert: true });
+    client.setQueryData<TaskState>(queryKey, (cached) => {
+      // Query cancellation can restore pre-request data; preserve live corrections already received.
+      const current = state && (!cached || state.windowGen >= cached.windowGen) ? state : cached;
+      return current && { ...current, dirty: current.has_after || current.dirty };
+    });
+    if (!state?.has_after) return;
+    await client.refetchQueries({ queryKey, exact: true });
+    client.setQueryData<TaskState>(queryKey, (cached) => {
+      if (!cached?.has_after) return cached;
+      const cursor = Math.max(cached.transportCursor, cached.snapshotCursor);
+      return { ...cached, transportCursor: cursor };
+    });
   }, [client, id]);
 
   const current = () => client.getQueryData<TaskState>(key);
@@ -198,55 +81,207 @@ export function useTask(id?: string) {
     enabled: !!id,
     queryFn: async ({ signal }) => {
       if (!id) throw new Error('No task selected');
-      const replace = reset.has(id);
-      const previous = replace ? undefined : current();
-      const latest = await readPage(id, undefined, signal, previous?.cursor);
-      const renewed =
-        renew.current && previous && latest.has_before
-          ? await renewLinks(id, previous, latest, signal)
-          : undefined;
-      signal.throwIfAborted();
-      renew.current = false;
-      if (replace) {
-        reset.delete(id);
-        return taskState(latest);
+      const seq = nextReadSequence();
+      const started = current();
+      const replacing = reset.has(id);
+      if (started?.has_after && !replacing) {
+        const { firstCursor, lastCursor } = started.loadedBounds;
+        const mutable = started.revalidateEnd ?? unsettledTaskEdge(started);
+        const end =
+          mutable ??
+          (started.dirty
+            ? Math.min(lastCursor, Math.max(firstCursor, visibleEnd.current || lastCursor))
+            : undefined);
+        const page = await fetchTask(
+          id,
+          end ? { before: end + 1, limit: 50 } : { limit: 1 },
+          signal,
+        );
+        const cached = current() ?? started;
+        if (cached.windowGen !== started.windowGen) return cached;
+        const state = overlayTask(cached, page, seq);
+        if (
+          !end ||
+          cached.loadedBounds.firstCursor !== firstCursor ||
+          cached.loadedBounds.lastCursor !== lastCursor ||
+          cached.snapshotCursor > page.cursor ||
+          cached.transportCursor > page.cursor
+        )
+          return state;
+        return revalidateTaskWindow(state, page, end);
       }
-      return merge(current(), latest, renewed);
+      let page = await fetchTask(id, {}, signal);
+      // An attached window can miss a span during an outage. Fill only its gap;
+      // a detached refresh never joins the historical window to a new tail.
+      const through = started && !replacing ? started.transportCursor : 0;
+      while (through && page.has_before && (page.timeline[0]?.cursor ?? 0) > through) {
+        const before = page.timeline[0]?.cursor;
+        if (before === undefined) break;
+        const gap = await fetchTask(id, { before, limit: 50 }, signal);
+        if (current()?.windowGen !== started?.windowGen) break;
+        page = {
+          ...page,
+          timeline: [...gap.timeline, ...page.timeline],
+          has_before: gap.has_before && gap.timeline.length > 0,
+        };
+      }
+      const cached = current();
+      if (cached && started && cached.windowGen !== started.windowGen) return cached;
+      if (!cached || replacing) {
+        if (replacing) reset.delete(id);
+        return {
+          ...taskState(page, cached),
+          windowGen: (cached?.windowGen ?? 0) + 1,
+          metadataSeq: seq,
+        };
+      }
+      return refreshTail(cached, page, seq);
     },
   });
-  async function loadOlder() {
-    const before = current()?.timeline.first()?.cursor;
-    if (!id || !before) return;
+  async function navigate(mode: 'older' | 'newer' | 'top' | 'latest') {
+    const started = current();
+    if (!id || !started) return;
+    const { firstCursor, lastCursor } = started.loadedBounds;
+    const older = mode === 'older';
+    const newer = mode === 'newer';
+    const jumping = !older && !newer;
+    const gen = started.windowGen + Number(jumping);
+    if (
+      (!jumping && activePage.current) ||
+      (older && (!firstCursor || !started.has_before)) ||
+      (newer && (!lastCursor || !started.has_after))
+    )
+      return;
+    const ticket = {};
+    activePage.current = ticket;
     setLoading(id);
     setFailure(undefined);
+    const seq = nextReadSequence();
+    client.setQueryData<TaskState>(key, {
+      ...started,
+      windowGen: gen,
+      handoff: newer || mode === 'latest' ? [] : undefined,
+    });
     try {
-      const earlier = await client.fetchQuery({
-        queryKey: ['earlier', id, before],
-        queryFn: ({ signal }) => readPage(id, before, signal),
+      const page = await client.fetchQuery({
+        queryKey: ['taskPage', id, gen, mode, firstCursor, lastCursor],
+        queryFn: ({ signal }) =>
+          fetchTask(
+            id,
+            {
+              before: older ? firstCursor : undefined,
+              after: newer ? lastCursor : mode === 'top' ? 0 : undefined,
+              limit: 50,
+            },
+            signal,
+          ),
+        gcTime: 0,
       });
-      client.setQueryData<TaskState>(key, (snapshot) =>
-        snapshot?.timeline.first()?.cursor === before
-          ? replaceTimeline(
-              { ...snapshot, has_before: earlier.has_before },
-              snapshot.timeline.unshift(...earlier.timeline),
-            )
-          : snapshot,
-      );
+      let cached = current();
+      if (
+        !cached ||
+        activePage.current !== ticket ||
+        cached.windowGen !== gen ||
+        (older && cached.loadedBounds.firstCursor !== firstCursor) ||
+        (newer && cached.loadedBounds.lastCursor !== lastCursor)
+      )
+        return;
+      if (mode === 'latest' || (newer && !page.has_after)) {
+        const mutable = cached.revalidateEnd ?? unsettledTaskEdge(cached);
+        if (newer && (cached.dirty || mutable !== undefined)) {
+          const end = mutable ?? Math.min(lastCursor, visibleEnd.current || lastCursor);
+          const refreshSeq = nextReadSequence();
+          const patch = await client.fetchQuery({
+            queryKey: ['taskPage', id, gen, 'reconcile', end],
+            queryFn: ({ signal }) => fetchTask(id, { before: end + 1, limit: 50 }, signal),
+            gcTime: 0,
+          });
+          const latest = current();
+          if (
+            !latest ||
+            activePage.current !== ticket ||
+            latest.windowGen !== gen ||
+            latest.loadedBounds.lastCursor !== lastCursor
+          )
+            return;
+          cached = revalidateTaskWindow(overlayTask(latest, patch, refreshSeq), patch, end);
+        }
+        const tail =
+          mode === 'latest'
+            ? page
+            : {
+                ...page,
+                timeline: joinTaskPage(cached, page, false).timeline.toArray(),
+                has_before: cached.has_before,
+              };
+        client.setQueryData(key, attachTask(cached, tail, seq));
+        if (cached.transportCursor < page.cursor) setResumeVersion((value) => value + 1);
+      } else if (mode === 'top') {
+        client.setQueryData(key, {
+          ...overlayTask(cached, page, seq),
+          ...pickWindow(taskState(page, cached)),
+          windowGen: gen,
+          handoff: undefined,
+          dirty: false,
+          revalidateEnd: undefined,
+        });
+      } else {
+        client.setQueryData(key, {
+          ...joinTaskPage(overlayTask(cached, page, seq), page, older),
+          handoff: undefined,
+        });
+      }
+      return true;
     } catch (error) {
-      if (!isCancelledError(error)) setFailure({ id, error: error as Error });
+      if (activePage.current === ticket && !isCancelledError(error))
+        setFailure({ id, error: error as Error });
+      client.setQueryData<TaskState>(key, (cached) =>
+        cached?.windowGen === gen ? { ...cached, handoff: undefined } : cached,
+      );
     } finally {
-      setLoading((value) => (value === id ? undefined : value));
+      if (activePage.current === ticket) {
+        activePage.current = undefined;
+        setLoading(undefined);
+      }
     }
   }
   return {
     query,
     onReconnect,
+    resumeVersion,
     confirmed: read?.result === 'ready',
     mounted: read?.mounted ?? false,
     readError: read?.result instanceof Error ? read.result : query.error,
-    loadOlder,
+    loadOlder: () => navigate('older'),
+    loadNewer: () => navigate('newer'),
+    jumpToTop: () => navigate('top'),
+    jumpToLatest: () => navigate('latest'),
+    setVisibleEnd: (cursor: number) => {
+      visibleEnd.current = cursor;
+    },
     loading: !!id && loading === id,
     olderError: failure?.id === id ? failure?.error : undefined,
     reset,
   };
+}
+
+// A disjoint head read changes only the loaded slice.
+function pickWindow({ timeline, history, loadedBounds, has_before, has_after }: TaskState) {
+  return { timeline, history, loadedBounds, has_before, has_after };
+}
+
+// An attached read updates the overlapping tail, retaining older and racing facts.
+function refreshTail(cached: TaskState, page: TaskSnapshot, seq: number): TaskState {
+  if (page.cursor < cached.snapshotCursor) return cached;
+  const first = page.timeline[0]?.cursor ?? 0;
+  const prefix =
+    page.has_before && first > 0
+      ? cached.timeline.filter((row) => row.cursor < first)
+      : cached.timeline.clear();
+  const racing = cached.timeline.filter((row) => row.cursor > page.cursor);
+  const state = overlayTask(cached, page, seq);
+  return replaceTimeline(
+    { ...state, has_before: prefix.size ? cached.has_before : page.has_before },
+    prefix.concat(page.timeline, racing),
+  );
 }

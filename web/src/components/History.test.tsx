@@ -8,6 +8,7 @@ import { appendActivity, replaceTimeline, taskState } from '../state/taskHistory
 import baseStyles from '../styles.css?inline';
 import { detail } from '../test/shell';
 import styles from '../workbench.css?inline';
+import type { OpenFile } from './fileviewer/linkText';
 import { History } from './History';
 
 function Timeline({
@@ -15,11 +16,13 @@ function Timeline({
   rows,
   sessions,
   visible,
+  onFile,
 }: {
   setFollowing: (value: boolean) => void;
   rows?: Activity[];
   sessions?: TaskSnapshot['sessions'];
   visible?: boolean;
+  onFile: OpenFile;
 }) {
   const timeline: Activity[] =
     rows ??
@@ -54,7 +57,7 @@ function Timeline({
       snapshot={snapshot}
       visible={visible}
       pendingMessage={{ text: 'Pending message', images: [] }}
-      onFile={vi.fn()}
+      onFile={onFile}
       onSelect={vi.fn()}
       positions={positions}
       list={list}
@@ -71,6 +74,7 @@ function Timeline({
 }
 function history(rows?: Activity[], sessions?: TaskSnapshot['sessions']) {
   const setFollowing = vi.fn();
+  const onFile = vi.fn();
   const client = new QueryClient();
   const timeline = (activity = rows, visible = true) => (
     <QueryClientProvider client={client}>
@@ -80,6 +84,7 @@ function history(rows?: Activity[], sessions?: TaskSnapshot['sessions']) {
           rows={activity}
           sessions={sessions}
           visible={visible}
+          onFile={onFile}
         />
       </VirtuosoMockContext.Provider>
     </QueryClientProvider>
@@ -88,9 +93,57 @@ function history(rows?: Activity[], sessions?: TaskSnapshot['sessions']) {
   return {
     ...view,
     setFollowing,
+    onFile,
     update: (activity: Activity[], visible = true) => view.rerender(timeline(activity, visible)),
   };
 }
+
+// Managed allowlisted arguments open the exact task source independent of display sorting.
+it('opens a tool argument grant from the timeline instead of inferring tool output paths', async () => {
+  // Arrange an allowed path argument and an ungranted textual result.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(['available'])),
+  );
+  try {
+    const view = history([
+      {
+        cursor: 9,
+        kind: 'tool_result',
+        created_at: '2026-01-01T00:00:00Z',
+        chat: {
+          attempt_id: 1,
+          item_id: 'invoke',
+          tool_id: 'call',
+          tool: 'read',
+          tool_failed: false,
+          text: 'not-linked.md',
+          tool_args: { z: 'last', path: 'input.md' },
+          tool_arg_links: { path: [{ raw_target: 'input.md', token: 'available' }] },
+        },
+      },
+    ]);
+    // Act by expanding the native tool and activating its granted file.
+    fireEvent.click(await view.findByText('read', { selector: 'summary span' }));
+    fireEvent.click(await view.findByRole('link', { name: 'input.md' }));
+    // Assert a stable source identifies the original row and argument.
+    expect(view.onFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceRef: {
+          kind: 'task',
+          item: 'tool:1:call',
+          cursor: 9,
+          argKey: 'path',
+          rawTarget: 'input.md',
+        },
+      }),
+    );
+    expect(view.queryByRole('link', { name: 'not-linked.md' })).toBeNull();
+    expect(view.queryByText('Earlier activity')).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 // Interrupted attempts stop showing live duration without suppressing a later call.
 it('drops an interrupted call duration and pauses a covered timeline', () => {

@@ -2,41 +2,40 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
-import type { SessionDetailCache, TranscriptEntry, WebSessionDetail } from '../../api/types';
+import type { TranscriptEntry, WebSessionDetail } from '../../api/types';
 import { createSessionDetailCache } from '../../state/sessionCache';
 import { useReview } from '../../state/useReview';
 import { transcriptHistory } from '../../test/transcript';
 import { FileViewerDrawer } from './FileViewerDrawer';
 
-const moduleLoads = vi.hoisted(() => ({ count: 0 }));
+const moduleLoads = vi.hoisted(() => ({ count: 0, fail: true }));
 vi.mock('./FileViewer', () => {
   moduleLoads.count++;
   return {
-    FileViewer: () => {
-      throw new Error('viewer unavailable');
+    FileViewer: ({ token }: { token: string }) => {
+      if (moduleLoads.fail) throw new Error('viewer unavailable');
+      return <output aria-label="Resolved grant">{token}</output>;
     },
   };
 });
 
 // Supplies a real review location and a workbench control for opening its file drawer.
-function Harness({ session }: { session: SessionDetailCache }) {
+function Harness() {
   const review = useReview('t1', 's1');
   return (
     <>
       <button
         type="button"
         onClick={() =>
-          review.openFile({ token: 'grant', sourceRef: { entryIndex: 1, rawTarget: 'x' } })
+          review.openFile({
+            token: 'grant',
+            sourceRef: { kind: 'session', cursor: 1, slot: 0, rawTarget: 'x' },
+          })
         }
       >
         Open file
       </button>
-      <FileViewerDrawer
-        review={review}
-        session={session}
-        sessionId="s1"
-        refetch={async () => ({ isError: false, data: session })}
-      />
+      <FileViewerDrawer review={review} sessionId="s1" />
     </>
   );
 }
@@ -66,10 +65,11 @@ it('defers viewer code and keeps Close available on failure', async () => {
     ]),
   });
   const client = new QueryClient();
+  client.setQueryData(['sessionDetail', 's1'], session);
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/tasks/t1/sessions/s1']}>
-        <Harness session={session} />
+        <Harness />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -86,3 +86,71 @@ it('defers viewer code and keeps Close available on failure', async () => {
   expect(await screen.findByRole('button', { name: 'Open file' })).toBeVisible();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
+
+// Restore the drawer independently of any stream query.
+function ColdDrawer({ session }: { session: boolean }) {
+  const review = useReview('t1', session ? 's1' : undefined);
+  return <FileViewerDrawer review={review} taskId="t1" sessionId={session ? 's1' : undefined} />;
+}
+
+// A cold URL selects the exact recorded origin and argument, even without any loaded stream rows.
+it.each(['session', 'task'] as const)(
+  'restores a cold %s tool link from a five-item page',
+  async (kind) => {
+    // Arrange multiple grants with the same spelling at neighboring identities.
+    const session = kind === 'session';
+    const file = (token: string) => [{ raw_target: 'x', token }];
+    const history = [0, 1].map((slot) => ({
+      cursor: 9,
+      slot,
+      entry: {
+        tool_args: [
+          { key: 'other', file_links: file('other argument') },
+          { key: 'path', file_links: file(slot === 1 ? 'exact' : 'wrong slot') },
+        ],
+      },
+    }));
+    const timeline = ['other', 'item'].map((item) => ({
+      cursor: 9,
+      kind: 'tool_call',
+      chat: {
+        attempt_id: 1,
+        item_id: item,
+        tool_arg_links: {
+          other: file('other argument'),
+          path: file(item === 'item' ? 'exact' : 'wrong row'),
+        },
+      },
+    }));
+    const fetch = vi.fn(async (url: string) =>
+      Response.json(url.startsWith('/api/v1/sessions/') ? { history } : { timeline }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    moduleLoads.fail = false;
+    try {
+      const path = session
+        ? '/tasks/t1/sessions/s1?source=9&slot=1'
+        : '/tasks/t1?source=9&item=1%3Aitem';
+
+      // Act by restoring the location before loading the task or session cache.
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter initialEntries={[`${path}&arg=path&file=x`]}>
+            <ColdDrawer session={session} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      // Assert a single bounded request resolved the specific argument on the specific row.
+      expect(await screen.findByLabelText('Resolved grant')).toHaveTextContent('exact');
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        session
+          ? '/api/v1/sessions/s1?before=10&limit=5'
+          : '/api/v1/web/tasks/t1?before=10&limit=5',
+      ]);
+    } finally {
+      moduleLoads.fail = true;
+      vi.unstubAllGlobals();
+    }
+  },
+);
