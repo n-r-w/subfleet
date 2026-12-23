@@ -5,7 +5,7 @@ import type { TaskCard } from '../api/types';
 import { useFrozenWhilePressed } from '../state/useFrozenWhilePressed';
 import { useLiveNow } from '../state/useLiveNow';
 import { taskPath } from '../state/useReview';
-import { activityStatus, stoppedLabel } from '../utils/format';
+import { stoppedLabel } from '../utils/format';
 import { ChatListControls } from './ChatListControls';
 import { Chevron } from './Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from './EntityIcon';
@@ -40,12 +40,9 @@ function Card({
   const workflow = task.workflow?.status === 'active' ? task.workflow : undefined;
   const title = cardTitle(task);
   const managed = task.kind === 'managed';
-  const status = activityStatus(task);
   const iconStatus = active ? 'working' : task.status;
   const callState = chatCallState(iconStatus, task.outcome);
   const label = callState === 'stopped' ? stoppedLabel : iconStatus;
-  // Lifecycle states live on the chat icon; keep only Waiting as a pill.
-  const showStatus = status === 'Waiting';
   const context = grouped ? undefined : task.project.name;
   return (
     <>
@@ -68,7 +65,7 @@ function Card({
           />
         )}
       </div>
-      {(context || showStatus || workflow) && (
+      {(context || workflow) && (
         <div
           className="sf-card-meta"
           title={[context, task.physical_cwd ?? task.project.path].filter(Boolean).join(' · ')}
@@ -76,11 +73,6 @@ function Card({
           {context && (
             <span className="sf-chat-context" title={context}>
               {context}
-            </span>
-          )}
-          {showStatus && (
-            <span className="sf-pill" data-state={status}>
-              {status}
             </span>
           )}
           {workflow && (

@@ -207,13 +207,7 @@ export function EntityIcon({
 export function ActiveSubagentCount({ count }: { count: number }) {
   const label = `${count} active`;
   return (
-    <span
-      className="sf-pill sf-running-agents"
-      data-state="active"
-      role="img"
-      title={label}
-      aria-label={label}
-    >
+    <span className="sf-pill sf-running-agents" role="img" title={label} aria-label={label}>
       <EntityIcon kind="subagent" size={12} />
       {count}
     </span>

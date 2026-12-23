@@ -9,7 +9,6 @@ import { abbreviateHomePath } from '../utils/format';
 import { Chevron } from './Disclosure';
 import { ActiveSubagentCount, EntityIcon, sessionCallState } from './EntityIcon';
 import { SearchSelect } from './SearchSelect';
-import { SessionStatus } from './SessionStatus';
 import { EntityTiming } from './Timing';
 import { WorkflowBadge } from './WorkflowBadge';
 
@@ -235,7 +234,6 @@ export function SessionsPane({
                   </span>
                 </button>
                 <div className="sf-row sf-session-meta">
-                  <SessionStatus session={session} />
                   <Tag color="purple">{session.agent}</Tag>
                   {run && (
                     <WorkflowBadge

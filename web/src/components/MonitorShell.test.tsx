@@ -891,8 +891,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           id: 't-no-meta',
           title: 'Active without workflow',
           active_count: 2,
-          status: 'external' as const,
-          waiting: false,
+          kind: 'managed' as const,
+          status: 'working' as const,
+          waiting: true,
           workflow: undefined,
         },
       },
@@ -940,8 +941,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       name: /^(?!Actions for).*Active with workflow/,
     });
 
-    // Assert the card without workflow/Waiting omits .sf-card-meta and keeps <time> plus active count on .sf-card-time.
+    // Assert a waiting card without workflow omits Waiting and .sf-card-meta, keeping the working chat icon on the title row and <time> plus active count on .sf-card-time.
     expect(plainCard.querySelector('.sf-card-meta')).toBeNull();
+    expect(within(plainCard).queryByText('Waiting')).toBeNull();
+    expect(plainCard.querySelector('svg[data-entity="chat"]')).toHaveAttribute(
+      'data-call-state',
+      'pending',
+    );
     const plainTime = plainCard.querySelector('.sf-card-time') as HTMLElement;
     expect(plainTime).not.toBeNull();
     expect(plainTime.querySelector('time')).not.toBeNull();

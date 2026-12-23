@@ -454,9 +454,6 @@ details[open] > summary > .sf-chevron,
 .sf-card-meta .sf-chat-context {
   min-width: 0;
 }
-.sf-card-meta .sf-pill {
-  padding-inline: 3px;
-}
 .sf-group {
   position: sticky;
   top: 0;
@@ -1316,7 +1313,7 @@ details[open] > summary > .sf-chevron,
   margin-inline-end: 0;
   padding-inline: 4px;
 }
-/* Subagent active count badge uses the subagent icon in active blue rather than an unread-like dot. */
+/* Subagent active count badge keeps the subagent entity color rather than switching to active blue. */
 .sf-running-agents,
 .sf-running-group {
   gap: 3px;
@@ -1325,9 +1322,7 @@ details[open] > summary > .sf-chevron,
 }
 .sf-running-agents {
   padding-inline: 4px 5px;
-}
-.sf-running-agents [data-entity="subagent"] {
-  color: currentColor;
+  color: var(--sf-hl-symbol);
 }
 .sf-spin-ring {
   width: 10px;

@@ -329,4 +329,29 @@ describe('SessionsPane', () => {
     expect(select).toHaveBeenCalledWith('sf-1');
     expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Second agent');
   });
+
+  // Running subagents blocked on child waits rely on their running icon and timeline instead of a Waiting tag.
+  it('omits the Waiting tag on running subagent cards', () => {
+    // Arrange a waiting active subagent.
+    const sessions = [
+      makeSession({
+        id: 'sf-wait',
+        status: 'running',
+        outcome: undefined,
+        waiting: true,
+        description: 'Waiting subagent',
+      }),
+    ];
+
+    // Act by rendering the Activity list.
+    render(<SessionsPane sessions={sessions} onSelectSession={vi.fn()} />);
+
+    // Assert the waiting subagent renders its running icon without a Waiting tag.
+    const waitingCard = within(screen.getByRole('list')).getAllByRole('listitem')[0] as HTMLElement;
+    expect(waitingCard.querySelector('svg[data-entity="subagent"]')).toHaveAttribute(
+      'data-call-state',
+      'pending',
+    );
+    expect(within(waitingCard).queryByText('Waiting')).toBeNull();
+  });
 });

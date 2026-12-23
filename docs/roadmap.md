@@ -141,3 +141,24 @@ Add live rendered HTML preview to the Subfleet File Viewer (`RM10`) so local and
 2. Isolate rendered HTML strictly from the Subfleet Web UI origin and arbitrary network/LAN targets using an opaque-origin sandbox (`sandbox="allow-scripts"` strictly without `allow-same-origin`, preserving `RM10` `NRQ.01`) and a restrictive preview Content-Security-Policy with `connect-src 'none'`, inline styles/scripts and `data:` images, and a default narrow allowlist of standard public CDNs (`cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`, `esm.sh`, `fonts.googleapis.com`, `fonts.gstatic.com`) so both offline self-contained UI mockups and CDN-backed Mermaid/Chart.js visuals work out of the box.
 
 See [problem.md](specs/features/web-file-viewer-html-preview/problem.md).
+
+## RM31[planned]: Background auto-archiving of inactive chats and sessions
+
+Automatically archive long-inactive items out of the active workspace list on a background schedule so completed and forgotten work does not clutter daily navigation:
+1. Run a built-in background sweep in the daemon (on startup and periodically thereafter, for example hourly) that quietly archives idle non-archived managed chats, external sessions, and standalone workflow runs through the existing reversible archive lifecycle, synchronizing open Web Workbench views live without pop-up toasts.
+2. Never stop active execution: skip any item with an active/running managed turn or active subagents (while allowing idle abandoned items, including stale workflow runs with no active subagents, to be archived once inactive past the threshold). Preserve existing automatic unarchiving when an archived external session later receives new MCP or hook activity.
+3. Protect manually restored items from immediate re-archiving by measuring inactivity from `max(latest_activity, last_manual_restore)` without altering the displayed last-activity timestamp in the UI, giving manually restored items a full fresh inactivity window.
+4. Expose a single `server` configuration setting for the inactivity threshold in days (default `30`, with `0` disabling background auto-archiving) supporting live configuration reload (`subfleet reload`), without adding a separate sweep-interval setting.
+
+See [problem.md](specs/features/background-auto-archive/problem.md).
+
+## RM32[planned]: Browser-based daemon and workflow configuration in Web Workbench
+
+Add full system configuration management to Web Workbench so local and remote operators can inspect, edit, validate, and live-reload Subfleet's configuration without host shell or editor access:
+1. Keep the active `config.yaml` file on disk as the single source of truth: validate browser edits through the daemon's existing configuration and materialization checks before writing, replace files atomically, and immediately apply changes via live reload (preserving compatibility with `subfleet setup`, manual edits, version control, and daemon restarts) while keeping the configuration UI accessible for recovery even if backends or roles are misconfigured.
+2. Expand the Web Workbench settings area to separate browser-local preferences (such as `Queue / Steer` sending mode and theme) from server configuration, displaying startup-bound listener and storage settings (`server.host`, `server.port`, `server.web.*`, `server.state_dir`) as read-only so remote edits cannot disconnect Web Workbench or break startup.
+3. Make all remaining configuration sections editable from the browser: live-reloadable `server` runtime settings, log rotation limits (`server.log_max_size_mib`, `server.log_max_archives`, either live-applied or labeled as restart-required), `backends`, `agents`, `workflows_dir`, and `orchestrator` (including `managed` choices and external-CLI `clients.*` / `agent_name` with clear indication that external CLIs require re-running `subfleet setup <client>`).
+4. Include viewing and editing of linked external files referenced by the configuration (`instructions_file` documents and workflow definitions plus `{{...}}` prompt includes under `workflows_dir`), enforcing existing Antigravity protected-path restrictions.
+5. Defer the editing UX choice to interactive UI prototyping before writing requirements and a technical solution, comparing three candidate options: (A) hybrid structured forms by section plus a raw YAML editor tab, (B) structured forms only, and (C) raw YAML/file editor only with live validation and save-and-apply.
+
+See [problem.md](specs/features/web-workbench-configuration/problem.md).

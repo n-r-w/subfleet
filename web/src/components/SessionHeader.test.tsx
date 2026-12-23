@@ -55,12 +55,15 @@ describe('SessionHeader compact layout', () => {
       expect(screen.queryByText(new RegExp(`^${outcome}(?:\\s+by.*)?$`, 'i'))).toBeNull();
       expect(screen.queryByText('idle')).toBeNull();
       expect(metadata).toContainElement(screen.getByText('analyst'));
-      // Act by resuming the session.
-      rerender(<SessionHeader session={makeDetail({ status: 'running', outcome })} />);
-      // Assert running status switches icon to pending and hides any prior stopped tag.
+      // Act by resuming the session while waiting on a child subagent.
+      rerender(
+        <SessionHeader session={makeDetail({ status: 'running', outcome, waiting: true })} />,
+      );
+      // Assert running status switches icon to pending and omits both prior outcome and Waiting tags.
       expect(icon()).toHaveAttribute('data-call-state', 'pending');
       expect(icon()).toHaveAttribute('aria-label', 'Subagent: running');
       expect(screen.queryByText('running')).toBeNull();
+      expect(screen.queryByText('Waiting')).toBeNull();
       expect(screen.queryByText(outcome)).toBeNull();
       // Act by returning to idle with no outcome.
       rerender(<SessionHeader session={makeDetail({ status: 'idle', outcome: undefined })} />);

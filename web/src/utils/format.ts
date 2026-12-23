@@ -36,10 +36,6 @@ export function stoppedChat(chat?: Chat) {
   );
 }
 
-export function activityStatus({ waiting, status }: { waiting: boolean; status: string }) {
-  return waiting ? 'Waiting' : status;
-}
-
 // Neutral stop copy shared by status and settlement surfaces.
 export const stoppedLabel = 'Stopped';
 

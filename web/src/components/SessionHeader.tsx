@@ -6,7 +6,6 @@ import { useLiveNow } from '../state/useLiveNow';
 import { abbreviateHomePath } from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
 import { EntityIcon, sessionCallState } from './EntityIcon';
-import { SessionStatus } from './SessionStatus';
 import { EntityTiming } from './Timing';
 import { ViewHeader } from './ui/ViewHeader';
 import { WorkflowLabel } from './WorkflowBadge';
@@ -104,7 +103,6 @@ function SessionInfo({
   return (
     <div className="sf-detail-content">
       <div className="sf-detail-meta-strip">
-        <SessionStatus session={session} />
         <Tag color="purple">{session.agent}</Tag>
         {activeWorkflow && active ? (
           <Tag
