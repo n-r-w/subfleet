@@ -159,6 +159,7 @@ pre {
 .sf-review {
   position: absolute;
   inset: 0;
+  z-index: 1;
   outline: none;
 }
 .sf-side {

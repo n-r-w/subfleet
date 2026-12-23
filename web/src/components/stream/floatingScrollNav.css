@@ -7,6 +7,7 @@
   --sf-float-shadow: 0 6px 20px rgba(0, 0, 0, 0.48);
   --sf-float-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.64);
   position: relative;
+  isolation: isolate;
   min-height: 0;
 }
 

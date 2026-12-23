@@ -618,6 +618,45 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
   }
 });
 
+// Upward size compensation within 20px of bottom must not resume follow, while genuine downward scroll does.
+it('does not resume follow on upward size compensation within 20px of bottom', async () => {
+  // Arrange a history timeline paused 10px above bottom (scrollHeight 1200, clientHeight 600, max 600, top 590).
+  const { container, findByTitle, setFollowing } = history();
+  fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
+  await findByTitle(/Short/);
+  const el = container.querySelector<HTMLElement>('.sf-timeline');
+  if (!el) throw new Error('Missing timeline');
+  let height = 1200;
+  Object.defineProperties(el, {
+    clientHeight: { value: 600 },
+    scrollHeight: { get: () => height, configurable: true },
+  });
+  await new Promise(requestAnimationFrame);
+  el.scrollTop = 600;
+  fireEvent.scroll(el);
+
+  // Act pause follow with a small upward drag of 10px.
+  fireEvent.mouseDown(el, { button: 0 });
+  el.scrollTop = 590;
+  fireEvent.scroll(el);
+  fireEvent.mouseUp(window);
+  expect(setFollowing).toHaveBeenLastCalledWith(false);
+  setFollowing.mockClear();
+
+  // Act simulate upward size compensation raising both scrollHeight and scrollTop by 100 (bottom stays 10).
+  height = 1300;
+  el.scrollTop = 690;
+  fireEvent.scroll(el);
+  // Assert follow was not falsely resumed.
+  expect(setFollowing).not.toHaveBeenCalledWith(true);
+
+  // Act genuinely scroll down to the bottom (bottom === 0).
+  el.scrollTop = 700;
+  fireEvent.scroll(el);
+  // Assert follow resumed.
+  expect(setFollowing).toHaveBeenLastCalledWith(true);
+});
+
 // Single-line timeline rows protect primary workflow/call identities over secondary previews.
 it('prioritizes workflow labels and plain context over free-text previews', async () => {
   // Arrange a workflow transition, workflow call, subagent call, and tool call with long previews.

@@ -1315,4 +1315,91 @@ describe('TranscriptView folding and auto-follow', () => {
     // Assert follow stayed paused at 1200.
     expect(scroller.scrollTop).toBe(1200);
   });
+
+  // Upward virtual-list size compensation near bottom must not resume follow, while genuine downward scroll does.
+  it('does not resume auto-follow on upward size compensation within 20px of bottom', () => {
+    // Arrange a transcript paused 10px above the bottom (scrollHeight 1000, clientHeight 400, max 600, top 590).
+    const first = makeEntry(0, { kind: 'prompt', text: 'First' });
+    const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
+    const { rerender } = render(
+      <TranscriptView sessionId="sf-comp" entries={[first, second]} subagentRoles={{}} />,
+    );
+    const scroller = screen.getByTestId('transcript-scroll-container');
+    mockScrollMetrics(scroller, { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
+    fireEvent.scroll(scroller);
+
+    fireEvent.wheel(scroller, { deltaY: -10 });
+    scroller.scrollTop = 590;
+    fireEvent.scroll(scroller);
+
+    // Act with upward size compensation raising both scrollHeight and scrollTop by 100 (bottom stays 10).
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1100 });
+    scroller.scrollTop = 690;
+    fireEvent.scroll(scroller);
+
+    // Act by appending new content.
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1300 });
+    rerender(
+      <TranscriptView
+        sessionId="sf-comp"
+        entries={[first, second, makeEntry(2, { kind: 'answer', text: 'More' })]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert follow stayed paused at 690 instead of snapping to 1300.
+    expect(scroller.scrollTop).toBe(690);
+
+    // Act by genuinely scrolling down to the bottom (bottom === 0) and appending again.
+    scroller.scrollTop = 900;
+    fireEvent.scroll(scroller);
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1500 });
+    rerender(
+      <TranscriptView
+        sessionId="sf-comp"
+        entries={[
+          first,
+          second,
+          makeEntry(2, { kind: 'answer', text: 'More' }),
+          makeEntry(3, { kind: 'answer', text: 'Latest' }),
+        ]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert follow resumed and tracked the new bottom.
+    expect(scroller.scrollTop).toBe(1500);
+  });
+
+  // A small upward scrollbar drag pauses follow so subsequent appends preserve reading position.
+  it('pauses auto-follow on a small upward scrollbar drag', () => {
+    // Arrange a transcript following at the bottom.
+    const first = makeEntry(0, { kind: 'prompt', text: 'First' });
+    const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
+    const { rerender } = render(
+      <TranscriptView sessionId="sf-drag" entries={[first, second]} subagentRoles={{}} />,
+    );
+    const scroller = screen.getByTestId('transcript-scroll-container');
+    mockScrollMetrics(scroller, { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
+    fireEvent.scroll(scroller);
+
+    // Act with a 10px upward scrollbar drag.
+    fireEvent.mouseDown(scroller, { button: 0 });
+    scroller.scrollTop = 590;
+    fireEvent.scroll(scroller);
+    fireEvent.mouseUp(window);
+
+    // Act by appending new content.
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1200 });
+    rerender(
+      <TranscriptView
+        sessionId="sf-drag"
+        entries={[first, second, makeEntry(2, { kind: 'answer', text: 'More' })]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert reading position stayed at 590.
+    expect(scroller.scrollTop).toBe(590);
+  });
 });

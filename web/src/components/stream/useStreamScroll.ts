@@ -2,12 +2,57 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 // Proximity to an edge in CSS pixels.
 const SCROLL_THRESHOLD_PX = 20;
+// Default virtualized row estimate shared across stream renderers.
+export const STREAM_DEFAULT_ITEM_HEIGHT = 40;
 // One scroll gesture cannot recursively drain a collapsed historical run.
 const UNDERFILL_CAP = 2;
 // Native scroll events may arrive after the wheel, key, or pointer event that initiated them.
 const SCROLL_INPUT_MS = 250;
 // Virtuoso's probe rows have zero known size until the virtualizer measures them.
 const MEASURED_ITEM = '[data-known-size]:not([data-known-size="0"])';
+
+// Scroll positions and window state evaluated to update tail-follow behavior.
+export interface StreamFollowParams {
+  /** Whether tail auto-follow is currently active. */
+  following: boolean;
+  /** Whether newer pages exist after the loaded window. */
+  hasAfter: boolean;
+  /** Current scrollTop offset. */
+  top: number;
+  /** Current maximum scrollable offset. */
+  max: number;
+  /** Previous scrollTop offset. */
+  prevTop: number;
+  /** Previous maximum scrollable offset. */
+  prevMax: number;
+}
+
+// Determine whether a scroll event should pause, resume, or preserve tail follow.
+export function nextStreamFollow({
+  following,
+  hasAfter,
+  top,
+  max,
+  prevTop,
+  prevMax,
+}: StreamFollowParams): 'pause' | 'resume' | 'keep' {
+  const bottom = Math.max(0, max - top);
+  const prevBottom = Math.max(0, prevMax - prevTop);
+  const movedUp = top < prevTop;
+  const movedDown = top > prevTop;
+  const awayFromBottom = bottom > prevBottom + 1;
+  if (hasAfter) return 'pause';
+  if (following) {
+    // Pure bottom layout clamps keep bottom <= SCROLL_THRESHOLD_PX; genuine upward travel cancels follow even during shrink.
+    return movedUp && awayFromBottom && bottom > SCROLL_THRESHOLD_PX ? 'pause' : 'keep';
+  }
+  // Require progress toward the bottom (or exact arrival from a prior bottom clamp) so upward size compensation cannot resume follow.
+  return movedDown &&
+    bottom <= SCROLL_THRESHOLD_PX &&
+    (bottom < prevBottom || (bottom === 0 && prevBottom === 0))
+    ? 'resume'
+    : 'keep';
+}
 
 // Geometry is measured at the scroll viewport, not at an overscanned virtual row.
 interface StreamGeometry {
@@ -192,6 +237,18 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
       const top = viewport.scrollTop;
       const next = top < last ? 'older' : top > last ? 'newer' : undefined;
       const gesture = input.current;
+      const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight - top);
+      const prevBottom = Math.max(0, height - viewport.clientHeight - last);
+      // Pause follow on genuine upward drag/touch travel even when virtual row heights shift, while ignoring shrink clamps.
+      if (
+        next === 'older' &&
+        gesture &&
+        gesture.until >= performance.now() &&
+        (!gesture.direction || gesture.direction === 'older') &&
+        bottom > prevBottom
+      ) {
+        options.current.pages.onUserScrollUp?.();
+      }
       // Ignore layout jumps, but allow small estimate corrections during virtual scrolling.
       if (
         next &&
@@ -251,7 +308,13 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
       if (event.key === 'Home' && nearTop() && pages.before && pages.top) {
         event.preventDefault();
         void run(pages.top, 'newer', true, true);
-      } else if ((event.key === 'PageUp' || event.key === 'ArrowUp') && nearTop() && pages.before) {
+      } else if (
+        (event.key === 'PageUp' ||
+          event.key === 'ArrowUp' ||
+          (event.key === ' ' && event.shiftKey)) &&
+        nearTop() &&
+        pages.before
+      ) {
         event.preventDefault();
         continueAt('older', true);
       } else if (

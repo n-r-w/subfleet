@@ -27,7 +27,12 @@ import { FloatingScrollNav } from './stream/FloatingScrollNav';
 import { StepGroupRow } from './stream/StepGroupRow';
 import { useStepGroups } from './stream/useStepGroups';
 import { useStreamIndex } from './stream/useStreamIndex';
-import { type StreamPages, useStreamScroll } from './stream/useStreamScroll';
+import {
+  nextStreamFollow,
+  STREAM_DEFAULT_ITEM_HEIGHT,
+  type StreamPages,
+  useStreamScroll,
+} from './stream/useStreamScroll';
 import { thinking } from './Thinking';
 import { OperationTiming } from './Timing';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
@@ -322,7 +327,6 @@ export function TranscriptView({
   const { measure, listChanged } = nav;
   const followTail = useCallback(() => {
     if (following.current && scroll.current) {
-      list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
       scroll.current.scrollTop = scroll.current.scrollHeight;
       priorTop.current = scroll.current.scrollTop;
       priorMax.current = Math.max(0, scroll.current.scrollHeight - scroll.current.clientHeight);
@@ -569,7 +573,7 @@ export function TranscriptView({
         data-testid="transcript-scroll-container"
         tabIndex={0}
         totalCount={rendered.length}
-        defaultItemHeight={40}
+        defaultItemHeight={STREAM_DEFAULT_ITEM_HEIGHT}
         firstItemIndex={origin}
         computeItemKey={(index) => rendered[index - origin]?.key ?? index}
         initialTopMostItemIndex={
@@ -588,22 +592,18 @@ export function TranscriptView({
           if (!el) return;
           const top = el.scrollTop;
           const max = Math.max(0, el.scrollHeight - el.clientHeight);
-          const bottom = Math.max(0, max - top);
-          const prevTop = priorTop.current;
-          const prevBottom = Math.max(0, priorMax.current - prevTop);
-          const movedUp = top < prevTop;
-          const movedDown = top > prevTop;
-          const awayFromBottom = bottom > prevBottom + 1;
+          const transition = nextStreamFollow({
+            following: following.current,
+            hasAfter: !!pages?.after,
+            top,
+            max,
+            prevTop: priorTop.current,
+            prevMax: priorMax.current,
+          });
           priorTop.current = top;
           priorMax.current = max;
-          if (pages?.after) {
-            pauseFollow();
-          } else if (following.current) {
-            // Pure bottom layout clamps keep bottom <= 20; genuine upward travel cancels follow even during shrink.
-            if (movedUp && awayFromBottom && bottom > 20) pauseFollow();
-          } else if (movedDown && bottom <= 20) {
-            resumeFollow();
-          }
+          if (transition === 'pause') pauseFollow();
+          else if (transition === 'resume') resumeFollow();
           report();
         }}
         rangeChanged={report}
@@ -612,7 +612,6 @@ export function TranscriptView({
           listChanged();
           followTail();
         }}
-        followOutput={() => (following.current ? 'auto' : false)}
         itemContent={(index) => {
           const virtual = rendered[index - origin];
           if (!virtual) return null;

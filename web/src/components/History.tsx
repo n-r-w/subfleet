@@ -37,7 +37,11 @@ import { FloatingScrollNav } from './stream/FloatingScrollNav';
 import { StepGroupRow } from './stream/StepGroupRow';
 import { useStepGroups } from './stream/useStepGroups';
 import { useStreamIndex } from './stream/useStreamIndex';
-import { useStreamScroll } from './stream/useStreamScroll';
+import {
+  nextStreamFollow,
+  STREAM_DEFAULT_ITEM_HEIGHT,
+  useStreamScroll,
+} from './stream/useStreamScroll';
 import { thinking } from './Thinking';
 import { OperationTiming } from './Timing';
 import { ToolPayload } from './ToolPayload';
@@ -594,6 +598,7 @@ export function History({
   const frame = useRef(0);
   const scrollTrack = useRef({ top: 0, max: 0 });
   const followingRef = useRef(following);
+  // Tracks prop transitions so internal re-renders while setFollowing(false) is in flight do not overwrite followingRef.current.
   const prevFollowingProp = useRef(following);
   if (prevFollowingProp.current !== following) {
     prevFollowingProp.current = following;
@@ -633,13 +638,12 @@ export function History({
     frame.current = requestAnimationFrame(() => {
       const el = viewport.current;
       if (!el || !followingRef.current) return;
-      list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
       const max = Math.max(0, el.scrollHeight - el.clientHeight);
       el.scrollTop = max;
       scrollTrack.current = { top: el.scrollTop, max };
       measure();
     });
-  }, [list, measure]);
+  }, [measure]);
   const latest = useRef({ indices, rendered });
   latest.current = { indices, rendered };
   const lastRow = rows.last();
@@ -672,23 +676,24 @@ export function History({
     const remember = () => {
       const top = el.scrollTop;
       const max = Math.max(0, el.scrollHeight - el.clientHeight);
-      const bottom = Math.max(0, max - top);
       const prev = scrollTrack.current;
-      const prevBottom = Math.max(0, prev.max - prev.top);
-      const movedUp = top < prev.top - 1 || (top === 0 && prev.top > 0);
-      const movedDown = top > prev.top;
-      const awayFromBottom = bottom > prevBottom + 1;
+      const transition = nextStreamFollow({
+        following: followingRef.current,
+        hasAfter: !!snapshot.has_after,
+        top,
+        max,
+        prevTop: prev.top,
+        prevMax: prev.max,
+      });
       scrollTrack.current = { top, max };
-      if (snapshot.has_after) {
+      if (transition === 'pause') {
         pauseFollow();
-      } else if (followingRef.current) {
-        // Pure bottom layout clamps keep bottom <= 20; genuine upward travel cancels follow even during shrink.
-        if (!movedUp || !awayFromBottom || bottom <= 20) return;
-        pauseFollow();
-      } else if (movedDown && bottom <= 20) {
+      } else if (transition === 'resume') {
         positions.delete(id);
         followingRef.current = true;
         setFollowing(true);
+        return;
+      } else if (followingRef.current) {
         return;
       }
       const rectTop = el.getBoundingClientRect().top;
@@ -743,7 +748,7 @@ export function History({
         className="sf-timeline"
         restoreStateFrom={saved?.index === anchor ? saved.state : undefined}
         totalCount={rendered.length}
-        defaultItemHeight={40}
+        defaultItemHeight={STREAM_DEFAULT_ITEM_HEIGHT}
         computeItemKey={(index) => at(index)?.key ?? index}
         firstItemIndex={firstItemIndex}
         initialTopMostItemIndex={
@@ -753,7 +758,6 @@ export function History({
               ? 0
               : { index: 'LAST', align: 'end' }
         }
-        followOutput={() => (followingRef.current ? 'auto' : false)}
         itemsRendered={listChanged}
         totalListHeightChanged={() => {
           listChanged();
