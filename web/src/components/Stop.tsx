@@ -1,3 +1,4 @@
+import { LoadingOutlined } from '@ant-design/icons';
 import { type Query, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Modal, Popconfirm, type TooltipRef } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -133,20 +134,35 @@ export function useStop(
     setLeafIntent(undefined);
     confirmation.current?.nativeElement?.focus();
   });
+  // The detailed scope can settle before the chat-level status is refreshed.
+  const busy =
+    !!stopping || (!!pending && !pending.error) || (!preview && !session && !!chat?.stopping);
+  const label = busy ? stoppingLabel : retry && available ? retryStopLabel : stopLabel;
   const control = (
     <IntentButton
       intent={intent}
-      danger
-      disabled={disabled}
+      type="text"
+      className="sf-icon-btn"
+      data-tone="danger"
+      aria-label={label}
+      title={label}
+      icon={
+        busy ? (
+          <LoadingOutlined spin />
+        ) : (
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none">
+            <circle cx="8" cy="8" r="6.4" stroke="currentColor" strokeWidth="1.4" />
+            <rect x="5.6" y="5.6" width="4.8" height="4.8" rx=".7" fill="currentColor" />
+          </svg>
+        )
+      }
+      disabled={disabled || busy}
       onClick={leaf ? undefined : () => request()}
-    >
-      <span className="sf-stop-sq" aria-hidden="true" />
-      {stopping ? stoppingLabel : retry && available ? retryStopLabel : stopLabel}
-    </IntentButton>
+    />
   );
   // Scope includes active descendants even when the selected parent is idle.
   const button =
-    (available || stopping || pending) &&
+    (available || busy || pending) &&
     (leaf ? (
       <Popconfirm
         ref={confirmation}
@@ -261,6 +277,6 @@ export function useStop(
     intent,
     disabled,
     request,
-    stopping: !!stopping || !!pending || (!session && !!chat?.stopping),
+    stopping: busy || !!pending || (!session && !!chat?.stopping),
   };
 }

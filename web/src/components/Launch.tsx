@@ -11,6 +11,7 @@ import { abbreviateHomePath } from '../utils/format';
 import { EntityIcon } from './EntityIcon';
 import { OperationStatus } from './ManagedControls';
 import { SearchSelect } from './SearchSelect';
+import { IconButton } from './ui/ViewHeader';
 
 export function Launch({
   homePath,
@@ -171,10 +172,8 @@ export function Launch({
   );
   return (
     <>
-      <Button
-        size="small"
-        aria-label="New chat"
-        title="New chat"
+      <IconButton
+        label="New chat"
         disabled={!work.live}
         icon={<PlusOutlined />}
         onClick={() => {

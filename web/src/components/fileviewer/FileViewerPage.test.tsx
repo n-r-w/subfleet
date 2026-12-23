@@ -53,7 +53,7 @@ describe('standalone viewer', () => {
     expect(document.querySelector('script')).toBeNull();
     const exit = screen.getByRole('link', { name: 'Return to workbench' });
     expect(exit).toHaveAttribute('href', '/sessions/s1');
-    expect(exit.closest('.sf-viewer-actions')).toBeInTheDocument();
+    expect(exit.closest('header')).toBeInTheDocument();
     const download = screen.getByRole('link', { name: 'Download' });
     expect(download).toHaveAttribute('href', '/api/v1/web/files/grant/content?download=true');
     expect(download).toHaveAttribute('download');

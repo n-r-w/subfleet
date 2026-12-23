@@ -1,18 +1,20 @@
-import {
-  ArrowLeftOutlined,
-  CloseOutlined,
-  CopyOutlined,
-  DownloadOutlined,
-  ExportOutlined,
-} from '@ant-design/icons';
+import { CopyOutlined, DownloadOutlined, ExportOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Segmented } from 'antd';
 import { useId } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
 import { abbreviateHomePath } from '../../utils/format';
+import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { useCopyText } from '../useCopyText';
 import { FileViewerReturn } from './FileViewerReturn';
 import { isPlainClick } from './linkText';
+
+// Labels shared by file utilities and lightweight viewer states.
+const downloadLabel = 'Download';
+const copyLabel = 'Copy';
+const openLabel = 'Open in new tab';
+const jumpLabel = 'Jump to line';
+const fileTitle = 'File viewer';
 
 export type MarkdownMode = 'preview' | 'raw';
 interface HeaderProps {
@@ -57,22 +59,21 @@ export function Download({ token, compact = false, onFailure }: DownloadProps) {
     }
     startNativeDownload(url);
   }
-  return (
-    <Button
-      className="sf-download"
-      icon={<DownloadOutlined />}
-      size={compact ? 'small' : 'middle'}
-      href={url}
-      onClick={(event) => {
-        if (!isPlainClick(event.nativeEvent)) return;
-        event.preventDefault();
-        void download();
-      }}
-      download
-      aria-label="Download"
-      title="Download"
-    >
-      <span className={compact ? 'sf-download-label' : undefined}>Download</span>
+  const props = {
+    icon: <DownloadOutlined />,
+    href: url,
+    onClick: (event: React.MouseEvent) => {
+      if (!isPlainClick(event.nativeEvent)) return;
+      event.preventDefault();
+      void download();
+    },
+    download: true,
+  };
+  return compact ? (
+    <IconButton {...props} label={downloadLabel} />
+  ) : (
+    <Button {...props} aria-label={downloadLabel} title={downloadLabel}>
+      {downloadLabel}
     </Button>
   );
 }
@@ -105,99 +106,94 @@ export function FileViewerHeader({
   const markdown = file?.preview_kind === 'markdown';
   const copyable = file?.preview_kind === 'text' || markdown;
   const label = lineStart ? `L${lineStart}${lineEnd ? `-${lineEnd}` : ''}` : '';
-  const name = file?.name ?? path?.split('/').pop() ?? 'File viewer';
+  const name = file?.name ?? path?.split('/').pop() ?? fileTitle;
   return (
-    <header className="sf-viewer-header">
+    <>
       {manualDialog}
-      <div className="sf-viewer-row">
-        {onBack ? (
-          <Button
-            size="small"
-            icon={<ArrowLeftOutlined />}
-            aria-label="Back"
-            title="Back"
-            onClick={onBack}
-          />
-        ) : null}
-        <strong title={name} className="sf-viewer-name">
-          {name}
-        </strong>
-        {label && copyable ? (
-          <Button className="sf-line-chip" size="small" title="Jump to line" onClick={onJump}>
-            {label}
-          </Button>
-        ) : null}
-        {file ? (
-          <span className="sf-viewer-size" title={`${file.size} bytes`}>
-            {formatSize(file.size)}
-          </span>
-        ) : null}
-        <div className="sf-viewer-actions">
-          {markdown ? (
-            <Segmented<MarkdownMode>
-              className="sf-viewer-mode"
-              size="small"
-              value={mode}
-              onChange={onModeChange}
-              options={[
-                { label: 'Preview', value: 'preview' },
-                { label: 'Raw', value: 'raw' },
-              ]}
-            />
-          ) : null}
-          {file && copyable ? (
-            <Button
-              size="small"
-              icon={<CopyOutlined />}
-              aria-label="Copy"
-              title="Copy"
-              disabled={!file.text}
-              onClick={() => handleCopy(file.text ?? '')}
-            />
-          ) : null}
-          {file ? (
-            <>
-              <Download compact token={file.token} onFailure={onDownloadFailure} />
+      <ViewHeader
+        className="sf-viewer-header"
+        onBack={onBack}
+        onClose={onClose}
+        heading={
+          <>
+            <strong title={name} className="sf-viewer-name">
+              {name}
+            </strong>
+            {label && copyable && (
               <Button
+                className="sf-line-chip"
                 size="small"
-                icon={<ExportOutlined />}
-                aria-label="Open in new tab"
-                title="Open in new tab"
-                target="_blank"
-                rel="noopener noreferrer"
-                href={
-                  file.preview_kind === 'pdf'
-                    ? buildFileContentUrl(file.token, false)
-                    : buildFileViewerRoute(file.token, lineStart, lineEnd)
-                }
-              />
+                type="text"
+                title={jumpLabel}
+                onClick={onJump}
+              >
+                {label}
+              </Button>
+            )}
+            {file && (
+              <span className="sf-viewer-size" title={`${file.size} bytes`}>
+                {formatSize(file.size)}
+              </span>
+            )}
+          </>
+        }
+        tools={
+          file && (
+            <>
+              {markdown ? (
+                <Segmented<MarkdownMode>
+                  className="sf-viewer-mode"
+                  size="small"
+                  value={mode}
+                  onChange={onModeChange}
+                  options={[
+                    { label: 'Preview', value: 'preview' },
+                    { label: 'Raw', value: 'raw' },
+                  ]}
+                />
+              ) : null}
+              {file && copyable ? (
+                <IconButton
+                  icon={<CopyOutlined />}
+                  label={copyLabel}
+                  disabled={!file.text}
+                  onClick={() => handleCopy(file.text ?? '')}
+                />
+              ) : null}
+              {file ? (
+                <>
+                  <Download compact token={file.token} onFailure={onDownloadFailure} />
+                  <IconButton
+                    icon={<ExportOutlined />}
+                    label={openLabel}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={
+                      file.preview_kind === 'pdf'
+                        ? buildFileContentUrl(file.token, false)
+                        : buildFileViewerRoute(file.token, lineStart, lineEnd)
+                    }
+                  />
+                </>
+              ) : null}
             </>
-          ) : null}
-          {onBack ? null : onClose ? (
-            <Button
-              size="small"
-              type="text"
-              icon={<CloseOutlined />}
-              title="Close"
-              aria-label="Close"
-              onClick={onClose}
-            />
-          ) : (
-            <FileViewerReturn origin={origin} />
-          )}
-        </div>
-      </div>
-      {path ? (
-        <button
-          type="button"
-          className="sf-viewer-path"
-          title={path}
-          aria-label={`Copy path: ${path}`}
-          onClick={() => handleCopy(path)}
-        >
-          {abbreviateHomePath(path, file?.home_path)}
-        </button>
-      ) : null}
-    </header>
+          )
+        }
+        lifecycle={!onBack && !onClose ? <FileViewerReturn origin={origin} /> : undefined}
+        metadata={
+          path ? (
+            <button
+              type="button"
+              className="sf-viewer-path"
+              title={path}
+              aria-label={`Copy path: ${path}`}
+              onClick={() => handleCopy(path)}
+            >
+              {abbreviateHomePath(path, file?.home_path)}
+            </button>
+          ) : null
+        }
+      />
+    </>
   );
 }

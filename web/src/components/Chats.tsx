@@ -1,3 +1,4 @@
+import { PlusOutlined } from '@ant-design/icons';
 import { Button, Spin } from 'antd';
 import { useNavigate } from 'react-router';
 import type { TaskCard } from '../api/types';
@@ -10,6 +11,7 @@ import { Chevron } from './Disclosure';
 import { chatCallState, EntityIcon } from './EntityIcon';
 import { ProjectLifecycleMenu, TaskLifecycleMenu } from './TaskLifecycleMenu';
 import { EntityTiming } from './Timing';
+import { IconButton } from './ui/ViewHeader';
 import type { useChatList } from './useChatList';
 import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
 import { WorkflowBadge } from './WorkflowBadge';
@@ -266,16 +268,12 @@ export function Chats({
                       )}
                   </button>
                   {!archived && project.path && (
-                    <Button
-                      size="small"
-                      type="text"
+                    <IconButton
+                      icon={<PlusOutlined />}
                       disabled={!onNewInProject}
-                      aria-label={`New chat in ${project.name}`}
-                      title={`New chat in ${project.name}`}
+                      label={`New chat in ${project.name}`}
                       onClick={() => project.path && onNewInProject?.(project.path)}
-                    >
-                      +
-                    </Button>
+                    />
                   )}
                   <ProjectLifecycleMenu
                     project={project}

@@ -4,6 +4,7 @@ import {
   type Completion,
   type CompletionContext,
   closeCompletion,
+  completionKeymap,
   completionStatus,
   pickedCompletion,
   startCompletion,
@@ -113,6 +114,7 @@ function renderCommandBody(meta: CommandMeta): HTMLElement {
   return row;
 }
 
+// Draft editor configuration; completion does not depend on the presence of Cancel.
 interface Props {
   disabled?: boolean;
   placeholderText?: string;
@@ -121,11 +123,14 @@ interface Props {
   change: (text: string, pickedCommand?: boolean) => void;
   submit: () => void;
   cancel?: () => void;
+  /** Selects which suggestions can handle keyboard input before submit or cancel. */
+  completionMode?: 'all' | 'files-only' | 'none';
   commands?: Controls['commands'];
   attach: (files: File[]) => void;
   editor?: RefObject<EditorView | null>;
 }
 
+// Inserts an explicit mention or command trigger at the current selection.
 export function insertTrigger(view: EditorView | null, trigger: '/' | '@') {
   if (!view) return;
   view.focus();
@@ -133,17 +138,30 @@ export function insertTrigger(view: EditorView | null, trigger: '/' | '@') {
   startCompletion(view);
 }
 
+// Keeps CodeMirror synchronized with its owning draft without taking over submission.
 export function DraftEditor(props: Props) {
   const node = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const latest = useRef(props);
   const disabled = !!props.disabled;
   const placeholderText = props.placeholderText;
+  const completionMode = props.completionMode ?? 'all';
   useLayoutEffect(() => {
     const parent = node.current;
     if (!parent) return;
     const { editor, cancel, text } = latest.current;
-    const trigger = /(?:@[^\s@]*|\/[^\s/]*)$/;
+    const trigger = completionMode === 'all' ? /(?:@[^\s@]*|\/[^\s/]*)$/ : /@[^\s@]*$/;
+    // The autocomplete extension can be pending even for ordinary input.
+    function handlingCompletion(view: EditorView) {
+      if (completionMode === 'none') return false;
+      const status = completionStatus(view.state);
+      const { head } = view.state.selection.main;
+      return (
+        status === 'active' ||
+        (status === 'pending' &&
+          trigger.test(view.state.sliceDoc(view.state.doc.lineAt(head).from, head)))
+      );
+    }
     async function suggestions(context: CompletionContext) {
       const word = context.matchBefore(trigger);
       if (!word) return null;
@@ -239,11 +257,14 @@ export function DraftEditor(props: Props) {
         ),
         history(),
         keymap.of(historyKeymap),
-        cancel
+        completionMode === 'none'
           ? []
           : [
               tooltips({ parent: document.body }),
+              // Run the draft's Enter and Escape rules before the standard completion bindings.
+              keymap.of(completionKeymap),
               autocompletion({
+                defaultKeymap: false,
                 override: [suggestions],
                 aboveCursor: true,
                 activateOnTypingDelay: 0,
@@ -276,10 +297,8 @@ export function DraftEditor(props: Props) {
           EditorView.domEventHandlers({
             keydown(event, view) {
               if (disabled) return true;
-              if (event.key !== 'Enter') return false;
-              if (event.isComposing || event.keyCode === 229 || view.composing || event.repeat)
-                return true;
-              return false;
+              if (event.key !== 'Enter' && event.key !== 'Escape') return false;
+              return event.isComposing || event.keyCode === 229 || view.composing || event.repeat;
             },
             paste(event) {
               if (disabled) return true;
@@ -295,15 +314,7 @@ export function DraftEditor(props: Props) {
             {
               key: 'Enter',
               run(view) {
-                const status = completionStatus(view.state);
-                // CodeMirror also starts a pending query on ordinary typing.
-                const { head } = view.state.selection.main;
-                if (
-                  status === 'active' ||
-                  (status === 'pending' &&
-                    trigger.test(view.state.sliceDoc(view.state.doc.lineAt(head).from, head)))
-                )
-                  acceptCompletion(view);
+                if (handlingCompletion(view)) acceptCompletion(view);
                 else latest.current.submit();
                 return true;
               },
@@ -312,7 +323,7 @@ export function DraftEditor(props: Props) {
             {
               key: 'Escape',
               run(view) {
-                if (closeCompletion(view)) return true;
+                if (handlingCompletion(view) && closeCompletion(view)) return true;
                 latest.current.cancel?.();
                 return !!latest.current.cancel;
               },
@@ -342,7 +353,7 @@ export function DraftEditor(props: Props) {
       view.current = null;
       cm.destroy();
     };
-  }, [disabled, placeholderText]);
+  }, [completionMode, disabled, placeholderText]);
   useLayoutEffect(() => {
     const cm = view.current;
     const old = latest.current;

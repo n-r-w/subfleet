@@ -29,6 +29,64 @@ function renderTopBar(
 }
 
 describe('TopBar reload config and status indicators', () => {
+  // Sidebar counts describe hidden activity without duplicating open panels.
+  it('orders panel toggles after utilities and only announces closed panel counts', async () => {
+    // Arrange one open and one closed sidebar.
+    const toggle = vi.fn();
+    const theme = vi.fn();
+    const updateSending = vi.fn();
+    const controls = {
+      fixed: true,
+      toggle,
+      close: vi.fn(),
+      width: 260,
+      min: 200,
+      max: 420,
+      resize: vi.fn(),
+      reset: vi.fn(),
+    };
+    renderTopBar(vi.fn(), {
+      onToggleTheme: theme,
+      sending: ['queue', updateSending],
+      navigation: {
+        chats: { ...controls, visible: true, side: 'Chats' },
+        activity: { ...controls, visible: false, side: 'Activity' },
+        inspectorButton: null,
+        unseen: 1,
+        failures: 0,
+        active: 2,
+      },
+    });
+    // Assert toolbar order and matching tooltip/accessible labels.
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Reload config',
+      'Settings',
+      'Toggle theme',
+      'Chats',
+      'Activity · 2 active',
+    ]);
+    const chats = screen.getByRole('button', { name: 'Chats' });
+    const activity = screen.getByRole('button', { name: 'Activity · 2 active' });
+    expect(chats).toHaveAttribute('aria-expanded', 'true');
+    expect(chats).not.toHaveTextContent('1');
+    expect(activity).toHaveTextContent('2');
+    // Act and assert that the relocated panel toggle still delegates.
+    fireEvent.click(chats);
+    expect(toggle).toHaveBeenCalledOnce();
+
+    // Act: change a sending preference using the same toolbar and close with Escape.
+    const settings = screen.getByRole('button', { name: 'Settings' });
+    fireEvent.click(settings);
+    expect(await screen.findByRole('radio', { name: 'Queue' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Steer' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(updateSending).toHaveBeenCalledWith('steer');
+    expect(settings).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle theme' }));
+    expect(theme).toHaveBeenCalledOnce();
+  });
+
   // Verifies in-flight duplicate click guard and success alert rendering.
   it('blocks duplicate reload submissions while in flight and renders success alert', async () => {
     // Arrange deferred reload promise.

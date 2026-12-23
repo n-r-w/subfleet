@@ -1,19 +1,19 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Drawer, Space, Spin } from 'antd';
+import { Drawer, Spin } from 'antd';
 import { lazy, Suspense, useState } from 'react';
 import { fetchWebFile, WebFileApiError } from '../../api/client';
 import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/sourceFiles';
 import type { Review } from '../../state/useReview';
 import { ChunkErrorBoundary, ChunkLoading } from '../ChunkErrorBoundary';
+import { ViewHeader } from '../ui/ViewHeader';
 
 // Defer viewer code until the open drawer has a resolved file grant.
 const FileViewer = lazy(() =>
   import('./FileViewer').then(({ FileViewer }) => ({ default: FileViewer })),
 );
 
-// Navigation actions available independently of viewer code.
-const BACK = 'Back';
-const CLOSE = 'Close';
+// Title shown before the deferred viewer can read the target file.
+const viewerTitle = 'File viewer';
 
 // The URL carries row identity and raw destinations, never a bearer grant.
 function readOrigin(
@@ -83,19 +83,14 @@ export function FileViewerDrawer({
     retry: false,
   });
   const back = files.length > 1 || review.inTask ? review.back : undefined;
-  const navigation = (
-    <Space>
-      {files.length > 1 && (
-        <Button size="small" onClick={review.back}>
-          {BACK}
-        </Button>
-      )}
-      <Button size="small" onClick={review.closeFiles}>
-        {CLOSE}
-      </Button>
-    </Space>
+  const fallbackNavigation = (
+    <ViewHeader
+      className="sf-viewer-header"
+      heading={<strong>{viewerTitle}</strong>}
+      onBack={back}
+      onClose={review.closeFiles}
+    />
   );
-  const fallbackNavigation = <div className="sf-viewer-header">{navigation}</div>;
   return (
     <Drawer
       open={!!files.length}
@@ -123,10 +118,12 @@ export function FileViewerDrawer({
             </Suspense>
           </ChunkErrorBoundary>
         ) : (
-          <div className="sf-empty-pad">
-            {navigation}
-            {error ? <div role="alert">{error.message}</div> : <Spin />}
-          </div>
+          <>
+            {fallbackNavigation}
+            <div className="sf-empty-pad">
+              {error ? <div role="alert">{error.message}</div> : <Spin />}
+            </div>
+          </>
         ))}
     </Drawer>
   );

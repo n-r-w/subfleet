@@ -77,8 +77,9 @@ describe('SessionHeader compact layout', () => {
     render(
       <SessionHeader
         homePath="/home/user"
-        session={makeDetail({ initiator: 'orchestrator' })}
-        parentLabel="coder: Review"
+        session={makeDetail({ initiator: 'coder' })}
+        parentAgent="coder"
+        parentDescription="Review the changes and verify the state of all open issues"
         onSelectSession={onSelectSession}
       />,
     );
@@ -95,20 +96,20 @@ describe('SessionHeader compact layout', () => {
       /antigravity · gemini-4-neon-xhigh · high · ~\/subfleet-go · Dec 17, \d{2}:\d{2}, 10m/,
     );
     expect(screen.queryByText(/^(Backend|Model|Dir|Created|Duration|Parent)$/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'coder: Review' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'coder' })).toHaveAttribute(
       'title',
-      'Parent session: coder: Review',
+      'Review the changes and verify the state of all open issues',
     );
+    expect(facts).not.toHaveTextContent('coder');
     expect(screen.queryByText('suspended')).toBeNull();
-    expect(screen.getByText('~/subfleet-go')).toHaveAttribute('title', '/home/user/subfleet-go');
+    expect(screen.getByTitle('/home/user/subfleet-go')).toHaveTextContent('· ~/subfleet-go');
     expect(screen.queryByText(/Local ID/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Updated:/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Last turn:/i)).not.toBeInTheDocument();
-    expect(screen.getByText('antigravity')).toBeInTheDocument();
-    expect(screen.getByText('gemini-4-neon-xhigh · high')).toBeInTheDocument();
+    expect(facts).toHaveTextContent('antigravity · gemini-4-neon-xhigh · high');
 
     // Act click the Parent session link.
-    fireEvent.click(screen.getByRole('button', { name: 'coder: Review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'coder' }));
 
     // Assert parent session selection callback fired.
     expect(onSelectSession).toHaveBeenCalledWith('sf-179');

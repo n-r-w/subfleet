@@ -1,6 +1,6 @@
 import { MoonOutlined, ReloadOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
-import { Alert, Button, Popover, Tag, Tooltip } from 'antd';
+import { Alert, Button, Popover, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import type { ReloadResult } from '../api/types';
@@ -8,6 +8,12 @@ import type { ThemeMode } from '../state/theme';
 import type { usePanels } from '../state/usePanels';
 import type { StreamConnectionState } from '../state/useWebStream';
 import type { Workbench } from '../state/useWorkbench';
+import { IconButton } from './ui/ViewHeader';
+
+// Utility actions and accessible theme hints.
+const reloadLabel = 'Reload config';
+const settingsLabel = 'Settings';
+const themeLabel = 'Toggle theme';
 
 interface ReloadBannerState {
   type: 'success' | 'warning' | 'error';
@@ -15,7 +21,10 @@ interface ReloadBannerState {
   description?: string;
 }
 
+// Sidebar actions are owned by the responsive panel model.
 type Panel = ReturnType<typeof usePanels>['chats'];
+
+// A pane's outline and closed-only count show what is available off-screen.
 function SidebarToggle({
   panel,
   count,
@@ -28,53 +37,57 @@ function SidebarToggle({
   toggleRef?: React.Ref<HTMLButtonElement>;
 }) {
   const left = panel.side === 'Chats';
-  const notice = count
-    ? ` · ${count} ${left ? 'new' : 'active'}${failures ? ` · ${failures} failure${failures === 1 ? '' : 's'}` : ''}`
-    : '';
+  const notice =
+    !panel.visible && count
+      ? ` · ${count} ${left ? 'new' : 'active'}${failures ? ` · ${failures} failure${failures === 1 ? '' : 's'}` : ''}`
+      : '';
   return (
-    <Button
+    <IconButton
       ref={toggleRef}
       className="sf-sidebar-toggle"
-      size="small"
-      type="text"
       aria-expanded={panel.visible}
-      aria-label={panel.side + notice}
+      icon={
+        <svg
+          aria-hidden="true"
+          width="17"
+          height="17"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        >
+          {panel.visible && (
+            <rect
+              x={left ? 2.4 : 12.6}
+              y="3.6"
+              width="5"
+              height="12.8"
+              rx="1.2"
+              fill="currentColor"
+              stroke="none"
+              opacity="0.85"
+            />
+          )}
+          <rect x="1.8" y="3" width="16.4" height="14" rx="2.2" />
+          <path d={left ? 'M7.4 3v14' : 'M12.6 3v14'} />
+        </svg>
+      }
+      label={panel.side + notice}
       title={
         (panel.visible ? 'Hide ' : 'Show ') + (left ? 'chats' : 'activity and changes') + notice
       }
       onClick={panel.toggle}
     >
-      <svg
-        aria-hidden="true"
-        width="17"
-        height="17"
-        viewBox="0 0 20 20"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      >
-        {panel.visible && (
-          <rect
-            x={left ? 2.4 : 12.6}
-            y="3.6"
-            width="5"
-            height="12.8"
-            rx="1.2"
-            fill="currentColor"
-            stroke="none"
-            opacity="0.85"
-          />
-        )}
-        <rect x="1.8" y="3" width="16.4" height="14" rx="2.2" />
-        <path d={left ? 'M7.4 3v14' : 'M12.6 3v14'} />
-      </svg>
       {!panel.visible && count > 0 && (
-        <b data-state={failures ? 'failed' : left ? 'finished' : 'active'}>{count}</b>
+        <b aria-hidden="true" data-state={failures ? 'failed' : left ? 'finished' : 'active'}>
+          {count}
+        </b>
       )}
-    </Button>
+    </IconButton>
   );
 }
 
+// Opens the sending preference without leaving the toolbar.
 function SendingSettings({ sending: [mode, update] }: Pick<TopBarProps, 'sending'>) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -113,12 +126,9 @@ function SendingSettings({ sending: [mode, update] }: Pick<TopBarProps, 'sending
         </fieldset>
       }
     >
-      <Button
+      <IconButton
         ref={trigger}
-        size="small"
-        type="text"
-        aria-label="Settings"
-        title="Settings"
+        label={settingsLabel}
         aria-expanded={open}
         icon={<SettingOutlined />}
       />
@@ -201,16 +211,6 @@ export function TopBar({
     <div className="sf-topbar-wrap">
       <header className="sf-topbar">
         <div className="sf-topbar-left">
-          {navigation && (
-            <>
-              <SidebarToggle
-                panel={navigation.chats}
-                count={navigation.unseen}
-                failures={navigation.failures}
-              />
-              <span className="sf-divider" />
-            </>
-          )}
           <span className="sf-brand">
             <img src="/favicon.svg" alt="Subfleet" width="21" height="21" />
             <span aria-hidden="true">Subfleet</span>
@@ -237,32 +237,28 @@ export function TopBar({
         </div>
 
         <div className="sf-topbar-right">
-          <Button
-            size="small"
-            type="text"
+          <IconButton
             icon={<ReloadOutlined />}
-            aria-label="Reload config"
-            title="Reload config"
+            label={reloadLabel}
             loading={reloadMutation.isPending}
             disabled={reloadMutation.isPending || connectionState !== 'live'}
             onClick={handleReloadClick}
           />
           <SendingSettings sending={sending} />
-          <Tooltip
-            placement="bottomRight"
+          <IconButton
+            icon={themeMode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+            onClick={onToggleTheme}
+            label={themeLabel}
             title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          >
-            <Button
-              size="small"
-              type="text"
-              icon={themeMode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
-              onClick={onToggleTheme}
-              aria-label="Toggle theme"
-            />
-          </Tooltip>
+          />
           {navigation && (
             <>
-              <span className="sf-divider" />
+              <span className="sf-view-header-divider" aria-hidden="true" />
+              <SidebarToggle
+                panel={navigation.chats}
+                count={navigation.unseen}
+                failures={navigation.failures}
+              />
               <SidebarToggle
                 toggleRef={navigation.inspectorButton}
                 panel={navigation.activity}

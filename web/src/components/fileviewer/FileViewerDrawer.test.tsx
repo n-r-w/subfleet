@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import type { TranscriptEntry, WebSessionDetail } from '../../api/types';
@@ -79,7 +79,11 @@ it('defers viewer code and keeps Close available on failure', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Open file' }));
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(moduleLoads.count).toBe(1);
-  expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+  const back = screen.getByRole('button', { name: 'Back' });
+  const close = screen.getByRole('button', { name: 'Close' });
+  expect(back).toAppearBefore(close);
+  expect(back).toHaveAttribute('title', 'Back');
+  expect(close).toHaveAttribute('title', 'Close');
 
   // Act by closing the unavailable viewer; assert the underlying view is reachable.
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -92,6 +96,46 @@ function ColdDrawer({ session }: { session: boolean }) {
   const review = useReview('t1', session ? 's1' : undefined);
   return <FileViewerDrawer review={review} taskId="t1" sessionId={session ? 's1' : undefined} />;
 }
+
+// Cold nested query failures keep both ways out during loading and after failure.
+it('keeps Back and Close in the nested query fallback', async () => {
+  // Arrange an unresolved grant query on a cold nested file URL.
+  let settle!: (response: Response) => void;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          settle = resolve;
+        }),
+    ),
+  );
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter
+        initialEntries={['/tasks/t1/sessions/s1?source=9&file=parent.md&file=child.md']}
+      >
+        <ColdDrawer session />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  // Assert both actions are available while the grant query is pending.
+  const back = await screen.findByRole('button', { name: 'Back' });
+  const close = screen.getByRole('button', { name: 'Close' });
+  expect(back).toAppearBefore(close);
+  expect(screen.queryByRole('alert')).toBeNull();
+
+  // Act: complete the lookup with no grant, then close the entire drawer.
+  settle(Response.json({ history: [] }));
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Back' })).toBe(back);
+  expect(screen.getByRole('button', { name: 'Close' })).toBe(close);
+  fireEvent.click(close);
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  vi.unstubAllGlobals();
+});
 
 // A cold URL selects the exact recorded origin and argument, even without any loaded stream rows.
 it.each(['session', 'task'] as const)(

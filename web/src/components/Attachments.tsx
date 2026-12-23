@@ -4,6 +4,7 @@ import {
   ExportOutlined,
   LeftOutlined,
   RightOutlined,
+  WarningOutlined,
 } from '@ant-design/icons';
 import { Button, Modal } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -11,6 +12,10 @@ import { imageUrl } from '../api/client';
 import type { ImageLimits } from '../api/types';
 import type { Attachment } from '../state/useWorkbench';
 
+// Image media types are unchanged on upload; these names are for validation copy only.
+const formatNames: Readonly<Record<string, string>> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG' };
+
+// A preview's decoded pixel dimensions.
 type Dimensions = { width: number; height: number };
 type Props = {
   task: string;
@@ -26,6 +31,7 @@ async function matchesType(file: File) {
   return signature.every((v, i) => bytes[i] === v);
 }
 
+// Shows the tile and keeps its remove control independent from the preview trigger.
 function Preview({
   task,
   image,
@@ -69,6 +75,8 @@ function Preview({
     onReady(image.id, src && !error ? src : undefined);
     return () => onReady(image.id, undefined);
   }, [image.id, src, error, onReady]);
+  const removeLabel = `Remove image ${index + 1}`;
+  const unavailable = file?.name ?? 'Image';
   return (
     <div className="sf-preview">
       {src && !error ? (
@@ -92,19 +100,24 @@ function Preview({
           />
         </button>
       ) : (
-        <span>
-          {file?.name ?? 'Image'}
-          {error ? ' · preview failed' : ''}
+        <span
+          className="sf-preview-unavailable"
+          title={error ? `${unavailable} · preview failed` : unavailable}
+        >
+          <WarningOutlined aria-hidden="true" />
+          <span>{unavailable}</span>
         </span>
       )}
       {remove && (
-        <Button
-          size="small"
+        <button
+          type="button"
           className="sf-preview-remove"
-          icon={<CloseOutlined />}
-          aria-label={`Remove image ${index + 1}`}
+          aria-label={removeLabel}
+          title={removeLabel}
           onClick={() => remove(index)}
-        />
+        >
+          <CloseOutlined aria-hidden="true" />
+        </button>
       )}
     </div>
   );
@@ -281,7 +294,7 @@ export function useImages(
       const size = 'file' in part ? part.file.size : part.size;
       const type = 'file' in part ? part.file.type : part.media_type;
       if (!limits.media_types.includes(type))
-        return `Replace unsupported image. Choose ${limits.media_types.join(' or ')}.`;
+        return `Replace unsupported image. Choose ${limits.media_types.map((type) => formatNames[type] ?? type).join(' or ')}.`;
       if (size > limits.max_bytes) return `Choose an image under ${limits.max_bytes} bytes.`;
       total += size;
       if (total > limits.max_total_bytes)

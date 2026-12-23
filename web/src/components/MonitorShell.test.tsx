@@ -453,7 +453,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     viewer().scrollTop = 320;
     fireEvent.click(drawer.getByText('next.md'));
     const gone = await drawer.findByRole('link', { name: 'gone' });
-    expect(drawer.queryByRole('button', { name: 'Close' })).toBeNull();
+    expect(drawer.getByRole('button', { name: 'Close' })).toBeEnabled();
     expect(drawer.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
       'href',
       '/files/next',
@@ -1661,10 +1661,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const first = browse('/tasks/orch-alpha');
     await screen.findByTitle('Check dependencies');
     expect(await screen.findByRole('button', { name: /Failed/ })).toBeVisible();
-    const toggle = screen.getByRole('button', { name: /Chats · 1 new/ });
+    const toggle = screen.getByRole('button', { name: 'Chats' });
     expect(toggle).not.toHaveTextContent('1');
     fireEvent.click(toggle);
     expect(toggle).toHaveTextContent('1');
+    expect(toggle).toHaveAccessibleName(/Chats · 1 new/);
     fireEvent.click(toggle);
     visibility.mockReturnValue('visible');
     fireEvent(document, new Event('visibilitychange'));
@@ -1745,7 +1746,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     localStorage.clear();
   });
 
-  it('dismisses New chat before Chats and restores overlay Escape after Cancel', async () => {
+  // The modal has priority over the narrow Chats drawer, and dismissal restores toolbar focus.
+  it('dismisses New chat before Chats and restores overlay Escape and focus after Cancel', async () => {
+    // Arrange the workbench at a narrow width with a launchable session.
     localStorage.clear();
     const resize = observeWidth();
     globalThis.fetch = vi.fn(async (input) => {
@@ -1756,11 +1759,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json(url.endsWith('/outcomes') ? { outcomes: [] } : page);
     });
     browse();
-    resize(700);
+    resize(760);
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
     await screen.findByText('Live');
     const chats = screen.getByRole('button', { name: 'Chats' });
-    if (chats.getAttribute('aria-expanded') === 'false') fireEvent.click(chats);
+    // Act: open Chats from the toolbar, then dismiss the launch modal twice.
+    chats.focus();
+    fireEvent.click(chats);
     const launch = screen.getByRole('button', { name: 'New chat' });
     fireEvent.click(launch);
     fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape', keyCode: 27 });
@@ -1771,7 +1776,17 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { hidden: true })).toBeNull());
     render(<div hidden role="dialog" />);
     fireEvent.keyDown(window, { key: 'Escape' });
+    // Assert Escape dismisses the drawer and returns focus to its relocated button.
     expect(chats).toHaveAttribute('aria-expanded', 'false');
+    expect(chats).toHaveFocus();
+
+    // Act and assert the other drawer still closes from the backdrop.
+    const activity = screen.getByRole('button', { name: 'Activity' });
+    activity.focus();
+    fireEvent.click(activity);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss panel' }));
+    expect(activity).toHaveAttribute('aria-expanded', 'false');
+    expect(activity).toHaveFocus();
   });
 
   it('drags and persists docked widths, protects the timeline and resets on double-click', async () => {
@@ -1804,7 +1819,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     resize(960);
     expect(screen.queryByRole('separator', { name: 'Resize Activity panel' })).toBeNull();
     const bar = within(screen.getByRole('banner')).getAllByRole('button');
-    expect(bar[0]).toHaveAccessibleName('Chats');
+    expect(bar.at(-2)).toHaveAccessibleName('Chats');
     expect(bar.at(-1)).toHaveAccessibleName('Activity');
     fireEvent.click(bar.at(-1) as HTMLElement);
     resize(920);
@@ -1866,7 +1881,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
   });
 
   // Reopening a review keeps navigation separate from the wrapped source lines.
-  it('toggles detail and diff panes closed when re-clicking the selected sidebar item and places Back on the right edge', async () => {
+  it('toggles detail and diff panes closed when re-clicking the selected sidebar item and places Back on the leading edge', async () => {
     // Arrange a task with one subagent and a long, indented change in each layer.
     const line = `  ${'x'.repeat(240)}  end`;
     const patch = `--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+${line}\n`;
@@ -1904,29 +1919,28 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     browse('/tasks/orch-alpha');
 
-    // Act: open a subagent from Activity, confirm Back sits on the right edge, then re-click the selected subagent to close.
+    // Act: open a subagent from Activity and confirm Back leads the header.
     const inspector = screen.getByRole('complementary', { name: 'Activity' });
     const subagentCard = (await within(inspector).findAllByRole('listitem'))[0]?.querySelector(
       'button',
     ) as HTMLElement;
     fireEvent.click(subagentCard);
     const sessionPane = await screen.findByLabelText('Session detail');
-    expect(
-      within(sessionPane).getByRole('button', { name: 'Back' }).closest('.sf-review-actions'),
-    ).not.toBeNull();
+    expect(within(sessionPane).getAllByRole('button')[0]).toHaveAccessibleName('Back');
     expect(within(sessionPane).queryByRole('button', { name: 'Changes' })).toBeNull();
     expect(within(sessionPane).queryByRole('button', { name: 'Close session' })).toBeNull();
     fireEvent.click(subagentCard);
     await waitFor(() => expect(screen.queryByLabelText('Session detail')).toBeNull());
 
-    // Act: switch to Changes, open a file diff, confirm Back sits in .sf-diff-nav, then re-click the file to close.
+    // Act: switch to Changes and open a file diff.
     fireEvent.click(within(inspector).getByRole('button', { name: 'Changes' }));
     const fileBtn = await within(inspector).findByRole('button', { name: /app\.ts/ });
     fireEvent.click(fileBtn);
     const diffPane = await screen.findByLabelText('Diff');
-    expect(
-      within(diffPane).getByRole('button', { name: 'Back' }).closest('.sf-diff-nav'),
-    ).not.toBeNull();
+    // Assert Back precedes the distinct file paging controls.
+    expect(within(diffPane).getByRole('button', { name: 'Back' })).toAppearBefore(
+      within(diffPane).getByRole('button', { name: 'Previous file' }),
+    );
     // Assert both layers soft-wrap without splitting or changing the source line.
     await waitFor(() => {
       const patches = diffPane.querySelectorAll('diffs-container');
@@ -1958,11 +1972,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const newBtn = screen.getByRole('button', { name: 'New chat' });
     const grouping = screen.getByRole('combobox', { name: 'Grouping' });
     const filterBtn = screen.getByRole('button', { name: 'Filters' });
-    expect(newBtn).toHaveClass('ant-btn-default', 'ant-btn-icon-only');
-    expect(newBtn).not.toHaveClass('ant-btn-primary');
+    expect(newBtn).toHaveAttribute('title', 'New chat');
     expect(newBtn.textContent?.trim()).toBe('');
     expect(search.compareDocumentPosition(newBtn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(filterBtn).toHaveClass('ant-btn-default', 'ant-btn-icon-only', 'sf-filter-toggle');
     expect(filterBtn).toHaveAttribute('aria-expanded', 'false');
     expect(filterBtn).toHaveAttribute('title', 'Show filters');
     expect(filterBtn).not.toHaveAttribute('data-filtered');

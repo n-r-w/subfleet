@@ -9,6 +9,7 @@ import { DisclosureSummary } from './Disclosure';
 import { chatCallState, EntityIcon } from './EntityIcon';
 import { RenameChat } from './ManagedControls';
 import { ConfirmItemDelete, deletePermanently } from './TaskLifecycleMenu';
+import { IconButton, ViewHeader } from './ui/ViewHeader';
 import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
 import { WorkflowLabel } from './WorkflowBadge';
 
@@ -60,12 +61,10 @@ function HeaderLifecycle({
 }) {
   const active = itemHasActiveWork(task);
   const deleting = (
-    <Button
-      size="small"
-      className="sf-header-delete"
+    <IconButton
+      tone="quiet-danger"
       icon={<DeleteOutlined />}
-      aria-label={deletePermanently}
-      title={deletePermanently}
+      label={deletePermanently}
       onClick={active ? () => void lifecycle.item('deleteTask', task) : undefined}
     />
   );
@@ -82,9 +81,7 @@ function HeaderLifecycle({
           {restoreLabel}
         </Button>
       ) : (
-        <Button
-          size="small"
-          className="sf-header-archive"
+        <IconButton
           icon={
             <svg
               aria-hidden="true"
@@ -99,8 +96,7 @@ function HeaderLifecycle({
               <path d="M3.2 5.5v7.2a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V5.5M6.5 8.5h3" />
             </svg>
           }
-          aria-label={archiveLabel}
-          title={archiveLabel}
+          label={archiveLabel}
           onClick={() => void lifecycle.item('archiveTask', task)}
         />
       )}
@@ -155,15 +151,28 @@ export function TaskHeader({
   const workspace = task.physical_cwd || task.cwd;
   const root = snapshot.workflows.find((run) => !run.session_id && run.status === 'active');
   const directory = root?.physical_cwd || root?.cwd;
+  const facts = [
+    task.configuration,
+    task.initiator !== 'orchestrator' && task.initiator,
+    workspace ? abbreviateHomePath(workspace, homePath) : task.project.name,
+  ]
+    .filter(
+      (value, i, values) =>
+        value && value !== (untitled ? 'New chat' : name) && values.indexOf(value) === i,
+    )
+    .join(' · ');
   return (
-    <header className="sf-task-head">
-      <div className="sf-row">
-        {chat ? (
+    <ViewHeader
+      className="sf-task-head"
+      icon={
+        chat ? (
           <EntityIcon kind="chat" callState={chatCallState(state)} data-state={state} />
         ) : (
           <EntityIcon kind="external" title="External session" />
-        )}
-        {confirmed && chat && !task.archived ? (
+        )
+      }
+      heading={
+        confirmed && chat && !task.archived ? (
           <RenameChat
             id={task.id}
             title={task.title}
@@ -174,77 +183,75 @@ export function TaskHeader({
           />
         ) : (
           <strong title={name}>{untitled ? 'New chat' : name}</strong>
-        )}
-        <span className="sf-task-head-actions">
-          {canRecover && (
-            <Button
-              ref={recovery}
-              size="small"
-              type="primary"
-              disabled={!current || !work.enabled || work.blocksOpen(task.id)}
-              onClick={() => void work.run({ kind: 'open', task: task.id })}
-            >
-              {chat.attempt_id ? resumeLabel : retryLaunchLabel}
-            </Button>
+        )
+      }
+      tools={
+        canRecover || stopAction ? (
+          <>
+            {canRecover && (
+              <Button
+                ref={recovery}
+                size="small"
+                type="primary"
+                disabled={!current || !work.enabled || work.blocksOpen(task.id)}
+                onClick={() => void work.run({ kind: 'open', task: task.id })}
+              >
+                {chat.attempt_id ? resumeLabel : retryLaunchLabel}
+              </Button>
+            )}
+            {stopAction}
+          </>
+        ) : undefined
+      }
+      lifecycle={confirmed ? <HeaderLifecycle task={task} lifecycle={lifecycle} /> : undefined}
+      metadata={
+        <div className="sf-task-meta" title={workspace}>
+          {terminal && (
+            <span className="sf-meta-state" data-tone={terminal.tone}>
+              {terminal.label}
+            </span>
           )}
-          {stopAction}
-          {confirmed && (canRecover || stopAction) && (
-            <span className="sf-head-sep" aria-hidden="true" />
-          )}
-          {confirmed && <HeaderLifecycle task={task} lifecycle={lifecycle} />}
-        </span>
-      </div>
-      <div className="sf-task-meta" title={workspace}>
-        {terminal && (
-          <span className="sf-meta-state" data-tone={terminal.tone}>
-            {terminal.label}
-          </span>
-        )}
-        {root && (
-          <Popover
-            trigger="click"
-            content={
-              <div className="sf-workflow-info">
-                <strong>
-                  {root.workflow_id} · {root.stage_id}
-                </strong>{' '}
-                <span data-state={root.status}>{root.status}</span>
-                {root.description && <div>{root.description}</div>}
-                {root.stage_summary && <div>{root.stage_summary}</div>}
-                {root.reason && <div>{root.reason}</div>}
-                {directory && directory !== workspace && (
-                  <code title={directory}>{abbreviateHomePath(directory, homePath)}</code>
-                )}
-              </div>
-            }
-          >
-            <button
-              type="button"
-              className="sf-root-workflow"
-              title={`${root.workflow_id} · ${root.stage_id}`}
+          {root && (
+            <Popover
+              trigger="click"
+              content={
+                <div className="sf-workflow-info">
+                  <strong>
+                    {root.workflow_id} · {root.stage_id}
+                  </strong>{' '}
+                  <span data-state={root.status}>{root.status}</span>
+                  {root.description && <div>{root.description}</div>}
+                  {root.stage_summary && <div>{root.stage_summary}</div>}
+                  {root.reason && <div>{root.reason}</div>}
+                  {directory && directory !== workspace && (
+                    <code title={directory}>{abbreviateHomePath(directory, homePath)}</code>
+                  )}
+                </div>
+              }
             >
-              <EntityIcon kind="workflow" size={12} />
-              <WorkflowLabel workflow={root.workflow_id} detail={root.stage_id} />
-            </button>
-          </Popover>
-        )}
-        {[
-          task.configuration,
-          task.initiator !== 'orchestrator' && task.initiator,
-          workspace ? abbreviateHomePath(workspace, homePath) : task.project.name,
-        ]
-          .filter(
-            (value, i, values) =>
-              value && value !== (untitled ? 'New chat' : name) && values.indexOf(value) === i,
-          )
-          .join(' · ')}
-        {!task.archived && task.active_count > 0 && (
-          <span className="sf-running" data-state="active">
-            {task.active_count} active
-          </span>
-        )}
-      </div>
-    </header>
+              <button
+                type="button"
+                className="sf-root-workflow"
+                title={`${root.workflow_id} · ${root.stage_id}`}
+              >
+                <EntityIcon kind="workflow" size={12} />
+                <WorkflowLabel workflow={root.workflow_id} detail={root.stage_id} />
+              </button>
+            </Popover>
+          )}
+          {facts && (
+            <span className="sf-task-facts" title={facts}>
+              {facts}
+            </span>
+          )}
+          {!task.archived && task.active_count > 0 && (
+            <span className="sf-running" data-state="active">
+              {task.active_count} active
+            </span>
+          )}
+        </div>
+      }
+    />
   );
 }
 

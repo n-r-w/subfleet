@@ -3,6 +3,12 @@ import { type ReactNode, useState } from 'react';
 import type { TaskFilters } from '../api/types';
 import { abbreviateHomePath } from '../utils/format';
 import { SearchSelect } from './SearchSelect';
+import { IconButton, ViewHeader } from './ui/ViewHeader';
+
+// Archive navigation returns to the active chat list, not the current chat.
+const archiveTitle = 'Archive';
+const backToChatsLabel = 'Back to chats';
+
 import type { useChatList } from './useChatList';
 
 // Stable accessibility and tooltip labels for the filter drawer toggle.
@@ -56,12 +62,16 @@ export function ChatListControls({
   return (
     <div className="sf-chat-tools">
       {archived && (
-        <div className="sf-row sf-archive-head">
-          <Button size="small" type="text" onClick={() => activeWorkspace()}>
-            ← Back to chats
-          </Button>
-          <strong>Archive</strong> <span className="sf-count">{archivedCount}</span>
-        </div>
+        <ViewHeader
+          className="sf-archive-head"
+          backTitle={backToChatsLabel}
+          onBack={() => activeWorkspace()}
+          heading={
+            <>
+              <strong>{archiveTitle}</strong> <span className="sf-count">{archivedCount}</span>
+            </>
+          }
+        />
       )}
       <div className="sf-row">
         <Input
@@ -92,10 +102,9 @@ export function ChatListControls({
             ]}
           />
           <span className="sf-filter-btn-wrap">
-            <Button
-              size="small"
+            <IconButton
               aria-expanded={expanded}
-              aria-label={FILTERS_LABEL + activeSuffix}
+              label={FILTERS_LABEL + activeSuffix}
               title={(expanded ? HIDE_FILTERS_TITLE : SHOW_FILTERS_TITLE) + activeSuffix}
               className="sf-filter-toggle"
               data-filtered={activeFilterCount > 0 ? 'true' : undefined}

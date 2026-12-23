@@ -1,12 +1,30 @@
-import { CloseOutlined, EditOutlined, PaperClipOutlined } from '@ant-design/icons';
-import { Button } from 'antd';
-import { useRef } from 'react';
+import {
+  CaretDownOutlined,
+  CaretRightOutlined,
+  CloseOutlined,
+  EditOutlined,
+  PictureOutlined,
+  PlusOutlined,
+} from '@ant-design/icons';
+import type { EditorView } from '@codemirror/view';
+import { Dropdown } from 'antd';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Chat, Controls } from '../api/types';
 import { type Edit, queueEdit, type Workbench } from '../state/useWorkbench';
-import { Attachments, uploads, useImages } from './Attachments';
+import { uploads, useImages } from './Attachments';
 import { commandIntent, localCommand, promptBinding, skillIssue } from './commands';
-import { DraftEditor } from './DraftEditor';
+import { DraftEditor, insertTrigger } from './DraftEditor';
 import { IntentButton } from './IntentButton';
+import { IconButton } from './ui/ViewHeader';
+
+// Queue disclosure, editing, and local toolbar labels.
+const queueLabel = 'Queue';
+const editingLabel = 'Editing';
+const addLabel = 'Add to queued message';
+const attachLabel = 'Attach images';
+const mentionLabel = 'Mention file';
+const editLabel = 'Edit';
+const removeLabel = 'Remove';
 
 // The queue uses the same task and request gate as the main composer.
 interface Props {
@@ -14,6 +32,7 @@ interface Props {
   chat: Chat;
   // Selected task.
   id: string;
+  // Queue and draft operation owner.
   work: Workbench;
   // Latest server snapshot, independent of the local edit.
   controls: Controls;
@@ -21,11 +40,24 @@ interface Props {
   disabled: boolean;
 }
 
-// Keep the editor in its row and its controls outside the scrolling list.
+// Keeps the active edit and its controls together without replacing the main draft.
 export function Queue({ id, controls, work, disabled, chat }: Props) {
   const { queue, paused, can_resume, queue_revision, overflow } = controls;
   const edit = work.local.edits[id];
   const picker = useRef<HTMLInputElement>(null);
+  const editor = useRef<EditorView>(null);
+  const listId = useId();
+  const [collapsed, setCollapsed] = useState(false);
+  const itemId = edit?.item;
+  const target = queue.find((item) => item.id === itemId);
+  // A restored hold or a newly selected target brings its card back into view.
+  useLayoutEffect(() => {
+    if (itemId !== undefined) setCollapsed(false);
+  }, [itemId]);
+  // Reveal the card on mount, including when a removed target moves it into the recovery slot.
+  const revealCard = useCallback((node: HTMLDivElement | null) => {
+    node?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
   const pending = work.pending(id)?.intent.kind;
   const finishing = pending === 'edit' || pending === 'cancel_edit';
   const change = (value: Partial<Edit>) => {
@@ -34,7 +66,6 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
   const images = useImages(id, edit?.images ?? [], (next) => change({ images: next }));
   if (!queue.length && !edit) return null;
 
-  const target = queue.find((item) => item.id === edit?.item);
   const files = uploads(edit?.images ?? []);
   // A pause receipt can reach us before the refreshed controls. Only newer snapshots can revoke it.
   const revoked = edit && controls.editing === false && queue_revision > edit.beforePause;
@@ -75,9 +106,18 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
       body: { edit_owner: edit.owner, item_id: edit.item, revision: edit.revision },
     });
   }
-  const editor = edit && (
-    <div key={edit.item} className="sf-queue-edit">
+  const editCard = edit && (
+    <div key={edit.item} ref={revealCard} className="sf-queue-edit">
+      {images.previews}
+      {issue && (
+        <div role="alert" className="sf-queue-warning">
+          {issue}
+        </div>
+      )}
       <DraftEditor
+        task={work.live ? id : undefined}
+        editor={editor}
+        completionMode="files-only"
         text={edit.text}
         disabled={finishing}
         change={(text) => change({ text, command: commandIntent(edit, text, chat) })}
@@ -85,129 +125,156 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
         cancel={cancel}
         attach={images.attach}
       />
-      {images.previews}
+      <div className="sf-queue-toolbar">
+        {controls.images && (
+          <input
+            hidden
+            ref={picker}
+            type="file"
+            multiple
+            aria-label={attachLabel}
+            accept={controls.images.media_types.join(',')}
+            onChange={(event) => {
+              images.attach(Array.from(event.target.files ?? []));
+              event.target.value = '';
+            }}
+          />
+        )}
+        <Dropdown
+          disabled={finishing}
+          trigger={['click']}
+          menu={{
+            items: [
+              ...(controls.images ? [{ key: 'image', label: attachLabel }] : []),
+              { key: 'file', label: mentionLabel, disabled: !work.live },
+            ],
+            onClick: ({ key }) => {
+              if (key === 'image') picker.current?.click();
+              else insertTrigger(editor.current, '@');
+            },
+          }}
+        >
+          <IconButton label={addLabel} icon={<PlusOutlined />} disabled={finishing} />
+        </Dropdown>
+        <div className="sf-queue-actions">
+          <IntentButton intent="cancel" source={edit} disabled={disabled} onClick={cancel}>
+            Cancel
+          </IntentButton>
+          <IntentButton
+            type="primary"
+            intent="save"
+            source={edit}
+            disabled={blocked}
+            onClick={submit}
+          >
+            Save ↵
+          </IntentButton>
+        </div>
+      </div>
     </div>
   );
   return (
     <section className="sf-queue" aria-label="Pending messages">
       <div className="sf-queue-head">
-        <strong>
-          Queue <span className="sf-count">{queue.length}</span>
-        </strong>
-        {edit ? (
+        <button
+          type="button"
+          className="sf-queue-toggle"
+          aria-expanded={!collapsed}
+          aria-controls={listId}
+          onClick={() => setCollapsed(!collapsed)}
+        >
+          {collapsed ? (
+            <CaretRightOutlined aria-hidden="true" />
+          ) : (
+            <CaretDownOutlined aria-hidden="true" />
+          )}
+          {queueLabel} <span className="sf-count">{queue.length}</span>
+          {collapsed && edit && <span className="sf-queue-paused">{editingLabel}</span>}
+        </button>
+        {!edit && paused && (
           <div className="sf-queue-actions">
-            {controls.images && (
-              <>
-                <input
-                  hidden
-                  ref={picker}
-                  type="file"
-                  multiple
-                  accept={controls.images.media_types.join(',')}
-                  onChange={(event) => {
-                    images.attach(Array.from(event.target.files ?? []));
-                    event.target.value = '';
-                  }}
-                />
-                <Button
-                  size="small"
-                  type="text"
-                  icon={<PaperClipOutlined />}
-                  aria-label="Attach image"
-                  title="Attach image"
-                  disabled={finishing}
-                  onClick={() => picker.current?.click()}
-                />
-              </>
-            )}
-            <IntentButton intent="cancel" source={edit} disabled={disabled} onClick={cancel}>
-              Cancel
-            </IntentButton>
+            <span className="sf-queue-paused">Paused</span>
             <IntentButton
               type="primary"
-              intent="save"
-              source={edit}
-              disabled={blocked}
-              onClick={submit}
+              intent={`resume:${queue_revision}`}
+              disabled={disabled || !can_resume || !!overflow}
+              onClick={() =>
+                void work.run({ kind: 'resume', task: id, body: { revision: queue_revision } })
+              }
             >
-              Save ↵
+              Resume
             </IntentButton>
           </div>
-        ) : (
-          paused && (
-            <>
-              <span className="sf-queue-paused">Paused</span>
-              <IntentButton
-                type="primary"
-                intent={`resume:${queue_revision}`}
-                disabled={disabled || !can_resume || !!overflow}
-                onClick={() =>
-                  void work.run({ kind: 'resume', task: id, body: { revision: queue_revision } })
-                }
-              >
-                Resume
-              </IntentButton>
-            </>
-          )
         )}
       </div>
-      {overflow && (
-        <div className="sf-queue-warning" role="status">
-          {overflow}
-        </div>
-      )}
-      {issue && (
-        <div role="alert" className="sf-queue-warning">
-          {issue}
-        </div>
-      )}
-      <div className="sf-queue-list">
-        {queue.map((item) =>
-          edit?.item === item.id ? (
-            editor
-          ) : (
-            <div key={item.id} className="sf-queue-row">
-              <div className="sf-queue-body">
-                {item.text}
-                <Attachments images={item.images} task={id} />
-              </div>
-              <span className="sf-queue-actions">
-                <IntentButton
-                  type="text"
-                  aria-label="Edit"
-                  title="Edit"
-                  icon={<EditOutlined />}
-                  intent={`edit:${item.revision}`}
-                  disabled={disabled}
-                  onClick={() => {
-                    // Switching targets never releases the queue between rows.
-                    if (edit && !revoked)
-                      work.edit(id, queueEdit(item, edit.owner, edit.beforePause));
-                    else
-                      void work.run({ kind: 'pause', task: id, item, beforePause: queue_revision });
-                  }}
-                />
-                <IntentButton
-                  type="text"
-                  aria-label="Remove"
-                  title="Remove"
-                  icon={<CloseOutlined />}
-                  intent={`remove:${item.revision}`}
-                  disabled={disabled}
-                  onClick={() =>
-                    void work.run({
-                      kind: 'withdraw',
-                      task: id,
-                      item: item.id,
-                      body: { revision: item.revision },
-                    })
-                  }
-                />
-              </span>
-            </div>
-          ),
+      <div id={listId} className="sf-queue-list" data-editing={!!edit} hidden={collapsed}>
+        {overflow && (
+          <div className="sf-queue-warning" role="status">
+            {overflow}
+          </div>
         )}
-        {!target && editor}
+        {!collapsed &&
+          queue.map((item) =>
+            edit?.item === item.id ? (
+              editCard
+            ) : (
+              <div key={item.id} className="sf-queue-row">
+                <div className="sf-queue-body" title={item.text}>
+                  {item.text}
+                </div>
+                {!!item.images.length && (
+                  <span
+                    className="sf-queue-image-count"
+                    role="img"
+                    aria-label={`Images: ${item.images.length}`}
+                  >
+                    <PictureOutlined aria-hidden="true" /> {item.images.length}
+                  </span>
+                )}
+                <span className="sf-queue-actions">
+                  <IntentButton
+                    type="text"
+                    className="sf-icon-btn"
+                    aria-label={editLabel}
+                    title={editLabel}
+                    icon={<EditOutlined />}
+                    intent={`edit:${item.revision}`}
+                    disabled={disabled}
+                    onClick={() => {
+                      // Switching targets never releases the queue between rows.
+                      if (edit && !revoked)
+                        work.edit(id, queueEdit(item, edit.owner, edit.beforePause));
+                      else
+                        void work.run({
+                          kind: 'pause',
+                          task: id,
+                          item,
+                          beforePause: queue_revision,
+                        });
+                    }}
+                  />
+                  <IntentButton
+                    type="text"
+                    className="sf-icon-btn"
+                    aria-label={removeLabel}
+                    title={removeLabel}
+                    icon={<CloseOutlined />}
+                    intent={`remove:${item.revision}`}
+                    disabled={disabled}
+                    onClick={() =>
+                      void work.run({
+                        kind: 'withdraw',
+                        task: id,
+                        item: item.id,
+                        body: { revision: item.revision },
+                      })
+                    }
+                  />
+                </span>
+              </div>
+            ),
+          )}
+        {!collapsed && !target && editCard}
       </div>
     </section>
   );

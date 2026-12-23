@@ -154,9 +154,8 @@ it.each([
       : 'Restore session'
     : 'Archive';
   const companionButton = header.getByRole('button', { name: companion });
-  const actionsGroup = deleting.closest('.sf-task-head-actions');
-  expect(actionsGroup).not.toBeNull();
-  expect(actionsGroup).toContainElement(companionButton);
+  expect(companionButton).toAppearBefore(deleting);
+  expect(deleting).toHaveAttribute('title', 'Delete permanently');
   if (archived) {
     const footer = screen.getByText(
       kind === 'managed' ? 'Archived chat · read-only' : 'Archived session · read-only',

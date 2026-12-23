@@ -1,6 +1,13 @@
-import { ArrowLeftOutlined, ArrowRightOutlined, ReloadOutlined } from '@ant-design/icons';
+import { LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Spin } from 'antd';
+import { IconButton, ViewHeader } from './ui/ViewHeader';
+
+// Diff paging describes the file action, never a pane transition.
+const previousFileLabel = 'Previous file';
+const nextFileLabel = 'Next file';
+const refreshDiffLabel = 'Refresh diff';
+
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, fetchChanges, fetchDiff } from '../api/client';
 import type { Changes, Diff } from '../api/types';
@@ -228,10 +235,8 @@ export function ChangeList({
             Main repo
           </Button>
         )}
-        <Button
-          size="small"
-          title="Refresh changes"
-          aria-label="Refresh changes"
+        <IconButton
+          label="Refresh changes"
           icon={<ReloadOutlined />}
           loading={isFetching}
           onClick={() => checkout.refetch()}
@@ -387,41 +392,38 @@ export function DiffView({
   };
   return (
     <section aria-label="Diff" tabIndex={-1} ref={focus} className="sf-diff">
-      <header className="sf-row sf-diff-head">
-        <strong title={`${root}/${path}`}>{path}</strong>
-        {valid && <span className="sf-pill">{data.branch || 'Detached HEAD'}</span>}
-        <span className="sf-diff-nav">
-          <Button
-            size="small"
-            disabled={!valid || index === 0}
-            title="Previous file"
-            aria-label="Previous file"
-            icon={<ArrowLeftOutlined />}
-            onClick={() => page(index - 1)}
-          />
-          <Button
-            size="small"
-            disabled={!valid || index === files.length - 1}
-            title="Next file"
-            aria-label="Next file"
-            icon={<ArrowRightOutlined />}
-            onClick={() => page(index + 1)}
-          />
-          <Button
-            size="small"
-            icon={<ReloadOutlined />}
-            loading={checkout.isFetching || query.isFetching}
-            title="Refresh diff"
-            aria-label="Refresh diff"
-            onClick={() => refetch()}
-          />
-          {back && (
-            <Button size="small" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={back}>
-              Back
-            </Button>
-          )}
-        </span>
-      </header>
+      <ViewHeader
+        className="sf-diff-head"
+        onBack={back}
+        heading={
+          <>
+            <strong title={`${root}/${path}`}>{path}</strong>
+            {valid && <span className="sf-pill">{data.branch || 'Detached HEAD'}</span>}
+          </>
+        }
+        tools={
+          <>
+            <IconButton
+              disabled={!valid || index === 0}
+              label={previousFileLabel}
+              icon={<LeftOutlined />}
+              onClick={() => page(index - 1)}
+            />
+            <IconButton
+              disabled={!valid || index === files.length - 1}
+              label={nextFileLabel}
+              icon={<RightOutlined />}
+              onClick={() => page(index + 1)}
+            />
+            <IconButton
+              icon={<ReloadOutlined />}
+              loading={checkout.isFetching || query.isFetching}
+              label={refreshDiffLabel}
+              onClick={() => refetch()}
+            />
+          </>
+        }
+      />
       <div className="sf-scroll sf-diff-body">
         {error ? (
           <Problem error={error} />

@@ -1,4 +1,3 @@
-import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -20,7 +19,6 @@ import { useWorkbench } from '../state/useWorkbench';
 import { stoppedChat } from '../utils/format';
 import { ChangeList, DiffView, useBranches, useCheckout } from './Changes';
 import { Chats } from './Chats';
-import { sessionLabel } from './Delegation';
 import { FileViewerDrawer } from './fileviewer/FileViewerDrawer';
 import type { HistoryPositions } from './History';
 import { Launch } from './Launch';
@@ -33,9 +31,6 @@ import { TopBar } from './TopBar';
 import { type TranscriptPosition, TranscriptView } from './TranscriptView';
 import { useChatList } from './useChatList';
 import { type SidebarView, useTaskLifecycle } from './useTaskLifecycle';
-
-// Label for returning to the previously reviewed pane.
-const backLabel = 'Back';
 
 // Owns scope review and receipt state for a single session route.
 function BranchHeader({
@@ -65,32 +60,20 @@ function BranchHeader({
 }) {
   const stop = useStop(work, task, onSelect, chat, sessionId, current);
   const session = detail?.session;
+  const parent = snapshot?.sessions.find((s) => s.id === session?.parent_session_id);
   return (
     <>
       <SessionHeader
         homePath={detail?.home_path ?? homePath}
         session={session}
-        parentLabel={sessionLabel(
-          snapshot?.sessions.find((s) => s.id === session?.parent_session_id),
-          'Parent session',
-        )}
+        parentAgent={parent?.agent}
+        parentDescription={parent?.description}
         activeWorkflow={snapshot?.workflows.find(
           (run) => run.session_id === session?.id && run.status === 'active',
         )}
         onSelectSession={onSelect}
-        actions={
-          <span className="sf-review-actions">
-            {chat && stop.button && (
-              <>
-                {stop.button}
-                <span className="sf-head-sep" aria-hidden="true" />
-              </>
-            )}
-            <Button size="small" icon={<ArrowLeftOutlined aria-hidden="true" />} onClick={onBack}>
-              {backLabel}
-            </Button>
-          </span>
-        }
+        onBack={onBack}
+        actions={chat && stop.button}
       />
       {chat && stop.status}
     </>

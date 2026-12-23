@@ -48,6 +48,25 @@ describe('Attachments lightbox', () => {
     );
   });
 
+  // Unsupported local files can be identified and removed without opening a preview.
+  it('offers a named remove control beside an unsupported filename', () => {
+    // Arrange an unsupported draft file.
+    const file = new File(['GIF'], 'anim.gif', { type: 'image/gif' });
+    const remove = vi.fn();
+    render(<Attachments task="task-1" images={[{ id: 'gif', file }]} remove={remove} />);
+
+    // Assert a readable filename and a distinct removal action remain available.
+    expect(screen.getByText('anim.gif')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Preview/ })).not.toBeInTheDocument();
+    const button = screen.getByRole('button', { name: 'Remove image 1' });
+    expect(button).toHaveAttribute('title', 'Remove image 1');
+
+    // Act and assert that removal targets only this attachment.
+    fireEvent.click(button);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(0);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('previews a draft File attachment in-page with its filename and blob URL', async () => {
     // Arrange a valid PNG draft file with mocked object URL lifecycle.
     const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);

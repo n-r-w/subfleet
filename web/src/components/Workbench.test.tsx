@@ -100,14 +100,12 @@ describe('Managed workbench', () => {
     });
     await connect();
     const pane = within(screen.getByLabelText('Session detail'));
-    // Assert Stop and Back share the title row, with Back last.
+    // Assert the header starts with Back and keeps Stop on the trailing edge.
     const button = await pane.findByRole('button', { name: 'Stop' });
     const back = pane.getByRole('button', { name: 'Back' });
-    const actionsGroup = button.closest('.sf-review-actions');
-    expect(actionsGroup).not.toBeNull();
-    expect(actionsGroup).toContainElement(back);
-    expect(button).toAppearBefore(back);
-    expect(button.querySelector('.sf-stop-sq')).toBeVisible();
+    expect(back).toAppearBefore(button);
+    expect(back).toHaveAttribute('title', 'Back');
+    expect(button).toHaveAttribute('title', 'Stop');
     await waitFor(() => expect(button).toBeEnabled());
     // Act: open and dismiss confirmation by keyboard without interrupting the leaf.
     fireEvent.click(button);
@@ -135,15 +133,17 @@ describe('Managed workbench', () => {
       within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Stop' }),
     );
     // Assert the submission is scoped to the leaf.
-    await pane.findByText(/Stopping/);
-    expect(posts).toEqual([
-      {
-        operation_id: expect.any(String),
-        task_id: task.id,
-        session_id: 'sf-1',
-        scope_token: 'leaf',
-      },
-    ]);
+    expect(await pane.findByRole('button', { name: 'Stopping…' })).toBeDisabled();
+    await waitFor(() =>
+      expect(posts).toEqual([
+        {
+          operation_id: expect.any(String),
+          task_id: task.id,
+          session_id: 'sf-1',
+          scope_token: 'leaf',
+        },
+      ]),
+    );
     // Act: remount the page after the stop request is refused.
     first.unmount();
     failed = true;
@@ -258,7 +258,13 @@ describe('Managed workbench', () => {
     expect(posts).toHaveLength(0);
   });
 
+  // A known interruption occupies its header slot before the detailed stop scope arrives.
   it('follows an existing stop to settlement without replay and separates chat state from attribution', async () => {
+    // Arrange a working stop receipt and hold the initial scope read.
+    let releaseScope!: () => void;
+    const initialScope = new Promise<void>((resolve) => {
+      releaseScope = resolve;
+    });
     let finished = false;
     let cleaned = false;
     let restarted = false;
@@ -281,14 +287,16 @@ describe('Managed workbench', () => {
               : { ...ready, stopping: true },
         });
       if (path.endsWith('/stop-scope'))
-        return Response.json({
-          name: task.title,
-          available: restarted || !cleaned,
-          descendants: cleaned ? 0 : finished ? 1 : 2,
-          scope_token: 'scope',
-          stopping: !finished,
-          operations: cleaned ? [] : ['existing'],
-        });
+        return initialScope.then(() =>
+          Response.json({
+            name: task.title,
+            available: restarted || !cleaned,
+            descendants: cleaned ? 0 : finished ? 1 : 2,
+            scope_token: 'scope',
+            stopping: !finished,
+            operations: cleaned ? [] : ['existing'],
+          }),
+        );
       if (path === 'operations/existing')
         return Response.json({
           task_id: task.id,
@@ -315,7 +323,12 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     await screen.findByLabelText('Instruction');
     await connect();
-    expect(await screen.findByRole('button', { name: 'Stopping…' })).toBeDisabled();
+    // Assert a fixed, disabled stop slot even while scope loading is blocked.
+    const stopping = await screen.findByRole('button', { name: 'Stopping…' });
+    expect(stopping).toBeDisabled();
+    expect(stopping).toHaveAttribute('title', 'Stopping…');
+    // Act: complete the scope read and let the existing receipt settle.
+    releaseScope();
     await screen.findByText(/Review.*stopping/);
     finished = true;
     await screen.findByText(/Review.*completed/, {}, { timeout: 3000 });
@@ -931,8 +944,13 @@ describe('Managed workbench', () => {
     expect(
       await screen.findByText('Working…', { selector: '.sf-chat-progress > span' }),
     ).toBeVisible();
-    expect(screen.queryByText('Working', { selector: '.sf-task-head-actions *' })).toBeNull();
-    expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
+    const header = within(document.querySelector('.sf-task-head') as HTMLElement);
+    expect(header.queryByRole('button', { name: 'Working' })).toBeNull();
+    const stop = await header.findByRole('button', { name: 'Stop' });
+    expect(stop).toBeEnabled();
+    expect(stop).toHaveAttribute('title', 'Stop');
+    expect(stop).toAppearBefore(header.getByRole('button', { name: 'Archive' }));
+    expect(stop).toAppearBefore(header.getByRole('button', { name: 'Delete permanently' }));
   });
 
   // Reopening a failed chat while preferring Steer drops its old interactive settings.
@@ -1418,7 +1436,7 @@ describe('Managed workbench', () => {
     expect(
       await screen.findByText('Waiting for subagents…', { selector: '.sf-chat-progress > span' }),
     ).toBeVisible();
-    expect(screen.queryByText('Waiting', { selector: '.sf-task-head-actions *' })).toBeNull();
+    expect(screen.queryByText('Waiting', { selector: '.sf-view-header-actions *' })).toBeNull();
     await waitFor(() =>
       expect(screen.getByRole('img', { name: 'Wait: running' })).toHaveAttribute(
         'data-call-state',

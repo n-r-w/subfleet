@@ -1,9 +1,8 @@
 import { EditorView } from '@codemirror/view';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { set } from 'idb-keyval';
 import { describe, expect, it, vi } from 'vitest';
 import type { Controls } from '../api/types';
-import styles from '../styles.css?inline';
 import { browse, PRIOR_DAY_ISO, StubEventSource, task } from '../test/shell';
 import {
   chooseOption,
@@ -397,14 +396,16 @@ describe('Managed composer', () => {
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Edit' })[0]).toBeEnabled());
     edit();
     expect(screen.getByText('Later')).toBeVisible();
+    await screen.findByLabelText('Queued message');
+    // Act: collapse the queue without cancelling the active edit.
+    const toggle = screen.getByRole('button', { name: /Queue 2/ });
+    fireEvent.click(toggle);
+    // Assert the collapsed queue still signals the edit and reopening restores the draft.
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('Editing');
+    expect(screen.queryByLabelText('Queued message')).toBeNull();
+    fireEvent.click(toggle);
     const field = await screen.findByLabelText('Queued message');
-    // Assert the compact remove control leaves the thumbnail visible.
-    render(<style>{styles}</style>);
-    expect(screen.getByLabelText('Remove image 1')).toHaveStyle({
-      width: '15px',
-      height: '15px',
-      minHeight: '15px',
-    });
     // Act: invalidate the target from another tab.
     typeText(field, 'Replace');
     version++;
@@ -1811,10 +1812,21 @@ describe('Managed composer', () => {
             controls: {
               ...starting.controls,
               can_queue: true,
-              queue: queued ? [{ ...item, text: 'Follow-up', images: [queuedImage] }] : [],
+              queue: queued
+                ? [
+                    { ...item, id: 1, text: 'First queued message', images: [] },
+                    { ...item, id: 2, text: 'Second queued message', images: [] },
+                    { ...item, text: 'Follow-up', images: [queuedImage] },
+                    { ...item, id: 6, text: 'Fourth queued message', images: [] },
+                    { ...item, id: 7, text: 'Fifth queued message', images: [] },
+                    { ...item, id: 8, text: 'Last queued message', images: [] },
+                  ]
+                : [],
             },
           },
         });
+      if (path === 'tasks/orch-alpha/mentions?q=src%2Fi')
+        return Response.json({ paths: ['src/invoice.ts'] });
       if (path === 'tasks/orch-alpha/queue') queued = true;
       if (body.operation_id) {
         mutations.push([path, body]);
@@ -1843,12 +1855,45 @@ describe('Managed composer', () => {
     const upload = request?.body;
     expect(upload instanceof FormData && upload.getAll('images')).toEqual([expect.any(File)]);
 
-    // Act: edit that row and paste an additional image.
-    fireEvent.click(within(queue).getByRole('button', { name: 'Edit' }));
+    // Act: keep an independent main draft and open the third queue item for editing.
+    typeText(field, 'Unsent main draft');
+    await pasteScreenshot(field);
+    const toggle = within(queue).getByRole('button', { name: 'Queue 6' });
+    expect(within(queue).getByRole('img', { name: 'Images: 1' })).toBeVisible();
+    fireEvent.click(within(queue).getAllByRole('button', { name: 'Edit' })[2] as HTMLElement);
     const edit = await within(queue).findByLabelText('Queued message');
-    expect(within(queue).getByRole('button', { name: 'Attach image' })).toBeEnabled();
-    await pasteScreenshot(edit, within(queue), 2);
+    const card = within(edit.closest('.sf-queue-edit') as HTMLElement);
+    const add = card.getByRole('button', { name: 'Add to queued message' });
+    // Assert edit controls are reachable within the card, not the queue header.
+    expect(toggle).not.toContainElement(add);
+    expect(screen.getByLabelText('Instruction')).toHaveTextContent('Unsent main draft');
+
+    // Act: choose Mention file and use Escape before reopening and selecting with Enter.
+    fireEvent.click(add);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mention file' }));
+    await waitFor(() => expect(edit).toHaveTextContent('@'));
+    typeText(edit, 'Read @src/i');
+    await screen.findByText('src/invoice.ts');
+    fireEvent.keyDown(edit, { key: 'Escape' });
+    expect(edit).toHaveFocus();
+    expect(screen.queryByText('src/invoice.ts')).toBeNull();
+    typeText(edit, 'Again @src/i');
+    await screen.findByText('src/invoice.ts');
+    fireEvent.keyDown(edit, { key: 'Enter' });
+    await waitFor(() => expect(edit).toHaveTextContent('Again src/invoice.ts'));
+    expect(mutations).not.toContainEqual(['tasks/orch-alpha/queue/5', expect.anything()]);
+
+    // Act: add an unsupported image and verify the editor alone reports it.
     const save = within(queue).getByRole('button', { name: 'Save ↵' });
+    fireEvent.paste(edit, {
+      clipboardData: { files: [new File(['GIF'], 'anim.gif', { type: 'image/gif' })] },
+    });
+    expect(card.getByRole('alert')).toHaveTextContent('Choose PNG or JPEG');
+    expect(screen.getAllByRole('alert')).toEqual([card.getByRole('alert')]);
+    expect(within(queue).getByText('anim.gif')).toBeVisible();
+    expect(save).toBeDisabled();
+    fireEvent.click(within(queue).getByRole('button', { name: 'Remove image 2' }));
+    await pasteScreenshot(edit, within(queue), 2);
     await waitFor(() => expect(save).toBeEnabled());
     fireEvent.click(save);
 
@@ -1860,6 +1905,19 @@ describe('Managed composer', () => {
       ]),
     );
     expect(within(queue).queryByText(/Images unavailable/)).toBeNull();
+    // Act: collapse after saving, then reopen and select the last item.
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(queue).queryByText('Last queued message')).toBeNull();
+    fireEvent.click(toggle);
+    const last = within(queue).getAllByRole('button', { name: 'Edit' }).at(-1);
+    if (!last) throw new Error('Expected last queued message');
+    fireEvent.click(last);
+    // Assert the new edit and independent main draft are both available.
+    expect(await within(queue).findByLabelText('Queued message')).toHaveTextContent(
+      'Last queued message',
+    );
+    expect(screen.getByLabelText('Instruction')).toHaveTextContent('Unsent main draft');
   });
 
   // Host limit violations block direct sends before capability discovery.
@@ -2010,7 +2068,9 @@ describe('Managed composer', () => {
         await screen.findByText('Preparing antigravity…', { selector: '.sf-chat-progress > span' }),
       ).toBeVisible();
       expect(screen.queryByText('Preparing chat…')).toBeNull();
-      expect(screen.queryByText('Starting…', { selector: '.sf-task-head-actions *' })).toBeNull();
+      expect(
+        screen.queryByText('Starting…', { selector: '.sf-task-head .sf-view-header-actions *' }),
+      ).toBeNull();
       const queue = await screen.findByRole('button', { name: 'Queue ↵' });
       expect(posts).toEqual(['Ping cold chat']);
       const request = fetch.mock.calls.find(([url]) => String(url).endsWith('/messages'))?.[1];

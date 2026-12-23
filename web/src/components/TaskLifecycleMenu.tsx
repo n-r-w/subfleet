@@ -1,7 +1,8 @@
 import { EllipsisOutlined } from '@ant-design/icons';
-import { Button, Dropdown, type MenuProps, Modal, Popconfirm } from 'antd';
+import { Dropdown, type MenuProps, Modal, Popconfirm } from 'antd';
 import { type ReactElement, useRef, useState } from 'react';
 import type { TaskCard } from '../api/types';
+import { IconButton } from './ui/ViewHeader';
 import { usePopconfirmEscape } from './usePopconfirmEscape';
 import {
   itemHasActiveWork,
@@ -117,11 +118,9 @@ export function TaskLifecycleMenu({
             },
           }}
         >
-          <Button
-            size="small"
-            type="text"
+          <IconButton
             icon={<EllipsisOutlined />}
-            aria-label={`Actions for ${task.title}`}
+            label={`Actions for ${task.title}`}
             aria-haspopup="menu"
             aria-expanded={open}
           />
@@ -164,12 +163,9 @@ export function ProjectLifecycleMenu({
         },
       }}
     >
-      <Button
-        className="sf-project-actions"
-        type="text"
-        size="small"
+      <IconButton
         icon={<EllipsisOutlined />}
-        aria-label={`Actions for ${project.name}`}
+        label={`Actions for ${project.name}`}
         aria-haspopup="menu"
       />
     </Dropdown>

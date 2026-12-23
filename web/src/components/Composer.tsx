@@ -1,6 +1,6 @@
 import { PlusOutlined } from '@ant-design/icons';
 import type { EditorView } from '@codemirror/view';
-import { Button, Dropdown } from 'antd';
+import { Dropdown } from 'antd';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Chat, Intent } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
@@ -13,6 +13,7 @@ import { OperationStatus } from './ManagedControls';
 import { Queue } from './Queue';
 import { Settings } from './Settings';
 import type { useStop } from './Stop';
+import { IconButton } from './ui/ViewHeader';
 import { WorkflowPicker } from './WorkflowPicker';
 
 const empty: Draft = { text: '', images: [] };
@@ -161,18 +162,18 @@ export function Composer({
     <section className="sf-composer">
       <div className="sf-composer-status">
         <OperationStatus work={work} id={id} chat={chat} current={current} />
-        {/* Draft validation is not actionable until the failed chat is reopened. */}
+      </div>
+      {controls && (
+        <Queue chat={chat} work={work} id={id} controls={controls} disabled={disabled} />
+      )}
+      <div className="sf-composer-box">
+        {images.previews}
+        {/* Draft validation belongs to the main input, not its neighboring queue. */}
         {!failed && action.issue && (
-          <div role="alert">
-            {action.label}: {action.issue}
+          <div role="alert" className="sf-draft-issue">
+            {action.issue}
           </div>
         )}
-      </div>
-      <div className="sf-composer-box">
-        {controls && (
-          <Queue chat={chat} work={work} id={id} controls={controls} disabled={disabled} />
-        )}
-        {images.previews}
         <div className="sf-composer-body">
           {work.ready && (
             <DraftEditor
@@ -234,13 +235,7 @@ export function Composer({
               },
             }}
           >
-            <Button
-              size="small"
-              type="text"
-              disabled={!work.ready || failed}
-              aria-label="Add"
-              icon={<PlusOutlined />}
-            />
+            <IconButton disabled={!work.ready || failed} label="Add" icon={<PlusOutlined />} />
           </Dropdown>
           {controls && (
             <Settings

@@ -8,7 +8,12 @@ import { DisclosureSummary } from './Disclosure';
 import { EntityIcon, sessionCallState } from './EntityIcon';
 import { SessionStatus } from './SessionStatus';
 import { EntityTiming } from './Timing';
+import { ViewHeader } from './ui/ViewHeader';
 import { WorkflowLabel } from './WorkflowBadge';
+
+// Labels used when session metadata has not resolved.
+const parentFallback = 'Parent session';
+const directoryFallback = 'Unknown directory';
 
 // Resolved session identity and optional contextual links.
 interface SessionInfoProps {
@@ -16,8 +21,10 @@ interface SessionInfoProps {
   homePath?: string;
   /** Resolved session for the current route. */
   session: WebSessionDetail;
-  /** Display name for the parent link. */
-  parentLabel?: string;
+  /** Agent role shown on the parent chip. */
+  parentAgent?: string;
+  /** Full parent description, shown only in the tooltip. */
+  parentDescription?: string;
   /** Active workflow owned by this session, if any. */
   activeWorkflow?: TaskSnapshot['workflows'][number];
   /** Opens a related session in the same detail pane. */
@@ -28,27 +35,34 @@ interface SessionInfoProps {
 export function SessionHeader({
   session,
   actions,
+  onBack,
   ...info
-}: Omit<SessionInfoProps, 'session'> & { session?: WebSessionDetail; actions?: ReactNode }) {
+}: Omit<SessionInfoProps, 'session'> & {
+  /** Currently resolved session, absent during initial loading. */
+  session?: WebSessionDetail;
+  /** Stop control supplied by the session's stop owner. */
+  actions?: ReactNode;
+  /** Returns to the previously reviewed pane. */
+  onBack?: () => void;
+}) {
+  const title = session?.description || session?.agent;
   return (
-    <header className="sf-detail-head">
-      <div className="sf-detail-title-left">
-        {session && (
-          <>
-            <EntityIcon
-              kind="subagent"
-              callState={sessionCallState(session.status, session.outcome)}
-              title="Subagent"
-            />
-            <strong title={session.description || session.agent}>
-              {session.description || session.agent}
-            </strong>
-          </>
-        )}
-      </div>
-      {actions}
-      {session && <SessionInfo {...info} session={session} />}
-    </header>
+    <ViewHeader
+      className="sf-detail-head"
+      onBack={onBack}
+      icon={
+        session && (
+          <EntityIcon
+            kind="subagent"
+            callState={sessionCallState(session.status, session.outcome)}
+            title="Subagent"
+          />
+        )
+      }
+      heading={title && <strong title={title}>{title}</strong>}
+      lifecycle={actions}
+      metadata={session && <SessionInfo {...info} session={session} />}
+    />
   );
 }
 
@@ -58,25 +72,29 @@ function SessionInfo({
   session,
   activeWorkflow,
   onSelectSession,
-  parentLabel,
+  parentAgent,
+  parentDescription,
 }: SessionInfoProps) {
   const path = session.physical_cwd || session.cwd;
   const active = isActiveStatus(session.status);
   const now = useLiveNow(active);
+  const parentId = session.parent_session_id;
   const initiator =
-    session.initiator !== 'orchestrator' && session.initiator !== session.backend
+    !parentId && session.initiator !== 'orchestrator' && session.initiator !== session.backend
       ? session.initiator
       : undefined;
-  const parentId = session.parent_session_id;
-  const parentName = parentLabel || 'Parent session';
-  const parentTitle = `Parent session: ${parentName}`;
+  const parentName = parentAgent || parentFallback;
+  const parentTitle = parentDescription || parentName;
+  const directory = path ? abbreviateHomePath(path, homePath) : directoryFallback;
   const parentContent = (
     <>
       <EntityIcon kind="parent" size={12} />
       {parentName}
     </>
   );
-  const modelDisplay = [session.model, session.thinking].filter(Boolean).join(' · ');
+  const runtime = [initiator, session.backend, session.model, session.thinking]
+    .filter(Boolean)
+    .join(' · ');
   const workflowTitle = activeWorkflow
     ? activeWorkflow.stage_summary
       ? `Workflow ${activeWorkflow.workflow_id} · stage ${activeWorkflow.stage_id}: ${activeWorkflow.stage_summary}`
@@ -114,30 +132,24 @@ function SessionInfo({
             </span>
           ))}
         <span className="sf-detail-facts">
-          {initiator && (
-            <>
-              <span title="Initiator">{initiator}</span>
+          <span className="sf-detail-location">
+            <span className="sf-detail-runtime" title={runtime}>
+              {runtime}
+            </span>
+            <span className="sf-detail-directory" title={path}>
               {' · '}
-            </>
-          )}
-          <span>{session.backend}</span>
-          {' · '}
-          {modelDisplay && (
-            <>
-              <span>{modelDisplay}</span>
-              {' · '}
-            </>
-          )}
-          <span title={path}>
-            {path ? abbreviateHomePath(path, homePath) : 'Unknown directory'}
+              {directory}
+            </span>
           </span>
-          {' · '}
-          <EntityTiming
-            createdAt={session.created_at}
-            latestActivityAt={session.latest_activity_at}
-            active={active}
-            now={now}
-          />
+          <span className="sf-detail-timing">
+            {' · '}
+            <EntityTiming
+              createdAt={session.created_at}
+              latestActivityAt={session.latest_activity_at}
+              active={active}
+              now={now}
+            />
+          </span>
         </span>
       </div>
 
