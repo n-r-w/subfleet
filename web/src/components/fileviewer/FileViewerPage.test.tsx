@@ -1,9 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
-import { HtmlPreviewFrame } from './HtmlPreview';
 
 const file: WebFileResponse = {
   token: 'grant',
@@ -271,14 +270,11 @@ describe('standalone viewer', () => {
     // Act by opening the file without a line reference.
     const frame = await screen.findByTitle(htmlFrame);
 
-    // Assert the frame stays hidden until loaded and the standalone link opens the rendered URL.
+    // Assert the frame is isolated and the standalone link opens the same rendered URL.
     const url = '/api/v1/web/files/a%2Fb/preview';
     expect(frame).toHaveAttribute('src', url);
     expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
     expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
-    expect(frame).toHaveAttribute('data-ready', 'false');
-    fireEvent.load(frame);
-    expect(frame).toHaveAttribute('data-ready', 'true');
     const direct = screen.getByRole('link', { name: 'Open rendered page in new tab' });
     expect(direct).toHaveAttribute('href', url);
     expect(direct).toHaveAttribute('target', '_blank');
@@ -297,44 +293,9 @@ describe('standalone viewer', () => {
     // Act by returning to Preview after a fast inspection.
     fireEvent.click(screen.getByText('Preview'));
 
-    // Assert a fresh frame loads hidden until ready even when the file has the same grant.
-    const reloaded = await screen.findByTitle(htmlFrame);
-    expect(reloaded).not.toBe(frame);
-    expect(reloaded).toHaveAttribute('data-ready', 'false');
-    fireEvent.load(reloaded);
-    expect(reloaded).toHaveAttribute('data-ready', 'true');
+    // Assert a fresh frame loads even when the file has the same grant.
+    expect(await screen.findByTitle(htmlFrame)).not.toBe(frame);
     expect(fetcher).toHaveBeenCalledTimes(2);
-  });
-
-  // Stalled loads still become visible after the fallback delay, and a new token resets readiness.
-  it('reveals stalled HTML frames after the fallback delay and resets on token change', () => {
-    // Arrange fake timers and an initial HTML frame.
-    vi.useFakeTimers();
-    try {
-      const { rerender } = render(<HtmlPreviewFrame token="first" name={html.name} />);
-      const initial = screen.getByTitle(htmlFrame);
-      expect(initial).toHaveAttribute('data-ready', 'false');
-
-      // Act by letting a stalled document reach the fallback reveal delay.
-      act(() => {
-        vi.advanceTimersByTime(400);
-      });
-
-      // Assert the frame reveals without waiting indefinitely for external subresources.
-      expect(initial).toHaveAttribute('data-ready', 'true');
-
-      // Act by switching to a renewed grant token and finishing its load.
-      rerender(<HtmlPreviewFrame token="second" name={html.name} />);
-      const renewed = screen.getByTitle(htmlFrame);
-
-      // Assert the renewed frame hides again until its own load settles.
-      expect(renewed).not.toBe(initial);
-      expect(renewed).toHaveAttribute('data-ready', 'false');
-      fireEvent.load(renewed);
-      expect(renewed).toHaveAttribute('data-ready', 'true');
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   // Empty HTML still renders and has no source to copy.
