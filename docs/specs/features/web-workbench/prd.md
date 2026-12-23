@@ -100,6 +100,6 @@ Library reuse: RM12 may introduce new frontend and backend libraries wherever th
 
 ## References
 
-- [RM12 roadmap](../../../roadmap.md#rm12implemented-pending-final-acceptance-web-workbench)
+- [RM12 roadmap](../../../roadmap.md#rm12implemented-web-workbench)
 - [Research and source references](analysis.md)
 - [Conceptual Workbench mockup](mockup.html)

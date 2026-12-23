@@ -54,7 +54,7 @@ Covered:
 - Separating browser-local UI preferences (such as sending mode and theme) from server configuration inside the Web Workbench settings surface.
 - Keeping startup-bound listener and storage settings (`server.host`, `server.port`, `server.web.host`, `server.web.port`, and `server.state_dir`) visible as read-only information from the browser so remote changes cannot disconnect Web Workbench or point the daemon at an unreachable or empty state directory on restart.
 - Making all other `config.yaml` settings editable from the browser:
-  - Live-reloadable `server` runtime settings (`max_depth`, `idle_ttl_seconds`, `log_level`, `tmux_socket`, and future live-reloadable server settings such as `RM31` auto-archiving).
+  - Live-reloadable `server` runtime settings (`max_depth`, `idle_ttl_seconds`, `log_level`, `tmux_socket`, and future live-reloadable server settings such as `RM32` auto-archiving).
   - Log rotation limits (`server.log_max_size_mib`, `server.log_max_archives`), either upgraded to apply live or explicitly marked as taking effect after restart.
   - `backends`, `agents`, `workflows_dir`, and `orchestrator` (grants, `managed` choices, shared instructions, `agent_name`, and `clients.*`), with a clear indicator on external-CLI setup fields (`orchestrator.clients.*`, `agent_name`) that external CLIs require re-running `subfleet setup <client>` to materialize changes.
 - Viewing and editing linked external configuration files referenced by the active configuration (`instructions_file` documents and workflow YAML files plus referenced prompt/rule files under `workflows_dir`), subject to the existing Antigravity protected-path restrictions.

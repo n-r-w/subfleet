@@ -38,7 +38,7 @@ Addressed the 14 Tier 1 and Tier 2 findings across HTTP admission, Web SSE paylo
 ## RM11.1[implemented]: Separate execution, delegation and activity history before Workbench
 Separated delegated policy, execution and live observation. Workflow changes now commit selected history references atomically without invalidating execution writes, fixing [ISS.05](specs/issues/cold-session-workflow-append/problem.md). [RM11.1](specs/features/web-workbench/preliminary-refactoring.md) is accepted.
 
-## RM12[implemented, pending final acceptance]: Web Workbench
+## RM12[implemented]: Web Workbench
 
 [Workbench](operation.md#web-workbench) combines managed chats, read-only external activity, ordered follow-ups, scoped Stop and worktree review. Managed integrations cover Codex, Pi, Antigravity and other compatible ACP assistants. Optional controls depend on the selected driver route and session capabilities. Unverified CLI versions produce a daemon log warning only.
 
@@ -151,7 +151,7 @@ Add optional, operator-managed work stages to managed chats and external session
 
 See [problem.md](specs/features/web-workbench-work-stages/problem.md), [terms.md](specs/features/web-workbench-work-stages/terms.md), [prd.md](specs/features/web-workbench-work-stages/prd.md), and [mockup.html](specs/features/web-workbench-work-stages/mockup.html) (conceptual reference for the new stage flows only; preserve the live Web Workbench UI where surrounding chrome differs).
 
-## RM31[planned]: Background auto-archiving of inactive chats and sessions
+## RM32[planned]: Background auto-archiving of inactive chats and sessions
 
 Automatically archive long-inactive items out of the active workspace list on a background schedule so completed and forgotten work does not clutter daily navigation:
 1. Run a built-in background sweep in the daemon (on startup and periodically thereafter, for example hourly) that quietly archives idle non-archived managed chats, external sessions, and standalone workflow runs through the existing reversible archive lifecycle, synchronizing open Web Workbench views live without pop-up toasts.
@@ -161,7 +161,7 @@ Automatically archive long-inactive items out of the active workspace list on a 
 
 See [problem.md](specs/features/background-auto-archive/problem.md).
 
-## RM32[planned]: Browser-based daemon and workflow configuration in Web Workbench
+## RM33[planned]: Browser-based daemon and workflow configuration in Web Workbench
 
 Add full system configuration management to Web Workbench so local and remote operators can inspect, edit, validate, and live-reload Subfleet's configuration without host shell or editor access:
 1. Keep the active `config.yaml` file on disk as the single source of truth: validate browser edits through the daemon's existing configuration and materialization checks before writing, replace files atomically, and immediately apply changes via live reload (preserving compatibility with `subfleet setup`, manual edits, version control, and daemon restarts) while keeping the configuration UI accessible for recovery even if backends or roles are misconfigured.

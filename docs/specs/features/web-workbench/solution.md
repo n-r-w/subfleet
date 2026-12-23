@@ -2,7 +2,7 @@
 
 ## Problem Statement
 
-**Implemented, pending final acceptance.** See the [roadmap](../../../roadmap.md#rm12implemented-pending-final-acceptance-web-workbench) for verification limits and the [delivery plan](delivery-plan.md) for acceptance criteria. [RM11.1](preliminary-refactoring.md) is accepted.
+**Implemented.** See the [roadmap](../../../roadmap.md#rm12implemented-web-workbench) for verification limits and the [delivery plan](delivery-plan.md) for acceptance criteria. [RM11.1](preliminary-refactoring.md) is accepted.
 
 [Problem](problem.md) · [Terminology](terms.md) · [Requirements](prd.md) · [Acceptance scenarios](scenarios.md) · [Interaction mockup](mockup.html)
 

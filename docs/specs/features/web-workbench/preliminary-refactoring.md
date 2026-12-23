@@ -1,6 +1,6 @@
 # Architecture: RM11.1 Execution and history refactoring before Workbench
 
-**Status: implemented and accepted.** This is a separate prerequisite for [RM12](../../../roadmap.md#rm12implemented-pending-final-acceptance-web-workbench). See the [original implementation plan](preliminary-refactoring-plan.md) for the transition and verification steps.
+**Status: implemented and accepted.** This is a separate prerequisite for [RM12](../../../roadmap.md#rm12implemented-web-workbench). See the [original implementation plan](preliminary-refactoring-plan.md) for the transition and verification steps.
 
 ## Architectural Goals and Constraints
 
