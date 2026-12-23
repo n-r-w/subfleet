@@ -60,6 +60,8 @@ full-suite                             5h:10m  06:35
 
 - Never switch formats within the same column based on whether a timestamp falls on today versus a prior day (for example, mixing `01:21:10` and `Dec 21, 18:40`).
 - Never reserve an empty trailing slot to the right of `HH:MM` for instantaneous events.
+- Place Main Chat assistant answer metadata (`Partial` badge if present and `HH:MM`) inline on the first line (top-right, matching user prompts and sharing the `5ch` right vertical axis, sticking at the top edge on long answers) rather than in a separate trailing footer row.
+- On desktop hover-capable pointers (`hover: hover`), message and transcript `Copy` controls reserve `0px` at rest and float directly over the `HH:MM` slot on row hover, `:focus-visible`, or active copied confirmation (`✓`), temporarily hiding `HH:MM` underneath while surfacing the full-precision timestamp in the `Copy` tooltip (`Copy message · <Mon> <D>, HH:MM:SS`) without shifting adjacent pills or durations; touch devices (`@media (hover: none)`) keep `Copy` inline beside `HH:MM`.
 
 ## 4. Compact Entity Metadata Strip
 

@@ -1,7 +1,13 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 // Proximity to an edge in CSS pixels.
 const SCROLL_THRESHOLD_PX = 20;
+// Quiet period after reaching the bottom before ending programmatic tail-jump settling.
+const TAIL_SETTLE_QUIET_MS = 200;
+// Upper bound on programmatic tail-jump settling so continuous layout churn cannot hold it indefinitely.
+const TAIL_SETTLE_CAP_MS = 1200;
+// Residual distance allowed after scrollTop clamping on fractional-DPI displays.
+const TAIL_PIN_EPSILON_PX = 2;
 // Default virtualized row estimate shared across stream renderers.
 export const STREAM_DEFAULT_ITEM_HEIGHT = 40;
 // One scroll gesture cannot recursively drain a collapsed historical run.
@@ -55,6 +61,107 @@ export function nextStreamFollow({
   return movedDown && (approachesTail(bottom, prevBottom) || (bottom === 0 && prevBottom === 0))
     ? 'resume'
     : 'keep';
+}
+
+// Coordinates programmatic Jump to latest settling across virtualized height updates.
+export function useTailJump(initiallyActive = false) {
+  const active = useRef(initiallyActive);
+  // Becomes true only after a post-jump frame or scroll confirms arrival at the bottom.
+  const settled = useRef(false);
+  const quietTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const capTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancel = useCallback(() => {
+    active.current = false;
+    settled.current = false;
+    if (quietTimer.current !== null) {
+      clearTimeout(quietTimer.current);
+      quietTimer.current = null;
+    }
+    if (capTimer.current !== null) {
+      clearTimeout(capTimer.current);
+      capTimer.current = null;
+    }
+  }, []);
+
+  const start = useCallback(() => {
+    cancel();
+    active.current = true;
+    capTimer.current = setTimeout(cancel, TAIL_SETTLE_CAP_MS);
+  }, [cancel]);
+
+  // Arm or extend the short quiet timer once the viewport is within the bottom threshold.
+  const noteAtBottom = useCallback(
+    (bottom: number) => {
+      if (!active.current || bottom > SCROLL_THRESHOLD_PX) return;
+      settled.current = true;
+      if (quietTimer.current !== null) clearTimeout(quietTimer.current);
+      quietTimer.current = setTimeout(cancel, TAIL_SETTLE_QUIET_MS);
+    },
+    [cancel],
+  );
+
+  // Keep the settle window open when newly mounted tail items change list height.
+  const noteGrowth = useCallback(() => {
+    if (!active.current) return;
+    settled.current = false;
+    if (quietTimer.current !== null) {
+      clearTimeout(quietTimer.current);
+      quietTimer.current = null;
+    }
+  }, []);
+
+  // Arm the cap timer if mounted directly into a cross-page tail jump, and clean up on unmount.
+  useEffect(() => {
+    if (initiallyActive) start();
+    return cancel;
+  }, [initiallyActive, start, cancel]);
+
+  // Inspect a scroll update during programmatic settling: repin when short of bottom, or cancel on upward jump from settled bottom.
+  const handleScroll = useCallback(
+    ({
+      top,
+      max,
+      prevTop,
+      prevMax,
+    }: Pick<StreamFollowParams, 'top' | 'max' | 'prevTop' | 'prevMax'>):
+      | 'ignore'
+      | 'repin'
+      | 'fallthrough' => {
+      if (!active.current) return 'fallthrough';
+      const bottom = Math.max(0, max - top);
+      const prevBottom = Math.max(0, prevMax - prevTop);
+      // An upward scroll after settling at bottom with unchanged height is not tail growth.
+      if (
+        settled.current &&
+        prevBottom <= SCROLL_THRESHOLD_PX &&
+        top < prevTop &&
+        max === prevMax
+      ) {
+        cancel();
+        return 'fallthrough';
+      }
+      if (bottom > TAIL_PIN_EPSILON_PX || max !== prevMax) {
+        noteGrowth();
+        return 'repin';
+      }
+      noteAtBottom(bottom);
+      return 'ignore';
+    },
+    [cancel, noteAtBottom, noteGrowth],
+  );
+
+  return useMemo(
+    () => ({
+      active,
+      start,
+      cancel,
+      noteAtBottom,
+      noteGrowth,
+      handleScroll,
+    }),
+    [start, cancel, noteAtBottom, noteGrowth, handleScroll],
+  );
 }
 
 // Geometry is measured at the scroll viewport, not at an overscanned virtual row.

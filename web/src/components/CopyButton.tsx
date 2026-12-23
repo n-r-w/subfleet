@@ -1,6 +1,7 @@
 import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import { type ComponentProps, useEffect, useRef, useState } from 'react';
+import { formatFullDateTime } from '../utils/time';
 import { IconButton } from './ui/ViewHeader';
 import { useCopyText } from './useCopyText';
 
@@ -14,11 +15,14 @@ export function CopyButton({
   text,
   message,
   payload,
+  timestamp,
 }: {
   text: string;
   message?: boolean;
   /** Uses the persistent ghost control in a payload header. */
   payload?: boolean;
+  /** Optional ISO timestamp surfaced in the hover tooltip when the button overlays HH:MM. */
+  timestamp?: string;
 }) {
   const [copied, setCopied] = useState(false);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -44,6 +48,8 @@ export function CopyButton({
   };
 
   const label = copied ? copiedLabel : message ? copyMessageLabel : copyLabel;
+  const fullTime = timestamp ? formatFullDateTime(timestamp) : '';
+  const title = fullTime ? `${label} · ${fullTime}` : label;
   const control: Pick<
     ComponentProps<typeof Button>,
     'icon' | 'onMouseDown' | 'onKeyDown' | 'onClick'
@@ -66,7 +72,7 @@ export function CopyButton({
           type="text"
           className="sf-message-copy"
           aria-label={label}
-          title={label}
+          title={title}
           {...control}
         />
       )}

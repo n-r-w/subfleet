@@ -46,6 +46,7 @@ import {
   nextStreamFollow,
   STREAM_DEFAULT_ITEM_HEIGHT,
   useStreamScroll,
+  useTailJump,
 } from './stream/useStreamScroll';
 import { thinking } from './Thinking';
 import { OperationTiming } from './Timing';
@@ -360,7 +361,7 @@ function ActivityItem({
           {inlineOutcome && <b data-state={inlineOutcome}>{outcomeLabel(inlineOutcome)}</b>}
           <OperationTiming
             timestamp={row.created_at}
-            leading={text && <CopyButton message text={text} />}
+            leading={text && <CopyButton message text={text} timestamp={row.created_at} />}
           />
         </div>
       </article>
@@ -373,17 +374,19 @@ function ActivityItem({
         data-speaker="Answer"
         data-anchor={itemKey(row)}
       >
-        {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
-        {text && <Answer text={text} links={links} source={source} onOpenFile={open} />}
-        {chat?.error &&
-          (chat.error !== snapshot.chat?.error ||
-            chat.attempt_id !== snapshot.chat?.attempt_id) && (
-            <details className="sf-failure">
-              <DisclosureSummary>Technical details</DisclosureSummary>
-              <pre className="sf-plain-text">{chat.error}</pre>
-            </details>
-          )}
-        <div className="sf-message-foot">
+        <div className="sf-answer-main">
+          {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
+          {text && <Answer text={text} links={links} source={source} onOpenFile={open} />}
+          {chat?.error &&
+            (chat.error !== snapshot.chat?.error ||
+              chat.attempt_id !== snapshot.chat?.attempt_id) && (
+              <details className="sf-failure">
+                <DisclosureSummary>Technical details</DisclosureSummary>
+                <pre className="sf-plain-text">{chat.error}</pre>
+              </details>
+            )}
+        </div>
+        <div className="sf-message-meta">
           {(row.partial ||
             (kind === 'turn_finished' &&
               !chat.interrupted_answer_id &&
@@ -393,7 +396,7 @@ function ActivityItem({
           {inlineOutcome && <b data-state={inlineOutcome}>{outcomeLabel(inlineOutcome)}</b>}
           <OperationTiming
             timestamp={row.created_at}
-            leading={text && <CopyButton message text={text} />}
+            leading={text && <CopyButton message text={text} timestamp={row.created_at} />}
           />
         </div>
       </article>
@@ -498,6 +501,7 @@ export function History({
   pagingError,
   setVisibleEnd,
   startAtTop = false,
+  settlingTail = false,
   pendingMessage,
   expandedMembers,
   visible = true,
@@ -522,6 +526,8 @@ export function History({
   setVisibleEnd?: (cursor: number) => void;
   /** Opens at the head when there is no saved position. */
   startAtTop?: boolean;
+  /** Keeps pinning the tail while a cross-page Jump to latest remount measures rows. */
+  settlingTail?: boolean;
   /** Reading positions retained across view switches. */
   positions: HistoryPositions;
   /** Parent-owned handle for imperative scroll navigation. */
@@ -616,6 +622,7 @@ export function History({
   // Geometry can change without navigation (footer, streamed row, or composer resize).
   const frame = useRef(0);
   const scrollTrack = useRef({ top: 0, max: 0 });
+  const tailJump = useTailJump(settlingTail);
   const followingRef = useRef(following);
   // Tracks prop transitions so internal re-renders while setFollowing(false) is in flight do not overwrite followingRef.current.
   const prevFollowingProp = useRef(following);
@@ -624,15 +631,30 @@ export function History({
     followingRef.current = following;
   }
   const pauseFollow = useCallback(() => {
+    tailJump.cancel();
     cancelAnimationFrame(frame.current);
     followingRef.current = false;
     setFollowing(false);
-  }, [setFollowing]);
+  }, [setFollowing, tailJump]);
   const resumeFollow = useCallback(() => {
     positions.delete(id);
     followingRef.current = true;
     setFollowing(true);
   }, [positions, id, setFollowing]);
+  // Ref holds the latest followTail closure so jumpToTail can schedule pinning before useStreamScroll returns measure.
+  const followTailRef = useRef<() => void>(() => {});
+  const jumpToTail = useCallback(() => {
+    resumeFollow();
+    tailJump.start();
+    // Pin physically without invoking Virtuoso's un-cancellable scrollToIndex retry timer.
+    const el = viewport.current;
+    if (el) {
+      const max = Math.max(0, el.scrollHeight - el.clientHeight);
+      el.scrollTop = max;
+      scrollTrack.current = { top: el.scrollTop, max };
+    }
+    followTailRef.current();
+  }, [resumeFollow, tailJump]);
   const nav = useStreamScroll(
     {
       before: visible && hasMore,
@@ -645,11 +667,7 @@ export function History({
         (() => {
           list.current?.scrollToIndex({ index: 0 });
         }),
-      latest:
-        jumpLatest ??
-        (() => {
-          list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
-        }),
+      latest: snapshot.has_after && jumpLatest ? jumpLatest : jumpToTail,
       onUserScrollUp: pauseFollow,
       onUserScrollBottom: resumeFollow,
     },
@@ -667,13 +685,25 @@ export function History({
       el.scrollTop = max;
       scrollTrack.current = { top: el.scrollTop, max };
       measure();
+      tailJump.noteAtBottom(Math.max(0, max - el.scrollTop));
     });
-  }, [measure]);
+  }, [measure, tailJump]);
+  followTailRef.current = followTail;
   const latest = useRef({ indices, rendered });
   latest.current = { indices, rendered };
   const lastRow = rows.last();
   const tailKey = `${lastRow ? itemKey(lastRow) : ''}:${lastRow?.chat?.text?.length ?? 0}:${pendingMessage?.text ?? ''}:${pendingMessage?.images.length ?? 0}`;
   const prevTailKey = useRef(tailKey);
+  useLayoutEffect(() => {
+    if (!settlingTail) return;
+    const el = viewport.current;
+    if (el) {
+      const max = Math.max(0, el.scrollHeight - el.clientHeight);
+      el.scrollTop = max;
+      scrollTrack.current = { top: el.scrollTop, max };
+    }
+    followTail();
+  }, [settlingTail, followTail]);
   useLayoutEffect(() => {
     if (prevTailKey.current === tailKey) return;
     prevTailKey.current = tailKey;
@@ -702,6 +732,18 @@ export function History({
       const top = el.scrollTop;
       const max = Math.max(0, el.scrollHeight - el.clientHeight);
       const prev = scrollTrack.current;
+      scrollTrack.current = { top, max };
+      const jumpAction = tailJump.handleScroll({
+        top,
+        max,
+        prevTop: prev.top,
+        prevMax: prev.max,
+      });
+      if (jumpAction === 'repin') {
+        followTail();
+        return;
+      }
+      if (jumpAction === 'ignore') return;
       const transition = nextStreamFollow({
         following: followingRef.current,
         hasAfter: !!snapshot.has_after,
@@ -710,7 +752,6 @@ export function History({
         prevTop: prev.top,
         prevMax: prev.max,
       });
-      scrollTrack.current = { top, max };
       if (transition === 'pause') {
         pauseFollow();
       } else if (transition === 'resume') {
@@ -747,7 +788,7 @@ export function History({
       resize.disconnect();
       el.removeEventListener('scroll', remember);
     };
-  }, [positions, id, pauseFollow, resumeFollow, followTail, snapshot.has_after]);
+  }, [positions, id, pauseFollow, resumeFollow, followTail, tailJump, snapshot.has_after]);
 
   return (
     <div className="sf-history sf-stream-viewport">
@@ -777,13 +818,17 @@ export function History({
         initialTopMostItemIndex={
           anchor >= 0
             ? { index: anchor, align: 'start', offset: saved?.offset }
-            : startAtTop
+            : startAtTop || settlingTail
               ? 0
               : { index: 'LAST', align: 'end' }
         }
-        itemsRendered={listChanged}
+        itemsRendered={() => {
+          listChanged();
+          if (tailJump.active.current) followTail();
+        }}
         totalListHeightChanged={() => {
           listChanged();
+          if (tailJump.active.current) tailJump.noteGrowth();
           followTail();
         }}
         itemContent={(index) => {

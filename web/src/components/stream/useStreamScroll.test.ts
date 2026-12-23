@@ -1,7 +1,7 @@
 import { act, fireEvent, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
-import { nextStreamFollow, streamEdges, useStreamScroll } from './useStreamScroll';
+import { nextStreamFollow, streamEdges, useStreamScroll, useTailJump } from './useStreamScroll';
 
 // Floating controls are hidden at the live tail and only latest is shown at true top.
 it('uses loaded edges and a twenty-pixel tolerance', () => {
@@ -416,4 +416,51 @@ it('pages older rows on Shift+Space at top only when before is true', () => {
   expect(pageEvent.defaultPrevented).toBe(true);
   expect(older).toHaveBeenCalledOnce();
   expect(onUserScrollUp).toHaveBeenCalledOnce();
+});
+
+// Tail-jump settling repins through height growth, yields on upward scroll from settled bottom, and expires quietly.
+it('settles programmatic tail jumps across height growth and cancels cleanly on settle or upward jump', () => {
+  // Arrange a tail-jump controller under fake timers.
+  vi.useFakeTimers();
+  try {
+    const { result } = renderHook(() => useTailJump());
+
+    // Act before starting a jump; assert scroll updates fall through to normal tracking.
+    expect(result.current.handleScroll({ top: 500, max: 1000, prevTop: 600, prevMax: 1000 })).toBe(
+      'fallthrough',
+    );
+
+    // Act by starting a tail jump, landing short of bottom, and receiving taller height growth with offset shift.
+    act(() => result.current.start());
+    expect(result.current.handleScroll({ top: 960, max: 1000, prevTop: 200, prevMax: 1000 })).toBe(
+      'repin',
+    );
+    expect(result.current.handleScroll({ top: 940, max: 1200, prevTop: 960, prevMax: 1000 })).toBe(
+      'repin',
+    );
+
+    // Act by arriving at the bottom and staying quiet for the settle window.
+    expect(result.current.handleScroll({ top: 1200, max: 1200, prevTop: 940, prevMax: 1200 })).toBe(
+      'ignore',
+    );
+    expect(result.current.active.current).toBe(true);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    // Assert settling ends automatically after the quiet window.
+    expect(result.current.active.current).toBe(false);
+
+    // Act by starting another jump, arriving at bottom, then scrolling up with unchanged height before quiet expires.
+    act(() => result.current.start());
+    expect(result.current.handleScroll({ top: 1200, max: 1200, prevTop: 200, prevMax: 1200 })).toBe(
+      'ignore',
+    );
+    expect(result.current.handleScroll({ top: 0, max: 1200, prevTop: 1200, prevMax: 1200 })).toBe(
+      'fallthrough',
+    );
+    // Assert upward movement from a settled bottom immediately cancels tail-jump settling.
+    expect(result.current.active.current).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

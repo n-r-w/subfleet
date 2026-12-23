@@ -37,6 +37,7 @@ import {
   STREAM_DEFAULT_ITEM_HEIGHT,
   type StreamPages,
   useStreamScroll,
+  useTailJump,
 } from './stream/useStreamScroll';
 import { thinking } from './Thinking';
 import { OperationTiming } from './Timing';
@@ -98,6 +99,11 @@ function LinkedEntryBody({
   return <TranscriptEntryBody entry={linked} {...props} />;
 }
 
+// Keeps the final transcript card's bottom border clear of the viewport edge.
+function TranscriptFooter() {
+  return <div className="sf-transcript-foot" aria-hidden="true" />;
+}
+
 // TranscriptView accepts both a bounded history and its current paging controls.
 export interface TranscriptViewProps {
   /** Per-session reader state retained by the shell. */
@@ -150,15 +156,20 @@ export function TranscriptView({
   const [saved] = useState(() => positions?.get(sessionId));
   const [overrides, setOverrides] = useState<Record<string, boolean>>(saved?.overrides ?? {});
   const [autoFollow, setAutoFollow] = useState(saved?.autoFollow ?? !pages?.after);
-  const [jumpVersion, setJumpVersion] = useState(0);
+  // Tracks explicit cross-page remounts and whether the remount targets the live tail.
+  const [jump, setJump] = useState({ version: 0, tail: false });
   const list = useRef<VirtuosoHandle>(null);
   const scroll = useRef<HTMLElement | null>(null);
+  const tailFrame = useRef(0);
+  const tailJump = useTailJump();
   const following = useRef(autoFollow && !pages?.after);
   if (pages?.after) following.current = false;
   const pauseFollow = useCallback(() => {
+    tailJump.cancel();
+    cancelAnimationFrame(tailFrame.current);
     following.current = false;
     setAutoFollow(false);
-  }, []);
+  }, [tailJump]);
   const resumeFollow = useCallback(() => {
     following.current = true;
     setAutoFollow(true);
@@ -289,8 +300,17 @@ export function TranscriptView({
     [isPendingPanel, subagentRoles],
   );
   const { rows: rendered, toggle: toggleGroup } = useStepGroups(panels, classify, expandedMembers);
-  const { origin, indices } = useStreamIndex(rendered, jumpVersion);
+  const { origin, indices } = useStreamIndex(rendered, jump.version);
   const navigate = async (top: boolean) => {
+    if (!top && !pages?.after) {
+      anchor.current = undefined;
+      resumeFollow();
+      tailJump.start();
+      // Pin physically without starting Virtuoso's un-cancellable scrollToIndex retry timer.
+      followTailRef.current();
+      scheduleFollowTailRef.current();
+      return;
+    }
     const action = top ? pages?.top : pages?.latest;
     if (action) {
       const moved = await action();
@@ -301,16 +321,19 @@ export function TranscriptView({
     priorMax.current = 0;
     following.current = !top;
     setAutoFollow(!top);
-    if (action) setJumpVersion((version) => version + 1);
-    else {
+    if (action) {
+      if (!top) tailJump.start();
+      setJump((old) => ({ version: old.version + 1, tail: !top }));
+    } else {
       const el = scroll.current;
-      if (el) el.scrollTop = top ? 0 : el.scrollHeight;
+      if (el) el.scrollTop = 0;
       nav.measure();
-      list.current?.scrollToIndex({ index: top ? 0 : 'LAST', align: top ? 'start' : 'end' });
+      list.current?.scrollToIndex({ index: 0, align: 'start' });
     }
   };
   // Hook callbacks run on the scroller and need the latest follow/report closures.
   const followTailRef = useRef<() => void>(() => {});
+  const scheduleFollowTailRef = useRef<() => void>(() => {});
   const reportRef = useRef<() => void>(() => {});
   const nav = useStreamScroll(
     {
@@ -365,10 +388,25 @@ export function TranscriptView({
     measure();
     report();
   }, [measure, report]);
+  const scheduleFollowTail = useCallback(() => {
+    if (!following.current) return;
+    cancelAnimationFrame(tailFrame.current);
+    tailFrame.current = requestAnimationFrame(() => {
+      if (!following.current) return;
+      followTail();
+      const el = scroll.current;
+      if (el) {
+        const max = Math.max(0, el.scrollHeight - el.clientHeight);
+        tailJump.noteAtBottom(Math.max(0, max - el.scrollTop));
+      }
+    });
+  }, [followTail, tailJump]);
   followTailRef.current = followTail;
+  scheduleFollowTailRef.current = scheduleFollowTail;
   useLayoutEffect(() => {
     if (rendered.length) followTail();
-  }, [rendered, followTail]);
+    if (jump.version > 0 && jump.tail && following.current) scheduleFollowTail();
+  }, [rendered, jump, followTail, scheduleFollowTail]);
   useLayoutEffect(() => {
     if (saved && !saved.autoFollow && !saved.anchor && scroll.current) {
       scroll.current.scrollTop = saved.top;
@@ -380,6 +418,7 @@ export function TranscriptView({
   latestPosition.current = { overrides, autoFollow };
   useLayoutEffect(
     () => () => {
+      cancelAnimationFrame(tailFrame.current);
       positions?.set(sessionId, {
         ...latestPosition.current,
         top: priorTop.current,
@@ -571,7 +610,9 @@ export function TranscriptView({
             completedAt={completedAt}
             pending={isPendingPanel(item)}
             now={now}
-            leading={copy?.trim() && <CopyButton message={message} text={copy} />}
+            leading={
+              copy?.trim() && <CopyButton message={message} text={copy} timestamp={timestamp} />
+            }
           />
         </div>
       ),
@@ -595,12 +636,13 @@ export function TranscriptView({
       ) : null,
     };
   }
-  const savedIndex = jumpVersion === 0 && saved?.anchor ? (indices.get(saved.anchor) ?? -1) : -1;
+  const savedIndex = jump.version === 0 && saved?.anchor ? (indices.get(saved.anchor) ?? -1) : -1;
   return (
     <div className="sf-transcript-wrapper sf-stream-viewport">
       <Virtuoso
         ref={list}
-        key={jumpVersion}
+        key={jump.version}
+        components={{ Footer: TranscriptFooter }}
         className="sf-transcript-scroll"
         data-testid="transcript-scroll-container"
         tabIndex={0}
@@ -611,7 +653,7 @@ export function TranscriptView({
         initialTopMostItemIndex={
           savedIndex >= 0
             ? { index: savedIndex, align: 'start', offset: saved?.offset }
-            : following.current
+            : following.current && !jump.tail
               ? { index: 'LAST', align: 'end' }
               : 0
         }
@@ -624,24 +666,40 @@ export function TranscriptView({
           if (!el) return;
           const top = el.scrollTop;
           const max = Math.max(0, el.scrollHeight - el.clientHeight);
+          const prevTop = priorTop.current;
+          const prevMax = priorMax.current;
+          priorTop.current = top;
+          priorMax.current = max;
+          const jumpAction = tailJump.handleScroll({ top, max, prevTop, prevMax });
+          if (jumpAction === 'repin') {
+            scheduleFollowTail();
+            report();
+            return;
+          }
+          if (jumpAction === 'ignore') {
+            report();
+            return;
+          }
           const transition = nextStreamFollow({
             following: following.current,
             hasAfter: !!pages?.after,
             top,
             max,
-            prevTop: priorTop.current,
-            prevMax: priorMax.current,
+            prevTop,
+            prevMax,
           });
-          priorTop.current = top;
-          priorMax.current = max;
           if (transition === 'pause') pauseFollow();
           else if (transition === 'resume') resumeFollow();
           report();
         }}
         rangeChanged={report}
-        itemsRendered={listChanged}
+        itemsRendered={() => {
+          listChanged();
+          if (tailJump.active.current) scheduleFollowTail();
+        }}
         totalListHeightChanged={() => {
           listChanged();
+          if (tailJump.active.current) tailJump.noteGrowth();
           followTail();
         }}
         itemContent={(index) => {

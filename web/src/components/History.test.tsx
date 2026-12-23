@@ -1025,3 +1025,104 @@ it('pauses follow when scrolling upward away from bottom while scrollHeight shri
   // Assert follow is paused immediately.
   expect(setFollowing).toHaveBeenLastCalledWith(false);
 });
+
+// Single-click Jump to latest settles to the real bottom even as unmeasured tail items grow scrollHeight.
+it('settles Jump to latest to the true bottom on one click while height grows, and still yields to user scroll up', async () => {
+  // Arrange a history timeline scrolled partway up with Jump to latest visible.
+  const rows: Activity[] = [
+    {
+      cursor: 1,
+      created_at: '2026-12-21T01:21:38Z',
+      kind: 'text',
+      chat: { attempt_id: 1, item_id: 'a', text: 'Answer' },
+    },
+  ];
+  const { container, setFollowing } = history(rows);
+  const el = container.querySelector<HTMLElement>('.sf-timeline');
+  if (!el) throw new Error('Missing timeline');
+  let height = 1000;
+  Object.defineProperties(el, {
+    clientHeight: { get: () => 400 },
+    scrollHeight: { get: () => height },
+  });
+  el.scrollTop = 600;
+  fireEvent.scroll(el);
+  el.scrollTop = 100;
+  fireEvent.scroll(el);
+  expect(setFollowing).toHaveBeenLastCalledWith(false);
+  const latest = await screen.findByRole('button', { name: 'Jump to latest' });
+
+  // Act by clicking Jump to latest once, then simulating Virtuoso landing short and measuring taller tail rows.
+  fireEvent.click(latest);
+  el.scrollTop = 550;
+  fireEvent.scroll(el);
+  height = 1400;
+  el.scrollTop = 520;
+  fireEvent.scroll(el);
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+
+  // Assert one click resumes follow, reaches the updated bottom, and hides Jump to latest.
+  expect(setFollowing).toHaveBeenLastCalledWith(true);
+  expect(el.scrollTop).toBe(1000);
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull());
+
+  // Act by scrolling away, clicking Jump to latest again, and immediately interrupting with an upward wheel gesture.
+  el.scrollTop = 100;
+  fireEvent.scroll(el);
+  const latestAgain = await screen.findByRole('button', { name: 'Jump to latest' });
+  fireEvent.click(latestAgain);
+  fireEvent.wheel(el, { deltaY: -30 });
+  el.scrollTop = 80;
+  fireEvent.scroll(el);
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+  });
+
+  // Assert genuine user upward input cancels the tail jump immediately.
+  expect(setFollowing).toHaveBeenLastCalledWith(false);
+  expect(el.scrollTop).toBe(80);
+});
+
+// Assistant answers render inline metadata with full timestamp access on Copy and no separate footer row.
+it('renders assistant answer metadata inline with timestamp tooltip on Copy and no trailing footer row', async () => {
+  // Arrange a clipboard mock and a stopped partial assistant answer.
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  try {
+    const rows: Activity[] = [
+      {
+        cursor: 1,
+        created_at: new Date(2026, 11, 21, 15, 19, 30).toISOString(),
+        kind: 'turn_finished',
+        outcome: 'stopped',
+        chat: { attempt_id: 1, item_id: 'ans-1', text: 'First line answer body' },
+      },
+    ];
+    history(rows);
+
+    // Act wait for the answer article and locate its Copy action.
+    const answerText = await screen.findByText('First line answer body');
+    const article = answerText.closest('article.sf-message-answer');
+    if (!article) throw new Error('Missing answer article');
+    const scope = within(article as HTMLElement);
+    const copy = await scope.findByRole('button', { name: 'Copy message' });
+
+    // Assert metadata sits inline without a separate footer row and preserves full timestamp precision on Copy.
+    expect(article.querySelector('.sf-message-foot')).toBeNull();
+    expect(scope.getByText('Partial')).toBeVisible();
+    expect(scope.getByText('Stopped')).toBeVisible();
+    expect(scope.getByText('15:19')).toHaveAttribute('title', 'Dec 21, 15:19:30');
+    expect(copy).toHaveAttribute('title', 'Copy message · Dec 21, 15:19:30');
+
+    // Act click Copy and assert confirmation preserves the timestamp tooltip.
+    fireEvent.click(copy);
+    const copied = await scope.findByRole('button', { name: 'Copied' });
+    expect(writeText).toHaveBeenCalledWith('First line answer body');
+    expect(copied).toHaveAttribute('title', 'Copied · Dec 21, 15:19:30');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

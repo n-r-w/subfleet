@@ -524,31 +524,37 @@
   color: var(--sf-text);
 }
 
-.sf-timeline article.sf-message-prompt {
-  background: var(--sf-prompt-bg);
-  border: none;
-  border-radius: 8px;
-  padding: 9px 12px;
+.sf-timeline article.sf-message-prompt,
+.sf-timeline article.sf-message-answer {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
-.sf-prompt-main {
-  flex: 1;
-  min-width: 0;
-}
-.sf-message-meta,
-.sf-message-foot {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+.sf-timeline article.sf-message-prompt {
+  background: var(--sf-prompt-bg);
+  border: none;
+  border-radius: 8px;
+  padding: 9px 12px;
 }
 .sf-timeline article.sf-message-answer {
   background: transparent;
   border: none;
   padding: 4px 12px;
+}
+.sf-prompt-main,
+.sf-answer-main {
+  flex: 1;
+  min-width: 0;
+}
+.sf-message-meta {
+  position: sticky;
+  top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 21px;
 }
 .sf-timeline-empty-live {
   flex: 1;
@@ -565,14 +571,10 @@
   font-size: 12.5px;
   color: var(--sf-text-muted);
 }
-.sf-message-foot {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 4px;
-}
 
-/* Duration and copy controls expand left; time always occupies the same right edge. */
+/* Duration expands left; minute-precision time always occupies the same right edge. */
 .sf-op-timing {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -587,14 +589,53 @@
   inline-size: 5ch;
   text-align: end;
 }
-.sf-message-meta .sf-message-copy,
-.sf-message-foot .sf-message-copy {
+/* Float message copy over the HH:MM slot on hover/focus/copied so zero width is reserved at rest. */
+.sf-op-timing > .sf-message-copy.ant-btn {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 0;
+  transform: translateY(-50%);
   color: var(--sf-text-muted);
-  opacity: 0.7;
+  opacity: 0;
+  pointer-events: none;
+  /* Override AntD's default all-property transition so HH:MM <-> Copy swaps instantaneously. */
+  transition:
+    color 0.12s ease,
+    background-color 0.12s ease;
 }
-.sf-message:hover .sf-message-copy,
-.sf-message .sf-message-copy:focus-visible {
+.sf-op-timing > .sf-message-copy.ant-btn:where(:hover) {
+  color: var(--sf-text);
+  background: var(--sf-surface-hover);
+}
+.sf-op-timing > .sf-message-copy.ant-btn:where(:focus-visible) {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: -2px;
+}
+.sf-op-timing > .sf-message-copy.ant-btn:where(:has(.anticon-check)) {
+  color: var(--sf-hl-addition);
+}
+:where(.sf-message:hover, .sf-entry-panel:hover) .sf-op-timing > .sf-message-copy.ant-btn,
+.sf-op-timing > .sf-message-copy.ant-btn:where(:focus-visible, :has(.anticon-check)) {
   opacity: 1;
+  pointer-events: auto;
+}
+:where(.sf-message:hover, .sf-entry-panel:hover)
+  .sf-op-timing:where(:has(> .sf-message-copy))
+  > .sf-op-time,
+.sf-op-timing:where(:has(> .sf-message-copy:focus-visible), :has(> .sf-message-copy .anticon-check))
+  > .sf-op-time {
+  visibility: hidden;
+}
+@media (hover: none) {
+  .sf-op-timing > .sf-message-copy.ant-btn {
+    position: static;
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sf-op-timing > .sf-op-time {
+    visibility: visible;
+  }
 }
 /* Flat and expandable step rows align flush left; the chevron sits inline after text. */
 .sf-step.sf-row {

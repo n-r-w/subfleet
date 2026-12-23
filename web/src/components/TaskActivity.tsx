@@ -170,12 +170,6 @@ export function Timeline({
   const [jump, setJump] = useState({ version: 0, top: snapshot.has_after });
   // Recreate Virtuoso only after an intentional disjoint navigation lands.
   const navigate = async (top: boolean) => {
-    if (!top && !snapshot.has_after) {
-      positions.delete(task.id);
-      setFollowing(true);
-      list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
-      return;
-    }
     const moved = await (top ? jumpToTop() : jumpToLatest());
     if (!moved) return;
     positions.delete(task.id);
@@ -199,6 +193,7 @@ export function Timeline({
         <History
           key={jump.version}
           startAtTop={jump.top}
+          settlingTail={jump.version > 0 && !jump.top}
           visible={visible}
           hasMore={snapshot.has_before}
           loadOlder={async () => {
@@ -208,7 +203,7 @@ export function Timeline({
             await loadNewer();
           }}
           jumpTop={() => navigate(true)}
-          jumpLatest={() => navigate(false)}
+          jumpLatest={snapshot.has_after ? () => navigate(false) : undefined}
           setVisibleEnd={setVisibleEnd}
           pagingError={pagingError}
           loadingOlder={busy || !work.live}

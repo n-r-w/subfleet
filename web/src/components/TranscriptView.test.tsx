@@ -1121,6 +1121,7 @@ describe('TranscriptView folding and auto-follow', () => {
       expect(timeEl).toBeVisible();
       expect(timeEl).toHaveTextContent(/^01:21$/);
       expect(timeEl).toHaveAttribute('title', 'Dec 21, 01:21:38');
+      expect(copyButton).toHaveAttribute('title', 'Copy message · Dec 21, 01:21:38');
 
       // Act click Copy, advance 1000ms, then click again so the reset timer must extend.
       vi.useFakeTimers();
@@ -1549,5 +1550,77 @@ describe('TranscriptView folding and auto-follow', () => {
 
     // Assert reading position stayed at 590.
     expect(scroller.scrollTop).toBe(590);
+  });
+
+  // Single-click Jump to latest on an attached transcript settles through tail height growth and yields to user scroll up.
+  it('settles Jump to latest on one click when attached tail items grow and yields to user scroll up', async () => {
+    // Arrange an attached transcript scrolled away from the bottom with Jump to latest visible.
+    const latest = vi.fn(async () => true);
+    const first = makeEntry(0, { kind: 'prompt', text: 'First' });
+    const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
+    const { rerender } = render(
+      <TranscriptView
+        sessionId="sf-jump-settle"
+        entries={[first, second]}
+        subagentRoles={{}}
+        pages={{ before: true, after: false, busy: false, latest }}
+      />,
+    );
+    const scroller = screen.getByTestId('transcript-scroll-container');
+    let height = 1000;
+    Object.defineProperties(scroller, {
+      clientHeight: { configurable: true, get: () => 400 },
+      scrollHeight: { configurable: true, get: () => height },
+    });
+    scroller.scrollTop = 600;
+    fireEvent.scroll(scroller);
+    scroller.scrollTop = 100;
+    fireEvent.scroll(scroller);
+    const jump = await screen.findByRole('button', { name: 'Jump to latest' });
+
+    // Act by clicking Jump to latest once while tail measurement grows scrollHeight and shifts scrollTop.
+    fireEvent.click(jump);
+    scroller.scrollTop = 550;
+    fireEvent.scroll(scroller);
+    height = 1400;
+    scroller.scrollTop = 520;
+    fireEvent.scroll(scroller);
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+
+    // Assert local jump reached the expanded bottom without refetching and kept auto-follow active.
+    expect(latest).not.toHaveBeenCalled();
+    expect(scroller.scrollTop).toBeGreaterThanOrEqual(1000);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull(),
+    );
+
+    // Act by appending new content after the single click.
+    height = 1600;
+    rerender(
+      <TranscriptView
+        sessionId="sf-jump-settle"
+        entries={[first, second, makeEntry(2, { kind: 'answer', text: 'More' })]}
+        subagentRoles={{}}
+        pages={{ before: true, after: false, busy: false, latest }}
+      />,
+    );
+    expect(scroller.scrollTop).toBeGreaterThanOrEqual(1200);
+
+    // Act by scrolling up, clicking Jump to latest, and immediately interrupting with an upward wheel tick.
+    scroller.scrollTop = 200;
+    fireEvent.scroll(scroller);
+    fireEvent.click(await screen.findByRole('button', { name: 'Jump to latest' }));
+    fireEvent.wheel(scroller, { deltaY: -30 });
+    scroller.scrollTop = 170;
+    fireEvent.scroll(scroller);
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
+
+    // Assert user upward input canceled the tail jump.
+    expect(scroller.scrollTop).toBe(170);
   });
 });
