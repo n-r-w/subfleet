@@ -464,3 +464,54 @@ it('settles programmatic tail jumps across height growth and cancels cleanly on 
     vi.useRealTimers();
   }
 });
+
+// Single-page and busy/error streams still re-measure geometry when content grows without scrolling.
+it('re-measures geometry when items grow on single-page or busy streams without a scroll event', async () => {
+  // Arrange a single-page overflowing viewport paused within 20px of the bottom so both controls stay hidden.
+  let scrollHeight = 1000;
+  const node = document.createElement('div');
+  node.scrollTop = 590;
+  Object.defineProperties(node, {
+    clientHeight: { value: 400 },
+    scrollHeight: { get: () => scrollHeight, configurable: true },
+  });
+  const { result, rerender } = renderHook(
+    ({ items, busy, error }: { items: readonly string[]; busy: boolean; error?: Error }) =>
+      useStreamScroll({ before: false, after: false, busy }, items, error),
+    { initialProps: { items: ['a'], busy: false, error: undefined as Error | undefined } },
+  );
+  act(() => result.current.scrollerRef(node));
+  expect(result.current.showTop).toBe(false);
+  expect(result.current.showLatest).toBe(false);
+
+  // Act by growing content downward and updating items (and scheduling listChanged as Virtuoso does on commit).
+  scrollHeight = 1200;
+  act(() => {
+    result.current.listChanged();
+    rerender({ items: ['a', 'b'], busy: false, error: undefined });
+  });
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+  });
+
+  // Assert both floating controls appear once the viewport is no longer at the bottom.
+  expect(result.current.showTop).toBe(true);
+  expect(result.current.showLatest).toBe(true);
+
+  // Act by growing further from the bottom while busy with an error present.
+  node.scrollTop = 795;
+  fireEvent.scroll(node);
+  expect(result.current.showTop).toBe(false);
+  expect(result.current.showLatest).toBe(false);
+  scrollHeight = 1500;
+  act(() => {
+    rerender({ items: ['a', 'b', 'c'], busy: true, error: new Error('offline') });
+  });
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+  });
+
+  // Assert geometry still updates while busy/errored so both controls reappear.
+  expect(result.current.showTop).toBe(true);
+  expect(result.current.showLatest).toBe(true);
+});

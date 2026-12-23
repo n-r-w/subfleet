@@ -916,6 +916,8 @@ it('cancels follow on a gentle upward wheel tick within the bottom threshold', a
   fireEvent.wheel(el, { deltaY: -10 });
   el.scrollTop = 590;
   fireEvent.scroll(el);
+  expect(screen.queryByRole('button', { name: 'Jump to top' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
 
   // Act by appending a new row and growing scrollHeight.
   height = 1200;
@@ -932,9 +934,68 @@ it('cancels follow on a gentle upward wheel tick within the bottom threshold', a
     await new Promise(requestAnimationFrame);
   });
 
-  // Assert follow was paused and did not snap back to bottom.
+  // Assert follow was paused, scroll stayed put, and both floating navigation controls appeared.
   expect(setFollowing).toHaveBeenLastCalledWith(false);
   expect(el.scrollTop).toBe(590);
+  expect(screen.getByRole('button', { name: 'Jump to top' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+});
+
+// Streaming growth on an existing row while follow is paused within 20px of bottom still reveals Jump to top and Jump to latest.
+it('reveals floating scroll controls when an existing row grows downward while paused near bottom', async () => {
+  // Arrange a single-page history timeline paused within 20px of the bottom so both controls stay hidden.
+  const rows: Activity[] = [
+    {
+      cursor: 1,
+      created_at: '2026-12-21T01:21:38Z',
+      kind: 'text',
+      chat: { attempt_id: 1, item_id: 'a', text: 'Answer' },
+    },
+  ];
+  const { container, update } = history(rows);
+  const el = container.querySelector<HTMLElement>('.sf-timeline');
+  if (!el) throw new Error('Missing timeline');
+  let height = 1000;
+  Object.defineProperties(el, {
+    clientHeight: { get: () => 400 },
+    scrollHeight: { get: () => height },
+  });
+  el.scrollTop = 600;
+  fireEvent.scroll(el);
+  fireEvent.wheel(el, { deltaY: -10 });
+  el.scrollTop = 590;
+  fireEvent.scroll(el);
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+  });
+  expect(screen.queryByRole('button', { name: 'Jump to top' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+
+  // Act by growing scrollHeight on one update and immediately receiving another streaming update in the same frame.
+  height = 1200;
+  update([
+    {
+      cursor: 1,
+      created_at: '2026-12-21T01:21:38Z',
+      kind: 'text',
+      chat: { attempt_id: 1, item_id: 'a', text: 'Answer\n\nStreamed continuation' },
+    },
+  ]);
+  update([
+    {
+      cursor: 1,
+      created_at: '2026-12-21T01:21:38Z',
+      kind: 'text',
+      chat: { attempt_id: 1, item_id: 'a', text: 'Answer\n\nStreamed continuation!' },
+    },
+  ]);
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+  });
+
+  // Assert both floating navigation controls appear even without a user scroll event.
+  expect(screen.getByRole('button', { name: 'Jump to top' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
 });
 
 // Shrinking scrollHeight that clamps scrollTop to newMax while paused must not re-enable follow.

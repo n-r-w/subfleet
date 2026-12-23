@@ -308,9 +308,9 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
   );
 
   const listChanged = useCallback(() => {
-    if (!viewport) return;
-    cancelAnimationFrame(fillFrame.current);
+    if (!viewport || fillFrame.current) return;
     fillFrame.current = requestAnimationFrame(() => {
+      fillFrame.current = 0;
       measure();
       const { pages, error, itemCount } = options.current;
       if (
@@ -460,6 +460,8 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
     viewport.addEventListener('keydown', key);
     measure();
     return () => {
+      cancelAnimationFrame(fillFrame.current);
+      fillFrame.current = 0;
       input.current = undefined;
       resize.disconnect();
       viewport.removeEventListener('scroll', scroll);
@@ -474,10 +476,13 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
 
   const { before, after, busy } = pages;
   useLayoutEffect(() => {
-    // A changed cut may already have sizes; otherwise Virtuoso notifies us when it measures.
+    // Re-measure after any stream update so floating controls track growth even without adjacent pages.
     void items;
-    if (!busy && !error && (before || after)) listChanged();
-    return () => cancelAnimationFrame(fillFrame.current);
+    void before;
+    void after;
+    void busy;
+    void error;
+    listChanged();
   }, [items, before, after, busy, error, listChanged]);
   return {
     ...streamEdges(geometry, before, after),
