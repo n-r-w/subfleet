@@ -66,10 +66,10 @@ type State struct {
 // pendingStart identifies an admitted direct turn waiting for its handle to become ready.
 func (s State) pendingStart() bool { return s.Status == Starting && s.Delivery == execution.Preparing }
 
-// CanSend permits a direct turn without releasing a held queue, including during idle startup.
+// CanSend permits a direct turn once the handle is ready or a released chat can reopen.
 func (s State) CanSend() bool {
 	return !s.Stopping && s.Active.IsNone() &&
-		(s.Status == Ready || !s.Blocked && (s.Status == Released || s.Status == Starting && !s.pendingStart()))
+		(s.Status == Ready || !s.Blocked && s.Status == Released)
 }
 
 // ReadyIdle requires a live idle handle, not just a recoverable chat.

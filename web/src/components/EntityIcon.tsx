@@ -202,3 +202,20 @@ export function EntityIcon({
     </svg>
   );
 }
+
+// ActiveSubagentCount renders the running subagent counter pill with the subagent icon.
+export function ActiveSubagentCount({ count }: { count: number }) {
+  const label = `${count} active`;
+  return (
+    <span
+      className="sf-pill sf-running-agents"
+      data-state="active"
+      role="img"
+      title={label}
+      aria-label={label}
+    >
+      <EntityIcon kind="subagent" size={12} />
+      {count}
+    </span>
+  );
+}

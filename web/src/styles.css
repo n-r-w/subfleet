@@ -313,6 +313,7 @@ details[open] > summary > .sf-chevron,
   text-decoration: none;
   cursor: pointer;
 }
+:where(.sf-card-wrap:hover, .sf-card-wrap:has(> .sf-card-actions[data-open])) > .sf-card,
 .sf-card:hover {
   background: var(--sf-surface-hover);
 }
@@ -351,6 +352,7 @@ details[open] > summary > .sf-chevron,
 }
 .sf-card-wrap {
   position: relative;
+  --sf-card-bg: var(--sf-bg);
 }
 .sf-card-wrap + .sf-card-wrap {
   border-top: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent);
@@ -358,41 +360,74 @@ details[open] > summary > .sf-chevron,
 [data-grouping="project"] > .sf-card-wrap {
   margin-inline-start: 16px;
 }
-.sf-card-actions {
-  position: absolute;
-  inset-block-start: 2px;
-  inset-inline-end: 8px;
-  opacity: 0;
-  pointer-events: none;
+.sf-card-wrap:hover,
+.sf-card-wrap:has(> .sf-card-actions[data-open]) {
+  --sf-card-bg: var(--sf-surface-hover);
 }
-.sf-card-wrap:is(:hover, :focus-within) .sf-card-actions,
-.sf-card-actions[data-open] {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: none) {
-  .sf-card-actions {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-.sf-card .sf-row,
-.sf-session-select .sf-row {
-  gap: 6px;
-}
-/* Reserve the title's trailing action space even when the menu button is hidden. */
-:where(.sf-card-wrap:has(.sf-card-actions)) .sf-card > .sf-row {
-  padding-inline-end: 24px;
-}
-.sf-card strong {
-  font-weight: 500;
-  margin-bottom: 2px;
+.sf-card-wrap:has(> .sf-card[aria-current="page"]) {
+  --sf-card-bg: var(--sf-surface-active);
 }
 .sf-chat-dot {
   flex: 0 0 7px;
   height: 7px;
   border-radius: 50%;
   background: currentColor;
+}
+/* Float row actions over the trailing edge on hover/focus without reserving an empty gap at rest. */
+.sf-card-actions {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 4px;
+  padding-inline-start: 14px;
+  border-radius: 6px;
+  background: linear-gradient(to right, transparent, var(--sf-card-bg) 12px, var(--sf-card-bg));
+  opacity: 0;
+  pointer-events: none;
+}
+.sf-card-wrap:is(:hover, :focus-within) .sf-card-actions,
+.sf-card-actions[data-open] {
+  opacity: 1;
+}
+/* Keep the left fade transparent to pointer clicks so trailing title clicks still open the chat. */
+:where(.sf-card-wrap:is(:hover, :focus-within)) .sf-card-actions > *,
+.sf-card-actions:where([data-open]) > * {
+  pointer-events: auto;
+}
+:where(.sf-card-wrap:is(:hover, :focus-within, :has(> .sf-card-actions[data-open]))) .sf-chat-dot {
+  visibility: hidden;
+}
+@media (hover: none) {
+  .sf-card-actions {
+    opacity: 1;
+    padding-inline-start: 0;
+    background: transparent;
+  }
+  .sf-card-actions > * {
+    pointer-events: auto;
+  }
+  :where(.sf-card-wrap:is(:hover, :focus-within, :has(> .sf-card-actions[data-open])))
+    .sf-chat-dot {
+    visibility: visible;
+  }
+  :where(.sf-card-wrap:has(.sf-card-actions)) .sf-card > .sf-row {
+    padding-inline-end: 26px;
+  }
+}
+.sf-card .sf-row,
+.sf-session-select .sf-row {
+  gap: 6px;
+}
+.sf-card strong {
+  font-weight: 400;
+  color: color-mix(in srgb, var(--sf-text) 86%, var(--sf-text-muted));
+  margin-bottom: 2px;
+}
+.sf-card[aria-current="page"] strong {
+  color: var(--sf-text);
+}
+.sf-card[data-unread="true"] strong {
+  font-weight: 600;
+  color: var(--sf-text);
 }
 [data-entity="chat"][data-state="created"] {
   color: var(--sf-text-muted);
@@ -1279,25 +1314,44 @@ details[open] > summary > .sf-chevron,
   margin-inline-end: 0;
   padding-inline: 4px;
 }
-.sf-running::before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-inline-end: 5px;
+/* Subagent active count badge uses the subagent icon in active blue rather than an unread-like dot. */
+.sf-running-agents,
+.sf-running-group {
+  gap: 3px;
+  font-family: var(--sf-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.sf-running-agents {
+  padding-inline: 4px 5px;
+}
+.sf-running-agents [data-entity="subagent"] {
+  color: currentColor;
+}
+.sf-spin-ring {
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 24%, transparent);
+  border: 1.5px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+  display: inline-block;
+  flex: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .sf-running::before {
-    animation: sf-pulse var(--sf-active-pulse);
+  .sf-running-agents [data-entity="subagent"] {
+    animation: sf-agent-pulse var(--sf-active-pulse);
+  }
+  .sf-spin-ring {
+    animation: sf-spin-ring-rotate 1.1s linear infinite;
   }
 }
-@keyframes sf-pulse {
+@keyframes sf-agent-pulse {
   to {
     opacity: 0.55;
-    box-shadow: 0 0 0 4px transparent;
+  }
+}
+@keyframes sf-spin-ring-rotate {
+  to {
+    transform: rotate(360deg);
   }
 }
 .sf-session-stage,
@@ -1389,7 +1443,6 @@ details[open] > summary > .sf-chevron,
 }
 .sf-card > .sf-card-time .sf-pill {
   flex: none;
-  padding-inline: 3px;
   line-height: 1.25;
 }
 

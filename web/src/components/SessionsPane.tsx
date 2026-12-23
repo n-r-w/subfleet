@@ -7,7 +7,7 @@ import { useFrozenWhilePressed } from '../state/useFrozenWhilePressed';
 import { useLiveNow } from '../state/useLiveNow';
 import { abbreviateHomePath } from '../utils/format';
 import { Chevron } from './Disclosure';
-import { EntityIcon, sessionCallState } from './EntityIcon';
+import { ActiveSubagentCount, EntityIcon, sessionCallState } from './EntityIcon';
 import { SearchSelect } from './SearchSelect';
 import { SessionStatus } from './SessionStatus';
 import { EntityTiming } from './Timing';
@@ -275,13 +275,7 @@ export function SessionsPane({
                     (stats.activeDescendants > 0 || stats.failedDescendants > 0) && (
                       <span className="sf-group-indicators">
                         {stats.activeDescendants > 0 && (
-                          <span
-                            className="sf-pill sf-running"
-                            data-state="active"
-                            title={`${stats.activeDescendants} active`}
-                          >
-                            {stats.activeDescendants}
-                          </span>
+                          <ActiveSubagentCount count={stats.activeDescendants} />
                         )}
                         {stats.failedDescendants > 0 && (
                           <span

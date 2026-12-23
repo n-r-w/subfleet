@@ -227,10 +227,14 @@ func startingUploadPeer(t *testing.T, dir, scenario string) (
 	}
 	peer.EXPECT().PrepareManaged(gomock.Any(), gomock.Any(), dir).Return(prepared, nil).Times(1)
 	overflow := strings.HasPrefix(scenario, "starting-overflow-")
-	if scenario == "starting-restart" || overflow {
-		peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(1)
-		peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(1)
-		handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any()).Return(nil).Times(1)
+	resumes := 1
+	if scenario == "starting-restart" {
+		resumes = 2
+	}
+	peer.EXPECT().ValidateSaved(prepared).Return(nil).Times(resumes)
+	peer.EXPECT().PrepareResume(gomock.Any(), prepared, dir).Return(prepared, nil).Times(resumes)
+	if scenario != "starting-failure" {
+		handle.EXPECT().ConfirmResume(gomock.Any(), gomock.Any()).Return(nil).Times(resumes)
 	}
 	peer.EXPECT().OpenManaged(gomock.Any(), prepared, gomock.Any(), gomock.Any()).
 		DoAndReturn(func(ctx context.Context, _ uc.PreparedLaunch, req uc.ManagedOpen,
@@ -250,7 +254,7 @@ func startingUploadPeer(t *testing.T, dir, scenario string) (
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-			if scenario == "starting-failure" {
+			if scenario == "starting-failure" && req.Request.BackendID != "" {
 				select {
 				case err := <-release:
 					return nil, err
@@ -302,7 +306,8 @@ func receiveStarting[T any](t *testing.T, ctx context.Context, ch <-chan T) T {
 func assertStartingControls(t *testing.T, current *operator.WebChat, pending bool) {
 	t.Helper()
 	require.Equal(t, "starting", current.Status)
-	require.Equal(t, !pending, current.CanSend)
+	require.False(t, current.CanSend)
+	require.False(t, current.Controls.CanSelectWorkflow)
 	require.Equal(t, pending, current.Controls.CanQueue)
 	require.False(t, current.Controls.CanResume)
 	require.False(t, current.Controls.CanSteer)
@@ -316,7 +321,7 @@ func assertStartingControls(t *testing.T, current *operator.WebChat, pending boo
 	require.EqualValues(t, chat.MaxTotalBytes, current.Controls.Images.MaxTotalBytes)
 }
 
-// checkStartingUpload exercises durable Send before listing, including restart and both refusal paths.
+// checkStartingUpload exercises idle-starting send blocking and cold-send starting durability.
 func checkStartingUpload(
 	t *testing.T, ctx context.Context, scenario, id string, message operator.WebMessage,
 	client func() *operator.ClientWithResponses, snapshot func() *operator.WebTaskResponse,
@@ -352,7 +357,31 @@ func checkStartingUpload(
 	if scenario != "starting-text" {
 		images = [][]byte{data.Bytes()}
 	}
-	// Act by sending while startup is still gated.
+	// Act by attempting Send and Queue while initial startup is still idle.
+	blocked := message
+	blocked.OperationId = "blocked-starting-send"
+	blockedSend, err := upload.SendMessage(ctx, t, client(), id, blocked, images...)
+	// Assert idle startup rejects both Send and Queue with 409 Conflict.
+	require.NoError(t, err)
+	require.NotNil(t, blockedSend.JSON409, string(blockedSend.Body))
+	blockedQueue, err := upload.QueueMessage(ctx, t, client(), id, operator.WebQueuedMessage{
+		Binding:     nil,
+		OperationId: "blocked-starting-queue",
+		Text:        message.Text,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, blockedQueue.JSON409, string(blockedQueue.Body))
+
+	// Arrange a released chat with retained vision capability before cold-sending.
+	publishModel(t, ctx, peer, 1, "initial", 1)
+	list(peer)
+	watch(0, "ready")
+	restart()
+	// Assert restart released the idle chat and re-enabled direct Send.
+	require.Equal(t, "released", snapshot().Chat.Status)
+	require.True(t, snapshot().Chat.CanSend)
+
+	// Act by cold-sending from released so the new epoch enters starting with a pending turn.
 	sent, err := upload.SendMessage(ctx, t, client(), id, message, images...)
 	// Assert the direct attempt is admitted before listing and switches controls to Queue.
 	require.NoError(t, err)
@@ -361,17 +390,14 @@ func checkStartingUpload(
 	assertStartingControls(t, starting, true)
 	require.Equal(t, new("preparing"), starting.Delivery)
 	require.Equal(t, sent.JSON202.AttemptId, starting.AttemptId)
+	peer = open()
 
 	if scenario == "starting-failure" {
-		// Act by failing the in-progress open after Send committed.
+		// Act by failing the in-progress open after cold Send committed.
 		release <- errors.New("fixture startup failure")
 		watch(0, "failed")
-		// Assert the open and input receipts report failure without consuming the image.
+		// Assert the input receipt reports failure without consuming the image.
 		assertStartingRefusal(t, ctx, client(), snapshot().Chat, message, data.Bytes(), "failed")
-		launch, e := client().GetOperationWithResponse(ctx, "launch")
-		require.NoError(t, e)
-		require.NotNil(t, launch.JSON200)
-		require.Equal(t, "failed", launch.JSON200.Disposition)
 		return
 	}
 	if scenario == "starting-restart" {
@@ -482,11 +508,15 @@ func checkReopenedOverflow(
 	submitted <-chan uc.Input, release chan<- error,
 ) {
 	t.Helper()
-	// Arrange a starting text turn and a queued successor on the initial default model.
+	// Arrange a ready chat with the initial default model.
 	model := "vision"
 	if scenario == "starting-overflow-unnamed" {
 		model = ""
 	}
+	publishModel(t, ctx, peer, 1, model, 1)
+	list(peer)
+	watch(0, "ready")
+	// Act by sending a text turn and queueing a successor on that initial model.
 	first, err := upload.SendMessage(ctx, t, client(), id, message)
 	require.NoError(t, err)
 	require.NotNil(t, first.JSON202)
@@ -497,8 +527,6 @@ func checkReopenedOverflow(
 	})
 	require.NoError(t, err)
 	require.NotNil(t, queued.JSON202)
-	publishModel(t, ctx, peer, 1, model, 1)
-	list(peer)
 	turn := receiveStarting(t, ctx, submitted)
 	for _, kind := range []uc.DriverEventKind{uc.GuidedInputSent, uc.TurnAccepted} {
 		require.NoError(t, uc.NewBarrierEvent(kind, peer.request.Request.Epoch).ForAttempt(turn.AttemptID).

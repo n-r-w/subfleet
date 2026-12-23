@@ -314,8 +314,7 @@ func (s State) CanSelectWorkflow() bool { return s.CanSend() }
 
 // CanResume permits explicit queue recovery between turns once startup is no longer pending.
 func (s State) CanResume() bool {
-	return s.Status != Starting && !s.Blocked && s.CanSend() && s.Controls.Held() && len(s.Queue) > 0 &&
-		s.Overflow() == ""
+	return !s.Blocked && s.CanSend() && s.Controls.Held() && len(s.Queue) > 0 && s.Overflow() == ""
 }
 
 // Current binds a selection to its originating snapshot.
@@ -467,7 +466,7 @@ func (s *State) Claim(resume bool) ([]Message, bool) {
 			return nil, false
 		}
 	} else {
-		if s.Status == Starting || !s.CanSend() || s.Controls.Held() || len(s.Queue) == 0 {
+		if !s.CanSend() || s.Controls.Held() || len(s.Queue) == 0 {
 			return nil, false
 		}
 		s.PauseOnOverflow()

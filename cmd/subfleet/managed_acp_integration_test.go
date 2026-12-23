@@ -380,7 +380,7 @@ orchestrator:
 		require.Equal(t, "starting", pending.Chat.Status)
 		require.Empty(t, pending.Chat.Controls.Commands)
 		require.Empty(t, pending.Chat.Controls.Models)
-		require.True(t, pending.Chat.CanSend)
+		require.False(t, pending.Chat.CanSend)
 		require.False(t, pending.Chat.Controls.CanQueue)
 		// Act by releasing the peer to discover through its replacement bridge or disconnect.
 		_, err = signal.WriteString("x")

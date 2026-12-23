@@ -6,7 +6,7 @@ import type { TaskState } from '../state/taskHistory';
 import type { Workbench } from '../state/useWorkbench';
 import { abbreviateHomePath, stoppedChat, stoppedLabel } from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
-import { chatCallState, EntityIcon } from './EntityIcon';
+import { ActiveSubagentCount, chatCallState, EntityIcon } from './EntityIcon';
 import { RenameChat } from './ManagedControls';
 import { ConfirmItemDelete, deletePermanently } from './TaskLifecycleMenu';
 import { IconButton, ViewHeader } from './ui/ViewHeader';
@@ -160,7 +160,6 @@ export function TaskHeader({
         value && value !== (untitled ? 'New chat' : name) && values.indexOf(value) === i,
     )
     .join(' · ');
-  const activeCountLabel = `${task.active_count} active`;
   return (
     <ViewHeader
       className="sf-task-head"
@@ -250,15 +249,7 @@ export function TaskHeader({
             </span>
           )}
           {!task.archived && task.active_count > 0 && (
-            <span
-              className="sf-running"
-              data-state="active"
-              role="img"
-              title={activeCountLabel}
-              aria-label={activeCountLabel}
-            >
-              {task.active_count}
-            </span>
+            <ActiveSubagentCount count={task.active_count} />
           )}
         </div>
       }

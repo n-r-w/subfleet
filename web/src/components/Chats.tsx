@@ -8,7 +8,7 @@ import { taskPath } from '../state/useReview';
 import { activityStatus, stoppedLabel } from '../utils/format';
 import { ChatListControls } from './ChatListControls';
 import { Chevron } from './Disclosure';
-import { chatCallState, EntityIcon } from './EntityIcon';
+import { ActiveSubagentCount, chatCallState, EntityIcon } from './EntityIcon';
 import { ProjectLifecycleMenu, TaskLifecycleMenu } from './TaskLifecycleMenu';
 import { EntityTiming } from './Timing';
 import { IconButton } from './ui/ViewHeader';
@@ -47,7 +47,6 @@ function Card({
   // Lifecycle states live on the chat icon; keep only Waiting as a pill.
   const showStatus = status === 'Waiting';
   const context = grouped ? undefined : task.project.name;
-  const activeCountLabel = `${task.active_count} active`;
   return (
     <>
       <div className="sf-row">
@@ -63,7 +62,7 @@ function Card({
           <span
             className="sf-chat-dot"
             role="img"
-            data-state={outcome === 'Failed' ? 'failed' : 'active'}
+            data-state={outcome === 'Failed' ? 'failed' : 'Updated'}
             title={outcome}
             aria-label={outcome}
           />
@@ -102,27 +101,17 @@ function Card({
             now={now}
           />
         </span>
-        {task.active_count > 0 && (
-          <span
-            className="sf-pill sf-running"
-            data-state="active"
-            role="img"
-            title={activeCountLabel}
-            aria-label={activeCountLabel}
-          >
-            {task.active_count}
-          </span>
-        )}
+        {task.active_count > 0 && <ActiveSubagentCount count={task.active_count} />}
       </div>
     </>
   );
 }
 
-// Summarize active, failed, and unread completion state across hidden tasks in a project group.
+// Summarize active, failed, and unread update state across hidden tasks in a project group.
 function summarizeHiddenActivity(items: TaskCard[], unseen: Map<string, string>) {
   let activeCount = 0;
   let failedCount = 0;
-  let unreadCompleted = false;
+  let unreadUpdated = false;
   for (const task of items) {
     if (task.active_count > 0) {
       activeCount += task.active_count;
@@ -132,11 +121,11 @@ function summarizeHiddenActivity(items: TaskCard[], unseen: Map<string, string>)
     const outcome = unseen.get(task.id);
     if (task.status === 'failed' || outcome === 'Failed') {
       failedCount += 1;
-    } else if (outcome === 'Completed') {
-      unreadCompleted = true;
+    } else if (outcome === 'Updated') {
+      unreadUpdated = true;
     }
   }
-  return { activeCount, failedCount, unreadCompleted };
+  return { activeCount, failedCount, unreadUpdated };
 }
 
 // Sidebar for the active workspace and Archive.
@@ -237,14 +226,17 @@ export function Chats({
                     {hiddenActivity &&
                       (hiddenActivity.activeCount > 0 ||
                         hiddenActivity.failedCount > 0 ||
-                        hiddenActivity.unreadCompleted) && (
+                        hiddenActivity.unreadUpdated) && (
                         <span className="sf-group-indicators">
                           {hiddenActivity.activeCount > 0 && (
                             <span
-                              className="sf-pill sf-running"
+                              className="sf-pill sf-running-group"
                               data-state="active"
+                              role="img"
                               title={`${hiddenActivity.activeCount} active`}
+                              aria-label={`${hiddenActivity.activeCount} active`}
                             >
+                              <span className="sf-spin-ring" aria-hidden="true" />
                               {hiddenActivity.activeCount}
                             </span>
                           )}
@@ -252,18 +244,20 @@ export function Chats({
                             <span
                               className="sf-pill"
                               data-state="failed"
+                              role="img"
                               title={`${hiddenActivity.failedCount} failed`}
+                              aria-label={`${hiddenActivity.failedCount} failed`}
                             >
                               {hiddenActivity.failedCount}
                             </span>
                           )}
-                          {hiddenActivity.unreadCompleted && hiddenActivity.activeCount === 0 && (
+                          {hiddenActivity.unreadUpdated && (
                             <span
                               className="sf-chat-dot"
                               role="img"
-                              data-state="active"
-                              title="Completed"
-                              aria-label="Completed"
+                              data-state="Updated"
+                              title="Updated"
+                              aria-label="Updated"
                             />
                           )}
                         </span>
@@ -293,29 +287,33 @@ export function Chats({
                   </div>
                 )
               )}
-              {visible.map((task) => (
-                <div className="sf-card-wrap" key={task.id}>
-                  <button
-                    type="button"
-                    className="sf-card"
-                    aria-current={selected === task.id ? 'page' : undefined}
-                    onClick={() => {
-                      void navigate(taskPath(task.id));
-                      onSelect?.();
-                    }}
-                  >
-                    <Card
-                      active={itemHasActiveWork(task)}
-                      now={now}
-                      outcome={unseen.get(task.id)}
-                      task={task}
-                      branch={branch(task.physical_cwd)}
-                      grouped={grouped}
-                    />
-                  </button>
-                  <TaskLifecycleMenu task={task} lifecycle={lifecycle} />
-                </div>
-              ))}
+              {visible.map((task) => {
+                const outcome = unseen.get(task.id);
+                return (
+                  <div className="sf-card-wrap" key={task.id}>
+                    <button
+                      type="button"
+                      className="sf-card"
+                      data-unread={outcome ? 'true' : undefined}
+                      aria-current={selected === task.id ? 'page' : undefined}
+                      onClick={() => {
+                        void navigate(taskPath(task.id));
+                        onSelect?.();
+                      }}
+                    >
+                      <Card
+                        active={itemHasActiveWork(task)}
+                        now={now}
+                        outcome={outcome}
+                        task={task}
+                        branch={branch(task.physical_cwd)}
+                        grouped={grouped}
+                      />
+                    </button>
+                    <TaskLifecycleMenu task={task} lifecycle={lifecycle} />
+                  </div>
+                );
+              })}
               {!closed && extra > 0 && (
                 <Button size="small" type="text" onClick={() => chatList.toggleFull(key)}>
                   {more ? 'Show less' : `Show more (${extra})`}

@@ -52,8 +52,10 @@ describe('Managed composer', () => {
   const starting = {
     ...ready,
     status: 'starting',
+    can_send: false,
     controls: {
       ...controls,
+      can_select_workflow: false,
       queue: [],
       can_queue: false,
       steer: false,
@@ -645,36 +647,50 @@ describe('Managed composer', () => {
     expect(screen.getByText('First')).toBeInTheDocument();
   });
 
-  // Both startup and post-discovery refusal reconcile on SSE and recover text and images.
+  // Both startup and post-discovery refusal of a cold send reconcile on SSE and recover text and images.
   it.each(['ready', 'failed'])('restores a refused starting send in a %s chat', async (status) => {
-    // Arrange a pending startup turn and its authoritative receipt.
+    // Arrange a released chat whose cold send enters starting/preparing before failing or being refused.
     const error = status === 'failed' ? 'Launch timed out' : 'Selected model rejects images';
     const receipt = { task_id: task.id, attempt_id: 12, epoch: 1 };
-    let phase: 'idle' | 'pending' | 'refused' | 'reopened' = 'idle';
+    let phase: 'idle' | 'pending' | 'refused' | 'reopened' | 'ready' = 'idle';
     let sendId: string | undefined;
     const reads: string[] = [];
     peer((path, body) => {
       if (path === 'tasks/orch-alpha') {
         const chat =
-          phase === 'refused'
+          phase === 'idle'
             ? {
                 ...ready,
-                ...receipt,
-                status,
-                error,
-                delivery: 'refused',
-                can_send: status === 'ready',
-                can_open: status === 'failed',
-                controls: { ...starting.controls, models: controls.models, images: undefined },
+                status: 'released',
+                attempt_id: 0,
+                controls: { ...controls, queue: [], can_queue: false },
               }
-            : {
-                ...starting,
-                epoch: phase === 'reopened' ? 2 : 1,
-                attempt_id: phase === 'idle' ? 0 : 12,
-                delivery: phase === 'pending' ? 'preparing' : undefined,
-                can_send: phase !== 'pending',
-                controls: { ...starting.controls, can_queue: phase === 'pending' },
-              };
+            : phase === 'refused'
+              ? {
+                  ...ready,
+                  ...receipt,
+                  status,
+                  error,
+                  delivery: 'refused',
+                  can_send: status === 'ready',
+                  can_open: status === 'failed',
+                  controls: { ...starting.controls, models: controls.models, images: undefined },
+                }
+              : phase === 'ready'
+                ? {
+                    ...ready,
+                    epoch: 2,
+                    attempt_id: 0,
+                    controls: { ...controls, queue: [], can_queue: false },
+                  }
+                : {
+                    ...starting,
+                    epoch: phase === 'reopened' ? 2 : 1,
+                    attempt_id: phase === 'reopened' ? 0 : 12,
+                    delivery: phase === 'pending' ? 'preparing' : undefined,
+                    can_send: false,
+                    controls: { ...starting.controls, can_queue: phase === 'pending' },
+                  };
         return Response.json({ ...managed, chat });
       }
       if (path.endsWith('/messages')) {
@@ -731,13 +747,21 @@ describe('Managed composer', () => {
       expect(screen.getByLabelText('Instruction')).toHaveAttribute('aria-disabled', 'true');
       expect(screen.queryByText(/Images unavailable/)).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Resume chat' }));
+      // Assert reopened idle starting keeps the restored image draft while Send waits for readiness.
+      await waitFor(() =>
+        expect(screen.getByLabelText('Instruction')).toHaveAttribute('aria-disabled', 'false'),
+      );
+      expect(screen.getByRole('button', { name: 'Send ↵' })).toBeDisabled();
+      expect(screen.queryByText(/Images unavailable/)).toBeNull();
+      phase = 'ready';
+      changed();
     } else {
       expect(screen.getByRole('combobox', { name: 'Model' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Send ↵' })).toBeDisabled();
       fireEvent.click(screen.getByRole('button', { name: 'Remove image 1' }));
     }
 
-    // Assert the draft is ready to send again, retaining its image on reopen.
+    // Assert the draft is ready to send again, retaining its image after readiness.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled());
     expect(screen.getByLabelText('Instruction')).toHaveTextContent('First');
     if (status === 'failed')
@@ -1961,170 +1985,233 @@ describe('Managed composer', () => {
     expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/messages'))).toBe(false);
   });
 
-  // Both entry paths show startup progress with the pending turn, then one durable input.
-  it.each(['new', 'released'])(
-    'shows a pending image send and switches to Queue in a %s chat',
-    async (entry) => {
-      // Arrange an idle chat with either provisional host limits or retained released settings.
-      let phase: 'idle' | 'starting' | 'dispatching' | 'ready' = 'idle';
-      const desired = { model: 'Vision', thinking: 'low' };
-      const posts: string[] = [];
-      peer((path, body) => {
-        if (path === 'tasks/orch-alpha') {
-          const taskInfo = { ...managedTask, configuration: 'antigravity' };
-          if (phase === 'idle') {
-            return Response.json({
-              ...managed,
-              task: taskInfo,
-              timeline: [],
-              chat:
-                entry === 'new'
-                  ? starting
-                  : {
-                      ...ready,
-                      status: 'released',
-                      attempt_id: 0,
-                      controls: { ...controls, desired, queue: [], can_queue: false },
-                    },
-            });
-          }
-          if (phase === 'starting') {
-            return Response.json({
-              ...managed,
-              task: taskInfo,
-              timeline: [],
-              chat: {
-                ...starting,
-                attempt_id: 1,
-                delivery: 'preparing',
-                can_send: false,
-                controls: {
-                  ...starting.controls,
-                  can_queue: true,
-                  desired: entry === 'released' ? desired : undefined,
-                },
-              },
-            });
-          }
-          if (phase === 'dispatching') {
-            return Response.json({
-              ...managed,
-              cursor: 10,
-              task: taskInfo,
-              timeline: [
-                {
-                  cursor: 10,
-                  kind: 'input_sent',
-                  created_at: PRIOR_DAY_ISO,
-                  chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'dispatching' },
-                },
-              ],
-              chat: {
-                ...ready,
-                status: 'working',
-                attempt_id: 1,
-                delivery: 'dispatching',
-                can_send: false,
-              },
-            });
-          }
+  // A new starting chat allows drafting and pasting images while keeping Send disabled until models load.
+  it('allows drafting and image paste during initial startup while blocking Send until ready', async () => {
+    // Arrange a newly created starting chat that transitions to ready with models.
+    let phase: 'starting' | 'ready' = 'starting';
+    const posts: string[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') {
+        const taskInfo = { ...managedTask, configuration: 'antigravity' };
+        return Response.json({
+          ...managed,
+          task: taskInfo,
+          timeline: [],
+          chat:
+            phase === 'starting'
+              ? starting
+              : { ...ready, controls: { ...controls, queue: [], can_queue: false } },
+        });
+      }
+      if (path === 'tasks/orch-alpha/messages' && body.operation_id) {
+        posts.push(body.text ?? '');
+        return Response.json(
+          {
+            task_id: task.id,
+            operation_id: body.operation_id,
+            disposition: 'admitted',
+            attempt_id: 1,
+            delivery: 'preparing',
+          },
+          { status: 202 },
+        );
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+
+    // Act: open +, verify Attach images, type a draft, paste a PNG, and press Enter while starting.
+    expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
+    expect(
+      await screen.findByText('Preparing antigravity…', { selector: '.sf-chat-progress > span' }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Attach images' })).toBeVisible(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    typeText(field, 'Draft while starting');
+    await pasteScreenshot(field);
+    fireEvent.keyDown(field, { key: 'Enter' });
+
+    // Assert drafting and image preview work without errors, while Send remains disabled.
+    expect(screen.queryByText(/Images unavailable/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send ↵' })).toBeDisabled();
+    expect(posts).toEqual([]);
+
+    // Act: complete startup with discovered models.
+    phase = 'ready';
+    changed();
+
+    // Assert models appear, Send unlocks, and submitting preserves both text and the pasted image.
+    const fetch = vi.mocked(globalThis.fetch);
+    expect(await screen.findByRole('combobox', { name: 'Model' })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Send ↵' }));
+    await waitFor(() => expect(posts).toEqual(['Draft while starting']));
+    const request = fetch.mock.calls.find(([url]) => String(url).endsWith('/messages'))?.[1];
+    const upload = request?.body;
+    expect(upload instanceof FormData && upload.getAll('images')).toEqual([expect.any(File)]);
+  });
+
+  // Cold-sending from a released chat shows startup progress in the footer without a duplicate Sending pill.
+  it('shows a pending cold send and bottom progress without duplicate Sending badges on the message', async () => {
+    // Arrange a released chat with retained settings that enters starting/preparing on cold Send.
+    let phase: 'idle' | 'starting' | 'dispatching' | 'ready' = 'idle';
+    const desired = { model: 'Vision', thinking: 'low' };
+    const posts: string[] = [];
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha') {
+        const taskInfo = { ...managedTask, configuration: 'antigravity' };
+        if (phase === 'idle') {
           return Response.json({
             ...managed,
-            cursor: 11,
+            task: taskInfo,
+            timeline: [],
+            chat: {
+              ...ready,
+              status: 'released',
+              attempt_id: 0,
+              controls: { ...controls, desired, queue: [], can_queue: false },
+            },
+          });
+        }
+        if (phase === 'starting') {
+          return Response.json({
+            ...managed,
+            task: taskInfo,
+            timeline: [],
+            chat: {
+              ...starting,
+              attempt_id: 1,
+              delivery: 'preparing',
+              can_send: false,
+              controls: {
+                ...starting.controls,
+                can_queue: true,
+                desired,
+              },
+            },
+          });
+        }
+        if (phase === 'dispatching') {
+          return Response.json({
+            ...managed,
+            cursor: 10,
             task: taskInfo,
             timeline: [
               {
                 cursor: 10,
                 kind: 'input_sent',
                 created_at: PRIOR_DAY_ISO,
-                chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'acknowledged' },
+                chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'dispatching' },
               },
             ],
-            chat: { ...ready, status: 'ready', attempt_id: 1, delivery: 'acknowledged' },
+            chat: {
+              ...ready,
+              status: 'working',
+              attempt_id: 1,
+              delivery: 'dispatching',
+              can_send: false,
+            },
           });
         }
-        if (path.startsWith('operations/'))
-          return Response.json({ task_id: task.id, attempt_id: 1, disposition: 'admitted' });
-        if (path === 'tasks/orch-alpha/messages' && body.operation_id) {
-          posts.push(body.text ?? '');
-          phase = 'starting';
-          return Response.json(
+        return Response.json({
+          ...managed,
+          cursor: 11,
+          task: taskInfo,
+          timeline: [
             {
-              task_id: task.id,
-              operation_id: body.operation_id,
-              disposition: 'admitted',
-              attempt_id: 1,
-              delivery: 'preparing',
+              cursor: 10,
+              kind: 'input_sent',
+              created_at: PRIOR_DAY_ISO,
+              chat: { attempt_id: 1, text: 'Ping cold chat', delivery: 'acknowledged' },
             },
-            { status: 202 },
-          );
-        }
-      });
-      const fetch = vi.mocked(globalThis.fetch);
-      localStorage.setItem('subfleet:sending', 'steer');
-      browse('/tasks/orch-alpha');
-      await connect();
-      const field = await screen.findByLabelText('Instruction');
+          ],
+          chat: { ...ready, status: 'ready', attempt_id: 1, delivery: 'acknowledged' },
+        });
+      }
+      if (path.startsWith('operations/'))
+        return Response.json({ task_id: task.id, attempt_id: 1, disposition: 'admitted' });
+      if (path === 'tasks/orch-alpha/messages' && body.operation_id) {
+        posts.push(body.text ?? '');
+        phase = 'starting';
+        return Response.json(
+          {
+            task_id: task.id,
+            operation_id: body.operation_id,
+            disposition: 'admitted',
+            attempt_id: 1,
+            delivery: 'preparing',
+          },
+          { status: 202 },
+        );
+      }
+    });
+    const fetch = vi.mocked(globalThis.fetch);
+    localStorage.setItem('subfleet:sending', 'steer');
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
 
-      // Act: verify the picker is offered, then paste and send a screenshot.
-      if (entry === 'new') expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-      await waitFor(() =>
-        expect(screen.getByRole('menuitem', { name: 'Attach images' })).toBeVisible(),
-      );
-      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-      typeText(field, 'Ping cold chat');
-      await pasteScreenshot(field);
-      expect(screen.queryByText(/Images unavailable/)).toBeNull();
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled());
-      fireEvent.click(screen.getByRole('button', { name: 'Send ↵' }));
+    // Act: verify the picker is offered, then paste and send a screenshot.
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Attach images' })).toBeVisible(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    typeText(field, 'Ping cold chat');
+    await pasteScreenshot(field);
+    expect(screen.queryByText(/Images unavailable/)).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Send ↵' }));
 
-      // Assert the pending message bubble and startup progress appear before input_sent arrives.
-      expect(
-        await screen.findByText('Preparing antigravity…', { selector: '.sf-chat-progress > span' }),
-      ).toBeVisible();
-      expect(screen.queryByText('Preparing chat…')).toBeNull();
-      expect(
-        screen.queryByText('Starting…', { selector: '.sf-task-head .sf-view-header-actions *' }),
-      ).toBeNull();
-      const queue = await screen.findByRole('button', { name: 'Queue ↵' });
-      expect(posts).toEqual(['Ping cold chat']);
-      const request = fetch.mock.calls.find(([url]) => String(url).endsWith('/messages'))?.[1];
-      expect(request?.method).toBe('POST');
-      const upload = request?.body;
-      expect(upload instanceof FormData && upload.getAll('images')).toEqual([expect.any(File)]);
-      const message = (await screen.findByText('Ping cold chat', { selector: 'pre' })).closest(
-        '.sf-message',
-      );
-      expect(message).not.toBeNull();
-      expect(
-        await within(message as HTMLElement).findByRole('img', { name: 'Attachment 1' }),
-      ).toBeVisible();
-      expect(screen.getByText('Sending', { exact: true })).toBeVisible();
+    // Assert the pending message bubble and startup progress appear without a duplicate Sending pill.
+    expect(
+      await screen.findByText('Preparing antigravity…', { selector: '.sf-chat-progress > span' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Preparing chat…')).toBeNull();
+    expect(
+      screen.queryByText('Starting…', { selector: '.sf-task-head .sf-view-header-actions *' }),
+    ).toBeNull();
+    const queue = await screen.findByRole('button', { name: 'Queue ↵' });
+    expect(posts).toEqual(['Ping cold chat']);
+    const request = fetch.mock.calls.find(([url]) => String(url).endsWith('/messages'))?.[1];
+    expect(request?.method).toBe('POST');
+    const upload = request?.body;
+    expect(upload instanceof FormData && upload.getAll('images')).toEqual([expect.any(File)]);
+    const message = (await screen.findByText('Ping cold chat', { selector: 'pre' })).closest(
+      '.sf-message',
+    );
+    expect(message).not.toBeNull();
+    expect(
+      await within(message as HTMLElement).findByRole('img', { name: 'Attachment 1' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Sending', { exact: true })).toBeNull();
+    expect(screen.getAllByText('Ping cold chat')).toHaveLength(1);
+    expect(queue).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Steer ↵' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
+    expect(screen.getByText('Vision · low')).toHaveClass('sf-settings-static');
+
+    // Act: transition to working/dispatching with the durable input_sent row.
+    phase = 'dispatching';
+    changed();
+
+    // Assert progress updates to Sending to antigravity… without adding a Sending pill on the bubble.
+    await waitFor(() => {
+      expect(screen.getByText('Sending to antigravity…')).toBeVisible();
       expect(screen.getAllByText('Ping cold chat')).toHaveLength(1);
-      expect(queue).toBeDisabled();
-      expect(screen.queryByRole('button', { name: 'Steer ↵' })).toBeNull();
-      expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
-      if (entry === 'released')
-        expect(screen.getByText('Vision · low')).toHaveClass('sf-settings-static');
+    });
+    expect(screen.queryByText('Sending', { exact: true })).toBeNull();
 
-      // Act: transition to working/dispatching with the durable input_sent row.
-      phase = 'dispatching';
-      changed();
+    // Act: settle back to ready.
+    phase = 'ready';
+    changed();
 
-      // Assert the message is not duplicated and progress updates to Sending to antigravity….
-      await waitFor(() => {
-        expect(screen.getByText('Sending to antigravity…')).toBeVisible();
-        expect(screen.getAllByText('Ping cold chat')).toHaveLength(1);
-      });
-
-      // Act: settle back to ready.
-      phase = 'ready';
-      changed();
-
-      // Assert the progress indicator disappears once settled.
-      await waitFor(() => expect(screen.queryByText('Sending to antigravity…')).toBeNull());
-      expect(screen.queryByText('Preparing antigravity…')).toBeNull();
-    },
-  );
+    // Assert the progress indicator disappears once settled.
+    await waitFor(() => expect(screen.queryByText('Sending to antigravity…')).toBeNull());
+    expect(screen.queryByText('Preparing antigravity…')).toBeNull();
+  });
 });

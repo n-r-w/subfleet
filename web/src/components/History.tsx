@@ -315,19 +315,16 @@ function ActivityItem({
     );
   }
   const finished = kind === 'turn_finished' && !answer;
+  // User bubbles show badges only for non-delivered or uncertain delivery exceptions.
   const promptStatus =
-    prompt && (steer || chat.delivery !== 'acknowledged')
-      ? steer
-        ? 'Steered'
-        : chat.delivery === 'canceled'
-          ? 'Canceled'
-          : chat.delivery === 'refused'
-            ? 'Not delivered'
-            : chat.delivery === 'uncertain'
-              ? 'Delivery uncertain'
-              : chat.delivery === 'dispatching'
-                ? 'Sending'
-                : 'Pending'
+    prompt && chat.delivery
+      ? chat.delivery === 'canceled'
+        ? { label: 'Canceled', state: undefined }
+        : chat.delivery === 'refused'
+          ? { label: 'Not delivered', state: 'failed' }
+          : chat.delivery === 'uncertain'
+            ? { label: 'Delivery uncertain', state: 'uncertain' }
+            : undefined
       : undefined;
   const inlineOutcome =
     !finished && !(answer && row.outcome === 'completed') ? row.outcome : undefined;
@@ -355,7 +352,11 @@ function ActivityItem({
             )}
         </div>
         <div className="sf-message-meta">
-          {promptStatus && <span className="sf-pill">{promptStatus}</span>}
+          {promptStatus && (
+            <span className="sf-pill" data-state={promptStatus.state}>
+              {promptStatus.label}
+            </span>
+          )}
           {inlineOutcome && <b data-state={inlineOutcome}>{outcomeLabel(inlineOutcome)}</b>}
           <OperationTiming
             timestamp={row.created_at}
@@ -468,9 +469,6 @@ export function LiveActivityFooter({
           <Attachments task={taskId} images={pendingMessage.images} />
         )}
         {pendingMessage.text && <pre className="sf-plain-text">{pendingMessage.text}</pre>}
-      </div>
-      <div className="sf-message-meta">
-        <span className="sf-pill">Sending</span>
       </div>
     </article>
   );

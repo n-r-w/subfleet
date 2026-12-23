@@ -241,7 +241,8 @@
 [data-entity="workflow"] {
   color: var(--sf-entity-workflow);
 }
-[data-state="Waiting"] {
+[data-state="Waiting"],
+[data-state="uncertain"] {
   color: light-dark(#946000, #eab650);
 }
 [data-state="stopped"],

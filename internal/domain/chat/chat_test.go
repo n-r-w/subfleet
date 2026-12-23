@@ -193,7 +193,7 @@ func TestSendReadiness(t *testing.T) {
 		{Released, false, false, false, true, false},
 		{Released, true, false, false, false, false},
 		{Failed, false, false, false, false, false},
-		{Starting, false, false, false, true, false},
+		{Starting, false, false, false, false, false},
 		{Starting, true, false, false, false, false},
 		{Working, false, false, false, false, false},
 		{Working, false, true, false, false, false},
@@ -229,14 +229,14 @@ func TestSendReadiness(t *testing.T) {
 		selected := s.Select(req)
 		_, claimed := s.Claim(true)
 
-		// Assert an explicit resume can reopen, but an active turn must finish before claiming.
+		// Assert an explicit resume can reopen, but an active turn or startup must finish before claiming.
 		require.Equal(t, tc.send, send, tc)
 		require.Equal(t, tc.send, s.CanSelectWorkflow(), tc)
 		require.Equal(t, tc.idle, idle, tc)
-		require.Equal(t, tc.send && tc.status != Starting, resume, tc)
+		require.Equal(t, tc.send, resume, tc)
 		require.Equal(t, tc.status == Working && !tc.stopping, s.CanQueue(), tc)
 		require.Equal(t, tc.send || tc.status == Working && !tc.stopping, selected, tc)
-		require.Equal(t, tc.send && tc.status != Starting, claimed, tc)
+		require.Equal(t, tc.send, claimed, tc)
 	}
 }
 

@@ -952,10 +952,19 @@ describe('Managed workbench', () => {
     expect(screen.queryByText('Partial')).toBeNull();
   });
 
-  it('shows exceptional delivery and answer states without routine success badges', async () => {
-    // Arrange ongoing text and terminal replies carrying their own outcomes.
+  // Verifies user prompts render only delivery-exception badges with semantic states while replies mark partial states.
+  it('shows exceptional delivery and answer states without routine or in-flight prompt badges', async () => {
+    // Arrange ongoing text, prompt deliveries (including dispatching and steered), and terminal replies.
     const timeline = [
-      ...[undefined, 'canceled', 'refused', 'uncertain', 'acknowledged'].map((delivery, index) => {
+      ...[
+        undefined,
+        'preparing',
+        'dispatching',
+        'canceled',
+        'refused',
+        'uncertain',
+        'acknowledged',
+      ].map((delivery, index) => {
         const row = activity(
           index + 1,
           'input_sent',
@@ -966,16 +975,16 @@ describe('Managed workbench', () => {
         );
         return { ...row, chat: { ...row.chat, delivery } };
       }),
-      activity(6, 'turn_steered', 'Correction', false, 6),
-      activity(7, 'text', 'In progress', false, 7),
-      activity(8, 'text', 'Interrupted draft', true, 7, 'draft'),
+      activity(8, 'turn_steered', 'Correction', false, 8),
+      activity(9, 'text', 'In progress', false, 9),
+      activity(10, 'text', 'Interrupted draft', true, 9, 'draft'),
       {
-        ...activity(9, 'turn_finished', '', false, 7, ''),
-        chat: { attempt_id: 7, item_id: '', interrupted_answer_id: 'draft' },
+        ...activity(11, 'turn_finished', '', false, 9, ''),
+        chat: { attempt_id: 9, item_id: '', interrupted_answer_id: 'draft' },
         outcome: 'stopped',
       },
       ...['failed', 'stopped', 'completed'].map((outcome, index) => ({
-        ...activity(index + 10, 'turn_finished', `Reply ${index}`, false, index + 8),
+        ...activity(index + 12, 'turn_finished', `Reply ${index}`, false, index + 10),
         outcome,
       })),
     ];
@@ -986,7 +995,7 @@ describe('Managed workbench', () => {
     browse('/tasks/orch-alpha');
     await connect();
 
-    // Assert that only the stopped and failed replies are partial.
+    // Assert that only the stopped and failed replies are partial, and prompt bubbles show only failure badges.
     await waitFor(() => expect(screen.getByText('Reply 2')).toBeVisible());
     expect(
       screen.getAllByText('Partial').map((badge) => badge.closest('article')?.textContent),
@@ -995,19 +1004,18 @@ describe('Managed workbench', () => {
       expect.stringContaining('Reply 0'),
       expect.stringContaining('Reply 1'),
     ]);
-    for (const state of [
-      'Pending',
-      'Canceled',
-      'Not delivered',
-      'Delivery uncertain',
-      'Steered',
-      'failed',
-    ])
+    for (const state of ['Canceled', 'Not delivered', 'Delivery uncertain', 'failed'])
       expect(screen.getByText(state)).toBeVisible();
+    expect(screen.getByText('Not delivered')).toHaveAttribute('data-state', 'failed');
+    expect(screen.getByText('Delivery uncertain')).toHaveAttribute('data-state', 'uncertain');
+    expect(screen.getByText('Canceled')).not.toHaveAttribute('data-state');
+    for (const omitted of ['Pending', 'Sending', 'Steered'])
+      expect(screen.queryByText(omitted)).toBeNull();
     expect(
       within(screen.getByText('Reply 1').closest('article') as HTMLElement).getByText('Stopped'),
     ).toBeVisible();
-    expect(screen.getByText('Request 4')).toBeVisible();
+    expect(screen.getByText('Request 6')).toBeVisible();
+    expect(screen.getByText('Correction')).toBeVisible();
     expect(screen.queryByText('Accepted')).toBeNull();
     expect(screen.queryByText('completed')).toBeNull();
   });

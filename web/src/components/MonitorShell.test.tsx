@@ -834,7 +834,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     ];
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
-      if (url.includes('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.includes('/outcomes')) return Response.json({ outcomes: [{ id: 't-7', cursor: 5 }] });
       if (url.includes('/tasks/t-1')) return Response.json(detail);
       return Response.json({
         ...page,
@@ -845,28 +845,38 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       });
     });
 
-    // Act by opening the project list while expanded with 1 hidden working task under Show more.
+    // Act by opening the project list while expanded with 1 hidden working+updated task under Show more.
     browse('/tasks/t-1');
     const toggle = await screen.findByRole('button', { name: /alpha-repo 7/ });
 
-    // Assert only the hidden working task is counted while expanded.
-    expect(within(toggle).getByTitle('1 active')).toHaveTextContent('1');
+    // Assert only the hidden task's active count and Updated unread dot appear while expanded.
+    expect(within(toggle).getByRole('img', { name: '1 active' })).toHaveTextContent('1');
+    expect(within(toggle).getByRole('img', { name: 'Updated' })).toHaveAttribute(
+      'data-state',
+      'Updated',
+    );
     expect(within(toggle).queryByTitle(/failed/i)).toBeNull();
     const cardCount = screen.getByTitle('2 active');
     expect(cardCount).toHaveTextContent(/^2$/);
     expect(cardCount).toHaveAttribute('aria-label', '2 active');
+    expect(cardCount.querySelector('[data-entity="subagent"]')).not.toBeNull();
 
     // Act by expanding Show more so all 7 tasks are visible.
     fireEvent.click(screen.getByText('Show more (1)'));
     expect(within(toggle).queryByTitle(/active/i)).toBeNull();
     expect(within(toggle).queryByTitle(/failed/i)).toBeNull();
+    expect(within(toggle).queryByRole('img', { name: 'Updated' })).toBeNull();
 
     // Act by collapsing the project so all 7 tasks are hidden.
     fireEvent.click(toggle);
 
-    // Assert combined active (2 + 1 = 3) and failed (1) indicators appear on the collapsed header.
-    expect(within(toggle).getByTitle('3 active')).toHaveTextContent('3');
-    expect(within(toggle).getByTitle('1 failed')).toHaveTextContent('1');
+    // Assert combined active (2 + 1 = 3), failed (1), and Updated unread indicators appear on the collapsed header.
+    expect(within(toggle).getByRole('img', { name: '3 active' })).toHaveTextContent('3');
+    expect(within(toggle).getByRole('img', { name: '1 failed' })).toHaveTextContent('1');
+    expect(within(toggle).getByRole('img', { name: 'Updated' })).toHaveAttribute(
+      'data-state',
+      'Updated',
+    );
   });
 
   // Active subagent count sits right-aligned on the timing row so cards avoid an extra metadata row.
@@ -1812,7 +1822,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     first.unmount();
     cursor++;
     browse();
-    expect(await screen.findByRole('button', { name: /Updated/ })).toBeVisible();
+    const updatedCard = await screen.findByRole('button', { name: /Updated/ });
+    expect(updatedCard).toBeVisible();
+    expect(within(updatedCard).getByRole('img', { name: 'Updated' })).toHaveAttribute(
+      'data-state',
+      'Updated',
+    );
     localStorage.clear();
   });
 

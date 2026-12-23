@@ -401,10 +401,14 @@ func checkManagedTurn(t *testing.T, scenario string) {
 		return
 	}
 	if scenario == "prepare" {
-		// Assert failed launch preserves the initial run and can be retried without input.
+		// Assert failed launch records a failed operation receipt, preserves the initial run, and can be retried.
 		watch(0, "failed")
 		before := snapshot()
 		require.Contains(t, *before.Chat.Error, "fixture unavailable")
+		launch, e := client.GetOperationWithResponse(ctx, "launch")
+		require.NoError(t, e)
+		require.NotNil(t, launch.JSON200)
+		require.Equal(t, "failed", launch.JSON200.Disposition)
 		retry, e := client.OpenTaskWithResponse(ctx, id, operator.WebIntent{OperationId: "retry"})
 		require.NoError(t, e)
 		require.NotNil(t, retry.JSON202)
