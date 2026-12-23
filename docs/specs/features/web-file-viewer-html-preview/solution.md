@@ -121,20 +121,10 @@ All HTML preview rendering logic, preview URL construction, and preview-specific
   - Export the existing `fileUrl(token: string)` helper so inspection, content, and preview share one canonical file URL prefix and token encoding without duplicating the path literal.
 - **`web/src/components/fileviewer/HtmlPreview.css`** (imported only by `HtmlPreview.tsx`):
   - `.sf-viewer-body-frame { overflow: hidden; display: flex; flex-direction: column; }`
-  - `.sf-html-preview { flex: 1; width: 100%; height: 100%; border: 0; display: block; background: #ffffff; color-scheme: light; }`
+  - `.sf-html-preview` keeps full layout size with `color-scheme: light; opacity: 0;` until loaded so dark themes do not flash a blank white canvas while `/preview` fetches and parses; `.sf-html-preview[data-ready="true"]` applies `background: #ffffff; opacity: 1;` so unstyled HTML remains legible once painted.
 - **`web/src/components/fileviewer/HtmlPreview.tsx`** (deferred module imported only by `FileViewerHeader.tsx` and `FileViewerBody.tsx`):
   - Exports `buildFilePreviewUrl(token: string): string` returning `` `${fileUrl(token)}/preview` ``.
-  - Exports `HtmlPreviewFrame` rendering:
-    ```tsx
-    <iframe
-      key={token}
-      className="sf-html-preview"
-      title={name}
-      src={buildFilePreviewUrl(token)}
-      sandbox="allow-scripts"
-      referrerPolicy="no-referrer"
-    />
-    ```
+  - Exports `HtmlPreviewFrame` rendering `<iframe key={token} className="sf-html-preview" data-ready={...} title={name} src={buildFilePreviewUrl(token)} sandbox="allow-scripts" referrerPolicy="no-referrer" />`, flipping `data-ready` to `"true"` on `onLoad` or a 400 ms fallback timer (resetting automatically if `token` changes).
 - **`web/src/components/fileviewer/FileViewerHeader.css`** (deferred stylesheet imported only by `FileViewerHeader.tsx`):
   - Keeps `.sf-viewer-size` single-line (`white-space: nowrap; flex-shrink: 0;`) and hides it below `480px` container width (`@container (max-width: 480px)`), while styling `.sf-line-chip` as a distinct `22px` interactive chip across rest, hover, focus-visible, and narrow (`<= 640px`) states without modifying eager `web/src/styles.css`.
 - **`web/src/components/fileviewer/FileViewerHeader.tsx`:**
