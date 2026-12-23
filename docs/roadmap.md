@@ -134,13 +134,13 @@ Replace the jumping native viewport scrollbar on paginated Web Workbench streams
 1. Extend `GetTask` and `GetSessionDetail` pagination responses with lightweight index-backed position counts (records before, within, and after the returned window without scanning `payload_json` or projecting unloaded pages).
 2. Hide the native stream scrollbar (`scrollbar-width: none`) and render a slim custom overlay scrollbar/scrubber whose thumb tracks overall history position smoothly across page prepends/appends without jumping or abruptly shrinking, optionally supporting click/drag seeking to arbitrary history positions.
 
-## RM30[planned]: Sandboxed HTML preview in the File Viewer
+## RM30[implemented]: Sandboxed HTML preview in the File Viewer
 
-Add live rendered HTML preview to the Subfleet File Viewer (`RM10`) so local and remote operators can inspect interactive UI mockups and standalone HTML diagrams or reports directly in the browser without downloading each revision or running ad-hoc HTTP servers:
-1. Add a `Preview / Raw` mode switch for `.html` files in the File Viewer drawer and dedicated file tab (opening in `Raw` when a line reference `#L...` is present, matching Markdown behavior), plus safe separate-tab rendered preview while keeping raw copy and attachment downloads (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`).
-2. Isolate rendered HTML strictly from the Subfleet Web UI origin and arbitrary network/LAN targets using an opaque-origin sandbox (`sandbox="allow-scripts"` strictly without `allow-same-origin`, preserving `RM10` `NRQ.01`) and a restrictive preview Content-Security-Policy with `connect-src 'none'`, inline styles/scripts and `data:` images, and a default narrow allowlist of standard public CDNs (`cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`, `esm.sh`, `fonts.googleapis.com`, `fonts.gstatic.com`) so both offline self-contained UI mockups and CDN-backed Mermaid/Chart.js visuals work out of the box.
+The File Viewer (`RM10`) opens UTF-8 `.html` and `.htm` files up to 2 MiB as live previews in the drawer and dedicated file tab. **Preview | Raw** switches between the rendered page and syntax-highlighted source. Line references open in **Raw**, and the dedicated file tab can open the rendered page on its own. Copy uses the raw source, and downloads remain attachments.
 
-See [problem.md](specs/features/web-file-viewer-html-preview/problem.md).
+Rendered pages run in an opaque-origin sandbox isolated from the Subfleet Web UI. Inline scripts and external resources such as CDN libraries are allowed; sibling files on the host are not served as preview assets.
+
+See [problem.md](specs/features/web-file-viewer-html-preview/problem.md), [terms.md](specs/features/web-file-viewer-html-preview/terms.md), [prd.md](specs/features/web-file-viewer-html-preview/prd.md), [solution.md](specs/features/web-file-viewer-html-preview/solution.md), [mockup.html](specs/features/web-file-viewer-html-preview/mockup.html), and [plan.md](specs/features/web-file-viewer-html-preview/plan.md).
 
 ## RM31[planned]: Web Workbench chat work stages and 2D workspace board
 

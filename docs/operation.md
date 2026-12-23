@@ -350,7 +350,9 @@ A name in the picker does not verify the installation. These integrations have b
 
 #### Review a task
 
-Use **Activity** to follow workflows and nested sessions. Open a session to compare its instructions and replies with the actions in the chat. A wait can expire while the work continues. Copy an individual message to preserve its Markdown, or open linked files for inspection.
+Use **Activity** to follow workflows and nested sessions. Open a session to compare its instructions and replies with the actions in the chat. A wait can expire while the work continues. Copy an individual message to preserve its Markdown, or open linked files in the File Viewer.
+
+The File Viewer previews Markdown, source code, images, and sandboxed HTML, and can open PDFs in a new tab. For HTML, use **Preview** to interact with the rendered page and **Raw** to read its source. Links to specific lines open in **Raw**. To see the rendered page on its own, open the file in a new tab and choose **Open rendered page in new tab**.
 
 In **Changes**, check the workspace path and branch before opening a diff. Review staged, unstaged and untracked files separately. A shared checkout includes everyone's edits; switch to a separate worktree to inspect it. Changes shows current Git state, not authorship or a saved snapshot. An unavailable preview does not mean the checkout is clean.
 

@@ -6,8 +6,8 @@ import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { renderSafeMarkdown } from '../../markdown/render';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
 import { CodeViewer } from './CodeViewer';
-import { Download, formatSize, type MarkdownMode } from './FileViewerHeader';
-
+import { Download, formatSize, type PreviewMode } from './FileViewerHeader';
+import { HtmlPreviewFrame } from './HtmlPreview';
 import { type FileTarget, isPlainClick, parseFileViewerRoute } from './linkText';
 
 const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
@@ -19,13 +19,26 @@ const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
   unreachable: 'Daemon unreachable',
 };
 
+// Minimum wait before an HTML refresh shows a spinner, in milliseconds.
+const previewSpinnerDelay = 150;
+
+// Inspection state and navigation inputs for the viewer body.
 interface BodyProps {
+  // Previously or currently inspected file.
   file?: WebFileResponse;
+  // Current inspection failure, which takes precedence over stale data.
   error: Error | null;
+  // Whether the viewer is open in its own tab.
   standalone: boolean;
-  mode: MarkdownMode;
+  // Active presentation mode.
+  mode: PreviewMode;
+  // Whether switching to HTML Preview is waiting for fresh inspection.
+  refreshingPreview: boolean;
+  // First line of the optional source locator.
   lineStart?: number;
+  // Inclusive last line of the optional source range.
   lineEnd?: number;
+  // Changes when the user explicitly jumps to the referenced lines.
   scrollNonce: number;
   onDownloadFailure: () => void;
   onNavigateFile: (target: FileTarget) => void;
@@ -87,11 +100,13 @@ function ImagePreview({ file }: { file: WebFileResponse }) {
   );
 }
 
+// Displays the applicable preview, raw source, or inspection fallback.
 export function FileViewerBody({
   file,
   error,
   standalone,
   mode,
+  refreshingPreview,
   lineStart,
   lineEnd,
   scrollNonce,
@@ -130,7 +145,17 @@ export function FileViewerBody({
   if (kind === 'markdown' && mode === 'preview') {
     return <MarkdownPreview file={file} onNavigateFile={onNavigateFile} />;
   }
-  if (kind === 'text' || kind === 'markdown') {
+  if (kind === 'html' && mode === 'preview') {
+    // Do not fetch a frame using the old grant while inspection is pending.
+    return refreshingPreview ? (
+      <div className="sf-empty-pad">
+        <Spin delay={previewSpinnerDelay} />
+      </div>
+    ) : (
+      <HtmlPreviewFrame token={file.token} name={file.name} />
+    );
+  }
+  if (kind === 'text' || kind === 'markdown' || kind === 'html') {
     return (
       <CodeViewer
         text={file.text ?? ''}

@@ -422,7 +422,8 @@ export function fetchAvailableFiles(tokens: string[], signal: AbortSignal) {
   });
 }
 
-function fileUrl(token: string) {
+// Builds the shared file endpoint base with the grant encoded as one path segment.
+export function fileUrl(token: string) {
   return `/api/v1/web/files/${encodeURIComponent(token)}`;
 }
 

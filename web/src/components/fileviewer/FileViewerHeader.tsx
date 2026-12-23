@@ -7,23 +7,37 @@ import { abbreviateHomePath } from '../../utils/format';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { useCopyText } from '../useCopyText';
 import { FileViewerReturn } from './FileViewerReturn';
+import { buildFilePreviewUrl } from './HtmlPreview';
 import { isPlainClick } from './linkText';
 
 // Labels shared by file utilities and lightweight viewer states.
 const downloadLabel = 'Download';
 const copyLabel = 'Copy';
 const openLabel = 'Open in new tab';
+const openRenderedLabel = 'Open rendered page in new tab';
+const previewLabel = 'Preview';
+const rawLabel = 'Raw';
 const jumpLabel = 'Jump to line';
 const fileTitle = 'File viewer';
 
-export type MarkdownMode = 'preview' | 'raw';
+// Presentation modes for files with both rendered and raw views.
+export type PreviewMode = 'preview' | 'raw';
+
+// File identity, rendering state, and actions for the viewer toolbar.
 interface HeaderProps {
+  // Successfully inspected file metadata and source.
   file?: WebFileResponse;
+  // Failed inspection details used to retain the file's context.
   error?: WebFileApiError;
+  // First line of the optional source locator.
   lineStart?: number;
+  // Inclusive last line of the optional source range.
   lineEnd?: number;
-  mode: MarkdownMode;
-  onModeChange: (mode: MarkdownMode) => void;
+  // Whether this viewer is already open in its own tab.
+  standalone: boolean;
+  // Active presentation mode.
+  mode: PreviewMode;
+  onModeChange: (mode: PreviewMode) => void;
   onJump: () => void;
   onDownloadFailure: () => void;
   onBack?: () => void;
@@ -87,6 +101,7 @@ export function FileViewerHeader({
   error,
   lineStart,
   lineEnd,
+  standalone,
   mode,
   onModeChange,
   onJump,
@@ -103,8 +118,10 @@ export function FileViewerHeader({
   };
   const path = file?.path ?? error?.path;
   const origin = file?.origin ?? error?.origin;
-  const markdown = file?.preview_kind === 'markdown';
-  const copyable = file?.preview_kind === 'text' || markdown;
+  const html = file?.preview_kind === 'html';
+  const switchable = file?.preview_kind === 'markdown' || html;
+  const copyable = file?.preview_kind === 'text' || switchable;
+  const openRendered = standalone && html;
   const label = lineStart ? `L${lineStart}${lineEnd ? `-${lineEnd}` : ''}` : '';
   const name = file?.name ?? path?.split('/').pop() ?? fileTitle;
   return (
@@ -140,15 +157,15 @@ export function FileViewerHeader({
         tools={
           file && (
             <>
-              {markdown ? (
-                <Segmented<MarkdownMode>
+              {switchable ? (
+                <Segmented<PreviewMode>
                   className="sf-viewer-mode"
                   size="small"
                   value={mode}
                   onChange={onModeChange}
                   options={[
-                    { label: 'Preview', value: 'preview' },
-                    { label: 'Raw', value: 'raw' },
+                    { label: previewLabel, value: 'preview' },
+                    { label: rawLabel, value: 'raw' },
                   ]}
                 />
               ) : null}
@@ -165,13 +182,15 @@ export function FileViewerHeader({
                   <Download compact token={file.token} onFailure={onDownloadFailure} />
                   <IconButton
                     icon={<ExportOutlined />}
-                    label={openLabel}
+                    label={openRendered ? openRenderedLabel : openLabel}
                     target="_blank"
                     rel="noopener noreferrer"
                     href={
                       file.preview_kind === 'pdf'
                         ? buildFileContentUrl(file.token, false)
-                        : buildFileViewerRoute(file.token, lineStart, lineEnd)
+                        : openRendered
+                          ? buildFilePreviewUrl(file.token)
+                          : buildFileViewerRoute(file.token, lineStart, lineEnd)
                     }
                   />
                 </>

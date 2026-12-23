@@ -5,13 +5,23 @@ import {
   buildWebStreamUrl,
   fetchTasks,
   fetchWebFile,
+  fileUrl,
   listDirectories,
   WebFileApiError,
 } from './client';
 
 describe('API URL builders', () => {
+  // File endpoints and viewer routes encode the same opaque grant.
   it('encodes grants as one path segment and keeps locators out of content requests', () => {
-    expect(buildFileViewerRoute('a/b')).toBe('/files/a%2Fb');
+    // Arrange a grant containing a path separator.
+    const token = 'a/b';
+
+    // Act by constructing the reusable endpoint base for the grant.
+    const base = fileUrl(token);
+
+    // Assert the grant stays in one segment and the endpoint has no viewer locator.
+    expect(base).toBe('/api/v1/web/files/a%2Fb');
+    expect(buildFileViewerRoute(token)).toBe('/files/a%2Fb');
     expect(buildFileViewerRoute('abc', 2)).toBe('/files/abc#L2');
     expect(buildFileViewerRoute('abc', 2, 5)).toBe('/files/abc#L2-L5');
     expect(buildFileContentUrl('a/b', false)).toBe('/api/v1/web/files/a%2Fb/content');

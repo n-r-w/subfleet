@@ -144,6 +144,6 @@ No technical supplement needed; technical design choices are documented in [solu
 
 - [problem.md](problem.md) - Problem statement and boundaries for RM30.
 - [mockup.html](mockup.html) - Conceptual UI mockup covering drawer, standalone tab, narrow LAN viewport, and fallback states.
-- [docs/roadmap.md](../../../roadmap.md#rm30planned-sandboxed-html-preview-in-the-file-viewer) - Roadmap entry RM30.
+- [docs/roadmap.md](../../../roadmap.md#rm30implemented-sandboxed-html-preview-in-the-file-viewer) - Roadmap entry RM30.
 - [docs/specs/features/web-monitor-file-viewer/prd.md](../web-monitor-file-viewer/prd.md) - Base File Viewer requirements (`RM10`, including `NRQ.01` and `NRQ.02`).
 - [docs/guidelines/ui-controls-and-navigation.md](../../../guidelines/ui-controls-and-navigation.md) - Header anatomy, quiet chrome controls, and accessibility rules.

@@ -1,20 +1,28 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { App as AntApp } from 'antd';
 import { MemoryRouter } from 'react-router';
-import { expect, it, vi } from 'vitest';
-import type { TranscriptEntry, WebSessionDetail } from '../../api/types';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  TranscriptEntry,
+  TranscriptFileLink,
+  WebFileResponse,
+  WebSessionDetail,
+} from '../../api/types';
 import { createSessionDetailCache } from '../../state/sessionCache';
 import { useReview } from '../../state/useReview';
 import { transcriptHistory } from '../../test/transcript';
 import { FileViewerDrawer } from './FileViewerDrawer';
 
-const moduleLoads = vi.hoisted(() => ({ count: 0, fail: true }));
-vi.mock('./FileViewer', () => {
+const moduleLoads = vi.hoisted(() => ({ count: 0, fail: true, real: false }));
+vi.mock('./FileViewer', async (importOriginal) => {
   moduleLoads.count++;
+  const { FileViewer } = await importOriginal<typeof import('./FileViewer')>();
   return {
-    FileViewer: ({ token }: { token: string }) => {
+    FileViewer: (props: Parameters<typeof FileViewer>[0]) => {
+      if (moduleLoads.real) return <FileViewer {...props} />;
       if (moduleLoads.fail) throw new Error('viewer unavailable');
-      return <output aria-label="Resolved grant">{token}</output>;
+      return <output aria-label="Resolved grant">{props.token}</output>;
     },
   };
 });
@@ -135,6 +143,259 @@ it('keeps Back and Close in the nested query fallback', async () => {
   fireEvent.click(close);
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   vi.unstubAllGlobals();
+});
+
+// A line-referenced HTML link as recorded in a transcript.
+const htmlLink: TranscriptFileLink = {
+  raw_target: 'demo.html#L2',
+  token: 'grant',
+  line_start: 2,
+};
+
+// Identifies the document frame rather than the file-name title in the header.
+const htmlFrame = (title: string, element: Element | null) =>
+  element instanceof HTMLIFrameElement && title === html.name;
+
+// A valid HTML inspection with two lines of source.
+const html: WebFileResponse = {
+  token: htmlLink.token,
+  origin: { kind: 'session', id: 's1' },
+  name: 'demo.html',
+  path: '/tmp/demo.html',
+  size: 29,
+  media_type: 'text/html; charset=utf-8',
+  preview_kind: 'html',
+  language: 'xml',
+  text: '<h1>Demo</h1>\n<p>Line two</p>',
+};
+
+// The bounded session lookup returns the current link for the exact transcript row.
+function sourceResponse(link: TranscriptFileLink) {
+  return Response.json({ history: [{ cursor: 9, slot: 0, entry: { file_links: [link] } }] });
+}
+
+// Inspection reports an expired bearer grant.
+function expired() {
+  return Response.json({ code: 'grant_invalid', error: 'expired' }, { status: 404 });
+}
+
+// Exercise the real drawer and viewer with a cold route and a replaceable HTTP transport.
+function openDrawer(target = htmlLink.raw_target) {
+  const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+  vi.stubGlobal('fetch', fetcher);
+  moduleLoads.real = true;
+  return {
+    fetcher,
+    open: () =>
+      render(
+        <AntApp>
+          <QueryClientProvider client={new QueryClient()}>
+            <MemoryRouter
+              initialEntries={[`/tasks/t1/sessions/s1?source=9&file=${encodeURIComponent(target)}`]}
+            >
+              <ColdDrawer session />
+            </MemoryRouter>
+          </QueryClientProvider>
+        </AntApp>,
+      ),
+  };
+}
+
+// Pause an HTTP response without ignoring cancellation delivered to the transport.
+function holdResponse() {
+  let settle!: (response: Response) => void;
+  let abort!: (reason: unknown) => void;
+  const pending = new Promise<Response>((resolve, reject) => {
+    settle = resolve;
+    abort = reject;
+  });
+  const request = vi.fn((_url: string, init?: RequestInit) => {
+    const signal = init?.signal;
+    signal?.addEventListener('abort', () => abort(signal.reason), { once: true });
+    return pending;
+  });
+  return { request, settle };
+}
+
+// Exercise the real viewer through drawer routing and same-row renewal.
+describe('HTML in the file drawer', () => {
+  afterEach(() => {
+    moduleLoads.real = false;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  // A Markdown link opens HTML in the same drawer and Back restores its parent.
+  it('keeps the HTML locator in the new-tab link and returns to parent Markdown', async () => {
+    // Arrange a cold Markdown drawer whose document contains an available HTML link.
+    const { fetcher, open } = openDrawer('parent.md');
+    const rangedLink = { ...htmlLink, raw_target: 'demo.html#L1-L2', line_start: 1, line_end: 2 };
+    const parent: WebFileResponse = {
+      ...html,
+      name: 'parent.md',
+      token: 'parent',
+      media_type: 'text/markdown',
+      preview_kind: 'markdown',
+      text: '[demo](demo.html#L1-L2)',
+      file_links: [rangedLink],
+    };
+    fetcher.mockImplementation(async (url) => {
+      if (url.startsWith('/api/v1/sessions/'))
+        return sourceResponse({ raw_target: 'parent.md', token: 'parent' });
+      if (url.includes('/file-availability?')) return Response.json([htmlLink.token]);
+      return Response.json(url.endsWith('/parent') ? parent : html);
+    });
+    open();
+
+    // Act by following the Markdown link and switching to Preview from the referenced line.
+    fireEvent.click(await screen.findByRole('link', { name: 'demo' }));
+    expect((await screen.findAllByRole('row'))[1]).toHaveClass('sf-line-target');
+    fireEvent.click(screen.getByText('Preview'));
+
+    // Assert the viewer renders HTML while the tab action still carries the line reference.
+    await screen.findByTitle(htmlFrame);
+    const tab = screen.getByRole('link', { name: 'Open in new tab' });
+    expect(tab).toHaveAttribute('href', '/files/grant#L1-L2');
+    expect(tab).toHaveAttribute('target', '_blank');
+    expect(tab).toHaveAttribute('rel', 'noopener noreferrer');
+
+    // Act on Back and assert the Markdown parent returns within the open drawer.
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('link', { name: 'demo' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
+  });
+
+  // Cancelling renewal or replacement inspection leaves recovery available on the next attempt.
+  it.each([
+    { action: 'Raw', phase: 'renewal' },
+    { action: 'L2', phase: 'replacement' },
+  ])(
+    'cancels $phase on $action without spending the recovery attempt',
+    async ({ action, phase }) => {
+      // Arrange an expired HTML grant and hold the named stage of the recovery request.
+      const { fetcher, open } = openDrawer();
+      const held = holdResponse();
+      const replacement = { ...htmlLink, token: 'refreshed' };
+      fetcher
+        .mockResolvedValueOnce(sourceResponse(htmlLink))
+        .mockResolvedValueOnce(Response.json(html));
+      open();
+      await screen.findAllByRole('row');
+      fetcher.mockResolvedValueOnce(expired());
+      if (phase === 'replacement') fetcher.mockResolvedValueOnce(sourceResponse(replacement));
+      fetcher.mockImplementationOnce(held.request);
+
+      // Act by requesting Preview and switching back to Raw while recovery is pending.
+      fireEvent.click(screen.getByText('Preview'));
+      await waitFor(() => expect(held.request).toHaveBeenCalledTimes(1));
+      expect(screen.queryByTitle(htmlFrame)).toBeNull();
+      fireEvent.click(
+        action === 'Raw' ? screen.getByText(action) : screen.getByRole('button', { name: action }),
+      );
+
+      // Assert cancellation reached HTTP and the old source is still visible.
+      expect(held.request.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      expect(screen.getAllByRole('row')[1]).toHaveTextContent('Line two');
+
+      // Act by attempting Preview again; assert renewal can now publish the replacement.
+      fetcher
+        .mockResolvedValueOnce(expired())
+        .mockResolvedValueOnce(sourceResponse(replacement))
+        .mockResolvedValueOnce(Response.json({ ...html, token: replacement.token }));
+      fireEvent.click(screen.getByText('Preview'));
+      const frame = await screen.findByTitle(htmlFrame);
+      expect(frame).toHaveAttribute('src', '/api/v1/web/files/refreshed/preview');
+
+      // Act after the replacement grant also expires.
+      const newer = { ...replacement, token: 'newer' };
+      fetcher
+        .mockResolvedValueOnce(expired())
+        .mockResolvedValueOnce(sourceResponse(newer))
+        .mockResolvedValueOnce(Response.json({ ...html, token: newer.token }));
+      fireEvent.click(screen.getByText('Raw'));
+      fireEvent.click(screen.getByText('Preview'));
+
+      // Assert a prior successful renewal did not consume future recovery attempts.
+      expect(await screen.findByTitle(htmlFrame)).toHaveAttribute(
+        'src',
+        '/api/v1/web/files/newer/preview',
+      );
+    },
+  );
+
+  // A non-aborted replacement failure surfaces once instead of renewing again on retry.
+  it('does not retry a failed replacement inspection', async () => {
+    // Arrange an expired grant and an unsuccessful inspection of its replacement.
+    const { fetcher, open } = openDrawer();
+    fetcher
+      .mockResolvedValueOnce(sourceResponse(htmlLink))
+      .mockResolvedValueOnce(Response.json(html));
+    open();
+    await screen.findAllByRole('row');
+    fetcher
+      .mockResolvedValueOnce(expired())
+      .mockResolvedValueOnce(sourceResponse({ ...htmlLink, token: 'refreshed' }))
+      .mockResolvedValueOnce(Response.json({ error: 'temporarily unavailable' }, { status: 502 }));
+
+    // Act by refreshing the HTML preview.
+    fireEvent.click(screen.getByText('Preview'));
+
+    // Assert the replacement error is visible without a retry or stale frame.
+    expect(await screen.findByRole('alert')).toHaveTextContent('temporarily unavailable');
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(screen.queryByTitle(htmlFrame)).toBeNull();
+  });
+
+  // Preview and Download share inspection in either order; Raw cannot revert the new grant.
+  it.each([
+    { action: 'Raw', first: 'Download' },
+    { action: 'L2', first: 'Preview' },
+  ])(
+    'keeps download recovery active through $action when $first starts first',
+    async ({ action, first }) => {
+      // Arrange a failed download probe and a paused replacement inspection.
+      const { fetcher, open } = openDrawer();
+      const held = holdResponse();
+      const replacement = { ...htmlLink, token: 'refreshed' };
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      fetcher
+        .mockResolvedValueOnce(sourceResponse(htmlLink))
+        .mockResolvedValueOnce(Response.json(html));
+      open();
+      await screen.findAllByRole('row');
+      const failedHead = new Response(null, { status: 404 });
+      if (first === 'Download') fetcher.mockResolvedValueOnce(failedHead);
+      fetcher
+        .mockResolvedValueOnce(expired())
+        .mockResolvedValueOnce(sourceResponse(replacement))
+        .mockImplementationOnce(held.request);
+      if (first === 'Preview') fetcher.mockResolvedValueOnce(failedHead);
+
+      // Act by overlapping Preview and Download before returning to Raw.
+      const download = () => fireEvent.click(screen.getByRole('link', { name: 'Download' }));
+      const preview = () => fireEvent.click(screen.getByText('Preview'));
+      (first === 'Download' ? download : preview)();
+      await waitFor(() => expect(held.request).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        (first === 'Download' ? preview : download)();
+      });
+      fireEvent.click(
+        action === 'Raw' ? screen.getByText(action) : screen.getByRole('button', { name: action }),
+      );
+
+      // Assert one replacement request survives and the expired token is never downloaded.
+      expect(fetcher).toHaveBeenCalledTimes(6);
+      expect(held.request.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+      expect(click).not.toHaveBeenCalled();
+      held.settle(Response.json({ ...html, token: replacement.token }));
+      await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+      expect(click.mock.instances[0]).toHaveAttribute(
+        'href',
+        '/api/v1/web/files/refreshed/content?download=true',
+      );
+      expect(screen.queryByTitle(htmlFrame)).toBeNull();
+    },
+  );
 });
 
 // A cold URL selects the exact recorded origin and argument, even without any loaded stream rows.

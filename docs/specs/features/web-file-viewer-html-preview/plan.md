@@ -6,7 +6,7 @@ Single-delivery implementation plan for RM30: adding live sandboxed HTML preview
 
 See [terms.md](terms.md), [web-monitor-file-viewer/terms.md](../web-monitor-file-viewer/terms.md), and [docs/terms.md](../../../terms.md).
 
-- **RM30**: Roadmap item for sandboxed HTML preview in the File Viewer ([docs/roadmap.md](../../../roadmap.md#rm30planned-sandboxed-html-preview-in-the-file-viewer)).
+- **RM30**: Roadmap item for sandboxed HTML preview in the File Viewer ([docs/roadmap.md](../../../roadmap.md#rm30implemented-sandboxed-html-preview-in-the-file-viewer)).
 - **Startup bundle budget**: Pre-compressed Brotli transfer limits (`140 KiB` entry, `550 KiB` total startup) and lazy-load module boundaries enforced by `web/vite.config.ts`.
 
 ## Delivery Strategy

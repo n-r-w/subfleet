@@ -14,8 +14,23 @@ const file: WebFileResponse = {
   preview_kind: 'markdown',
   text: '# Title\n[secret](/files/other)\n<script>alert(1)</script>\n![image](/local.png)',
 };
-function open(response: Response, hash = '') {
-  window.history.replaceState({}, '', `/files/grant${hash}`);
+// Identifies the document frame rather than the file-name title in the header.
+const htmlFrame = (title: string, element: Element | null) =>
+  element instanceof HTMLIFrameElement && title === html.name;
+
+const html: WebFileResponse = {
+  ...file,
+  name: 'demo.html',
+  path: '/tmp/demo.html',
+  size: 33,
+  preview_kind: 'html',
+  media_type: 'text/html; charset=utf-8',
+  language: 'xml',
+  text: '<h1>Original</h1>\n<p>Line two</p>',
+};
+
+function open(response: Response, hash = '', token = file.token) {
+  window.history.replaceState({}, '', `/files/${encodeURIComponent(token)}${hash}`);
   const fetcher = vi
     .fn()
     .mockImplementation(async (input: string) =>
@@ -243,6 +258,147 @@ describe('standalone viewer', () => {
     );
     expect(screen.queryByRole('navigation')).toBeNull();
   });
+
+  // HTML opens as an isolated frame, with direct rendered navigation and raw copy.
+  it('renders sandboxed HTML and offers its source and direct rendered tab', async () => {
+    // Arrange a standalone HTML file and an available clipboard.
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const token = 'a/b';
+    const { fetcher } = open(Response.json({ ...html, token }), '', token);
+
+    // Act by opening the file without a line reference.
+    const frame = await screen.findByTitle(htmlFrame);
+
+    // Assert the frame is isolated and the standalone link opens the same rendered URL.
+    const url = '/api/v1/web/files/a%2Fb/preview';
+    expect(frame).toHaveAttribute('src', url);
+    expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+    expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
+    const direct = screen.getByRole('link', { name: 'Open rendered page in new tab' });
+    expect(direct).toHaveAttribute('href', url);
+    expect(direct).toHaveAttribute('target', '_blank');
+    expect(direct).toHaveAttribute('rel', 'noopener noreferrer');
+
+    // Act by opening and copying the raw source.
+    fireEvent.click(screen.getByText('Raw'));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+
+    // Assert switching to Raw uses the inspected source without fetching again.
+    expect(frame).not.toBeInTheDocument();
+    expect(screen.getAllByRole('row')).toHaveLength(2);
+    expect(writeText).toHaveBeenCalledWith(html.text);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    // Act by returning to Preview after a fast inspection.
+    fireEvent.click(screen.getByText('Preview'));
+
+    // Assert a fresh frame loads even when the file has the same grant.
+    expect(await screen.findByTitle(htmlFrame)).not.toBe(frame);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  // Empty HTML still renders and has no source to copy.
+  it('disables Copy for empty HTML in both modes', async () => {
+    // Arrange a zero-byte HTML document.
+    open(Response.json({ ...html, size: 0, text: '' }));
+
+    // Act by opening the preview, then its raw view.
+    await screen.findByTitle(htmlFrame);
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    expect(copy).toBeDisabled();
+    fireEvent.click(screen.getByText('Raw'));
+
+    // Assert the empty source remains unavailable to Copy.
+    expect(copy).toBeDisabled();
+  });
+
+  // Line-reference navigation uses current inspection data after refreshing the preview.
+  it('starts on referenced HTML lines and jumps to the refreshed source', async () => {
+    // Arrange an HTML line reference and pause the next inspection after an edit.
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const { fetcher } = open(Response.json(html), '#L2');
+    const editedText = '<h1>Edited</h1>\n<p>Updated line</p>';
+    const edited = { ...html, size: editedText.length, text: editedText };
+    let settle!: (response: Response) => void;
+    const refresh = new Promise<Response>((resolve) => {
+      settle = resolve;
+    });
+    const rows = await screen.findAllByRole('row');
+    fetcher.mockReturnValueOnce(refresh);
+    expect(rows[1]).toHaveClass('sf-line-target');
+    expect(scroll.mock.instances.at(-1)).toBe(rows[1]);
+    expect(screen.queryByTitle(htmlFrame)).toBeNull();
+
+    // Act by switching to Preview before the inspection completes.
+    fireEvent.click(screen.getByText('Preview'));
+
+    // Assert no stale frame or immediate spinner appears while the request is pending.
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTitle(htmlFrame)).toBeNull();
+    const busy = () => document.querySelector('[aria-live][aria-busy="true"]');
+    expect(busy()).toBeNull();
+    await waitFor(() => expect(busy()).toBeVisible());
+    expect(screen.queryByTitle(htmlFrame)).toBeNull();
+
+    // Act by completing inspection, then jumping back to the referenced line.
+    settle(Response.json(edited));
+    await screen.findByTitle(htmlFrame);
+    expect(busy()).toBeNull();
+    scroll.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'L2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+
+    // Assert the latest size and source are shown and the jump makes no request.
+    expect(screen.getByTitle(`${edited.size} bytes`)).toBeInTheDocument();
+    const updated = screen.getAllByRole('row')[1];
+    expect(updated).toHaveClass('sf-line-target');
+    expect(updated).toHaveTextContent('Updated line');
+    expect(scroll.mock.instances.at(-1)).toBe(updated);
+    expect(writeText).toHaveBeenCalledWith(edited.text);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  // A changed file falls back to the same cards used by initial inspection.
+  it.each(['file_not_found', 'grant_invalid', 'oversized', 'binary'] as const)(
+    'shows the %s fallback instead of mounting a stale frame during refresh',
+    async (kind) => {
+      // Arrange valid HTML whose next inspection reports an error or non-previewable data.
+      const { fetcher } = open(Response.json(html), '#L2');
+      await screen.findAllByRole('row');
+      const readable = kind === 'oversized' || kind === 'binary';
+      fetcher.mockResolvedValueOnce(
+        readable
+          ? Response.json({
+              ...html,
+              preview_kind: kind,
+              size: kind === 'oversized' ? 3 * 1024 * 1024 : html.size,
+              text: undefined,
+              preview_limit_bytes: 2097152,
+            })
+          : Response.json({ code: kind, error: 'Inspection failed' }, { status: 404 }),
+      );
+
+      // Act by requesting the rendered page.
+      fireEvent.click(screen.getByText('Preview'));
+
+      // Assert the applicable card appears rather than a frame.
+      if (readable) {
+        await waitFor(() =>
+          expect(screen.getAllByRole('link', { name: 'Download' })).toHaveLength(2),
+        );
+        expect(
+          screen.getByText(kind === 'oversized' ? /Preview limit/ : /No preview is available/),
+        ).toBeVisible();
+        expect(screen.queryByText('Raw')).toBeNull();
+      } else {
+        expect(await screen.findByRole('alert')).toHaveAttribute('data-code', kind);
+      }
+      expect(screen.queryByTitle(htmlFrame)).toBeNull();
+    },
+  );
 
   it('uses the isolated image endpoint', async () => {
     open(Response.json({ ...file, preview_kind: 'image' }));
