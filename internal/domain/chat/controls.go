@@ -218,19 +218,10 @@ func (c Capabilities) CanApplySaved(v Selection) bool {
 	return !c.Confirms(model) && c.Supports(model)
 }
 
-// Reserved applies only to standalone local actions.
-func Reserved(text string) bool {
-	switch strings.TrimSpace(text) {
-	case "/new", "/workflow", "/stop":
-		return true
-	}
-	return false
-}
-
 // Advertises requires the requested command to match the draft.
 func (c Capabilities) Advertises(text, name string) bool {
 	parts := strings.Fields(text)
-	if len(parts) == 0 || parts[0] != name || Reserved(name) || !strings.HasPrefix(name, "/") {
+	if len(parts) == 0 || parts[0] != name || !strings.HasPrefix(name, "/") {
 		return false
 	}
 	for _, cmd := range c.Commands {

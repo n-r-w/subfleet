@@ -25,7 +25,7 @@ func checkCommands(
 	snapshot func() *operator.WebTaskResponse,
 ) {
 	t.Helper()
-	// Arrange a quiet session advertising a local collision and features its handle cannot implement.
+	// Arrange a quiet session advertising a previously reserved name and features its handle cannot implement.
 	before := snapshot()
 	event := advertiseCommands(t, ctx, open)
 	// Act with a delayed replacement.
@@ -41,15 +41,16 @@ func checkCommands(
 	require.NotNil(t, view.Chat.Controls.Images)
 	require.Nil(t, view.Chat.Controls.SteerImages)
 	require.Equal(t, []operator.WebNativeCommand{
+		{Name: "/new", Source: "peer", Kind: operator.WebNativeCommandKindStandalone, Description: ""},
 		{Name: "/ping", Source: "peer", Kind: operator.WebNativeCommandKindStandalone, Description: ""},
 	}, view.Chat.Controls.Commands)
 	b := operator.WebMessage{
 		Binding:            nil,
-		OperationId:        "native",
-		Text:               "/new",
+		OperationId:        "native-unknown",
+		Text:               "/unknown",
 		Epoch:              &view.Chat.Epoch,
 		CapabilityRevision: new(int64(2)),
-		Command:            new("/new"),
+		Command:            new("/unknown"),
 		SteerAttempt:       nil,
 	}
 	send := func() *operator.SendMessageResponse {
@@ -57,13 +58,12 @@ func checkCommands(
 		require.NoError(t, e)
 		return v
 	}
-	require.NotNil(t, send().JSON400)
-	b.Text = "/unknown"
-	b.Command = new("/unknown")
+	// Act with an unadvertised command and assert it conflicts.
 	require.NotNil(t, send().JSON409)
-	// Act with the current command; reconcile via SSE even though no ordinary turn was created.
-	b.Text = "/ping foo"
-	b.Command = new("/ping")
+	// Act with an advertised former reserved name; reconcile via SSE even though no ordinary turn was created.
+	b.OperationId = "native"
+	b.Text = "/new foo"
+	b.Command = new("/new")
 	require.NotNil(t, send().JSON202)
 	resp, reader := openSSEStream(t, ctx, open.request.DaemonURL+"/api/v1/web/stream?task="+id, "", nil)
 	defer func() { _ = resp.Body.Close() }()

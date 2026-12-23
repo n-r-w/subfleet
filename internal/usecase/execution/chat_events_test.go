@@ -70,7 +70,7 @@ func TestReopenedCapabilities(t *testing.T) {
 	require.EqualValues(t, 50, current.ImageBytes)
 	require.False(t, current.Steer)
 	require.Empty(t, current.Models)
-	require.Equal(t, caps.Commands[2:], current.Commands)
+	require.Equal(t, []chat.Command{caps.Commands[0], caps.Commands[2]}, current.Commands)
 
 	// Arrange an edit completed while reopening the idle session.
 	pending := released

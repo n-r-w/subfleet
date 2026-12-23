@@ -100,7 +100,8 @@ describe('Managed composer', () => {
     fireEvent.click(screen.getByLabelText('Settings'));
   }
 
-  it.each(['Stop', 'Stop ↵'])('never retargets a held %s to a successor', async (name) => {
+  // Verifies a held Stop gesture cannot retarget a successor attempt.
+  it('never retargets a held Stop to a successor', async () => {
     // Arrange a leaf whose first attempt will be replaced during the gesture.
     let token = 'first';
     const stops: unknown[] = [];
@@ -131,9 +132,8 @@ describe('Managed composer', () => {
     });
     browse('/tasks/orch-alpha');
     await connect();
-    const field = await screen.findByLabelText('Instruction');
-    if (name !== 'Stop') typeText(field, '/stop');
-    const button = () => screen.getByRole('button', { name });
+    await screen.findByLabelText('Instruction');
+    const button = () => screen.getByRole('button', { name: 'Stop' });
     await waitFor(() => expect(button()).toBeEnabled());
 
     // Act: finish the gesture after the new preview and its prior receipt are visible.
@@ -156,7 +156,8 @@ describe('Managed composer', () => {
     await waitFor(() => expect(stops).toEqual(['successor']));
   });
 
-  it('reviews a cascade, cancels and reconfirms changed work through /stop without sending images', async () => {
+  // Verifies Stop cascade review, cancel, 409 reconfirmation, and preservation of composer draft and images.
+  it('reviews a cascade, cancels and reconfirms changed work through header Stop without clearing the draft', async () => {
     const stops: unknown[] = [];
     let paused = false;
     const scope = {
@@ -202,8 +203,8 @@ describe('Managed composer', () => {
     fireEvent.paste(field, {
       clipboardData: { files: [new File(['bad'], 'bad.gif', { type: 'image/gif' })] },
     });
-    typeText(field, '/stop');
-    fireEvent.click(screen.getByRole('button', { name: /Review stop/ }));
+    typeText(field, 'Keep draft');
+    fireEvent.click(stop);
     fireEvent.click(await screen.findByRole('button', { name: 'Stop chat' }));
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(/3 active/));
     expect(stops).toHaveLength(1);
@@ -218,7 +219,7 @@ describe('Managed composer', () => {
       })),
     );
     expect(screen.getByLabelText('Remove image 1')).toBeInTheDocument();
-    expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('');
+    expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('Keep draft');
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
   });
 
@@ -1278,10 +1279,9 @@ describe('Managed composer', () => {
     expect(screen.getByText('Vision', { selector: '.ant-select-content' })).toBeVisible();
   });
 
-  // Local commands must preserve images and open the current workspace without sending.
-  it('keeps effective thinking until confirmed, routes local commands before images and requires workflow replacement confirmation', async () => {
+  // Header workflow selection must preserve draft text and images while requiring replacement confirmation.
+  it('keeps effective thinking until confirmed and requires workflow replacement confirmation from the header', async () => {
     // Arrange a managed task with an active workflow.
-    let requestedPath: string | null = null;
     let active = true;
     const sent: unknown[] = [];
     const run = {
@@ -1292,10 +1292,6 @@ describe('Managed composer', () => {
       stage_id: 'test',
     };
     peer((path, body) => {
-      if (path.startsWith('directories?')) {
-        requestedPath = new URL(path, location.origin).searchParams.get('path');
-        return Response.json({ path: '/actual', home_path: '/home', is_root: false, entries: [] });
-      }
       if (path === 'tasks/orch-alpha')
         return Response.json({
           ...managed,
@@ -1337,14 +1333,14 @@ describe('Managed composer', () => {
     fireEvent.paste(field, {
       clipboardData: { files: [new File(['bad'], 'bad.gif', { type: 'image/gif' })] },
     });
-    typeText(field, '/workflow');
-    expect(screen.getByRole('button', { name: /Choose workflow/ })).toBeDisabled();
+    typeText(field, 'Unsent text');
+    expect(screen.getByRole('button', { name: 'Choose workflow' })).toBeDisabled();
     active = false;
     changed();
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Choose workflow/ })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: 'Choose workflow' })).toBeEnabled(),
     );
-    fireEvent.click(screen.getByRole('button', { name: /Choose workflow/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose workflow' }));
     fireEvent.click(await screen.findByRole('button', { name: 'audit' }));
     expect(sent).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Replace workflow' }));
@@ -1360,15 +1356,8 @@ describe('Managed composer', () => {
         },
       ]),
     );
-    await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
-    // Act: open a new chat and wait for its directory listing, not the initial input.
-    typeText(field, '/new');
-    fireEvent.click(screen.getByRole('button', { name: /New chat.*↵/ }));
-    await screen.findByText('No subfolders');
-
-    // Assert the requested and settled workspace and the untouched draft.
-    expect(screen.getByLabelText('Workspace path')).toHaveValue('/actual');
-    expect(requestedPath).toBe('/actual');
+    // Assert both draft text and attached image remain untouched after workflow replacement.
+    expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('Unsent text');
     expect(screen.getByLabelText('Remove image 1')).toBeInTheDocument();
     expect(sent).toHaveLength(2);
   });
@@ -2213,5 +2202,296 @@ describe('Managed composer', () => {
     // Assert the progress indicator disappears once settled.
     await waitFor(() => expect(screen.queryByText('Sending to antigravity…')).toBeNull());
     expect(screen.queryByText('Preparing antigravity…')).toBeNull();
+  });
+
+  // Verifies slash completion works at whitespace/line boundaries anywhere, shows skills without local commands, and ignores paths and URLs.
+  it('triggers slash skills anywhere at word boundaries, ignores paths, and omits local commands', async () => {
+    // Arrange a chat with a prompt-bound skill and a standalone backend command.
+    const skill = {
+      name: '/review',
+      kind: 'prompt_bound' as const,
+      description: 'Review changes',
+      source: 'peer',
+    };
+    const backendCmd = {
+      name: '/explain',
+      kind: 'standalone' as const,
+      description: 'Explain output',
+      source: 'peer',
+    };
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...ready,
+            controls: {
+              ...controls,
+              can_queue: false,
+              queue: [],
+              commands: [skill, backendCmd],
+            },
+          },
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    const view = EditorView.findFromDOM(field);
+    if (!view) throw Error('Expected composer editor');
+
+    // Act: type a path, a URL, and a slash glued to following text.
+    for (const sample of [
+      { text: 'docs/arch.md', anchor: 12 },
+      { text: 'https://example.com', anchor: 8 },
+      { text: 'see /word', anchor: 5 },
+    ]) {
+      act(() =>
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: sample.text },
+          selection: { anchor: sample.anchor },
+          userEvent: 'input.type',
+        }),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      });
+      // Assert no slash completion popup appears for paths, URLs, or glued tokens.
+      expect(document.querySelector('.cm-tooltip-autocomplete')).toBeNull();
+    }
+
+    // Act: type a standalone slash in the middle of a sentence surrounded by spaces.
+    act(() =>
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: 'Please / now' },
+        selection: { anchor: 8 },
+        userEvent: 'input.type',
+      }),
+    );
+
+    // Assert skills and backend commands appear without built-in /new, /workflow, or /stop.
+    await screen.findByText('Review changes');
+    const names = Array.from(
+      document.querySelectorAll('.cm-tooltip-autocomplete .sf-command-name'),
+    ).map((el) => el.textContent?.trim());
+    expect(names).toEqual(['/review', '/explain']);
+    expect(names).not.toContain('/new');
+    expect(names).not.toContain('/workflow');
+    expect(names).not.toContain('/stop');
+
+    // Act: accept the highlighted skill using Tab and continue typing at the resulting caret.
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    fireEvent(field, tabEvent);
+
+    // Assert Tab accepted the skill cleanly and advanced the caret past the existing space.
+    expect(tabEvent.defaultPrevented).toBe(true);
+    await waitFor(() => expect(field.textContent).toBe('Please /review now'));
+    expect(view.state.selection.main.head).toBe('Please /review '.length);
+    expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled();
+
+    // Act: select a skill after leading whitespace and after a leading newline.
+    for (const prefix of [' ', '\n']) {
+      act(() =>
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: `${prefix}/` },
+          selection: { anchor: prefix.length + 1 },
+          userEvent: 'input.type',
+        }),
+      );
+      await screen.findByText('Review changes');
+      fireEvent(
+        field,
+        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
+      );
+      // Assert whitespace-prefixed skills remain sendable unbound prose with no blocking alert.
+      await waitFor(() => expect(view.state.doc.toString()).toBe(`${prefix}/review `));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Send ↵' })).toBeEnabled();
+    }
+
+    // Act: accept a leading skill on an empty line immediately before a newline.
+    act(() =>
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: '/\ncheck' },
+        selection: { anchor: 1 },
+        userEvent: 'input.type',
+      }),
+    );
+    await screen.findByText('Review changes');
+    fireEvent(field, new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+
+    // Assert a literal ASCII space separator is preserved before the newline.
+    await waitFor(() => expect(view.state.doc.toString()).toBe('/review \ncheck'));
+  });
+
+  // Verifies Tab ignores pending file lookups without a popup and accepts active @ file mentions.
+  it('accepts @ file mentions with Tab and leaves Tab alone when completion is closed or pending', async () => {
+    // Arrange a controllable mention response so pending state can be verified before the popup opens.
+    let resolveMentions!: (response: Response) => void;
+    peer((path) => {
+      if (path === 'tasks/orch-alpha/mentions?q=src')
+        return new Promise<Response>((resolve) => {
+          resolveMentions = resolve;
+        });
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+
+    // Act: press Tab when no completion popup is active.
+    const closedTab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    fireEvent(field, closedTab);
+    // Assert default focus traversal is not blocked.
+    expect(closedTab.defaultPrevented).toBe(false);
+
+    // Act: trigger @ mention and press Tab while the lookup is still pending.
+    typeText(field, 'Inspect @src');
+    await waitFor(() => expect(resolveMentions).toBeDefined());
+    const pendingTab = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    });
+    fireEvent(field, pendingTab);
+    // Assert Tab is not swallowed before a completion menu is actually visible.
+    expect(pendingTab.defaultPrevented).toBe(false);
+
+    // Act: resolve the mention list and accept with Tab.
+    resolveMentions(Response.json({ paths: ['src/app.ts'], truncated: false }));
+    await screen.findByText('app.ts');
+    const openTab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    fireEvent(field, openTab);
+
+    // Assert Tab inserts the selected path and prevents focus jump.
+    expect(openTab.defaultPrevented).toBe(true);
+    await waitFor(() => expect(field.textContent).toBe('Inspect src/app.ts'));
+  });
+
+  // Verifies Queue editing offers prompt-bound skills via slash and Tab while omitting standalone commands.
+  it('accepts prompt-bound skills with Tab inside queued message editing', async () => {
+    // Arrange a working chat with a queued message, one skill, and one standalone command.
+    const skill = {
+      name: '/review',
+      kind: 'prompt_bound' as const,
+      description: 'Review changes',
+      source: 'peer',
+    };
+    const standalone = {
+      name: '/explain',
+      kind: 'standalone' as const,
+      description: 'Explain output',
+      source: 'peer',
+    };
+    let paused = false;
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          chat: {
+            ...working,
+            controls: {
+              ...controls,
+              paused,
+              editing: paused,
+              commands: [skill, standalone],
+            },
+          },
+        });
+      if (path.endsWith('/queue/pause')) {
+        paused = true;
+        return Response.json({
+          task_id: task.id,
+          disposition: 'completed',
+          kind: 'pause',
+          operation_id: body.operation_id,
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+
+    // Act: open the first queued message for editing and trigger slash completion.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0] as HTMLElement);
+    const edit = await screen.findByLabelText('Queued message');
+    typeText(edit, 'Please /');
+
+    // Assert only prompt-bound skills appear and Tab accepts the skill inside the queue editor.
+    await screen.findByText('Review changes');
+    const names = Array.from(
+      document.querySelectorAll('.cm-tooltip-autocomplete .sf-command-name'),
+    ).map((el) => el.textContent?.trim());
+    expect(names).toEqual(['/review']);
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    fireEvent(edit, tabEvent);
+    expect(tabEvent.defaultPrevented).toBe(true);
+    await waitFor(() => expect(edit.textContent).toBe('Please /review '));
+  });
+
+  // Verifies workflow selection moved to the task header next to Archive/Delete and preserves the composer draft.
+  it('chooses workflow from the task header without clearing the composer draft', async () => {
+    // Arrange a managed chat that starts active and then settles to idle.
+    let active = true;
+    const sent: unknown[] = [];
+    const run = {
+      run_id: 'r1',
+      workflow_id: 'review',
+      stage_id: 'check',
+      status: 'active',
+      revision: 4,
+    };
+    peer((path, body) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          task: { ...managedTask, workflow: run },
+          workflows: [run],
+          chat: {
+            ...(active ? working : ready),
+            controls: { ...controls, can_queue: active, can_select_workflow: !active },
+          },
+        });
+      if (body.operation_id) {
+        sent.push([path, body]);
+        return Response.json({
+          task_id: task.id,
+          disposition: 'completed',
+          operation_id: body.operation_id,
+        });
+      }
+    });
+    browse('/tasks/orch-alpha');
+    await connect();
+    const field = await screen.findByLabelText('Instruction');
+    const header = within(document.querySelector('.sf-task-head') as HTMLElement);
+
+    // Assert Choose workflow sits in the task header and is disabled while the turn is active.
+    const workflowButton = header.getByRole('button', { name: 'Choose workflow' });
+    expect(workflowButton).toBeDisabled();
+    typeText(field, 'Keep this draft');
+
+    // Act: settle to idle, open WorkflowPicker from the header, and confirm replacement.
+    active = false;
+    changed();
+    await waitFor(() => expect(workflowButton).toBeEnabled());
+    fireEvent.click(workflowButton);
+    fireEvent.click(await screen.findByRole('button', { name: 'audit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace workflow' }));
+
+    // Assert the workflow request was sent and the existing composer draft stayed intact.
+    await waitFor(() =>
+      expect(sent).toEqual([
+        [
+          'tasks/orch-alpha/workflow',
+          {
+            operation_id: expect.any(String),
+            workflow: 'audit',
+            catalog_revision: 'r',
+            run_id: 'r1',
+            revision: 4,
+          },
+        ],
+      ]),
+    );
+    expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe('Keep this draft');
   });
 });

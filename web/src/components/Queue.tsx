@@ -8,11 +8,11 @@ import {
 } from '@ant-design/icons';
 import type { EditorView } from '@codemirror/view';
 import { Dropdown } from 'antd';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Chat, Controls } from '../api/types';
 import { type Edit, queueEdit, type Workbench } from '../state/useWorkbench';
 import { uploads, useImages } from './Attachments';
-import { commandIntent, localCommand, promptBinding, skillIssue } from './commands';
+import { commandIntent, promptBinding, skillIssue } from './commands';
 import { DraftEditor, insertTrigger } from './DraftEditor';
 import { IntentButton } from './IntentButton';
 import { IconButton } from './ui/ViewHeader';
@@ -45,6 +45,10 @@ interface Props {
 // Keeps the active edit and its controls together without replacing the main draft.
 export function Queue({ id, controls, work, disabled, chat }: Props) {
   const { queue, paused, can_resume, queue_revision, overflow } = controls;
+  const skills = useMemo(
+    () => controls.commands.filter((c) => c.kind === 'prompt_bound'),
+    [controls.commands],
+  );
   const edit = work.local.edits[id];
   const picker = useRef<HTMLInputElement>(null);
   const editor = useRef<EditorView>(null);
@@ -74,10 +78,8 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
         ? 'Message changed in another tab. Cancel and reopen to edit the latest version.'
         : revoked
           ? 'Edit hold ended. Copy your changes, then cancel and reopen.'
-          : localCommand(edit.text)
-            ? 'Use the main composer for this command.'
-            : (skillIssue(edit, chat) ??
-              (files.length ? images.problem(controls.images) : undefined));
+          : (skillIssue(edit, chat) ??
+            (files.length ? images.problem(controls.images) : undefined));
   const attachments = edit?.images;
   const inRecovery = !target;
   useLayoutEffect(() => {
@@ -127,10 +129,13 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
       <DraftEditor
         task={work.live ? id : undefined}
         editor={editor}
-        completionMode="files-only"
+        completionMode="all"
+        commands={skills}
         text={edit.text}
         disabled={finishing}
-        change={(text) => change({ text, command: commandIntent(edit, text, chat) })}
+        change={(text, picked) =>
+          change({ text, command: commandIntent(edit, text, chat, picked) })
+        }
         submit={submit}
         cancel={cancel}
         attach={images.attach}

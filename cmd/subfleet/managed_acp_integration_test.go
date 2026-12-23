@@ -434,8 +434,9 @@ orchestrator:
 	c := v.Chat.Controls
 	require.Equal(t, !generic, c.Steer)
 	require.Equal(t, "high", c.Effective.Thinking)
-	require.Len(t, c.Commands, 1)
+	require.Len(t, c.Commands, 2)
 	require.Equal(t, "/compact", c.Commands[0].Name)
+	require.Equal(t, "/stop", c.Commands[1].Name)
 	msg := operator.WebMessage{
 		Binding:            nil,
 		OperationId:        "send",

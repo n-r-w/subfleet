@@ -1,6 +1,6 @@
 import { DeleteOutlined, RollbackOutlined } from '@ant-design/icons';
 import { Button, Popover } from 'antd';
-import type { ReactNode, RefObject } from 'react';
+import { type ReactNode, type RefObject, useState } from 'react';
 import type { Chat } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { Workbench } from '../state/useWorkbench';
@@ -12,6 +12,7 @@ import { ConfirmItemDelete, deletePermanently } from './TaskLifecycleMenu';
 import { IconButton, ViewHeader } from './ui/ViewHeader';
 import { itemHasActiveWork, type TaskLifecycle } from './useTaskLifecycle';
 import { WorkflowLabel } from './WorkflowBadge';
+import { WorkflowPicker } from './WorkflowPicker';
 
 // Labels for terminal metadata and chat icon states.
 const archivedLabel = 'Archived';
@@ -21,6 +22,7 @@ const workingLabel = 'Working';
 const readyLabel = 'Ready';
 
 // Labels for the direct lifecycle, recovery, and navigation actions.
+const chooseWorkflowLabel = 'Choose workflow';
 const archiveLabel = 'Archive';
 const restoreLabel = 'Restore';
 const restoreChatLabel = 'Restore chat';
@@ -54,9 +56,12 @@ function iconState({ chat, task }: TaskState, terminal: ReturnType<typeof termin
 function HeaderLifecycle({
   task,
   lifecycle,
+  workflowButton,
 }: {
   task: TaskState['task'];
   lifecycle: TaskLifecycle;
+  /** Optional workflow picker trigger rendered alongside lifecycle actions for managed chats. */
+  workflowButton?: ReactNode;
 }) {
   const active = itemHasActiveWork(task);
   const deleting = (
@@ -69,6 +74,7 @@ function HeaderLifecycle({
   );
   return (
     <>
+      {workflowButton}
       {task.archived ? (
         <Button
           size="small"
@@ -140,11 +146,28 @@ export function TaskHeader({
   recovery: RefObject<HTMLButtonElement | null>;
 }) {
   const { task, chat } = snapshot;
+  const [workflowOpen, setWorkflowOpen] = useState(false);
+  const [workflowOwner, setWorkflowOwner] = useState(task.id);
+  if (workflowOwner !== task.id) {
+    setWorkflowOwner(task.id);
+    setWorkflowOpen(false);
+  }
   const terminal = terminalState(snapshot);
   const state = iconState(snapshot, terminal);
   const canRecover =
     confirmed && !task.archived && chat?.status === 'failed' && chat.can_open && !chat.can_send;
   const stopAction = !task.archived && chat && stop;
+  const workflowAvailable = confirmed && !task.archived && !!chat?.controls;
+  const workflowDisabled =
+    !current || !work.enabled || !!work.pending(task.id) || !chat?.controls?.can_select_workflow;
+  const workflowButton = workflowAvailable ? (
+    <IconButton
+      icon={<EntityIcon kind="workflow" size={14} />}
+      label={chooseWorkflowLabel}
+      disabled={workflowDisabled}
+      onClick={() => setWorkflowOpen(true)}
+    />
+  ) : undefined;
   const name = title(snapshot);
   const untitled = task.kind === 'managed' && task.title === task.configuration;
   const workspace = task.physical_cwd || task.cwd;
@@ -207,51 +230,66 @@ export function TaskHeader({
           </>
         ) : undefined
       }
-      lifecycle={confirmed ? <HeaderLifecycle task={task} lifecycle={lifecycle} /> : undefined}
+      lifecycle={
+        confirmed ? (
+          <HeaderLifecycle task={task} lifecycle={lifecycle} workflowButton={workflowButton} />
+        ) : undefined
+      }
       metadata={
-        <div className="sf-task-meta" title={workspace}>
-          {terminal && terminal.label !== stoppedLabel && (
-            <span className="sf-meta-state" data-tone={terminal.tone}>
-              {terminal.label}
-            </span>
-          )}
-          {root && (
-            <Popover
-              trigger="click"
-              content={
-                <div className="sf-workflow-info">
-                  <strong>
-                    {root.workflow_id} · {root.stage_id}
-                  </strong>{' '}
-                  <span data-state={root.status}>{root.status}</span>
-                  {root.description && <div>{root.description}</div>}
-                  {root.stage_summary && <div>{root.stage_summary}</div>}
-                  {root.reason && <div>{root.reason}</div>}
-                  {directory && directory !== workspace && (
-                    <code title={directory}>{abbreviateHomePath(directory, homePath)}</code>
-                  )}
-                </div>
-              }
-            >
-              <button
-                type="button"
-                className="sf-root-workflow"
-                title={`${root.workflow_id} · ${root.stage_id}`}
+        <>
+          <div className="sf-task-meta" title={workspace}>
+            {terminal && terminal.label !== stoppedLabel && (
+              <span className="sf-meta-state" data-tone={terminal.tone}>
+                {terminal.label}
+              </span>
+            )}
+            {root && (
+              <Popover
+                trigger="click"
+                content={
+                  <div className="sf-workflow-info">
+                    <strong>
+                      {root.workflow_id} · {root.stage_id}
+                    </strong>{' '}
+                    <span data-state={root.status}>{root.status}</span>
+                    {root.description && <div>{root.description}</div>}
+                    {root.stage_summary && <div>{root.stage_summary}</div>}
+                    {root.reason && <div>{root.reason}</div>}
+                    {directory && directory !== workspace && (
+                      <code title={directory}>{abbreviateHomePath(directory, homePath)}</code>
+                    )}
+                  </div>
+                }
               >
-                <EntityIcon kind="workflow" size={12} />
-                <WorkflowLabel workflow={root.workflow_id} detail={root.stage_id} />
-              </button>
-            </Popover>
+                <button
+                  type="button"
+                  className="sf-root-workflow"
+                  title={`${root.workflow_id} · ${root.stage_id}`}
+                >
+                  <EntityIcon kind="workflow" size={12} />
+                  <WorkflowLabel workflow={root.workflow_id} detail={root.stage_id} />
+                </button>
+              </Popover>
+            )}
+            {facts && (
+              <span className="sf-task-facts" title={facts}>
+                {facts}
+              </span>
+            )}
+            {!task.archived && task.active_count > 0 && (
+              <ActiveSubagentCount count={task.active_count} />
+            )}
+          </div>
+          {workflowOpen && workflowAvailable && (
+            <WorkflowPicker
+              id={task.id}
+              work={work}
+              disabled={workflowDisabled}
+              active={root}
+              close={() => setWorkflowOpen(false)}
+            />
           )}
-          {facts && (
-            <span className="sf-task-facts" title={facts}>
-              {facts}
-            </span>
-          )}
-          {!task.archived && task.active_count > 0 && (
-            <ActiveSubagentCount count={task.active_count} />
-          )}
-        </div>
+        </>
       }
     />
   );

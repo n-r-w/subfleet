@@ -136,7 +136,7 @@ func managedPeer(
 				ID:                 "native",
 				Images:             []chat.Image{},
 				Kind:               chat.Native,
-				Text:               "/ping foo",
+				Text:               "/new foo",
 				AttemptID:          0,
 				CapabilityRevision: 2,
 			}).Return(nil).Times(1)

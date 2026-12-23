@@ -46,6 +46,9 @@
   color: var(--sf-text-muted);
   box-shadow: none;
 }
+.sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text [data-entity] {
+  color: inherit;
+}
 .sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text:focus-visible {
   outline: 2px solid var(--sf-accent);
   outline-offset: 1px;

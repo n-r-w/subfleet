@@ -130,12 +130,47 @@ interface Props {
   editor?: RefObject<EditorView | null>;
 }
 
-// Inserts an explicit mention or command trigger at the current selection.
+// Inserts an explicit mention or command trigger at the current selection with surrounding spacing when needed.
 export function insertTrigger(view: EditorView | null, trigger: '/' | '@') {
   if (!view) return;
   view.focus();
-  view.dispatch(view.state.replaceSelection(trigger), { userEvent: 'input.type' });
+  const { from, to } = view.state.selection.main;
+  const before = from > 0 ? view.state.sliceDoc(from - 1, from) : '';
+  const after = to < view.state.doc.length ? view.state.sliceDoc(to, to + 1) : '';
+  const lead = before && !/\s/.test(before) ? ' ' : '';
+  const trail = after && !/\s/.test(after) ? ' ' : '';
+  const insert = `${lead}${trigger}${trail}`;
+  const anchor = from + lead.length + trigger.length;
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor },
+    userEvent: 'input.type',
+  });
   startCompletion(view);
+}
+
+// Matches an active mention or slash trigger at pos, requiring whitespace or line boundaries around slash tokens.
+function matchTrigger(
+  state: EditorState,
+  pos: number,
+  completionMode: 'all' | 'files-only' | 'none',
+  hasCommands: boolean,
+): { kind: '@' | '/'; from: number; text: string; after: string } | null {
+  if (completionMode === 'none') return null;
+  const line = state.doc.lineAt(pos);
+  const before = line.text.slice(0, pos - line.from);
+  const after = pos < state.doc.length ? state.sliceDoc(pos, pos + 1) : '';
+  const mention = /@[^\s@]*$/.exec(before);
+  if (mention) {
+    return { kind: '@', from: pos - mention[0].length, text: mention[0], after };
+  }
+  if (completionMode !== 'all' || !hasCommands) return null;
+  const slash = /(?:^|\s)(\/[^\s/]*)$/.exec(before);
+  if (!slash) return null;
+  // Ignore slash tokens glued to following text (for example paths or mid-word edits).
+  if (after && !/\s/.test(after)) return null;
+  const token = slash[1] ?? '';
+  return { kind: '/', from: pos - token.length, text: token, after };
 }
 
 // Keeps CodeMirror synchronized with its owning draft without taking over submission.
@@ -150,28 +185,35 @@ export function DraftEditor(props: Props) {
     const parent = node.current;
     if (!parent) return;
     const { editor, cancel, text } = latest.current;
-    const trigger = completionMode === 'all' ? /(?:@[^\s@]*|\/[^\s/]*)$/ : /@[^\s@]*$/;
     // The autocomplete extension can be pending even for ordinary input.
     function handlingCompletion(view: EditorView) {
       if (completionMode === 'none') return false;
       const status = completionStatus(view.state);
+      if (status === 'active') return true;
+      if (status !== 'pending') return false;
       const { head } = view.state.selection.main;
-      return (
-        status === 'active' ||
-        (status === 'pending' &&
-          trigger.test(view.state.sliceDoc(view.state.doc.lineAt(head).from, head)))
+      return !!matchTrigger(
+        view.state,
+        head,
+        completionMode,
+        (latest.current.commands?.length ?? 0) > 0,
       );
     }
     async function suggestions(context: CompletionContext) {
-      const word = context.matchBefore(trigger);
-      if (!word) return null;
-      if (word.text.startsWith('@')) {
+      const match = matchTrigger(
+        context.state,
+        context.pos,
+        completionMode,
+        (latest.current.commands?.length ?? 0) > 0,
+      );
+      if (!match) return null;
+      if (match.kind === '@') {
         const task = latest.current.task;
         if (!task) return null;
         const request = new AbortController();
         context.addEventListener('abort', () => request.abort(), { onDocChange: true });
         try {
-          const query = word.text.slice(1);
+          const query = match.text.slice(1);
           const result = await fetchMentions(task, query, request.signal);
           if (context.aborted) return null;
           const section = result.truncated
@@ -186,7 +228,7 @@ export function DraftEditor(props: Props) {
               }
             : undefined;
           return {
-            from: word.from,
+            from: match.from,
             filter: false,
             options: result.paths.map((label) => {
               const option: Completion = { label, section };
@@ -197,7 +239,7 @@ export function DraftEditor(props: Props) {
         } catch (error) {
           if (context.aborted) return null;
           return {
-            from: word.from,
+            from: match.from,
             filter: false,
             options: [
               {
@@ -208,20 +250,29 @@ export function DraftEditor(props: Props) {
           };
         }
       }
-      const query = word.text.slice(1);
-      // Skills only expand at the beginning of a prompt. Keep caret-local command completion.
-      const ranked = rankCommands(latest.current.commands ?? [], query).filter(
-        (c) => word.from === 0 || c.kind !== 'prompt_bound',
-      );
+      const query = match.text.slice(1);
+      const ranked = rankCommands(latest.current.commands ?? [], query);
+      if (!ranked.length) return null;
       return {
-        from: word.from,
+        from: match.from,
         filter: false,
         options: ranked.map((c) => {
           const skill = c.kind === 'prompt_bound';
+          // Preserve a literal ASCII space for skills; advance past an existing space without duplicating it.
           const option: Completion = {
             label: c.name,
             section: skill ? { name: 'Skills', rank: 0 } : { name: 'Commands', rank: 1 },
-            apply: skill ? `${c.name} ` : c.name,
+            apply: skill
+              ? match.after === ' '
+                ? (view, completion, from, to) => {
+                    view.dispatch({
+                      changes: { from, to, insert: c.name },
+                      selection: { anchor: from + c.name.length + 1 },
+                      annotations: pickedCompletion.of(completion),
+                    });
+                  }
+                : `${c.name} `
+              : c.name,
           };
           commandMeta.set(option, { name: c.name, query, hint: c.description });
           return option;
@@ -297,6 +348,12 @@ export function DraftEditor(props: Props) {
           EditorView.domEventHandlers({
             keydown(event, view) {
               if (disabled) return true;
+              if (event.key === 'Tab') {
+                return (
+                  completionStatus(view.state) === 'active' &&
+                  (event.isComposing || event.keyCode === 229 || view.composing || event.repeat)
+                );
+              }
               if (event.key !== 'Enter' && event.key !== 'Escape') return false;
               return event.isComposing || event.keyCode === 229 || view.composing || event.repeat;
             },
@@ -317,6 +374,13 @@ export function DraftEditor(props: Props) {
                 if (handlingCompletion(view)) acceptCompletion(view);
                 else latest.current.submit();
                 return true;
+              },
+            },
+            {
+              key: 'Tab',
+              run(view) {
+                if (completionStatus(view.state) !== 'active') return false;
+                return acceptCompletion(view);
               },
             },
             { key: 'Shift-Enter', run: insertNewline },

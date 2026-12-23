@@ -811,8 +811,7 @@ describe('Managed workbench', () => {
     expect(screen.getByLabelText('Thinking')).toBeEnabled();
     expect(screen.getByLabelText('Attach images')).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Resume queue' })).toBeVisible();
-    typeText(field, '/workflow');
-    expect(screen.getByRole('button', { name: /Choose workflow/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Choose workflow' })).toBeEnabled();
     expect(screen.queryByText('Resume chat')).toBeNull();
     // Act: type an advertised skill while the catalog has no live handle.
     typeText(field, '/skill:review details');
@@ -1020,7 +1019,7 @@ describe('Managed workbench', () => {
     expect(screen.queryByText('completed')).toBeNull();
   });
 
-  // Verifies header Stop and /stop stay unavailable during content-free startup while still covering active descendants and turns.
+  // Verifies header Stop stays unavailable during content-free startup while still covering active descendants and turns.
   it('omits header Stop during content-free startup but stops active turns and descendants', async () => {
     // Arrange a starting managed chat with a stop-scope endpoint reporting availability.
     let status = 'starting';
@@ -1051,18 +1050,15 @@ describe('Managed workbench', () => {
     const refresh = () =>
       act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
 
-    // Act by opening the starting chat and checking /stop before any descendants exist.
+    // Act by opening the starting chat before any descendants exist.
     browse('/tasks/orch-alpha');
-    const field = await screen.findByLabelText('Instruction');
+    await screen.findByLabelText('Instruction');
     await connect();
     expect(await screen.findByText('Preparing Plan…')).toBeVisible();
     await waitFor(() => expect(scopeCalls).toBeGreaterThan(0));
 
-    // Assert neither Cancel nor Stop appears in the header and /stop stays disabled.
+    // Assert neither Cancel nor Stop appears in the header.
     expect(screen.queryByRole('button', { name: /^(Cancel|Stop)$/ })).toBeNull();
-    typeText(field, '/stop');
-    expect(screen.getByRole('button', { name: /Stop/ })).toBeDisabled();
-    typeText(field, '');
 
     // Act by exposing an active descendant while the chat is still starting.
     descendants = 1;

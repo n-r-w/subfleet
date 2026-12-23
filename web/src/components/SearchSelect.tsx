@@ -1,6 +1,14 @@
 import { CheckOutlined, SearchOutlined } from '@ant-design/icons';
 import { Input, type InputRef, Select, type SelectProps } from 'antd';
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentRef,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Chevron } from './Disclosure';
 
 export interface SearchSelectOption {
@@ -42,6 +50,7 @@ export function SearchSelect({
   const open = controlledOpen ?? uncontrolledOpen;
   const [query, setQuery] = useState('');
   const [highlighted, setHighlighted] = useState(0);
+  const selectRef = useRef<ComponentRef<typeof Select>>(null);
   const searchRef = useRef<InputRef>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -84,10 +93,15 @@ export function SearchSelect({
     active?.scrollIntoView?.({ block: 'nearest' });
   }, [open, highlighted]);
 
-  const choose = (opt: SearchSelectOption) => {
+  const restoreFocus = () => {
+    selectRef.current?.focus();
+  };
+
+  const choose = (opt: SearchSelectOption, returnFocus = false) => {
     setQuery('');
     setOpen(false);
     onChange?.(opt.value, opt);
+    if (returnFocus) restoreFocus();
   };
 
   const handleKeyDown = (event: KeyboardEvent) => {
@@ -103,22 +117,37 @@ export function SearchSelect({
       event.preventDefault();
       event.stopPropagation();
       const target = filtered[highlighted];
-      if (target) choose(target);
+      if (target) choose(target, true);
+    } else if (event.key === 'Tab' && !event.shiftKey) {
+      const target = filtered[highlighted];
+      if (target) {
+        event.preventDefault();
+        event.stopPropagation();
+        choose(target, true);
+      } else {
+        setOpen(false);
+      }
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
+      restoreFocus();
     }
   };
 
   return (
     <Select<string, SearchSelectOption>
       {...rest}
+      ref={selectRef}
       value={value}
       open={open}
       options={options}
       suffix={<SelectChevron open={open} />}
       onOpenChange={setOpen}
+      onKeyDown={(event) => {
+        rest.onKeyDown?.(event);
+        if (open) handleKeyDown(event);
+      }}
       onChange={(next, option) => {
         setQuery('');
         onChange?.(next, option);
@@ -160,6 +189,7 @@ export function SearchSelect({
                     key={opt.value}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-selected={selected}
                     className="sf-select-option"
                     data-selected={selected}

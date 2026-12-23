@@ -27,7 +27,6 @@ export type Intent =
       kind: 'stop';
       task: string;
       body: Omit<Body<'WebStop'>, 'task_id'>;
-      command?: boolean;
       generation: string;
     }
   | { kind: 'create'; body: Omit<components['schemas']['WebCreateTask'], 'operation_id'> }

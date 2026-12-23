@@ -254,15 +254,11 @@ export function useWorkbench(
       if (intent.kind === 'stop') {
         const pending = { ...state.pending };
         delete pending[op.id];
-        const drafts = { ...state.drafts };
-        if (op.source && drafts[intent.task] === op.source)
-          drafts[intent.task] = { text: '', images: op.source.images };
         client.setQueryData(['stopReceipt', op.id], receipt);
         report(key);
         void save({
           ...state,
           pending,
-          drafts,
           stops: { ...state.stops, [key]: { id: op.id, generation: intent.generation } },
         });
         void client.invalidateQueries({ queryKey: ['stopScope', intent.task] });
@@ -298,11 +294,7 @@ export function useWorkbench(
           edits[key] === op.source
         )
           delete edits[key];
-        else if (op.source && drafts[key] === op.source) {
-          if (intent.kind === 'workflow' && op.source.images.length)
-            drafts[key] = { text: '', images: op.source.images };
-          else delete drafts[key];
-        }
+        else if (op.source && drafts[key] === op.source) delete drafts[key];
       }
       report(key);
       void save({
@@ -360,11 +352,9 @@ export function useWorkbench(
       ? retry.source
       : intent.kind === 'edit' || intent.kind === 'cancel_edit'
         ? current.current.edits[key]
-        : intent.kind === 'stop' && intent.command
-          ? current.current.drafts[intent.task]
-          : 'images' in intent || intent.kind === 'workflow'
-            ? current.current.drafts[key]
-            : undefined;
+        : 'images' in intent
+          ? current.current.drafts[key]
+          : undefined;
     const op: Operation = { id: retry?.id ?? randomId(), intent, source };
     sending.current.add(op.id);
     report(key);

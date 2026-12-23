@@ -251,7 +251,7 @@ func (p *protocol) command(ctx context.Context, action chat.Action) error {
 		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
 	}
 	if !p.sub.Managed || p.sub.Active() || action.CapabilityRevision != p.revision ||
-		!p.coalescer.IsCommand(p.sessionID, action.Text) || chat.Reserved(action.Text) {
+		!p.coalescer.IsCommand(p.sessionID, action.Text) {
 		return executionuc.RefusalError{Cause: executionuc.ErrStaleHandle}
 	}
 	cmd, cancel := context.WithTimeout(ctx, p.timeouts.Session)

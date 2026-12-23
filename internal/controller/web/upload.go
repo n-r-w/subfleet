@@ -29,7 +29,6 @@ const (
 	maxUpload      = chat.MaxTotalBytes + maxMetadata + maxFraming
 	fieldImages    = "images"
 	fieldMetadata  = "metadata"
-	fieldText      = "text"
 	sendPattern    = "POST /api/v1/web/tasks/{id}/messages"
 	queuePattern   = "POST /api/v1/web/tasks/{id}/queue"
 	editPattern    = "PATCH /api/v1/web/tasks/{id}/queue/{item}"
@@ -108,11 +107,8 @@ func readPart(p *multipart.Part, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-// readImages validates command text, reads uploaded images, and merges existing IDs on edit.
+// readImages reads uploaded images and merges existing IDs on edit.
 func (cmd *Command) readImages(reader *multipart.Reader, ids []string) *webapi.WebCommandError {
-	if chat.Reserved(cmd.Text) {
-		return new(uploadError(fieldText, errors.New("local commands cannot be submitted")))
-	}
 	images, err := readImages(reader)
 	if err == nil && cmd.Kind == chat.Edit {
 		images, err = editImages(ids, images)

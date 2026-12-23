@@ -1,0 +1,1961 @@
+<!doctype html>
+<!--
+  Conceptual UI mockup for RM31 (Web Workbench work stages and 2D Workspace board).
+  Use as a concept reference for the new stage flows, hierarchy, and scaling behavior only.
+  Surrounding Web Workbench chrome and controls may differ from or lag behind the live codebase;
+  always preserve the live Web Workbench UI and guidelines instead of overwriting existing interface details to match this file.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet Web Workbench — Chat Work Stages &amp; 2D Workspace Board</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%231677ff'/%3E%3Ctext x='12' y='17' text-anchor='middle' font-family='sans-serif' font-size='14' font-weight='700' fill='%23fff'%3ES%3C/text%3E%3C/svg%3E" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #080b10; color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px; line-height: 1.45;
+  }
+
+  /* =====================================================================
+     REVIEWER CHROME (strictly outside simulated UI)
+     ===================================================================== */
+  .rv-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rv-bar {
+    flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+    padding: 8px 14px; background: #11161f; border-bottom: 1px solid #263040; font-size: 12px;
+  }
+  .rv-group { display: inline-flex; align-items: center; gap: 6px; }
+  .rv-label {
+    font-weight: 600; color: #9fb1c8; font-size: 11px;
+    letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap;
+  }
+  .rv-seg {
+    display: inline-flex; align-items: center; background: #0b0f16;
+    border: 1px solid #263040; border-radius: 7px; padding: 2px; gap: 2px;
+  }
+  .rv-btn {
+    border: 0; background: transparent; color: #93a3b8;
+    padding: 4px 9px; border-radius: 5px; font-size: 11.5px; font-family: inherit;
+    cursor: pointer; white-space: nowrap; transition: background 0.12s, color 0.12s;
+  }
+  .rv-btn:hover { background: #1d2634; color: #e6edf3; }
+  .rv-btn.is-active { background: #1677ff; color: #ffffff; font-weight: 500; }
+  .rv-right { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .rv-stage {
+    flex: 1; min-height: 0; padding: 12px 14px;
+    display: flex; justify-content: center; align-items: stretch; overflow: auto;
+    background: radial-gradient(circle at top, #121824 0%, #080b10 70%);
+  }
+  .rv-callout {
+    flex: none; padding: 8px 14px; background: #11161f; border-top: 1px solid #263040;
+    color: #93a3b8; font-size: 12px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px;
+  }
+  .rv-callout strong { color: #e6edf3; font-weight: 600; }
+  .rv-callout code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+    padding: 1px 4px; border-radius: 4px; background: #1a2230; color: #d6e2f0;
+  }
+  .rv-callout-meta { color: #6e7f96; font-size: 11px; }
+
+  /* =====================================================================
+     SIMULATED SUBFLEET WEB WORKBENCH
+     ===================================================================== */
+  .sf-wb-frame {
+    --sf-entity-workflow: #2dd4bf;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-border-soft: rgba(48, 54, 61, 0.55);
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-text-secondary: #b5bec7;
+    --sf-accent: #1677ff;
+    --sf-accent-tint: rgba(22, 119, 255, 0.16);
+    --sf-prompt-bg: #171f29;
+    --sf-answer-accent: rgba(126, 231, 135, 0.45);
+    --sf-menu-bg: #1c222b;
+    --sf-float-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-addition: #7ee787;
+    --sf-cat-research: #a5b4fc;
+    --sf-cat-active: #60a5fa;
+    --sf-cat-waiting: #e3b341;
+    --sf-cat-on_hold: #8b949e;
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    width: 100%; max-width: 1400px; height: 100%; min-height: 600px;
+    display: flex; flex-direction: column; overflow: hidden;
+    background: var(--sf-bg); color: var(--sf-text);
+    font-family: var(--sf-font-sans); font-size: 13px;
+    border: 1px solid var(--sf-border); border-radius: 10px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
+    position: relative;
+  }
+  .sf-wb-frame[data-viewport="laptop"] { max-width: 1080px; }
+  .sf-wb-frame[data-viewport="full"] { max-width: none; }
+
+  .sf-wb-frame[data-theme="light"] {
+    --sf-entity-workflow: #0d9488;
+    --sf-bg: #f6f8fa; --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8; --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de; --sf-border-soft: rgba(208, 215, 222, 0.65);
+    --sf-btn-bg: #f6f8fa; --sf-btn-border: #b6bec8;
+    --sf-text: #1f2328; --sf-text-muted: #59636e; --sf-text-secondary: #424a53;
+    --sf-accent: #1677ff; --sf-accent-tint: rgba(22, 119, 255, 0.1);
+    --sf-prompt-bg: #eaeff6; --sf-answer-accent: rgba(17, 99, 41, 0.42);
+    --sf-menu-bg: #ffffff; --sf-float-shadow: 0 8px 24px rgba(31, 35, 40, 0.16);
+    --sf-hl-keyword: #cf222e; --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba; --sf-hl-addition: #116329;
+    --sf-cat-research: #4f46e5; --sf-cat-active: #2563eb;
+    --sf-cat-waiting: #b45309; --sf-cat-on_hold: #656d76;
+  }
+
+  /* TopBar */
+  .sf-topbar {
+    flex: none; height: 36px; padding: 0 8px;
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--sf-surface); border-bottom: 1px solid var(--sf-border); gap: 8px;
+  }
+  .sf-topbar-left, .sf-topbar-right { display: flex; align-items: center; gap: 6px; }
+  .sf-brand { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+  .sf-brand-mark {
+    width: 19px; height: 19px; border-radius: 5px;
+    background: linear-gradient(135deg, #1677ff, #2dd4bf);
+    display: inline-flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 11px; font-weight: 700;
+  }
+  .sf-live-pill {
+    font-size: 11px; padding: 1px 7px; border-radius: 4px;
+    background: rgba(126, 231, 135, 0.14); border: 1px solid rgba(126, 231, 135, 0.35);
+    color: var(--sf-hl-addition); line-height: 1.4;
+  }
+  .sf-divider { width: 1px; height: 16px; background: var(--sf-border); margin: 0 2px; }
+
+  .sf-icon-btn {
+    position: relative; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 5px;
+    background: transparent; color: var(--sf-text-muted);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; flex: none; transition: background 0.12s, color 0.12s;
+  }
+  .sf-icon-btn:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-icon-btn.is-active { background: var(--sf-accent-tint); color: var(--sf-hl-value); }
+  .sf-icon-btn.is-danger:hover { background: rgba(255, 123, 114, 0.14); color: var(--sf-hl-keyword); }
+  .sf-icon-btn:disabled { opacity: 0.35; cursor: default; }
+  .sf-toggle-badge {
+    position: absolute; top: -1px; right: -1px; min-width: 14px; height: 14px;
+    padding: 0 3px; border-radius: 99px; font-size: 9.5px; font-weight: 700;
+    line-height: 14px; text-align: center; background: var(--sf-accent); color: #fff;
+  }
+  .sf-toggle-badge[data-tone="failed"] { background: var(--sf-hl-keyword); }
+
+  /* Workspace + Full-Width Temporary Board Overlay */
+  .sf-workspace { flex: 1; min-height: 0; display: flex; overflow: hidden; position: relative; }
+  .sf-board-overlay {
+    position: absolute; inset: 0; z-index: 60;
+    background: var(--sf-bg);
+    display: none; flex-direction: column;
+    animation: sfOverlayIn 0.12s ease-out;
+  }
+  .sf-board-overlay.is-open { display: flex; }
+  @keyframes sfOverlayIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+  .sf-input.sf-board-search { flex: 0 1 260px; width: 260px; }
+  .sf-side-left {
+    flex: none; width: 288px; background: var(--sf-bg);
+    border-right: 1px solid var(--sf-border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .sf-side-left.is-hidden { display: none; }
+
+  .sf-chat-tools {
+    flex: none; background: var(--sf-surface); border-bottom: 1px solid var(--sf-border);
+    padding: 7px 8px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .sf-tools-row { display: flex; align-items: center; gap: 5px; }
+  .sf-input, .sf-select {
+    flex: 1; min-width: 0; height: 26px; padding: 0 8px; border-radius: 5px;
+    border: 1px solid var(--sf-border); background: var(--sf-bg); color: var(--sf-text);
+    font: inherit; font-size: 12px;
+  }
+  .sf-select { padding: 0 6px; cursor: pointer; }
+  .sf-input::placeholder { color: var(--sf-text-muted); }
+  .sf-input:focus { outline: none; border-color: var(--sf-accent); }
+
+  /* Filter Drawer */
+  .sf-filter-drawer {
+    padding-top: 7px; border-top: 1px solid var(--sf-border-soft);
+    display: flex; flex-direction: column; gap: 7px; font-size: 12px; color: var(--sf-text-secondary);
+  }
+  .sf-filter-field { display: flex; flex-direction: column; gap: 3px; }
+  .sf-filter-label { font-size: 11px; color: var(--sf-text-muted); display: flex; justify-content: space-between; align-items: center; }
+  .sf-link-btn { border: 0; background: transparent; color: var(--sf-text-muted); font: inherit; font-size: 11px; padding: 0; cursor: pointer; transition: color 0.12s; }
+  .sf-link-btn:hover, .sf-link-btn:focus-visible { color: var(--sf-hl-value); text-decoration: underline; }
+  .sf-combobox-trigger {
+    width: 100%; min-height: 26px; padding: 3px 7px; border-radius: 5px;
+    border: 1px solid var(--sf-border); background: var(--sf-bg); color: var(--sf-text);
+    font: inherit; font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; text-align: left;
+  }
+  .sf-combobox-trigger:hover { border-color: var(--sf-btn-border); }
+  .sf-placeholder { color: var(--sf-text-muted); }
+  .sf-combobox-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-filter-drawer label.sf-chk { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; }
+  .sf-filter-actions { display: flex; justify-content: flex-end; gap: 6px; padding-top: 2px; }
+  .sf-subtle-btn {
+    border: 1px solid var(--sf-border); background: var(--sf-bg); color: var(--sf-text-secondary);
+    border-radius: 5px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .sf-subtle-btn:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-subtle-btn:disabled { opacity: 0.45; cursor: default; }
+
+  .sf-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+  .sf-scroll::-webkit-scrollbar, .sf-board-scroll::-webkit-scrollbar, .sf-timeline::-webkit-scrollbar, .sf-pop-list::-webkit-scrollbar, .sf-modal-body::-webkit-scrollbar { width: 6px; height: 6px; }
+  .sf-scroll::-webkit-scrollbar-thumb, .sf-board-scroll::-webkit-scrollbar-thumb, .sf-timeline::-webkit-scrollbar-thumb, .sf-pop-list::-webkit-scrollbar-thumb, .sf-modal-body::-webkit-scrollbar-thumb {
+    background: rgba(139, 148, 158, 0.32); border-radius: 99px;
+  }
+
+  /* Project Group Header */
+  .sf-group {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; align-items: center; gap: 4px; padding: 3px 6px;
+    background: var(--sf-surface); border-top: 1px solid var(--sf-border-soft); border-bottom: 1px solid var(--sf-border-soft);
+    color: var(--sf-text-muted); font-size: 12px; font-weight: 600;
+  }
+  section:first-child > .sf-group { border-top: 0; }
+  .sf-group-toggle {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px;
+    border: 0; background: transparent; color: inherit; font: inherit; padding: 2px 0; cursor: pointer; text-align: left;
+  }
+  .sf-group-toggle:hover { color: var(--sf-text); }
+  .sf-group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sf-count { font-size: 11px; font-weight: 500; color: var(--sf-text-muted); font-variant-numeric: tabular-nums; }
+  .sf-chevron { width: 12px; height: 12px; flex: none; transition: transform 0.12s; }
+  .sf-group-toggle[aria-expanded="true"] .sf-chevron,
+  .sf-parked-toggle[aria-expanded="true"] .sf-chevron,
+  .sf-lane-head-btn[aria-expanded="true"] .sf-chevron { transform: rotate(90deg); }
+
+  /* Sidebar Card */
+  .sf-card-wrap { position: relative; --sf-card-bg: var(--sf-bg); }
+  .sf-card-wrap + .sf-card-wrap { border-top: 1px solid var(--sf-border-soft); }
+  .sf-section-project > .sf-card-wrap { margin-left: 14px; }
+  .sf-card-wrap:hover { --sf-card-bg: var(--sf-surface-hover); }
+  .sf-card-wrap.is-selected { --sf-card-bg: var(--sf-surface-active); }
+  .sf-card {
+    display: block; width: 100%; padding: 6px 10px; border: 0;
+    background: var(--sf-card-bg); color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+  }
+  .sf-card-wrap.is-selected > .sf-card { box-shadow: inset 3px 0 0 var(--sf-accent); }
+  .sf-card-wrap.is-parked > .sf-card { opacity: 0.78; }
+  .sf-card-wrap.is-parked:hover > .sf-card, .sf-card-wrap.is-selected > .sf-card { opacity: 1; }
+  .sf-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sf-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--sf-text-secondary); }
+  .sf-card-wrap.is-selected .sf-card-title { color: var(--sf-text); }
+  .sf-card[data-unread="true"] .sf-card-title { font-weight: 600; color: var(--sf-text); }
+  .sf-chat-dot { flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--sf-hl-addition); }
+  .sf-chat-dot[data-state="failed"] { background: var(--sf-hl-keyword); }
+
+  .sf-card-actions {
+    position: absolute; top: 3px; right: 4px; padding-left: 14px;
+    background: linear-gradient(to right, transparent, var(--sf-card-bg) 12px, var(--sf-card-bg));
+    opacity: 0; pointer-events: none;
+  }
+  .sf-card-wrap:hover .sf-card-actions, .sf-card-wrap:focus-within .sf-card-actions { opacity: 1; }
+  .sf-card-wrap:hover .sf-card-actions > *, .sf-card-wrap:focus-within .sf-card-actions > * { pointer-events: auto; }
+  .sf-card-wrap:hover .sf-chat-dot { visibility: hidden; }
+
+  .sf-card-meta, .sf-card-time { padding-left: 22px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sf-card-meta { margin-top: 2px; font-size: 11px; color: var(--sf-text-muted); }
+  .sf-card-time { margin-top: 2px; font-size: 11px; color: var(--sf-text-muted); justify-content: space-between; }
+  .sf-card-time-text { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .sf-stage-chip {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 1.25;
+    flex: 0 1 auto; min-width: 0; white-space: nowrap; color: var(--sf-text-secondary);
+  }
+  .sf-stage-chip > span { overflow: hidden; text-overflow: ellipsis; }
+  .sf-stage-chip[data-cat="research"] { color: var(--sf-cat-research); }
+  .sf-stage-chip[data-cat="active"] { color: var(--sf-cat-active); }
+  .sf-stage-chip[data-cat="waiting"] { color: var(--sf-cat-waiting); }
+  .sf-stage-chip[data-cat="on_hold"] { color: var(--sf-cat-on_hold); }
+
+  .sf-wf-badge {
+    display: inline-flex; align-items: center; gap: 3px; min-width: 0; flex: 0 1000 auto;
+    color: var(--sf-entity-workflow); font-family: var(--sf-font-mono); font-size: 10.5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sf-wf-badge span { overflow: hidden; text-overflow: ellipsis; }
+  .sf-subagent-pill {
+    display: inline-flex; align-items: center; gap: 3px; color: var(--sf-hl-symbol);
+    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; flex: none;
+    animation: sfPulse 1.8s ease-in-out infinite alternate;
+  }
+
+  /* Folded Parked Row */
+  .sf-parked-row {
+    margin-left: 14px; border-top: 1px dashed var(--sf-border-soft);
+    background: color-mix(in srgb, var(--sf-surface) 45%, transparent);
+  }
+  .sf-parked-toggle {
+    width: 100%; border: 0; background: transparent; color: var(--sf-text-muted);
+    font: inherit; font-size: 11.5px; padding: 5px 10px;
+    display: flex; align-items: center; gap: 6px; cursor: pointer; text-align: left;
+  }
+  .sf-parked-toggle:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-parked-summary { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; font-size: 11px; }
+  .sf-parked-items { border-top: 1px solid var(--sf-border-soft); }
+
+  .sf-archive-footer {
+    flex: none; padding: 5px 8px; background: var(--sf-surface); border-top: 1px solid var(--sf-border);
+    display: flex; align-items: center; justify-content: center; color: var(--sf-text-muted); font-size: 12px; gap: 6px;
+  }
+
+  /* Center Pane */
+  .sf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--sf-bg); overflow: hidden; }
+  .sf-view-head {
+    flex: none; background: var(--sf-surface); border-bottom: 1px solid var(--sf-border);
+    padding: 7px 12px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .sf-view-head-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .sf-view-title { font-size: 14px; font-weight: 600; color: var(--sf-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .sf-view-head-right { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  .sf-task-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 11.5px; color: var(--sf-text-muted); padding-left: 23px; }
+
+  .sf-scope-btn {
+    display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px;
+    border-radius: 5px; border: 1px solid var(--sf-border); background: var(--sf-bg);
+    color: var(--sf-text-secondary); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+  }
+  .sf-scope-btn:hover { background: var(--sf-surface-hover); border-color: var(--sf-btn-border); color: var(--sf-text); }
+  .sf-scope-btn.is-active { background: var(--sf-surface-active); border-color: var(--sf-border); color: var(--sf-text); font-weight: 500; }
+
+  /* Clickable Stage Controls */
+  .sf-stage-trigger {
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 22px; padding: 0 7px; border-radius: 5px;
+    border: 1px solid var(--sf-border); background: var(--sf-bg);
+    color: var(--sf-text-secondary); font: inherit; font-size: 11.5px; cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .sf-stage-trigger:hover { background: var(--sf-surface-hover); border-color: var(--sf-btn-border); color: var(--sf-text); }
+  .sf-stage-trigger[data-cat="research"] { color: var(--sf-cat-research); }
+  .sf-stage-trigger[data-cat="active"] { color: var(--sf-cat-active); }
+  .sf-stage-trigger[data-cat="waiting"] { color: var(--sf-cat-waiting); }
+  .sf-stage-trigger[data-cat="on_hold"] { color: var(--sf-cat-on_hold); }
+
+  .sf-card-stage-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 1px 5px; margin-left: -5px; border-radius: 4px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--sf-text-muted); font: inherit; font-size: 11px; cursor: pointer;
+    max-width: 100%; transition: background 0.12s, border-color 0.12s;
+  }
+  .sf-card-stage-btn:hover { background: var(--sf-bg); border-color: var(--sf-border); }
+  .sf-card-stage-btn[data-cat="research"] { color: var(--sf-cat-research); }
+  .sf-card-stage-btn[data-cat="active"] { color: var(--sf-cat-active); }
+  .sf-card-stage-btn[data-cat="waiting"] { color: var(--sf-cat-waiting); }
+  .sf-card-stage-btn[data-cat="on_hold"] { color: var(--sf-cat-on_hold); }
+  .sf-card-stage-btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 2D Workspace Board */
+  .sf-board-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
+  .sf-matrix { display: flex; flex-direction: column; gap: 10px; }
+  .sf-matrix-cols-head {
+    display: grid; gap: 8px; position: sticky; top: 0; z-index: 3;
+    background: var(--sf-bg); padding: 4px 0 6px; border-bottom: 1px solid var(--sf-border);
+  }
+  .sf-matrix-col-title {
+    display: flex; align-items: center; gap: 6px; padding: 0 6px;
+    font-size: 12px; font-weight: 600; color: var(--sf-text); white-space: nowrap;
+  }
+  .sf-matrix-col-title.is-unstaged { color: var(--sf-text-muted); }
+  .sf-lane {
+    border: 1px solid var(--sf-border); border-radius: 8px; background: var(--sf-surface); overflow: hidden;
+  }
+  .sf-lane-head {
+    display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+    background: var(--sf-surface); border-bottom: 1px solid var(--sf-border-soft);
+    font-size: 12.5px; font-weight: 600; color: var(--sf-text);
+  }
+  .sf-lane-head-btn {
+    border: 0; background: transparent; color: inherit; font: inherit;
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 0;
+  }
+  .sf-lane-head-btn:hover { color: var(--sf-hl-value); }
+  .sf-lane-grid { display: grid; gap: 8px; padding: 8px; background: var(--sf-bg); }
+  .sf-lane-cell {
+    min-height: 64px; padding: 4px; border-radius: 6px;
+    border: 1px dashed transparent;
+    display: flex; flex-direction: column; gap: 6px;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .sf-lane-cell.is-unstaged-col {
+    background: color-mix(in srgb, var(--sf-surface) 42%, transparent);
+    border-right: 1px dashed var(--sf-border-soft);
+  }
+  .sf-lane-cell.is-drop-ready, .sf-kanban-col.is-drop-ready {
+    border-color: color-mix(in srgb, var(--sf-accent) 45%, var(--sf-border));
+  }
+  .sf-lane-cell.is-drop-target, .sf-kanban-col.is-drop-target {
+    border-color: var(--sf-accent); background: var(--sf-accent-tint);
+  }
+  .sf-lane-empty {
+    color: var(--sf-text-muted); opacity: 0.34; font-size: 11px;
+    padding: 14px 6px; text-align: center; user-select: none;
+  }
+
+  .sf-kanban-cols { display: grid; gap: 10px; min-height: 100%; align-items: start; }
+  .sf-kanban-col {
+    background: var(--sf-surface); border: 1px solid var(--sf-border);
+    border-radius: 8px; display: flex; flex-direction: column; min-height: 240px;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .sf-kanban-col.is-unstaged-col { border-style: dashed; }
+  .sf-kanban-col-head {
+    padding: 8px 10px; border-bottom: 1px solid var(--sf-border-soft);
+    display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--sf-text);
+  }
+  .sf-kanban-col-body { padding: 8px; display: flex; flex-direction: column; gap: 7px; flex: 1; }
+
+  .sf-board-card {
+    background: var(--sf-surface); border: 1px solid var(--sf-border);
+    border-radius: 7px; padding: 7px 9px;
+    display: flex; flex-direction: column; gap: 4px; cursor: grab;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .sf-board-card:hover { border-color: var(--sf-btn-border); background: var(--sf-surface-hover); }
+  .sf-board-card.is-dragging { opacity: 0.42; }
+  .sf-board-card-title {
+    flex: 1; min-width: 0; font-size: 12px; font-weight: 500; color: var(--sf-text);
+    line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .sf-board-card-meta { padding-left: 21px; display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+  .sf-board-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--sf-text-muted); padding-left: 21px; }
+
+  /* Chat View & Inspector */
+  .sf-timeline { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .sf-prompt-bubble { background: var(--sf-prompt-bg); border-radius: 8px; padding: 9px 12px; display: flex; justify-content: space-between; gap: 12px; }
+  .sf-row-time { color: var(--sf-text-muted); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
+  .sf-answer { border-left: 2px solid var(--sf-answer-accent); padding: 2px 0 2px 12px; }
+  .sf-answer-top { display: flex; justify-content: space-between; gap: 12px; }
+  .sf-answer p { margin: 0; color: var(--sf-text-secondary); }
+  .sf-composer {
+    flex: none; margin: 0 14px 12px; border: 1px solid var(--sf-border); border-radius: 8px;
+    background: var(--sf-surface); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .sf-composer-placeholder { color: var(--sf-text-muted); font-size: 12.5px; min-height: 22px; }
+  .sf-composer-foot { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--sf-text-muted); }
+  .sf-primary-btn { border: 0; border-radius: 5px; background: var(--sf-accent); color: #fff; padding: 4px 11px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+  .sf-primary-btn:hover { filter: brightness(1.08); }
+  .sf-danger-btn {
+    border: 1px solid rgba(255, 123, 114, 0.45); background: rgba(255, 123, 114, 0.14);
+    color: var(--sf-hl-keyword); border-radius: 5px; padding: 4px 10px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+  }
+
+  .sf-side-right {
+    flex: none; width: 244px; background: var(--sf-bg); border-left: 1px solid var(--sf-border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .sf-side-right.is-hidden { display: none; }
+  .sf-side-right-head { flex: none; background: var(--sf-surface); border-bottom: 1px solid var(--sf-border); padding: 5px 8px; display: flex; align-items: center; gap: 4px; }
+  .sf-tab-btn { border: 0; background: transparent; color: var(--sf-text-muted); font: inherit; font-size: 12px; padding: 4px 8px; border-radius: 5px; cursor: pointer; }
+  .sf-tab-btn.is-active { background: var(--sf-surface-active); color: var(--sf-text); font-weight: 600; }
+  .sf-right-body { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .sf-sub-card { padding: 7px 9px; border-radius: 6px; border: 1px solid var(--sf-border-soft); background: var(--sf-surface); display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+
+  /* Searchable Popover */
+  .sf-popover {
+    position: fixed; z-index: 800; width: 236px;
+    background: var(--sf-menu-bg); border: 1px solid var(--sf-border);
+    border-radius: 8px; padding: 5px; box-shadow: var(--sf-float-shadow);
+    display: none; flex-direction: column; gap: 4px;
+  }
+  .sf-popover.is-open { display: flex; }
+  .sf-pop-title {
+    padding: 3px 7px 2px; font-size: 11px; font-weight: 600; color: var(--sf-text-secondary);
+    display: flex; align-items: center; gap: 5px;
+  }
+  .sf-pop-search {
+    width: 100%; height: 26px; padding: 0 8px; border-radius: 5px;
+    border: 1px solid var(--sf-border); background: var(--sf-bg); color: var(--sf-text);
+    font: inherit; font-size: 12px;
+  }
+  .sf-pop-search:focus { outline: none; border-color: var(--sf-accent); }
+  .sf-pop-list { max-height: 256px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+  .sf-menu-cat-head {
+    padding: 5px 7px 2px; font-size: 10.5px; font-weight: 600; color: var(--sf-text-muted);
+    text-transform: uppercase; letter-spacing: 0.04em;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .sf-menu-cat-btn { border: 0; background: transparent; color: var(--sf-text-muted); font: inherit; font-size: 10px; cursor: pointer; padding: 0; }
+  .sf-menu-cat-btn:hover { color: var(--sf-hl-value); }
+  .sf-menu-item {
+    border: 0; background: transparent; color: var(--sf-text);
+    font: inherit; font-size: 12px; padding: 5px 7px; border-radius: 5px;
+    display: flex; align-items: center; gap: 7px; cursor: pointer; text-align: left; width: 100%;
+  }
+  .sf-menu-item:hover { background: var(--sf-surface-hover); }
+  .sf-menu-item.is-selected { background: var(--sf-accent-tint); font-weight: 500; }
+  .sf-menu-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-menu-sep { height: 1px; background: var(--sf-border-soft); margin: 3px 4px; }
+  .sf-menu-check { color: var(--sf-hl-value); font-size: 11px; flex: none; }
+  .sf-menu-hint { font-size: 10px; color: var(--sf-text-muted); padding: 2px 7px 3px; }
+
+  /* Manage Stages Modal (in-Workbench dialog) */
+  .sf-modal-backdrop {
+    position: absolute; inset: 0; z-index: 850;
+    background: rgba(5, 8, 13, 0.62);
+    display: none; align-items: center; justify-content: center; padding: 18px;
+  }
+  .sf-modal-backdrop.is-open { display: flex; }
+  .sf-modal {
+    width: min(540px, 96%); max-height: 86%;
+    background: var(--sf-surface); border: 1px solid var(--sf-border);
+    border-radius: 10px; box-shadow: var(--sf-float-shadow);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .sf-modal-head {
+    flex: none; padding: 10px 14px; border-bottom: 1px solid var(--sf-border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .sf-modal-head h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--sf-text); }
+  .sf-modal-body { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .sf-modal-foot {
+    flex: none; padding: 10px 14px; border-top: 1px solid var(--sf-border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .sf-stage-add-bar {
+    flex: none;
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px; border-radius: 7px; border: 1px solid var(--sf-border); background: var(--sf-bg);
+  }
+  .sf-stage-cat-block {
+    flex: none;
+    border: 1px solid var(--sf-border); border-radius: 7px; overflow: hidden; background: var(--sf-bg);
+  }
+  .sf-stage-cat-title {
+    padding: 6px 10px; background: var(--sf-surface); border-bottom: 1px solid var(--sf-border-soft);
+    display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600;
+  }
+  .sf-stage-cat-note { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--sf-text-muted); }
+  .sf-stage-row {
+    display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+    border-top: 1px solid var(--sf-border-soft);
+  }
+  .sf-stage-row:first-of-type { border-top: 0; }
+  .sf-stage-row input.sf-stage-name-in {
+    flex: 1; min-width: 0; height: 24px; padding: 0 7px; border-radius: 4px;
+    border: 1px solid transparent; background: transparent; color: var(--sf-text);
+    font: inherit; font-size: 12px;
+  }
+  .sf-stage-row input.sf-stage-name-in:hover { border-color: var(--sf-border); background: var(--sf-surface); }
+  .sf-stage-row input.sf-stage-name-in:focus { outline: none; border-color: var(--sf-accent); background: var(--sf-surface); }
+  .sf-stage-delete-confirm {
+    margin: 0 8px 8px; padding: 7px 9px; border-radius: 6px;
+    border: 1px solid rgba(255, 123, 114, 0.45); background: rgba(255, 123, 114, 0.08);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px;
+  }
+
+  .sf-empty-list { padding: 18px 12px; text-align: center; color: var(--sf-text-muted); font-size: 12px; }
+  .sf-ic { flex: none; display: inline-block; vertical-align: middle; }
+  .sf-ic-pulse { animation: sfPulse 1.8s ease-in-out infinite alternate; }
+  @keyframes sfPulse { from { opacity: 0.45; } to { opacity: 1; } }
+</style>
+</head>
+<body>
+<div class="rv-shell">
+  <!-- REVIEWER BAR (strictly outside simulated UI) -->
+  <div class="rv-bar" role="region" aria-label="Mockup controls">
+    <div class="rv-group">
+      <span class="rv-label">Stage catalog preset:</span>
+      <div class="rv-seg" role="group" aria-label="Stage count preset">
+        <button type="button" class="rv-btn" data-preset="small">4 default stages</button>
+        <button type="button" class="rv-btn is-active" data-preset="large">13 custom stages</button>
+      </div>
+    </div>
+
+    <div class="rv-right">
+      <div class="rv-seg" role="group" aria-label="Viewport width">
+        <button type="button" class="rv-btn is-active" data-viewport="desktop">Desktop 1400</button>
+        <button type="button" class="rv-btn" data-viewport="laptop">Laptop 1080</button>
+        <button type="button" class="rv-btn" data-viewport="full">Full</button>
+      </div>
+      <div class="rv-seg" role="group" aria-label="Theme">
+        <button type="button" class="rv-btn is-active" data-theme="dark">Dark</button>
+        <button type="button" class="rv-btn" data-theme="light">Light</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SIMULATED SUBFLEET WEB WORKBENCH -->
+  <div class="rv-stage">
+    <div class="sf-wb-frame" id="wb-frame" data-theme="dark" data-viewport="desktop">
+      <header class="sf-topbar">
+        <div class="sf-topbar-left">
+          <span class="sf-brand">
+            <span class="sf-brand-mark" aria-hidden="true">S</span>
+            <span>Subfleet</span>
+          </span>
+          <span class="sf-live-pill">Live</span>
+        </div>
+        <div class="sf-topbar-right" id="topbar-right"></div>
+      </header>
+
+      <div class="sf-workspace">
+        <aside class="sf-side-left" id="side-left" aria-label="Chats">
+          <div class="sf-chat-tools" id="chat-tools"></div>
+          <div class="sf-scroll" id="chat-list"></div>
+          <footer class="sf-archive-footer" id="archive-footer"></footer>
+        </aside>
+
+        <main class="sf-main" id="main-pane"></main>
+
+        <aside class="sf-side-right" id="side-right" aria-label="Inspector">
+          <div class="sf-side-right-head" id="right-head"></div>
+          <div class="sf-right-body" id="right-body"></div>
+        </aside>
+
+        <!-- Temporary full-width Workspace board overlay (dismissible via ×, Esc, or clicking a card) -->
+        <section class="sf-board-overlay" id="board-overlay" aria-label="Workspace board"></section>
+      </div>
+
+      <div class="sf-popover" id="sf-popover" role="dialog" aria-label="Picker"></div>
+
+      <!-- Manage Stages Modal (native Workbench dialog) -->
+      <div class="sf-modal-backdrop" id="sf-manage-modal"></div>
+    </div>
+  </div>
+
+  <!-- REVIEWER CALLOUT (strictly outside simulated UI) -->
+  <div class="rv-callout">
+    <div id="rv-callout-text"></div>
+    <div class="rv-callout-meta">Conceptual mockup illustrating the new stage flows only: surrounding Workbench chrome may differ from the live UI; preserve the existing live interface and guidelines when implementing.</div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const CATEGORIES = [
+    { id: 'research', label: 'Research', parked: false, note: 'Active list · below Active', order: 1 },
+    { id: 'active',   label: 'Active',   parked: false, note: 'Active list · top of project', order: 2 },
+    { id: 'waiting',  label: 'Waiting',  parked: true,  note: 'Folded in Waiting & on hold', order: 3 },
+    { id: 'on_hold',  label: 'On hold',  parked: true,  note: 'Folded in Waiting & on hold', order: 4 },
+  ];
+  const CAT_MAP = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
+  const SIDEBAR_CAT_ORDER = { active: 1, research: 2, waiting: 3, on_hold: 4 };
+
+  const INITIAL_PRESETS = {
+    small: [
+      { id: 'research',    label: 'Research',       category: 'research' },
+      { id: 'in_progress', label: 'In progress',    category: 'active'   },
+      { id: 'waiting',     label: 'Waiting review', category: 'waiting'  },
+      { id: 'on_hold',     label: 'On hold',        category: 'on_hold'  },
+    ],
+    large: [
+      { id: 'idea',             label: 'Idea',              category: 'research' },
+      { id: 'discovery',        label: 'Discovery',         category: 'research' },
+      { id: 'rfc_spec',         label: 'RFC / Spec',        category: 'research' },
+      { id: 'planning',         label: 'Planning',          category: 'active'   },
+      { id: 'implementing',     label: 'Implementing',      category: 'active'   },
+      { id: 'self_review',      label: 'Self-review',       category: 'active'   },
+      { id: 'fixing_review',    label: 'Fixing review',     category: 'active'   },
+      { id: 'waiting_pr',       label: 'Waiting PR review', category: 'waiting'  },
+      { id: 'waiting_qa',       label: 'Waiting QA',        category: 'waiting'  },
+      { id: 'waiting_colleague',label: 'Waiting colleague', category: 'waiting'  },
+      { id: 'waiting_deploy',   label: 'Waiting deploy',    category: 'waiting'  },
+      { id: 'blocked',          label: 'Blocked',           category: 'on_hold'  },
+      { id: 'postponed',        label: 'Postponed',         category: 'on_hold'  },
+    ],
+  };
+
+  const PROJECTS = [
+    { key: 'subfleet-go', name: 'subfleet-go', path: '~/dev/nrw/subfleet-go' },
+    { key: 'gamepult',    name: 'gamepult',    path: '~/dev/gamepult' },
+    { key: 'bronevik',    name: 'bronevik',    path: '~/dev/bronevik' },
+    { key: 'infra-k8s',   name: 'infra-k8s',   path: '~/dev/infra-k8s' },
+    { key: 'docs-site',   name: 'docs-site',   path: '~/dev/docs-site' },
+  ];
+  const PROJECT_MAP = Object.fromEntries(PROJECTS.map(p => [p.key, p]));
+
+  const INITIAL_TASKS = [
+    {
+      id: 't1', project: 'subfleet-go', kind: 'managed', title: 'RM25 context window telemetry',
+      stageSmall: 'in_progress', stageLarge: 'implementing',
+      status: 'working', activeCount: 2, unread: null, workflow: { id: 'coding', stage: 'implement' },
+      created: 'Dec 23, 15:40', duration: '1h:55m', recency: 100, config: 'antigravity · gemini-4-neon · high',
+      prompt: 'Propagate optional context window usage telemetry from ACP, Pi, and Codex drivers into the composer ring.',
+      answer: 'Backend telemetry plumbing is passing unit tests. Two subagents are finishing composer ring styling.',
+      subagents: [
+        { role: 'coder', desc: 'Wire usage telemetry in ACP driver & SQLite', status: 'working', time: 'Dec 23, 16:15, 1h:20m' },
+        { role: 'coder', desc: 'Add 26x26 composer usage ring component', status: 'working', time: 'Dec 23, 16:48, 47m' },
+      ],
+      changes: [{ path: 'internal/infra/driver/acp/updates/updates.go', add: 42, del: 6 }],
+    },
+    {
+      id: 't2', project: 'subfleet-go', kind: 'managed', title: 'RM20 model catalog refresh',
+      stageSmall: 'in_progress', stageLarge: 'self_review',
+      status: 'ready', activeCount: 0, unread: null, workflow: { id: 'coding', stage: 'verify' },
+      created: 'Dec 23, 11:20', duration: '4h:15m', recency: 92, config: 'codex · gpt-5.4 · medium',
+      prompt: 'Verify lazy catalog refresh and remembered defaults across restarts.',
+      answer: 'All integration checks pass with the race detector. Doing final self-review before MR.',
+      subagents: [], changes: [{ path: 'internal/usecase/catalog/refresh.go', add: 95, del: 14 }],
+    },
+    {
+      id: 't3', project: 'subfleet-go', kind: 'managed', title: 'Chat work stages UX & board',
+      stageSmall: 'research', stageLarge: 'rfc_spec',
+      status: 'ready', activeCount: 0, unread: 'Updated', workflow: null,
+      created: 'Dec 23, 17:10', duration: '28m', recency: 98, config: 'antigravity · gemini-4-neon · high',
+      prompt: 'Design scalable status filtering and 2D board layout for arbitrary user-defined statuses.',
+      answer: 'Specification and interactive mockup ready: inline Unstaged column, zero-jump drop-to-popover, and Manage stages dialog.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't4', project: 'subfleet-go', kind: 'external', title: 'Quick check on go.mod',
+      stageSmall: null, stageLarge: null,
+      status: 'external', activeCount: 0, unread: null, workflow: null,
+      created: 'Dec 23, 16:50', duration: '2m', recency: 94, config: 'External CLI session',
+      prompt: 'Check direct dependencies for unused indirect modules.',
+      answer: 'No unused direct modules found.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't5', project: 'subfleet-go', kind: 'managed', title: 'RM24 per-agent max_wait_seconds',
+      stageSmall: 'waiting', stageLarge: 'waiting_pr',
+      status: 'ready', activeCount: 0, unread: null, workflow: null,
+      created: 'Dec 22, 18:05', duration: '2h:10m', recency: 75, config: 'antigravity · gemini-4-neon · high',
+      prompt: 'Open MR with per-agent max_wait_seconds enforcement.',
+      answer: 'MR #142 pushed and pipeline is green. Waiting for review from @alex.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't6', project: 'subfleet-go', kind: 'managed', title: 'RM29 stream scrollbar pagination',
+      stageSmall: 'waiting', stageLarge: 'waiting_colleague',
+      status: 'ready', activeCount: 0, unread: null, workflow: null,
+      created: 'Dec 22, 14:30', duration: '3h:05m', recency: 70, config: 'pi · claude-sonnet-4 · medium',
+      prompt: 'Confirm cursor count indexing strategy with backend reviewer.',
+      answer: 'Design doc sent. Waiting for answer on SQLite covering index trade-offs.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't7', project: 'subfleet-go', kind: 'managed', title: 'ACP reconnect flaky test',
+      stageSmall: 'on_hold', stageLarge: 'blocked',
+      status: 'failed', activeCount: 0, unread: 'Failed', workflow: null,
+      created: 'Dec 21, 19:15', duration: '48m', recency: 55, config: 'codex · gpt-5.4 · high',
+      prompt: 'Investigate intermittent EOF during ACP session/resume.',
+      answer: 'Blocked on upstream ACP CLI 0.14 fix. Reproducer saved in test fixtures.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't8', project: 'subfleet-go', kind: 'managed', title: 'RM30 sandboxed HTML preview',
+      stageSmall: 'on_hold', stageLarge: 'postponed',
+      status: 'ready', activeCount: 0, unread: null, workflow: null,
+      created: 'Dec 20, 12:00', duration: '1h:10m', recency: 42, config: 'antigravity · gemini-4-neon · high',
+      prompt: 'Draft CSP and sandbox rules for rendered HTML previews.',
+      answer: 'Problem doc done; postponed until after RM25 ships.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't9', project: 'gamepult', kind: 'managed', title: 'SEO metadata canonical fix',
+      stageSmall: 'in_progress', stageLarge: 'fixing_review',
+      status: 'working', activeCount: 1, unread: null, workflow: { id: 'coding', stage: 'implement' },
+      created: 'Dec 23, 16:05', duration: '1h:30m', recency: 96, config: 'antigravity · gemini-4-neon · high',
+      prompt: 'Apply MR review remarks on paginated catalog canonical tags.',
+      answer: 'Updating edge-case redirect tests requested in review.',
+      subagents: [{ role: 'coder', desc: 'Add redirect canonical table tests', status: 'working', time: 'Dec 23, 16:20, 1h:15m' }],
+      changes: [{ path: 'internal/http/seo/canonical.go', add: 27, del: 11 }],
+    },
+    {
+      id: 't10', project: 'gamepult', kind: 'managed', title: 'Compare SSR caching strategies',
+      stageSmall: 'research', stageLarge: 'discovery',
+      status: 'ready', activeCount: 0, unread: 'Updated', workflow: null,
+      created: 'Dec 23, 14:00', duration: '45m', recency: 82, config: 'claude · sonnet-4 · medium',
+      prompt: 'Compare stale-while-revalidate CDN headers vs Redis fragment cache.',
+      answer: 'Measured p95 latency and invalidation complexity across both options.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't11', project: 'gamepult', kind: 'managed', title: 'Payment webhook idempotency',
+      stageSmall: 'waiting', stageLarge: 'waiting_qa',
+      status: 'ready', activeCount: 0, unread: null, workflow: null,
+      created: 'Dec 22, 12:10', duration: '2h:40m', recency: 71, config: 'codex · gpt-5.4 · high',
+      prompt: 'Deduplicate webhook retries atomically inside txmgr.',
+      answer: 'Deployed to staging. Waiting for QA verification from @marina.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't12', project: 'gamepult', kind: 'managed', title: 'Promo banner hotfix',
+      stageSmall: 'on_hold', stageLarge: 'postponed',
+      status: 'stopped', activeCount: 0, unread: null, workflow: null,
+      created: 'Dec 21, 10:20', duration: '35m', recency: 44, config: 'pi · claude-sonnet-4 · low',
+      prompt: 'Adjust mobile breakpoint spacing on promo banner.',
+      answer: 'Postponed until next week campaign.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't13', project: 'bronevik', kind: 'managed', title: 'Migrate helm chart v3',
+      stageSmall: 'in_progress', stageLarge: 'planning',
+      status: 'ready', activeCount: 1, unread: null, workflow: null,
+      created: 'Dec 23, 09:30', duration: '6h:40m', recency: 85, config: 'codex · gpt-5.4 · medium',
+      prompt: 'Plan rollout steps for chart v3 upgrade across dev and prod namespaces.',
+      answer: 'Dry-run diff completed; drafting phased rollout checklist.',
+      subagents: [{ role: 'verifier', desc: 'Diff rendered Kubernetes manifests on dev', status: 'working', time: 'Dec 23, 16:55, 40m' }],
+      changes: [],
+    },
+    {
+      id: 't14', project: 'bronevik', kind: 'managed', title: 'MongoDB index audit for search',
+      stageSmall: 'research', stageLarge: 'idea',
+      status: 'ready', activeCount: 0, unread: null, workflow: null,
+      created: 'Dec 23, 13:15', duration: '2h:10m', recency: 78, config: 'antigravity · gemini-4-neon · high',
+      prompt: 'Inspect slow hotel availability queries for compound index opportunities.',
+      answer: 'Collected explain plans for top 5 slow aggregations.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't15', project: 'bronevik', kind: 'managed', title: 'Rate limit spike postmortem',
+      stageSmall: 'waiting', stageLarge: 'waiting_pr',
+      status: 'ready', activeCount: 0, unread: null, workflow: null,
+      created: 'Dec 22, 16:40', duration: '3h:05m', recency: 68, config: 'claude · sonnet-4 · medium',
+      prompt: 'Draft follow-up action items for partner gateway rate limits.',
+      answer: 'PR with updated limits & postmortem awaiting SRE approval.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't16', project: 'infra-k8s', kind: 'managed', title: 'Rotate staging TLS certs',
+      stageSmall: 'waiting', stageLarge: 'waiting_deploy',
+      status: 'ready', activeCount: 0, unread: null, workflow: null,
+      created: 'Dec 22, 11:00', duration: '40m', recency: 63, config: 'codex · gpt-5.4 · low',
+      prompt: 'Prepare cert-manager issuer update for staging ingress.',
+      answer: 'Approved; waiting for maintenance window to deploy.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't17', project: 'infra-k8s', kind: 'managed', title: 'Check node exporter alerts',
+      stageSmall: null, stageLarge: null,
+      status: 'ready', activeCount: 0, unread: null, workflow: null,
+      created: 'Dec 23, 17:02', duration: '5m', recency: 93, config: 'pi · claude-sonnet-4 · low',
+      prompt: 'Verify alert threshold on disk inode usage.',
+      answer: 'Threshold is set to 85%; no alert storm expected.',
+      subagents: [], changes: [],
+    },
+    {
+      id: 't18', project: 'docs-site', kind: 'managed', title: 'Update MCP setup guide',
+      stageSmall: 'in_progress', stageLarge: 'implementing',
+      status: 'ready', activeCount: 0, unread: null, workflow: null,
+      created: 'Dec 23, 15:10', duration: '50m', recency: 80, config: 'claude · sonnet-4 · medium',
+      prompt: 'Refresh Pi & Codex setup instructions with latest config examples.',
+      answer: 'Updated Codex and Claude sections; polishing Pi snippet.',
+      subagents: [], changes: [],
+    },
+  ];
+
+  let nextStageSeq = 100;
+  const state = {
+    preset: 'large',
+    catalogs: {
+      small: INITIAL_PRESETS.small.map(s => ({ ...s })),
+      large: INITIAL_PRESETS.large.map(s => ({ ...s })),
+    },
+    theme: 'dark',
+    viewport: 'desktop',
+    tasks: INITIAL_TASKS.map(t => ({ ...t })),
+    selectedTaskId: 't1',
+    boardOpen: false,
+    boardSearch: '',
+    boardProjectScope: 'all',
+    showUnstagedCol: true,
+    collapsedLanes: new Set(),
+    leftOpen: true,
+    rightOpen: true,
+    rightTab: 'activity',
+    search: '',
+    orderMode: 'stage',
+    foldParked: true,
+    filterDrawerOpen: false,
+    filterStages: new Set(),
+    filterProject: '',
+    hideExternal: false,
+    activeWorkflowOnly: false,
+    collapsedProjects: new Set(),
+    expandedParkedProjects: new Set(),
+    popover: null,
+    manageModalOpen: false,
+    pendingDeleteStageId: null,
+    newStageName: '',
+    newStageCat: 'waiting',
+  };
+
+  function stages() { return state.catalogs[state.preset]; }
+  function stageById(id) { return stages().find(s => s.id === id) || null; }
+  function taskStageId(task) { return state.preset === 'large' ? task.stageLarge : task.stageSmall; }
+  function setTaskStageId(task, nextId) {
+    if (state.preset === 'large') task.stageLarge = nextId;
+    else task.stageSmall = nextId;
+  }
+  function taskStage(task) { const sid = taskStageId(task); return sid ? stageById(sid) : null; }
+  function isParked(task) { const st = taskStage(task); return !!(st && CAT_MAP[st.category]?.parked); }
+  function stageOrder(task) {
+    const st = taskStage(task);
+    if (!st) return 2500;
+    const idx = stages().indexOf(st);
+    return (SIDEBAR_CAT_ORDER[st.category] * 1000) + (idx >= 0 ? idx : 99);
+  }
+  function usageCount(stageId) { return state.tasks.filter(t => taskStageId(t) === stageId).length; }
+
+  function catIconSvg(catId, size = 12) {
+    if (catId === 'research') return `<svg class="sf-ic" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke-dasharray="2.6 2.2" stroke-linecap="round"/></svg>`;
+    if (catId === 'active') return `<svg class="sf-ic" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M8 2.5A5.5 5.5 0 0 1 8 13.5Z" fill="currentColor"/></svg>`;
+    if (catId === 'waiting') return `<svg class="sf-ic" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2.2 1.3"/></svg>`;
+    if (catId === 'on_hold') return `<svg class="sf-ic" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M6.4 5.7v4.6M9.6 5.7v4.6"/></svg>`;
+    return `<svg class="sf-ic" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.55" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/></svg>`;
+  }
+
+  function entityIconSvg(kind, status, size = 16) {
+    let base = '';
+    if (kind === 'project') base = `<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`;
+    else if (kind === 'chat') base = `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>`;
+    else if (kind === 'external') base = `<path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/>`;
+    else if (kind === 'workflow') base = `<rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/>`;
+    else if (kind === 'subagent') base = `<rect x="2.5" y="6.5" width="19" height="14.5" rx="3.5"/><path d="M12 6.5V3"/><circle cx="12" cy="2.6" r="0.8" fill="currentColor"/><circle cx="8.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/>`;
+
+    let badge = '';
+    if (status === 'working') badge = `<circle cx="18.5" cy="18.5" r="4.6" fill="var(--sf-hl-value)" stroke="var(--sf-bg)" stroke-width="2" class="sf-ic-pulse"/>`;
+    else if (status === 'failed') badge = `<circle cx="18.5" cy="18.5" r="5" fill="var(--sf-bg)" stroke="none"/><path d="M15.8 15.8 21.2 21.2M21.2 15.8 15.8 21.2" stroke="var(--sf-hl-keyword)" stroke-width="2.6" stroke-linecap="round"/>`;
+    else if (status === 'stopped') badge = `<rect x="14.5" y="14.5" width="7.2" height="7.2" rx="1" fill="var(--sf-text-muted)" stroke="var(--sf-bg)" stroke-width="1.8"/>`;
+
+    const color = kind === 'workflow' ? 'var(--sf-entity-workflow)' : kind === 'subagent' ? 'var(--sf-hl-symbol)' : 'var(--sf-text-muted)';
+    return `<svg class="sf-ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${base}${badge}</svg>`;
+  }
+
+  const ICONS = {
+    chevron: `<svg class="sf-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>`,
+    plus: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>`,
+    dots: `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>`,
+    filter: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2 4.2h12M4.2 8h7.6M6.4 11.8h3.2"/></svg>`,
+    board: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="2.5" width="3.2" height="11" rx="0.8"/><rect x="6.4" y="2.5" width="3.2" height="7.5" rx="0.8"/><rect x="10.8" y="2.5" width="3.2" height="9.5" rx="0.8"/></svg>`,
+    sliders: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="6" cy="4.5" r="1.3" fill="var(--sf-surface)"/><circle cx="10.5" cy="8" r="1.3" fill="var(--sf-surface)"/><circle cx="7.5" cy="11.5" r="1.3" fill="var(--sf-surface)"/></svg>`,
+    back: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg>`,
+    close: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>`,
+    trash: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.3a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.3"/></svg>`,
+    up: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg>`,
+    down: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>`,
+    archive: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="3" rx="0.8"/><path d="M3.2 6v6.5a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V6M6.5 9h3"/></svg>`,
+    stop: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--sf-hl-keyword)" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><rect x="5.8" y="5.8" width="4.4" height="4.4" rx="0.6" fill="var(--sf-hl-keyword)"/></svg>`,
+    reload: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.3-3.4M13 2.5v2.8h-2.8"/></svg>`,
+    gear: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.3M8 12.5v1.3M2.2 8h1.3M12.5 8h1.3M3.9 3.9l.9.9M11.2 11.2l.9.9M12.1 3.9l-.9.9M4.8 11.2l-.9.9"/></svg>`,
+    sun: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/></svg>`,
+    moon: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.8 10.2A5.2 5.2 0 0 1 5.8 3.2a5.4 5.4 0 1 0 7 7z"/></svg>`,
+    paneLeft: (open) => `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">${open ? '<rect x="2.4" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/>' : ''}<rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M7.4 3v14"/></svg>`,
+    paneRight: (open) => `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">${open ? '<rect x="12.6" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/>' : ''}<rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/><path d="M12.6 3v14"/></svg>`,
+  };
+
+  function esc(str) {
+    return String(str).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+  function sortTasks(list, mode = state.orderMode) {
+    return [...list].sort((a, b) => {
+      if (mode === 'stage') {
+        const diff = stageOrder(a) - stageOrder(b);
+        if (diff !== 0) return diff;
+      }
+      return b.recency - a.recency;
+    });
+  }
+  function sidebarFilteredTasks() {
+    const q = state.search.trim().toLowerCase();
+    return state.tasks.filter(t => {
+      if (state.filterProject && t.project !== state.filterProject) return false;
+      if (state.hideExternal && t.kind === 'external') return false;
+      if (state.activeWorkflowOnly && !t.workflow) return false;
+      if (state.filterStages.size > 0 && !state.filterStages.has(taskStageId(t) || '__none__')) return false;
+      if (q && !t.title.toLowerCase().includes(q) && !t.project.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+  function boardFilteredTasks() {
+    const q = state.boardSearch.trim().toLowerCase();
+    return state.tasks.filter(t => {
+      if (q && !t.title.toLowerCase().includes(q) && !t.project.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+  function activeFilterCount() {
+    return (state.filterStages.size > 0 ? 1 : 0) + (state.filterProject ? 1 : 0) + (state.hideExternal ? 1 : 0) + (state.activeWorkflowOnly ? 1 : 0);
+  }
+  function getSelectedTask() { return state.tasks.find(t => t.id === state.selectedTaskId) || state.tasks[0] || null; }
+
+  // =========================================================================
+  // RENDER: TOPBAR & SIDEBAR
+  // =========================================================================
+  function renderTopBar() {
+    const unreadCount = state.tasks.filter(t => t.unread).length;
+    const hasFailed = state.tasks.some(t => t.unread === 'Failed');
+    const selected = getSelectedTask();
+    const activeSubs = selected ? selected.subagents.filter(s => s.status === 'working').length : 0;
+
+    document.getElementById('topbar-right').innerHTML = `
+      <button type="button" class="sf-icon-btn ${state.boardOpen ? 'is-active' : ''}" id="wb-open-board" aria-expanded="${state.boardOpen}" title="${state.boardOpen ? 'Close workspace board' : 'Workspace board'}" aria-label="Workspace board">${ICONS.board}</button>
+      <span class="sf-divider" aria-hidden="true"></span>
+      <button type="button" class="sf-icon-btn" title="Reload config" aria-label="Reload config">${ICONS.reload}</button>
+      <button type="button" class="sf-icon-btn" title="Settings" aria-label="Settings">${ICONS.gear}</button>
+      <button type="button" class="sf-icon-btn" id="wb-theme-toggle" title="Toggle theme" aria-label="Toggle theme">${state.theme === 'dark' ? ICONS.sun : ICONS.moon}</button>
+      <span class="sf-divider" aria-hidden="true"></span>
+      <button type="button" class="sf-icon-btn" id="wb-toggle-left" aria-expanded="${state.leftOpen}" title="${state.leftOpen ? 'Hide chats' : 'Show chats'}">
+        ${ICONS.paneLeft(state.leftOpen)}
+        ${!state.leftOpen && unreadCount > 0 ? `<span class="sf-toggle-badge" data-tone="${hasFailed ? 'failed' : 'updated'}">${unreadCount}</span>` : ''}
+      </button>
+      <button type="button" class="sf-icon-btn" id="wb-toggle-right" aria-expanded="${state.rightOpen}" title="${state.rightOpen ? 'Hide activity' : 'Show activity'}">
+        ${ICONS.paneRight(state.rightOpen)}
+        ${!state.rightOpen && activeSubs > 0 ? `<span class="sf-toggle-badge">${activeSubs}</span>` : ''}
+      </button>
+    `;
+  }
+
+  function stageFilterSummary() {
+    const ids = [...state.filterStages];
+    if (!ids.length) return `<span class="sf-placeholder">All stages</span>`;
+    const names = ids.map(id => id === '__none__' ? 'No stage' : (stageById(id)?.label || id));
+    return `<span class="sf-combobox-val">${esc(names[0])}${names.length > 1 ? ` +${names.length - 1}` : ''}</span>`;
+  }
+
+  function renderSidebarTools() {
+    const tools = document.getElementById('chat-tools');
+    const fCount = activeFilterCount();
+    tools.innerHTML = `
+      <div class="sf-tools-row">
+        <input class="sf-input" id="sf-search-input" type="search" placeholder="Search chats" value="${esc(state.search)}" aria-label="Search chats"/>
+        <button type="button" class="sf-icon-btn" title="New chat" aria-label="New chat">${ICONS.plus}</button>
+      </div>
+      <div class="sf-tools-row">
+        <select class="sf-select" id="sf-order-select" aria-label="Project ordering">
+          <option value="stage" ${state.orderMode === 'stage' ? 'selected' : ''}>Project · by stage</option>
+          <option value="recent" ${state.orderMode === 'recent' ? 'selected' : ''}>Project · recent</option>
+        </select>
+        <button type="button" class="sf-icon-btn ${state.filterDrawerOpen || fCount > 0 ? 'is-active' : ''}" id="sf-filter-toggle" aria-expanded="${state.filterDrawerOpen}" title="Filters${fCount ? ` (${fCount} active)` : ''}">
+          ${ICONS.filter}
+          ${fCount > 0 ? `<span class="sf-toggle-badge">${fCount}</span>` : ''}
+        </button>
+      </div>
+      ${state.filterDrawerOpen ? `
+        <div class="sf-filter-drawer">
+          <div class="sf-filter-field">
+            <div class="sf-filter-label">
+              <span>Stages</span>
+              ${state.filterStages.size > 0 ? `<button type="button" class="sf-link-btn" id="sf-clear-stages">Clear</button>` : ''}
+            </div>
+            <button type="button" class="sf-combobox-trigger" id="sf-stage-filter-trigger" aria-haspopup="dialog">
+              ${stageFilterSummary()}<span style="opacity:0.65;font-size:10px">▾</span>
+            </button>
+          </div>
+          <div class="sf-filter-field">
+            <div class="sf-filter-label"><span>Project</span></div>
+            <select class="sf-select" id="sf-project-filter" aria-label="Project filter">
+              <option value="">All projects (${PROJECTS.length})</option>
+              ${PROJECTS.map(p => `<option value="${p.key}" ${state.filterProject === p.key ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+            </select>
+          </div>
+          <label class="sf-chk"><input type="checkbox" id="chk-fold-parked" ${state.foldParked ? 'checked' : ''}/> Fold waiting &amp; on hold inside projects</label>
+          <label class="sf-chk"><input type="checkbox" id="chk-hide-ext" ${state.hideExternal ? 'checked' : ''}/> Hide external</label>
+          <label class="sf-chk"><input type="checkbox" id="chk-wf-only" ${state.activeWorkflowOnly ? 'checked' : ''}/> Active workflow only</label>
+          <div class="sf-filter-actions">
+            <button type="button" class="sf-subtle-btn" id="sf-clear-filters" ${fCount === 0 && !state.search.trim() ? 'disabled' : ''}>Clear filters</button>
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  function renderCard(task, { parkedStyle = false } = {}) {
+    const selected = task.id === state.selectedTaskId;
+    const st = taskStage(task);
+    const hasMeta = !!st || !!task.workflow;
+    return `
+      <div class="sf-card-wrap ${selected ? 'is-selected' : ''} ${parkedStyle ? 'is-parked' : ''}" data-task-id="${task.id}">
+        <button type="button" class="sf-card" data-open-task="${task.id}" data-unread="${task.unread ? 'true' : 'false'}">
+          <div class="sf-row">
+            ${entityIconSvg(task.kind === 'managed' ? 'chat' : 'external', task.status, 16)}
+            <span class="sf-card-title" title="${esc(task.title)}">${esc(task.title)}</span>
+            ${task.unread ? `<span class="sf-chat-dot" data-state="${task.unread === 'Failed' ? 'failed' : 'updated'}" title="${esc(task.unread)}"></span>` : ''}
+          </div>
+          ${hasMeta ? `
+            <div class="sf-card-meta">
+              ${st ? `<span class="sf-stage-chip" data-cat="${st.category}" title="${esc(CAT_MAP[st.category].label)} · ${esc(st.label)}">${catIconSvg(st.category, 11)}<span>${esc(st.label)}</span></span>` : ''}
+              ${task.workflow ? `<span class="sf-wf-badge">${entityIconSvg('workflow', null, 11)}<span>${esc(task.workflow.id)} · ${esc(task.workflow.stage)}</span></span>` : ''}
+            </div>
+          ` : ''}
+          <div class="sf-card-time">
+            <span class="sf-card-time-text">${esc(task.created)}, ${esc(task.duration)}</span>
+            ${task.activeCount > 0 ? `<span class="sf-subagent-pill">${entityIconSvg('subagent', null, 12)}${task.activeCount}</span>` : ''}
+          </div>
+        </button>
+        <div class="sf-card-actions">
+          <button type="button" class="sf-icon-btn" data-card-menu="${task.id}" title="Actions" aria-label="Actions">${ICONS.dots}</button>
+        </div>
+      </div>`;
+  }
+
+  function renderChatList() {
+    const container = document.getElementById('chat-list');
+    const tasks = sidebarFilteredTasks();
+    if (!tasks.length) {
+      container.innerHTML = `<div class="sf-empty-list">No matching chats<div style="margin-top:8px"><button type="button" class="sf-subtle-btn" id="sf-clear-filters">Clear filters</button></div></div>`;
+      return;
+    }
+
+    const allowFold = state.foldParked && state.filterStages.size === 0 && !state.search.trim();
+    container.innerHTML = PROJECTS.map(proj => {
+      const pTasks = sortTasks(tasks.filter(t => t.project === proj.key));
+      if (!pTasks.length) return '';
+
+      const closed = state.collapsedProjects.has(proj.key);
+      const mainItems = allowFold ? pTasks.filter(t => !isParked(t)) : pTasks;
+      const parkedItems = allowFold ? pTasks.filter(t => isParked(t)) : [];
+      const visibleMain = closed ? [] : mainItems;
+      const parkedOpen = state.expandedParkedProjects.has(proj.key);
+
+      const waitCnt = parkedItems.filter(t => taskStage(t)?.category === 'waiting').length;
+      const holdCnt = parkedItems.filter(t => taskStage(t)?.category === 'on_hold').length;
+      const parkedPills = [];
+      if (waitCnt) parkedPills.push(`<span class="sf-stage-chip" data-cat="waiting">${catIconSvg('waiting', 11)}${waitCnt}</span>`);
+      if (holdCnt) parkedPills.push(`<span class="sf-stage-chip" data-cat="on_hold">${catIconSvg('on_hold', 11)}${holdCnt}</span>`);
+
+      return `
+        <section class="sf-section-project">
+          <div class="sf-group">
+            <button type="button" class="sf-group-toggle" data-toggle-project="${proj.key}" aria-expanded="${!closed}" title="${esc(proj.path)}">
+              ${ICONS.chevron}
+              ${entityIconSvg('project', null, 15)}
+              <span class="sf-group-name">${esc(proj.name)}</span>
+              <span class="sf-count">${pTasks.length}</span>
+            </button>
+            <button type="button" class="sf-icon-btn" title="New chat in ${esc(proj.name)}">${ICONS.plus}</button>
+          </div>
+          ${visibleMain.map(t => renderCard(t, { parkedStyle: !allowFold && isParked(t) })).join('')}
+          ${!closed && parkedItems.length > 0 ? `
+            <div class="sf-parked-row">
+              <button type="button" class="sf-parked-toggle" data-toggle-parked="${proj.key}" aria-expanded="${parkedOpen}">
+                ${ICONS.chevron}
+                <span>Waiting &amp; on hold</span>
+                <span class="sf-parked-summary">${parkedPills.join('')}</span>
+              </button>
+              ${parkedOpen ? `<div class="sf-parked-items">${parkedItems.map(t => renderCard(t, { parkedStyle: true })).join('')}</div>` : ''}
+            </div>
+          ` : ''}
+        </section>`;
+    }).join('');
+  }
+
+  // =========================================================================
+  // RENDER: CENTER PANE (2D WORKSPACE BOARD OR CHAT VIEW)
+  // =========================================================================
+  function renderBoardCard(task) {
+    const st = taskStage(task);
+    const cat = st ? CAT_MAP[st.category] : null;
+    const catCount = st ? stages().filter(s => s.category === st.category).length : 0;
+    const stageBtnLabel = st ? st.label : 'Set stage';
+    const stageBtnCat = st ? st.category : 'none';
+    const showStageBtn = !st || catCount > 1 || st.label !== cat.label;
+
+    return `
+      <div class="sf-board-card" draggable="true" data-drag-task="${task.id}" data-open-task="${task.id}">
+        <div class="sf-row">
+          ${entityIconSvg(task.kind === 'managed' ? 'chat' : 'external', task.status, 15)}
+          <span class="sf-board-card-title" title="${esc(task.title)}">${esc(task.title)}</span>
+          ${task.unread ? `<span class="sf-chat-dot" data-state="${task.unread === 'Failed' ? 'failed' : 'updated'}" title="${esc(task.unread)}"></span>` : ''}
+        </div>
+        ${(showStageBtn || task.workflow) ? `
+          <div class="sf-board-card-meta">
+            ${showStageBtn ? `
+              <button type="button" class="sf-card-stage-btn" data-stage-pick="${task.id}" data-cat="${stageBtnCat}" title="Change work stage">
+                ${catIconSvg(st ? st.category : null, 11)}
+                <span>${esc(stageBtnLabel)}</span>
+                <span style="opacity:0.55;font-size:9.5px">▾</span>
+              </button>
+            ` : ''}
+            ${task.workflow ? `<span class="sf-wf-badge">${entityIconSvg('workflow', null, 11)}<span>${esc(task.workflow.id)} · ${esc(task.workflow.stage)}</span></span>` : ''}
+          </div>
+        ` : ''}
+        <div class="sf-board-card-foot">
+          <span>${esc(task.created)}, ${esc(task.duration)}</span>
+          ${task.activeCount > 0 ? `<span class="sf-subagent-pill">${entityIconSvg('subagent', null, 11)}${task.activeCount}</span>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function renderBoardOverlay() {
+    const overlay = document.getElementById('board-overlay');
+    overlay.classList.toggle('is-open', state.boardOpen);
+    if (!state.boardOpen) return;
+
+    const scope = state.boardProjectScope;
+    const allFiltered = boardFilteredTasks();
+    const scopedTasks = scope === 'all' ? allFiltered : allFiltered.filter(t => t.project === scope);
+    const unstagedCount = scopedTasks.filter(t => !taskStageId(t)).length;
+    const includeUnstaged = state.showUnstagedCol && unstagedCount > 0;
+
+    const columns = [
+      ...(includeUnstaged ? [{ id: '__unstaged__', label: 'Unstaged', isUnstaged: true }] : []),
+      ...CATEGORIES.map(c => ({ id: c.id, label: c.label, isUnstaged: false })),
+    ];
+    const colStyle = includeUnstaged
+      ? `grid-template-columns: minmax(168px, 0.88fr) repeat(4, minmax(176px, 1fr))`
+      : `grid-template-columns: repeat(4, minmax(185px, 1fr))`;
+
+    const visibleProjects = (scope === 'all' ? PROJECTS : [PROJECT_MAP[scope]]).filter(p => {
+      const pAll = scopedTasks.filter(t => t.project === p.key);
+      return includeUnstaged ? pAll.length > 0 : pAll.some(t => !!taskStageId(t));
+    });
+
+    let bodyHtml = '';
+    if (scope === 'all') {
+      bodyHtml = `
+        <div class="sf-matrix">
+          <div class="sf-matrix-cols-head" style="${colStyle}">
+            ${columns.map(col => {
+              const cnt = col.isUnstaged
+                ? scopedTasks.filter(t => !taskStageId(t)).length
+                : scopedTasks.filter(t => taskStage(t)?.category === col.id).length;
+              return `
+                <div class="sf-matrix-col-title ${col.isUnstaged ? 'is-unstaged' : ''}">
+                  <span class="sf-stage-chip" data-cat="${col.isUnstaged ? 'none' : col.id}">${catIconSvg(col.isUnstaged ? null : col.id, 13)}</span>
+                  <span>${esc(col.label)}</span>
+                  <span class="sf-count">${cnt}</span>
+                </div>`;
+            }).join('')}
+          </div>
+          ${visibleProjects.map(proj => {
+            const pTasks = scopedTasks.filter(t => t.project === proj.key && (includeUnstaged || !!taskStageId(t)));
+            const collapsed = state.collapsedLanes.has(proj.key);
+            return `
+              <div class="sf-lane">
+                <div class="sf-lane-head">
+                  <button type="button" class="sf-lane-head-btn" data-toggle-lane="${proj.key}" aria-expanded="${!collapsed}">
+                    ${ICONS.chevron}
+                    ${entityIconSvg('project', null, 15)}
+                    <span>${esc(proj.name)}</span>
+                  </button>
+                  <span class="sf-count">${pTasks.length}</span>
+                  <button type="button" class="sf-link-btn" style="margin-left:auto" data-set-board-scope="${proj.key}">Focus project →</button>
+                </div>
+                ${collapsed ? '' : `
+                  <div class="sf-lane-grid" style="${colStyle}">
+                    ${columns.map(col => {
+                      const items = sortTasks(
+                        col.isUnstaged
+                          ? pTasks.filter(t => !taskStageId(t))
+                          : pTasks.filter(t => taskStage(t)?.category === col.id)
+                      );
+                      return `
+                        <div class="sf-lane-cell ${col.isUnstaged ? 'is-unstaged-col' : ''}" data-drop-cat="${col.id}" data-drop-project="${proj.key}">
+                          ${items.length ? items.map(renderBoardCard).join('') : `<div class="sf-lane-empty">Drop here</div>`}
+                        </div>`;
+                    }).join('')}
+                  </div>
+                `}
+              </div>`;
+          }).join('')}
+        </div>`;
+    } else {
+      bodyHtml = `
+        <div class="sf-kanban-cols" style="${colStyle}">
+          ${columns.map(col => {
+            const items = sortTasks(
+              col.isUnstaged
+                ? scopedTasks.filter(t => !taskStageId(t))
+                : scopedTasks.filter(t => taskStage(t)?.category === col.id)
+            );
+            return `
+              <div class="sf-kanban-col ${col.isUnstaged ? 'is-unstaged-col' : ''}" data-drop-cat="${col.id}" data-drop-project="${scope}">
+                <div class="sf-kanban-col-head">
+                  <span class="sf-stage-chip" data-cat="${col.isUnstaged ? 'none' : col.id}">${catIconSvg(col.isUnstaged ? null : col.id, 13)}</span>
+                  <span>${esc(col.label)}</span>
+                  <span class="sf-count">${items.length}</span>
+                </div>
+                <div class="sf-kanban-col-body">
+                  ${items.length ? items.map(renderBoardCard).join('') : `<div class="sf-lane-empty">Drop chats here</div>`}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`;
+    }
+
+    overlay.innerHTML = `
+      <header class="sf-view-head">
+        <div class="sf-view-head-top">
+          ${ICONS.board}
+          <div class="sf-view-title" style="flex:0 1 auto">${scope === 'all' ? 'Workspace board' : esc(PROJECT_MAP[scope].name)}</div>
+          <input class="sf-input sf-board-search" id="wb-board-search" type="search" placeholder="Search chats…" value="${esc(state.boardSearch)}" aria-label="Search workspace board"/>
+          <div class="sf-view-head-right" style="margin-left:auto">
+            ${unstagedCount > 0 ? `
+              <button type="button" class="sf-scope-btn ${state.showUnstagedCol ? 'is-active' : ''}" id="wb-toggle-unstaged-col" title="Toggle Unstaged column inside each project row">
+                ${catIconSvg(null, 12)}
+                <span>Unstaged</span>
+                <span class="sf-count">${unstagedCount}</span>
+              </button>
+            ` : ''}
+            <button type="button" class="sf-scope-btn" id="wb-board-scope-btn" aria-haspopup="dialog">
+              ${entityIconSvg('project', null, 13)}
+              <span>${scope === 'all' ? `All projects (${PROJECTS.length})` : esc(PROJECT_MAP[scope].name)}</span>
+              <span style="opacity:0.65;font-size:10px">▾</span>
+            </button>
+            <button type="button" class="sf-icon-btn" id="wb-board-manage-stages" title="Manage work stages" aria-label="Manage work stages">${ICONS.sliders}</button>
+            <span class="sf-divider" aria-hidden="true"></span>
+            <button type="button" class="sf-icon-btn" id="wb-close-board" title="Close (Esc)" aria-label="Close workspace board">${ICONS.close}</button>
+          </div>
+        </div>
+      </header>
+      <div class="sf-board-scroll" id="wb-board-scroll">${bodyHtml || `<div class="sf-empty-list">No matching chats</div>`}</div>
+    `;
+  }
+
+  function renderMainPane() {
+    renderChatView(document.getElementById('main-pane'));
+  }
+
+  function renderChatView(main) {
+    const task = getSelectedTask();
+    if (!task) return;
+    const st = taskStage(task);
+    const proj = PROJECT_MAP[task.project];
+
+    main.innerHTML = `
+      <header class="sf-view-head">
+        <div class="sf-view-head-top">
+          ${entityIconSvg(task.kind === 'managed' ? 'chat' : 'external', task.status, 16)}
+          <div class="sf-view-title" title="${esc(task.title)}">${esc(task.title)}</div>
+          <div class="sf-view-head-right">
+            ${task.status === 'working' ? `<button type="button" class="sf-icon-btn is-danger" title="Stop chat">${ICONS.stop}</button><span class="sf-divider"></span>` : ''}
+            <button type="button" class="sf-icon-btn" title="Archive">${ICONS.archive}</button>
+          </div>
+        </div>
+        <div class="sf-task-meta">
+          <button type="button" class="sf-stage-trigger" data-stage-pick="${task.id}" data-cat="${st ? st.category : 'none'}" title="Change work stage">
+            ${catIconSvg(st ? st.category : null, 12)}
+            <span>${st ? esc(st.label) : 'Set stage'}</span>
+            <span style="opacity:0.65;font-size:10px">▾</span>
+          </button>
+          ${task.workflow ? `<span class="sf-wf-badge">${entityIconSvg('workflow', null, 12)}<span>${esc(task.workflow.id)} · ${esc(task.workflow.stage)}</span></span>` : ''}
+          <span>${esc(task.config)} · ${esc(proj.path)} · ${esc(task.created)}, ${esc(task.duration)}</span>
+          ${task.activeCount > 0 ? `<span class="sf-subagent-pill">${entityIconSvg('subagent', null, 12)}${task.activeCount}</span>` : ''}
+        </div>
+      </header>
+      <div class="sf-timeline">
+        <div class="sf-prompt-bubble">
+          <div>${esc(task.prompt)}</div>
+          <span class="sf-row-time">${esc(task.created.split(', ')[1] || '16:10')}</span>
+        </div>
+        <div class="sf-answer">
+          <div class="sf-answer-top">
+            <p>${esc(task.answer)}</p>
+            <span class="sf-row-time">${esc(task.created.split(', ')[1] || '16:22')}</span>
+          </div>
+        </div>
+      </div>
+      ${task.kind === 'managed' ? `
+        <div class="sf-composer">
+          <div class="sf-composer-placeholder">Send a follow-up message, attach images, or type / for skills &amp; workflows…</div>
+          <div class="sf-composer-foot">
+            <span>${esc(task.config)}</span>
+            <button type="button" class="sf-primary-btn">${task.status === 'working' ? 'Queue ↵' : 'Send ↵'}</button>
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  function renderRightPane() {
+    const sideRight = document.getElementById('side-right');
+    sideRight.classList.toggle('is-hidden', !state.rightOpen);
+    if (!state.rightOpen) return;
+    const task = getSelectedTask();
+    document.getElementById('right-head').innerHTML = `
+      <button type="button" class="sf-tab-btn ${state.rightTab === 'activity' ? 'is-active' : ''}" data-right-tab="activity">Activity</button>
+      <button type="button" class="sf-tab-btn ${state.rightTab === 'changes' ? 'is-active' : ''}" data-right-tab="changes">Changes${task?.changes.length ? ` <span class="sf-count">${task.changes.length}</span>` : ''}</button>
+    `;
+    const body = document.getElementById('right-body');
+    if (state.rightTab === 'activity') {
+      body.innerHTML = task?.subagents.length
+        ? task.subagents.map(s => `<div class="sf-sub-card"><div class="sf-row">${entityIconSvg('subagent', s.status, 15)}<strong>${esc(s.role)}</strong></div><div style="color:var(--sf-text-muted);font-size:11.5px">${esc(s.desc)}</div><div style="color:var(--sf-text-muted);font-size:11px">${esc(s.time)}</div></div>`).join('')
+        : `<div class="sf-empty-list">No subagents in this chat</div>`;
+    } else {
+      body.innerHTML = task?.changes.length
+        ? task.changes.map(c => `<div style="font-family:var(--sf-font-mono);font-size:11.5px;padding:4px 6px;display:flex;justify-content:space-between"><span>${esc(c.path.split('/').pop())}</span><span><span style="color:var(--sf-hl-addition)">+${c.add}</span> <span style="color:var(--sf-hl-keyword)">-${c.del}</span></span></div>`).join('')
+        : `<div class="sf-empty-list">Working tree is clean</div>`;
+    }
+  }
+
+  // =========================================================================
+  // RENDER: MANAGE STAGES MODAL
+  // =========================================================================
+  function renderManageModal() {
+    const backdrop = document.getElementById('sf-manage-modal');
+    if (!state.manageModalOpen) {
+      backdrop.classList.remove('is-open');
+      return;
+    }
+    backdrop.classList.add('is-open');
+    const allSt = stages();
+
+    backdrop.innerHTML = `
+      <div class="sf-modal" role="dialog" aria-modal="true" aria-labelledby="sf-manage-title">
+        <header class="sf-modal-head">
+          <h3 id="sf-manage-title">Manage work stages</h3>
+          <button type="button" class="sf-icon-btn" id="sf-close-manage" title="Close" aria-label="Close">${ICONS.close}</button>
+        </header>
+        <div class="sf-modal-body">
+          <form class="sf-stage-add-bar" id="sf-add-stage-form">
+            <input class="sf-input" id="sf-new-stage-name" type="text" placeholder="New stage name (e.g. Waiting security)" value="${esc(state.newStageName)}" required />
+            <select class="sf-select" id="sf-new-stage-cat" style="flex:0 0 120px" aria-label="Category">
+              ${CATEGORIES.map(c => `<option value="${c.id}" ${state.newStageCat === c.id ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
+            </select>
+            <button type="submit" class="sf-primary-btn">Add stage</button>
+          </form>
+
+          ${CATEGORIES.map(cat => {
+            const catItems = allSt.filter(s => s.category === cat.id);
+            return `
+              <div class="sf-stage-cat-block">
+                <div class="sf-stage-cat-title">
+                  <span class="sf-stage-chip" data-cat="${cat.id}">${catIconSvg(cat.id, 13)}</span>
+                  <span>${esc(cat.label)}</span>
+                  <span class="sf-count">${catItems.length}</span>
+                  <span class="sf-stage-cat-note">${esc(cat.note)}</span>
+                </div>
+                ${catItems.length === 0 ? `<div class="sf-empty-list" style="padding:10px">No stages in this category</div>` : catItems.map((s, idx) => {
+                  const cnt = usageCount(s.id);
+                  const confirming = state.pendingDeleteStageId === s.id;
+                  return `
+                    <div class="sf-stage-row">
+                      <input type="text" class="sf-stage-name-in" data-rename-stage="${s.id}" value="${esc(s.label)}" aria-label="Stage name" />
+                      <span class="sf-count" title="Assigned chats">${cnt}</span>
+                      <select class="sf-select" style="flex:0 0 96px;height:24px;font-size:11px" data-recat-stage="${s.id}" aria-label="Move category">
+                        ${CATEGORIES.map(c => `<option value="${c.id}" ${s.category === c.id ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
+                      </select>
+                      <button type="button" class="sf-icon-btn" data-move-stage="${s.id}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} title="Move up">${ICONS.up}</button>
+                      <button type="button" class="sf-icon-btn" data-move-stage="${s.id}" data-dir="1" ${idx === catItems.length - 1 ? 'disabled' : ''} title="Move down">${ICONS.down}</button>
+                      <button type="button" class="sf-icon-btn is-danger" data-req-delete-stage="${s.id}" title="Delete stage">${ICONS.trash}</button>
+                    </div>
+                    ${confirming ? `
+                      <div class="sf-stage-delete-confirm">
+                        <span>Delete “${esc(s.label)}”? ${cnt > 0 ? `${cnt} assigned ${cnt === 1 ? 'chat' : 'chats'} will become unstaged.` : 'No chats use this stage.'}</span>
+                        <span style="display:inline-flex;gap:5px;flex:none">
+                          <button type="button" class="sf-subtle-btn" id="sf-cancel-del-stage">Cancel</button>
+                          <button type="button" class="sf-danger-btn" data-confirm-delete-stage="${s.id}">Delete</button>
+                        </span>
+                      </div>
+                    ` : ''}
+                  `;
+                }).join('')}
+              </div>`;
+          }).join('')}
+        </div>
+        <footer class="sf-modal-foot">
+          <span class="sf-count">${allSt.length} stages across 4 categories</span>
+          <button type="button" class="sf-subtle-btn" id="sf-close-manage-done">Done</button>
+        </footer>
+      </div>`;
+  }
+
+  // =========================================================================
+  // RENDER: POPOVER
+  // =========================================================================
+  function renderPopover(keepFocus = false) {
+    const pop = document.getElementById('sf-popover');
+    if (!state.popover) { pop.classList.remove('is-open'); return; }
+
+    const q = (state.popover.query || '').trim().toLowerCase();
+    const allSt = stages();
+    let headerHtml = '';
+    let showSearch = true;
+    let listHtml = '';
+    let footerHint = '';
+
+    if (state.popover.type === 'drop-cat-pick') {
+      const task = state.tasks.find(t => t.id === state.popover.taskId);
+      const cat = CAT_MAP[state.popover.catId];
+      if (!task || !cat) { state.popover = null; pop.classList.remove('is-open'); return; }
+      const catStages = allSt.filter(s => s.category === cat.id);
+      const filtered = catStages.filter(s => !q || s.label.toLowerCase().includes(q));
+      showSearch = catStages.length > 5;
+      headerHtml = `<div class="sf-pop-title"><span class="sf-stage-chip" data-cat="${cat.id}">${catIconSvg(cat.id, 12)}</span><span>Move to ${esc(cat.label)}</span></div>`;
+      listHtml = filtered.map((s, idx) => `
+        <button type="button" class="sf-menu-item ${idx === 0 ? 'is-selected' : ''}" data-apply-stage="${s.id}" data-target-task="${task.id}">
+          <span class="sf-stage-chip" data-cat="${s.category}">${catIconSvg(s.category, 12)}</span>
+          <span class="sf-menu-item-label">${esc(s.label)}</span>
+          ${idx === 0 ? '<span class="sf-count">↵</span>' : ''}
+        </button>`).join('');
+      footerHint = `<div class="sf-menu-hint">Enter for first · Esc to cancel</div>`;
+    } else if (state.popover.type === 'card-menu') {
+      // Preserve real Subfleet TaskLifecycleMenu items with uniform flush-left text axis
+      const task = state.tasks.find(t => t.id === state.popover.taskId);
+      if (!task) { state.popover = null; pop.classList.remove('is-open'); return; }
+      showSearch = false;
+      listHtml = `
+        <button type="button" class="sf-menu-item" data-menu-open-stage="${task.id}">
+          <span class="sf-menu-item-label">Set stage</span>
+          <span class="sf-count">›</span>
+        </button>
+        ${task.kind === 'managed' ? `<button type="button" class="sf-menu-item" data-menu-noop="rename"><span class="sf-menu-item-label">Rename</span></button>` : ''}
+        <button type="button" class="sf-menu-item" data-menu-noop="archive"><span class="sf-menu-item-label">Archive</span></button>
+        <div class="sf-menu-sep"></div>
+        <button type="button" class="sf-menu-item" style="color:var(--sf-hl-keyword)" data-menu-noop="delete"><span class="sf-menu-item-label">Delete permanently</span></button>
+      `;
+    } else if (state.popover.type === 'stage-pick') {
+      const task = state.tasks.find(t => t.id === state.popover.taskId);
+      if (!task) { state.popover = null; pop.classList.remove('is-open'); return; }
+      const cur = taskStageId(task);
+      showSearch = allSt.length > 5;
+      const multiPerCat = CATEGORIES.some(c => allSt.filter(s => s.category === c.id).length > 1);
+      if (multiPerCat) {
+        CATEGORIES.forEach(c => {
+          const items = allSt.filter(s => s.category === c.id && (!q || s.label.toLowerCase().includes(q) || c.label.toLowerCase().includes(q)));
+          if (!items.length) return;
+          listHtml += `<div class="sf-menu-cat-head"><span>${esc(c.label)}</span></div>`;
+          listHtml += items.map(s => `
+            <button type="button" class="sf-menu-item ${cur === s.id ? 'is-selected' : ''}" data-apply-stage="${s.id}" data-target-task="${task.id}">
+              <span class="sf-stage-chip" data-cat="${s.category}">${catIconSvg(s.category, 12)}</span>
+              <span class="sf-menu-item-label">${esc(s.label)}</span>
+              ${cur === s.id ? '<span class="sf-menu-check">✓</span>' : ''}
+            </button>`).join('');
+        });
+      } else {
+        listHtml += allSt.filter(s => !q || s.label.toLowerCase().includes(q)).map(s => `
+          <button type="button" class="sf-menu-item ${cur === s.id ? 'is-selected' : ''}" data-apply-stage="${s.id}" data-target-task="${task.id}">
+            <span class="sf-stage-chip" data-cat="${s.category}">${catIconSvg(s.category, 12)}</span>
+            <span class="sf-menu-item-label">${esc(s.label)}</span>
+            ${cur === s.id ? '<span class="sf-menu-check">✓</span>' : ''}
+          </button>`).join('');
+      }
+      if (!q || 'no stage'.includes(q) || 'unstaged'.includes(q)) {
+        listHtml += `<div class="sf-menu-sep"></div>
+          <button type="button" class="sf-menu-item ${!cur ? 'is-selected' : ''}" data-apply-stage="none" data-target-task="${task.id}">
+            ${catIconSvg(null, 12)}<span class="sf-menu-item-label">No stage</span>${!cur ? '<span class="sf-menu-check">✓</span>' : ''}
+          </button>`;
+      }
+    } else if (state.popover.type === 'filter-stages') {
+      CATEGORIES.forEach(c => {
+        const items = allSt.filter(s => s.category === c.id && (!q || s.label.toLowerCase().includes(q) || c.label.toLowerCase().includes(q)));
+        if (!items.length) return;
+        const allChecked = items.every(s => state.filterStages.has(s.id));
+        listHtml += `<div class="sf-menu-cat-head"><span>${esc(c.label)}</span><button type="button" class="sf-menu-cat-btn" data-toggle-cat-filter="${c.id}">${allChecked ? 'Clear' : 'Select all'}</button></div>`;
+        listHtml += items.map(s => {
+          const checked = state.filterStages.has(s.id);
+          return `
+            <button type="button" class="sf-menu-item ${checked ? 'is-selected' : ''}" data-toggle-stage-filter="${s.id}">
+              <input type="checkbox" ${checked ? 'checked' : ''} tabindex="-1" style="pointer-events:none;margin:0"/>
+              <span class="sf-stage-chip" data-cat="${s.category}">${catIconSvg(s.category, 12)}</span>
+              <span class="sf-menu-item-label">${esc(s.label)}</span>
+              <span class="sf-count">${usageCount(s.id)}</span>
+            </button>`;
+        }).join('');
+      });
+      if (!q || 'no stage'.includes(q)) {
+        const checked = state.filterStages.has('__none__');
+        const cnt = state.tasks.filter(t => !taskStageId(t)).length;
+        listHtml += `<div class="sf-menu-sep"></div>
+          <button type="button" class="sf-menu-item ${checked ? 'is-selected' : ''}" data-toggle-stage-filter="__none__">
+            <input type="checkbox" ${checked ? 'checked' : ''} tabindex="-1" style="pointer-events:none;margin:0"/>
+            ${catIconSvg(null, 12)}<span class="sf-menu-item-label">No stage</span><span class="sf-count">${cnt}</span>
+          </button>`;
+      }
+    } else if (state.popover.type === 'board-scope') {
+      const items = [{ key: 'all', label: `All projects (${PROJECTS.length})` }, ...PROJECTS.map(p => ({ key: p.key, label: p.name }))]
+        .filter(i => !q || i.label.toLowerCase().includes(q));
+      listHtml = items.map(i => `
+        <button type="button" class="sf-menu-item ${state.boardProjectScope === i.key ? 'is-selected' : ''}" data-set-board-scope="${i.key}">
+          ${entityIconSvg('project', null, 13)}<span class="sf-menu-item-label">${esc(i.label)}</span>${state.boardProjectScope === i.key ? '<span class="sf-menu-check">✓</span>' : ''}
+        </button>`).join('');
+    }
+
+    const placeholder = state.popover.type === 'board-scope' ? 'Filter projects…' : 'Filter stages…';
+    if (!keepFocus || !pop.classList.contains('is-open')) {
+      pop.innerHTML = `
+        ${headerHtml}
+        ${showSearch ? `<input class="sf-pop-search" id="sf-pop-search" type="search" placeholder="${placeholder}" value="${esc(state.popover.query || '')}"/>` : ''}
+        <div class="sf-pop-list" id="sf-pop-list">${listHtml || '<div class="sf-empty-list" style="padding:10px">No matches</div>'}</div>
+        ${footerHint}
+      `;
+    } else {
+      const listEl = document.getElementById('sf-pop-list');
+      if (listEl) listEl.innerHTML = listHtml || '<div class="sf-empty-list" style="padding:10px">No matches</div>';
+    }
+
+    pop.classList.add('is-open');
+    const r = state.popover.anchorRect;
+    const popRect = pop.getBoundingClientRect();
+    let left = Math.min(r.left, window.innerWidth - popRect.width - 10);
+    let top = r.bottom + 4;
+    if (top + popRect.height > window.innerHeight - 10) top = Math.max(10, r.top - popRect.height - 4);
+    pop.style.left = `${Math.max(8, left)}px`;
+    pop.style.top = `${top}px`;
+
+    if (!keepFocus && showSearch) {
+      const inp = document.getElementById('sf-pop-search');
+      if (inp) inp.focus();
+    }
+  }
+
+  function renderFooterAndCallout() {
+    document.getElementById('archive-footer').innerHTML = `Archive <span class="sf-count">12</span>`;
+    const n = stages().length;
+    document.getElementById('rv-callout-text').innerHTML = state.preset === 'large'
+      ? `<strong>${n} custom stages:</strong> open the temporary full-width <code>Workspace board</code> overlay via the top-bar board icon (left of Reload); dismiss via <code>×</code>, <code>Esc</code>, or clicking any chat card.`
+      : `<strong>${n} default stages:</strong> one stage per category, so dragging horizontally from <code>Unstaged</code> to any category column applies immediately with zero extra popup.`;
+  }
+
+  function renderAll() {
+    const frame = document.getElementById('wb-frame');
+    frame.dataset.theme = state.theme;
+    frame.dataset.viewport = state.viewport;
+    document.getElementById('side-left').classList.toggle('is-hidden', !state.leftOpen);
+
+    document.querySelectorAll('button[data-preset]').forEach(b => b.classList.toggle('is-active', b.dataset.preset === state.preset));
+    document.querySelectorAll('button[data-viewport]').forEach(b => b.classList.toggle('is-active', b.dataset.viewport === state.viewport));
+    document.querySelectorAll('button[data-theme]').forEach(b => b.classList.toggle('is-active', b.dataset.theme === state.theme));
+
+    renderTopBar();
+    renderSidebarTools();
+    renderChatList();
+    renderMainPane();
+    renderRightPane();
+    renderBoardOverlay();
+    renderPopover(false);
+    renderManageModal();
+    renderFooterAndCallout();
+  }
+
+  // =========================================================================
+  // EVENTS
+  // =========================================================================
+  let draggedTaskId = null;
+
+  document.addEventListener('click', (e) => {
+    const target = e.target;
+
+    const presetBtn = target.closest('button[data-preset]');
+    if (presetBtn) { state.preset = presetBtn.dataset.preset; state.filterStages.clear(); state.popover = null; state.pendingDeleteStageId = null; renderAll(); return; }
+    const vpBtn = target.closest('button[data-viewport]');
+    if (vpBtn) { state.viewport = vpBtn.dataset.viewport; renderAll(); return; }
+    const thBtn = target.closest('button[data-theme]');
+    if (thBtn) { state.theme = thBtn.dataset.theme; renderAll(); return; }
+
+    if (target.closest('#wb-theme-toggle')) { state.theme = state.theme === 'dark' ? 'light' : 'dark'; renderAll(); return; }
+    if (target.closest('#wb-toggle-left')) { state.leftOpen = !state.leftOpen; renderAll(); return; }
+    if (target.closest('#wb-toggle-right')) { state.rightOpen = !state.rightOpen; renderAll(); return; }
+
+    // Manage Stages Modal open/close/actions (single primary route in Workspace board header)
+    if (target.closest('#wb-board-manage-stages')) {
+      state.popover = null;
+      state.manageModalOpen = true;
+      state.pendingDeleteStageId = null;
+      renderAll();
+      return;
+    }
+    if (target.closest('#sf-close-manage') || target.closest('#sf-close-manage-done') || target.id === 'sf-manage-modal') {
+      state.manageModalOpen = false;
+      state.pendingDeleteStageId = null;
+      renderAll();
+      return;
+    }
+    const moveBtn = target.closest('[data-move-stage]');
+    if (moveBtn) {
+      const sid = moveBtn.dataset.moveStage;
+      const dir = Number(moveBtn.dataset.dir);
+      const list = stages();
+      const idx = list.findIndex(s => s.id === sid);
+      if (idx >= 0) {
+        const cat = list[idx].category;
+        const peers = list.map((s, i) => ({ s, i })).filter(x => x.s.category === cat);
+        const pos = peers.findIndex(x => x.i === idx);
+        const swap = peers[pos + dir];
+        if (swap) {
+          [list[idx], list[swap.i]] = [list[swap.i], list[idx]];
+          renderAll();
+        }
+      }
+      return;
+    }
+    const reqDelBtn = target.closest('[data-req-delete-stage]');
+    if (reqDelBtn) {
+      const sid = reqDelBtn.dataset.reqDeleteStage;
+      state.pendingDeleteStageId = state.pendingDeleteStageId === sid ? null : sid;
+      renderManageModal();
+      return;
+    }
+    if (target.closest('#sf-cancel-del-stage')) {
+      state.pendingDeleteStageId = null;
+      renderManageModal();
+      return;
+    }
+    const confDelBtn = target.closest('[data-confirm-delete-stage]');
+    if (confDelBtn) {
+      const sid = confDelBtn.dataset.confirmDeleteStage;
+      const list = stages();
+      const idx = list.findIndex(s => s.id === sid);
+      if (idx >= 0) list.splice(idx, 1);
+      state.tasks.forEach(t => { if (taskStageId(t) === sid) setTaskStageId(t, null); });
+      state.filterStages.delete(sid);
+      state.pendingDeleteStageId = null;
+      renderAll();
+      return;
+    }
+
+    // Open stage picker from card overflow menu ('Set stage ›')
+    const menuOpenStage = target.closest('[data-menu-open-stage]');
+    if (menuOpenStage) {
+      e.stopPropagation();
+      const prevRect = state.popover?.anchorRect || menuOpenStage.getBoundingClientRect();
+      state.popover = { type: 'stage-pick', taskId: menuOpenStage.dataset.menuOpenStage, anchorRect: prevRect, query: '' };
+      renderPopover(false);
+      return;
+    }
+    if (target.closest('[data-menu-noop]')) {
+      state.popover = null;
+      renderPopover(false);
+      return;
+    }
+
+    // Popover actions
+    const applyStage = target.closest('[data-apply-stage]');
+    if (applyStage) {
+      const task = state.tasks.find(t => t.id === applyStage.dataset.targetTask);
+      if (task) setTaskStageId(task, applyStage.dataset.applyStage === 'none' ? null : applyStage.dataset.applyStage);
+      state.popover = null;
+      renderAll();
+      return;
+    }
+    const toggleStageFilter = target.closest('[data-toggle-stage-filter]');
+    if (toggleStageFilter) {
+      const sid = toggleStageFilter.dataset.toggleStageFilter;
+      state.filterStages.has(sid) ? state.filterStages.delete(sid) : state.filterStages.add(sid);
+      renderSidebarTools(); renderChatList(); renderPopover(true);
+      return;
+    }
+    const toggleCatFilter = target.closest('[data-toggle-cat-filter]');
+    if (toggleCatFilter) {
+      const items = stages().filter(s => s.category === toggleCatFilter.dataset.toggleCatFilter);
+      const allOn = items.every(s => state.filterStages.has(s.id));
+      items.forEach(s => allOn ? state.filterStages.delete(s.id) : state.filterStages.add(s.id));
+      renderSidebarTools(); renderChatList(); renderPopover(true);
+      return;
+    }
+    const setScope = target.closest('[data-set-board-scope]');
+    if (setScope) { state.boardProjectScope = setScope.dataset.setBoardScope; state.boardOpen = true; state.popover = null; renderAll(); return; }
+
+    const stagePickBtn = target.closest('[data-stage-pick]');
+    if (stagePickBtn) {
+      e.stopPropagation();
+      state.popover = { type: 'stage-pick', taskId: stagePickBtn.dataset.stagePick, anchorRect: stagePickBtn.getBoundingClientRect(), query: '' };
+      renderPopover(false);
+      return;
+    }
+    const cardMenuBtn = target.closest('[data-card-menu]');
+    if (cardMenuBtn) {
+      e.stopPropagation();
+      state.popover = { type: 'card-menu', taskId: cardMenuBtn.dataset.cardMenu, anchorRect: cardMenuBtn.getBoundingClientRect(), query: '' };
+      renderPopover(false);
+      return;
+    }
+    const filterStagesBtn = target.closest('#sf-stage-filter-trigger');
+    if (filterStagesBtn) {
+      e.stopPropagation();
+      state.popover = { type: 'filter-stages', anchorRect: filterStagesBtn.getBoundingClientRect(), query: '' };
+      renderPopover(false);
+      return;
+    }
+    const scopeBtn = target.closest('#wb-board-scope-btn');
+    if (scopeBtn) {
+      e.stopPropagation();
+      state.popover = { type: 'board-scope', anchorRect: scopeBtn.getBoundingClientRect(), query: '' };
+      renderPopover(false);
+      return;
+    }
+
+    if (state.popover && !target.closest('#sf-popover')) {
+      state.popover = null;
+      renderPopover(false);
+    }
+
+    if (target.closest('#wb-toggle-unstaged-col')) { state.showUnstagedCol = !state.showUnstagedCol; renderBoardOverlay(); return; }
+    if (target.closest('#sf-filter-toggle')) { state.filterDrawerOpen = !state.filterDrawerOpen; renderSidebarTools(); return; }
+    if (target.closest('#sf-clear-stages')) { state.filterStages.clear(); renderAll(); return; }
+    if (target.closest('#sf-clear-filters')) {
+      state.search = ''; state.filterStages.clear(); state.filterProject = ''; state.hideExternal = false; state.activeWorkflowOnly = false;
+      renderAll(); return;
+    }
+    if (target.closest('#wb-open-board')) { state.boardOpen = !state.boardOpen; state.popover = null; renderAll(); return; }
+    if (target.closest('#wb-close-board')) { state.boardOpen = false; state.popover = null; renderAll(); return; }
+
+    const laneToggle = target.closest('[data-toggle-lane]');
+    if (laneToggle) {
+      const k = laneToggle.dataset.toggleLane;
+      state.collapsedLanes.has(k) ? state.collapsedLanes.delete(k) : state.collapsedLanes.add(k);
+      renderBoardOverlay(); return;
+    }
+    const projToggle = target.closest('[data-toggle-project]');
+    if (projToggle) {
+      const k = projToggle.dataset.toggleProject;
+      state.collapsedProjects.has(k) ? state.collapsedProjects.delete(k) : state.collapsedProjects.add(k);
+      renderChatList(); return;
+    }
+    const parkedToggle = target.closest('[data-toggle-parked]');
+    if (parkedToggle) {
+      const k = parkedToggle.dataset.toggleParked;
+      state.expandedParkedProjects.has(k) ? state.expandedParkedProjects.delete(k) : state.expandedParkedProjects.add(k);
+      renderChatList(); return;
+    }
+
+    const openTask = target.closest('[data-open-task]');
+    if (openTask) {
+      const task = state.tasks.find(t => t.id === openTask.dataset.openTask);
+      if (task) { task.unread = null; state.selectedTaskId = task.id; state.boardOpen = false; renderAll(); }
+      return;
+    }
+    const rTab = target.closest('[data-right-tab]');
+    if (rTab) { state.rightTab = rTab.dataset.rightTab; renderRightPane(); }
+  });
+
+  document.addEventListener('submit', (e) => {
+    if (e.target.id === 'sf-add-stage-form') {
+      e.preventDefault();
+      const name = state.newStageName.trim();
+      if (!name) return;
+      stages().push({ id: `custom_${++nextStageSeq}`, label: name, category: state.newStageCat });
+      state.newStageName = '';
+      renderAll();
+    }
+  });
+
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'sf-search-input') {
+      state.search = e.target.value; renderChatList();
+    } else if (e.target.id === 'wb-board-search') {
+      state.boardSearch = e.target.value;
+      renderBoardOverlay();
+      const el = document.getElementById('wb-board-search');
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    } else if (e.target.id === 'sf-pop-search' && state.popover) {
+      state.popover.query = e.target.value; renderPopover(true);
+    } else if (e.target.id === 'sf-new-stage-name') {
+      state.newStageName = e.target.value;
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'sf-order-select') { state.orderMode = e.target.value; renderChatList(); }
+    else if (e.target.id === 'sf-project-filter') { state.filterProject = e.target.value; renderAll(); }
+    else if (e.target.id === 'chk-fold-parked') { state.foldParked = e.target.checked; renderAll(); }
+    else if (e.target.id === 'chk-hide-ext') { state.hideExternal = e.target.checked; renderAll(); }
+    else if (e.target.id === 'chk-wf-only') { state.activeWorkflowOnly = e.target.checked; renderAll(); }
+    else if (e.target.id === 'sf-new-stage-cat') { state.newStageCat = e.target.value; }
+    else if (e.target.dataset.renameStage) {
+      const st = stageById(e.target.dataset.renameStage);
+      const val = e.target.value.trim();
+      if (st && val) { st.label = val; renderAll(); }
+    } else if (e.target.dataset.recatStage) {
+      const st = stageById(e.target.dataset.recatStage);
+      if (st) { st.category = e.target.value; renderAll(); }
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (state.popover) { state.popover = null; renderPopover(false); }
+      else if (state.manageModalOpen) { state.manageModalOpen = false; state.pendingDeleteStageId = null; renderManageModal(); }
+      else if (state.boardOpen) { state.boardOpen = false; renderAll(); }
+    } else if (e.key === 'Enter' && state.popover?.type === 'drop-cat-pick') {
+      const firstBtn = document.querySelector('#sf-pop-list [data-apply-stage]');
+      if (firstBtn) { e.preventDefault(); firstBtn.click(); }
+    }
+  });
+
+  // Zero-Jump Horizontal Drag-and-Drop
+  document.addEventListener('dragstart', (e) => {
+    const card = e.target.closest('[data-drag-task]');
+    if (!card) return;
+    draggedTaskId = card.dataset.dragTask;
+    const task = state.tasks.find(t => t.id === draggedTaskId);
+    card.classList.add('is-dragging');
+    if (task) {
+      document.querySelectorAll(`[data-drop-project="${task.project}"]`).forEach(el => el.classList.add('is-drop-ready'));
+    }
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', draggedTaskId);
+  });
+
+  document.addEventListener('dragend', () => {
+    draggedTaskId = null;
+    document.querySelectorAll('.is-dragging').forEach(el => el.classList.remove('is-dragging'));
+    document.querySelectorAll('.is-drop-ready, .is-drop-target').forEach(el => {
+      el.classList.remove('is-drop-ready');
+      el.classList.remove('is-drop-target');
+    });
+  });
+
+  document.addEventListener('dragover', (e) => {
+    const zone = e.target.closest('[data-drop-cat]');
+    if (!zone || !draggedTaskId) return;
+    const task = state.tasks.find(t => t.id === draggedTaskId);
+    if (!task || zone.dataset.dropProject !== task.project) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    zone.classList.add('is-drop-target');
+  });
+
+  document.addEventListener('dragleave', (e) => {
+    const zone = e.target.closest('[data-drop-cat]');
+    if (zone && !zone.contains(e.relatedTarget)) zone.classList.remove('is-drop-target');
+  });
+
+  document.addEventListener('drop', (e) => {
+    const zone = e.target.closest('[data-drop-cat]');
+    if (!zone || !draggedTaskId) return;
+    const task = state.tasks.find(t => t.id === draggedTaskId);
+    if (!task || zone.dataset.dropProject !== task.project) return;
+    e.preventDefault();
+    const catId = zone.dataset.dropCat;
+    draggedTaskId = null;
+
+    if (catId === '__unstaged__') {
+      setTaskStageId(task, null);
+      state.popover = null;
+      renderAll();
+      return;
+    }
+
+    const catStages = stages().filter(s => s.category === catId);
+    if (catStages.length === 0) {
+      state.popover = null;
+      renderAll();
+    } else if (catStages.length === 1) {
+      setTaskStageId(task, catStages[0].id);
+      state.popover = null;
+      renderAll();
+    } else {
+      const x = e.clientX || zone.getBoundingClientRect().left + 20;
+      const y = e.clientY || zone.getBoundingClientRect().top + 20;
+      state.popover = {
+        type: 'drop-cat-pick',
+        taskId: task.id,
+        catId,
+        anchorRect: { left: x, top: y, bottom: y, right: x },
+        query: '',
+      };
+      renderAll();
+    }
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

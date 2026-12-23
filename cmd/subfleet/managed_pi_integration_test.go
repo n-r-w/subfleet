@@ -453,10 +453,11 @@ orchestrator:
 	require.Len(t, c.Models, 2)
 	require.Equal(t, nextModel, c.Models[1].Model)
 	require.Contains(t, c.Models[1].Thinking, "low")
-	// Assert the notification-only /mcp status command is absent but a standalone extension remains available.
+	// Assert the notification-only /mcp status command is absent while advertised extensions and skills remain available.
 	require.Equal(t, []operator.WebNativeCommand{
 		{Name: "/fixture", Source: "extension", Kind: operator.WebNativeCommandKindStandalone, Description: ""},
 		{Name: "/skill:review", Source: "skill", Kind: operator.WebNativeCommandKindPromptBound, Description: ""},
+		{Name: "/stop", Source: "extension", Kind: operator.WebNativeCommandKindStandalone, Description: ""},
 	}, c.Commands)
 	require.NotNil(t, c.Images)
 	imageTurn := scenario == "resume" || scenario == "inline-switch" || scenario == "clamp"

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { commandHint, rankCommands } from './commands';
+import { rankCommands } from './commands';
 
-describe('slash command ranking and hints', () => {
+describe('slash command ranking', () => {
   it('ranks exact, prefix, word-boundary, and contiguous substring matches ahead of fuzzy hits', () => {
     const commands = [
       { name: '/llm-instructions', source: 'ACP' },
@@ -31,28 +31,22 @@ describe('slash command ranking and hints', () => {
     expect(rankCommands(options, 'go')).toEqual([options[1], options[0]]);
   });
 
-  it('orders exact match first and keeps built-in commands first on empty query', () => {
+  it('orders exact match first and sorts alphabetically on empty query', () => {
+    // Arrange advertised commands in unsorted order.
     const commands = [
       { name: '/zebra', source: 'ACP' },
-      { name: '/workflow', source: 'Subfleet' },
-      { name: '/new', source: 'Subfleet' },
       { name: '/alpha', source: 'ACP' },
-      { name: '/stop', source: 'Subfleet' },
+      { name: '/new', source: 'ACP' },
       { name: '/new-extra', source: 'ACP' },
     ];
 
+    // Act and assert alphabetical order on empty query and exact match first on query.
     expect(rankCommands(commands, '').map((c) => c.name)).toEqual([
-      '/new',
-      '/workflow',
-      '/stop',
       '/alpha',
+      '/new',
       '/new-extra',
       '/zebra',
     ]);
     expect(rankCommands(commands, 'new').map((c) => c.name)).toEqual(['/new', '/new-extra']);
-    expect(commandHint('/new')).toBe('New chat');
-    expect(commandHint('/workflow')).toBe('Choose workflow');
-    expect(commandHint('/stop')).toBe('Stop');
-    expect(commandHint('/alpha')).toBeUndefined();
   });
 });

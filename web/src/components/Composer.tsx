@@ -1,20 +1,18 @@
 import { PlusOutlined } from '@ant-design/icons';
 import type { EditorView } from '@codemirror/view';
 import { Dropdown } from 'antd';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Chat, Intent } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { Draft, Workbench } from '../state/useWorkbench';
 import { uploads, useImages } from './Attachments';
-import { commandIntent, localCommand, palette, promptBinding, skillIssue } from './commands';
+import { commandIntent, promptBinding, skillIssue } from './commands';
 import { DraftEditor, insertTrigger } from './DraftEditor';
 import { IntentButton } from './IntentButton';
 import { OperationStatus } from './ManagedControls';
 import { Queue } from './Queue';
 import { Settings } from './Settings';
-import type { useStop } from './Stop';
 import { IconButton } from './ui/ViewHeader';
-import { WorkflowPicker } from './WorkflowPicker';
 
 const empty: Draft = { text: '', images: [] };
 // The single effective submission route for the current draft.
@@ -31,7 +29,6 @@ export function Composer({
   snapshot,
   chat,
   current,
-  stop,
   focusRestored,
   focusRecovery,
 }: {
@@ -39,22 +36,18 @@ export function Composer({
   snapshot: TaskState;
   chat: Chat;
   current: boolean;
-  stop: ReturnType<typeof useStop>;
   /** Present only for the selected restored chat until focus is handled. */
   focusRestored?: () => void;
   /** Focuses the explicit recovery action when available. */
   focusRecovery?: () => void;
 }) {
-  const { id, physical_cwd, cwd } = snapshot.task;
-  const dir = physical_cwd || cwd;
+  const { id } = snapshot.task;
   const { controls, epoch, attempt_id, can_send } = chat;
   const draft = work.local.drafts[id] ?? empty;
   const { text, command } = draft;
-  const local = localCommand(text);
   const editor = useRef<EditorView>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [workflow, setWorkflow] = useState(false);
-  const commands = useMemo(() => palette(controls?.commands), [controls?.commands]);
+  const commands = controls?.commands;
   const images = useImages(id, draft.images, (next) => work.draft(id, { ...draft, images: next }));
   const working = !!controls?.can_queue;
   const disabled = !current || !work.enabled || !!work.pending(id);
@@ -78,30 +71,6 @@ export function Composer({
   ) => void work.run({ kind, task: id, body, images: uploads(draft.images) });
 
   function primary(): Action {
-    if (local === '/new')
-      return {
-        label: 'New chat',
-        intent: local,
-        disabled: !work.live || !dir,
-        run: () => {
-          work.setLaunchIn(dir);
-          work.draft(id, { text: '', images: draft.images });
-        },
-      };
-    if (local === '/workflow')
-      return {
-        label: 'Choose workflow',
-        intent: local,
-        disabled: disabled || !controls?.can_select_workflow,
-        run: () => setWorkflow(true),
-      };
-    if (local === '/stop')
-      return {
-        label: stop.descendants ? 'Review stop…' : 'Stop',
-        intent: stop.intent,
-        disabled: stop.disabled,
-        run: () => stop.request(true),
-      };
     const binding = promptBinding(draft);
     const invalidSkill = skillIssue(draft, chat);
     if (command && !binding) {
@@ -227,7 +196,7 @@ export function Composer({
               items: [
                 ...(limits ? [{ key: 'image', label: 'Attach images' }] : []),
                 { key: 'file', label: 'Mention file', disabled: !work.live },
-                { key: 'commands', label: 'Commands' },
+                ...(commands?.length ? [{ key: 'commands', label: 'Commands' }] : []),
               ],
               onClick: ({ key }) => {
                 if (key === 'image') input.current?.click();
@@ -262,15 +231,6 @@ export function Composer({
           </div>
         </div>
       </div>
-      {workflow && (
-        <WorkflowPicker
-          id={id}
-          work={work}
-          disabled={disabled || !controls?.can_select_workflow}
-          active={snapshot.workflows.find((run) => !run.session_id && run.status === 'active')}
-          close={() => setWorkflow(false)}
-        />
-      )}
     </section>
   );
 }

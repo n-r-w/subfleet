@@ -240,7 +240,6 @@ export function Timeline({
               work={work}
               chat={activeChat}
               current={writable}
-              stop={stop}
               focusRestored={focus}
               focusRecovery={() => recovery.current?.focus()}
             />

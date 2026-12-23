@@ -39,7 +39,6 @@ export function useStop(
   });
   const preview = scope.data;
   const [review, setReview] = useState<StopScope>();
-  const [command, setCommand] = useState<(typeof work.local.drafts)[string]>();
   const updated = error instanceof ApiError ? error.scope : undefined;
   const dialog = updated?.available && !updated.stopping ? updated : review;
   // Keep following operations discovered on another tab even after the fence disappears.
@@ -104,22 +103,20 @@ export function useStop(
     setReview(undefined);
     work.report(key);
   }
-  function submit(scope: StopScope, fromCommand: boolean) {
+  function submit(scope: StopScope) {
     if (blocked) return;
     close();
     void work.run({
       kind: 'stop',
       task,
       generation,
-      command: fromCommand,
       body: { session_id: session, scope_token: scope.scope_token },
     });
   }
-  function request(fromCommand = false) {
+  function request() {
     if (disabled || !preview) return;
-    setCommand(fromCommand ? work.local.drafts[task] : undefined);
     if (preview.descendants) setReview(preview);
-    else submit(preview, fromCommand);
+    else submit(preview);
   }
   const retry = results.some((r) => r.data?.disposition === 'failed');
   const intent = `stop:${preview?.scope_token}`;
@@ -207,12 +204,7 @@ export function useStop(
             <Button size="small" onClick={close}>
               Cancel
             </Button>
-            <Button
-              size="small"
-              danger
-              disabled={blocked}
-              onClick={() => submit(dialog, !!command && command === work.local.drafts[task])}
-            >
+            <Button size="small" danger disabled={blocked} onClick={() => submit(dialog)}>
               {session ? 'Stop subagent' : 'Stop chat'}
             </Button>
           </div>

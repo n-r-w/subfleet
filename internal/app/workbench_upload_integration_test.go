@@ -709,7 +709,6 @@ func TestWorkbenchUploadValidation(t *testing.T) {
 		text, field string
 		files       [][]byte
 	}{
-		{" /stop ", "text", [][]byte{[]byte("not an image")}},
 		{"text", "images", [][]byte{[]byte("<svg/>")}},
 		{"text", "images", [][]byte{good[:len(good)-5]}},
 		{"text", "images", [][]byte{large}},

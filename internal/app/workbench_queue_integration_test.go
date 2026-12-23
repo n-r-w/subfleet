@@ -134,18 +134,33 @@ func checkQueue(
 	remove, d := appendItem("C"), appendItem("D")
 	require.Less(t, b, remove)
 	require.Less(t, remove, d)
-	for _, local := range []string{" /stop ", "/new", "/workflow", ""} {
+	// Act with blank queued edits and assert they are rejected.
+	for _, blank := range []string{"   ", ""} {
 		bad, e := upload.EditQueuedMessage(ctx, t, c, id, b, operator.WebEditMessage{
 			Binding:     nil,
 			EditOwner:   "tab",
 			ImageIds:    []string{},
 			OperationId: "bad",
 			Revision:    1,
-			Text:        local,
+			Text:        blank,
 		})
 		require.NoError(t, e)
 		require.NotNil(t, bad.JSON400)
 	}
+	// Act by queueing a previously reserved slash token as ordinary text and assert it persists.
+	stopItem := appendItem("/stop")
+	require.Greater(t, stopItem, d)
+	queuedTexts := make([]string, 0, len(snapshot().Chat.Controls.Queue))
+	for _, item := range snapshot().Chat.Controls.Queue {
+		queuedTexts = append(queuedTexts, item.Text)
+	}
+	require.Contains(t, queuedTexts, "/stop")
+	delStop, err := c.WithdrawMessageWithResponse(ctx, id, stopItem, &operator.WithdrawMessageParams{
+		OperationId: "remove-stop",
+		Revision:    1,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, delStop.JSON202)
 	// Act from two tabs against the same item revision.
 	hold, err := c.PauseQueueWithResponse(ctx, id, operator.WebPauseQueue{
 		EditOwner:   "tab",

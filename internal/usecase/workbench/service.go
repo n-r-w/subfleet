@@ -228,7 +228,7 @@ func (s *Service) Execute(ctx context.Context, c web.Command) (chat.Receipt, err
 		}
 		switch c.Kind {
 		case chat.Queue, chat.Edit, chat.Send, chat.Native, chat.Steer:
-			if text == "" && len(c.Images) == 0 || chat.Reserved(text) {
+			if text == "" && len(c.Images) == 0 {
 				return chat.Receipt{}, reject("text", errors.New("enter an ordinary instruction"), invalid)
 			}
 		}

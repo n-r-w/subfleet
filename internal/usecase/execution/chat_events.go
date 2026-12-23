@@ -365,10 +365,6 @@ func (a *chatActor) replaceCapabilities(r ManagedRecord, caps chat.Capabilities)
 	if caps.Revision <= 0 {
 		return ManagedChange{}, nil
 	}
-	caps.Commands = slices.DeleteFunc(
-		slices.Clone(caps.Commands),
-		func(cmd chat.Command) bool { return chat.Reserved(cmd.Name) },
-	)
 	if r.State.Status == chat.Starting {
 		if pending, ok := a.pendingCaps.Get(); !ok || pending.Revision < caps.Revision {
 			a.pendingCaps = mo.Some(caps)
