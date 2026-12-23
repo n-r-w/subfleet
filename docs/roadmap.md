@@ -133,3 +133,11 @@ Remove the standalone `subfleet watch` terminal monitor now that Web Workbench c
 Replace the jumping native viewport scrollbar on paginated Web Workbench streams (Main Chat, External Session, and Subagent Detail) with a consistent history-wide custom scrollbar/scrubber whose thumb position and scale reflect the full committed conversation rather than only the currently loaded page window:
 1. Extend `GetTask` and `GetSessionDetail` pagination responses with lightweight index-backed position counts (records before, within, and after the returned window without scanning `payload_json` or projecting unloaded pages).
 2. Hide the native stream scrollbar (`scrollbar-width: none`) and render a slim custom overlay scrollbar/scrubber whose thumb tracks overall history position smoothly across page prepends/appends without jumping or abruptly shrinking, optionally supporting click/drag seeking to arbitrary history positions.
+
+## RM30[planned]: Sandboxed HTML preview in the File Viewer
+
+Add live rendered HTML preview to the Subfleet File Viewer (`RM10`) so local and remote operators can inspect interactive UI mockups and standalone HTML diagrams or reports directly in the browser without downloading each revision or running ad-hoc HTTP servers:
+1. Add a `Preview / Raw` mode switch for `.html` files in the File Viewer drawer and dedicated file tab (opening in `Raw` when a line reference `#L...` is present, matching Markdown behavior), plus safe separate-tab rendered preview while keeping raw copy and attachment downloads (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`).
+2. Isolate rendered HTML strictly from the Subfleet Web UI origin and arbitrary network/LAN targets using an opaque-origin sandbox (`sandbox="allow-scripts"` strictly without `allow-same-origin`, preserving `RM10` `NRQ.01`) and a restrictive preview Content-Security-Policy with `connect-src 'none'`, inline styles/scripts and `data:` images, and a default narrow allowlist of standard public CDNs (`cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`, `esm.sh`, `fonts.googleapis.com`, `fonts.gstatic.com`) so both offline self-contained UI mockups and CDN-backed Mermaid/Chart.js visuals work out of the box.
+
+See [problem.md](specs/features/web-file-viewer-html-preview/problem.md).
