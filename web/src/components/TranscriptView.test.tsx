@@ -77,7 +77,8 @@ it.each([
     for (const target of targets) {
       if ('response' in target) expect(screen.getByText(target.response)).toBeVisible();
       if ('stopped_by' in target) {
-        expect(screen.getByText('stopped by you')).toBeVisible();
+        expect(screen.getByText('Stopped')).toBeVisible();
+        expect(screen.getByRole('img', { name: 'investigator: stopped' })).toBeVisible();
         expect(screen.queryByText('(empty response)')).toBeNull();
         expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
       }
@@ -506,7 +507,7 @@ it('ticks pending transcript entries and freezes at the recorded completion', ()
     // Assert the duration ticks and both timestamps expose hover precision.
     expect(screen.getByText('2s')).toBeVisible();
     expect(screen.getAllByTitle('Dec 21, 01:21:38')).toHaveLength(2);
-    expect(screen.getByTitle('stopped').parentElement).not.toHaveTextContent('2s');
+    expect(screen.getByTitle('Stopped').parentElement).not.toHaveTextContent('2s');
     // Act by settling the call at the recorded finish time and advancing the clock again.
     const completed = {
       ...tool,

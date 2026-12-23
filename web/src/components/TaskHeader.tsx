@@ -4,7 +4,7 @@ import type { ReactNode, RefObject } from 'react';
 import type { Chat } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { Workbench } from '../state/useWorkbench';
-import { abbreviateHomePath, attributed, stoppedChat } from '../utils/format';
+import { abbreviateHomePath, stoppedChat, stoppedLabel } from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
 import { chatCallState, EntityIcon } from './EntityIcon';
 import { RenameChat } from './ManagedControls';
@@ -17,7 +17,6 @@ import { WorkflowLabel } from './WorkflowBadge';
 const archivedLabel = 'Archived';
 const failedLabel = 'Failed';
 const launchFailedLabel = 'Launch failed';
-const stoppedLabel = 'Stopped';
 const workingLabel = 'Working';
 const readyLabel = 'Ready';
 
@@ -36,7 +35,7 @@ function terminalState({ chat, task }: TaskState) {
   if (chat.status === 'failed')
     return { label: chat.attempt_id ? failedLabel : launchFailedLabel, tone: 'red' };
   if (chat.error) return { label: failedLabel, tone: 'red' };
-  if (stoppedChat(chat)) return { label: stoppedLabel, tone: 'amber' };
+  if (stoppedChat(chat)) return { label: stoppedLabel, tone: 'muted' };
   if ((chat.status === 'released' || chat.status === 'ready') && chat.outcome === 'failed')
     return { label: failedLabel, tone: 'red' };
   return undefined;
@@ -45,7 +44,7 @@ function terminalState({ chat, task }: TaskState) {
 // Projects terminal and live task states onto the chat glyph.
 function iconState({ chat, task }: TaskState, terminal: ReturnType<typeof terminalState>) {
   if (terminal?.tone === 'red') return failedLabel;
-  if (terminal?.tone === 'amber') return stoppedLabel;
+  if (terminal?.label === stoppedLabel) return stoppedLabel;
   if (!terminal && (task.waiting || chat?.status === 'working' || chat?.status === 'starting'))
     return workingLabel;
   return readyLabel;
@@ -161,12 +160,18 @@ export function TaskHeader({
         value && value !== (untitled ? 'New chat' : name) && values.indexOf(value) === i,
     )
     .join(' · ');
+  const activeCountLabel = `${task.active_count} active`;
   return (
     <ViewHeader
       className="sf-task-head"
       icon={
         chat ? (
-          <EntityIcon kind="chat" callState={chatCallState(state)} data-state={state} />
+          <EntityIcon
+            kind="chat"
+            callState={chatCallState(state)}
+            data-state={state}
+            title={state === stoppedLabel ? state : undefined}
+          />
         ) : (
           <EntityIcon kind="external" title="External session" />
         )
@@ -206,7 +211,7 @@ export function TaskHeader({
       lifecycle={confirmed ? <HeaderLifecycle task={task} lifecycle={lifecycle} /> : undefined}
       metadata={
         <div className="sf-task-meta" title={workspace}>
-          {terminal && (
+          {terminal && terminal.label !== stoppedLabel && (
             <span className="sf-meta-state" data-tone={terminal.tone}>
               {terminal.label}
             </span>
@@ -245,8 +250,14 @@ export function TaskHeader({
             </span>
           )}
           {!task.archived && task.active_count > 0 && (
-            <span className="sf-running" data-state="active">
-              {task.active_count} active
+            <span
+              className="sf-running"
+              data-state="active"
+              role="img"
+              title={activeCountLabel}
+              aria-label={activeCountLabel}
+            >
+              {task.active_count}
             </span>
           )}
         </div>
@@ -300,7 +311,7 @@ export function ChatNotice({
         'No recorded events'
       ) : live ? null : (chat?.status === 'released' || chat?.status === 'ready') &&
         chat.outcome === 'stopped' ? (
-        attributed(chat.outcome, chat.stopped_by)
+        stoppedLabel
       ) : chat ? (
         <div className="sf-empty-chat">
           <span className="sf-empty-chat-icon">

@@ -198,6 +198,9 @@
 .sf-ic-badge-err {
   stroke: var(--sf-hl-keyword);
 }
+.sf-ic-badge-stop {
+  color: var(--sf-text-muted);
+}
 .sf-ic-pulse-dot {
   fill: var(--sf-hl-value);
   stroke: none;
@@ -238,11 +241,10 @@
 [data-entity="workflow"] {
   color: var(--sf-entity-workflow);
 }
-[data-state="Waiting"],
-[data-state="Stopped"],
-[data-state="stopped"] {
+[data-state="Waiting"] {
   color: light-dark(#946000, #eab650);
 }
+[data-state="stopped"],
 .sf-task-head [data-entity="chat"][data-state="Ready"],
 :is(.sf-step, .sf-entry-wait) [data-state="canceled"] {
   color: var(--sf-text-muted);
@@ -261,9 +263,6 @@
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-}
-.sf-meta-state[data-tone="amber"] {
-  color: light-dark(#946000, #eab650);
 }
 .sf-meta-state[data-tone="red"] {
   color: var(--sf-hl-keyword);

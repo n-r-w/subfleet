@@ -1,8 +1,8 @@
 import { useId, useState } from 'react';
 import type { Action, Activity, WebSessionSummary } from '../api/types';
-import { attributed, formatWaitTargets, waitLabels, waitStatus } from '../utils/format';
+import { formatWaitTargets, stoppedLabel, waitLabels, waitStatus } from '../utils/format';
 import { Chevron, DisclosureSummary } from './Disclosure';
-import { type CallIconState, EntityIcon } from './EntityIcon';
+import { type CallIconState, EntityIcon, settledCallState } from './EntityIcon';
 import { OperationTiming } from './Timing';
 import { BoundedPayloadBlock } from './ui/BoundedPayloadBlock';
 import { WaitDetails, WaitHeading } from './WaitDetails';
@@ -66,7 +66,6 @@ export function verifiedWait(
                 {
                   ...role,
                   outcome: t.outcome,
-                  stoppedBy: t.stopped_by,
                   ...(t.response !== undefined && { response: t.response }),
                   diagnostic: t.diagnostic,
                 },
@@ -164,23 +163,15 @@ export function ChildSettlement({
   timestamp: string;
   onSelect?: (id: string) => void;
 }) {
-  const { session_id, agent, description, outcome, stopped_by, response, error } = settlement;
+  const { session_id, agent, description, outcome, response, error } = settlement;
   return (
     <TargetEvent
       verb="Finished"
       role={agent}
       description={description}
       onSelect={onSelect ? () => onSelect(session_id) : undefined}
-      state={outcome === 'failed' ? 'failed' : 'succeeded'}
-      note={
-        outcome === 'stopped'
-          ? {
-              label: 'Stopped',
-              state: outcome,
-              title: stopped_by ? attributed(outcome, stopped_by) : undefined,
-            }
-          : undefined
-      }
+      state={settledCallState(outcome)}
+      note={outcome === 'stopped' ? { label: stoppedLabel, state: outcome } : undefined}
       timing={<OperationTiming timestamp={timestamp} />}
       body={
         response || error ? (
@@ -210,7 +201,7 @@ function TargetEvent({
   description?: string;
   onSelect?: () => void;
   state: CallIconState;
-  note?: { label: string; state: string; title?: string };
+  note?: { label: string; state: string };
   timing: React.ReactNode;
   body?: React.ReactNode;
 }) {
@@ -249,7 +240,7 @@ function TargetEvent({
           </button>
         )}
         {note && (
-          <b className="sf-event-note" data-state={note.state} title={note.title}>
+          <b className="sf-event-note" data-state={note.state}>
             {note.label}
           </b>
         )}

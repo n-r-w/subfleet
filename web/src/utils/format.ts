@@ -4,7 +4,6 @@ import type {
   TranscriptEntryKind,
   TranscriptEntryStatus,
   TranscriptSubagentCall,
-  WebSessionOutcome,
   WorkflowCall,
   WorkflowEvent,
 } from '../api/types';
@@ -41,19 +40,12 @@ export function activityStatus({ waiting, status }: { waiting: boolean; status: 
   return waiting ? 'Waiting' : status;
 }
 
-export function attributed(outcome?: string, by?: string) {
-  return by ? `${outcome || 'stopped'} by ${by === 'user' ? 'you' : by}` : outcome;
-}
+// Neutral stop copy shared by status and settlement surfaces.
+export const stoppedLabel = 'Stopped';
 
-export function sessionOutcomeColor(outcome: WebSessionOutcome): string {
-  switch (outcome) {
-    case 'completed':
-      return 'success';
-    case 'failed':
-      return 'error';
-    case 'stopped':
-      return 'warning';
-  }
+// Presents a normal stop without exposing actor attribution; other outcomes retain their wording.
+export function outcomeLabel(outcome: string): string {
+  return outcome === 'stopped' ? stoppedLabel : outcome;
 }
 
 export function entryKindLabel(kind: TranscriptEntryKind): string {

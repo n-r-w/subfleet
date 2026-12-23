@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, fetchReceipt, fetchStopScope } from '../api/client';
 import type { Chat, Receipt, StopScope } from '../api/types';
 import { stopKey, type Workbench } from '../state/useWorkbench';
-import { attributed } from '../utils/format';
+import { outcomeLabel } from '../utils/format';
 import { DisclosureSummary } from './Disclosure';
 import { IntentButton } from './IntentButton';
 
@@ -254,7 +254,7 @@ export function useStop(
             {r.data?.error && <div role="alert">{r.data.error}</div>}
             {r.data?.members?.map((m) => (
               <div key={m.id} data-state={m.disposition}>
-                {m.name} · {attributed(m.disposition, m.stopped_by)}
+                {m.name} · {outcomeLabel(m.disposition)}
                 {m.retained && ' · may still be running'} {m.error}
                 {m.id !== task &&
                   m.id !== session &&

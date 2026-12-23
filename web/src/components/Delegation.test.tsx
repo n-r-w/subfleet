@@ -115,31 +115,40 @@ it.each([
   expect(screen.getByRole('img', { name: 'Agent: succeeded' })).toBeVisible();
 });
 
-// A separately recorded completion can open the agent and expand diagnostic details independently.
-it('renders the failed child settlement with independent target navigation and disclosure', () => {
-  // Arrange a failed child settlement with original response and error.
-  const onSelect = vi.fn();
-  render(
-    <ChildSettlement
-      settlement={{
-        session_id: 'child',
-        agent: 'coder',
-        description: 'Track B',
-        prompt_number: 1,
-        outcome: 'failed',
-        response: 'partial response',
-        error: 'original error',
-      }}
-      timestamp={PRIOR_DAY_ISO}
-      onSelect={onSelect}
-    />,
-  );
-  // Act on each independent control.
-  fireEvent.click(screen.getByRole('button', { name: 'coder · Track B' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Finished details' }));
-  // Assert navigation, outcome, and lossless details.
-  expect(onSelect).toHaveBeenCalledWith('child');
-  expect(screen.getByRole('img', { name: 'Agent: failed' })).toBeVisible();
-  expect(screen.getByText('partial response')).toBeVisible();
-  expect(screen.getByText('original error')).toBeVisible();
-});
+// A separately recorded settlement preserves navigation, details, and the recorded outcome.
+it.each(['failed', 'stopped'] as const)(
+  'renders a %s child settlement with independent controls',
+  (outcome) => {
+    // Arrange a child settlement with original response and error.
+    const onSelect = vi.fn();
+    render(
+      <ChildSettlement
+        settlement={{
+          session_id: 'child',
+          agent: 'coder',
+          description: 'Track B',
+          prompt_number: 1,
+          outcome,
+          stopped_by: outcome === 'stopped' ? 'parent' : undefined,
+          response: 'partial response',
+          error: 'original error',
+        }}
+        timestamp={PRIOR_DAY_ISO}
+        onSelect={onSelect}
+      />,
+    );
+    // Act on each independent control.
+    fireEvent.click(screen.getByRole('button', { name: 'coder · Track B' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finished details' }));
+    // Assert navigation, outcome, and lossless details.
+    expect(onSelect).toHaveBeenCalledWith('child');
+    expect(screen.getByRole('img', { name: `Agent: ${outcome}` })).toBeVisible();
+    if (outcome === 'stopped') {
+      const label = screen.getByText('Stopped');
+      expect(label).toBeVisible();
+      expect(label).not.toHaveAttribute('title');
+    }
+    expect(screen.getByText('partial response')).toBeVisible();
+    expect(screen.getByText('original error')).toBeVisible();
+  },
+);

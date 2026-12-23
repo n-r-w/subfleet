@@ -1,6 +1,6 @@
 import { Tag } from 'antd';
-import { attributed } from '../utils/format';
-import { EntityIcon } from './EntityIcon';
+import { stoppedLabel } from '../utils/format';
+import { EntityIcon, settledCallState } from './EntityIcon';
 import { BoundedPayloadBlock } from './ui/BoundedPayloadBlock';
 
 // A role can be opened when the Monitor resolved it to a session.
@@ -19,8 +19,6 @@ export type WaitTarget = {
 export type WaitResult = WaitTarget & {
   /** Outcome returned by this wait. */
   outcome: string;
-  /** Actor credited with stopping the turn. */
-  stoppedBy?: string;
   /** Original response, including empty text. */
   response?: string;
   /** Original diagnostic text, if the verified target supplied one. */
@@ -55,7 +53,7 @@ export function WaitRole({ target, tone }: { target: WaitTarget; tone?: 'result'
 
 // Keeps controls beside the historical response they act on.
 function WaitResultCard({ result }: { result: WaitResult }) {
-  const { outcome, stoppedBy, response } = result;
+  const { outcome, response } = result;
   return (
     <div className="sf-wait-result">
       <div className="sf-block-head">
@@ -63,13 +61,15 @@ function WaitResultCard({ result }: { result: WaitResult }) {
           <EntityIcon
             kind="subagent"
             size={14}
-            callState={outcome === 'failed' ? 'failed' : 'succeeded'}
+            callState={settledCallState(outcome)}
             title={result.role}
           />
           <WaitRole target={result} tone="result" />
-          {outcome !== 'completed' && outcome !== 'failed' && (
-            <Tag color="warning">{attributed(outcome, stoppedBy)}</Tag>
-          )}
+          {outcome === 'stopped' ? (
+            <span data-state={outcome}>{stoppedLabel}</span>
+          ) : outcome !== 'completed' && outcome !== 'failed' ? (
+            <Tag color="warning">{outcome}</Tag>
+          ) : null}
         </div>
       </div>
       {result.diagnostic && <BoundedPayloadBlock label="Error" text={result.diagnostic} error />}

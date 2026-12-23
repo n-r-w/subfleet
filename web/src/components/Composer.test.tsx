@@ -206,7 +206,8 @@ describe('Managed composer', () => {
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(/3 active/));
     expect(stops).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Stop chat' }));
-    await screen.findByText('Paused');
+    expect(await screen.findByRole('img', { name: 'Queue paused' })).toBeVisible();
+    expect(screen.queryByText('Paused')).toBeNull();
     expect(stops).toEqual(
       ['first', 'updated'].map((scope_token) => ({
         scope_token,
@@ -292,7 +293,7 @@ describe('Managed composer', () => {
       // Assert a snapshot predating pause cannot revoke the newly acknowledged hold.
       expect(screen.getByRole('button', { name: /Save/ })).toBeEnabled();
       // Act: switch in place without releasing ownership.
-      expect(screen.queryByText('Resume')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Resume queue' })).toBeNull();
       typeText(screen.getByLabelText('Queued message'), 'Unsaved');
       fireEvent.click(screen.getByLabelText('Remove image 1'));
       fireEvent.click(edit());
@@ -352,7 +353,7 @@ describe('Managed composer', () => {
     fireEvent.click(screen.getByText('Cancel'));
     // Assert the draft closes, leaving recovery to an explicit action.
     await waitFor(() => expect(screen.queryByLabelText('Queued message')).toBeNull());
-    expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Resume queue' })).toBeEnabled();
     expect(posts).toEqual(['tasks/orch-alpha/queue/pause', 'tasks/orch-alpha/queue/cancel-edit']);
   });
 
@@ -776,19 +777,20 @@ describe('Managed composer', () => {
     await connect();
     const field = await screen.findByLabelText('Instruction');
     typeText(field, 'Fix');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume queue' })).toBeEnabled());
     fireEvent.keyDown(field, { key: 'Enter' });
     await waitFor(() => expect(EditorView.findFromDOM(field)?.state.doc.toString()).toBe(''));
-    expect(screen.getByRole('button', { name: 'Resume' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Resume queue' })).toBeDisabled();
     typeText(field, 'Append');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Queue ↵' })).toBeEnabled());
     fireEvent.keyDown(field, { key: 'Enter' });
     await waitFor(() => expect(sent).toHaveLength(2));
     active = false;
     changed();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled());
-    const resume = screen.getByRole('button', { name: 'Resume' });
-    expect(resume).toHaveClass('ant-btn-default');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume queue' })).toBeEnabled());
+    const resume = screen.getByRole('button', { name: 'Resume queue' });
+    expect(resume).toHaveAttribute('title', 'Resume queue');
+    expect(resume).not.toHaveTextContent('Resume');
     fireEvent.click(resume);
     await waitFor(() =>
       expect(sent).toEqual([
@@ -855,7 +857,7 @@ describe('Managed composer', () => {
     await connect();
     // Assert recovery cannot dispatch the oversized group.
     expect(await screen.findByText('Reduce group size')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Resume' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Resume queue' })).toBeDisabled();
   });
 
   it.each(['Queue', 'Steer'])(

@@ -189,7 +189,7 @@ describe('Managed workbench', () => {
       within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Stop' }),
     );
     // Assert the retry creates a fresh operation and the final feedback stays below the header.
-    const feedback = await restored.findByText(/stopped by you/i);
+    const feedback = await restored.findByText(/ · Stopped$/);
     expect(feedback.closest('.sf-stop-status')?.previousElementSibling).toHaveClass(
       'sf-detail-head',
     );
@@ -259,7 +259,7 @@ describe('Managed workbench', () => {
   });
 
   // A known interruption occupies its header slot before the detailed stop scope arrives.
-  it('follows an existing stop to settlement without replay and separates chat state from attribution', async () => {
+  it('follows an existing stop to settlement without replay and marks the chat as stopped', async () => {
     // Arrange a working stop receipt and hold the initial scope read.
     let releaseScope!: () => void;
     const initialScope = new Promise<void>((resolve) => {
@@ -332,8 +332,9 @@ describe('Managed workbench', () => {
     await screen.findByText(/Review.*stopping/);
     finished = true;
     await screen.findByText(/Review.*completed/, {}, { timeout: 3000 });
-    expect(await screen.findByText('stopped by you')).toBeVisible();
-    expect(screen.getByText('Stopped')).toBeVisible();
+    expect(screen.queryByText(/\bstopped\s+by\b/i)).toBeNull();
+    const header = screen.getByRole('main').querySelector('header') as HTMLElement;
+    expect(within(header).getByRole('img', { name: 'Stopped' })).toBeVisible();
     expect(screen.queryByText('released')).toBeNull();
     const retry = await screen.findByRole('button', { name: 'Retry stop' });
     expect(retry).toBeEnabled();
@@ -591,7 +592,7 @@ describe('Managed workbench', () => {
 
   it.each([
     [{ outcome: 'completed' }, undefined],
-    [{ outcome: 'stopped', stopped_by: 'user' }, 'Stopped'],
+    [{ outcome: 'stopped', stopped_by: 'user' }, undefined],
     [{ error: 'Continuity lost' }, 'Failed'],
     [{}, undefined],
   ] as const)('shows a released chat with %o cleanly', async (result, label) => {
@@ -611,7 +612,9 @@ describe('Managed workbench', () => {
     expect(screen.queryByRole('button', { name: 'Resume chat' })).toBeNull();
   });
 
-  it('marks a stopped chat and keeps the untitled backend visible', async () => {
+  // Sidebar cards omit the profile even when an untitled chat still needs it in the header.
+  it('marks a stopped chat and limits flat card context to its project', async () => {
+    // Arrange an untitled stopped chat whose profile matches the stored title.
     const card = { ...managed.task, title: 'Plan', status: 'finished' };
     peer((path) =>
       path.startsWith('tasks?')
@@ -624,12 +627,34 @@ describe('Managed workbench', () => {
             })
           : undefined,
     );
+    // Act by opening the stopped chat.
     browse('/tasks/orch-alpha');
     await connect();
     const sidebar = screen.getByRole('complementary', { name: 'Chats' });
-    const item = await within(sidebar).findByRole('button', { name: /New chat.*Plan/ });
-    expect(await within(item).findByRole('img', { name: 'Stopped' })).toBeVisible();
-    expect(screen.getByRole('main').querySelector('header')).toHaveTextContent('Plan');
+    const findCard = () =>
+      within(sidebar).findByRole('button', { name: /New chat.*Stopped|Stopped.*New chat/ });
+
+    // Assert grouped cards don't repeat the project or profile.
+    const grouped = await findCard();
+    expect(grouped).not.toHaveTextContent('Plan');
+    expect(grouped).not.toHaveTextContent(card.project.name);
+
+    // Act by switching to the flat list.
+    await chooseOption('Grouping', 'Recent first');
+
+    // Assert flat cards retain the project, while the profile stays in the open chat.
+    const item = await findCard();
+    expect(await within(item).findByText(card.project.name)).toBeVisible();
+    expect(item).not.toHaveTextContent('Plan');
+    const icon = await within(item).findByRole('img', { name: 'Stopped' });
+    expect(icon).toHaveAttribute('data-call-state', 'stopped');
+    const header = screen.getByRole('main').querySelector('header') as HTMLElement;
+    expect(header).toHaveTextContent('Plan');
+    expect(within(header).queryByText('Stopped', { selector: ':not(title)' })).toBeNull();
+    expect(within(header).getByRole('img', { name: 'Stopped' })).toHaveAttribute(
+      'data-call-state',
+      'stopped',
+    );
   });
   it('offers the retained catalog and sends directly from a released chat without running live-only commands', async () => {
     const sent: Record<string, string>[] = [];
@@ -673,7 +698,7 @@ describe('Managed workbench', () => {
     expect(screen.getByLabelText('Model')).toBeEnabled();
     expect(screen.getByLabelText('Thinking')).toBeEnabled();
     expect(screen.getByLabelText('Attach images')).toBeEnabled();
-    expect(screen.getByText('Resume')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Resume queue' })).toBeVisible();
     typeText(field, '/workflow');
     expect(screen.getByRole('button', { name: /Choose workflow/ })).toBeEnabled();
     expect(screen.queryByText('Resume chat')).toBeNull();
@@ -865,9 +890,11 @@ describe('Managed workbench', () => {
       'Delivery uncertain',
       'Steered',
       'failed',
-      'stopped',
     ])
       expect(screen.getByText(state)).toBeVisible();
+    expect(
+      within(screen.getByText('Reply 1').closest('article') as HTMLElement).getByText('Stopped'),
+    ).toBeVisible();
     expect(screen.getByText('Request 4')).toBeVisible();
     expect(screen.queryByText('Accepted')).toBeNull();
     expect(screen.queryByText('completed')).toBeNull();
@@ -1443,7 +1470,7 @@ describe('Managed workbench', () => {
         'pending',
       ),
     );
-    expect(screen.getByText(/10 active/)).toBeVisible();
+    expect(screen.getByTitle('10 active')).toHaveTextContent(/^10$/);
     const stream = StubEventSource.instances.at(-1);
     async function refresh() {
       paged = true;
@@ -1468,7 +1495,7 @@ describe('Managed workbench', () => {
       });
     });
     await screen.findByText(/Timed out/);
-    await screen.findByText('stopped by you');
+    await screen.findByText('Stopped');
     const entries = await screen.findAllByRole('article');
     expect(entries).toHaveLength(paged ? 4 : 3);
     expect(entries[0]?.querySelector('svg[data-entity="wait"]')).toHaveAttribute(
@@ -1477,16 +1504,16 @@ describe('Managed workbench', () => {
     );
     expect(entries[0]?.querySelector('summary')).not.toHaveTextContent(/Waited|Waiting/);
     expect(entries[0]).toHaveTextContent('Wait results');
-    expect(entries[0]).toHaveTextContent('stopped by you');
+    expect(entries[0]).toHaveTextContent('Stopped');
     expect(entries[1]).toHaveTextContent('unit tests');
     expect(entries[1]).not.toHaveTextContent(/unverified-call|private-call/);
-    expect(entries[1]).not.toHaveTextContent('stopped by you');
+    expect(entries[1]).not.toHaveTextContent('Stopped');
     expect(entries[1]).toHaveTextContent('web');
     expect(entries[1]).toHaveTextContent('raw result');
-    expect(entries.at(-1)).not.toHaveTextContent('stopped by you');
+    expect(entries.at(-1)).not.toHaveTextContent('Stopped');
     // A snapshot folds results at invocation, which can now be on a previous page.
     if (!paged) await refresh();
-    expect(screen.getAllByText('stopped by you')).toHaveLength(1);
+    expect(screen.getAllByText('Stopped')).toHaveLength(1);
     expect(screen.getAllByText('Timed out')).toHaveLength(1);
   });
 
@@ -1603,7 +1630,7 @@ describe('Managed workbench', () => {
     // Act on an unrelated controls refresh, then unmount and revisit the page.
     active = 4;
     act(() => stream?.emitEvent('task_changed', {}));
-    await screen.findByText(/4 active/);
+    expect(await screen.findByTitle('4 active')).toHaveTextContent(/^4$/);
     expect(earlierReads).toBe(2);
     fireEvent.click(screen.getByRole('button', { name: /^(?!Actions for).*Other task/ }));
     await waitFor(() => expect(anchor).not.toBeInTheDocument());
@@ -1810,7 +1837,7 @@ describe('Managed workbench', () => {
     readStart.mockClear();
     active = 3;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    await screen.findByText(/3 active/);
+    expect(await screen.findByTitle('3 active')).toHaveTextContent(/^3$/);
     expect(readStart).not.toHaveBeenCalled();
     expect(screen.getAllByText('start')).toHaveLength(1);
   });

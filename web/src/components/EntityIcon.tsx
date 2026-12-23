@@ -1,13 +1,19 @@
 import { type ReactNode, useId } from 'react';
+import { isActiveStatus } from '../state/sessionTree';
 
 // CallIconState tracks the execution lifecycle shown as a corner badge on call entity icons.
-export type CallIconState = 'pending' | 'succeeded' | 'failed';
+export type CallIconState = 'pending' | 'succeeded' | 'failed' | 'stopped';
 
-// Maps a subagent session's live status and optional terminal outcome to an icon badge state.
-export function sessionCallState(status: string, outcome?: string): CallIconState {
-  if (status === 'running' || status === 'starting') return 'pending';
-  if (status === 'error' || outcome === 'failed') return 'failed';
+// Maps settled calls to a corner mark or the clean completion icon.
+export function settledCallState(outcome?: string): CallIconState {
+  if (outcome === 'stopped' || outcome === 'failed') return outcome;
   return 'succeeded';
+}
+
+// A live session takes precedence over any retained outcome from its previous turn.
+export function sessionCallState(status: string, outcome?: string): CallIconState {
+  if (isActiveStatus(status)) return 'pending';
+  return settledCallState(outcome === 'stopped' || status !== 'error' ? outcome : 'failed');
 }
 
 // Maps a chat or task status label to an icon badge state (non-baseline states stay clean).
@@ -15,6 +21,7 @@ export function chatCallState(status: string): CallIconState | undefined {
   const normalized = status.toLowerCase();
   if (normalized === 'working' || normalized === 'starting') return 'pending';
   if (normalized === 'failed' || normalized === 'error') return 'failed';
+  if (normalized === 'stopped') return normalized;
   return undefined;
 }
 
@@ -23,6 +30,7 @@ const callStateLabels: Record<CallIconState, string> = {
   pending: 'running',
   succeeded: 'succeeded',
   failed: 'failed',
+  stopped: 'stopped',
 };
 
 // Base 24x24 vector paths for each entity icon kind.
@@ -84,8 +92,20 @@ const shapes = {
   ),
 };
 
-// Corner status marks rendered only for non-baseline call states (running or failed).
+// Corner status marks rendered for running, failed, and stopped calls.
 const callStateBadges: Partial<Record<CallIconState, ReactNode>> = {
+  stopped: (
+    <rect
+      className="sf-ic-badge sf-ic-badge-stop"
+      x="14.5"
+      y="14.5"
+      width="7.5"
+      height="7.5"
+      rx="0.5"
+      fill="currentColor"
+      stroke="none"
+    />
+  ),
   failed: (
     <path
       className="sf-ic-badge sf-ic-badge-err"
@@ -108,7 +128,7 @@ interface EntityIconProps {
   title?: string; // Base accessible label and hover tooltip text.
   size?: number; // Explicit square size in pixels; defaults to 16 across all surfaces.
   subtle?: boolean; // Calmer tone for a read-only query.
-  callState?: CallIconState; // Lifecycle state for call rows; pending and failed add a corner badge.
+  callState?: CallIconState; // Call lifecycle state; only normal completion leaves the base icon clean.
   'data-state'?: string; // Optional non-call state attribute used for chat status coloring.
 }
 
@@ -152,7 +172,11 @@ export function EntityIcon({
           <defs>
             <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
               <rect x="0" y="0" width="24" height="24" fill="white" />
-              <circle cx="18.5" cy="18.5" r={callState === 'pending' ? 5.8 : 5.5} fill="black" />
+              {callState === 'stopped' ? (
+                <rect x="12.5" y="12.5" width="11.5" height="11.5" rx="1.2" fill="black" />
+              ) : (
+                <circle cx="18.5" cy="18.5" r={callState === 'pending' ? 5.8 : 5.5} fill="black" />
+              )}
             </mask>
           </defs>
           <g mask={`url(#${maskId})`}>{shapes[kind]}</g>

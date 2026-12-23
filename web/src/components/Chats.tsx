@@ -5,7 +5,7 @@ import type { TaskCard } from '../api/types';
 import { useFrozenWhilePressed } from '../state/useFrozenWhilePressed';
 import { useLiveNow } from '../state/useLiveNow';
 import { taskPath } from '../state/useReview';
-import { activityStatus } from '../utils/format';
+import { activityStatus, stoppedLabel } from '../utils/format';
 import { ChatListControls } from './ChatListControls';
 import { Chevron } from './Disclosure';
 import { chatCallState, EntityIcon } from './EntityIcon';
@@ -41,13 +41,11 @@ function Card({
   const workflow = task.workflow?.status === 'active' ? task.workflow : undefined;
   const title = cardTitle(task);
   const managed = task.kind === 'managed';
-  const config = task.configuration || (task.initiator !== 'orchestrator' && task.initiator);
-  const status = managed && stopped ? 'Stopped' : activityStatus(task);
-  // Baseline working/failed/finished states live on the chat icon; keep only Waiting as a pill.
+  const status = managed && stopped ? stoppedLabel : activityStatus(task);
+  // Lifecycle states live on the chat icon; keep only Waiting as a pill.
   const showStatus = status === 'Waiting';
-  const context = [config, grouped ? undefined : task.project.name]
-    .filter((value, i, values) => value && values.indexOf(value) === i)
-    .join(' · ');
+  const context = grouped ? undefined : task.project.name;
+  const activeCountLabel = `${task.active_count} active`;
   return (
     <>
       <div className="sf-row">
@@ -90,8 +88,14 @@ function Card({
             </span>
           )}
           {task.active_count > 0 && (
-            <span className="sf-pill sf-running" data-state="active">
-              {task.active_count} active
+            <span
+              className="sf-pill sf-running"
+              data-state="active"
+              role="img"
+              title={activeCountLabel}
+              aria-label={activeCountLabel}
+            >
+              {task.active_count}
             </span>
           )}
           {workflow && (

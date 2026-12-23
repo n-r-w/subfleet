@@ -207,7 +207,8 @@ it.each(['Archive', 'Delete permanently'])('reviews active work before %s', asyn
   // Act through the header, without confirming the operation.
   fireEvent.click(await header.findByRole('button', { name: actionName }));
 
-  // Assert the cascade guard opens rather than a leaf popconfirm or direct mutation.
+  // Assert the header stays compact and the cascade guard still explains the active work.
+  expect(header.getByTitle('2 active')).toHaveTextContent(/^2$/);
   const dialog = await screen.findByRole('dialog');
   await waitFor(() =>
     expect(within(dialog).getByRole('button', { name: /Stop & (Archive|Delete)/ })).toBeVisible(),

@@ -13,6 +13,9 @@ import { SessionStatus } from './SessionStatus';
 import { EntityTiming } from './Timing';
 import { WorkflowBadge } from './WorkflowBadge';
 
+// Entity noun for the accessible stopped icon label.
+const subagentIconLabel = 'Subagent';
+
 interface SubtreeStats {
   descendantCount: number;
   activeDescendants: number;
@@ -191,6 +194,7 @@ export function SessionsPane({
       >
         {renderedRows.map(({ session, depth, stats, expanded }) => {
           const running = isActiveStatus(session.status);
+          const callState = sessionCallState(session.status, session.outcome);
           const run = running ? workflows?.get(session.id) : undefined;
           const headline = session.description || session.agent;
           const path = session.physical_cwd || session.cwd;
@@ -222,7 +226,8 @@ export function SessionsPane({
                   <span className="sf-row">
                     <EntityIcon
                       kind="subagent"
-                      callState={sessionCallState(session.status, session.outcome)}
+                      callState={callState}
+                      title={callState === 'stopped' ? subagentIconLabel : undefined}
                     />
                     <strong className="sf-sess-desc" title={headline}>
                       {headline}

@@ -20,6 +20,8 @@ import { IconButton } from './ui/ViewHeader';
 // Queue disclosure, editing, and local toolbar labels.
 const queueLabel = 'Queue';
 const editingLabel = 'Editing';
+const pausedLabel = 'Queue paused';
+const resumeLabel = 'Resume queue';
 const addLabel = 'Add to queued message';
 const attachLabel = 'Attach images';
 const mentionLabel = 'Mention file';
@@ -197,20 +199,42 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
             <CaretDownOutlined aria-hidden="true" />
           )}
           {queueLabel} <span className="sf-count">{queue.length}</span>
-          {collapsed && edit && <span className="sf-queue-paused">{editingLabel}</span>}
+          {collapsed && edit && <span className="sf-queue-editing">{editingLabel}</span>}
         </button>
         {!edit && paused && (
           <div className="sf-queue-actions">
-            <span className="sf-queue-paused">Paused</span>
+            <svg
+              className="sf-queue-pause-icon"
+              width="14"
+              height="14"
+              viewBox="0 0 14 14"
+              fill="currentColor"
+              role="img"
+              aria-label={pausedLabel}
+            >
+              <title>{pausedLabel}</title>
+              <path d="M3 2h3v10H3z M8 2h3v10H8z" />
+            </svg>
             <IntentButton
-              type="default"
+              type="text"
+              className="sf-icon-btn"
+              aria-label={resumeLabel}
+              title={resumeLabel}
               intent={`resume:${queue_revision}`}
               disabled={disabled || !can_resume || !!overflow}
               onClick={() =>
                 void work.run({ kind: 'resume', task: id, body: { revision: queue_revision } })
               }
             >
-              Resume
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 14 14"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M4 2v10l8-5z" />
+              </svg>
             </IntentButton>
           </div>
         )}

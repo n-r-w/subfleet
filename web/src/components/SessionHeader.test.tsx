@@ -38,12 +38,12 @@ function makeDetail(overrides: Partial<WebSessionDetail> = {}): WebSessionDetail
 describe('SessionHeader compact layout', () => {
   // A settled or resumed subagent reflects baseline state on its icon and shows only non-baseline text qualifiers.
   it.each([
-    ['completed', 'succeeded', false],
-    ['failed', 'failed', false],
-    ['stopped', 'succeeded', true],
+    ['completed', 'succeeded'],
+    ['failed', 'failed'],
+    ['stopped', 'stopped'],
   ] as const)(
     'reflects %s on the icon without idle clutter and prioritizes a resumed turn',
-    (outcome, expectedState, showsTextTag) => {
+    (outcome, expectedState) => {
       // Arrange a settled session.
       const { container, rerender } = render(
         <SessionHeader session={makeDetail({ status: 'idle', outcome })} />,
@@ -52,8 +52,7 @@ describe('SessionHeader compact layout', () => {
       const icon = () => container.querySelector('svg[data-entity="subagent"]');
       const metadata = screen.getByText('analyst').closest('.sf-detail-meta-strip') as HTMLElement;
       expect(icon()).toHaveAttribute('data-call-state', expectedState);
-      if (showsTextTag) expect(metadata).toContainElement(screen.getByText(outcome));
-      else expect(screen.queryByText(outcome)).toBeNull();
+      expect(screen.queryByText(new RegExp(`^${outcome}(?:\\s+by.*)?$`, 'i'))).toBeNull();
       expect(screen.queryByText('idle')).toBeNull();
       expect(metadata).toContainElement(screen.getByText('analyst'));
       // Act by resuming the session.

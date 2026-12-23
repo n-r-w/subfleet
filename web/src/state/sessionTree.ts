@@ -1,6 +1,7 @@
 import type { WebSessionSummary } from '../api/types';
 
-export function isActiveStatus(status: WebSessionSummary['status']): boolean {
+// Reports whether a session is still starting or running, including raw status strings.
+export function isActiveStatus(status: string): boolean {
   return status === 'starting' || status === 'running';
 }
 

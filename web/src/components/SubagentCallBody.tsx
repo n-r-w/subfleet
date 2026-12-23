@@ -164,7 +164,6 @@ export function nativeWait(
     ...target(res.id),
     outcome: res.outcome,
     ...(res.response !== undefined && { response: res.response }),
-    stoppedBy: res.stopped_by,
   }));
   const accountedFor = new Set([...inactive, ...results].map(({ key }) => key));
   const targets = nativeWaitTargetIDs(call).map(target);

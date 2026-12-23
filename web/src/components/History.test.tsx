@@ -163,6 +163,7 @@ it('drops an interrupted call duration and pauses a covered timeline', () => {
       cursor: 2,
       kind: 'turn_finished',
       outcome: 'stopped',
+      stopped_by: 'parent',
       chat: { attempt_id: 1, item_id: '' },
     };
     // Act by observing the pending call before and after the stopped outcome arrives.
@@ -170,8 +171,9 @@ it('drops an interrupted call duration and pauses a covered timeline', () => {
     act(() => vi.advanceTimersByTime(1000));
     expect(container.querySelector('.sf-op-duration')).toHaveTextContent('1s');
     update([call, stopped]);
-    // Assert the unmatched call no longer shows any elapsed time.
+    // Assert the unmatched call no longer shows elapsed time and the outcome has no actor tooltip.
     expect(container.querySelector('.sf-op-duration')).toBeNull();
+    expect(screen.getByText('Stopped', { selector: 'span' })).not.toHaveAttribute('title');
     const next: Activity = {
       ...call,
       cursor: 3,

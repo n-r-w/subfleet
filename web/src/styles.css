@@ -583,15 +583,18 @@ details[open] > summary > .sf-chevron,
 .sf-queue-toggle:focus-visible {
   outline: 2px solid var(--sf-accent);
 }
-.sf-queue-paused,
+.sf-queue-editing,
 .sf-queue-warning {
   color: light-dark(#855000, #f3c46b);
   background: color-mix(in srgb, #e5a93c 12%, transparent);
   font-size: 12px;
 }
-.sf-queue-paused {
+.sf-queue-editing {
   padding: 1px 6px;
   border-radius: 9px;
+}
+.sf-queue-pause-icon {
+  color: var(--sf-text-muted);
 }
 .sf-queue-warning {
   padding: 5px 10px;

@@ -781,8 +781,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     const first = browse('/tasks/orch-alpha');
     const toggle = () => screen.getByRole('button', { name: /alpha-repo 8/ });
-    const selected = await screen.findByRole('button', { name: /New chat.*pi/ });
+    const selected = await screen.findByRole('button', {
+      name: /New chat.*working|working.*New chat/,
+    });
     expect(selected).toHaveAttribute('aria-current', 'page');
+    expect(within(selected).queryByText('pi')).toBeNull();
     expect(
       toggle().querySelector('svg[aria-hidden="true"][width="12"][height="12"]'),
     ).toBeVisible();
@@ -849,6 +852,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     // Assert only the hidden working task is counted while expanded.
     expect(within(toggle).getByTitle('1 active')).toHaveTextContent('1');
     expect(within(toggle).queryByTitle(/failed/i)).toBeNull();
+    const cardCount = screen.getByTitle('2 active');
+    expect(cardCount).toHaveTextContent(/^2$/);
+    expect(cardCount).toHaveAttribute('aria-label', '2 active');
 
     // Act by expanding Show more so all 7 tasks are visible.
     fireEvent.click(screen.getByText('Show more (1)'));
@@ -1005,6 +1011,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.queryByText('Earlier activity')).toBeNull();
     const main = within(screen.getByRole('main'));
     expect(await main.findByText('External session', { selector: 'header strong' })).toBeVisible();
+    const count = main.getByTitle('2 active');
+    expect(count).toHaveTextContent(/^2$/);
+    expect(count).toHaveAttribute('aria-label', '2 active');
     expect(main.queryByText(/Delegated sessions/)).toBeNull();
     expect(main.queryByText(/observed origin/)).toBeNull();
     const start = await main.findByRole('button', {
@@ -1433,9 +1442,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'data-call-state',
       'pending',
     );
-    expect(within(history).getByText('Second answer').closest('.sf-entry-panel')).toHaveTextContent(
-      'stopped by parent',
-    );
+    const answerPanel = within(history).getByText('Second answer').closest('.sf-entry-panel');
+    expect(within(answerPanel as HTMLElement).getByText('Stopped')).toBeVisible();
+    expect(history).not.toHaveTextContent(/\bstopped\s+by\b/i);
     const stream = await taskStream();
     expect(stream?.url).toBe('/api/v1/web/stream?task=orch-alpha&after_seq=9');
     expect(StubEventSource.instances.some(({ url }) => url.includes('session='))).toBe(false);

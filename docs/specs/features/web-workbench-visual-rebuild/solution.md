@@ -86,7 +86,7 @@ Both `GET /api/v1/web/tasks/{id}` (`GetTask`) and `GET /api/v1/sessions/{id}` (`
 1. **Extend `WebActionTool` with `"subagent_stop"`:**
    - Verified delegation operations (`WebActionTool`) become `"subagent_start" | "subagent_send" | "subagent_stop" | "subagent_wait"`.
    - External orchestrators and Managed/Nested callers calling MCP `subagent_stop` record an authoritative invocation, single resolved owner-scoped target (`target_id`), and independent return through the call journal so External Sessions and Managed/Nested streams alike render `Stop · <role> · <description>` independently of operator UI stops and separately from chronological `Finished ·` rows.
-   - Historical sessions recorded prior to this change cannot reconstruct unjournaled external stops retroactively; managed/nested native `subagent_stop` observations and `Finished ·` rows with `Stopped` attribution remain rendered.
+   - Historical sessions recorded prior to this change cannot reconstruct unjournaled external stops retroactively; managed/nested native `subagent_stop` observations and `Finished ·` rows with plain `Stopped` remain rendered.
    - External orchestrators do not stream internal native tool calls to Subfleet, so External Sessions display recorded/observed activity (workflows, `Start`, `Send`, `Stop`, `Wait`, `Finished`, diagnostics), while `Setup` and read-only Subfleet queries appear wherever observed (Managed Chats and Subagent Detail).
 2. **Shared `WebChildSettlement` model:**
 
@@ -274,7 +274,7 @@ No new npm dependencies are added (`react-virtuoso` is already in `web/package.j
   - Remove child-workflow wrappers (`sf-subagent-step`, workflow role pills, `Open subagent` inside workflow details), remove silent `turn_finished` folding and `latestUnsettled` coupling from `taskHistory.ts`/`History.tsx`, and remove the External Session wait filter from `History.tsx`.
   - Branch on `row.child_settlement` **before** generic lifecycle filters in both `History.tsx` and `TranscriptView.tsx`.
   - Use explicit `switch (action.tool)` in `Delegation.tsx` covering `Start ·`, `Send ·`, `Stop ·`, and `Wait ·`, deriving action `pending` strictly from `action.returned === undefined`.
-  - Render `Finished · <role> · <description>` identically across all streams from `child_settlement` (outcome icon, optional trailing `Stopped` + attribution tooltip, clickable target without nested `<button>`, and expandable `BoundedPayloadBlock` for `response`/`error` when non-empty).
+  - Render `Finished · <role> · <description>` identically across all streams from `child_settlement` (outcome icon including the neutral corner square for a stopped settlement, plain muted `Stopped` without actor attribution, clickable target without nested `<button>`, and expandable `BoundedPayloadBlock` for `response`/`error` when non-empty).
   - Unify verified `Wait` (`row.action`) and typed native `Wait` (`row.subagent` / `entry.subagent`) rows onto shared `WaitDetails` + `BoundedPayloadBlock` (collapsing repeated roles `coder ×2, behavior-assessor`, omitting single-target launch description on collapsed row, preserving `response` presence only where supplied); generic unmatched Monitor `subagent_wait` entries without `entry.subagent` remain generic `Tool` rows per existing projector behavior.
   - Render workflow transitions identically as `<workflow_id> · <from> → <to>` + optional plain secondary ` · <ground>` (Tier 3 truncation priority, no bordered pill) + optional muted ` · <basis/reason>` (Tier 4).
   - Render system/diagnostic rows identically with `<EntityIcon kind="system" />` + `Diagnostic · <summary>` (no `<Tag>` / `.sf-pill`), and standardize `·` separators everywhere (eliminating `:` between role and description).
@@ -294,7 +294,7 @@ No new npm dependencies are added (`react-virtuoso` is already in `web/package.j
 #### 3.4 Self-Contained Queue Editing (`DraftEditor`), Scrollable/Collapsible Queue, and Uniform Attachments (`FRQ.16`–`FRQ.18`)
 
 - **`Queue.tsx`, `DraftEditor.tsx`, and `Composer.tsx`:**
-  - **Clean `Queue <N>` header:** clickable collapse toggle (`▾` / `▸` + `Queue` + count badge, plus an `Editing` pill when collapsed during an edit; `Paused` / `Resume` controls appear only when paused without an active edit). Remove header-mounted paperclip/`+`, `Cancel`, and `Save`.
+  - **Clean `Queue <N>` header:** clickable collapse toggle (`▾` / `▸` + `Queue` + count badge, plus an `Editing` pill when collapsed during an edit; a muted `||` pause indicator and a `26×26px` ghost `▶` resume button appear only when paused without an active edit; resume retains the queue revision and availability checks). Remove header-mounted paperclip/`+`, `Cancel`, and `Save`.
   - **Dynamic bounded scroll:** resting list cap `max-height: min(24vh, 175px)`; editing cap `max-height: min(40vh, 300px)` with auto-expand on edit start/restore and `scrollIntoView({ block: 'nearest' })` on the active edit card.
   - **CodeMirror-backed Queue Edit Card (`DraftEditor.tsx`):**
     - Give `Queue.tsx` its own `EditorView` ref and pass `task`, importing `insertTrigger` directly from `web/src/components/DraftEditor.tsx` (matching `Composer.tsx` without introducing a `Queue` -> `Composer` import cycle!).
@@ -379,7 +379,7 @@ No new npm dependencies are added (`react-virtuoso` is already in `web/package.j
 
 ### Accepted Limits and Rejected Alternatives
 
-- **Accepted limit — historical pre-upgrade external `subagent_stop` calls:** Unjournaled historical stops cannot be reconstructed retroactively; they remain represented by chronological `Finished ·` rows with `Stopped` attribution.
+- **Accepted limit — historical pre-upgrade external `subagent_stop` calls:** Unjournaled historical stops cannot be reconstructed retroactively; they remain represented by chronological `Finished ·` rows with a neutral stop icon and plain `Stopped`.
 - **Accepted limit — external caller read-only native queries:** External orchestrators do not send their internal native tool streams to Subfleet, so External Sessions display recorded/observed events rather than unrecorded `Setup` or read-only MCP queries.
 - **Accepted limit — multi-slot cursor unit testing:** Because normal turn writers do not produce two appended entries at one `TurnFinished` cursor, atomic multi-slot boundary cutting is verified via pure unit tests and a seeded persisted SQLite fixture, while real public stop persistence/prompt-annotation is verified separately end to end.
 - **Rejected — showing `↑` at a non-overflowing live tail:** Rejected to keep `FRQ.06` and [mockup.html](mockup.html) strictly consistent; bounded underfill backfill plus symmetric edge wheel/keyboard continuation preserves reachability without altering button visibility rules.

@@ -7,12 +7,12 @@ import { useSessionFiles } from '../state/sourceFiles';
 import { isIntermediateSubagent, isSubagentQuery, type Step } from '../state/stepGroups';
 import { useLiveNow } from '../state/useLiveNow';
 import {
-  attributed,
   buildEntryPreview,
   entryContent,
   entryKindLabel,
   entryStatusColor,
   hasExpandableTranscriptBody,
+  outcomeLabel,
   subagentCallPreview,
   toolDisplayName,
 } from '../utils/format';
@@ -375,7 +375,7 @@ export function TranscriptView({
               <Delegation sessions={sessions} action={action} onSelect={onSelect} now={now} />
             ) : (
               <DiagnosticRow
-                fallback={row?.outcome}
+                fallback={row?.outcome && outcomeLabel(row.outcome)}
                 timestamp={row?.created_at}
                 failed={row?.outcome === 'failed'}
               />
@@ -482,9 +482,7 @@ export function TranscriptView({
           </span>
         ) : null}
         {expandable && <Chevron />}
-        {entry && row?.outcome && (
-          <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
-        )}
+        {entry && row?.outcome && <b data-state={row.outcome}>{outcomeLabel(row.outcome)}</b>}
       </span>
     );
     return {

@@ -69,7 +69,12 @@ describe('SessionsPane', () => {
     expect(child).toHaveAttribute('aria-current', 'true');
     expect(items[1]).toHaveTextContent('storage fault');
     expect(items[1]).toHaveTextContent('/other');
-    expect(items[2]).toHaveTextContent('stopped by you');
+    expect(within(items[2] as HTMLElement).getByRole('img', { name: /: stopped$/ })).toBeVisible();
+    expect(
+      within(items[2] as HTMLElement).queryByText(/^stopped(?:\s+by.*)?$/i, {
+        selector: ':not(title)',
+      }),
+    ).toBeNull();
     fireEvent.click(child);
     expect(select).toHaveBeenCalledWith('sf-2');
   });

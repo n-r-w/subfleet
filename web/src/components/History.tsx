@@ -16,10 +16,11 @@ import { useLiveNow } from '../state/useLiveNow';
 import type { Attachment } from '../state/useWorkbench';
 import {
   activityLabel,
-  attributed,
   hasSubagentCallBody,
   hasWorkflowCallBody,
+  outcomeLabel,
   singleLine,
+  stoppedLabel,
   subagentCallPreview,
   toolContext,
   toolDisplayName,
@@ -52,6 +53,7 @@ interface Props {
   onFile: (request: FileRequest) => void;
 }
 
+// Labels a standalone turn-finished event when no message carries it.
 function finishLabel(outcome: Activity['outcome']) {
   switch (outcome) {
     case 'completed':
@@ -59,7 +61,7 @@ function finishLabel(outcome: Activity['outcome']) {
     case 'failed':
       return 'Failed';
     case 'stopped':
-      return 'Stopped';
+      return stoppedLabel;
     default:
       return 'Finished';
   }
@@ -313,7 +315,8 @@ function ActivityItem({
                 ? 'Sending'
                 : 'Pending'
       : undefined;
-  const showOutcome = !finished && row.outcome && !(answer && row.outcome === 'completed');
+  const inlineOutcome =
+    !finished && !(answer && row.outcome === 'completed') ? row.outcome : undefined;
   if (prompt) {
     return (
       <article
@@ -339,7 +342,7 @@ function ActivityItem({
         </div>
         <div className="sf-message-meta">
           {promptStatus && <span className="sf-pill">{promptStatus}</span>}
-          {showOutcome && <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>}
+          {inlineOutcome && <b data-state={inlineOutcome}>{outcomeLabel(inlineOutcome)}</b>}
           <OperationTiming
             timestamp={row.created_at}
             leading={text && <CopyButton message text={text} />}
@@ -372,7 +375,7 @@ function ActivityItem({
               (row.outcome === 'stopped' || row.outcome === 'failed'))) && (
             <span className="sf-pill">Partial</span>
           )}
-          {showOutcome && <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>}
+          {inlineOutcome && <b data-state={inlineOutcome}>{outcomeLabel(inlineOutcome)}</b>}
           <OperationTiming
             timestamp={row.created_at}
             leading={text && <CopyButton message text={text} />}
@@ -406,9 +409,7 @@ function ActivityItem({
           title={finishLabel(row.outcome)}
           callState={row.outcome === 'failed' ? 'failed' : undefined}
         />
-        <span title={row.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}>
-          {finishLabel(row.outcome)}
-        </span>
+        <span data-state={row.outcome}>{finishLabel(row.outcome)}</span>
         {timestamp}
       </div>
     </article>

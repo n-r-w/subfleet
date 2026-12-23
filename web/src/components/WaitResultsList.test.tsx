@@ -2,6 +2,22 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { WaitResultsList } from './WaitResultsList';
 
+// A stopped result shows the neutral outcome without adding a warning pill or a response.
+it('shows a stopped target with an icon and plain outcome label', () => {
+  // Arrange a stopped wait result without a response.
+  const results = [{ key: 'a', role: 'Coder', outcome: 'stopped' }];
+
+  // Act by rendering the results.
+  render(<WaitResultsList results={results} />);
+
+  // Assert the state is present on the icon and the label is not a tag.
+  expect(screen.getByRole('img', { name: 'Coder: stopped' })).toBeVisible();
+  const outcome = screen.getByText('Stopped');
+  expect(outcome).toBeVisible();
+  expect(outcome.closest('.ant-tag')).toBeNull();
+  expect(screen.queryByText('(empty response)')).toBeNull();
+});
+
 // Wrapped prose gets a toggle only while the collapsed preview overflows.
 it.each([1, 11])('tracks overflow on resize with %i source lines', (lines) => {
   // Arrange measurable content that currently fits, even with many source lines.
