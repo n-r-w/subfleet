@@ -869,6 +869,87 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(toggle).getByTitle('1 failed')).toHaveTextContent('1');
   });
 
+  // Active subagent count sits right-aligned on the timing row so cards avoid an extra metadata row.
+  it('places the active subagent count on the timing row instead of the metadata row', async () => {
+    // Arrange two project-grouped chat cards with active subagents: one without metadata and one with an active workflow.
+    localStorage.clear();
+    const items = [
+      {
+        group_key: 'a',
+        task: {
+          ...task,
+          id: 't-no-meta',
+          title: 'Active without workflow',
+          active_count: 2,
+          status: 'external' as const,
+          waiting: false,
+          workflow: undefined,
+        },
+      },
+      {
+        group_key: 'a',
+        task: {
+          ...task,
+          id: 't-with-workflow',
+          title: 'Active with workflow',
+          active_count: 3,
+          status: 'external' as const,
+          waiting: false,
+          workflow: {
+            run_id: 'run-1',
+            workflow_id: 'coding',
+            stage_id: 'implement',
+            stage_summary: 'Implement change',
+            description: 'Build feature',
+            cwd: task.project.path,
+            status: 'active' as const,
+            revision: 1,
+          },
+        },
+      },
+    ];
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/outcomes')) return Response.json({ outcomes: [] });
+      if (url.includes('/tasks/t-no-meta')) return Response.json(detail);
+      return Response.json({
+        ...page,
+        tasks: items,
+        groups: [{ key: 'a', count: 2 }],
+        matching: 2,
+        total: 2,
+      });
+    });
+
+    // Act by opening the project-grouped chats list.
+    browse('/tasks/t-no-meta');
+    const plainCard = await screen.findByRole('button', {
+      name: /^(?!Actions for).*Active without workflow/,
+    });
+    const workflowCard = await screen.findByRole('button', {
+      name: /^(?!Actions for).*Active with workflow/,
+    });
+
+    // Assert the card without workflow/Waiting omits .sf-card-meta and keeps <time> plus active count on .sf-card-time.
+    expect(plainCard.querySelector('.sf-card-meta')).toBeNull();
+    const plainTime = plainCard.querySelector('.sf-card-time') as HTMLElement;
+    expect(plainTime).not.toBeNull();
+    expect(plainTime.querySelector('time')).not.toBeNull();
+    const plainActive = within(plainTime).getByRole('img', { name: '2 active' });
+    expect(plainActive).toHaveTextContent(/^2$/);
+
+    // Assert the card with an active workflow keeps the badge in .sf-card-meta without the count, and renders the count on .sf-card-time.
+    const workflowMeta = workflowCard.querySelector('.sf-card-meta') as HTMLElement;
+    expect(workflowMeta).not.toBeNull();
+    expect(workflowMeta).toHaveTextContent('coding');
+    expect(within(workflowMeta).queryByRole('img', { name: '3 active' })).toBeNull();
+    const workflowTime = workflowCard.querySelector('.sf-card-time') as HTMLElement;
+    expect(workflowTime).not.toBeNull();
+    expect(workflowTime.querySelector('time')).not.toBeNull();
+    const workflowActive = within(workflowTime).getByRole('img', { name: '3 active' });
+    expect(workflowActive).toHaveTextContent(/^3$/);
+  });
+
   it('keeps server group membership and totals across page overlap and refresh', async () => {
     localStorage.clear();
     let refreshed = false;

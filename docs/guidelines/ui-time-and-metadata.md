@@ -39,6 +39,7 @@ Navigation cards and detail headers show `created_at` and elapsed duration: “s
   - Render entity timing on a dedicated bottom row aligned under the title text (indented past the leading entity icon).
   - Place active workflow badges inline inside the metadata row on both left Chats cards and right Activity/Subagents cards with single-line ellipsis truncation (preserving full `title` tooltips) so workflow activation and exit never shift vertical card height.
   - On Chats cards, show the project name only in flat lists. Keep the profile in the open chat's header, not on the card.
+  - On Chats cards, place the active subagent count (`● N`) right-aligned on the bottom timing row (`.sf-card-time`) rather than on the conditional metadata row, keeping card height stable across subagent starts and finishes.
   - Never place entity timestamps in the top-right title row of one panel and on the bottom row of another panel, and never hide timestamps behind hover action controls.
 - **Detail headers (for example, Subagent Detail header)**:
   - Render entity timing at the end of the compact `·`-separated metadata strip without `Created` or `Duration` prefix labels.

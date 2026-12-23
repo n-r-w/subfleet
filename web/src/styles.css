@@ -1374,6 +1374,23 @@ details[open] > summary > .sf-chevron,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Keep active subagent count pinned right on chat cards while the timestamp truncates cleanly. */
+.sf-card > .sf-card-time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.sf-card-time-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-card > .sf-card-time .sf-pill {
+  flex: none;
+  padding-inline: 3px;
+  line-height: 1.25;
+}
 
 .sf-item-path {
   font-family: var(--sf-font-mono);

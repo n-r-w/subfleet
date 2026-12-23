@@ -69,7 +69,7 @@ function Card({
           />
         )}
       </div>
-      {(context || showStatus || task.active_count > 0 || workflow) && (
+      {(context || showStatus || workflow) && (
         <div
           className="sf-card-meta"
           title={[context, task.physical_cwd ?? task.project.path].filter(Boolean).join(' · ')}
@@ -84,17 +84,6 @@ function Card({
               {status}
             </span>
           )}
-          {task.active_count > 0 && (
-            <span
-              className="sf-pill sf-running"
-              data-state="active"
-              role="img"
-              title={activeCountLabel}
-              aria-label={activeCountLabel}
-            >
-              {task.active_count}
-            </span>
-          )}
           {workflow && (
             <WorkflowBadge
               workflow={workflow.workflow_id}
@@ -105,12 +94,25 @@ function Card({
         </div>
       )}
       <div className="sf-card-time">
-        <EntityTiming
-          createdAt={task.created_at}
-          latestActivityAt={task.latest_activity_at}
-          active={active}
-          now={now}
-        />
+        <span className="sf-card-time-text">
+          <EntityTiming
+            createdAt={task.created_at}
+            latestActivityAt={task.latest_activity_at}
+            active={active}
+            now={now}
+          />
+        </span>
+        {task.active_count > 0 && (
+          <span
+            className="sf-pill sf-running"
+            data-state="active"
+            role="img"
+            title={activeCountLabel}
+            aria-label={activeCountLabel}
+          >
+            {task.active_count}
+          </span>
+        )}
       </div>
     </>
   );
