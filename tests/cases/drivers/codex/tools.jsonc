@@ -28,6 +28,8 @@
     {"id":"file-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.file-cursor.response.values.0}}"]}}},
     // Assert the call exposes paths and operations but no output in the arguments.
     {"id":"check-file-args","kind":"verify","handler":"Verify","request":{"actual":"{{steps.file-history.response.body.0}}","mode":"partial","expected":{"prompt_number":2,"payload":{"kind":"tool_call","tool":"fileChange","tool_id":"watch-file","subject":"docs/codex.md, notes.md","args":{"paths":["docs/codex.md","notes.md"],"changes":[{"path":"docs/codex.md","kind":{"type":"add"},"diff":{"$absent":true}},{"path":"notes.md","kind":{"type":"update"},"diff":{"$absent":true}}]}}}}},
+    // Assert the late command completion still belongs to the original turn and records its native failure.
+    {"id":"check-late-command","kind":"verify","handler":"Verify","request":{"actual":"{{steps.file-history.response.body.2}}","mode":"partial","expected":{"session_id":"sf-1","prompt_number":1,"payload":{"kind":"tool_result","tool":"commandExecution","tool_id":"watch-command","is_error":true,"text":"Command exited with code 2\nLATE_COMMAND_ERROR"}}}},
     // Act by reading the failed MCP tool result from raw Operator history.
     {"id":"read-error-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE json_extract(payload_json,'$.tool_id')='watch-workflow-failed'"}},
     {"id":"raw-read-error","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.read-error-cursor.response.values.0}}"]}}},

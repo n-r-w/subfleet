@@ -1,0 +1,27 @@
+// Project native Pi wait results without confusing stopped and inactive sessions or siblings with the same role.
+{
+  "name": "Pi projects native waits with stop attribution and sibling identity",
+  "steps": [
+    // Arrange a gated Pi turn that emits native MCP transcript events.
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"project","kind":"prepare","handler":"PiGate","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    // Act by starting a Pi turn, releasing the native wait transcript, and waiting for settlement.
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"start","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"Wait history","prompt":"Inspect wait outcomes"}}},
+    {"id":"native-waits","kind":"action","handler":"ReleasePi","request":{"cwd":"{{steps.project.response.cwd}}","command":"wait-history"}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.start.response.structured.session_id}}"],"timeout_seconds":2}}},
+    // Act by reading the persisted turn through the session detail API.
+    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert the wait results retain stop attribution and completed/inactive identity regardless of JSON key order.
+    // The intervening status row identifies two distinct sessions with the same role.
+    {"id":"check-stopped","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response.body.history.3.entry}}","mode":"partial","expected":{"kind":"tool","tool_name":"subagent_wait","result":{"$matches":"^\\{\\s*(?:\"results\"\\s*:\\s*\\[\\s*\\{\\s*(?:\"session_id\"\\s*:\\s*\"sf-stopped\"\\s*,\\s*\"outcome\"\\s*:\\s*\"stopped\"\\s*,\\s*\"stopped_by\"\\s*:\\s*\"user\"|\"session_id\"\\s*:\\s*\"sf-stopped\"\\s*,\\s*\"stopped_by\"\\s*:\\s*\"user\"\\s*,\\s*\"outcome\"\\s*:\\s*\"stopped\"|\"outcome\"\\s*:\\s*\"stopped\"\\s*,\\s*\"session_id\"\\s*:\\s*\"sf-stopped\"\\s*,\\s*\"stopped_by\"\\s*:\\s*\"user\"|\"outcome\"\\s*:\\s*\"stopped\"\\s*,\\s*\"stopped_by\"\\s*:\\s*\"user\"\\s*,\\s*\"session_id\"\\s*:\\s*\"sf-stopped\"|\"stopped_by\"\\s*:\\s*\"user\"\\s*,\\s*\"session_id\"\\s*:\\s*\"sf-stopped\"\\s*,\\s*\"outcome\"\\s*:\\s*\"stopped\"|\"stopped_by\"\\s*:\\s*\"user\"\\s*,\\s*\"outcome\"\\s*:\\s*\"stopped\"\\s*,\\s*\"session_id\"\\s*:\\s*\"sf-stopped\")\\s*\\}\\s*\\])\\s*\\}$"}}}},
+    {"id":"check-inactive","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response.body.history.4.entry}}","mode":"partial","expected":{"kind":"tool","tool_name":"subagent_wait","result":{"$matches":"^\\{\\s*(?:\"results\"\\s*:\\s*\\[\\s*\\s*\\]\\s*,\\s*\"inactive_session_ids\"\\s*:\\s*\\[\\s*\"sf-stopped\"\\s*\\]|\"inactive_session_ids\"\\s*:\\s*\\[\\s*\"sf-stopped\"\\s*\\]\\s*,\\s*\"results\"\\s*:\\s*\\[\\s*\\s*\\])\\s*\\}$"}}}},
+    {"id":"check-sibling-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response.body.history.5.entry}}","mode":"partial","expected":{"kind":"subagent","subagent":{"op":"subagent_status","sessions":[{"id":"sf-1","subagent":"coder"},{"id":"sf-2","subagent":"coder"}]}}}},
+    {"id":"check-mixed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response.body.history.6.entry}}","mode":"partial","expected":{"kind":"tool","tool_name":"subagent_wait","result":{"$matches":"^\\{\\s*(?:\"results\"\\s*:\\s*\\[\\s*\\{\\s*(?:\"session_id\"\\s*:\\s*\"sf-2\"\\s*,\\s*\"outcome\"\\s*:\\s*\"completed\"|\"outcome\"\\s*:\\s*\"completed\"\\s*,\\s*\"session_id\"\\s*:\\s*\"sf-2\")\\s*\\}\\s*\\]\\s*,\\s*\"inactive_session_ids\"\\s*:\\s*\\[\\s*\"sf-1\"\\s*\\]|\"inactive_session_ids\"\\s*:\\s*\\[\\s*\"sf-1\"\\s*\\]\\s*,\\s*\"results\"\\s*:\\s*\\[\\s*\\{\\s*(?:\"session_id\"\\s*:\\s*\"sf-2\"\\s*,\\s*\"outcome\"\\s*:\\s*\"completed\"|\"outcome\"\\s*:\\s*\"completed\"\\s*,\\s*\"session_id\"\\s*:\\s*\"sf-2\")\\s*\\}\\s*\\])\\s*\\}$"}}}}
+  ],
+  // Assert the fixture turn completed through MCP with its original answer.
+  "assert":{"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"WAIT_HISTORY_READY"}]}}}
+}

@@ -46,6 +46,12 @@
     {"id":"deliver-live","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
     // Assert that the follow-up settled with its own answer.
     {"id":"check-deliver-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.deliver-live.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-LIVE_MARKER"}]}}}},
+    // Act by replaying the committed follow-up starting at its first tool call.
+    {"id":"live-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND prompt_number=2 AND json_extract(payload_json,'$.kind')='tool_call' ORDER BY seq LIMIT 1"}},
+    {"id":"live-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.live-cursor.response.values.0}}"]}}},
+    // Assert the reused call ID records the new read arguments and pairs its result with prompt two.
+    {"id":"check-live-read","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live-history.response.body.0}}","mode":"partial","expected":{"session_id":"sf-1","prompt_number":2,"payload":{"kind":"tool_call","tool":"read","tool_id":"replay-first","args":{"path":"notes/live.md","offset":12,"label":"LIVE_FILE_DETAIL"}}}}},
+    {"id":"check-live-read-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live-history.response.body.1}}","mode":"partial","expected":{"session_id":"sf-1","prompt_number":2,"payload":{"kind":"tool_result","tool":"read","tool_id":"replay-first","is_error":false}}}},
     // Act by removing the role and reloading the same daemon.
     {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  worker: {backend: fixture, description: Test role}\norchestrator: {agents: [worker]}\n","to":""}},
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
