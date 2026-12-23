@@ -255,19 +255,21 @@ export function Chats({
                         </span>
                       )}
                   </button>
-                  {!archived && project.path && (
-                    <IconButton
-                      icon={<PlusOutlined />}
-                      disabled={!onNewInProject}
-                      label={`New chat in ${project.name}`}
-                      onClick={() => project.path && onNewInProject?.(project.path)}
+                  <div className="sf-group-actions">
+                    {!archived && project.path && (
+                      <IconButton
+                        icon={<PlusOutlined />}
+                        disabled={!onNewInProject}
+                        label={`New chat in ${project.name}`}
+                        onClick={() => project.path && onNewInProject?.(project.path)}
+                      />
+                    )}
+                    <ProjectLifecycleMenu
+                      project={project}
+                      archived={archived}
+                      lifecycle={lifecycle}
                     />
-                  )}
-                  <ProjectLifecycleMenu
-                    project={project}
-                    archived={archived}
-                    lifecycle={lifecycle}
-                  />
+                  </div>
                 </div>
               ) : (
                 filters.grouping !== 'feed' && (

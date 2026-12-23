@@ -490,3 +490,34 @@ it('clears selection on a confirmed task 404', async () => {
   // Assert it returns to the workspace rather than displaying a stale task.
   await screen.findByText('Choose a chat to inspect its activity');
 });
+
+// Situational header and project-group triggers expose tooltips and controlled menu state markers.
+it('tracks open state on project group menu and exposes rename trigger tooltip', async () => {
+  // Arrange an active managed chat inside a project group.
+  fleet();
+  browse(`/tasks/${alpha.id}`);
+
+  // Assert the chat header rename trigger carries an accessible hover tooltip.
+  const renameTrigger = await screen.findByRole('button', { name: 'Rename chat' });
+  expect(renameTrigger).toHaveAttribute('title', 'Rename chat');
+
+  // Assert the project group menu starts closed without an open state marker.
+  const projectTrigger = screen.getByRole('button', { name: 'Actions for alpha-repo' });
+  expect(projectTrigger).toHaveAttribute('aria-expanded', 'false');
+  expect(projectTrigger).not.toHaveAttribute('data-open');
+
+  // Act by opening the project group menu.
+  fireEvent.click(projectTrigger);
+  const archiveItem = await screen.findByRole('menuitem', { name: 'Archive project' });
+
+  // Assert the open menu exposes expanded state and its data-open pinning marker.
+  expect(projectTrigger).toHaveAttribute('aria-expanded', 'true');
+  expect(projectTrigger).toHaveAttribute('data-open', 'true');
+
+  // Act by dismissing the menu with Escape.
+  fireEvent.keyDown(archiveItem, { key: 'Escape' });
+
+  // Assert dismissal clears expanded state and the data-open pinning marker.
+  await waitFor(() => expect(projectTrigger).toHaveAttribute('aria-expanded', 'false'));
+  expect(projectTrigger).not.toHaveAttribute('data-open');
+});

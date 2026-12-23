@@ -3,6 +3,7 @@
 package chat
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/samber/mo"
@@ -265,4 +266,73 @@ func TestStartingQueue(t *testing.T) {
 	require.False(t, s.CanSend())
 	require.False(t, s.CanSteer())
 	require.False(t, s.CanResume())
+}
+
+// TestMessageTitle verifies auto-generated titles preserve full lines up to 256 runes
+// and trim overlong lines at a word boundary when possible.
+func TestMessageTitle(t *testing.T) {
+	t.Parallel()
+
+	// Arrange representative first-message inputs covering short, >96-rune, and >256-rune lines.
+	cyrillicOver96 := "Я предлагаю подумать над новой функцией. " +
+		"В чем, собственно, у нас проблема? Сейчас у нас чаты сгруппированы только по проектам"
+	exact256 := strings.Repeat("a", 256)
+	over256MidWord := strings.Repeat("word ", 50) + "superlongfinalword"
+	over256ExactBoundary := strings.Repeat("a", 250) + " bbbbb trailing"
+	over256NoSpaces := strings.Repeat("Ж", 300)
+
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "blank text falls back to image title",
+			text: "   \n\t\n  ",
+			want: "Image",
+		},
+		{
+			name: "leading blank lines and second line are ignored",
+			text: "\n\n  First line title  \nSecond line body",
+			want: "First line title",
+		},
+		{
+			name: "cyrillic line longer than 96 runes is preserved in full",
+			text: cyrillicOver96,
+			want: cyrillicOver96,
+		},
+		{
+			name: "line of exactly 256 runes is preserved in full",
+			text: exact256,
+			want: exact256,
+		},
+		{
+			name: "line over 256 runes trims at preceding word boundary",
+			text: over256MidWord,
+			want: strings.TrimSpace(strings.Repeat("word ", 50)),
+		},
+		{
+			name: "line over 256 runes ending right at whitespace keeps complete word",
+			text: over256ExactBoundary,
+			want: strings.Repeat("a", 250) + " bbbbb",
+		},
+		{
+			name: "unbroken line without spaces falls back to 256 runes",
+			text: over256NoSpaces,
+			want: strings.Repeat("Ж", 256),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a message carrying only the candidate prompt text.
+			var msg Message
+			msg.Text = tc.text
+			// Act by deriving the initial chat title.
+			got := msg.Title()
+			// Assert the title matches the bounded word-aware expectation.
+			require.Equal(t, tc.want, got)
+		})
+	}
 }

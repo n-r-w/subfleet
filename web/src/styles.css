@@ -458,6 +458,8 @@ details[open] > summary > .sf-chevron,
   position: sticky;
   top: 0;
   z-index: 1;
+  box-sizing: border-box;
+  min-height: 30px;
   padding: 2px 6px;
   font-weight: 600;
   font-size: 12px;
@@ -476,6 +478,35 @@ details[open] > summary > .sf-chevron,
 }
 .sf-group-toggle:hover {
   color: var(--sf-text);
+}
+/* Collapse project group actions to zero width at rest; expand inline so indicators and counts stay visible. */
+.sf-group-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  width: 0;
+  margin-inline-start: -5px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+:where(.sf-group:is(:hover, :focus-within)) > .sf-group-actions,
+.sf-group-actions:where(:has([data-open])) {
+  width: auto;
+  margin-inline-start: 0;
+  overflow: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .sf-group-actions {
+    width: auto;
+    margin-inline-start: 0;
+    overflow: visible;
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .sf-archive-head {
   margin-block-end: 4px;
@@ -649,17 +680,17 @@ details[open] > summary > .sf-chevron,
   }
 }
 .sf-queue-row {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 38px;
   align-items: center;
   line-height: 1.5;
 }
+.sf-queue-row:is(:hover, :focus-within) {
+  background: var(--sf-surface-hover);
+}
 .sf-queue-row + .sf-queue-row {
   border-top: 1px solid var(--sf-btn-border);
-}
-.sf-queue-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
 }
 .sf-queue-body {
   flex: 1;
@@ -672,6 +703,36 @@ details[open] > summary > .sf-chevron,
   flex: none;
   color: var(--sf-text-muted);
   font-size: 11px;
+}
+.sf-queue-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+/* Collapse queued-row actions to zero width at rest; expand inline so attachment counts and ellipsis stay intact. */
+:where(.sf-queue-row) > .sf-queue-actions {
+  width: 0;
+  margin-inline-start: -8px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+:where(.sf-queue-row:is(:hover, :focus-within)) > .sf-queue-actions {
+  width: auto;
+  margin-inline-start: 0;
+  overflow: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  :where(.sf-queue-row) > .sf-queue-actions {
+    width: auto;
+    margin-inline-start: 0;
+    overflow: visible;
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .sf-queue-edit {
   margin: 5px 8px;

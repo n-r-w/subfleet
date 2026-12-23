@@ -140,6 +140,7 @@ export function ProjectLifecycleMenu({
   archived: boolean;
   lifecycle: TaskLifecycle;
 }) {
+  const [open, setOpen] = useState(false);
   const items: MenuProps['items'] = archived
     ? [
         { key: 'restore', label: 'Restore project' },
@@ -153,9 +154,12 @@ export function ProjectLifecycleMenu({
     <Dropdown
       autoFocus
       trigger={['click']}
+      open={open}
+      onOpenChange={setOpen}
       menu={{
         items,
         onClick: ({ key }) => {
+          setOpen(false);
           if (key === 'restore') void lifecycle.restore(project);
           else if (key === 'archive') void lifecycle.projectAction('archiveProject', project);
           else
@@ -167,6 +171,8 @@ export function ProjectLifecycleMenu({
         icon={<EllipsisOutlined />}
         label={`Actions for ${project.name}`}
         aria-haspopup="menu"
+        aria-expanded={open}
+        data-open={open || undefined}
       />
     </Dropdown>
   );

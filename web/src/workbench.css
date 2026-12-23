@@ -822,6 +822,23 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Hide the inline chat-title rename trigger at rest; reveal on hover or focus without shifting layout. */
+.sf-task-title > .sf-title-rename.ant-btn {
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+.sf-task-title:is(:hover, :focus-within) > .sf-title-rename.ant-btn,
+.sf-task-title > .sf-title-rename.ant-btn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .sf-task-title > .sf-title-rename.ant-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
 .sf-rename-form {
   flex: 1 1 max-content;
   flex-wrap: wrap;

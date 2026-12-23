@@ -6,6 +6,10 @@ import { useDelayedValue } from '../state/useDelayedValue';
 import type { Operation, Workbench } from '../state/useWorkbench';
 import { Attachments } from './Attachments';
 import { DisclosureSummary } from './Disclosure';
+import { IconButton } from './ui/ViewHeader';
+
+// Accessible label and hover tooltip for the inline chat-title rename trigger.
+const renameChatLabel = 'Rename chat';
 
 // Delayed status captions for outstanding workbench operations.
 const progress: Record<Operation['intent']['kind'], string> = {
@@ -244,10 +248,9 @@ export function RenameChat({
       >
         {untitled ? 'New chat' : title}
       </strong>
-      <Button
-        type="text"
-        size="small"
-        aria-label="Rename chat"
+      <IconButton
+        className="sf-title-rename"
+        label={renameChatLabel}
         icon={<EditOutlined />}
         onClick={() => setRename(untitled ? '' : title)}
       />

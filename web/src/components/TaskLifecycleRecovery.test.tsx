@@ -378,13 +378,16 @@ it('keeps archive project collapse independent from active projects', async () =
   fleet([alpha, { ...beta, archived: true }]);
   localStorage.setItem('subfleet:collapsed-projects', JSON.stringify([project]));
   browse();
-  const group = () => screen.findByRole('button', { name: /alpha-repo/, expanded: false });
+  const group = () =>
+    screen.findByRole('button', { name: /^(?!Actions for).*alpha-repo/, expanded: false });
   await group();
 
   // Act in Archive and collapse its initially expanded project.
   fireEvent.click(screen.getByRole('button', { name: /^Archive/ }));
   expect(await screen.findByRole('button', { name: /^(?!Actions for).*Neighbor/ })).toBeVisible();
-  fireEvent.click(await screen.findByRole('button', { name: /alpha-repo/, expanded: true }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: /^(?!Actions for).*alpha-repo/, expanded: true }),
+  );
 
   // Assert the count and unchanged Active disclosure.
   expect(await group()).toHaveTextContent(/alpha-repo\s*1/);

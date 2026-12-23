@@ -4,6 +4,7 @@ package chat
 import (
 	"errors"
 	"strings"
+	"unicode"
 
 	"github.com/samber/mo"
 
@@ -91,16 +92,29 @@ func (s State) HasWork() bool {
 	return s.Status == Starting || s.InFlight() || s.Active.IsSome()
 }
 
-// Title bounds the first nonblank line without altering the message.
+// Title bounds the first nonblank line to a generous word-aware limit without altering the message.
 func (m Message) Title() string {
 	const imageTitle = "Image"
 	line, _, _ := strings.Cut(strings.TrimSpace(m.Text), "\n")
 	if line == "" {
 		return imageTitle
 	}
-	const maxTitle = 96
+	const maxTitle = 256
 	runes := []rune(strings.TrimSpace(line))
-	return string(runes[:min(len(runes), maxTitle)])
+	if len(runes) <= maxTitle {
+		return string(runes)
+	}
+	// Back off to the preceding whitespace boundary when maxTitle splits a word.
+	cut := maxTitle
+	if !unicode.IsSpace(runes[cut]) {
+		for cut > 0 && !unicode.IsSpace(runes[cut-1]) {
+			cut--
+		}
+	}
+	if trimmed := strings.TrimRightFunc(string(runes[:cut]), unicode.IsSpace); trimmed != "" {
+		return trimmed
+	}
+	return string(runes[:maxTitle])
 }
 
 // Intent identifies a single request across browser retries.

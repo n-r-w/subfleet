@@ -29,6 +29,15 @@ Framed and filled text buttons (`Primary`, `Danger`, `Secondary`) are reserved e
 
 Clickable triggers embedded in metadata strips or rows (such as the compact parent-session `↰ <agent>` chip, active workflow popover trigger, or inline subagent navigation links) must remain visually distinct from non-interactive badges (role tags, branch pills, numeric counters) via interactive color and hover feedback.
 
+### Situational Inline Actions (Hover-Revealed Chrome)
+
+Situational icon actions bound to a specific title, row, card, or group must not stay permanently visible at rest and clutter the workspace:
+
+- **Desktop hover-capable pointers (`hover: hover`):** hide situational inline actions at rest (`opacity: 0; pointer-events: none`) and reveal them on hover of their owning target, keyboard focus (`:focus-within` / `:focus-visible`), or while an associated dropdown, popover, or confirmation state is active (`data-open`). This applies uniformly to chat title rename (`✎`), queued-message row actions (`✎` / `×`), project group header actions (`+` / `⋯`), chat card overflow menus (`⋯`), and message or transcript `Copy` controls.
+- **Zero clutter, protected fixed signals, and spatial stability:** reserve `0px` at rest for trailing inline actions on list rows, project headers, cards, and message timestamps without shifting row height. On rows carrying fixed status or attachment signals (such as project group counts/activity indicators and queued-message attachment counts), keep those fixed signals visible and accessible when actions reveal and let lower-priority free text yield cleanly to ellipsis rather than covering or hiding the fixed signals. Floating overlays with opaque backing apply where a single trailing marker is intentionally swapped out on hover (for example, the chat card unread dot under `⋯` or message `HH:MM` under `Copy`). Where an action is anchored beside a variable-width heading (such as chat title rename `✎`), keep its inline slot anchored immediately after the title text so revealing it never shifts the title or right-hand header controls.
+- **Touch devices (`@media (hover: none)`):** keep situational controls visible and interactive without requiring hover, adding trailing clearance where floated controls would otherwise overlap content.
+- **Persistent view-level chrome stays visible:** global `TopBar` controls, panel header navigation (`←` Back, `×` Close), view-level lifecycle/context actions (`Stop`, `Archive`, `Delete`, Diff steppers/refresh, File Viewer tools), and primary composer or queue-header triggers (`+`, paused `▶`) remain visible at rest.
+
 ## 2. Top Bar Sidebar Layout Toggles
 
 - Consolidate workspace panel toggles into one right-aligned layout group in `TopBar` after the utility divider (`Reload config`, `Settings`, `Toggle theme` `|` `Chats`, `Activity`; future bottom panels such as `Terminal` join the same right-aligned group).
