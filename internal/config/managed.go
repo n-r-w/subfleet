@@ -53,8 +53,15 @@ func readManagedChoice(f fields.Fields, shared string) (policy.ManagedOrchestrat
 		f.ReadNonempty(thinkingKey, &choice.Thinking),
 		f.Read(orchestratorInstructionsKey, &inline),
 		f.ReadPath(orchestratorInstructionsFileKey, &path),
-		f.CheckEmpty(),
 	); err != nil {
+		return policy.ManagedOrchestrator{}, err
+	}
+	seconds, waitErr := readMaxWaitSeconds(f)
+	if waitErr != nil {
+		return policy.ManagedOrchestrator{}, waitErr
+	}
+	choice.MaxWaitSeconds = seconds
+	if err := f.CheckEmpty(); err != nil {
 		return policy.ManagedOrchestrator{}, err
 	}
 	if path != "" {

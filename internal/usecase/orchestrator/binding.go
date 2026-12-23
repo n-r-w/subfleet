@@ -18,7 +18,7 @@ type bridgeListing struct {
 	verifier string
 	// publish records the discovered tool inventory once and is cleared afterward.
 	publish func([]string)
-	// maxWait holds the host ceiling for this live attempt.
+	// maxWait holds the effective ceiling for this live attempt.
 	maxWait mo.Option[time.Duration]
 }
 

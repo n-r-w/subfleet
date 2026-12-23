@@ -5,6 +5,7 @@ package mcp
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/assert"
@@ -21,25 +22,30 @@ func TestServiceToolAccess(t *testing.T) {
 
 	t.Run("maps catalog tool access", func(t *testing.T) {
 		t.Parallel()
-		// Arrange an orchestrator identity with subagent, workflow, and init capabilities.
+		// Arrange a verified role with discovery grants and a configured ceiling.
 		m := newTestMocks(t)
 		actor := testStandaloneActor()
-		m.orchestrators.EXPECT().IdentifyForDiscovery(t.Context(), mo.None[string]()).Return(actor, nil)
+		actor.Agent = "coder"
+		actor.SessionID = mo.Some("sf-1")
+		policy := delegation.NewWaitPolicy(mo.Some(300 * time.Second))
+		m.orchestrators.EXPECT().IdentifyForDiscovery(t.Context(), actor.SessionID).Return(actor, nil)
 		m.catalog.EXPECT().ToolAccess(actor).Return(ToolAccess{
-			Subagents: true,
-			Workflows: true,
-			Init:      true,
+			WaitPolicy: policy,
+			Subagents:  true,
+			Workflows:  true,
+			Init:       true,
 		})
 
 		// Act by requesting MCP tool access for the caller.
-		got, err := m.service.ToolAccess(t.Context(), mo.None[string]())
+		got, err := m.service.ToolAccess(t.Context(), actor.SessionID)
 
-		// Assert that all capability flags are preserved.
+		// Assert that the grants and wait policy are preserved.
 		require.NoError(t, err)
 		assert.Equal(t, mcpcontroller.ToolAccess{
-			Subagents: true,
-			Workflows: true,
-			Init:      true,
+			WaitPolicy: policy,
+			Subagents:  true,
+			Workflows:  true,
+			Init:       true,
 		}, got)
 	})
 
@@ -78,9 +84,10 @@ func TestServiceInitialize(t *testing.T) {
 		{
 			name: "both subagents and workflows enabled",
 			access: ToolAccess{
-				Subagents: true,
-				Workflows: true,
-				Init:      true,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  true,
+				Workflows:  true,
+				Init:       true,
 			},
 			wantSubagents: []mcpcontroller.Subagent{{Name: "worker", Description: "Worker role"}},
 			wantWorkflows: expectedWorkflows,
@@ -88,9 +95,10 @@ func TestServiceInitialize(t *testing.T) {
 		{
 			name: "only subagents enabled",
 			access: ToolAccess{
-				Subagents: true,
-				Workflows: false,
-				Init:      true,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  true,
+				Workflows:  false,
+				Init:       true,
 			},
 			wantSubagents: []mcpcontroller.Subagent{{Name: "worker", Description: "Worker role"}},
 			wantWorkflows: nil,
@@ -98,9 +106,10 @@ func TestServiceInitialize(t *testing.T) {
 		{
 			name: "only workflows enabled",
 			access: ToolAccess{
-				Subagents: false,
-				Workflows: true,
-				Init:      true,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  false,
+				Workflows:  true,
+				Init:       true,
 			},
 			wantSubagents: nil,
 			wantWorkflows: expectedWorkflows,
@@ -108,9 +117,10 @@ func TestServiceInitialize(t *testing.T) {
 		{
 			name: "neither enabled",
 			access: ToolAccess{
-				Subagents: false,
-				Workflows: false,
-				Init:      false,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  false,
+				Workflows:  false,
+				Init:       false,
 			},
 			wantSubagents: nil,
 			wantWorkflows: nil,

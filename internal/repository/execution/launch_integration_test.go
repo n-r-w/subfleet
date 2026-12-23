@@ -61,6 +61,7 @@ func reserveSession(t *testing.T, repo *store.Service) delegation.View {
 			Depth:          1,
 			IdleTTLSeconds: 300,
 			Role: config.Agent{
+				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      config.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "antigravity-acp",

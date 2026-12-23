@@ -130,6 +130,8 @@ type ManagedOrchestrator struct {
 	Thinking string
 	// Instructions holds the combined shared and launch-specific instructions.
 	Instructions string
+	// MaxWaitSeconds optionally caps waits for chats launched from this profile.
+	MaxWaitSeconds mo.Option[int]
 }
 
 // Backend describes a configured installation and its driver-owned settings.
@@ -174,6 +176,8 @@ type Agent struct {
 	Tags []string
 	// IdleTTLSeconds overrides the server default idle session lifetime when positive.
 	IdleTTLSeconds int
+	// MaxWaitSeconds optionally caps waits issued by sessions of this role.
+	MaxWaitSeconds mo.Option[int]
 	// Settings holds opaque driver-owned role configuration.
 	Settings []byte
 }

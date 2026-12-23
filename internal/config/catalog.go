@@ -211,6 +211,11 @@ func readLaunch(f fields.Fields, agent policy.Agent) (policy.Agent, error) {
 	); err != nil {
 		return policy.Agent{}, err
 	}
+	seconds, waitErr := readMaxWaitSeconds(f)
+	if waitErr != nil {
+		return policy.Agent{}, waitErr
+	}
+	agent.MaxWaitSeconds = seconds
 	if strings.TrimSpace(agent.Description) == "" {
 		return policy.Agent{}, errors.New("description must not be empty")
 	}

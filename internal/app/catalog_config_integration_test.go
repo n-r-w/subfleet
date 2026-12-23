@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/samber/mo"
@@ -52,13 +53,19 @@ func TestManagedCatalogReload(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(flows, name), []byte(graph), 0o600))
 	}
 	const choices = `workflows_dir: flows
-agents: {review: {backend: local, description: Worker, workflows: [worker]}}
+agents: {review: {backend: local, description: Worker, workflows: [worker], max_wait_seconds: 300}}
 orchestrator:
   agents: [review]
   workflows: [audit]
   instructions: Shared
   managed:
-    review: {backend: local, model: small, thinking: high, instructions: Extra, instructions_file: extra.md}
+    review:
+      backend: local
+      model: small
+      thinking: high
+      instructions: Extra
+      instructions_file: extra.md
+      max_wait_seconds: 240
     coding: {backend: local}
 `
 	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(path), "extra.md"), []byte(" File\n"), 0o600))
@@ -78,6 +85,8 @@ orchestrator:
 	require.Equal(t, "unavailable-cli", selected.Backend.Bin)
 	require.Equal(t, "small", selected.Choice.Model)
 	require.Equal(t, "high", selected.Choice.Thinking)
+	require.Equal(t, mo.Some(240), selected.Choice.MaxWaitSeconds)
+	require.Equal(t, mo.Some(300), service.Config().Agents["review"].MaxWaitSeconds)
 	require.Equal(t, "Shared\n\nExtra\n\nFile", selected.Choice.Instructions)
 	require.Equal(t, cfg.IdleTTLSeconds, selected.IdleTTLSeconds)
 	require.Equal(t, cfg.MaxDepth, service.Config().MaxDepth)
@@ -119,6 +128,35 @@ orchestrator:
 	require.NoError(t, err)
 	require.Equal(t, selected, retained)
 	require.Equal(t, initial, retainedInitial)
+
+	// Arrange each invalid scalar in either launch section without changing the other.
+	for _, field := range []struct{ section, valid string }{
+		{"agents.review", "300"},
+		{"managed.review", "240"},
+	} {
+		for _, invalid := range []string{"0", "-10", "1.5", `"300"`, "null", "9223372037"} {
+			candidate := strings.Replace(
+				base+choices,
+				"max_wait_seconds: "+field.valid,
+				"max_wait_seconds: "+invalid,
+				1,
+			)
+			require.NoError(t, os.WriteFile(path, []byte(candidate), 0o600))
+
+			// Act through the startup loader and then through reload.
+			_, startupErr := load()
+			_, reloadErr := lifecycle.Reload(t.Context())
+
+			// Assert neither path accepts the candidate and the published revision and limits are intact.
+			for _, err := range []error{startupErr, reloadErr} {
+				require.ErrorContains(t, err, field.section)
+				require.ErrorContains(t, err, "max_wait_seconds")
+			}
+			require.Equal(t, options.Revision, service.LaunchOptions().Revision)
+			require.Equal(t, mo.Some(300), service.Config().Agents["review"].MaxWaitSeconds)
+			require.Equal(t, mo.Some(240), service.Config().ManagedOrchestrators["review"].MaxWaitSeconds)
+		}
+	}
 }
 
 // TestManagedCatalogExample verifies the shipped example against production decoders.

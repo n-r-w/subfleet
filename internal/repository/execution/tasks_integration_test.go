@@ -16,12 +16,14 @@ import (
 	"github.com/n-r-w/subfleet/api/operator"
 	mcpcontroller "github.com/n-r-w/subfleet/internal/controller/mcp"
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
+	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
@@ -431,7 +433,8 @@ func TestNestedWaitHistory(t *testing.T) {
 		return response.JSON200
 	}
 	repo := store.New(db, nil)
-	tools := mcp.New(nil, identity, status.New(reader, repo, source, nil, time.Now), nil, nil, repo, source)
+	roles := catalog.New(config.Config{}, nil)
+	tools := mcp.New(roles, identity, status.New(reader, repo, source, nil, time.Now), nil, nil, repo, source)
 	query := web.TaskQuery{
 		ID: "orch-1",
 		Page: web.TimelinePage{

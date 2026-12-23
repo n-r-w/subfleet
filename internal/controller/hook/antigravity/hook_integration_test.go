@@ -185,6 +185,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 		},
 		Agents: map[string]config.Agent{
 			"analyst": {
+				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents: config.Grants{
 						All:   false,
@@ -209,6 +210,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 				Settings:         nil,
 			},
 			"extractor": {
+				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents:    config.Grants{},
 					Workflows: config.Grants{},

@@ -31,9 +31,10 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 	mocks := gomock.NewController(t)
 	usecase := NewMockUsecase(mocks)
 	fullAccess := ToolAccess{
-		Subagents: true,
-		Workflows: true,
-		Init:      true,
+		WaitPolicy: delegation.WaitPolicy{},
+		Subagents:  true,
+		Workflows:  true,
+		Init:       true,
 	}
 	usecase.EXPECT().ToolAccess(gomock.Any(), gomock.Any()).Return(fullAccess, nil).AnyTimes()
 	usecase.EXPECT().VerifyBinding(gomock.Any(), proof).Return(ManagedPrincipal{

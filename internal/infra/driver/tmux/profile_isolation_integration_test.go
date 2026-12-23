@@ -94,6 +94,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"Worker Role": {
+				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",
@@ -109,6 +110,7 @@ func TestManagedDefinitionIsolation(t *testing.T) {
 				Settings:         nil,
 			},
 			"Orphan Role": {
+				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",
@@ -320,6 +322,7 @@ func TestNonManagedProfileAndLaunchCleanup(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"worker": {
+				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",

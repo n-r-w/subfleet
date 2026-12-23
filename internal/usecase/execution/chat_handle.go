@@ -10,6 +10,7 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 )
 
 // managedInstructions prefixes active workflow guidance for managed orchestrator launches.
@@ -132,13 +133,15 @@ func (a *chatActor) openAttempt(
 	if bindErr := NewLaunchBoundEvent(req.Epoch, prepared).Publish(ctx, a.events); bindErr != nil {
 		return nil, bindErr
 	}
-	// Publish the host policy before the process can discover or call bridge tools.
-	var maxWait mo.Option[time.Duration]
+	// Publish the effective ceiling before the process can discover or call bridge tools.
+	var driverLimit mo.Option[time.Duration]
 	if limited, ok := d.(WaitLimitedDriver); ok {
-		maxWait = limited.ManagedWaitLimit(prepared)
+		driverLimit = limited.ManagedWaitLimit(prepared)
 	}
 	if a.proof.SetWaitLimit != nil {
-		a.proof.SetWaitLimit(maxWait)
+		seconds, configured := r.Settings.Choice.MaxWaitSeconds.Get()
+		configuredLimit := mo.TupleToOption(time.Duration(seconds)*time.Second, configured)
+		a.proof.SetWaitLimit(delegation.NewWaitPolicy(driverLimit).Tighten(configuredLimit).Max())
 	}
 	h, err := d.OpenManaged(ctx, prepared, ManagedOpen{
 		Request:     req,

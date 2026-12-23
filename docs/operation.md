@@ -81,6 +81,8 @@ The two grants are independent: `agents` selects roles, `workflows` selects work
 
 Changes affect new discovery and launches. Removing a role prevents its accepted sessions from discovering or starting new children, but they can still check, message, wait for or stop existing children.
 
+Set `agents.<name>.max_wait_seconds` to an optional positive integer number of seconds to cap each `subagent_wait` call **made by** that role. The default is 1800 seconds, shortened if the ceiling is lower. A successful reload changes the policy for running sessions. Removing the setting lifts the ceiling; deleting the role also lifts it for direct waits on owned children without restoring the role's tool discovery. External MCP callers are unaffected.
+
 #### Orchestrator profile and client settings
 
 In addition to `agents` and `workflows` grants, `orchestrator:` accepts shared orchestrator profile settings and strictly validated client-specific subsections under `orchestrator.clients.<client>`:
@@ -330,6 +332,8 @@ orchestrator:
 ```
 
 Each name selects a backend, not a subagent or a client installed by `subfleet setup`. Choices share the top-level [grants](#agent-permissions) and can add `instructions` and `instructions_file` after shared instructions, plus optional `model` and `thinking` defaults. Reloading changes future choices, not the configuration selected for an existing chat. Without choices you can still observe external work.
+
+Set `orchestrator.managed.<name>.max_wait_seconds` to an optional positive integer number of seconds. The chat keeps this setting from creation, including after reload and restart. The effective ceiling is the lower of this setting and the backend's limit, if both exist. An omitted tool timeout uses 1800 seconds or the effective ceiling, whichever is lower. A timeout ends the wait, not the child work.
 
 Use an installed, signed-in Codex, Pi, Antigravity or other compatible ACP assistant on the daemon host. For Antigravity use `type: acp` with `profile: antigravity`. For another ACP assistant use `type: acp` with `profile: generic`, set `bin`, and supply any arguments needed for unattended stdio operation in `extra_args`. The assistant must discover the Subfleet tools from the supplied session server and run without interactive approvals. Subfleet does not approve permission requests for managed chats. The tmux backend is not a managed launch option.
 

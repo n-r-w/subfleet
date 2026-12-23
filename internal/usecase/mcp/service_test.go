@@ -90,6 +90,7 @@ func testWorkflowCatalog(enabled bool) config.WorkflowCatalog {
 		},
 		Agents: map[string]config.Agent{
 			"worker": {
+				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents: config.Grants{
 						All:   false,

@@ -58,6 +58,7 @@ type CallSignals interface{ CallCommitted(string) }
 type Catalog interface {
 	WorkflowCatalog() config.WorkflowCatalog
 	ToolAccess(actor delegation.Identity) ToolAccess
+	WaitPolicy(actor delegation.Identity) delegation.WaitPolicy
 	InitCatalog(ctx context.Context, actor delegation.Identity) (CatalogSnapshot, error)
 	ListSubagents(ctx context.Context, actor delegation.Identity) ([]Subagent, error)
 }
@@ -81,7 +82,7 @@ type VerifiedBinding struct {
 	HasRuns bool
 	// ToolsListed records the tool names exposed during MCP tools/list discovery.
 	ToolsListed func([]string)
-	// MaxWait is the optional host ceiling of the live bridge.
+	// MaxWait is the optional effective ceiling of the live bridge.
 	MaxWait mo.Option[time.Duration]
 }
 
@@ -131,6 +132,8 @@ type ToolAccess struct {
 	Workflows bool
 	// Init reports whether the init tool is visible to the caller.
 	Init bool
+	// WaitPolicy holds the configured ceiling for the caller's delegated role.
+	WaitPolicy delegation.WaitPolicy
 }
 
 // Subagent describes an available role permitted by the acting agent.

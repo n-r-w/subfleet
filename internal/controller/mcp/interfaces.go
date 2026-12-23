@@ -77,6 +77,8 @@ type ToolAccess struct {
 	Workflows bool
 	// Init enables discovery of the init tool.
 	Init bool
+	// WaitPolicy holds the configured ceiling for the caller's delegated role.
+	WaitPolicy delegation.WaitPolicy
 }
 
 // WorkflowPreview carries a permitted workflow definition and whether the caller is delegated.

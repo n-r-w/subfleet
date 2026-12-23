@@ -41,33 +41,33 @@ Allow operators to configure an optional `max_wait_seconds` ceiling on individua
 
 ### Functional Requirements
 
-- [ ] **FRQ.01 (Optional `max_wait_seconds` setting on delegated roles and managed orchestrators):**
+- [X] **FRQ.01 (Optional `max_wait_seconds` setting on delegated roles and managed orchestrators):**
   - Both `agents.<name>` and `orchestrator.managed.<name>` accept an optional `max_wait_seconds` key.
   - When present, `max_wait_seconds` must be a strictly positive YAML integer representable as a Go `time.Duration` in seconds. Zero, negative, fractional, non-integer, `null`, or overflowing values fail configuration loading and live reload with a validation error identifying the section and key.
   - `agents.<name>.max_wait_seconds` is accepted on any configured role regardless of whether that role currently grants nested `agents` delegation permissions.
   - `orchestrator.managed.<name>.max_wait_seconds` does not affect client setup or uninstall configuration loading (`subfleet setup` / `subfleet uninstall`).
-- [ ] **FRQ.02 (Dynamic per-role wait policy for delegated MCP callers):**
+- [X] **FRQ.02 (Dynamic per-role wait policy for delegated MCP callers):**
   - For every delegated MCP caller bound to a session (`X-Subfleet-Session-Id`), Subfleet resolves `max_wait_seconds` dynamically from the active configuration snapshot using the caller's verified role name.
   - When the role configures `max_wait_seconds: N`:
     - `tools/list` advertises `subagent_wait.inputSchema.properties.timeout_seconds` with `default: min(1800, N)`, `maximum: N`, and matching parameter description.
     - Calling `subagent_wait` without `timeout_seconds` waits up to `min(1800, N)` seconds.
     - Calling `subagent_wait` with `timeout_seconds > N` is rejected with an invalid-argument tool error stating the allowed range (no silent clamping).
-  - When `max_wait_seconds` is omitted on the role, or when the role is removed from configuration on live reload while an existing session remains active, no configured ceiling applies (`default: 1800`, no `maximum`).
+  - When `max_wait_seconds` is omitted on the role, no configured ceiling applies (`default: 1800`, no `maximum`). Removing the role also lifts the ceiling for authorized direct waits on its existing children, but does not restore discovery of `subagent_wait` in `tools/list`.
   - After a live reload (`POST /api/v1/reload`) updates `agents.<name>.max_wait_seconds`, running delegated sessions of that role immediately observe the updated limit on subsequent `tools/list` and `subagent_wait` calls (alongside the existing `notifications/tools/list_changed` notification).
-- [ ] **FRQ.03 (Per-profile wait policy for managed orchestrators combined with driver host limits):**
+- [X] **FRQ.03 (Per-profile wait policy for managed orchestrators combined with driver host limits):**
   - For a managed Workbench chat created from `orchestrator.managed.<name>`, `max_wait_seconds` is stored in the chat's frozen launch settings and preserved across daemon restarts and session resumptions.
   - Whenever the managed chat opens or resumes a handle, its effective wait ceiling is the tighter of its driver's host wait limit (if any) and the profile's configured `max_wait_seconds` (`min(driver_limit, configured_limit)` when both exist, or whichever single ceiling exists). Configuration can only tighten a driver's technical limit, never raise it above the driver's ceiling.
   - `tools/list` and `subagent_wait` advertise and enforce this effective ceiling (`default: min(1800, effective_max)`, `maximum: effective_max`), recording the effective duration in `managed_calls.timeout_ns` when `timeout_seconds` is omitted and rejecting explicit values above `effective_max`.
   - Pre-existing saved managed chats without a stored `max_wait_seconds` value continue operating with only their driver host limit (if any).
-- [ ] **FRQ.04 (Unchanged external orchestrator behavior):**
+- [X] **FRQ.04 (Unchanged external orchestrator behavior):**
   - External (unmanaged) orchestrators continue to receive `default: 1800`, no `maximum`, and unchanged `subagent_wait` validation regardless of `max_wait_seconds` settings on `agents.*` or `orchestrator.managed.*`.
 
 ### Non-Functional Requirements
 
-- [ ] **NRQ.01 (Single source of wait-policy logic and Clean Architecture boundaries):**
+- [X] **NRQ.01 (Single source of wait-policy logic and Clean Architecture boundaries):**
   - Ceiling combination and timeout validation remain owned by `internal/domain/delegation` (`WaitPolicy`).
   - Configuration decoding stays in `internal/config`, delegated role lookup stays in `internal/usecase/catalog`, managed-chat limit combination stays in `internal/usecase/execution`, and MCP schema projection and error presentation stay in `internal/controller/mcp`, with no new cross-layer import edges or import cycles.
-- [ ] **NRQ.02 (No database migration and verification budget):**
+- [X] **NRQ.02 (No database migration and verification budget):**
   - No SQLite schema migration is required.
   - Full unit, integration, and end-to-end verification under `task check` passes without regressing wall time by more than 10% over the pre-change baseline.
 
@@ -82,7 +82,7 @@ Allow operators to configure an optional `max_wait_seconds` ceiling on individua
 
 - **SCN.01 (Delegated role with `max_wait_seconds < 1800`):** `agents.coder` defines `max_wait_seconds: 300` and delegation rights, while `agents.analyst` omits `max_wait_seconds`. A running `coder` session calls `tools/list` and sees `timeout_seconds` with `default: 300, maximum: 300`; calling `subagent_wait` with `timeout_seconds: 301` fails with an invalid-argument error citing `300`; calling `subagent_wait` with `timeout_seconds: 240` or omitting `timeout_seconds` succeeds (`240s` or `300s`). Simultaneously, an `analyst` session sees `default: 1800` with no `maximum` and can wait beyond `300s`.
 - **SCN.02 (Delegated role with `max_wait_seconds > 1800`):** `agents.coder` defines `max_wait_seconds: 2400`. `tools/list` advertises `default: 1800, maximum: 2400`; omitting `timeout_seconds` uses `1800s`; `timeout_seconds: 2400` succeeds; `timeout_seconds: 2401` is rejected.
-- **SCN.03 (Live reload updates an active delegated session):** While a `coder` session is active, configuration updates `agents.coder.max_wait_seconds` from `300` to `120` and reloads via `POST /api/v1/reload`. Subsequent `tools/list` advertises `default: 120, maximum: 120` and `subagent_wait` rejects `timeout_seconds: 150`. Removing `max_wait_seconds` (or removing `agents.coder`) and reloading lifts the ceiling back to unbounded `default: 1800`.
+- **SCN.03 (Live reload updates an active delegated session):** While a `coder` session is active, configuration updates `agents.coder.max_wait_seconds` from `300` to `120` and reloads via `POST /api/v1/reload`. Subsequent `tools/list` advertises `default: 120, maximum: 120` and `subagent_wait` rejects `timeout_seconds: 150`. Removing only `max_wait_seconds` and reloading restores `default: 1800` with no `maximum` in discovery and execution. Deleting the role instead hides `subagent_wait` from discovery and lifts the ceiling for authorized direct waits on owned children.
 - **SCN.04 (Managed orchestrator tightens a driver ceiling):** `orchestrator.managed.coding` on Codex (`3540s` host limit) defines `max_wait_seconds: 240`. Both a newly opened chat and the same chat resumed after restart advertise `default: 240, maximum: 240`, default omitted waits to `240s` (recorded in `managed_calls.timeout_ns`), and reject `timeout_seconds: 241`.
 - **SCN.05 (Managed orchestrator cannot raise a driver ceiling):** `orchestrator.managed.design` on Antigravity ACP (`150s` host limit) defines `max_wait_seconds: 300`. Effective wait policy stays capped at `150s` (`default: 150, maximum: 150`) and rejects `timeout_seconds: 200`.
 - **SCN.06 (Managed orchestrator on an unbounded driver):** `orchestrator.managed.alternate` on generic ACP (no driver host limit) defines `max_wait_seconds: 300`. `tools/list` advertises `default: 300, maximum: 300` and `subagent_wait` rejects `timeout_seconds: 301`.

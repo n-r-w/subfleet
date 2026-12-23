@@ -174,6 +174,7 @@ done
 		ServerSettings: nil,
 		ManagedAgent:   "",
 		Role: config.Agent{
+			MaxWaitSeconds:   mo.None[int](),
 			Permissions:      config.Permissions{},
 			InitialWorkflow:  mo.None[string](),
 			Backend:          "codex",
@@ -498,6 +499,7 @@ func TestLaunchMissingExecutableReturnsUntypedNilHandle(t *testing.T) {
 			Settings:  []byte(`{}`),
 		},
 		Role: config.Agent{
+			MaxWaitSeconds:   mo.None[int](),
 			Permissions:      config.Permissions{},
 			InitialWorkflow:  mo.None[string](),
 			Backend:          "",

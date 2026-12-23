@@ -112,7 +112,11 @@ func (s *Service) WaitSubagents(
 	if err != nil {
 		return mcpcontroller.WaitResult{}, err
 	}
-	timeout, err := creds.WaitPolicy.Resolve(req.Timeout)
+	policy := creds.WaitPolicy
+	if actor.SessionID.IsSome() {
+		policy = policy.Tighten(s.catalog.WaitPolicy(actor).Max())
+	}
+	timeout, err := policy.Resolve(req.Timeout)
 	if err != nil {
 		return mcpcontroller.WaitResult{}, err
 	}

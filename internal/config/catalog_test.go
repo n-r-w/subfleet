@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/n-r-w/subfleet/internal/config/fields"
 	policy "github.com/n-r-w/subfleet/internal/domain/config"
@@ -53,6 +54,52 @@ agents: {worker: {backend: example, description: Worker}}`
 	require.Equal(t, driver.PiRPC, cfg.Backends["example"].Driver)
 	require.Equal(t, driver.ProfileKind("test"), cfg.Backends["example"].Profile)
 	require.JSONEq(t, `{"enabled":true}`, string(cfg.Agents["worker"].Settings))
+}
+
+// TestMaxWaitSecondsYAML checks strict bounds in both launch sections, including roles without grants.
+func TestMaxWaitSecondsYAML(t *testing.T) {
+	t.Parallel()
+	// Arrange absent, valid, and malformed wait limits.
+	for _, tc := range []struct {
+		name, field string
+		want        mo.Option[int]
+		invalid     bool
+	}{
+		{"absent", "", mo.None[int](), false},
+		{"valid", ", max_wait_seconds: 300", mo.Some(300), false},
+		{"zero", ", max_wait_seconds: 0", mo.None[int](), true},
+		{"negative", ", max_wait_seconds: -10", mo.None[int](), true},
+		{"fractional", ", max_wait_seconds: 1.5", mo.None[int](), true},
+		{"string", `, max_wait_seconds: "300"`, mo.None[int](), true},
+		{"boolean", ", max_wait_seconds: true", mo.None[int](), true},
+		{"null", ", max_wait_seconds: null", mo.None[int](), true},
+		{"overflow", ", max_wait_seconds: 9223372037", mo.None[int](), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange distinct field sets since each decoder consumes its fields.
+			decode := func(record string) fields.Fields {
+				var nodes map[string]yaml.Node
+				require.NoError(t, fields.Decode(strings.NewReader(record+tc.field+"}"), &nodes))
+				return fields.New("/isolated-config", nodes)
+			}
+
+			// Act through the role and managed profile decoders.
+			role, roleErr := readAgent(decode("{backend: local, description: Worker"), nil)
+			choice, managedErr := readManagedChoice(decode("{backend: local"), "")
+
+			// Assert valid values are retained and invalid scalars identify the key.
+			if tc.invalid {
+				require.ErrorContains(t, roleErr, "max_wait_seconds")
+				require.ErrorContains(t, managedErr, "max_wait_seconds")
+				return
+			}
+			require.NoError(t, roleErr)
+			require.NoError(t, managedErr)
+			require.Equal(t, tc.want, role.MaxWaitSeconds)
+			require.Equal(t, tc.want, choice.MaxWaitSeconds)
+		})
+	}
 }
 
 // TestBackendTypeAndProfileYAML checks shared input validation before backend-specific decoding.

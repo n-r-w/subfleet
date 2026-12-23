@@ -61,6 +61,7 @@ func testWorkflowCatalog() config.WorkflowCatalog {
 		},
 		Agents: map[string]config.Agent{
 			"analyst": {
+				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents: config.Grants{
 						All:   false,
@@ -85,6 +86,7 @@ func testWorkflowCatalog() config.WorkflowCatalog {
 				Settings:         nil,
 			},
 			"wf-only": {
+				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents: config.Grants{},
 					Workflows: config.Grants{
@@ -106,6 +108,7 @@ func testWorkflowCatalog() config.WorkflowCatalog {
 				Settings:         nil,
 			},
 			"initial-only": {
+				MaxWaitSeconds: mo.None[int](),
 				Permissions: config.Permissions{
 					Agents: config.Grants{},
 					Workflows: config.Grants{

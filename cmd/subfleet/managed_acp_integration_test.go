@@ -285,6 +285,10 @@ if [ "$1" = models ]; then exit 1; fi
 	case strings.HasPrefix(scenario, "startup-"):
 		profile += ", startup_retry_initial_delay_seconds: 0.01"
 	}
+	waitSetting := ""
+	if scenario == "tool" || (generic && scenario == "controls") {
+		waitSetting = ", max_wait_seconds: 300"
+	}
 	path := filepath.Join(dir, "config.yaml")
 	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `workflows_dir: %q
 server: {state_dir: %q, port: 0}
@@ -296,8 +300,8 @@ agents:
 orchestrator:
   agents: [worker]
   workflows: [review, build]
-  managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared}}
-`, flows, dir, worker, profile, bin, scenario), 0o600))
+  managed: {coding: {backend: root, model: fixture, thinking: high, instructions: Shared%s}}
+`, flows, dir, worker, profile, bin, scenario, waitSetting), 0o600))
 	ctx, cancel := context.WithTimeout(t.Context(), managedScenarioTimeout)
 	defer cancel()
 	client, stop := startACPDaemon(t, ctx, path)

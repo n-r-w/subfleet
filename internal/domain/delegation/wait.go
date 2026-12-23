@@ -11,11 +11,11 @@ const defaultWaitTimeout = 1800 * time.Second
 
 // WaitPolicy resolves omitted and explicit wait durations. Its zero value is unbounded.
 type WaitPolicy struct {
-	// max is the optional positive host ceiling.
+	// max is the optional positive ceiling.
 	max mo.Option[time.Duration]
 }
 
-// NewWaitPolicy applies a positive host ceiling, if supplied.
+// NewWaitPolicy applies a positive ceiling, if supplied.
 func NewWaitPolicy(maxWait mo.Option[time.Duration]) WaitPolicy {
 	if maxWait.OrEmpty() <= 0 {
 		return WaitPolicy{}
@@ -23,12 +23,21 @@ func NewWaitPolicy(maxWait mo.Option[time.Duration]) WaitPolicy {
 	return WaitPolicy{max: maxWait}
 }
 
+// Tighten applies an additional positive ceiling without raising the current bound.
+func (p WaitPolicy) Tighten(limit mo.Option[time.Duration]) WaitPolicy {
+	candidate, ok := limit.Get()
+	if !ok || candidate <= 0 {
+		return p
+	}
+	return WaitPolicy{max: mo.Some(min(p.max.OrElse(candidate), candidate))}
+}
+
 // Default returns the observation window used for an omitted timeout.
 func (p WaitPolicy) Default() time.Duration {
 	return min(defaultWaitTimeout, p.max.OrElse(defaultWaitTimeout))
 }
 
-// Max returns the host ceiling, if any.
+// Max returns the ceiling, if any.
 func (p WaitPolicy) Max() mo.Option[time.Duration] {
 	return p.max
 }

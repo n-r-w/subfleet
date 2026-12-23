@@ -180,6 +180,20 @@ func (mr *MockCatalogMockRecorder) ToolAccess(actor any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ToolAccess", reflect.TypeOf((*MockCatalog)(nil).ToolAccess), actor)
 }
 
+// WaitPolicy mocks base method.
+func (m *MockCatalog) WaitPolicy(actor delegation.Identity) delegation.WaitPolicy {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WaitPolicy", actor)
+	ret0, _ := ret[0].(delegation.WaitPolicy)
+	return ret0
+}
+
+// WaitPolicy indicates an expected call of WaitPolicy.
+func (mr *MockCatalogMockRecorder) WaitPolicy(actor any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WaitPolicy", reflect.TypeOf((*MockCatalog)(nil).WaitPolicy), actor)
+}
+
 // WorkflowCatalog mocks base method.
 func (m *MockCatalog) WorkflowCatalog() config.WorkflowCatalog {
 	m.ctrl.T.Helper()

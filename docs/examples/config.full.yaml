@@ -155,6 +155,8 @@ orchestrator:
       backend: codex
       # model: your-model
       # thinking: high
+      # Optional positive integer seconds. Can only tighten the backend's wait ceiling.
+      # max_wait_seconds: 240
     review:
       backend: codex
       instructions: Review the proposed changes before editing.
@@ -236,6 +238,8 @@ agents:
     # use_agent: team-review
     # Optional on all roles. Positive seconds; if omitted, inherit server.idle_ttl_seconds.
     idle_ttl_seconds: 600
+    # Optional positive integer seconds per subagent_wait call made by this role.
+    # max_wait_seconds: 240
     # Optional on all roles. Catalog labels only, not permissions. Default: [].
     tags: [review]
   coder:

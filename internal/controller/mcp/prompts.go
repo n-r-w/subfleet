@@ -68,7 +68,7 @@ func (s *Service) listTools(
 			delegated: boundSession(admitted).IsSome(),
 			managed:   managed && principal.Binding.Owner != "",
 		})
-		projectWaitSchema(list.Tools, principal.WaitPolicy)
+		projectWaitSchema(list.Tools, principal.WaitPolicy.Tighten(access.WaitPolicy.Max()))
 		if managed {
 			principal.ToolsListed(lo.Map(list.Tools, func(tool *mcp.Tool, _ int) string { return tool.Name }))
 		}

@@ -127,9 +127,10 @@ func (s *Service) InitCatalog(ctx context.Context, actor delegation.Identity) (m
 	}
 	return mcpuc.CatalogSnapshot{
 		Access: mcpuc.ToolAccess{
-			Subagents: snap.subagentsAccess,
-			Workflows: snap.workflowsAccess,
-			Init:      snap.initNeeded,
+			Subagents:  snap.subagentsAccess,
+			Workflows:  snap.workflowsAccess,
+			Init:       snap.initNeeded,
+			WaitPolicy: waitPolicyFrom(snap.cfg, actor),
 		},
 		Workflows: snap.workflows,
 		Subagents: mapDiscoverySubagents(snap, func(name, description string) mcpuc.Subagent {

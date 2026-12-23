@@ -50,7 +50,7 @@ func TestLoadOrchestratorAgentFiles(t *testing.T) {
 
 		// Arrange a daemon-only choice without any external client configuration.
 		path := filepath.Join(t.TempDir(), "config.yaml")
-		const source = "orchestrator: {managed: {coding: {backend: local, instructions: private}}}"
+		const source = "orchestrator: {managed: {coding: {backend: local, max_wait_seconds: null, instructions: private}}}"
 		require.NoError(t, os.WriteFile(path, []byte(source), 0o600))
 
 		// Act through both narrow setup readers.

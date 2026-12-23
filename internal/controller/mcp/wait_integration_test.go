@@ -47,9 +47,10 @@ func TestWaitDiscoveryAndOmission(t *testing.T) {
 		func(ctx context.Context, _ mo.Option[string]) (ToolAccess, error) {
 			_, managed := ctx.Value(managedKey{}).(ManagedPrincipal)
 			return ToolAccess{
-				Subagents: !managed || !continues.Load(),
-				Workflows: false,
-				Init:      false,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  !managed || !continues.Load(),
+				Workflows:  false,
+				Init:       false,
 			}, nil
 		},
 	).AnyTimes()

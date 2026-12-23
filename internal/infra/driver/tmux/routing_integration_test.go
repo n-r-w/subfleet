@@ -217,6 +217,7 @@ func (f *fakeTmuxFixture) launchSettings(extraArgs []string) executionuc.LaunchS
 		ServerSettings: f.serverSettingsBytes,
 		ManagedAgent:   "",
 		Role: config.Agent{
+			MaxWaitSeconds:   mo.None[int](),
 			Permissions:      config.Permissions{},
 			InitialWorkflow:  mo.None[string](),
 			Backend:          "b",

@@ -155,6 +155,7 @@ done
 		ServerSettings: nil,
 		ManagedAgent:   "",
 		Role: config.Agent{
+			MaxWaitSeconds:   mo.None[int](),
 			Permissions:      config.Permissions{},
 			InitialWorkflow:  mo.None[string](),
 			Backend:          "pi",

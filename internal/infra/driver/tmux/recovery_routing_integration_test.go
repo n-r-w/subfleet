@@ -273,6 +273,7 @@ func TestTwoRouteTmuxRecoveryAndErrors(t *testing.T) {
 		},
 		Agents: map[string]config.Agent{
 			"w": {
+				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      config.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "empty",

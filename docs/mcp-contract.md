@@ -111,7 +111,7 @@ A session that settled before the call can return its result immediately. Retry 
 
 - `orchestrator_token` (string): Orchestrator token from init or session context.
 - `session_ids` (nonempty array of strings, `minItems: 1`): One or more subagent session IDs under this orchestrator_token.
-- `timeout_seconds` (optional positive number, `exclusiveMinimum: 0`): Wait limit in seconds. Omit it to use `1800` seconds or the host maximum, whichever is lower. Check `tools/list` for your connection’s `default` and, when present, `maximum`. Values above the maximum are rejected, not clamped. A timeout does not stop work.
+- `timeout_seconds` (optional positive number, `exclusiveMinimum: 0`): Wait limit in seconds. Omit it to use `1800` seconds or your connection’s maximum, whichever is lower. Check `tools/list` for your connection’s `default` and, when present, `maximum`. Values above the maximum are rejected, not clamped. A timeout does not stop work.
 
 **Input:** `{"orchestrator_token":"<token>","session_ids":["sf-1","sf-2"]}`
 

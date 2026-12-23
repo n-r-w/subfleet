@@ -64,6 +64,7 @@ func TestManagedAgentsMaterializePruneAndValidation(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"restricted": {
+				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "acp_b",

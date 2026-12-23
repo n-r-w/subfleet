@@ -98,6 +98,7 @@ func TestPruneEmptyStoreShortCircuitsAndNonEmptyValidates(t *testing.T) {
 		},
 		Agents: map[string]policy.Agent{
 			"Worker": {
+				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      policy.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          "b",

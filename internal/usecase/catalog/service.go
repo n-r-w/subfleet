@@ -5,6 +5,9 @@ import (
 	"crypto/rand"
 	"fmt"
 	"sync/atomic"
+	"time"
+
+	"github.com/samber/mo"
 
 	workbench "github.com/n-r-w/subfleet/internal/usecase/workbench"
 
@@ -72,19 +75,30 @@ func (s *Service) WorkflowCatalog() config.WorkflowCatalog {
 	return s.active.Load().cfg.Catalog()
 }
 
-// ToolAccess reports which tool families the caller may discover under the active configuration.
+// ToolAccess reads discovery grants and the role's wait ceiling from one active snapshot.
 func (s *Service) ToolAccess(actor delegation.Identity) mcpuc.ToolAccess {
-	subagents, workflows, initNeeded := s.toolAccess(actor)
+	cfg := s.active.Load().cfg
+	subagents, workflows, initNeeded := toolAccessFrom(cfg, actor)
 	return mcpuc.ToolAccess{
-		Subagents: subagents,
-		Workflows: workflows,
-		Init:      initNeeded,
+		Subagents:  subagents,
+		Workflows:  workflows,
+		Init:       initNeeded,
+		WaitPolicy: waitPolicyFrom(cfg, actor),
 	}
 }
 
-// toolAccess evaluates subagent, workflow, and init discovery permissions for actor under the active configuration.
-func (s *Service) toolAccess(actor delegation.Identity) (subagents, workflows, initNeeded bool) {
-	return toolAccessFrom(s.active.Load().cfg, actor)
+// WaitPolicy resolves the delegated caller's ceiling from the active configuration.
+func (s *Service) WaitPolicy(actor delegation.Identity) delegation.WaitPolicy {
+	return waitPolicyFrom(s.active.Load().cfg, actor)
+}
+
+// waitPolicyFrom applies only a verified delegated role's configured ceiling.
+func waitPolicyFrom(cfg *config.Config, actor delegation.Identity) delegation.WaitPolicy {
+	if actor.SessionID.IsNone() {
+		return delegation.WaitPolicy{}
+	}
+	seconds, configured := cfg.Agents[actor.Agent].MaxWaitSeconds.Get()
+	return delegation.NewWaitPolicy(mo.TupleToOption(time.Duration(seconds)*time.Second, configured))
 }
 
 // toolAccessFrom evaluates subagent, workflow, and init discovery permissions for actor against one snapshot.

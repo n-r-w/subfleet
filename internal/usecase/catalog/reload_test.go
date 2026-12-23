@@ -123,9 +123,10 @@ func TestInitCatalogKeepsOneSnapshotAcrossPublication(t *testing.T) {
 
 		// Assert the returned snapshot reflects the initial configuration consistently.
 		require.Equal(t, mcpuc.ToolAccess{
-			Subagents: true,
-			Workflows: false,
-			Init:      true,
+			WaitPolicy: delegation.WaitPolicy{},
+			Subagents:  true,
+			Workflows:  false,
+			Init:       true,
 		}, got.Access)
 		require.Equal(t, []mcpuc.Subagent{{Name: "worker", Description: "old"}}, got.Subagents)
 
@@ -138,9 +139,10 @@ func TestInitCatalogKeepsOneSnapshotAcrossPublication(t *testing.T) {
 		// Assert subagent probing is skipped when Subagents access is false.
 		require.NoError(t, err)
 		require.Equal(t, mcpuc.ToolAccess{
-			Subagents: false,
-			Workflows: false,
-			Init:      false,
+			WaitPolicy: delegation.WaitPolicy{},
+			Subagents:  false,
+			Workflows:  false,
+			Init:       false,
 		}, emptySnap.Access)
 		require.Nil(t, emptySnap.Subagents)
 	})
@@ -182,6 +184,7 @@ func discoveryConfig(installation string) config.Config {
 		},
 		Agents: map[string]config.Agent{
 			"worker": {
+				MaxWaitSeconds:   mo.None[int](),
 				Permissions:      config.Permissions{},
 				InitialWorkflow:  mo.None[string](),
 				Backend:          installation,

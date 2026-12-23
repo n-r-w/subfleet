@@ -16,6 +16,42 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// checkACPWaitCeiling checks discovery and rejection through the peer's actual bound stdio bridge.
+func checkACPWaitCeiling(t *testing.T, client *mcp.ClientSession, ceiling, rejected int) {
+	t.Helper()
+	const wait = "subagent_wait"
+	list, err := client.ListTools(t.Context(), nil)
+	require.NoError(t, err)
+	i := slices.IndexFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == wait })
+	require.NotEqual(t, -1, i)
+	wire, err := json.Marshal(list.Tools[i].InputSchema)
+	require.NoError(t, err)
+	var schema struct {
+		Properties map[string]struct {
+			Default int `json:"default"`
+			Maximum int `json:"maximum"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(wire, &schema))
+	require.Equal(t, ceiling, schema.Properties["timeout_seconds"].Default)
+	require.Equal(t, ceiling, schema.Properties["timeout_seconds"].Maximum)
+
+	result, err := client.CallTool(t.Context(), &mcp.CallToolParams{
+		Meta: nil,
+		Name: wait,
+		Arguments: map[string]any{
+			"orchestrator_token": "managed",
+			"session_ids":        []string{"sf-1"},
+			"timeout_seconds":    rejected,
+		},
+		InputResponses: nil,
+		RequestState:   "",
+	})
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Regexp(t, fmt.Sprintf(`timeout_seconds.*\b%d\b`, ceiling), result.Content[0].(*mcp.TextContent).Text)
+}
+
 // TestWorkbenchACPPeer checks native ACP frames and launches the injected bridge as a separate process.
 func TestWorkbenchACPPeer(t *testing.T) {
 	t.Parallel()
@@ -168,6 +204,11 @@ func TestWorkbenchACPPeer(t *testing.T) {
 				}
 				client = connectACPBridge(t, servers[0].(map[string]any))
 				require.Contains(t, inventory(t, t.Context(), client), "subagent_start")
+				if scenario == "tool" {
+					checkACPWaitCeiling(t, client, 150, 200)
+				} else if generic && scenario == "controls" {
+					checkACPWaitCeiling(t, client, 300, 301)
+				}
 			}
 			if transient {
 				// Act by returning a real session without the requested catalog before any input.

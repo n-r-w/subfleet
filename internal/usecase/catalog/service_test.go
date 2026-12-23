@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -72,6 +73,7 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		All:   false,
 		Names: map[string]struct{}{"review": {}},
 	}
+	wfOnly.MaxWaitSeconds = mo.Some(300)
 	wfOnly.Workflows = config.Grants{
 		All:   false,
 		Names: map[string]struct{}{"review": {}},
@@ -100,6 +102,7 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 		"extractor":     extractor,
 	}
 	svc := New(cfg, nil)
+	configuredPolicy := delegation.NewWaitPolicy(mo.Some(300 * time.Second))
 
 	cases := []struct {
 		name  string
@@ -116,9 +119,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:          0,
 			},
 			want: mcpuc.ToolAccess{
-				Subagents: true,
-				Workflows: true,
-				Init:      true,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  true,
+				Workflows:  true,
+				Init:       true,
 			},
 		},
 		{
@@ -131,9 +135,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:          1,
 			},
 			want: mcpuc.ToolAccess{
-				Subagents: true,
-				Workflows: true,
-				Init:      true,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  true,
+				Workflows:  true,
+				Init:       true,
 			},
 		},
 		{
@@ -146,9 +151,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:          2,
 			},
 			want: mcpuc.ToolAccess{
-				Subagents: false,
-				Workflows: true,
-				Init:      false,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  false,
+				Workflows:  true,
+				Init:       false,
 			},
 		},
 		{
@@ -161,9 +167,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:          1,
 			},
 			want: mcpuc.ToolAccess{
-				Subagents: false,
-				Workflows: true,
-				Init:      false,
+				WaitPolicy: configuredPolicy,
+				Subagents:  false,
+				Workflows:  true,
+				Init:       false,
 			},
 		},
 		{
@@ -176,9 +183,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:          0,
 			},
 			want: mcpuc.ToolAccess{
-				Subagents: false,
-				Workflows: true,
-				Init:      true,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  false,
+				Workflows:  true,
+				Init:       true,
 			},
 		},
 		{
@@ -191,9 +199,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:          1,
 			},
 			want: mcpuc.ToolAccess{
-				Subagents: true,
-				Workflows: false,
-				Init:      true,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  true,
+				Workflows:  false,
+				Init:       true,
 			},
 		},
 		{
@@ -206,9 +215,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:          1,
 			},
 			want: mcpuc.ToolAccess{
-				Subagents: false,
-				Workflows: false,
-				Init:      false,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  false,
+				Workflows:  false,
+				Init:       false,
 			},
 		},
 		{
@@ -221,19 +231,22 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 				Depth:          1,
 			},
 			want: mcpuc.ToolAccess{
-				Subagents: false,
-				Workflows: false,
-				Init:      false,
+				WaitPolicy: delegation.WaitPolicy{},
+				Subagents:  false,
+				Workflows:  false,
+				Init:       false,
 			},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			// Act by evaluating tool family access for the role.
+			// Act by evaluating discovery and wait limits for the caller.
 			got := svc.ToolAccess(tc.actor)
-			// Assert the expected tool families are advertised.
+			policy := svc.WaitPolicy(tc.actor)
+			// Assert tool access is unchanged and the two paths agree on the caller's ceiling.
 			require.Equal(t, tc.want, got)
+			require.Equal(t, tc.want.WaitPolicy, policy)
 		})
 	}
 
@@ -241,13 +254,14 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 	disabled := cfg
 	disabled.Workflows = nil
 	svcDisabled := New(disabled, nil)
-	// Assert workflow tools disappear even for roles with workflow grants.
+	// Assert workflow tools disappear without changing the delegated role's wait ceiling.
 	require.Equal(
 		t,
 		mcpuc.ToolAccess{
-			Subagents: true,
-			Workflows: false,
-			Init:      true,
+			WaitPolicy: delegation.WaitPolicy{},
+			Subagents:  true,
+			Workflows:  false,
+			Init:       true,
 		},
 		svcDisabled.ToolAccess(delegation.Identity{
 			Origin:         delegation.Origin{},
@@ -260,9 +274,10 @@ func TestToolAccessByRoleAndDepth(t *testing.T) {
 	require.Equal(
 		t,
 		mcpuc.ToolAccess{
-			Subagents: false,
-			Workflows: false,
-			Init:      false,
+			WaitPolicy: configuredPolicy,
+			Subagents:  false,
+			Workflows:  false,
+			Init:       false,
 		},
 		svcDisabled.ToolAccess(delegation.Identity{
 			Origin:         delegation.Origin{},
