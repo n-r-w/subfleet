@@ -6,6 +6,19 @@
     {"id": "prepare", "kind": "prepare", "handler": "Prepare", "request": {"yaml": "server: {port: 0, state_dir: state}\n"}},
     {"id": "start", "kind": "prepare", "handler": "Start", "request": {}},
     {"id": "connect-a", "kind": "prepare", "handler": "ConnectStdioMCP", "request": {"client": "a"}},
+    // Act by fetching annotation hints on the uninitialized external connection.
+    {"id":"annotations","kind":"action","handler":"ListToolAnnotations","request":{"client":"a"}},
+    // Assert the behavior hints, including omitted destructive hints for read-only tools.
+    {"id":"check-annotations","kind":"verify","handler":"Verify","request":{"actual":"{{steps.annotations.response}}","expected":{
+      "init": {"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false},
+      "subagent_list": {"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
+      "subagent_start": {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
+      "subagent_send": {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
+      "subagent_status": {"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
+      "subagent_wait": {"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
+      "subagent_stop": {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+    }}},
+
     // Act by listing the tools before initializing an owner.
     {"id": "advertised", "kind": "action", "handler": "ListTools", "request": {"client": "a"}},
     // Assert the seven names and every input constraint, including the description argument of subagent_start.

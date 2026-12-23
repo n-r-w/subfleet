@@ -50,7 +50,7 @@ func linkReloadDirectory(_ context.Context, h *runtimeCase, in struct {
 	if err := harness.LinkDirectory(h.dir, in.Target, in.Alias); err != nil {
 		return nil, err
 	}
-	return map[string]string{"cwd": filepath.Join(h.dir, in.Target)}, nil
+	return map[string]string{"cwd": filepath.Join(h.dir, in.Target), "alias": filepath.Join(h.dir, in.Alias)}, nil
 }
 
 // mutateReloadDefinitions simulates edits and a same-content replacement of two generated files.

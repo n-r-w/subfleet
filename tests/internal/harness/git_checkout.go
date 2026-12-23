@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -19,6 +20,9 @@ const (
 // Git arguments initialize a private repository and create or remove a detached worktree.
 const (
 	gitInit           = "init"
+	gitInitialBranch  = "--initial-branch"
+	gitAdd            = "add"
+	gitEndOptions     = "--"
 	gitCommit         = "commit"
 	gitWorktree       = "worktree"
 	gitWorktreeAdd    = "add"
@@ -29,8 +33,21 @@ const (
 )
 
 // InitCheckout initializes a private Git checkout without reading user Git settings.
-func InitCheckout(ctx context.Context, root string) error {
-	return runGit(ctx, root, gitInit, "--quiet", "--template=")
+func InitCheckout(ctx context.Context, root, branch string) error {
+	args := []string{gitInit, "--quiet", "--template="}
+	if branch != "" {
+		args = append(args, gitInitialBranch, branch)
+	}
+	return runGit(ctx, root, args...)
+}
+
+// StageFile adds a path from the private checkout to its index.
+func StageFile(ctx context.Context, root, path string) error {
+	if !filepath.IsLocal(path) {
+		return fmt.Errorf("invalid Git fixture path %q", path)
+	}
+	const literalPathspecs = "--literal-pathspecs"
+	return runGit(ctx, root, literalPathspecs, gitAdd, gitEndOptions, path)
 }
 
 // AddWorktree creates a detached worktree in the private fixture repository.

@@ -51,6 +51,22 @@
     {"id":"send-poison","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"sf-5","message":"retry poisoned"}}},
     {"id":"check-send-poison","kind":"verify","handler":"Verify","request":{"actual":"{{steps.send-poison.response}}","mode":"partial","expected":{"is_error":true}}},
 
+    // Arrange a peer that emits a placeholder failure on its first prompt only.
+    {"id":"wd-placeholder","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"placeholder-recovers"}},
+    // Act by submitting the first prompt.
+    {"id":"start-placeholder","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"instructed","cwd":"{{steps.wd-placeholder.response.cwd}}","description":"placeholder","prompt":"go"}}},
+    {"id":"wait-placeholder","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-placeholder.response.structured.session_id}}"],"timeout_seconds":5}}},
+    // Assert the failure is durable but leaves the session resumable.
+    {"id":"check-wait-placeholder","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wait-placeholder.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"session_id":"{{steps.start-placeholder.response.structured.session_id}}","outcome":"failed"}]}}}},
+    {"id":"placeholder-diagnostic","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT json_extract(payload_json,'$.text') FROM session_events WHERE session_id='sf-6' AND kind='output' AND json_extract(payload_json,'$.kind')='diagnostic'","expected":{"values":[{"$matches":"MODEL_PLACEHOLDER_M532"}]}}},
+    {"id":"session-placeholder","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-placeholder.response.cwd}}"]}}},
+    {"id":"check-session-placeholder","kind":"verify","handler":"Verify","request":{"actual":"{{steps.session-placeholder.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"{{steps.start-placeholder.response.structured.session_id}}","status":"idle"}]}}}},
+    // Act by sending a second prompt to the same session.
+    {"id":"send-placeholder","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_id":"{{steps.start-placeholder.response.structured.session_id}}","message":"try again"}}},
+    {"id":"settled-placeholder","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","session_ids":["{{steps.start-placeholder.response.structured.session_id}}"],"timeout_seconds":5}}},
+    // Assert the peer completes the follow-up.
+    {"id":"check-settled-placeholder","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled-placeholder.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"session_id":"{{steps.start-placeholder.response.structured.session_id}}","outcome":"completed","response":"recovered after placeholder"}]}}}},
+
     {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
 
     // Assert peer observed headless caps, interaction_* cancellation, and agy.security.warning skip.

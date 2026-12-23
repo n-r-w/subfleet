@@ -15,6 +15,18 @@
     {"id":"seen-none","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.dir-none.response.cwd}}","inspect_session":true}},
     {"id":"connect-none","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"none","session_id":"{{steps.seen-none.response.session_id}}"}},
     {"id":"connect-second","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"second"}},
+    // Act by fetching annotation hints on the workflow connection.
+    {"id":"annotations","kind":"action","handler":"ListToolAnnotations","request":{"client":"host"}},
+    // Assert the behavior hints, including omitted destructive hints for read-only tools.
+    {"id":"check-annotations","kind":"verify","handler":"Verify","request":{"actual":"{{steps.annotations.response}}","mode":"partial","expected":{
+      "workflow_list": {"destructiveHint":{"$absent":true},"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
+      "workflow_activate": {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false},
+      "workflow_find": {"destructiveHint":{"$absent":true},"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
+      "workflow_inspect": {"destructiveHint":{"$absent":true},"readOnlyHint":true,"idempotentHint":false,"openWorldHint":false},
+      "workflow_transition": {"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false},
+      "workflow_exit": {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+    }}},
+
     // Act and assert all six tools are present even without definitions.
     {"id":"tools","kind":"action","handler":"ListTools","request":{"client":"host"}},
     // Assert exactly the seven delegation tools and six workflow tools with their input constraints.

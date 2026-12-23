@@ -29,6 +29,24 @@ const (
 	agyEnvFile     = "acp-env"
 	agyLogPathFile = "acp-log-paths"
 	agyProbeEnvLog = "probe-env.log"
+
+	// Catalog scenarios distinguish an empty catalog from a logged transport failure.
+	agyCatalogRecovers       = "catalog-recovers"
+	agyCatalogDown           = "catalog-down"
+	agyEmptyCatalogRecovers  = "catalog-empty-recovers"
+	agyEmptyCatalogDown      = "catalog-empty-down"
+	agyResumeCatalogRecovers = "resume-catalog-recovers"
+	agyResumeCatalogDown     = "resume-catalog-down"
+
+	// Placeholder scenario notices exercise a turn failure without poisoning the session.
+	agyPlaceholderRecovers = "placeholder-recovers"
+	agyPlaceholderNotice   = "⚠ failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not found"
+	agyPlaceholderAnswer   = "recovered after placeholder"
+
+	// Fixture session IDs and ACP assistant update kind.
+	agySessionID           = "agy-sess-1"
+	agyAssistantChunk      = "agent_message_chunk"
+	agyIncompleteSessionID = "not-ready"
 )
 
 // RunAntigravityPeer executes a controlled Antigravity ACP JSON-RPC 2.0 peer on stdin/stdout.
@@ -54,7 +72,7 @@ func RunAntigravityPeer(t *testing.T) {
 	steerCh := make(chan agyPromptReq, 2)
 	var activePromptMu sync.Mutex
 	activePrompt := false
-	openAttempts := 0
+	openAttempts, resumeAttempts, prompts := 0, 0, 0
 	var bridge *mcp.ClientSession
 
 	scanner := bufio.NewScanner(os.Stdin)
@@ -97,14 +115,14 @@ func RunAntigravityPeer(t *testing.T) {
 			handleAgyInitialize(send, env.ID, env.Params, scenario)
 		case framing.MethodSessionNew:
 			openAttempts++
-			if scenario == "catalog-down" || (scenario == "catalog-recovers" && openAttempts == 1) {
-				recordLine(logPath, `failed to get model config: `+
-					`Post "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist": net/http: TLS handshake timeout`)
-				send(framing.ResultResponse{
-					Version: framing.RPCVersion,
-					ID:      env.ID,
-					Result:  map[string]any{"sessionId": "not-ready", "configOptions": agyConfigOptions()[1:]},
-				})
+			withTLSFailure := scenario == agyCatalogDown || (scenario == agyCatalogRecovers && openAttempts == 1)
+			if withTLSFailure || scenario == agyEmptyCatalogDown ||
+				(scenario == agyEmptyCatalogRecovers && openAttempts == 1) {
+				if withTLSFailure {
+					recordLine(logPath, `failed to get model config: `+
+						`Post "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist": net/http: TLS handshake timeout`)
+				}
+				sendAgySession(send, env.ID, agyIncompleteSessionID, agyConfigOptions()[1:])
 				continue
 			}
 			handleAgySessionNew(send, env.ID, env.Params)
@@ -116,13 +134,20 @@ func RunAntigravityPeer(t *testing.T) {
 				_, _ = fmt.Fprintln(os.Stderr, "antigravity peer stalled on resume")
 				select {}
 			}
-			handleAgySessionResume(send, env.ID, env.Params)
+			resumeAttempts++
+			options := agyConfigOptions()
+			if scenario == agyResumeCatalogDown || (scenario == agyResumeCatalogRecovers && resumeAttempts == 1) {
+				options = options[1:]
+			}
+			handleAgySessionResume(send, env.ID, env.Params, options)
 		case framing.MethodSessionSetConfigOpt:
 			handleSetConfigOpt(send, env.ID, env.Params)
 		case framing.MethodSessionPrompt:
+			prompts++
 			req := agyPromptReq{
 				id:     env.ID,
 				params: env.Params,
+				first:  prompts == 1,
 			}
 			activePromptMu.Lock()
 			if activePrompt && scenario == "steer" {
@@ -157,6 +182,8 @@ type agyPromptReq struct {
 	id jsontext.Value
 	// params holds the raw session/prompt parameters from the daemon.
 	params jsontext.Value
+	// first distinguishes the initial session/prompt on this peer from subsequent submissions.
+	first bool
 }
 
 // handleAgyInitialize checks headless clientCapabilities and advertises Antigravity systemPrompt.append.
@@ -224,18 +251,11 @@ func handleAgySessionNew(send func(any), id, params jsontext.Value) {
 			recordLine(metaFile, "no_std_system_prompt")
 		}
 	}
-	send(framing.ResultResponse{
-		Version: framing.RPCVersion,
-		ID:      id,
-		Result: map[string]any{
-			"sessionId":     "agy-sess-1",
-			"configOptions": agyConfigOptions(),
-		},
-	})
+	sendAgySession(send, id, agySessionID, agyConfigOptions())
 }
 
 // handleAgySessionResume records whether _meta was omitted on resume and returns configOptions for re-application.
-func handleAgySessionResume(send func(any), id, params jsontext.Value) {
+func handleAgySessionResume(send func(any), id, params jsontext.Value, options []map[string]any) {
 	var body struct {
 		Meta jsontext.Value `json:"_meta"`
 	}
@@ -246,13 +266,15 @@ func handleAgySessionResume(send func(any), id, params jsontext.Value) {
 			recordLine(metaFile, "meta_sent_on_resume")
 		}
 	}
+	sendAgySession(send, id, agySessionID, options)
+}
+
+// sendAgySession responds to session/new or session/resume with the scenario's advertised options.
+func sendAgySession(send func(any), id jsontext.Value, sessionID string, options []map[string]any) {
 	send(framing.ResultResponse{
 		Version: framing.RPCVersion,
 		ID:      id,
-		Result: map[string]any{
-			"sessionId":     "agy-sess-1",
-			"configOptions": agyConfigOptions(),
-		},
+		Result:  map[string]any{"sessionId": sessionID, "configOptions": options},
 	})
 }
 
@@ -317,6 +339,13 @@ func handleAgyPrompt(
 			}
 		}
 		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "⚠ Verification Required")
+		sendEndTurn(send, req.id, submission.StopReasonEndTurn)
+	case agyPlaceholderRecovers:
+		text := agyPlaceholderAnswer
+		if req.first {
+			text = agyPlaceholderNotice
+		}
+		sendAgyChunk(send, agySessionID, agyAssistantChunk, text)
 		sendEndTurn(send, req.id, submission.StopReasonEndTurn)
 	case "poisoned":
 		sendAgyChunk(

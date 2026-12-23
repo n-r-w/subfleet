@@ -1,0 +1,90 @@
+{
+  "name": "Workbench review separates Git layers and enforces checkout and reload policy",
+  "steps": [
+    // Arrange two isolated external task origins and a controlled Pi peer.
+    {"id":"root","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"review","alias":"review-alias"}},
+    {"id":"plain","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"plain","alias":"plain-alias"}},
+    {"id":"plain-pi","kind":"prepare","handler":"WriteReloadFile","request":{"path":"plain/before-ack","content":"control\n"}},
+    {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
+    {"id":"pi","kind":"prepare","handler":"PreparePi","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"connect","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"host"}},
+    // Act on an unknown task, then on a bare MCP registration.
+    {"id":"unknown-mentions","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/mentions","task":"orch-999","query":{"q":["check"]}}},
+    {"id":"unknown-changes","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","task":"orch-999"}},
+    {"id":"unknown-diff","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/diff","task":"orch-999","query":{"root":["{{steps.root.response.cwd}}"],"path":["reports/check.txt"]}}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{"cwd":"{{steps.root.response.cwd}}"}}},
+    {"id":"bare","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","task":"orch-1"}},
+    // Assert none of these requests has a task to review.
+    {"id":"check-unknown-mentions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unknown-mentions.response}}","expected":{"status":404,"media_type":"application/json","session_id":"","body":{"code":"unknown_task","error":{"$not_empty":true}}}}},
+    {"id":"check-unknown-changes","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unknown-changes.response}}","expected":{"status":404,"media_type":"application/json","session_id":"","body":{"code":"unknown_task","error":{"$not_empty":true}}}}},
+    {"id":"check-unknown-diff","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unknown-diff.response}}","expected":{"status":404,"media_type":"application/json","session_id":"","body":{"code":"unknown_task","error":{"$not_empty":true}}}}},
+    {"id":"check-bare","kind":"verify","handler":"Verify","request":{"actual":"{{steps.bare.response}}","expected":{"status":404,"media_type":"application/json","session_id":"","body":{"code":"unknown_task","error":{"$not_empty":true}}}}},
+    // Arrange a visible task without a registered working directory and another in a non-repository.
+    {"id":"foreign-owner","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{"cwd":"{{steps.plain.response.cwd}}"}}},
+    {"id":"foreign-session","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.foreign-owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.plain.response.cwd}}","description":"Foreign checkout","prompt":"probe:Foreign checkout"}}},
+    {"id":"foreign-done","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.foreign-owner.response.structured.orchestrator_token}}","session_ids":["{{steps.foreign-session.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-foreign-done","kind":"verify","handler":"Verify","request":{"actual":"{{steps.foreign-done.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"session_id":"{{steps.foreign-session.response.structured.session_id}}","outcome":"completed","response":{"$not_empty":true}}]}}}},
+    {"id":"empty-owner","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"init","arguments":{}}},
+    {"id":"refused","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.empty-owner.response.structured.orchestrator_token}}","subagent":"missing","cwd":"{{steps.root.response.cwd}}","description":"Rejected before launch","prompt":"probe:Rejected before launch"}}},
+    // Act on the visible tasks before initializing the review repository.
+    {"id":"unregistered-cwd","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","task":"orch-3"}},
+    {"id":"no-repo","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","task":"orch-2"}},
+    {"id":"no-repo-diff","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/diff","task":"orch-2","query":{"root":["{{steps.plain.response.cwd}}"],"path":["reports/check.txt"]}}},
+    {"id":"foreign-task","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"orch-2"}},
+    // Assert a Start argument does not grant checkout authority, and non-Git reads retain workspace diagnostics.
+    {"id":"check-refused","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refused.response}}","mode":"partial","expected":{"is_error":true}}},
+    {"id":"check-unregistered-cwd","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unregistered-cwd.response}}","mode":"partial","expected":{"status":422,"body":{"code":"unknown_directory"}}}},
+    {"id":"check-no-repo","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-repo.response}}","mode":"partial","expected":{"status":422,"body":{"code":"not_repository","workspaces":[{"physical_cwd":"{{steps.plain.response.cwd}}","problem":{"code":"not_repository"}},{"session_id":"{{steps.foreign-task.response.body.sessions.0.id}}","physical_cwd":"{{steps.plain.response.cwd}}","problem":{"code":"not_repository"}}]}}}},
+    {"id":"check-no-repo-diff","kind":"verify","handler":"Verify","request":{"actual":"{{steps.no-repo-diff.response}}","mode":"partial","expected":{"status":422,"body":{"code":"not_repository"}}}},
+    // Arrange an unborn main branch with staged and unstaged bytes for the same file.
+    {"id":"checkout","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.root.response.cwd}}","branch":"main"}},
+    {"id":"root-reports","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"review/reports","alias":"root-reports-alias"}},
+    {"id":"ignore-root","kind":"prepare","handler":"WriteReloadFile","request":{"path":"review/.gitignore","content":"/*\n!/reports/\n"}},
+    {"id":"root-index","kind":"prepare","handler":"WriteReloadFile","request":{"path":"review/reports/check.txt","content":"staged root\n"}},
+    {"id":"stage-root","kind":"prepare","handler":"StageGitFile","request":{"root":"{{steps.root.response.cwd}}","path":"reports/check.txt"}},
+    {"id":"root-edited","kind":"prepare","handler":"WriteReloadFile","request":{"path":"review/reports/check.txt","content":"edited root\n"}},
+    // Act by making the root task visible via a refused Start, then reading its Git layers.
+    {"id":"root-visible","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"missing","cwd":"{{steps.root.response.cwd}}","description":"Root review","prompt":"probe:Root review"}}},
+    {"id":"unborn","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","task":"orch-1"}},
+    {"id":"unborn-diff","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/diff","task":"orch-1","query":{"root":["{{steps.root.response.cwd}}"],"path":["reports/check.txt"]}}},
+    // Assert the unborn branch uses an empty HEAD and exposes independent index and worktree line counts.
+    {"id":"check-unborn","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unborn.response}}","mode":"partial","expected":{"status":200,"body":{"root":"{{steps.root.response.cwd}}","branch":"main","unborn":true,"restricted":false,"workspaces":[{"physical_cwd":"{{steps.root.response.cwd}}","root":"{{steps.root.response.cwd}}","shared":false,"session_id":{"$absent":true}}],"files":[{"path":"reports/check.txt","index":{"lines":{"added":1,"removed":0}},"worktree":{"lines":{"added":1,"removed":1}}}]}}}},
+    {"id":"check-unborn-diff","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unborn-diff.response}}","mode":"partial","expected":{"status":200,"body":{"file":{"path":"reports/check.txt"},"index":{"$matches":"[+]staged root"},"worktree":{"$matches":"-staged root[\\s\\S]*[+]edited root"}}}}},
+    // Arrange a linked worktree with its own staged and unstaged changes against the committed tree.
+    {"id":"linked","kind":"prepare","handler":"AddGitWorktree","request":{"root":"{{steps.root.response.cwd}}","before_ack":"control"}},
+    {"id":"ignore-linked","kind":"prepare","handler":"WriteReloadFile","request":{"path":"review-linked/.gitignore","content":"/*\n!/reports/\n"}},
+    {"id":"linked-index","kind":"prepare","handler":"WriteReloadFile","request":{"path":"review-linked/reports/check.txt","content":"staged linked\n"}},
+    {"id":"stage-linked","kind":"prepare","handler":"StageGitFile","request":{"root":"{{steps.linked.response.cwd}}","path":"reports/check.txt"}},
+    {"id":"linked-edited","kind":"prepare","handler":"WriteReloadFile","request":{"path":"review-linked/reports/check.txt","content":"edited linked\n"}},
+    {"id":"child","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.linked.response.cwd}}","description":"Linked checkout","prompt":"probe:Linked checkout"}}},
+    {"id":"child-done","kind":"action","handler":"CallMCP","request":{"client":"host","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.child.response.structured.session_id}}"],"timeout_seconds":5}}},
+    {"id":"check-child-done","kind":"verify","handler":"Verify","request":{"actual":"{{steps.child-done.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"session_id":"{{steps.child.response.structured.session_id}}","outcome":"completed","response":{"$not_empty":true}}]}}}},
+    {"id":"root-task","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"orch-1"}},
+    // Act by selecting the child workspace, a foreign session, and a stale claimed root.
+    {"id":"child-mentions","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/mentions","task":"orch-1","query":{"q":["check"],"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]}}},
+    {"id":"child-changes","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","task":"orch-1","query":{"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]}}},
+    {"id":"child-diff","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/diff","task":"orch-1","query":{"root":["{{steps.linked.response.cwd}}"],"path":["reports/check.txt"],"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]}}},
+    {"id":"foreign-selection","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","task":"orch-1","query":{"session_id":["{{steps.foreign-task.response.body.sessions.0.id}}"]}}},
+    {"id":"stale-root","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/diff","task":"orch-1","query":{"root":["{{steps.root.response.cwd}}"],"path":["reports/check.txt"],"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]}}},
+    {"id":"missing-diff-path","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/diff","task":"orch-1","query":{"root":["{{steps.linked.response.cwd}}"]}}},
+    // Assert child review uses the linked root and rejects invalid or unauthorized targets.
+    {"id":"check-child-mentions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.child-mentions.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"paths":["reports/check.txt"],"truncated":false}}}},
+    {"id":"check-child-changes","kind":"verify","handler":"Verify","request":{"actual":"{{steps.child-changes.response}}","mode":"partial","expected":{"status":200,"body":{"root":"{{steps.linked.response.cwd}}","unborn":false,"restricted":false,"workspaces":[{"physical_cwd":"{{steps.root.response.cwd}}","root":"{{steps.root.response.cwd}}","shared":false,"session_id":{"$absent":true}},{"physical_cwd":"{{steps.linked.response.cwd}}","root":"{{steps.linked.response.cwd}}","shared":false,"session_id":"{{steps.root-task.response.body.sessions.0.id}}"}],"files":[{"path":"reports/check.txt","index":{"lines":{"added":1,"removed":1}},"worktree":{"lines":{"added":1,"removed":1}}}]}}}},
+    {"id":"check-child-diff","kind":"verify","handler":"Verify","request":{"actual":"{{steps.child-diff.response}}","mode":"partial","expected":{"status":200,"body":{"file":{"path":"reports/check.txt"},"index":{"$matches":"-staged root[\\s\\S]*[+]staged linked"},"worktree":{"$matches":"-staged linked[\\s\\S]*[+]edited linked"}}}}},
+    {"id":"check-foreign-selection","kind":"verify","handler":"Verify","request":{"actual":"{{steps.foreign-selection.response}}","expected":{"status":404,"media_type":"application/json","session_id":"","body":{"code":"unknown_session","error":{"$not_empty":true}}}}},
+    {"id":"check-stale-root","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stale-root.response}}","expected":{"status":409,"media_type":"application/json","session_id":"","body":{"code":"stale","error":{"$not_empty":true}}}}},
+    {"id":"check-missing-diff-path","kind":"verify","handler":"Verify","request":{"actual":"{{steps.missing-diff-path.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
+    // Act by reloading backend configuration to protect the child reports directory without touching the file.
+    {"id":"protect","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"backends:\n","to":"backends:\n  protected: {type: tmux, profile: antigravity, data_dir: review-linked/reports}\n"}},
+    {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
+    {"id":"check-reload","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"applied":true}}}},
+    {"id":"protected-diff","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/diff","task":"orch-1","query":{"root":["{{steps.linked.response.cwd}}"],"path":["reports/check.txt"],"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]}}},
+    {"id":"protected-mentions","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/mentions","task":"orch-1","query":{"q":["check"],"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]}}},
+    {"id":"protected-changes","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/changes","task":"orch-1","query":{"session_id":["{{steps.root-task.response.body.sessions.0.id}}"]}}},
+    // Assert the protected file and its contents are no longer available through any review endpoint.
+    {"id":"check-protected-diff","kind":"verify","handler":"Verify","request":{"actual":"{{steps.protected-diff.response}}","expected":{"status":403,"media_type":"application/json","session_id":"","body":{"code":"protected","error":{"$not_empty":true}}},"not_contains":["staged linked","edited linked"]}},
+    {"id":"check-protected-changes","kind":"verify","handler":"Verify","request":{"actual":"{{steps.protected-changes.response}}","mode":"partial","expected":{"status":200,"body":{"root":"{{steps.linked.response.cwd}}","restricted":true,"files":[]}}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"protected-mentions","response":{"status":200,"media_type":"application/json","session_id":"","body":{"paths":[],"truncated":false}}}
+}

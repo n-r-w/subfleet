@@ -75,13 +75,7 @@ func (h *Clients) List(ctx context.Context, in struct {
 	Client string `json:"client"`
 },
 ) (any, error) {
-	session := h.clients[in.Client]
-	if session == nil {
-		return nil, fmt.Errorf("unknown MCP client %q", in.Client)
-	}
-	limit, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
-	defer cancel()
-	tools, err := session.ListTools(limit, nil)
+	tools, err := h.listTools(ctx, in.Client)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +98,37 @@ func (h *Clients) List(ctx context.Context, in struct {
 		advertised[tool.Name] = schema
 	}
 	return advertised, nil
+}
+
+// ListToolAnnotations returns the advertised behavior hints keyed by tool name.
+func (h *Clients) ListToolAnnotations(ctx context.Context, in struct {
+	// Client names the connected MCP session to inspect.
+	Client string `json:"client"`
+},
+) (any, error) {
+	tools, err := h.listTools(ctx, in.Client)
+	if err != nil {
+		return nil, err
+	}
+	annotations := make(map[string]*mcp.ToolAnnotations, len(tools.Tools))
+	for _, tool := range tools.Tools {
+		if _, duplicate := annotations[tool.Name]; duplicate {
+			return nil, fmt.Errorf("duplicate MCP tool %q", tool.Name)
+		}
+		annotations[tool.Name] = tool.Annotations
+	}
+	return annotations, nil
+}
+
+// listTools requests the tool catalog on a connected session.
+func (h *Clients) listTools(ctx context.Context, client string) (*mcp.ListToolsResult, error) {
+	session := h.clients[client]
+	if session == nil {
+		return nil, fmt.Errorf("unknown MCP client %q", client)
+	}
+	limit, cancel := context.WithTimeout(ctx, mcpRequestTimeout)
+	defer cancel()
+	return session.ListTools(limit, nil)
 }
 
 // toolRequest is a public MCP tool call on a named connection.

@@ -154,9 +154,10 @@ fi
 # Managed ACP binds its MCP credentials on the session bridge, not in the peer environment.
 scenario=''
 if [ -r scenario ]; then IFS= read -r scenario < scenario || true; fi
-if [ "$scenario" != "managed-tools" ]; then
-  [ -n "${SUBFLEET_CALLER:-}" ] && [ -n "${SUBFLEET_DEPTH:-}" ] && [ -n "${SUBFLEET_SESSION_ID:-}" ]
-fi
+case "$scenario" in
+  managed-*) ;;
+  *) [ -n "${SUBFLEET_CALLER:-}" ] && [ -n "${SUBFLEET_DEPTH:-}" ] && [ -n "${SUBFLEET_SESSION_ID:-}" ] ;;
+esac
 printf '%%s\n' "$$" >> acp-pids
 printf '%%s\n' "${AGY_CLI_DISABLE_AUTO_UPDATE:-unset}" >> acp-env
 printf '%%s\n' "$*" >> acp-args

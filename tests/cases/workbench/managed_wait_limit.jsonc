@@ -10,6 +10,13 @@
     {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.peer.response.cwd}}","physical_cwd":"{{steps.peer.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
     {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready"}}}}},
     {"id":"connect","kind":"prepare","handler":"ConnectManagedCodexMCP","request":{"client":"managed"}},
+    // Act by fetching annotation hints on a newly bound managed client.
+    {"id":"annotations","kind":"action","handler":"ListToolAnnotations","request":{"client":"managed"}},
+    // Assert managed init is read-only and omits the destructive hint.
+    {"id":"check-annotations","kind":"verify","handler":"Verify","request":{"actual":"{{steps.annotations.response}}","mode":"partial","expected":{
+      "init": {"readOnlyHint":true,"destructiveHint":{"$absent":true},"idempotentHint":false,"openWorldHint":false}
+    }}},
+
     // Act and assert: a newly bound client discovers the ceiling before it has children and omits cwd from init.
     {"id":"initial-tools","kind":"action","handler":"ListTools","request":{"client":"managed"}},
     {"id":"initial-init","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial-tools.response.init}}","expected":{"type":"object","additionalProperties":false}}},
