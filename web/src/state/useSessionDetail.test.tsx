@@ -120,20 +120,61 @@ it('revalidates an overlapping dirty prefix once when the reader enters it', asy
   expect(result.current.sessionDetail?.history.map((row) => row.cursor)).toEqual([1, 4, 8, 12]);
 });
 
+// Allow navigation and viewport changes while a live response is still in flight.
+function holdPage() {
+  let release!: (response: SessionDetailResponse) => void;
+  const pending = new Promise<SessionDetailResponse>((resolve) => {
+    release = resolve;
+  });
+  return { pending, release };
+}
+
+// A live tail overlaps the updated window even when a prepend has moved its left edge.
+it('preserves a concurrent prepend and applies the live response once', async () => {
+  // Arrange an attached tail, its older page, and a held overlapping live response.
+  const initial = page(10, [fact(4), fact(8)], true);
+  const tail = page(12, [fact(8), fact(12)], true);
+  const live = holdPage();
+  vi.mocked(fetchSessionDetail).mockImplementation(async (_id, params) => {
+    if (params.before === 4) return page(12, [fact(1)]);
+    return params.limit === 50 ? live.pending : initial;
+  });
+  const { result, rerender } = harness();
+  await waitFor(() => expect(result.current.sessionDetail).toBeDefined());
+
+  // Act by completing the prepend after the live request starts, then releasing the tail.
+  rerender({ task: summary(tail) });
+  await waitFor(() => expect(fetchSessionDetail).toHaveBeenCalledTimes(2));
+  await act(async () => {
+    await result.current.loadOlder();
+    live.release(tail);
+  });
+
+  // Assert the full contiguous window and the new cut without a further cursor advance.
+  await waitFor(() => expect(result.current.sessionDetailQuery.isFetching).toBe(false));
+  expect(result.current.sessionDetail?.history.map((row) => row.cursor)).toEqual([1, 4, 8, 12]);
+  expect(result.current.sessionDetail).toMatchObject({ reconciledCursor: 12, has_after: false });
+  expect(fetchSessionDetail).toHaveBeenCalledTimes(3);
+});
+
 // A burst cannot force a reader off a disjoint historical page.
 it('detaches when a fresh tail is disjoint and the reader has paused follow', async () => {
   // Arrange a short historical view and advance the live transcript by more than a page.
   const initial = page(10, [fact(1), fact(4), fact(8)]);
   const tail = page(101, [fact(51), fact(101)], true);
+  const live = holdPage();
   vi.mocked(fetchSessionDetail).mockImplementation(async (_id, params) =>
-    params.limit === 50 ? tail : initial,
+    params.limit === 50 ? live.pending : initial,
   );
   const { result, rerender } = harness();
   await waitFor(() => expect(result.current.sessionDetail).toBeDefined());
-  act(() => result.current.setViewport(4, 8, false));
+  act(() => result.current.setViewport(4, 8, true));
 
-  // Act by receiving fresher task session metadata.
+  // Act by pausing follow while a disjoint live tail response is still in flight.
   rerender({ task: summary(tail) });
+  await waitFor(() => expect(fetchSessionDetail).toHaveBeenCalledTimes(2));
+  act(() => result.current.setViewport(1, 4, false));
+  await act(async () => live.release(tail));
   await waitFor(() => expect(result.current.sessionDetail?.has_after).toBe(true));
 
   // Assert the metadata advances but the old body and dirty edge remain addressable.

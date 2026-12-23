@@ -28,6 +28,71 @@ it('uses loaded edges and a twenty-pixel tolerance', () => {
   ).toMatchObject({ showTop: false, showLatest: true });
 });
 
+// A measuring virtualizer can have no sized items even when it has rows to render.
+it.each([0, 1])('handles an unmeasured virtual viewport with %i logical rows', async (count) => {
+  // Arrange identical viewport geometry for a deliberate empty list and an unmeasured list.
+  const older = vi.fn();
+  const items = Array.from({ length: count });
+  const node = document.createElement('div');
+  Object.defineProperties(node, { clientHeight: { value: 300 }, scrollHeight: { value: 300 } });
+  const { result } = renderHook(() =>
+    useStreamScroll({ before: true, after: false, busy: false, older }, items),
+  );
+
+  // Act by letting the initial viewport geometry settle without any sized rows.
+  act(() => result.current.scrollerRef(node));
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+  });
+
+  // Assert only the deliberately empty window qualifies as underfilled at this point.
+  expect(older).toHaveBeenCalledTimes(count === 0 ? 1 : 0);
+  if (!count) return;
+
+  // Act by committing the first measured item.
+  const row = document.createElement('div');
+  row.dataset.knownSize = '50';
+  node.append(row);
+  act(() => result.current.listChanged());
+
+  // Assert the genuinely underfilled nonempty window can now backfill.
+  await waitFor(() => expect(older).toHaveBeenCalledOnce());
+});
+
+// A scroll offset alone cannot authorize pagination; wheel and keyboard movement can.
+it.each(['older', 'newer'] as const)(
+  'paginates only intentional movement to the %s edge',
+  async (direction) => {
+    // Arrange an overflowing viewport positioned away from both edges.
+    const older = direction === 'older';
+    const load = vi.fn();
+    const node = document.createElement('div');
+    const end = older ? 0 : 300;
+    node.scrollTop = 150;
+    Object.defineProperties(node, { clientHeight: { value: 300 }, scrollHeight: { value: 600 } });
+    const items = ['row'];
+    const { result } = renderHook(() =>
+      useStreamScroll({ before: older, after: !older, busy: false, [direction]: load }, items),
+    );
+    act(() => result.current.scrollerRef(node));
+
+    // Act by simulating virtualizer positioning, with no preceding input.
+    node.scrollTop = end;
+    fireEvent.scroll(node);
+    // Assert the geometry updates but no page is requested.
+    expect(load).not.toHaveBeenCalled();
+
+    // Act by moving to that same edge after a genuine navigation key.
+    node.scrollTop = 150;
+    fireEvent.scroll(node);
+    fireEvent.keyDown(node, { key: older ? 'ArrowUp' : 'ArrowDown' });
+    node.scrollTop = end;
+    fireEvent.scroll(node);
+    // Assert that moving to the edge intentionally continues paging.
+    expect(load).toHaveBeenCalledOnce();
+  },
+);
+
 // Underfill stops after two automatic requests, and user gestures can continue it in either direction.
 it.each(['older', 'newer'] as const)(
   'caps underfill and continues by wheel or key toward %s',
@@ -38,6 +103,9 @@ it.each(['older', 'newer'] as const)(
     const home = vi.fn();
     const node = document.createElement('div');
     Object.defineProperties(node, { clientHeight: { value: 300 }, scrollHeight: { value: 120 } });
+    const row = document.createElement('div');
+    row.dataset.knownSize = '120';
+    node.append(row);
     const { result } = renderHook(() => {
       const [page, next] = useState(0);
       const load = () => {
@@ -53,7 +121,7 @@ it.each(['older', 'newer'] as const)(
           newer: older ? undefined : load,
           top: home,
         },
-        page,
+        Array.from({ length: page + 1 }),
       );
     });
 
@@ -64,6 +132,16 @@ it.each(['older', 'newer'] as const)(
       await new Promise(requestAnimationFrame);
     });
     expect(called).toHaveBeenCalledTimes(2);
+
+    // Act by delivering a layout repositioning event at the capped edge.
+    node.scrollTop = older ? 30 : 0;
+    fireEvent.scroll(node);
+    node.scrollTop = older ? 0 : 30;
+    fireEvent.scroll(node);
+    // Assert a reposition alone does not reopen the exhausted budget.
+    expect(called).toHaveBeenCalledTimes(2);
+    node.scrollTop = 0;
+    fireEvent.scroll(node);
 
     // Act and assert each deliberate edge gesture continues ordered paging.
     fireEvent.wheel(node, { deltaY: older ? -30 : 30 });

@@ -13,11 +13,18 @@ const MUTABLE_OPERATIONS = new Set([
   'subagent_wait',
 ]);
 
-// Find a mutable row which has no observed settlement in the detached cut or stream.
+// Managed chat statuses that cannot still mutate native tools from the summarized attempt.
+const SETTLED_CHAT_STATUSES = new Set(['ready', 'released', 'failed']);
+
+// Find a mutable row which has no settlement in the cut, stream, or authoritative summary.
 export function unsettledTaskEdge(state: TaskState) {
   const settled = new Set(state.settledAttempts);
   for (const row of state.timeline)
     if (row.kind === 'turn_finished' && row.chat) settled.add(row.chat.attempt_id);
+  const summary = state.chat;
+  const attempt = summary?.attempt_id;
+  const terminal =
+    !!summary && (summary.outcome !== undefined || SETTLED_CHAT_STATUSES.has(summary.status));
   return state.timeline.findLast((row) => {
     if (row.hidden) return false;
     if (row.action) return row.action.returned === undefined;
@@ -25,6 +32,10 @@ export function unsettledTaskEdge(state: TaskState) {
     return (
       !!chat &&
       !settled.has(chat.attempt_id) &&
+      // A newer SSE attempt may not yet be represented by the REST summary.
+      (attempt === undefined ||
+        chat.attempt_id > attempt ||
+        (chat.attempt_id === attempt && !terminal)) &&
       (row.kind === 'tool_call' || row.kind === 'tool_result') &&
       (chat.tool_failed ||
         (chat.tool_server === 'subfleet' && MUTABLE_OPERATIONS.has(chat.tool ?? '')))

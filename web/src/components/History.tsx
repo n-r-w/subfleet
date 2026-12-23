@@ -586,10 +586,10 @@ export function History({
           list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
         }),
     },
-    snapshot.timeline,
+    rendered,
     pagingError,
   );
-  const { measure } = nav;
+  const { measure, listChanged } = nav;
   // Geometry can change without navigation (footer, streamed row, or composer resize).
   const frame = useRef(0);
   const scrollTrack = useRef({ top: 0, max: 0 });
@@ -713,8 +713,9 @@ export function History({
               : { index: 'LAST', align: 'end' }
         }
         followOutput={() => (followingRef.current ? 'auto' : false)}
+        itemsRendered={listChanged}
         totalListHeightChanged={() => {
-          measure();
+          listChanged();
           followTail();
         }}
         itemContent={(index) => {

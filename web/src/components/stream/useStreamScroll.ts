@@ -4,6 +4,10 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 const SCROLL_THRESHOLD_PX = 20;
 // One scroll gesture cannot recursively drain a collapsed historical run.
 const UNDERFILL_CAP = 2;
+// Native scroll events may arrive after the wheel, key, or pointer event that initiated them.
+const SCROLL_INPUT_MS = 250;
+// Virtuoso's probe rows have zero known size until the virtualizer measures them.
+const MEASURED_ITEM = '[data-known-size]:not([data-known-size="0"])';
 
 // Geometry is measured at the scroll viewport, not at an overscanned virtual row.
 export interface StreamGeometry {
@@ -54,8 +58,16 @@ export interface StreamPages {
 // The current continuation direction, determined by the last navigation action.
 type Direction = 'older' | 'newer';
 
+// Native input that can move the viewport to an edge.
+interface ScrollInput {
+  /** Direction of wheel/key movement; touch and scrollbar dragging can move either way. */
+  direction?: Direction;
+  /** Expiration if no scroll arrives, or Infinity while dragging the scrollbar. */
+  until: number;
+}
+
 // Coordinate physical scroll measurements with bounded automatic and intentional paging.
-export function useStreamScroll(pages: StreamPages, version: unknown, error?: Error) {
+export function useStreamScroll(pages: StreamPages, items: readonly unknown[], error?: Error) {
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
   const [geometry, setGeometry] = useState<StreamGeometry>({
     scrollTop: 0,
@@ -66,8 +78,10 @@ export function useStreamScroll(pages: StreamPages, version: unknown, error?: Er
   const budget = useRef(UNDERFILL_CAP);
   const direction = useRef<Direction>(pages.after ? 'newer' : 'older');
   const feedbackAtTop = useRef(!pages.after);
-  const options = useRef({ pages, error });
-  options.current = { pages, error };
+  const options = useRef({ pages, error, itemCount: items.length });
+  options.current = { pages, error, itemCount: items.length };
+  const input = useRef<ScrollInput | undefined>(undefined);
+  const fillFrame = useRef(0);
   const failedAction = useRef<(() => unknown) | undefined>(undefined);
   const scrollerRef = useCallback((node: HTMLElement | Window | null) => {
     setViewport(node instanceof HTMLElement ? node : null);
@@ -86,6 +100,7 @@ export function useStreamScroll(pages: StreamPages, version: unknown, error?: Er
   const run = useCallback(
     async (action: (() => unknown) | undefined, next: Direction, user: boolean, jump = false) => {
       if (!action || (!jump && (pending.current || options.current.pages.busy))) return;
+      input.current = undefined;
       if (user) budget.current = UNDERFILL_CAP;
       direction.current = next;
       feedbackAtTop.current = jump ? next === 'newer' : next === 'older';
@@ -112,23 +127,79 @@ export function useStreamScroll(pages: StreamPages, version: unknown, error?: Er
     [run],
   );
 
+  const listChanged = useCallback(() => {
+    if (!viewport) return;
+    cancelAnimationFrame(fillFrame.current);
+    fillFrame.current = requestAnimationFrame(() => {
+      measure();
+      const { pages, error, itemCount } = options.current;
+      if (
+        pages.busy ||
+        error ||
+        pending.current ||
+        !viewport.clientHeight ||
+        viewport.scrollHeight > viewport.clientHeight ||
+        budget.current <= 0 ||
+        (itemCount > 0 && !viewport.querySelector(MEASURED_ITEM))
+      )
+        return;
+      if (direction.current === 'older' ? !pages.before : !pages.after) return;
+      budget.current -= 1;
+      continueAt(direction.current, false);
+    });
+  }, [viewport, measure, continueAt]);
+
   useLayoutEffect(() => {
     if (!viewport) return;
     let last = viewport.scrollTop;
+    let height = viewport.scrollHeight;
     const nearTop = () => viewport.scrollTop <= SCROLL_THRESHOLD_PX;
     const nearBottom = () =>
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= SCROLL_THRESHOLD_PX;
+    const arm = (direction?: Direction, dragging = false) => {
+      last = viewport.scrollTop;
+      height = viewport.scrollHeight;
+      input.current = {
+        direction,
+        until: dragging ? Infinity : performance.now() + SCROLL_INPUT_MS,
+      };
+    };
+    const scrollEnd = () => {
+      if (input.current?.until !== Infinity) input.current = undefined;
+    };
     const scroll = () => {
       const top = viewport.scrollTop;
-      if (top < last && nearTop()) continueAt('older', true);
-      if (top > last && nearBottom()) continueAt('newer', true);
+      const next = top < last ? 'older' : top > last ? 'newer' : undefined;
+      const gesture = input.current;
+      // Ignore layout jumps, but allow small estimate corrections during virtual scrolling.
+      if (
+        next &&
+        gesture &&
+        gesture.until >= performance.now() &&
+        (!gesture.direction || gesture.direction === next) &&
+        Math.abs(height - viewport.scrollHeight) <= SCROLL_THRESHOLD_PX
+      ) {
+        arm(gesture.direction, gesture.until === Infinity);
+        if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
+      }
       last = top;
+      height = viewport.scrollHeight;
       measure();
     };
     const wheel = (event: WheelEvent) => {
-      if (event.defaultPrevented || event.ctrlKey) return;
-      if (event.deltaY < 0 && nearTop()) continueAt('older', true);
-      if (event.deltaY > 0 && nearBottom()) continueAt('newer', true);
+      if (event.defaultPrevented || event.ctrlKey || !event.deltaY) return;
+      const next = event.deltaY < 0 ? 'older' : 'newer';
+      arm(next);
+      if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
+    };
+    const touch = () => arm();
+    const pointer = (event: MouseEvent) => {
+      if (event.button === 0 && event.target === viewport) arm(undefined, true);
+    };
+    const mouseUp = () => {
+      // The final drag scroll can be delivered after mouseup.
+      if (input.current?.until === Infinity)
+        input.current = { direction: undefined, until: performance.now() + SCROLL_INPUT_MS };
     };
     const key = (event: KeyboardEvent) => {
       if (
@@ -153,47 +224,50 @@ export function useStreamScroll(pages: StreamPages, version: unknown, error?: Er
       ) {
         event.preventDefault();
         continueAt('newer', true);
+      } else if (['Home', 'PageUp', 'ArrowUp'].includes(event.key)) {
+        arm('older');
+      } else if (['End', 'PageDown', 'ArrowDown'].includes(event.key)) {
+        arm('newer');
+      } else if (event.key === ' ') {
+        arm(event.shiftKey ? 'older' : 'newer');
       }
     };
-    const resize = new ResizeObserver(measure);
+    const resize = new ResizeObserver(listChanged);
     resize.observe(viewport);
     viewport.addEventListener('scroll', scroll);
+    viewport.addEventListener('scrollend', scrollEnd);
     viewport.addEventListener('wheel', wheel, { passive: true });
+    viewport.addEventListener('touchmove', touch, { passive: true });
+    viewport.addEventListener('mousedown', pointer);
+    window.addEventListener('mouseup', mouseUp);
     viewport.addEventListener('keydown', key);
     measure();
     return () => {
+      input.current = undefined;
       resize.disconnect();
       viewport.removeEventListener('scroll', scroll);
+      viewport.removeEventListener('scrollend', scrollEnd);
       viewport.removeEventListener('wheel', wheel);
+      viewport.removeEventListener('touchmove', touch);
+      viewport.removeEventListener('mousedown', pointer);
+      window.removeEventListener('mouseup', mouseUp);
       viewport.removeEventListener('keydown', key);
     };
-  }, [viewport, measure, continueAt, run]);
+  }, [viewport, measure, listChanged, continueAt, run]);
 
   const { before, after, busy } = pages;
   useLayoutEffect(() => {
-    // Wait for the virtualizer to commit its new measurements before spending a page.
-    void version;
-    if (!viewport || busy || error) return;
-    const frame = requestAnimationFrame(() => {
-      measure();
-      if (
-        pending.current ||
-        !viewport.clientHeight ||
-        viewport.scrollHeight > viewport.clientHeight ||
-        budget.current <= 0
-      )
-        return;
-      if (direction.current === 'older' ? !before : !after) return;
-      budget.current -= 1;
-      continueAt(direction.current, false);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [viewport, before, after, busy, error, version, measure, continueAt]);
+    // A changed cut may already have sizes; otherwise Virtuoso notifies us when it measures.
+    void items;
+    if (!busy && !error && (before || after)) listChanged();
+    return () => cancelAnimationFrame(fillFrame.current);
+  }, [items, before, after, busy, error, listChanged]);
   return {
     ...streamEdges(geometry, before, after),
     feedbackAtTop: feedbackAtTop.current,
     scrollerRef,
     measure,
+    listChanged,
     jumpTop: () => void run(pages.top, 'newer', true, true),
     jumpLatest: () => void run(pages.latest, 'older', true, true),
     retry: () => void run(failedAction.current, direction.current, true),

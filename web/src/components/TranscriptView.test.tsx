@@ -631,9 +631,13 @@ it('groups an orphan success but pins a live or failed tool outside reasoning', 
     />
   );
   const { rerender } = render(view(tool));
+  const viewport = screen.getByTestId('transcript-scroll-container');
   expect(screen.getByRole('img', { name: 'Tool: running' })).toBeVisible();
-  // Act by observing a successful result without a completion stamp.
+  // Act by observing a successful result without a completion stamp as the list shrinks.
+  const scrollTo = vi.spyOn(viewport, 'scrollTop', 'set');
   rerender(view({ ...tool, tool_state: 'succeeded', result: 'Output' }));
+  // Assert successful folding preserves live-tail follow.
+  expect(scrollTo).toHaveBeenCalled();
   expect(screen.getByRole('button', { name: /read \(1\), 1 thought/ })).toHaveAttribute(
     'aria-expanded',
     'false',
@@ -676,9 +680,14 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
   fireEvent.click(await screen.findByRole('button', { name: 'Jump to top' }));
   await waitFor(() => expect(top).toHaveBeenCalledOnce());
   rerender(pane(true));
-  mockScrollMetrics(viewport(), { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
+  mockScrollMetrics(viewport(), { scrollHeight: 1000, clientHeight: 400, scrollTop: 0 });
+  fireEvent.scroll(viewport());
+  viewport().scrollTop = 600;
+  fireEvent.scroll(viewport());
+  expect(newer).not.toHaveBeenCalled();
+  // Act by intentionally continuing from the edge.
   fireEvent.keyDown(viewport(), { key: 'PageDown' });
-  expect(newer).toHaveBeenCalledOnce();
+  await waitFor(() => expect(newer).toHaveBeenCalledOnce());
   expect(latest).not.toHaveBeenCalled();
 
   // Assert the floating tail action is separate and does not drain the skipped pages.

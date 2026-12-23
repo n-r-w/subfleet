@@ -80,13 +80,15 @@ export function useSessionDetail(sessionId?: string) {
       if (
         started &&
         (cached.windowGen !== started.windowGen ||
-          cached.history[0]?.cursor !== left ||
+          cached.has_after !== started.has_after ||
+          // A live tail can reconcile against an extended prefix; a range read pins both edges.
+          (inPlace && cached.history[0]?.cursor !== left) ||
           cached.history.at(-1)?.cursor !== right)
       )
         return cached;
       if (inPlace && requestedEnd !== undefined)
         return revalidateSessionRange(cached, page, requestedEnd, seq);
-      return reconcileSessionTail(cached, page, seq, span?.following ?? true);
+      return reconcileSessionTail(cached, page, seq, viewport.current?.following ?? true);
     },
   });
   const { refetch } = sessionDetailQuery;

@@ -114,7 +114,12 @@ export function useTask(id?: string) {
       // An attached window can miss a span during an outage. Fill only its gap;
       // a detached refresh never joins the historical window to a new tail.
       const through = started && !replacing ? started.transportCursor : 0;
-      while (through && page.has_before && (page.timeline[0]?.cursor ?? 0) > through) {
+      while (
+        through &&
+        page.has_before &&
+        (page.timeline[0]?.cursor ?? 0) > through &&
+        current()?.windowGen === started?.windowGen
+      ) {
         const before = page.timeline[0]?.cursor;
         if (before === undefined) break;
         const gap = await fetchTask(id, { before, limit: 50 }, signal);
@@ -220,7 +225,8 @@ export function useTask(id?: string) {
         client.setQueryData(key, {
           ...overlayTask(cached, page, seq),
           ...pickWindow(taskState(page, cached)),
-          windowGen: gen,
+          // Retire attached reads started while the head request was still pending.
+          windowGen: gen + 1,
           handoff: undefined,
           dirty: false,
           revalidateEnd: undefined,

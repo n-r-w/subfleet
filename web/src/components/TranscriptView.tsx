@@ -267,7 +267,7 @@ export function TranscriptView({
       top: () => navigate(true),
       latest: () => navigate(false),
     },
-    panels,
+    rendered,
     pagingError,
   );
   const report = useCallback(() => {
@@ -292,7 +292,7 @@ export function TranscriptView({
         following.current,
       );
   }, [setViewport]);
-  const { measure } = nav;
+  const { measure, listChanged } = nav;
   const followTail = useCallback(() => {
     if (following.current && scroll.current) {
       list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
@@ -578,7 +578,11 @@ export function TranscriptView({
           report();
         }}
         rangeChanged={report}
-        totalListHeightChanged={followTail}
+        itemsRendered={listChanged}
+        totalListHeightChanged={() => {
+          listChanged();
+          followTail();
+        }}
         followOutput={() => (following.current ? 'auto' : false)}
         itemContent={(index) => {
           const virtual = rendered[index - origin];
