@@ -266,8 +266,12 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Equal(t, "binary", streamBody.Format)
 	require.Empty(t, streamBody.Ref)
 
-	// Assert inspection is strict JSON and raw content is a streaming operation.
-	for suffix, id := range map[string]string{"": "GetWebFile", "/content": "GetWebFileContent"} {
+	// Assert inspection is strict JSON and raw content and HTML preview are streaming operations.
+	for suffix, id := range map[string]string{
+		"":         "GetWebFile",
+		"/content": "GetWebFileContent",
+		"/preview": "GetWebFilePreview",
+	} {
 		op := contract.Paths["/api/v1/web/files/{token}"+suffix].Get
 		require.NotNil(t, op)
 		require.Equal(t, id, op.OperationID)
@@ -276,6 +280,30 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		for _, status := range []string{"200", "400", "403", "404", "422", "500"} {
 			require.Contains(t, op.Responses, status)
 		}
+	}
+	// Assert the HTML route has one required grant and serves only complete HTML or structured errors.
+	preview := contract.Paths["/api/v1/web/files/{token}/preview"].Get
+	require.Len(t, preview.Parameters, 1)
+	require.Equal(t, "token", preview.Parameters[0].Name)
+	require.Equal(t, "path", preview.Parameters[0].In)
+	require.True(t, preview.Parameters[0].Required)
+	require.Len(t, preview.Responses, 8)
+	html := preview.Responses["200"].Content["text/html; charset=utf-8"].Schema
+	require.Equal(t, "string", html.Type)
+	require.Equal(t, "binary", html.Format)
+	for _, status := range []string{"400", "413", "415"} {
+		require.Equal(
+			t,
+			"#/components/schemas/ErrorDetail",
+			preview.Responses[status].Content["application/json"].Schema.Ref,
+		)
+	}
+	for _, status := range []string{"403", "404", "422", "500"} {
+		require.Equal(
+			t,
+			"#/components/schemas/WebFileErrorDetail",
+			preview.Responses[status].Content["application/json"].Schema.Ref,
+		)
 	}
 	schemas := contract.Components.Schemas
 	// Assert one action contract covers both task updates and ordered session history.
@@ -339,6 +367,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		t,
 		[]string{
 			"WebFilePreviewMarkdown",
+			"WebFilePreviewHTML",
 			"WebFilePreviewText",
 			"WebFilePreviewImage",
 			"WebFilePreviewPDF",
@@ -439,7 +468,7 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 
 	// Assert all closed string enums carry their exact wire values.
 	for name, values := range map[string][]string{
-		"WebFilePreviewKind": {"markdown", "text", "image", "pdf", "oversized", "binary"},
+		"WebFilePreviewKind": {"markdown", "html", "text", "image", "pdf", "oversized", "binary"},
 		"WebFileErrorCode": {
 			"grant_invalid", "file_not_found", "permission_denied", "non_regular_file", "internal_error",
 		},

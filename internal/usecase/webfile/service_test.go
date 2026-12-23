@@ -7,9 +7,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/samber/mo"
@@ -81,6 +83,8 @@ func TestGrantLifetime(t *testing.T) {
 	for _, tok := range []string{other, "", a + "x", "/a"} {
 		_, openErr := svc.OpenFile(t.Context(), tok)
 		require.ErrorIs(t, openErr, web.ErrFileGrantInvalid)
+		_, previewErr := svc.OpenHTMLPreview(t.Context(), tok)
+		require.ErrorIs(t, previewErr, web.ErrFileGrantInvalid)
 	}
 	// Act at the original deadline, then at the refreshed deadline.
 	now = now.Add(12 * time.Hour)
@@ -112,12 +116,13 @@ func TestHostFailures(t *testing.T) {
 		ErrDenied: web.ErrFileGrantInvalid, ErrNotFound: web.ErrFileNotFound, ErrPermission: web.ErrFilePermissionDenied,
 		ErrNonRegular: web.ErrFileNonRegular, fault: fault,
 	} {
-		reader.EXPECT().Open(gomock.Any(), "/p").Return(HostFile{}, cause).Times(2)
-		// Act through both file operations.
+		reader.EXPECT().Open(gomock.Any(), "/p").Return(HostFile{}, cause).Times(3)
+		// Act through all file operations.
 		_, inspectErr := svc.InspectFile(t.Context(), token)
 		_, openErr := svc.OpenFile(t.Context(), token)
+		_, previewErr := svc.OpenHTMLPreview(t.Context(), token)
 		// Assert late denials cannot expose grant context.
-		for _, err := range []error{inspectErr, openErr} {
+		for _, err := range []error{inspectErr, openErr, previewErr} {
 			require.ErrorIs(t, err, want)
 			granted, ok := errors.AsType[*web.FileGrantError](err)
 			if errors.Is(cause, ErrDenied) {
@@ -238,7 +243,15 @@ func TestPreviewAndDownload(t *testing.T) {
 		{"/go.mod", "", "", web.PreviewText, web.FileInlineNone, "go"},
 		{"/go.sum", "", "", web.PreviewText, web.FileInlineNone, "go"},
 		{"/Taskfile.yml", "", "", web.PreviewText, web.FileInlineNone, "yaml"},
-		{"/a.html", "", "<script>", web.PreviewText, web.FileInlineNone, "xml"},
+		{"/a.html", "", "<p>世界</p>\n[not granted](sibling.md)", web.PreviewHTML, web.FileInlineNone, "xml"},
+		{"/A.HTM", "", "", web.PreviewHTML, web.FileInlineNone, "xml"},
+		{"/linked", "/target.HTML", "<p>symlink</p>", web.PreviewHTML, web.FileInlineNone, "xml"},
+		{"/Dockerfile", "/target.html", "FROM base", web.PreviewText, web.FileInlineNone, "dockerfile"},
+		{"/a.xml", "", "<doc/>", web.PreviewText, web.FileInlineNone, "xml"},
+		{"/a.xhtml", "", "<html/>", web.PreviewText, web.FileInlineNone, "xml"},
+		{"/a.html", "", "a\x00", web.PreviewBinary, web.FileInlineNone, ""},
+		{"/a.htm", "", "a\xff", web.PreviewBinary, web.FileInlineNone, ""},
+		{"/a.html", "", strings.Repeat("x", limit+1), web.PreviewOversized, web.FileInlineNone, ""},
 		{"/a.png", "", "x", web.PreviewImage, web.FileInlineRasterImage, ""},
 		{"/a.gif", "/hash", "x", web.PreviewImage, web.FileInlineRasterImage, ""},
 		{"/a.webp", "/hash", "x", web.PreviewImage, web.FileInlineRasterImage, ""},
@@ -261,10 +274,14 @@ func TestPreviewAndDownload(t *testing.T) {
 	} {
 		reader.EXPECT().IsDenied(tc.path).Return(false)
 		token := svc.IssueGrant(sessionOrigin("s"), tc.path)
+		statSize := int64(len(tc.data))
+		if tc.kind == web.PreviewHTML {
+			statSize++
+		}
 		for range 2 {
 			reader.EXPECT().Open(gomock.Any(), tc.path).Return(HostFile{
 				Path:    tc.target,
-				Size:    int64(len(tc.data)),
+				Size:    statSize,
 				Content: seekable(tc.data),
 			}, nil)
 		}
@@ -285,7 +302,12 @@ func TestPreviewAndDownload(t *testing.T) {
 				"/a.avif": "image/avif", "/a.webp": "image/webp", "/a.svg": "image/svg+xml", "/a.pdf": "application/pdf",
 			}[tc.path], view.MediaType)
 		}
-		if tc.kind == web.PreviewText || tc.kind == web.PreviewMarkdown {
+		if tc.kind == web.PreviewHTML {
+			require.Equal(t, "text/html; charset=utf-8", view.MediaType)
+			require.Equal(t, int64(len(tc.data)), view.Size)
+			require.Empty(t, view.FileLinks)
+		}
+		if tc.kind == web.PreviewText || tc.kind == web.PreviewMarkdown || tc.kind == web.PreviewHTML {
 			require.Equal(t, mo.Some(tc.data), view.Text)
 		} else {
 			require.True(t, view.Text.IsNone())
@@ -303,6 +325,101 @@ func TestPreviewAndDownload(t *testing.T) {
 		require.NoError(t, readErr)
 		require.NoError(t, opened.Content.Close())
 		require.Equal(t, tc.data, string(data))
+	}
+}
+
+// TestOpenHTMLPreview accepts complete bounded HTML and rejects other content without streaming it.
+func TestOpenHTMLPreview(t *testing.T) {
+	t.Parallel()
+	const limit = 2 << 20
+	for _, tc := range []struct {
+		name, path, target, data string
+		size                     int64
+		want                     error
+	}{
+		{"document", "/page.HTM", "/hash", "<p>hello</p>", 0, nil},
+		{"empty symlink", "/page", "/real.HTML", "", 0, nil},
+		{"inclusive limit", "/page.html", "", strings.Repeat("x", limit), limit, nil},
+		{"file grew", "/page.html", "", strings.Repeat("x", limit+1), 0, web.ErrFilePreviewTooLarge},
+		{"large HTML", "/page.html", "", "", limit + 1, web.ErrFilePreviewTooLarge},
+		{"large non-HTML", "/page.xml", "", "", limit + 1, web.ErrFilePreviewUnsupported},
+		{"NUL", "/page.html", "", "<p>\x00", 0, web.ErrFilePreviewUnsupported},
+		{"invalid UTF-8", "/page.htm", "", "<p>\xff", 0, web.ErrFilePreviewUnsupported},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange an authorized stream and independent stat size.
+			reader := NewMockHostFileReader(gomock.NewController(t))
+			svc := New(reader, time.Now, "")
+			reader.EXPECT().IsDenied(tc.path).Return(false)
+			token := svc.IssueGrant(sessionOrigin("s"), tc.path)
+			reader.EXPECT().Open(gomock.Any(), tc.path).Return(HostFile{
+				Path:    tc.target,
+				Size:    tc.size,
+				Content: seekable(tc.data),
+			}, nil)
+			// Act by opening the direct preview.
+			preview, err := svc.OpenHTMLPreview(t.Context(), token)
+			// Assert rejected streams yield no bytes and accepted ones retain the grant name and source.
+			if tc.want != nil {
+				require.ErrorIs(t, err, tc.want)
+				require.Empty(t, preview)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.path[1:], preview.Name)
+			require.Equal(t, tc.data, string(preview.Content))
+		})
+	}
+}
+
+// TestOpenHTMLPreviewIOErrors preserves read and close failures instead of returning partial HTML.
+func TestOpenHTMLPreviewIOErrors(t *testing.T) {
+	t.Parallel()
+	// Arrange a failing read and descriptor close for HTML, and a close-only failure for non-HTML.
+	fault := errors.New("read failed")
+	var closed *os.File // Close reports ErrInvalid on a nil file without touching the filesystem.
+	for _, path := range []string{"/page.html", "/page.xml", "/page.unknown"} {
+		reader := NewMockHostFileReader(gomock.NewController(t))
+		svc := New(reader, time.Now, "")
+		reader.EXPECT().IsDenied(path).Return(false)
+		token := svc.IssueGrant(sessionOrigin("s"), path)
+		reader.EXPECT().Open(gomock.Any(), path).Return(HostFile{
+			Path: path,
+			Size: 0,
+			Content: struct {
+				io.Reader
+				io.Seeker
+				io.Closer
+			}{
+				Reader: iotest.ErrReader(fault),
+				Seeker: strings.NewReader(""),
+				Closer: closed,
+			},
+		}, nil)
+		if path == "/page.unknown" {
+			// Act by inspecting an unknown extension whose sniff read fails.
+			view, err := svc.InspectFile(t.Context(), token)
+			// Assert neither error is lost and no metadata is returned.
+			require.Empty(t, view)
+			require.ErrorIs(t, err, fault)
+			require.ErrorIs(t, err, os.ErrInvalid)
+			continue
+		}
+		// Act by opening the preview.
+		preview, err := svc.OpenHTMLPreview(t.Context(), token)
+		// Assert close failure survives both paths and non-HTML is never read.
+		require.Empty(t, preview)
+		require.ErrorIs(t, err, os.ErrInvalid)
+		if path == "/page.html" {
+			require.ErrorIs(t, err, fault)
+			grant, ok := errors.AsType[*web.FileGrantError](err)
+			require.True(t, ok)
+			require.Equal(t, path, grant.Path)
+		} else {
+			require.ErrorIs(t, err, web.ErrFilePreviewUnsupported)
+			require.NotErrorIs(t, err, fault)
+		}
 	}
 }
 

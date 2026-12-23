@@ -148,6 +148,31 @@ func (s *Service) OpenFile(ctx context.Context, token string) (web.OpenedFile, e
 	}, nil
 }
 
+// OpenHTMLPreview returns the validated source of an authorized HTML file.
+func (s *Service) OpenHTMLPreview(ctx context.Context, token string) (web.HTMLPreview, error) {
+	key, file, err := s.open(ctx, token)
+	if err != nil {
+		return web.HTMLPreview{}, err
+	}
+	if classify(key.path, file.Path).kind != web.PreviewHTML {
+		return web.HTMLPreview{}, errors.Join(web.ErrFilePreviewUnsupported, file.Content.Close())
+	}
+	data, fallback, readErr := readBoundedText(file, false)
+	if ioErr := errors.Join(readErr, file.Content.Close()); ioErr != nil {
+		return web.HTMLPreview{}, key.hostError(ioErr)
+	}
+	if fallback == textOversized {
+		return web.HTMLPreview{}, web.ErrFilePreviewTooLarge
+	}
+	if fallback == textBinary {
+		return web.HTMLPreview{}, web.ErrFilePreviewUnsupported
+	}
+	return web.HTMLPreview{
+		Name:    filepath.Base(key.path),
+		Content: data,
+	}, nil
+}
+
 // open validates the grant token and opens the underlying host file.
 func (s *Service) open(ctx context.Context, token string) (grantKey, HostFile, error) {
 	key, ok := s.grants.lookup(token)

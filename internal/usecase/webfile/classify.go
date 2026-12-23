@@ -63,6 +63,8 @@ func classify(path, resolved string) formatInfo {
 		info.kind, info.inline, info.media = web.PreviewPDF, web.FileInlinePDF, pdfMedia
 	case ".md", ".markdown":
 		info.kind, info.media = web.PreviewMarkdown, markdownMedia
+	case ".html", ".htm":
+		info.kind, info.media, info.language = web.PreviewHTML, web.HTMLPreviewMediaType, xmlLanguage
 	case ".docx", ".xlsx", ".pptx", ".zip", ".tar", ".gz", ".bz2", ".xz", ".7z", ".rar", ".wasm", ".exe",
 		".so", ".dylib", ".a", ".o", ".bin", ".class", ".jar", ".db", ".sqlite", ".sqlite3", ".mp3", ".mp4",
 		".mov", ".avi", ".ico", ".woff", ".woff2", ".ttf", ".otf":
@@ -151,7 +153,7 @@ func specialLanguage(name string) string {
 // extensionLanguage maps common source and markup file extensions to syntax-highlighting languages.
 func extensionLanguage(ext string) string {
 	switch ext {
-	case ".html", ".htm", ".xml", ".xhtml":
+	case ".xml", ".xhtml":
 		return xmlLanguage
 	case ".css":
 		return cssLanguage
@@ -212,45 +214,76 @@ func dataLanguage(ext string) string {
 
 // preview populates bounded text content or downgrades the view to binary or oversized preview mode.
 func preview(file HostFile, view *web.FileInspectView) error {
-	if view.PreviewKind != web.PreviewText && view.PreviewKind != web.PreviewMarkdown {
+	if view.PreviewKind != web.PreviewText && view.PreviewKind != web.PreviewMarkdown &&
+		view.PreviewKind != web.PreviewHTML {
 		return nil
 	}
-	limited := io.LimitReader(file.Content, maxTextPreviewBytes+1)
-	var data []byte
-	if view.MediaType == fallbackMedia {
-		sample, err := io.ReadAll(io.LimitReader(limited, sniffSampleBytes))
-		if err != nil {
-			return err
-		}
-		if !textSample(sample) {
-			binaryPreview(view, sample)
-			return nil
-		}
-		data = sample
-		view.MediaType = textMedia
-	}
-	if file.Size > maxTextPreviewBytes {
-		oversizedPreview(view)
-		return nil
-	}
-	rest, err := io.ReadAll(limited)
+	sniff := view.MediaType == fallbackMedia
+	data, fallback, err := readBoundedText(file, sniff)
 	if err != nil {
 		return err
 	}
-	if len(data) == 0 {
-		data = rest
-	} else {
-		data = append(data, rest...)
+	if sniff {
+		view.MediaType = textMedia
+	}
+	switch fallback {
+	case textOversized:
+		oversizedPreview(view)
+	case textBinary:
+		binaryPreview(view, data)
+	case textValid:
+		view.Text = mo.Some(string(data))
+		if view.PreviewKind == web.PreviewHTML {
+			view.Size = int64(len(data))
+		}
+	}
+	return nil
+}
+
+// textValidation describes the outcome of bounded text validation after a successful read.
+type textValidation int
+
+// Validation outcomes for candidate text previews.
+const (
+	textValid textValidation = iota
+	textOversized
+	textBinary
+)
+
+// readBoundedText returns validated bytes or a binary/oversized result.
+// Binary results also carry the bytes needed for MIME detection.
+func readBoundedText(file HostFile, sniff bool) ([]byte, textValidation, error) {
+	limited := io.LimitReader(file.Content, maxTextPreviewBytes+1)
+	var sample []byte
+	if sniff {
+		// Unknown extensions need a text sample before a size-only fallback can apply.
+		var err error
+		sample, err = io.ReadAll(io.LimitReader(limited, sniffSampleBytes))
+		if err != nil {
+			return nil, textValid, err
+		}
+		if !textSample(sample) {
+			return sample, textBinary, nil
+		}
+	}
+	if file.Size > maxTextPreviewBytes {
+		return nil, textOversized, nil
+	}
+	data, err := io.ReadAll(limited)
+	if err != nil {
+		return nil, textValid, err
+	}
+	if len(sample) != 0 {
+		data = append(sample, data...)
 	}
 	switch {
 	case len(data) > maxTextPreviewBytes:
-		oversizedPreview(view)
+		return nil, textOversized, nil
 	case !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0:
-		binaryPreview(view, data)
+		return data, textBinary, nil
 	default:
-		view.Text = mo.Some(string(data))
+		return data, textValid, nil
 	}
-	return nil
 }
 
 // oversizedPreview marks the view as exceeding the inline text preview byte limit.

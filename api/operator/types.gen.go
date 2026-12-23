@@ -510,6 +510,7 @@ func (e WebFileOriginKind) Valid() bool {
 // Defines values for WebFilePreviewKind.
 const (
 	WebFilePreviewBinary    WebFilePreviewKind = "binary"
+	WebFilePreviewHTML      WebFilePreviewKind = "html"
 	WebFilePreviewImage     WebFilePreviewKind = "image"
 	WebFilePreviewMarkdown  WebFilePreviewKind = "markdown"
 	WebFilePreviewOversized WebFilePreviewKind = "oversized"
@@ -521,6 +522,8 @@ const (
 func (e WebFilePreviewKind) Valid() bool {
 	switch e {
 	case WebFilePreviewBinary:
+		return true
+	case WebFilePreviewHTML:
 		return true
 	case WebFilePreviewImage:
 		return true
@@ -1762,7 +1765,7 @@ type WebFileResponse struct {
 	FileLinks *[]TranscriptFileLink `json:"file_links,omitempty"`
 	HomePath  *string               `json:"home_path,omitempty"`
 
-	// Language Optional language hint for offline frontend syntax highlighting when preview_kind is text.
+	// Language Optional language hint for offline syntax highlighting of text and raw HTML.
 	Language  *string `json:"language,omitempty"`
 	MediaType string  `json:"media_type"`
 	Name      string  `json:"name"`
@@ -1778,7 +1781,7 @@ type WebFileResponse struct {
 	PreviewLimitBytes *int64 `json:"preview_limit_bytes,omitempty"`
 	Size              int64  `json:"size"`
 
-	// Text UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files).
+	// Text UTF-8 file contents when preview_kind is markdown, html, or text (empty string preserved for 0-byte files).
 	Text  *string `json:"text,omitzero"`
 	Token string  `json:"token"`
 }

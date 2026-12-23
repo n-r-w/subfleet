@@ -118,6 +118,7 @@ func newWithAssets(
 		writeTimeout:      defaultWriteTimeout,
 	}
 	apiMux.HandleFunc(fileContentPattern, s.serveWebFileContent)
+	apiMux.HandleFunc(filePreviewPattern, s.serveWebFilePreview)
 	apiMux.HandleFunc(streamPattern, s.serveStream)
 	webapi.HandlerWithOptions(webapi.NewStrictHandler(s, nil), webapi.StdHTTPServerOptions{
 		BaseURL:          "",
@@ -143,12 +144,12 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				ResponseWriter: w,
 				head:           r.Method == http.MethodHead,
 			}
-			// ServeMux would redirect these segments before either file handler runs.
+			// ServeMux would redirect these segments before the file routes could validate them.
 			if token, _, _ := strings.Cut(tail, "/"); token == "." || token == ".." {
 				writeFileError(w, r, ErrFileGrantInvalid)
 				return
 			}
-			if tail == "" || tail == fileContentSuffix {
+			if tail == "" || tail == fileContentSuffix || tail == filePreviewSuffix {
 				writeWebError(r.Context(), w, http.StatusBadRequest, errMissingToken)
 				return
 			}

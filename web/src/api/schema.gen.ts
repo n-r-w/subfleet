@@ -218,7 +218,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant. */
+        /** @description Inspect metadata and bounded text, Markdown, or HTML source for a transcript-authorized file grant. */
         get: operations["GetWebFile"];
         put?: never;
         post?: never;
@@ -237,6 +237,23 @@ export interface paths {
         };
         /** @description Stream raw bytes for an image, separate-tab PDF, or attachment download of a transcript-authorized file. */
         get: operations["GetWebFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/files/{token}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Serve a complete bounded UTF-8 HTML document in an opaque-origin sandbox for an authorized file grant. */
+        get: operations["GetWebFilePreview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1473,7 +1490,7 @@ export interface components {
          * @description Rendering category selected by the daemon for a transcript-authorized file.
          * @enum {string}
          */
-        WebFilePreviewKind: "markdown" | "text" | "image" | "pdf" | "oversized" | "binary";
+        WebFilePreviewKind: "markdown" | "html" | "text" | "image" | "pdf" | "oversized" | "binary";
         /** @description Metadata and optional inline text payload for one transcript-authorized file. */
         WebFileResponse: {
             home_path?: string;
@@ -1485,9 +1502,9 @@ export interface components {
             size: number;
             media_type: string;
             preview_kind: components["schemas"]["WebFilePreviewKind"];
-            /** @description Optional language hint for offline frontend syntax highlighting when preview_kind is text. */
+            /** @description Optional language hint for offline syntax highlighting of text and raw HTML. */
             language?: string;
-            /** @description UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files). */
+            /** @description UTF-8 file contents when preview_kind is markdown, html, or text (empty string preserved for 0-byte files). */
             text?: string;
             /** @description Direct file and image grants for this Markdown preview, resolved beside the opened file. */
             file_links?: components["schemas"]["TranscriptFileLink"][];
@@ -2805,6 +2822,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+        };
+    };
+    GetWebFilePreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html; charset=utf-8": string;
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebFileErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Client error */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
             /** @description Client error */

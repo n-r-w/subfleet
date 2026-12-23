@@ -448,6 +448,21 @@ func (mr *MockFileUsecaseMockRecorder) OpenFile(ctx, token any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenFile", reflect.TypeOf((*MockFileUsecase)(nil).OpenFile), ctx, token)
 }
 
+// OpenHTMLPreview mocks base method.
+func (m *MockFileUsecase) OpenHTMLPreview(ctx context.Context, token string) (HTMLPreview, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OpenHTMLPreview", ctx, token)
+	ret0, _ := ret[0].(HTMLPreview)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// OpenHTMLPreview indicates an expected call of OpenHTMLPreview.
+func (mr *MockFileUsecaseMockRecorder) OpenHTMLPreview(ctx, token any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenHTMLPreview", reflect.TypeOf((*MockFileUsecase)(nil).OpenHTMLPreview), ctx, token)
+}
+
 // MockMonitorUsecase is a mock of MonitorUsecase interface.
 type MockMonitorUsecase struct {
 	ctrl     *gomock.Controller

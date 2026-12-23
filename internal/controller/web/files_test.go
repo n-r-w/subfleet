@@ -108,7 +108,7 @@ func TestFileInspection(t *testing.T) {
  "file_links":[{"raw_target":"a.go:2","token":"child","line_start":2}]}`, rec.Body.String())
 }
 
-// TestFileErrors verifies identical status and disclosure rules for metadata and content.
+// TestFileErrors verifies identical status and disclosure rules across all file endpoints.
 func TestFileErrors(t *testing.T) {
 	t.Parallel()
 	// Arrange failures with and without a valid grant.
@@ -142,7 +142,8 @@ func TestFileErrors(t *testing.T) {
 			raw := strings.ReplaceAll(token, "%2F", "/")
 			files.EXPECT().InspectFile(gomock.Any(), raw).Return(FileInspectView{}, err).Times(2)
 			files.EXPECT().OpenFile(gomock.Any(), raw).Return(OpenedFile{}, err).Times(2)
-			for _, suffix := range []string{"", "/content"} {
+			files.EXPECT().OpenHTMLPreview(gomock.Any(), raw).Return(HTMLPreview{}, err).Times(2)
+			for _, suffix := range []string{"", "/content", "/preview"} {
 				// Act on GET and HEAD for each endpoint.
 				rec := fileRequest(t, svc, "GET", token+suffix, "")
 				head := fileRequest(t, svc, "HEAD", token+suffix, "")
@@ -150,6 +151,7 @@ func TestFileErrors(t *testing.T) {
 				require.Equal(t, tc.status, rec.Code)
 				require.Equal(t, tc.status, head.Code)
 				require.Empty(t, head.Body.String())
+				require.Equal(t, cspValue, rec.Header().Get("Content-Security-Policy"))
 				var body map[string]any
 				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 				require.Equal(t, tc.code, body["code"])
@@ -171,7 +173,7 @@ func TestFileDotSegments(t *testing.T) {
 	t.Parallel()
 	// Arrange literal dot segments that ServeMux normally redirects.
 	svc, _ := fileHandler(t)
-	for _, target := range []string{".", "..", "./content", "../content"} {
+	for _, target := range []string{".", "..", "./content", "../content", "./preview", "../preview"} {
 		// Act through the public controller.
 		rec := fileRequest(t, svc, "GET", target, "")
 		// Assert the same invalid-link response as a non-existent grant.
@@ -189,7 +191,7 @@ func TestFileBadRequests(t *testing.T) {
 	// Arrange routes that should never reach the file use case.
 	svc, _ := fileHandler(t)
 	for _, target := range []string{
-		"", "/content", "tok/content?download=", "tok/content?download=True",
+		"", "/content", "/preview", "tok/content?download=", "tok/content?download=True",
 		"tok/content?download=1&download=1", "tok/content?download=%xx",
 	} {
 		// Act with a malformed request.
@@ -213,6 +215,71 @@ func seekable(data string) io.ReadSeekCloser {
 	}
 }
 
+// TestFilePreview serves full sandboxed HTML on GET and headers only on HEAD, ignoring Range.
+func TestFilePreview(t *testing.T) {
+	t.Parallel()
+	// Arrange an authorized HTML document with a non-ASCII filename and source.
+	svc, files := fileHandler(t)
+	const body = "<p>世界</p>"
+	const name = "nä.html"
+	for _, tc := range []struct {
+		method, span, want string
+	}{
+		{http.MethodGet, "", body},
+		{http.MethodGet, "bytes=1-3", body},
+		{http.MethodGet, "bytes=99-100", body},
+		{http.MethodHead, "bytes=1-3", ""},
+	} {
+		files.EXPECT().OpenHTMLPreview(gomock.Any(), "tok").Return(HTMLPreview{
+			Name:    name,
+			Content: []byte(body),
+		}, nil)
+		// Act through the public controller with optional range requests.
+		rec := fileRequest(t, svc, tc.method, "tok/preview", tc.span)
+		// Assert successful responses override only the CSP and omit range semantics.
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, tc.want, rec.Body.String())
+		require.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
+		require.Equal(t, "13", rec.Header().Get("Content-Length"))
+		require.Equal(t, "sandbox allow-scripts; frame-ancestors 'self'", rec.Header().Get("Content-Security-Policy"))
+		require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+		require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+		require.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
+		require.Empty(t, rec.Header().Get("Content-Range"))
+		require.Empty(t, rec.Header().Get("Accept-Ranges"))
+		disposition, params, err := mime.ParseMediaType(rec.Header().Get("Content-Disposition"))
+		require.NoError(t, err)
+		require.Equal(t, "inline", disposition)
+		require.Equal(t, name, params["filename"])
+	}
+}
+
+// TestFilePreviewRejections keeps content validation errors in the ordinary JSON/CSP boundary.
+func TestFilePreviewRejections(t *testing.T) {
+	t.Parallel()
+	// Arrange both kinds of preview rejection for a valid grant.
+	svc, files := fileHandler(t)
+	for cause, status := range map[error]int{
+		ErrFilePreviewTooLarge:    http.StatusRequestEntityTooLarge,
+		ErrFilePreviewUnsupported: http.StatusUnsupportedMediaType,
+	} {
+		files.EXPECT().OpenHTMLPreview(gomock.Any(), "tok").Return(HTMLPreview{}, cause).Times(2)
+		// Act through the GET and HEAD routes.
+		rec := fileRequest(t, svc, http.MethodGet, "tok/preview", "")
+		head := fileRequest(t, svc, http.MethodHead, "tok/preview", "")
+		// Assert validation errors use ErrorDetail and never get the HTML policy.
+		require.Equal(t, status, rec.Code)
+		require.Equal(t, status, head.Code)
+		require.Empty(t, head.Body.String())
+		require.Equal(t, cspValue, rec.Header().Get("Content-Security-Policy"))
+		require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+		var body map[string]string
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.NotEmpty(t, body["error"])
+		require.NotContains(t, body, "code")
+	}
+}
+
 // TestFileContent checks active-content isolation, download overrides, HEAD and byte ranges.
 func TestFileContent(t *testing.T) {
 	t.Parallel()
@@ -229,7 +296,7 @@ func TestFileContent(t *testing.T) {
 		{FileInlineRasterImage, "image/png", "", "inline", sandbox},
 		{FileInlineSVG, "image/svg+xml", "?download=0", "inline", svg},
 		{FileInlinePDF, "application/pdf", "?download=false", "inline", pdf},
-		{FileInlineNone, "text/html", "?download=false", "attachment", sandbox},
+		{FileInlineNone, "text/html; charset=utf-8", "?download=false", "attachment", sandbox},
 		{FileInlinePDF, "application/pdf", "?download=1", "attachment", sandbox},
 		{FileInlineSVG, "image/svg+xml", "?download=true", "attachment", sandbox},
 	} {

@@ -170,6 +170,11 @@ var (
 	ErrFilePermissionDenied = errors.New("permission denied")
 	ErrFileNonRegular       = errors.New("not a regular file")
 
+	// ErrFilePreviewTooLarge reports that an HTML document exceeds the preview limit.
+	ErrFilePreviewTooLarge = errors.New("HTML preview exceeds the size limit")
+	// ErrFilePreviewUnsupported reports that the granted file is not valid previewable HTML.
+	ErrFilePreviewUnsupported = errors.New("file is not previewable HTML")
+
 	// ErrUnknownProject reports that the requested project key does not match any discovered project.
 	ErrUnknownProject = errors.New("unknown project")
 	// ErrUnknownTask reports an absent or non-root task identity.
@@ -190,6 +195,8 @@ type FileUsecase interface {
 	AvailableFiles(ctx context.Context, tokens []string) []string
 	InspectFile(ctx context.Context, token string) (FileInspectView, error)
 	OpenFile(ctx context.Context, token string) (OpenedFile, error)
+	// OpenHTMLPreview returns the validated source for a sandboxed HTML response.
+	OpenHTMLPreview(ctx context.Context, token string) (HTMLPreview, error)
 }
 
 // MonitorUsecase serves read-only fleet monitoring views and unified live streams.

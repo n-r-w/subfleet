@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -21,6 +22,9 @@ const (
 	tokenParam         = "token"
 	fileContentSuffix  = "/content"
 	fileContentPattern = "GET " + filePrefix + "{" + tokenParam + "}" + fileContentSuffix
+	filePreviewSuffix  = "/preview"
+	filePreviewPattern = "GET " + filePrefix + "{" + tokenParam + "}" + filePreviewSuffix
+	htmlPreviewCSP     = "sandbox allow-scripts; frame-ancestors 'self'"
 	downloadParam      = "download"
 	dispositionHeader  = "Content-Disposition"
 	attachment         = "attachment"
@@ -199,6 +203,32 @@ func (s *Service) serveWebFileContent(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(cspHeader, csp)
 	w.Header().Set(dispositionHeader, contentDisposition(disposition, opened.Name))
 	http.ServeContent(w, r, "", time.Time{}, opened.Content)
+}
+
+// serveWebFilePreview serves complete authorized HTML in an opaque-origin sandbox.
+func (s *Service) serveWebFilePreview(w http.ResponseWriter, r *http.Request) {
+	preview, err := s.files.OpenHTMLPreview(r.Context(), r.PathValue(tokenParam))
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrFilePreviewTooLarge):
+			writeWebError(r.Context(), w, http.StatusRequestEntityTooLarge, err)
+		case errors.Is(err, ErrFilePreviewUnsupported):
+			writeWebError(r.Context(), w, http.StatusUnsupportedMediaType, err)
+		default:
+			writeFileError(w, r, err)
+		}
+		return
+	}
+	w.Header().Set(contentTypeHeader, HTMLPreviewMediaType)
+	w.Header().Set(contentLengthHeader, strconv.Itoa(len(preview.Content)))
+	w.Header().Set(dispositionHeader, contentDisposition(inline, preview.Name))
+	w.Header().Set(cspHeader, htmlPreviewCSP)
+	// Preview is a complete validated document, not a byte-range stream.
+	w.WriteHeader(http.StatusOK)
+	if _, writeErr := w.Write(preview.Content); writeErr != nil {
+		const msg = "write HTML preview"
+		slog.ErrorContext(r.Context(), msg, "error", writeErr)
+	}
 }
 
 // writeFileError writes a JSON file error detail unless the request method is HEAD.

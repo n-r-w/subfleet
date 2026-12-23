@@ -518,7 +518,7 @@ paths:
   /api/v1/web/files/{token}:
     get:
       operationId: GetWebFile
-      description: Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant.
+      description: Inspect metadata and bounded text, Markdown, or HTML source for a transcript-authorized file grant.
       parameters:
         - name: token
           in: path
@@ -606,6 +606,69 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebFileErrorDetail'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+      tags:
+        - web
+        - streaming
+  /api/v1/web/files/{token}/preview:
+    get:
+      operationId: GetWebFilePreview
+      description: Serve a complete bounded UTF-8 HTML document in an opaque-origin sandbox for an authorized file grant.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            text/html; charset=utf-8:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebFileErrorDetail'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+        '415':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
         '422':
           description: Client error
           content:
@@ -3825,6 +3888,7 @@ components:
       type: string
       enum:
         - markdown
+        - html
         - text
         - image
         - pdf
@@ -3833,6 +3897,7 @@ components:
       description: Rendering category selected by the daemon for a transcript-authorized file.
       x-enum-varnames:
         - WebFilePreviewMarkdown
+        - WebFilePreviewHTML
         - WebFilePreviewText
         - WebFilePreviewImage
         - WebFilePreviewPDF
@@ -3869,10 +3934,10 @@ components:
           $ref: '#/components/schemas/WebFilePreviewKind'
         language:
           type: string
-          description: Optional language hint for offline frontend syntax highlighting when preview_kind is text.
+          description: Optional language hint for offline syntax highlighting of text and raw HTML.
         text:
           type: string
-          description: UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files).
+          description: UTF-8 file contents when preview_kind is markdown, html, or text (empty string preserved for 0-byte files).
           x-omitzero: true
           x-omitempty: false
         file_links:

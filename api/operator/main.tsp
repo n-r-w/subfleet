@@ -1912,6 +1912,7 @@ op getWebStream(
   "x-enum-varnames",
   #[
     "WebFilePreviewMarkdown",
+    "WebFilePreviewHTML",
     "WebFilePreviewText",
     "WebFilePreviewImage",
     "WebFilePreviewPDF",
@@ -1921,6 +1922,7 @@ op getWebStream(
 )
 enum WebFilePreviewKind {
   markdown,
+  html,
   text,
   image,
   pdf,
@@ -1980,9 +1982,9 @@ model WebFileResponse {
   size: int64;
   media_type: string;
   preview_kind: WebFilePreviewKind;
-  /** Optional language hint for offline frontend syntax highlighting when preview_kind is text. */
+  /** Optional language hint for offline syntax highlighting of text and raw HTML. */
   language?: string;
-  /** UTF-8 file contents when preview_kind is markdown or text (empty string preserved for 0-byte files). */
+  /** UTF-8 file contents when preview_kind is markdown, html, or text (empty string preserved for 0-byte files). */
   @extension("x-omitempty", false)
   @extension("x-omitzero", true)
   text?: string;
@@ -2006,7 +2008,7 @@ op getWebFileAvailability(
 @route("/api/v1/web/files/{token}")
 @operationId("GetWebFile")
 @tag("web")
-@doc("Inspect metadata and inline text/Markdown preview for a transcript-authorized file grant.")
+@doc("Inspect metadata and bounded text, Markdown, or HTML source for a transcript-authorized file grant.")
 op getWebFile(
   @path token: string,
 ): WebFileResponse
@@ -2031,5 +2033,24 @@ op getWebFileContent(
 } | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 403; @body detail: WebFileErrorDetail; }
   | { @statusCode status: 404; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 422; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 500; @body detail: WebFileErrorDetail; };
+
+@get
+@route("/api/v1/web/files/{token}/preview")
+@operationId("GetWebFilePreview")
+@tag("web")
+@tag("streaming")
+@doc("Serve a complete bounded UTF-8 HTML document in an opaque-origin sandbox for an authorized file grant.")
+op getWebFilePreview(
+  @path token: string,
+): {
+  @header contentType: "text/html; charset=utf-8";
+  @body content: bytes;
+} | { @statusCode status: 400; @body detail: ErrorDetail; }
+  | { @statusCode status: 403; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 404; @body detail: WebFileErrorDetail; }
+  | { @statusCode status: 413; @body detail: ErrorDetail; }
+  | { @statusCode status: 415; @body detail: ErrorDetail; }
   | { @statusCode status: 422; @body detail: WebFileErrorDetail; }
   | { @statusCode status: 500; @body detail: WebFileErrorDetail; };

@@ -23,7 +23,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 )
 
+// File Viewer integration paths, media types, and security policy expectations.
 const (
+	viewerHTML    = "text/html; charset=utf-8"
+	viewerHTMLCSP = "sandbox allow-scripts; frame-ancestors 'self'"
 	viewerAPI     = "/api/v1/web/files/"
 	viewerSession = "/api/v1/sessions/"
 	viewerSandbox = "default-src 'none'; sandbox"
@@ -76,6 +79,13 @@ func TestWebFileViewer(t *testing.T) {
 			promptURI := "file://" + filepath.Join(outside, "input.md") + "#L1"
 			require.NoError(t, os.WriteFile(filepath.Join(outside, "input.md"), []byte("input"), 0o600))
 			require.NoError(t, os.WriteFile(filepath.Join(cwd, "tool.txt"), []byte("tool"), 0o600))
+			active := viewerArtifact{
+				target: filepath.Join(outside, "active.html"),
+				body:   "<script>document.title = 'Preview'</script>",
+				kind:   operator.WebFilePreviewHTML,
+				media:  viewerBinary,
+				csp:    viewerSandbox,
+			}
 			artifacts := []viewerArtifact{
 				{
 					viewerSource,
@@ -85,14 +95,17 @@ func TestWebFileViewer(t *testing.T) {
 					viewerSandbox,
 				},
 				{"file://" + report, reportBody, operator.WebFilePreviewMarkdown, viewerBinary, viewerSandbox},
+				active,
+				{"empty.txt", "", operator.WebFilePreviewText, viewerBinary, viewerSandbox},
+				{"empty.HTM", "", operator.WebFilePreviewHTML, viewerBinary, viewerSandbox},
 				{
-					filepath.Join(outside, "active.html"),
-					"<script>alert(1)</script>",
-					operator.WebFilePreviewText,
+					"large.html",
+					strings.Repeat("x", viewerLimit+1),
+					operator.WebFilePreviewOversized,
 					viewerBinary,
 					viewerSandbox,
 				},
-				{"empty.txt", "", operator.WebFilePreviewText, viewerBinary, viewerSandbox},
+				{"binary.html", "<p>\x00", operator.WebFilePreviewBinary, viewerBinary, viewerSandbox},
 				{"image.png", "\x89PNG\r\n\x1a\n", operator.WebFilePreviewImage, "image/png", viewerSandbox},
 				{
 					"image.svg",
@@ -146,7 +159,7 @@ agents:
   worker: {backend: fake, description: Test worker}
 `, t.TempDir(), web, bin, data)
 			path := prepareWebMonitorConfig(t, yaml)
-			var id, old string
+			var id, old, oldHTML string
 			// Act on the running daemon, closing all clients before stopping it.
 			func() {
 				daemon, stop := startConfiguredWebMonitorDaemon(t, ctx, path)
@@ -155,6 +168,7 @@ agents:
 				var links map[string]string
 				id, links = liveViewerLinks(t, ctx, daemon, endpoint, cwd, promptURI, targets)
 				old = links[viewerSource]
+				oldHTML = links[active.target]
 				// Act on candidate links before attempting to open any of them.
 				query := "/api/v1/web/file-availability?token=" + strings.Join([]string{
 					old, links["linked.txt"], links["broken.txt"], links["folder"], links["replaced.txt"],
@@ -179,6 +193,38 @@ agents:
 						filepath.Base(a.target),
 						func(t *testing.T) { checkViewerArtifact(t, endpoint, id, cwd, links[a.target], a) },
 					)
+				}
+				// Act and assert browser admission, literal dot segments, and file type rejections on the listener.
+				viewerRequest(
+					t,
+					endpoint,
+					http.MethodPost,
+					"/api/v1/reload",
+					http.Header{"Origin": {"null"}},
+					http.StatusForbidden,
+				)
+				viewerRequest(t, endpoint, http.MethodGet, viewerAPI+"/preview", nil, http.StatusBadRequest)
+				for _, token := range []string{".", ".."} {
+					_, body := viewerRequest(
+						t,
+						endpoint,
+						http.MethodGet,
+						viewerAPI+token+"/preview",
+						nil,
+						http.StatusNotFound,
+					)
+					var detail operator.WebFileErrorDetail
+					require.NoError(t, json.Unmarshal(body, &detail))
+					require.Equal(t, operator.WebFileErrorGrantInvalid, detail.Code)
+				}
+				for target, status := range map[string]int{
+					viewerSource:  http.StatusUnsupportedMediaType,
+					"large.txt":   http.StatusUnsupportedMediaType,
+					"binary.html": http.StatusUnsupportedMediaType,
+					"large.html":  http.StatusRequestEntityTooLarge,
+				} {
+					h, _ := viewerRequest(t, endpoint, http.MethodGet, viewerAPI+links[target]+"/preview", nil, status)
+					require.Equal(t, headers.Get("Content-Security-Policy"), h.Get("Content-Security-Policy"))
 				}
 				// Act after the grants were issued, changing the backing files on disk.
 				require.NoError(t, os.Remove(filepath.Join(cwd, "deleted.txt")))
@@ -216,10 +262,13 @@ agents:
 			endpoint := viewerAddress(t, daemon, mode)
 			// Assert the old capability fails and a fresh snapshot restores access.
 			checkViewerError(t, endpoint, old, 404, "grant_invalid", "", "")
+			checkViewerError(t, endpoint, oldHTML, 404, "grant_invalid", "", "")
 			detail := viewerSnapshot(t, endpoint, id)
-			fresh := viewerLinks(t, sessionViewerEntries(detail.History), promptURI, targets)[viewerSource]
-			require.NotEqual(t, old, fresh)
-			checkViewerArtifact(t, endpoint, id, cwd, fresh, artifacts[0])
+			fresh := viewerLinks(t, sessionViewerEntries(detail.History), promptURI, targets)
+			require.NotEqual(t, old, fresh[viewerSource])
+			checkViewerArtifact(t, endpoint, id, cwd, fresh[viewerSource], artifacts[0])
+			require.NotEqual(t, oldHTML, fresh[active.target])
+			checkViewerArtifact(t, endpoint, id, cwd, fresh[active.target], active)
 		})
 	}
 }
@@ -479,6 +528,7 @@ func viewerLinks(
 	return tokens
 }
 
+// checkViewerArtifact verifies inspection and byte-serving contracts for one granted file.
 func checkViewerArtifact(t *testing.T, e viewerEndpoint, id, cwd, token string, a viewerArtifact) {
 	t.Helper()
 	// Act and assert preview metadata, including presence of empty text versus omitted binary data.
@@ -493,7 +543,8 @@ func checkViewerArtifact(t *testing.T, e viewerEndpoint, id, cwd, token string, 
 	require.Equal(t, viewerPath(cwd, a.target), preview.Path)
 	require.Equal(t, int64(len(a.body)), preview.Size)
 	require.Equal(t, a.kind, preview.PreviewKind)
-	if a.kind == operator.WebFilePreviewText || a.kind == operator.WebFilePreviewMarkdown {
+	if a.kind == operator.WebFilePreviewText || a.kind == operator.WebFilePreviewMarkdown ||
+		a.kind == operator.WebFilePreviewHTML {
 		require.Equal(t, &a.body, preview.Text)
 	} else {
 		require.Nil(t, preview.Text)
@@ -522,6 +573,12 @@ func checkViewerArtifact(t *testing.T, e viewerEndpoint, id, cwd, token string, 
 		require.Equal(t, "image/png", headers.Get("Content-Type"))
 		require.Equal(t, viewerSandbox, headers.Get("Content-Security-Policy"))
 		require.Equal(t, "\x89PNG\r\n\x1a\n", string(image))
+	}
+	if a.kind == operator.WebFilePreviewHTML {
+		require.Equal(t, viewerHTML, preview.MediaType)
+		require.Equal(t, new("xml"), preview.Language)
+		require.Nil(t, preview.FileLinks)
+		checkViewerHTML(t, e, path, a.body)
 	}
 	if a.target == viewerSource {
 		require.Equal(t, new("go"), preview.Language)
@@ -556,10 +613,36 @@ func checkViewerArtifact(t *testing.T, e viewerEndpoint, id, cwd, token string, 
 	}
 }
 
+// checkViewerHTML verifies the preview remains sandboxed and ignores ranges on the wire.
+func checkViewerHTML(t *testing.T, e viewerEndpoint, path, source string) {
+	t.Helper()
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		// Act with a Range that would be unsatisfiable for these fixtures.
+		h, body := viewerRequest(t, e, method, path+"/preview", http.Header{"Range": {"bytes=999-"}}, http.StatusOK)
+		// Assert the same preview headers reach both methods without partial-content semantics.
+		require.Equal(t, viewerHTML, h.Get("Content-Type"))
+		require.Equal(t, viewerHTMLCSP, h.Get("Content-Security-Policy"))
+		require.Equal(t, "nosniff", h.Get("X-Content-Type-Options"))
+		require.Equal(t, "no-referrer", h.Get("Referrer-Policy"))
+		require.Equal(t, "no-store", h.Get("Cache-Control"))
+		require.Equal(t, strconv.Itoa(len(source)), h.Get("Content-Length"))
+		require.True(t, strings.HasPrefix(h.Get("Content-Disposition"), "inline;"))
+		require.Empty(t, h.Get("Content-Range"))
+		if method == http.MethodHead {
+			require.Empty(t, body)
+		} else {
+			require.Equal(t, source, string(body))
+		}
+	}
+}
+
+// checkViewerError verifies disclosure for failed grants across the file routes.
 func checkViewerError(t *testing.T, e viewerEndpoint, token string, status int, code, id, path string) {
 	t.Helper()
-	for _, suffix := range []string{"", "/content"} {
+	for _, suffix := range []string{"", "/content", "/preview"} {
+		// Act with the failing grant on each route.
 		_, body := viewerRequest(t, e, http.MethodGet, viewerAPI+token+suffix, nil, status)
+		// Assert only valid grants disclose the path and origin.
 		var detail map[string]any
 		require.NoError(t, json.Unmarshal(body, &detail))
 		require.Equal(t, code, detail["code"])

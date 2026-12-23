@@ -197,6 +197,7 @@ type FilePreviewKind string
 // Supported preview formats and metadata-only fallbacks.
 const (
 	PreviewMarkdown  FilePreviewKind = "markdown"
+	PreviewHTML      FilePreviewKind = "html"
 	PreviewText      FilePreviewKind = "text"
 	PreviewImage     FilePreviewKind = "image"
 	PreviewPDF       FilePreviewKind = "pdf"
@@ -235,12 +236,23 @@ type FileInspectView struct {
 	PreviewKind FilePreviewKind
 	// Language is the optional syntax-highlighting hint for text previews.
 	Language mo.Option[string]
-	// Text carries the bounded preview content for text and Markdown files.
+	// Text carries the bounded source for text, Markdown, and HTML files.
 	Text mo.Option[string]
 	// PreviewLimitBytes is the byte truncation limit when preview text was capped.
 	PreviewLimitBytes mo.Option[int64]
 	// FileLinks holds nested file links resolved from Markdown previews.
 	FileLinks []TranscriptFileLink
+}
+
+// HTMLPreviewMediaType is the media type shared by HTML inspection and preview responses.
+const HTMLPreviewMediaType = "text/html; charset=utf-8"
+
+// HTMLPreview contains a validated document ready for sandboxed rendering.
+type HTMLPreview struct {
+	// Name is the file base name used for Content-Disposition.
+	Name string
+	// Content is the complete, bounded UTF-8 source.
+	Content []byte
 }
 
 // OpenedFile transfers ownership of Content to the streaming handler.
