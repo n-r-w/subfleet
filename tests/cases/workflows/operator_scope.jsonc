@@ -1,8 +1,8 @@
-// Follow saved work through sfw independently of the session list.
+// Exercise workflow and history inspection with linked checkouts and nested delegation, including a rejected write and role removal.
 {
-  "name":"Watch workflow progress across linked checkouts and nested delegation",
+  "name": "Operator scopes nested workflows and session history across worktrees",
   "steps":[
-    // Arrange an sfw monitor scoped to external clients and a repository with two checkouts.
+    // Arrange a workflow catalog, two linked checkouts, and a private Pi peer.
     {"id":"dir","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"flows","alias":"catalog"}},
     {"id":"flow-plan","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/plan.yaml","content":"description: DefinitionOnly\nstages: [{id: first, initial: true, goal: Plan, prompt: PrivateText}, {id: done, final: true, goal: Done, prompt: Check}]\ntransitions: [{from: first, to: done, type: advance}]\n"}},
     {"id":"flow-review","kind":"prepare","handler":"WriteReloadFile","request":{"path":"flows/review.yaml","content":"description: DefinitionOnly\nstages: [{id: first, initial: true, goal: Plan, prompt: PrivateText}, {id: done, final: true, goal: Done, prompt: Check}]\ntransitions: [{from: first, to: done, type: advance}]\n"}},
@@ -11,8 +11,8 @@
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state, max_depth: 2}\nbackends: {pi: {type: pi, bin: ./pi-fixture, session_dir: native}}\nworkflows_dir: flows\nagents:\n  Orchestrator: {backend: pi, description: Worker, workflows: '*', initial_workflow: review, agents: [helper]}\n  helper: {backend: pi, description: Helper, agents: '*', workflows: '*', initial_workflow: nested}\n"}},
     {"id":"pi","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"root","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
-    {"id":"checkout","kind":"prepare","handler":"PrepareWatchCheckout","request":{"root":"{{steps.root.response.cwd}}"}},
-    {"id":"linked","kind":"prepare","handler":"AddWatchWorktree","request":{"root":"{{steps.root.response.cwd}}","before_ack":"control-distinct-answer"}},
+    {"id":"checkout","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.root.response.cwd}}"}},
+    {"id":"linked","kind":"prepare","handler":"AddGitWorktree","request":{"root":"{{steps.root.response.cwd}}","before_ack":"control-distinct-answer"}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
     {"id":"orchestrator","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"orchestrator"}},
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"init","arguments":{}}},
@@ -25,43 +25,24 @@
     {"id":"check-unchanged","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unchanged.response}}","expected":{"is_error":false,"structured":{"subagents":[{"name":"Orchestrator","description":"Worker"},{"name":"helper","description":"Helper"}]}}}},
     // Act by starting a standalone run before delegation.
     {"id":"stand","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"workflow_activate","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","workflow_id":"plan","cwd":"{{steps.root.response.cwd}}","description":"Standalone plan"}}},
-    // Act in the linked checkout while the run table is unavailable, then repair it before opening sfw.
+    // Act in the linked checkout while the run table is unavailable, then restore it after the request.
     {"id":"hide-runs","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE workflow_runs RENAME TO offline"}},
     {"id":"failed-find","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"workflow_find","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","cwd":"{{steps.linked.response.cwd}}"},"private":["workflow_runs","no such table"]}},
     {"id":"restore-runs","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE offline RENAME TO workflow_runs"}},
-    // Assert the caller gets an error and the sibling checkout shows its cause without a session.
+    // Assert that MCP reports the failed lookup without the storage cause.
     {"id":"verify-find","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-find.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
-    {"id":"screen","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.checkout.response.cwd}}","agent":"orchestrator","sfw":true}},
-    {"id":"summary","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 active","orch-1: plan/first","No sessions","errors: 1"],"absent":["DefinitionOnly","{{steps.stand.response.structured.run_id}}"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":120}},
-    {"id":"find-errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
-    {"id":"find-details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1/1 find","orchestrator","Directory ","find workflow runs","no such","table: workflow_runs"],"absent":["Session sf-","Run "]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":120}},
-    {"id":"close-find","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
-    // Act before delegation: refuse a standalone exit and inspect the original cause across pages.
+    // Act before delegation: refuse a standalone workflow exit.
     {"id":"refuse-exit","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_exit BEFORE UPDATE ON workflow_runs BEGIN SELECT RAISE(ABORT,'\nSTANDALONE_REFUSED\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\ndetail\nCAUSE_TAIL'); END"}},
     {"id":"failed-exit","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"workflow_exit","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","run_id":"{{steps.stand.response.structured.run_id}}","revision":1,"reason":"stop"},"private":["STANDALONE_REFUSED","CAUSE_TAIL"]}},
+    // Assert that the failed exit is reported through MCP before the write fault is removed.
     {"id":"verify-exit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-exit.response}}","expected":{"is_error":true,"structured":{"error":{"$not_empty":true}}}}},
     {"id":"allow-exit","kind":"prepare","handler":"ExecSQLite","request":{"sql":"DROP TRIGGER reject_exit"}},
-    // Assert a failed operation appears even with no session, without replacing the active run.
-    {"id":"both-errors","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 active","No sessions","errors: 2"],"absent":[]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
-    {"id":"newer-error","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[A"}},
-    {"id":"standalone-error","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1/2 save","orchestrator","{{steps.stand.response.structured.run_id}}","STANDALONE_REFUSED"],"absent":["Session sf-","CAUSE_TAIL"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":100}},
-    {"id":"read-end","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[6~"}},
-    {"id":"long-error","kind":"await","handler":"CheckWatchScreen","request":{"contains":["CAUSE_TAIL"],"absent":["STANDALONE_REFUSED"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"read-start","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[5~"}},
-    {"id":"top-error","kind":"await","handler":"CheckWatchScreen","request":{"contains":["STANDALONE_REFUSED"],"absent":["CAUSE_TAIL"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    // Act by switching directly from errors to runs.
-    {"id":"toggle","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
-    {"id":"details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["plan","orch-1 · standalone","Standalone plan","workflow_activate"],"absent":["PrivateText","orchestrator →","Session sf-","{{steps.stand.response.structured.run_id}}"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
+    // Act by delegating from the linked checkout and finding the child assignment.
     {"id":"delegate","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"Orchestrator","cwd":"{{steps.linked.response.cwd}}","description":"Tracked","prompt":"probe:JOURNAL"}}},
     {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
     {"id":"peer","kind":"verify","handler":"ObservePi","request":{"cwd":"{{steps.linked.response.cwd}}","inspect_session":true}},
     {"id":"connect-child","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"child","session_id":"{{steps.peer.response.session_id}}"}},
     {"id":"assigned","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_find","arguments":{}}},
-    // Assert run selection survives reordering and shows both runs in the list alongside the selected chronology.
-    {"id":"both","kind":"await","handler":"CheckWatchScreen","request":{"contains":["2 active","plan","review","standalone","workflow_activate","first · Plan"],"absent":["PrivateText","orchestrator_token","{{steps.owner.response.structured.orchestrator_token}}"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"up","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[A"}},
-    {"id":"selected","kind":"await","handler":"CheckWatchScreen","request":{"contains":["sf-1","review","initial_workflow","first · Plan"],"absent":[]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     // Act through another delegation level and verify the exact immediate initiator and global session ID.
     {"id":"parent","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"init","arguments":{}}},
     {"id":"grandchild","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.parent.response.structured.orchestrator_token}}","subagent":"helper","cwd":"{{steps.root.response.cwd}}","description":"Other journal","prompt":"probe:other"}}},
@@ -90,22 +71,13 @@
     {"id":"check-parent-runs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.parent-runs.response}}","expected":{"status":200,"body":{"runs":[{"agent":"Orchestrator","initiator":"orchestrator","workflow_id":"review","stage_id":"first","stage_summary":"Plan","revision":1,"status":"active","cwd":"{{steps.linked.response.cwd}}","physical_cwd":"{{steps.linked.response.cwd}}","git_common_dir":"{{steps.repo.response.values.0}}","created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true},"run_id":"{{steps.assigned.response.structured.runs.0.run_id}}","session_id":"sf-1","events":[{"run_id":"{{steps.assigned.response.structured.runs.0.run_id}}","workflow_id":"review","revision":1,"kind":"initial_workflow","to":{"id":"first","summary":"Plan"},"created_at":{"$rfc3339":true}}]},{"initiator":"orchestrator","orchestrator_id":"orch-1","description":"Standalone plan","workflow_id":"plan","stage_id":"first","stage_summary":"Plan","revision":1,"status":"active","cwd":"{{steps.root.response.cwd}}","physical_cwd":"{{steps.root.response.cwd}}","git_common_dir":"{{steps.repo.response.values.0}}","created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true},"run_id":"{{steps.stand.response.structured.run_id}}","events":[{"run_id":"{{steps.stand.response.structured.run_id}}","workflow_id":"plan","revision":1,"kind":"activate","to":{"id":"first","summary":"Plan"},"created_at":{"$rfc3339":true}}]}]},"media_type":"application/json","session_id":""}}},
     {"id":"child-runs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["Orchestrator"]}}},
     {"id":"check-child-runs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.child-runs.response}}","expected":{"status":200,"body":{"runs":[{"agent":"helper","initiator":"Orchestrator","workflow_id":"nested","stage_id":"first","stage_summary":"Plan","revision":1,"status":"active","cwd":"{{steps.root.response.cwd}}","physical_cwd":"{{steps.root.response.cwd}}","git_common_dir":"{{steps.repo.response.values.0}}","created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true},"run_id":"{{steps.nested-run.response.structured.runs.0.run_id}}","session_id":"sf-2","events":[{"run_id":"{{steps.nested-run.response.structured.runs.0.run_id}}","workflow_id":"nested","revision":1,"kind":"initial_workflow","to":{"id":"first","summary":"Plan"},"created_at":{"$rfc3339":true}}]}]},"media_type":"application/json","session_id":""}}},
-    // Act by replacing the delegated run from another directory. Assert the selected predecessor remains visible.
+    // Act by replacing the delegated run from another directory.
     {"id":"replace","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_activate","arguments":{"workflow_id":"publish","run_id":"{{steps.assigned.response.structured.runs.0.run_id}}","revision":1,"cwd":"/tmp"}}},
-    {"id":"old","kind":"await","handler":"CheckWatchScreen","request":{"contains":["replaced","workflow_replace","review → publish"],"absent":["helper","Other journal"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"new","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[A\u001b[A"}},
-    {"id":"successor","kind":"await","handler":"CheckWatchScreen","request":{"contains":["publish","sf-1","workflow_activate","first · Plan"],"absent":[]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     {"id":"advance","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_transition","arguments":{"run_id":"{{steps.replace.response.structured.run_id}}","revision":1,"to":"done","basis":"PrivateBasis"}}},
-    {"id":"advanced","kind":"await","handler":"CheckWatchScreen","request":{"contains":["workflow_transition","From: first · Plan","To: done · Done","Basis: PrivateBasis"],"absent":[]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
     // Assert progress and the original replacement link in the generated API before exit.
     {"id":"progress","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["orchestrator"],"project":["{{steps.linked.response.cwd}}"]}}},
     {"id":"check-progress","kind":"verify","handler":"Verify","request":{"actual":"{{steps.progress.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"runs":[{"agent":"Orchestrator","initiator":"orchestrator","workflow_id":"publish","stage_id":"done","stage_summary":"Done","revision":2,"status":"active","cwd":"{{steps.linked.response.cwd}}","physical_cwd":"{{steps.linked.response.cwd}}","git_common_dir":"{{steps.repo.response.values.0}}","created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true},"run_id":"{{steps.replace.response.structured.run_id}}","session_id":"sf-1","events":[{"run_id":"{{steps.replace.response.structured.run_id}}","workflow_id":"publish","revision":1,"kind":"activate","to":{"id":"first","summary":"Plan"},"created_at":{"$rfc3339":true}},{"run_id":"{{steps.replace.response.structured.run_id}}","workflow_id":"publish","revision":2,"kind":"transition","from":{"id":"first","summary":"Plan"},"to":{"id":"done","summary":"Done"},"basis":"PrivateBasis","created_at":{"$rfc3339":true}}]},{"agent":"Orchestrator","initiator":"orchestrator","workflow_id":"review","stage_id":"first","stage_summary":"Plan","revision":2,"status":"replaced","cwd":"{{steps.linked.response.cwd}}","physical_cwd":"{{steps.linked.response.cwd}}","git_common_dir":"{{steps.repo.response.values.0}}","created_at":{"$rfc3339":true},"updated_at":{"$rfc3339":true},"run_id":"{{steps.assigned.response.structured.runs.0.run_id}}","session_id":"sf-1","successor_id":"{{steps.replace.response.structured.run_id}}","events":[{"run_id":"{{steps.assigned.response.structured.runs.0.run_id}}","workflow_id":"review","revision":1,"kind":"initial_workflow","to":{"id":"first","summary":"Plan"},"created_at":{"$rfc3339":true}},{"run_id":"{{steps.assigned.response.structured.runs.0.run_id}}","workflow_id":"review","revision":2,"kind":"replace","from":{"id":"first","summary":"Plan"},"successor_id":"{{steps.replace.response.structured.run_id}}","successor_workflow_id":"publish","successor_stage":{"id":"first","summary":"Plan"},"created_at":{"$rfc3339":true}}]}]}}}},
     {"id":"exit","kind":"action","handler":"CallMCP","request":{"client":"child","tool":"workflow_exit","arguments":{"run_id":"{{steps.replace.response.structured.run_id}}","revision":2,"reason":"PrivateReason"}}},
-    {"id":"ended","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 active","exited","workflow_exit","Reason: PrivateReason"],"absent":["Other journal"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    // Act by pressing Enter on the delegated run to jump directly to its session journal with workflow cards.
-    {"id":"open-session","kind":"action","handler":"KeyWatchScreen","request":{"key":"\r"}},
-    {"id":"opened-session","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-probe:JOURNAL","workflow_exit · publish","Reason: PrivateReason"],"absent":[]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"reopen-runs","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
     // Act on a nested assignment while writes fail. The client must not see the storage cause.
     {"id":"reject-save","kind":"prepare","handler":"ExecSQLite","request":{"sql":"CREATE TRIGGER reject_update BEFORE UPDATE ON workflow_runs WHEN OLD.session_id='sf-2' BEGIN SELECT RAISE(ABORT,'\nnested workflow write refused'); END"}},
     {"id":"failed","kind":"action","handler":"CallMCP","request":{"client":"deep","tool":"workflow_transition","arguments":{"run_id":"{{steps.nested-run.response.structured.runs.0.run_id}}","revision":1,"to":"done","basis":"try"},"private":["nested workflow write refused","SQLITE"]}},
@@ -180,74 +152,63 @@
     {"id":"check-wrong-repository","kind":"verify","handler":"Verify","request":{"actual":"{{steps.wrong-repository.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"runs":[]}}}},
     {"id":"still-nested","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["Orchestrator"],"project":["{{steps.root.response.cwd}}"]}}},
     {"id":"check-still-nested","kind":"verify","handler":"Verify","request":{"actual":"{{steps.still-nested.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":"{{steps.child-runs.response.body}}"}}},
-    // Act by evicting the first session from the recent list and shrinking the terminal.
-    {"id":"age","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE sessions SET last_turn_at_ms=0 WHERE id='sf-1'"}},
-    {"id":"pinned","kind":"await","handler":"CheckWatchScreen","request":{"contains":["0 total","publish","orchestrator → Orchestrator"],"absent":[]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"small","kind":"action","handler":"ResizeWatchScreen","request":{"columns":40,"rows":24}},
-    {"id":"small-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["publish","done","workflow_activate"],"absent":[]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"expand-run","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
-    {"id":"expanded-run","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Directory:","-linked"],"absent":["Other journal"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"collapse-run","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
-    {"id":"return","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
-    {"id":"back","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Tracked","ANSWER-probe:JOURNAL"],"absent":["Other journal"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    // Assert a failed run refresh does not remove history, and recovery restores the summary.
-    {"id":"wide","kind":"action","handler":"ResizeWatchScreen","request":{"columns":138,"rows":42}},
-    {"id":"hide","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE workflow_runs RENAME TO offline"}},
-    {"id":"broken","kind":"await","handler":"CheckWatchScreen","request":{"contains":["500:","workflow_runs","ANSWER-probe:JOURNAL"],"absent":[]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"show","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE offline RENAME TO workflow_runs"}},
-    {"id":"fresh","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 active","publish","ANSWER-probe:JOURNAL"],"absent":["500:"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    // Act with a real follow-up after removal to return the aged session to the list.
+    // Act by continuing the original worktree session after its role has been removed.
     {"id":"external-follow","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"VISIBLE_AGAIN"}}},
+    // Assert a saved session still accepts a follow-up after the catalog changes.
     {"id":"check-external-follow","kind":"verify","handler":"Verify","request":{"actual":"{{steps.external-follow.response}}","expected":{"is_error":false,"structured":{}}}},
-    {"id":"returned","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 total","ANSWER-VISIBLE_AGAIN","ANSWER-probe:JOURNAL"],"absent":["Other journal","NESTED_REPLY"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"initial-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
-    {"id":"initial-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    // Act and assert: unfiltered navigation selects the nested run without changing the displayed journal.
-    {"id":"unfiltered","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.checkout.response.cwd}}","sfw":true}},
-    {"id":"all-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["2 total","2 active","Tracked","Other journal","orchestrator → Orchestrator","ANSWER-VISIBLE_AGAIN"],"absent":["NESTED_REPLY"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    // Act and assert: both failures are browsable while the selected journal stays visible.
-    {"id":"open-both","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
-    {"id":"newest","kind":"await","handler":"CheckWatchScreen","request":{"contains":["errors: 3","1/3 save","{{steps.nested-run.response.structured.runs.0.run_id}}","Session sf-2","nested workflow write refused","ANSWER-VISIBLE_AGAIN"],"absent":["STANDALONE_REFUSED"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"previous-error","kind":"action","handler":"KeyWatchScreen","request":{"key":"\u001b[B"}},
-    {"id":"older","kind":"await","handler":"CheckWatchScreen","request":{"contains":["2/3 save","{{steps.stand.response.structured.run_id}}","STANDALONE_REFUSED","ANSWER-VISIBLE_AGAIN"],"absent":["Session sf-2","nested workflow write refused"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"close-errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
-    {"id":"back-to-list","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Tracked","Other journal","ANSWER-VISIBLE_AGAIN"],"absent":["STANDALONE_REFUSED","NESTED_REPLY"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"runs","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
-    {"id":"nested-details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Runs (4)","nested","sf-2","Orchestrator → helper","initial_workflow","first · Plan"],"absent":["NESTED_REPLY"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"list","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
-    {"id":"retained","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Tracked","Other journal","ANSWER-VISIBLE_AGAIN","orchestrator → Orchestrator"],"absent":["NESTED_REPLY"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"unfiltered-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
-    {"id":"unfiltered-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    // Act and assert: sfw --agent Orchestrator includes the nested session but not the work that role executed.
-    {"id":"role-filter","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.linked.response.cwd}}","agent":"Orchestrator","sfw":true}},
-    {"id":"only-child","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 total","1 active","Other journal","NESTED_REPLY","Orchestrator → helper"],"absent":["Tracked","JOURNAL"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"only-run","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
-    {"id":"only-details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Runs (1)","nested","sf-2","initial_workflow","first · Plan"],"absent":["{{steps.stand.response.structured.run_id}}","{{steps.replace.response.structured.run_id}}","{{steps.assigned.response.structured.runs.0.run_id}}","ANSWER-VISIBLE_AGAIN"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"only-error","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
-    {"id":"only-error-details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["errors: 1","1/1 save","{{steps.nested-run.response.structured.runs.0.run_id}}","Session sf-2","nested workflow write refused","NESTED_REPLY"],"absent":["STANDALONE_REFUSED","ANSWER-VISIBLE_AGAIN"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"nested-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
-    {"id":"nested-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    // Assert the unmatched spelling shows no sessions or runs, then reopen the top-level monitor.
-    {"id":"unknown-filter","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.checkout.response.cwd}}","agent":"ORCHESTRATOR","sfw":true}},
-    {"id":"empty","kind":"await","handler":"CheckWatchScreen","request":{"contains":["0 total","0 active","No sessions"],"absent":["Tracked","Other journal","JOURNAL","NESTED_REPLY"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"no-details","kind":"action","handler":"KeyWatchScreen","request":{"key":"w"}},
-    {"id":"empty-details","kind":"await","handler":"CheckWatchScreen","request":{"contains":["No runs"],"absent":["{{steps.stand.response.structured.run_id}}","{{steps.nested-run.response.structured.runs.0.run_id}}","{{steps.replace.response.structured.run_id}}"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"empty-errors","kind":"action","handler":"KeyWatchScreen","request":{"key":"e"}},
-    {"id":"empty-errors-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["errors: 0","No workflow errors"],"absent":["STANDALONE_REFUSED","nested workflow write refused"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"unknown-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
-    {"id":"unknown-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    {"id":"top-filter","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.checkout.response.cwd}}","agent":"orchestrator","sfw":true}},
-    {"id":"top-only","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 total","1 active","ANSWER-probe:JOURNAL","ANSWER-VISIBLE_AGAIN","Tracked"],"absent":["NESTED_REPLY","Other journal"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    // Act by committing a journal record while disconnected. Assert the old and new records appear together.
+
+    // Assert the follow-up settles before interrupting inspection storage.
+    {"id":"follow-result","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":3}}},
+    {"id":"check-follow-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.follow-result.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-VISIBLE_AGAIN"}]}}}},
+
+    // Arrange a temporary workflow storage failure.
+    {"id":"hide-workflows","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE workflow_runs RENAME TO offline"}},
+    // Act by querying scoped inspection while workflow storage is temporarily unavailable.
+    {"id":"unavailable-runs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"git_common_dir":["{{steps.repo.response.values.0}}"]}}},
+    // Assert scoped inspection reports the storage cause rather than returning an empty result.
+    {"id":"check-unavailable-runs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unavailable-runs.response}}","mode":"partial","expected":{"status":500,"body":{"error":{"$matches":"no such table: workflow_runs"}}}}},
+    {"id":"unavailable-list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"git_common_dir":["{{steps.repo.response.values.0}}"]}}},
+    {"id":"check-unavailable-list","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unavailable-list.response}}","mode":"partial","expected":{"status":500,"body":{"error":{"$matches":"no such table: workflow_runs"}}}}},
+    {"id":"unavailable-journal","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"git_common_dir":["{{steps.repo.response.values.0}}"]}}},
+    {"id":"check-unavailable-journal","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unavailable-journal.response}}","mode":"partial","expected":{"status":500,"body":{"error":{"$matches":"no such table: workflow_runs"}}}}},
+    {"id":"unavailable-errors","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-errors","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["Orchestrator"],"project":["{{steps.linked.response.cwd}}"]}}},
+    {"id":"check-unavailable-errors","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unavailable-errors.response}}","mode":"partial","expected":{"status":500,"body":{"error":{"$matches":"no such table: workflow_runs"}}}}},
+    // Act by restoring the run table and querying the same scope again.
+    {"id":"restore-workflows","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE offline RENAME TO workflow_runs"}},
+    {"id":"restored-runs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/workflow-runs","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["Orchestrator"],"project":["{{steps.root.response.cwd}}"]}}},
+    // Assert that restoring reads does not change the active nested run.
+    {"id":"check-restored-runs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.restored-runs.response}}","expected":"{{steps.still-nested.response}}"}},
+
+    // Arrange a temporary session-history storage failure.
+    {"id":"hide-events","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE session_events RENAME TO offline"}},
+    // Act by reading the session detail through the Web API.
+    {"id":"unavailable-detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert that a failed transcript query does not look like an empty successful detail.
+    {"id":"check-unavailable-detail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.unavailable-detail.response}}","mode":"partial","expected":{"status":500,"body":{"error":{"$matches":"no such table: session_events"}}}}},
+    // Act by restoring event storage and reading the same session again.
+    {"id":"restore-events","kind":"prepare","handler":"ExecSQLite","request":{"sql":"ALTER TABLE offline RENAME TO session_events"}},
+    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert that the saved answer is visible after restoring the read path.
+    {"id":"check-detail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response}}","mode":"partial","expected":{"status":200,"body":{"session":{"id":"sf-1","response":"ANSWER-VISIBLE_AGAIN"}}}}},
+
+    // Act by restarting after recording a new event while the daemon is offline.
     {"id":"stop","kind":"action","handler":"Stop","request":{}},
+    {"id":"workflow-tail","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT last_event_seq FROM sessions WHERE id='sf-1'"}},
     {"id":"commit","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO session_events SELECT id,last_event_seq+1,prompt_number,'session_suspended','{\"detail\":\"OFFLINE_EVENT\"}',updated_at_ms FROM sessions WHERE id='sf-1'; INSERT INTO session_activity(task_id,caller_id,session_id,seq) SELECT orchestrator_id,orchestrator_id,id,last_event_seq+1 FROM sessions WHERE id='sf-1'; UPDATE sessions SET last_event_seq=last_event_seq+1 WHERE id='sf-1'; COMMIT;"}},
     {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
-    {"id":"resumed","kind":"await","handler":"CheckWatchScreen","request":{"contains":["ANSWER-probe:JOURNAL","1 active","Tracked","OFFLINE_EVENT"],"absent":["Other journal"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}},
-    // Act by changing the saved initiator while disconnected. Assert actual history denial clears the retained selection.
+    {"id":"resume","kind":"action","handler":"OpenHistory","request":{"name":"resumed","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["orchestrator"]},"headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.workflow-tail.response.values.0}}"}}}},
+    {"id":"missed","kind":"action","handler":"ReadHistory","request":{"name":"resumed","count":1}},
+    // Assert that reconnecting from the old cursor includes the newly committed event.
+    {"id":"check-missed","kind":"verify","handler":"Verify","request":{"actual":"{{steps.missed.response}}","mode":"partial","expected":{"frames":[{"data":{"session_id":"sf-1","kind":"session_suspended","payload":{"detail":"OFFLINE_EVENT"}}}]}}},
+    {"id":"disconnect","kind":"prepare","handler":"DisconnectHistory","request":{"name":"resumed"}},
+    // Act by reopening after the saved initiator changes to a different scope.
     {"id":"down","kind":"action","handler":"Stop","request":{}},
-    {"id":"deny","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE sessions SET initiator='other' WHERE id='sf-1'"}},
+    {"id":"change-initiator","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE sessions SET initiator='other' WHERE id='sf-1'"}},
     {"id":"reopen","kind":"prepare","handler":"RestartSameAddress","request":{}},
-    {"id":"gone","kind":"await","handler":"CheckWatchScreen","request":{"contains":["1 active","0 total"],"absent":["Tracked","ANSWER-probe:JOURNAL","Other journal","OFFLINE_EVENT"]},"retry":{"timeout_ms":4000,"interval_ms":20,"max_attempts":200}}
+    {"id":"denied","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"git_common_dir":["{{steps.repo.response.values.0}}"],"agent":["orchestrator"]},"headers":{"Accept":"text/event-stream","Last-Event-ID":"{{steps.workflow-tail.response.values.0}}"}}},
+    // Assert that resuming with stale scope is denied before streaming starts.
+    {"id":"check-denied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.denied.response}}","mode":"partial","expected":{"status":404,"media_type":"application/json","body":{"error":{"$not_empty":true}}}}}
   ],
+  // Assert that the reload succeeded without dropping access to saved work.
   "assert":{"code":"OK","response_from_step":"reload","response":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}
 }

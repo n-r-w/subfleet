@@ -1,11 +1,11 @@
 # Domain Glossary
 
-- **subfleet**: Local MCP daemon, stdio bridge, and terminal monitor for delegating coding tasks to heterogeneous CLI subagents.
+- **subfleet**: Local MCP daemon with an MCP stdio bridge and embedded Web Workbench for delegating coding tasks to heterogeneous CLI subagents.
 - **daemon**: Long-running local server process (`subfleet serve`) that owns active backend processes, durable state, and loopback HTTP and MCP endpoints.
 - **agent**: A coding assistant using Subfleet as an orchestrator or a subagent.
 - **external orchestrator**: A top-level client launched outside Workbench.
 - **managed orchestrator**: A top-level agent launched by the daemon for a [Workbench chat](specs/features/web-workbench/terms.md).
-- **operator**: The person who configures Subfleet, directs managed chats and inspects work through Workbench, the Operator API or the terminal monitor.
+- **operator**: The person who configures Subfleet, directs managed chats and inspects work through Workbench or the Operator HTTP API.
 - **orchestrator**: Owner of delegated conversations and standalone workflow runs. A top-level owner can be external or managed. A delegated session can also own further delegations.
 - **registration**: The MCP client configuration that launches the stdio bridge.
 - **initiator**: The orchestrator or subagent that directly launched a session, including its workflow runs.
@@ -27,5 +27,4 @@
 - **adoption**: Reattaching to a surviving backend process after a daemon restart and continuing observation without resubmitting the prompt.
 - **resumption**: Starting a new backend process for an existing session using its saved backend conversation identifier and launch settings.
 - **poisoned session**: Saved conversation whose native state is permanently corrupted (for example, corrupted thought signature, leaked placeholder model key, or failed agent rebuild) and can no longer accept new turns, requiring a fresh session.
-- **watch**: Interactive terminal UI (`subfleet watch`) that shows workflow progress, sessions and committed event history from the Operator HTTP API.
 - **stdio bridge**: Local proxy command (`subfleet mcp`) that adapts MCP over standard input/output to the daemon's loopback Streamable HTTP `/mcp` endpoint.

@@ -1,4 +1,4 @@
-// Command subfleet runs the local daemon, its MCP stdio bridge, and the watch monitor.
+// Command subfleet runs the local daemon, MCP stdio bridge, and client setup and hook commands.
 package main
 
 import (
@@ -78,8 +78,6 @@ type rootCLI struct {
 	Serve serveCmd `cmd:"" help:"Start the local Subfleet daemon."`
 	// MCP runs the MCP stdio bridge to a running daemon.
 	MCP mcpCmd `cmd:"" help:"Run the MCP stdio bridge to a running daemon."`
-	// Watch monitors project sessions and workflow runs.
-	Watch watchCmd `cmd:"" help:"Monitor project sessions and workflow runs."`
 	// Setup configures an orchestrator client's MCP and hook files.
 	Setup setupCmd `cmd:"" help:"Configure an orchestrator client's MCP and hook files."`
 	// Hook processes one orchestrator client lifecycle hook event.
@@ -129,8 +127,6 @@ func runWithStdin(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			"url_help":              urlFlagDescription,
 			"managed_by_hooks_help": managedByHooksFlagDescription,
 			"hook_managed_help":     hookManagedByHooksFlagDescription,
-			"agent_help":            agentFlagDescription,
-			"list_themes_help":      listThemesDescription,
 			"dry_run_help":          dryRunFlagDescription,
 			"uninstall_help":        uninstallFlagDescription,
 			"config_dir_help":       configDirFlagDescription,

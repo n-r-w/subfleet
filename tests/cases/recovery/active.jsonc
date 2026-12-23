@@ -41,15 +41,10 @@
     {"id":"arguments","kind":"verify","handler":"Verify","request":{"actual":"{{steps.events.response.body.0.payload.args}}","expected":{"orchestrator_token":"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","nested":[{"keep":"case","orchestrator_token":"private","detail":"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}}},
     {"id":"failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.events.response.body.1.payload.text}}","expected":"refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nAGY_RECOVERED_ERROR"}},
     {"id":"success","kind":"verify","handler":"Verify","request":{"actual":"{{steps.events.response.body.3.payload.text}}","expected":"{\"nested\":{\"orchestrator_token\":\"sfo_recovered\"}}"}},
-    // Act by opening and expanding the recovered journal in a real monitor.
-    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.cwd.response.cwd}}","agent":"orchestrator"}},
-    {"id":"room","kind":"action","handler":"ResizeWatchScreen","request":{"columns":220,"rows":48}},
-    {"id":"ready","kind":"await","handler":"CheckWatchScreen","request":{"contains":["subagent_list","refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","fixture answer"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
-    // Assert the expanded failed subagent_list renders the labeled error and result without dumping raw orchestrator_token arguments.
-    {"id":"expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Error:","refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","AGY_RECOVERED_ERROR","sfo_recovered"],"absent":["orchestrator_token:","\"orchestrator_token\": \"private\"","\"detail\": \"sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    {"id":"quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
-    {"id":"exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    // Act: Read the recovered session through the session detail API.
+    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert: The display projection preserves the recovered diagnostic and result without exposing raw call arguments.
+    {"id":"check-detail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response}}","mode":"partial","expected":{"status":200,"body":{"history":[{},{"entry":{"kind":"answer","text":"controlled answer"}},{"entry":{"kind":"subagent","tool_args":{"$absent":true},"subagent":{"op":"subagent_list","state":"failed","error_text":"refused sfo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nAGY_RECOVERED_ERROR"}}},{"entry":{"kind":"tool","tool_name":"read","result":{"$matches":"sfo_recovered"}}},{},{"entry":{"kind":"answer","text":"fixture answer"}}]}}}},
     {"id":"history","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT prompt_number||':'||kind FROM session_events WHERE kind IN ('input_sent','turn_accepted','output','submission_failed','turn_finished') ORDER BY seq"}},
     {"id":"check-history","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response}}","expected":{"values":["1:input_sent","1:turn_accepted","1:output","1:output","1:output","1:output","1:output","1:output","1:output","1:turn_finished"]}}}
   ],

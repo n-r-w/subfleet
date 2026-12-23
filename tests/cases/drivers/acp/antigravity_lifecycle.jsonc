@@ -1,4 +1,4 @@
-// Full Antigravity ACP lifecycle without tmux: probing, auto-update default and override, config reload validation, native _meta append, managed .md, use_agent, normalized tools, steering, interrupt, resume re-application, watch, and Operator HTTP.
+// Full Antigravity ACP lifecycle without tmux: probing, auto-update default and override, config reload validation, native _meta append, managed .md, use_agent, normalized tools, steering, interrupt, resume re-application, and Operator HTTP.
 {
   "name": "ACP Antigravity full lifecycle without tmux",
   "steps": [
@@ -70,17 +70,12 @@
     {"id":"payload-0","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.0.payload}}","expected":{"kind":"tool_call","is_error":false,"tool":"run_command","tool_id":"agy-tc-1","subject":"echo agy-ok","args":{"command":"echo agy-ok","working_dir":"/repo","obsolete":"ACP_OBSOLETE_INPUT"}}}},
     {"id":"payload-1","kind":"verify","handler":"Verify","request":{"actual":"{{steps.history.response.body.1.payload}}","expected":{"kind":"tool_result","tool":"run_command","tool_id":"agy-tc-1","subject":"echo agy-ok","args":{"command":"echo agy-ok","working_dir":"/repo","options":{"orchestrator_token":"sfo_acp_owner"}},"is_error":false,"text":"{\"content\":[],\"exit_code\":0,\"isError\":true,\"output\":\"agy-ok\"}"}}},
 
-    // Act: Render Antigravity ACP session through real watch TUI and inspect Operator HTTP API.
+    // Act: Read the saved launch and transcript from the Operator and Web APIs.
     {"id":"http-sessions","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["{{steps.wd-life.response.cwd}}"]}}},
     {"id":"check-http-sessions","kind":"verify","handler":"Verify","request":{"actual":"{{steps.http-sessions.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","model":"agy-model-1","thinking":"high","response":"agy: hello agy"}]}}}},
-    {"id":"watch-open","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.wd-life.response.cwd}}","agent":"orchestrator"}},
-    {"id":"watch-check","kind":"await","handler":"CheckWatchScreen","request":{"contains":["[agy-model-1-high]","run_command · echo agy-ok","agy: hello agy"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    // Act: Expand the saved tool rows and verify final arguments and results together.
-    {"id":"expand","kind":"action","handler":"KeyWatchScreen","request":{"key":"p"}},
-    // Assert the replay displays the final input, excluding obsolete input and opaque token fields.
-    {"id":"expanded","kind":"await","handler":"CheckWatchScreen","request":{"contains":["working_dir","/repo","agy-ok"],"absent":["commandLine","Cwd","orchestrator_token","sfo_acp_owner","ACP_OBSOLETE_INPUT"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    {"id":"watch-quit","kind":"action","handler":"KeyWatchScreen","request":{"key":"q"}},
-    {"id":"watch-exit","kind":"await","handler":"CheckWatchExit","request":{},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert: The detail projects only current displayable inputs and preserves the command output.
+    {"id":"check-detail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response}}","mode":"partial","expected":{"status":200,"body":{"session":{"model":"agy-model-1","thinking":"high","response":"agy: hello agy"},"history":[{},{},{},{"entry":{"kind":"tool","tool_name":"run_command","subject":"echo agy-ok","tool_args":[{"key":"command","value":"echo agy-ok"},{"key":"options","value":"{}"},{"key":"working_dir","value":"/repo"}],"result":{"$matches":"agy-ok"}}},{"entry":{"kind":"answer","text":"agy: hello agy"}}]}}}},
 
     // Act: Run restricted role (tools -> managed subfleet-acp-restricted-*.md, no _meta double-delivery).
     {"id":"start-restrict","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.init.response.structured.orchestrator_token}}","subagent":"restricted","cwd":"{{steps.wd-restrict.response.cwd}}","description":"restrict","prompt":"check tools"}}},

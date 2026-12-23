@@ -1,14 +1,12 @@
-// Watch follows commitments from a real private daemon while the same binary delegates through MCP stdio.
+// Keep Pi tool results paired and precise in storage, raw history, and the Web transcript.
 {
-  "name": "Watch follows a private project after role removal",
+  "name": "Pi preserves tool history and can continue after role removal",
   "steps": [
-    // Arrange a private Pi protocol peer, a named agent, and two unrelated directories.
+    // Arrange a private Pi protocol peer, and two unrelated directories.
     {"id":"config","kind":"prepare","handler":"Prepare","request":{"fixture":"pi"}},
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"project","kind":"prepare","handler":"PiGate","request":{"before_ack":"control-distinct-answer"}},
     {"id":"outside","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
-    {"id":"checkout","kind":"prepare","handler":"PrepareWatchCheckout","request":{"root":"{{steps.project.response.cwd}}"}},
-    {"id":"alias","kind":"prepare","handler":"LinkWorkspace","request":{"target":"{{steps.checkout.response.cwd}}"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     // Act by connecting over MCP stdio and recording one completed turn in each directory.
     {"id":"stdio","kind":"action","handler":"ConnectStdioMCP","request":{"client":"owner"}},
@@ -16,13 +14,13 @@
     {"id":"recorded","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","prompt":"RECORDED_QUESTION","description":"project session"}}},
     {"id":"foreign","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.outside.response.cwd}}","prompt":"FOREIGN_MARKER","description":"foreign session"}}},
     {"id":"settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.recorded.response.structured.session_id}}"],"timeout_seconds":2}}},
-    // Assert that both fixtures produced committed answers before the monitor opens.
+    // Assert that both fixtures produced committed answers before reading history.
     {"id":"project-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.settled.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"ARCHIVED_REPLY"}]}}}},
     {"id":"outside-settled","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["{{steps.foreign.response.structured.session_id}}"],"timeout_seconds":2}}},
     {"id":"check-outside-settled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.outside-settled.response}}","mode":"partial","expected":{"is_error":false,"structured":{"results":[{"outcome":"completed","response":"FOREIGN_MARKER"}]}}}},
     // Assert the stored JSON numbers directly because decoding the response into floats can hide rounding.
     {"id":"stored-options","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT (payload_json -> '$.tool_args.options.revision') || ':' || (payload_json -> '$.tool_args.options.tags[2]') FROM session_events WHERE session_id='sf-1' AND seq=6","expected":{"values":["9007199254740993:0.1234567890123456789"]}}},
-    // Act by reading the committed project history as the same observer who will open watch.
+    // Act by reading the committed project history through the raw Operator API.
     {"id":"journal","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","raw_query":"agent=orchestrator"}},
     // Assert the two calls and out-of-order results retain their independent IDs and statuses.
     {"id":"journal-tools","kind":"verify","handler":"Verify","request":{"actual":"{{steps.journal.response.body}}","expected":[
@@ -42,67 +40,20 @@
     // Assert the two Workbench tool rows use clean results while their raw evidence remains above.
     {"id":"web-success","kind":"verify","handler":"Verify","request":{"actual":"{{steps.web-transcript.response.body.history.2.entry}}","mode":"partial","expected":{"tool_name":"InspectNotes","tool_state":"succeeded","result":"PI_SUCCESS"}}},
     {"id":"web-failure","kind":"verify","handler":"Verify","request":{"actual":"{{steps.web-transcript.response.body.history.3.entry}}","mode":"partial","expected":{"tool_name":"CheckReport","tool_state":"failed","result":"PI_ERROR\nPI_ERROR_DETAIL"}}},
-    // Act by opening watch through an alias of a nested directory in the project's checkout.
-    {"id":"watch","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"orchestrator"}},
-    {"id":"replay","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY","observe":["ARCHIVED_REPLY","project session","foreign session","FOREIGN_MARKER","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","×  InspectNotes failed","✓  CheckReport","×  Tool failed","RECORDED_QUESTION","printf archived","notes/report.md","REPLAY_MCP_DETAIL"]}},
-    // Assert that the accumulated PTY output through the replay answer contains the prompt body
-    // separately from its heading, with the correct tool labels and no unrelated project markers.
-    {"id":"replay-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.replay.response}}","expected":{"seen":["ARCHIVED_REPLY","project session","Prompt · Turn 1","✓  InspectNotes","×  CheckReport failed","RECORDED_QUESTION","printf archived","notes/report.md"]}}},
-    // Act by expanding both replayed calls before the first tool ID is reused.
-    {"id":"details","kind":"action","handler":"ReadWatch","request":{"key":"p","until":"PI_SUCCESS","observe":["PI_SUCCESS","sfo_pi_owner","PI_ERROR_DETAIL","\"revision\": 9007199254740993","0.1234567890123456789"]}},
-    // Assert clean result data stays attached to the original calls; raw details belong to the Operator response.
-    {"id":"details-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.details.response}}","expected":{"seen":["PI_SUCCESS","PI_ERROR_DETAIL","\"revision\": 9007199254740993","0.1234567890123456789"]}}},
-    // Act by returning to the folded view.
-    {"id":"fold","kind":"action","handler":"ReadWatch","request":{"key":"p","until":"printf archived"}},
-    // Act by sending another turn while watch is already following the open stream.
+    // Act by sending and settling a follow-up after the transcript inspection.
     {"id":"follow-up","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"{{steps.recorded.response.structured.session_id}}","message":"LIVE_MARKER"}}},
-    {"id":"live","kind":"action","handler":"ReadWatch","request":{"until":"ANSWER-LIVE_MARKER","observe":["ANSWER-LIVE_MARKER","FOREIGN_MARKER","✓  read","notes/live.md","LIVE_FILE_DETAIL"]}},
-    // Assert that the live answer, not just its submitted prompt, arrives without unrelated history.
-    {"id":"live-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.live.response}}","expected":{"seen":["ANSWER-LIVE_MARKER","✓  read","notes/live.md"]}}},
-    // Act by expanding the same monitor after the successful live call with a reused native ID.
-    {"id":"expand","kind":"action","handler":"ReadWatch","request":{"key":"p","until":"path: notes/live.md","observe":["label: LIVE_FILE_DETAIL","offset: 12","path: notes/live.md"]}},
-    // Assert the live call retains its full supplied arguments after its result.
-    {"id":"expanded-file","kind":"verify","handler":"Verify","request":{"actual":"{{steps.expand.response}}","expected":{"seen":["label: LIVE_FILE_DETAIL","offset: 12","path: notes/live.md"]}}},
-    // Act by switching to native terminal selection, then back to mouse navigation.
-    {"id":"select-text","kind":"action","handler":"ReadWatch","request":{"key":"m","until":"Drag to select"}},
-    // Assert that watch stays in the alternate screen but releases both mouse modes.
-    {"id":"selection-modes","kind":"await","handler":"CheckWatchModes","request":{"mouse":false},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
-    {"id":"navigate","kind":"action","handler":"ReadWatch","request":{"key":"m","until":"m select text"}},
-    // Assert that returning to navigation re-enables reporting before the policy check.
-    {"id":"navigation-modes","kind":"await","handler":"CheckWatchModes","request":{"mouse":true},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by reading the live answer before sending another prompt to this session.
     {"id":"deliver-live","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
-    // Assert that watch observation did not consume the MCP result.
+    // Assert that the follow-up settled with its own answer.
     {"id":"check-deliver-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.deliver-live.response}}","expected":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-LIVE_MARKER"}]}}}},
-    // Act by removing the role and reloading the same daemon while its read is open.
+    // Act by removing the role and reloading the same daemon.
     {"id":"remove","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"  worker: {backend: fixture, description: Test role}\norchestrator: {agents: [worker]}\n","to":""}},
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"again","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"POST_REMOVAL"}}},
-    {"id":"retained","kind":"action","handler":"ReadWatch","request":{"until":"ANSWER-POST_REMOVAL","observe":["ANSWER-POST_REMOVAL","FOREIGN_MARKER"]}},
-    // Assert that the reload succeeded and the PTY output includes the follow-up answer.
+    // Assert the reload applied, then wait on the existing session.
     {"id":"reload-applied","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reload.response}}","expected":{"status":200,"body":{"applied":true},"media_type":"application/json","session_id":""}}},
-    {"id":"retained-access","kind":"verify","handler":"Verify","request":{"actual":"{{steps.retained.response}}","expected":{"seen":["ANSWER-POST_REMOVAL"]}}},
-    // Act by quitting with q. Assert clean exit and restoration on the same, still-open PTY.
-    {"id":"quit","kind":"action","handler":"CloseWatch","request":{}},
-    {"id":"clean-exit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.quit.response}}","expected":{"clean_exit":true,"terminal_restored":true}}},
-    // Arrange a fresh PTY for each client-directed signal without changing the daemon or closing a PTY to send the signal.
-    {"id":"open-int","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"orchestrator"}},
-    {"id":"ready-int","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY"}},
-    // Act with SIGINT and assert that terminal state is restored before the PTY closes.
-    {"id":"interrupt","kind":"action","handler":"CloseWatch","request":{"signal":"INT"}},
-    {"id":"restored-int","kind":"verify","handler":"Verify","request":{"actual":"{{steps.interrupt.response}}","expected":{"clean_exit":true,"terminal_restored":true}}},
-    {"id":"open-term","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"orchestrator"}},
-    {"id":"ready-term","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY"}},
-    // Act with SIGTERM and assert the same restoration.
-    {"id":"terminate","kind":"action","handler":"CloseWatch","request":{"signal":"TERM"}},
-    {"id":"restored-term","kind":"verify","handler":"Verify","request":{"actual":"{{steps.terminate.response}}","expected":{"clean_exit":true,"terminal_restored":true}}},
-    {"id":"open-hup","kind":"action","handler":"OpenWatch","request":{"cwd":"{{steps.alias.response.cwd}}","agent":"orchestrator"}},
-    {"id":"ready-hup","kind":"action","handler":"ReadWatch","request":{"until":"ARCHIVED_REPLY"}},
-    // Act with SIGHUP and assert the same restoration, without simulating terminal loss.
-    {"id":"hangup-signal","kind":"action","handler":"CloseWatch","request":{"signal":"HUP"}},
-    {"id":"restored-hup","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hangup-signal.response}}","expected":{"clean_exit":true,"terminal_restored":true}}},
-    {"id":"health","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/health"}}
+    {"id":"after-removal","kind":"action","handler":"CallMCP","request":{"client":"owner","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}}
   ],
-  // Assert that the daemon still serves health after its watch client exits.
-  "assert":{"code":"OK","response_from_step":"health","response_mode":"partial","response":{"status":200,"body":{"ok":true}}}
+  // Assert the existing session can still complete new work after role removal.
+  "assert":{"code":"OK","response_from_step":"after-removal","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"ANSWER-POST_REMOVAL"}]}}}
 }

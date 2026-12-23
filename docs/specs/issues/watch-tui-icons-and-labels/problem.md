@@ -2,7 +2,7 @@
 
 [Issue register](../issues.md)
 
-**Status:** Canceled — `subfleet watch` is scheduled for removal in [`RM27`](../../../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor).
+**Status:** Canceled — `subfleet watch` was removed in [`RM27`](../../../roadmap.md#rm27implemented-remove-subfleet-watch-sfw-terminal-monitor).
 
 ## Key definitions and abbreviations
 

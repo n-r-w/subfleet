@@ -24,6 +24,11 @@
     {"id": "operator-list", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions"}},
     // Assert that Operator shows the original write fault without a committed failure object or owner token.
     {"id": "check-operator", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.operator-list.response}}", "mode": "partial", "expected": {"status": 200, "media_type": "application/json", "body": {"sessions": [{"id": "sf-1", "orchestrator_id": "orch-1", "model": {"$absent": true}, "status": "error", "outcome": "failed", "write_fault": {"code": "storage_write_failed", "message": {"$matches": "fixture write fault!"}}, "failure": {"$absent": true}, "orchestrator_token": {"$absent": true}}]}}}},
+    // Act by reading the same fault through the Web session detail endpoint.
+    {"id":"failed-detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert the original cause overlays the committed history without creating a terminal event.
+    {"id":"check-failed-detail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.failed-detail.response}}","mode":"partial","expected":{"status":200,"body":{"session":{"has_write_fault":true,"write_fault":{"code":"storage_write_failed","message":{"$matches":"fixture write fault!"}}}}}}},
+    {"id":"committed-events","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT kind FROM session_events WHERE session_id='sf-1' AND kind IN ('turn_accepted','turn_finished') ORDER BY seq","expected":{"values":["turn_accepted"]}}},
     {"id": "committed-results", "kind": "verify", "handler": "ReadSQLite", "request": {"sql": "SELECT outcome FROM turn_results"}},
     // Assert that no turn result was committed.
     {"id": "check-committed-results", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.committed-results.response}}", "expected": {"values": []}}},

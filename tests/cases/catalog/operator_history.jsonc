@@ -25,6 +25,20 @@
     {"id": "check-overflow-sequence", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.overflow-sequence.response}}", "expected": {"status": 400, "media_type": "application/json", "session_id": "", "body": {"error": {"$matches": "Last-Event-ID.*9223372036854775808.*value out of range"}}}}},
     {"id": "foreign-origin", "kind": "action", "handler": "HTTP", "request": {"method": "GET", "path": "/api/v1/sessions/sf-2/events", "headers": {"Origin": "http://other.example"}}},
     {"id": "check-foreign-origin", "kind": "verify", "handler": "Verify", "request": {"actual": "{{steps.foreign-origin.response}}", "mode": "partial", "expected": {"status": 403, "media_type": "text/plain"}}},
+    // Act with malformed Accept quality or multiple values for a single scope or cursor selector.
+    {"id":"invalid-accept","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","headers":{"Accept":"text/event-stream; q=2"}}},
+    // Assert each request fails before starting history transfer.
+    {"id":"check-invalid-accept","kind":"verify","handler":"Verify","request":{"actual":"{{steps.invalid-accept.response}}","mode":"partial","expected":{"status":406,"media_type":"application/json","body":{"error":{"$not_empty":true}}}}},
+    {"id":"ambiguous-project","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","query":{"project":["/first","/second"]}}},
+    {"id":"check-ambiguous-project","kind":"verify","handler":"Verify","request":{"actual":"{{steps.ambiguous-project.response}}","mode":"partial","expected":{"status":400,"media_type":"application/json","body":{"error":{"$matches":"project"}}}}},
+    {"id":"ambiguous-git-scope","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","query":{"git_common_dir":["/first","/second"]}}},
+    {"id":"check-ambiguous-git-scope","kind":"verify","handler":"Verify","request":{"actual":"{{steps.ambiguous-git-scope.response}}","mode":"partial","expected":{"status":400,"media_type":"application/json","body":{"error":{"$matches":"git_common_dir"}}}}},
+    {"id":"ambiguous-cursor","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2/events","query":{"after_seq":["1","2"]}}},
+    {"id":"check-ambiguous-cursor","kind":"verify","handler":"Verify","request":{"actual":"{{steps.ambiguous-cursor.response}}","mode":"partial","expected":{"status":400,"media_type":"application/json","body":{"error":{"$matches":"after_seq"}}}}},
+    // Act with a project selector that does not resolve to a directory.
+    {"id":"missing-project","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","query":{"project":["relative-project"]}}},
+    // Assert a rejected selector produces a bad-request diagnostic, not an empty listing.
+    {"id":"check-missing-project","kind":"verify","handler":"Verify","request":{"actual":"{{steps.missing-project.response}}","mode":"partial","expected":{"status":400,"body":{"error":{"$not_empty":true}}}}},
     // Act by requesting SSE headers without a body.
     {"id": "head", "kind": "action", "handler": "HTTP", "request": {"method": "HEAD", "path": "/api/v1/sessions/sf-2/events", "headers": {"Accept": "text/event-stream"}}},
     // Assert that HEAD returns the SSE media type and an empty body.
@@ -49,7 +63,19 @@
       {"id":"4","data":"{{steps.presence-snapshot.response.body.1}}"},
       {"id":"5","data":"{{steps.presence-snapshot.response.body.2}}"},
       {"id":"6","data":"{{steps.presence-snapshot.response.body.3}}"}
-    ]}}}
+    ]}}},
+    // Arrange a damaged stored event after closing the live replay.
+    {"id":"disconnect","kind":"prepare","handler":"DisconnectHistory","request":{"name":"presence"}},
+    {"id":"bad-record","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE session_events SET payload_json='[]' WHERE session_id='sf-2' AND seq=2"}},
+    // Act by opening the session detail through the Web API.
+    {"id":"bad-detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-2"}},
+    // Assert a broken transcript fails with the session and sequence instead of silently omitting the event.
+    {"id":"check-bad-detail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.bad-detail.response}}","mode":"partial","expected":{"status":500,"body":{"error":{"$matches":"decode history.*sf-2.*sequence 2"}}}}},
+    // Act by reading the raw session summary with a damaged persisted failure record.
+    {"id":"bad-failure","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE turn_results SET failure_json='[]' WHERE session_id='sf-2' AND prompt_number=1"}},
+    {"id":"bad-view","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions","raw_query":"agent=limited"}},
+    // Assert the read reports the original decode failure instead of replacing it with an empty summary.
+    {"id":"check-bad-view","kind":"verify","handler":"Verify","request":{"actual":"{{steps.bad-view.response}}","mode":"partial","expected":{"status":500,"body":{"error":{"$matches":"decode session sf-2 failure"}}}}}
   ],
   // Assert that the NDJSON response contains only the second event with its original failure detail.
   "assert": {"code": "OK", "response_from_step": "resume", "response": {"status": 200, "media_type": "application/x-ndjson", "transfer_encoding": ["chunked"], "session_id": "", "body": [{"session_id": "sf-2", "seq": 2, "prompt_number": 1, "kind": "turn_finished", "created_at": {"$same_instant": "1970-01-01T00:00:00.002Z"}, "payload": {"outcome": "failed", "detail": "original: detail!\nsecond line"}}]}}

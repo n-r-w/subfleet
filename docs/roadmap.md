@@ -1,7 +1,7 @@
 # Subfleet roadmap
 
 ## RM01[implemented]: Portable MCP workflows
-Agents can start workflows manually or by assignment. Operators can follow active and recently closed runs, browse recent workflow errors and inspect session write failures in the Operator API and [`sfw`](operation.md#monitor-sessions-and-workflows), even when the catalog is disabled.
+Agents can start workflows manually or by assignment. Operators can follow active and recently closed runs, browse recent workflow errors and inspect session write failures in [Web Workbench](operation.md) or the [Operator HTTP API](operation.md#inspect-work-over-http), even when the catalog is disabled.
 
 ## RM02[implemented]: External clients share standalone runs
 [One MCP registration for external and delegated work](specs/features/workflows/prd.md). External clients share standalone runs. Each delegated CLI must forward its own session ID to the stdio bridge, including on resume. See [client setup](../README.md#connect-to-an-mcp-client).
@@ -60,7 +60,7 @@ Archive and restore managed chats, external sessions, or entire projects. The re
 
 Add end-to-end `itestkit` coverage in `tests/` for Web Workbench and managed chats (`/api/v1/web/...` endpoints, chat lifecycle, resume and provisional-session recovery, retained-handle `Stop`, steering, controls, and attachments across managed drivers), and close remaining end-to-end fixture gaps in `tests/cases/mcp/` (`ToolAnnotations` in `initialization.jsonc`) and `tests/cases/drivers/acp/` (Antigravity empty model-catalog retries on default-model launch and `session/resume`, and non-poisoning `MODEL_PLACEHOLDER_*` recovery).
 
-**Ordering:** Run after [`RM27`](#rm27planned-remove-subfleet-watch-sfw-terminal-monitor) so watch test suites and watch-only endpoints are removed before expanding E2E coverage.
+**Ordering:** Run after [`RM27`](#rm27implemented-remove-subfleet-watch-sfw-terminal-monitor) to expand E2E coverage from the retained HTTP and MCP surfaces.
 
 ## RM17[planned]: Web frontend structural and test refactoring
 
@@ -127,16 +127,12 @@ Consolidate and clarify internal boundaries left after `RM12` while preserving e
 
 **Overlap:** Do not run in parallel with [`RM20`](#rm20planned-web-workbench-launch-model-controls-starting-state-continuity-per-orchestrator-defaults-catalog-refresh-and-workflow-descriptions) (shared managed execution and driver files); sequence them explicitly.
 
-## RM27[planned]: Remove `subfleet watch` (`sfw`) terminal monitor
+## RM27[implemented]: Remove `subfleet watch` (`sfw`) terminal monitor
 
-Remove the standalone `subfleet watch` terminal monitor now that Web Workbench covers live session, transcript, workflow, and error monitoring:
-1. Delete the CLI command and launcher (`cmd/subfleet/watch.go`, `scripts/sfw`, and `sfw` install step in `Taskfile.yml`), watch packages (`internal/controller/watch/`, `internal/usecase/watch/`, `internal/config/watch/`, `internal/infra/operatorclient/`, `internal/infra/projectdir/watch/`), and `tests/cases/watch/`.
-2. Remove the TUI-only Go dependencies (`charm.land/bubbletea/v2`, `charm.land/glamour/v2`, and any now-unused transitive packages).
-3. Migrate affected driver and recovery end-to-end assertions in `tests/cases/drivers/` and `tests/cases/recovery/` to query the Operator HTTP API directly.
-4. Audit Operator HTTP endpoints and remove any watch-only endpoints no longer used by Web Workbench, CLI commands, or E2E tests.
-5. Update user and developer documentation to drop `subfleet watch` / `sfw` references and point monitoring instructions to Web Workbench. (Supersedes [ISS.44](specs/issues/watch-tui-icons-and-labels/problem.md) and Section 6 of [ISS.43](specs/issues/web-ui-time-and-metadata-consistency/solution.md#6-subfleet-watch-tui-unification-omitted).)
+Web Workbench replaces the retired terminal monitor for live sessions, transcripts, workflow progress, and errors. The CLI command, launcher, monitor-only packages, and dependencies were removed. Driver, recovery, and workflow end-to-end cases now use the public HTTP APIs instead of the terminal harness. The raw Operator HTTP endpoints remain available for local inspection and continue to be exercised by end-to-end tests.
 
-**Ordering:** Recommended before [`RM16`](#rm16planned-end-to-end-integration-test-coverage-for-web-workbench-and-mcpacp-gaps) so watch tests and watch-only endpoints are removed first.
+This supersedes [ISS.44](specs/issues/watch-tui-icons-and-labels/problem.md) and Section 6 of [ISS.43](specs/issues/web-ui-time-and-metadata-consistency/solution.md#6-subfleet-watch-tui-unification-omitted).
+
 
 ## RM29[planned]: History-wide consistent stream scrollbar and scrubber
 

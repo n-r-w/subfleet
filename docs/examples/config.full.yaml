@@ -34,12 +34,6 @@ server:
   # Number of rotated logs to retain besides the active log. Positive integer; default: 3. Restart to change.
   log_max_archives: 3
 
-# Optional. Terminal monitor (sfw) only. Reopen sfw after changes; no daemon reload is needed.
-terminal_monitor:
-  # Color theme for the terminal interface and Markdown rendering.
-  # Default: terminal. Run sfw --list-themes for available themes.
-  theme: terminal
-
 # Name each CLI installation here. Several roles may use the same installation.
 backends:
   pi:

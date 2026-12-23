@@ -133,7 +133,7 @@ tasks:
         systemctl --user restart subfleet.service && systemctl --user is-active subfleet.service
 
   build:
-    desc: "Build subfleet and install the sfw launcher alongside it"
+    desc: "Build subfleet"
     cmds:
       - task: build-web
       - mkdir -p '{{default "bin" .BUILD_ROOT}}'
@@ -150,7 +150,6 @@ tasks:
         else
           go build -o '{{default "bin" .BUILD_ROOT}}/subfleet' ./cmd/subfleet
         fi
-      - install -m 755 scripts/sfw '{{default "bin" .BUILD_ROOT}}/sfw'
 
   # check runs every test once with the race detector and coverage collection, and then checks the coverage threshold.
   check:

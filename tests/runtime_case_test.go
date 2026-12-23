@@ -21,7 +21,6 @@ import (
 	"github.com/n-r-w/subfleet/tests/internal/harness"
 	"github.com/n-r-w/subfleet/tests/internal/mcp"
 	"github.com/n-r-w/subfleet/tests/internal/operator"
-	"github.com/n-r-w/subfleet/tests/internal/watch"
 )
 
 // fixtureConfigs contains configurations for test-owned executables.
@@ -41,8 +40,6 @@ type runtimeCase struct {
 	daemon      *harness.Daemon
 	clients     *mcp.Clients
 	streams     *operator.Streams
-	watch       *watch.Terminal
-	screen      watch.Screen
 	catalog     *catalog.Fixture
 	pi          *pi.Fixture
 	codex       *codex.Fixture
@@ -62,8 +59,6 @@ func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
 		daemon:      harness.New(t, dir, binary),
 		clients:     mcp.New(t),
 		streams:     operator.NewStreams(),
-		watch:       nil,
-		screen:      watch.Screen{},
 		catalog:     catalog.New(t, dir),
 		pi:          pi.New(t, dir, binary != ""),
 		codex:       codex.New(t, dir),
@@ -74,7 +69,7 @@ func newRuntimeCase(t *testing.T, binary string) *runtimeCase {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), harness.Timeout)
 		defer cancel()
 		defer h.clients.Close()
-		require.NoError(t, errors.Join(h.watch.Close(), h.screen.Close(ctx), h.streams.Close(), h.daemon.Drain(ctx)))
+		require.NoError(t, errors.Join(h.streams.Close(), h.daemon.Drain(ctx)))
 	})
 	return h
 }

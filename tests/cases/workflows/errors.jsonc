@@ -9,8 +9,8 @@
     {"id":"cfg","kind":"prepare","handler":"Prepare","request":{"yaml":"server: {port: 0, state_dir: state}\nworkflows_dir: flows\norchestrator: {workflows: '*'}\n"}},
     {"id":"peer","kind":"prepare","handler":"PreparePi","request":{}},
     {"id":"workspace","kind":"prepare","handler":"PiGate","request":{"before_ack":"control"}},
-    {"id":"checkout","kind":"prepare","handler":"PrepareWatchCheckout","request":{"root":"{{steps.workspace.response.cwd}}"}},
-    {"id":"linked","kind":"prepare","handler":"AddWatchWorktree","request":{"root":"{{steps.workspace.response.cwd}}","before_ack":"control"}},
+    {"id":"checkout","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.workspace.response.cwd}}"}},
+    {"id":"linked","kind":"prepare","handler":"AddGitWorktree","request":{"root":"{{steps.workspace.response.cwd}}","before_ack":"control"}},
     {"id":"start","kind":"prepare","handler":"Start","request":{}},
     {"id":"connect-host","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"orchestrator"}},
     {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"orchestrator","tool":"init","arguments":{}}},
@@ -81,7 +81,7 @@
     {"id":"check-visible","kind":"verify","handler":"Verify","request":{"actual":"{{steps.visible.response}}","expected":{"status":200,"body":{"errors":[{"initiator":"orchestrator","run_id":"{{steps.activate.response.structured.run_id}}","physical_cwd":"{{steps.linked.response.cwd}}","message":{"$matches":"commit SQLite write.*FOREIGN KEY constraint failed"},"operation":"save","occurred_at":{"$rfc3339":true}},{"initiator":"orchestrator","run_id":{"$not_empty":true},"physical_cwd":"{{steps.linked.response.cwd}}","message":{"$matches":"insert workflow run: .*no such table: workflow_runs"},"operation":"activate","occurred_at":{"$rfc3339":true}},{"operation":"find","initiator":"orchestrator","physical_cwd":"{{steps.linked.response.cwd}}","message":{"$matches":"find workflow runs: .*no such table: workflow_runs"},"occurred_at":{"$rfc3339":true}}]},"media_type":"application/json","session_id":""}}},
     // Act and assert: another repository, a sibling project or a different initiator excludes both failures.
     {"id":"elsewhere","kind":"prepare","handler":"PiGate","request":{}},
-    {"id":"second-repo","kind":"prepare","handler":"PrepareWatchCheckout","request":{"root":"{{steps.elsewhere.response.cwd}}"}},
+    {"id":"second-repo","kind":"prepare","handler":"PrepareGitCheckout","request":{"root":"{{steps.elsewhere.response.cwd}}"}},
     {"id":"different-repo","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","query":{"agent":["orchestrator"],"project":["{{steps.linked.response.cwd}}"],"git_common_dir":["{{steps.second-repo.response.git_common_dir}}"]}}},
     {"id":"check-different-repo","kind":"verify","handler":"Verify","request":{"actual":"{{steps.different-repo.response}}","expected":{"status":200,"body":{"errors":[]},"media_type":"application/json","session_id":""}}},
     {"id":"outside","kind":"action","handler":"HTTP","request":{"path":"/api/v1/workflow-errors","method":"GET","query":{"agent":["orchestrator"],"project":["{{steps.workspace.response.cwd}}"],"git_common_dir":["{{steps.git.response.values.0}}"]}}},
@@ -117,7 +117,7 @@
     {"id":"winner","kind":"action","handler":"CallMCP","request":{"client":"fresh","tool":"workflow_inspect","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","run_id":"{{steps.activate.response.structured.run_id}}"}}},
     {"id":"check-winner","kind":"verify","handler":"Verify","request":{"actual":"{{steps.winner.response}}","expected":{"is_error":false,"structured":{"status":"replaced","successor_id":{"$not_empty":true},"revision":2}},"mode":"partial"}},
     // Act and assert: workflow_find without cwd still finds the successor after removing the original worktree.
-    {"id":"delete-tree","kind":"action","handler":"RemoveWatchWorktree","request":{"root":"{{steps.workspace.response.cwd}}","cwd":"{{steps.linked.response.cwd}}"}},
+    {"id":"delete-tree","kind":"action","handler":"RemoveGitWorktree","request":{"root":"{{steps.workspace.response.cwd}}","cwd":"{{steps.linked.response.cwd}}"}},
     {"id":"lost-cwd","kind":"action","handler":"CallMCP","request":{"client":"fresh","tool":"workflow_find","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}"}}},
     {"id":"check-lost-cwd","kind":"verify","handler":"Verify","request":{"actual":"{{steps.lost-cwd.response}}","expected":{"is_error":false,"structured":{"runs":[{"run_id":"{{steps.winner.response.structured.successor_id}}","workflow_id":"other","description":"Worktree task"}]}},"mode":"partial"}},
     // Assert unfiltered diagnostics include the unattributed failure, without an invented owner.

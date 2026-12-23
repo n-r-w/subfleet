@@ -43,9 +43,10 @@
     {"id":"reopened","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions"}},
     // Assert that the selected name and original model remain available with no attached runtime.
     {"id":"check-reopened","kind":"verify","handler":"Verify","request":{"actual":"{{steps.reopened.response}}","mode":"partial","expected":{"status":200,"body":{"sessions":[{"id":"sf-1","agent":"worker","backend_agent":"subfleet-manual-deadbeef","model":"fixture-model","thinking":"high","has_runtime":false,"failure":{"message":{"$matches":"exit.*42"}}}]}}}},
-    {"id":"watch","kind":"action","handler":"OpenWatchScreen","request":{"cwd":"{{steps.project.response.cwd}}","agent":"orchestrator"}},
-    {"id":"wide","kind":"action","handler":"ResizeWatchScreen","request":{"columns":165,"rows":42}},
-    {"id":"named-frame","kind":"await","handler":"CheckWatchScreen","request":{"heading":"orch-1: sf-1 · worker · fixture [subfleet-manual-deadbeef, fixture-model-high] · error","description":"project","contains":["[FOLLOW]"],"absent":["Replacement"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":120}},
+    // Act: Read the reopened session detail.
+    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
+    // Assert: The saved error state, description, and launch settings are available without a runtime.
+    {"id":"check-detail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response}}","mode":"partial","expected":{"status":200,"body":{"session":{"id":"sf-1","agent":"worker","backend":"fixture","status":"error","description":"project","model":"fixture-model","thinking":"high","has_runtime":false}}}}},
     {"id":"launches","kind":"verify","handler":"AntigravityLaunchAudit","request":{"cwd":"{{steps.project.response.cwd}}"}},
     {"id":"check-launches","kind":"verify","handler":"Verify","request":{"actual":"{{steps.launches.response}}","expected":{"attempts":1,"peer_started":true}}}
   ],

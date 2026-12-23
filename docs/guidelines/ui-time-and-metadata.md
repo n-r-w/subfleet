@@ -1,11 +1,10 @@
 # UI Date, Time, Duration, Icons, Status, and Entity Metadata Guidelines
 
-This guideline defines the single canonical convention for formatting dates, times, durations, entity icons, lifecycle statuses, session boundaries, event row grammar, disclosure rows, and compact entity metadata across Subfleet's human-facing interfaces (Web Workbench and `subfleet watch` TUI).
+This guideline defines the single canonical convention for formatting dates, times, durations, entity icons, lifecycle statuses, session boundaries, event row grammar, disclosure rows, and compact entity metadata in Web Workbench.
 
 ## 1. Single Source of Truth
 
 - **Web UI**: All date, time, and duration formatting must live in one dedicated module (`web/src/utils/time.ts`). Components and hooks must never call `toLocaleString`, `toLocaleDateString`, `toLocaleTimeString`, or hand-assemble elapsed-time strings directly. A unit test guards `web/src/` against direct `toLocale*` calls outside `web/src/utils/time.ts`.
-- **TUI (`subfleet watch`)**: Deprecated and scheduled for removal in [`RM27`](../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor); Web Workbench is the active human-facing surface. Until removal, any remaining TUI timestamp formatting follows the same atomic formats.
 - **Locale independence**: Visible UI dates and times use fixed English short month names and 24-hour clocks rather than the host or browser locale, so formatting stays consistent across machines and tests.
 
 ## 2. Canonical Atomic Formats

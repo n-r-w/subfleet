@@ -9,6 +9,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
@@ -74,6 +75,32 @@ func TestWorkflowMultiPatchSuppressesToolAndAppendsCard(t *testing.T) {
 	require.Equal(t, StatusInfo, res.Patches[1].Entry.Status)
 	require.False(t, res.Patches[1].Entry.Hidden)
 	require.Greater(t, p.ReflowRevision(), reflowBefore)
+}
+
+// TestVerifiedDelegationReplacementMakesObservationVisible restores a native call when its journal evidence is removed.
+func TestVerifiedDelegationReplacementMakesObservationVisible(t *testing.T) {
+	t.Parallel()
+	// Arrange a successful native send and one journaled send for the same prompt and target.
+	var p Projector
+	p.Apply(makeToolEvent(1, 1, execution.ToolResult, delegation.Send, "native-send", "", "{}",
+		map[string]any{"session_id": "sf-2"}, mo.Some(false)))
+	var action delegation.Action
+	action.Tool = delegation.Send
+	action.CallerPrompt = mo.Some(int64(1))
+	action.TargetLocalID = mo.Some("sf-2")
+	hidden := p.SetVerifiedActions([]delegation.Action{action})
+	require.Len(t, hidden, 1)
+	require.True(t, hidden[0].Entry.Hidden)
+
+	// Act by replacing the verified action set with an empty one.
+	visible := p.SetVerifiedActions(nil)
+
+	// Assert the same call is made visible again without appending a duplicate row.
+	require.Len(t, visible, 1)
+	require.Equal(t, PatchUpdate, visible[0].Op)
+	require.Equal(t, hidden[0].Entry.Index, visible[0].Entry.Index)
+	require.False(t, visible[0].Entry.Hidden)
+	require.Len(t, p.Entries(), 1)
 }
 
 // TestOrphanWorkflowToolResultEmitsSingleHiddenPatch checks a suppressed orphan tool emits one hidden patch.

@@ -3,6 +3,7 @@
 package subfleetmcp
 
 import (
+	"encoding/json/jsontext"
 	"slices"
 	"testing"
 
@@ -145,6 +146,62 @@ func TestParseWorkflowCollections(t *testing.T) {
 		runs.Runs,
 	)
 	require.Equal(t, []WorkflowCallDefinition{{ID: "wf", Description: "job"}}, defs.Workflows)
+
+	// Arrange entries without stable identity in otherwise nonempty collections.
+	badRuns := `{"runs":[{"run_id":"opaque","stage_id":"s"},{"run_id":"valid","workflow_id":"wf"}]}`
+	badDefs := `{"workflows":[{"description":"no identity"}]}`
+
+	// Act by interpreting both partial payloads.
+	unidentifiedRuns := ParseWorkflowCall(Find, Succeeded, nil, badRuns)
+	unidentifiedDefs := ParseWorkflowCall(List, Succeeded, nil, badDefs)
+
+	// Assert neither list creates partial display rows, and raw fallback hides only opaque coordinates.
+	require.Nil(t, unidentifiedRuns.Runs)
+	require.Empty(t, unidentifiedRuns.RawResult)
+	require.Nil(t, unidentifiedDefs.Workflows)
+	require.JSONEq(t, badDefs, unidentifiedDefs.RawResult)
+}
+
+// TestInvocationFieldsKeepsOnlyExactCoordinates verifies evidence shared by raw and projected replay.
+func TestInvocationFieldsKeepsOnlyExactCoordinates(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		value any
+		want  mo.Option[int64]
+	}{
+		{name: "preserved integer", value: jsontext.Value("9007199254740993"), want: mo.Some(int64(9007199254740993))},
+		{name: "malformed integer", value: jsontext.Value("3.5"), want: mo.None[int64]()},
+		{name: "native int64", value: int64(3), want: mo.Some(int64(3))},
+		{name: "integral float", value: float64(3), want: mo.Some(int64(3))},
+		{name: "fractional float", value: 3.5, want: mo.None[int64]()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange a recorded workflow transition with a known run and stage.
+			args := map[string]any{"run_id": "run", "to": "review", "revision": tc.value}
+
+			// Act by reading the correlation facts for the record.
+			facts := InvocationFields("workflow_transition", args, "")
+
+			// Assert identity survives, but invalid numeric evidence cannot match a different revision.
+			require.Equal(t, "run", facts.RunID)
+			require.Equal(t, "review", facts.StageID)
+			require.Equal(t, tc.want, facts.Revision)
+		})
+	}
+
+	// Arrange a typed wait list with duplicates and an ambiguous list with a blank member.
+	complete := map[string]any{"session_ids": []string{"sf-2", " sf-1 ", "sf-2"}}
+	incomplete := map[string]any{"session_ids": []any{"sf-2", ""}}
+
+	// Act through the same invocation decoder used in replay.
+	wait := InvocationFields(delegation.Wait, complete, "")
+	ambiguous := InvocationFields(delegation.Wait, incomplete, "")
+
+	// Assert that only the complete normalized target set can be used as evidence.
+	require.Equal(t, "sf-1\x00sf-2", wait.TargetID)
+	require.Empty(t, ambiguous.TargetID)
 }
 
 // TestMatchInvocations recomputes stable one-to-one matches as pending observations settle.
@@ -326,6 +383,8 @@ func TestSanitizeToolArgs(t *testing.T) {
 		"orchestrator_token": "root",
 		"outer":              []any{map[string]any{"orchestrator_token": "nested", "message": "keep"}, false},
 		"typed":              []map[string]any{nil, {"orchestrator_token": "nested", "number": 3}},
+		"null_array":         []any(nil),
+		"null_objects":       []map[string]any(nil),
 	}
 	// Act on populated and absent arguments.
 	cleaned := SanitizeToolArgs(original)
@@ -334,8 +393,10 @@ func TestSanitizeToolArgs(t *testing.T) {
 	require.Equal(
 		t,
 		map[string]any{
-			"outer": []any{map[string]any{"message": "keep"}, false},
-			"typed": []map[string]any{nil, {"number": 3}},
+			"outer":        []any{map[string]any{"message": "keep"}, false},
+			"typed":        []map[string]any{nil, {"number": 3}},
+			"null_array":   nil,
+			"null_objects": nil,
 		},
 		cleaned,
 	)

@@ -4,6 +4,8 @@ package http
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,6 +38,8 @@ func TestSelectHistoryMedia(t *testing.T) {
 		},
 		{name: "excluded", accept: []string{"text/event-stream;q=0, */*"}, want: "application/x-ndjson"},
 		{name: "unacceptable", accept: []string{"text/event-stream;q=0, application/json"}, want: ""},
+		{name: "malformed media", accept: []string{"text/event-stream; q"}, want: ""},
+		{name: "invalid weight", accept: []string{"text/event-stream;q=2, application/x-ndjson;q=0.1"}, want: jsonlMedia},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -49,6 +53,26 @@ func TestSelectHistoryMedia(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+// TestParseHistoryRequestRejectsAmbiguousInput rejects malformed query encoding and repeated resume headers.
+func TestParseHistoryRequestRejectsAmbiguousInput(t *testing.T) {
+	t.Parallel()
+
+	// Arrange requests that cannot identify a single resume cursor or inspection scope.
+	duplicated := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/sessions/sf-1/events", nil)
+	duplicated.Header.Add(lastEventIDHeader, "1")
+	duplicated.Header.Add(lastEventIDHeader, "2")
+	badScope := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/sessions/sf-1/events", nil)
+	badScope.URL.RawQuery = "project=%zz"
+
+	// Act by parsing the request before opening a history subscription.
+	_, cursorErr := parseHistoryRequest(duplicated, true)
+	_, scopeErr := parseHistoryRequest(badScope, false)
+
+	// Assert ambiguous cursors and malformed scope encoding both produce errors.
+	require.ErrorContains(t, cursorErr, lastEventIDHeader)
+	require.ErrorContains(t, scopeErr, "%zz")
 }
 
 // TestParseSequencePreservesNumericCause distinguishes parser failures from a valid negative integer.

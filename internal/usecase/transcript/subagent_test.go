@@ -509,4 +509,109 @@ func TestSubagentWaitTimeoutSecondsPreservedNumber(t *testing.T) {
 	invalidSub, ok := invalidOut.Patches[0].Entry.Subagent.Get()
 	require.True(t, ok)
 	require.True(t, invalidSub.TimeoutSeconds.IsAbsent())
+
+	// Arrange alternate observations of the same wait arguments, including malformed input.
+	for _, tc := range []struct {
+		name     string
+		ids      any
+		timeout  any
+		wantIDs  []string
+		wantTime mo.Option[float64]
+	}{
+		{"decoded strings", []string{" sf-1 ", "", "sf-2"}, int(45), []string{"sf-1", "sf-2"}, mo.Some(45.0)},
+		{"decoded JSON", []any{true, "", " sf-1 "}, float64(45), []string{"sf-1"}, mo.Some(45.0)},
+		{"integer typed", "sf-1", int64(45), nil, mo.Some(45.0)},
+		{"float typed", nil, float32(45), nil, mo.Some(45.0)},
+		{"invalid strings", "sf-1", "45", nil, mo.None[float64]()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Act by projecting the provider's recorded argument shapes.
+			var p Projector
+			out := p.Apply(makeToolEvent(
+				1, 1, execution.ToolCall, "subagent_wait", "wait", "", "",
+				map[string]any{"session_ids": tc.ids, "timeout_seconds": tc.timeout}, mo.None[bool](),
+			))
+
+			// Assert the display carries only meaningful session IDs and a numeric timeout.
+			require.Len(t, out.Patches, 1)
+			sub, ok := out.Patches[0].Entry.Subagent.Get()
+			require.True(t, ok)
+			require.Equal(t, tc.wantIDs, sub.SessionIDs)
+			require.Equal(t, tc.wantTime, sub.TimeoutSeconds)
+		})
+	}
+}
+
+// TestSubagentProjectsEmptyListsAndSafeErrors preserves display behavior from recorded tool calls.
+func TestSubagentProjectsEmptyListsAndSafeErrors(t *testing.T) {
+	t.Parallel()
+
+	// Arrange recorded empty results, a timeout and two kinds of init diagnostics.
+	var p Projector
+	list := makeToolEvent(1, 1, execution.ToolResult, "subagent_list", "list", "",
+		`{"subagents":[]}`, nil, mo.Some(false))
+	wait := makeToolEvent(
+		2,
+		1,
+		execution.ToolResult,
+		"subagent_wait",
+		"wait",
+		"",
+		`{"results":[],"timed_out":true,"inactive_session_ids":["sf-2"],"notice":"MCP-only prose"}`,
+		nil,
+		mo.Some(false),
+	)
+	status := makeToolEvent(3, 1, execution.ToolResult, "subagent_status", "status", "",
+		`{"sessions":[]}`, nil, mo.Some(false))
+	initObject := makeToolEvent(4, 1, execution.ToolResult, "init", "init-object", "",
+		`{"orchestrator_token":"opaque-fixture"}`, nil, mo.Some(true))
+	initDiagnostic := makeToolEvent(5, 1, execution.ToolResult, "init", "init-text", "",
+		"catalog unavailable\r\nretry later", nil, mo.Some(true))
+	waitText := makeToolEvent(6, 1, execution.ToolResult, "subagent_wait", "wait-text", "",
+		"unstructured wait result", nil, mo.Some(false))
+	waitInvalidAnswer := makeToolEvent(7, 1, execution.ToolResult, "subagent_wait", "wait-invalid", "",
+		`{"results":[{"session_id":"sf-1","outcome":"completed","response":false}]}`, nil, mo.Some(false))
+	sendEmpty := makeToolEvent(8, 1, execution.ToolResult, "subagent_send", "send-empty", "",
+		"", nil, mo.Some(false))
+
+	// Act by projecting these results as if replayed from committed history.
+	listEntry := p.Apply(list).Patches[0].Entry
+	waitEntry := p.Apply(wait).Patches[0].Entry
+	statusEntry := p.Apply(status).Patches[0].Entry
+	initEntry := p.Apply(initObject).Patches[0].Entry
+	diagnosticEntry := p.Apply(initDiagnostic).Patches[0].Entry
+	waitTextEntry := p.Apply(waitText).Patches[0].Entry
+	invalidAnswerEntry := p.Apply(waitInvalidAnswer).Patches[0].Entry
+	emptySendEntry := p.Apply(sendEmpty).Patches[0].Entry
+
+	// Assert recognized empty collections and semantic warning/failure states.
+	listCall := listEntry.Subagent.MustGet()
+	require.True(t, listCall.ListParsed)
+	require.Empty(t, listCall.ListItems)
+	waitCall := waitEntry.Subagent.MustGet()
+	require.Equal(t, StatusWarning, waitEntry.Status)
+	require.True(t, waitCall.WaitParsed)
+	require.True(t, waitCall.WaitTimeout)
+	require.Empty(t, waitCall.WaitResults)
+	require.Equal(t, []string{"sf-2"}, waitCall.WaitInactiveSessionIDs)
+	require.NotContains(t, waitCall.RawResult, "notice")
+	statusCall := statusEntry.Subagent.MustGet()
+	require.True(t, statusCall.StatusParsed)
+	require.Empty(t, statusCall.Sessions)
+
+	// Assert incomplete structured init failures cannot expose a token, while text diagnostics remain intact.
+	require.Empty(t, initEntry.Subagent.MustGet().RawResult)
+	require.Empty(t, initEntry.Subagent.MustGet().ErrorText)
+	require.Equal(t, "catalog unavailable\nretry later", diagnosticEntry.Subagent.MustGet().ErrorText)
+
+	// Assert unstructured text stays visible, a non-text response stays absent, and a bodyless success stays successful.
+	require.Equal(t, "unstructured wait result", waitTextEntry.Subagent.MustGet().RawResult)
+	require.False(t, waitTextEntry.Subagent.MustGet().WaitParsed)
+	invalidAnswer := invalidAnswerEntry.Subagent.MustGet()
+	require.True(t, invalidAnswer.WaitParsed)
+	require.Len(t, invalidAnswer.WaitResults, 1)
+	require.True(t, invalidAnswer.WaitResults[0].Response.IsAbsent())
+	require.Equal(t, StatusSuccess, emptySendEntry.Status)
+	require.Empty(t, emptySendEntry.Subagent.MustGet().RawResult)
 }

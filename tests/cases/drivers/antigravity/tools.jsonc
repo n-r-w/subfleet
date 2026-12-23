@@ -1,0 +1,41 @@
+// Preserve Antigravity tool payloads through raw history and keep the completed outcome when releasing its terminal.
+{
+  "name": "Antigravity preserves tool payloads and the answer after stop",
+  "steps": [
+    // Arrange a private terminal backend and start an accepted, still-running session.
+    {"id":"fixture","kind":"prepare","handler":"PrepareAntigravity","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"conn","kind":"prepare","handler":"ConnectStdioMCP","request":{"client":"conn"}},
+    {"id":"owner","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"init","arguments":{}}},
+    {"id":"project","kind":"prepare","handler":"AntigravityProject","request":{}},
+    {"id":"start","kind":"action","handler":"BeginMCP","request":{"client":"conn","tool":"subagent_start","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","subagent":"worker","cwd":"{{steps.project.response.cwd}}","description":"tool detail","prompt":"gate"}}},
+    {"id":"peer","kind":"await","handler":"AntigravityEvidence","request":{"cwd":"{{steps.project.response.cwd}}","inputs":1},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
+    {"id":"running","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"running"}},
+    {"id":"ack","kind":"prepare","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"ack"}},
+    {"id":"accepted","kind":"action","handler":"FinishMCP","request":{"client":"conn"}},
+    // Act by appending native planner calls and their terminal results to the accepted turn.
+    {"id":"calls","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"tool-calls"}},
+    {"id":"results","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"tool-results"}},
+    // Act by settling the turn and requesting a bounded JSONL snapshot starting at the two calls with different argument presence.
+    {"id":"answer","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"answer"}},
+    {"id":"idle","kind":"action","handler":"AntigravityNative","request":{"id":"{{steps.peer.response.id}}","action":"idle"}},
+    {"id":"result","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_wait","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_ids":["sf-1"],"timeout_seconds":2}}},
+    {"id":"args-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND kind='output' AND json_extract(payload_json,'$.kind')='tool_call' AND json_extract(payload_json,'$.tool')='no_args'"}},
+    {"id":"args-history","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1/events","query":{"after_seq":["{{steps.args-cursor.response.values.0}}"]}}},
+    // Assert exact payloads: no_args omits args, and empty_args supplies an object with no members.
+    {"id":"check-no-args","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.0.payload}}","expected":{"kind":"tool_call","tool":"no_args","tool_id":{"$not_empty":true},"is_error":false}}},
+    {"id":"check-empty-args","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.1.payload}}","expected":{"kind":"tool_call","tool":"empty_args","tool_id":{"$not_empty":true},"args":{},"is_error":false}}},
+    // Assert the bodyless command stays bodyless and native JSON output is preserved without inferring an MCP failure.
+    {"id":"bodyless","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.2.payload}}","expected":{"kind":"tool_result","tool":"run_command","tool_id":{"$not_empty":true},"is_error":false}}},
+    {"id":"read-body","kind":"verify","handler":"Verify","request":{"actual":"{{steps.args-history.response.body.3.payload}}","expected":{"kind":"tool_result","tool":"read_file","tool_id":{"$not_empty":true},"is_error":false,"text":"{\"content\":[{\"type\":\"text\",\"text\":\"AGY_CONTENT\"}],\"isError\":true}"}}},
+    // Act by releasing the retained terminal after the answer.
+    {"id":"stop-after-answer","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
+    // Assert that the completed outcome survives and the journal adds only a suspension.
+    {"id":"stop-keeps-answer","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-after-answer.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
+    {"id":"release-record","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT kind||':'||json_extract(payload_json,'$.detail') FROM session_events WHERE session_id='sf-1' AND kind IN ('session_suspended','runtime_released') ORDER BY seq"}},
+    {"id":"check-release-record","kind":"verify","handler":"Verify","request":{"actual":"{{steps.release-record.response}}","expected":{"values":["session_suspended:stop"]}}},
+    {"id":"native-released","kind":"await","handler":"AntigravityRelease","request":{"cwd":"{{steps.project.response.cwd}}","sessions":1,"gone":true},"retry":{"timeout_ms":2500,"interval_ms":20,"max_attempts":125}}
+  ],
+  // Assert that the real MCP wait retains only the original settlement outcome.
+  "assert":{"code":"OK","response_from_step":"result","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"controlled answer"}]}}}
+}

@@ -15,12 +15,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Command and option names used to exercise the CLI contract.
 const (
-	serveCommand = "serve"
-	configFlag   = "config"
-	mcpCommand   = "mcp"
-	watchCommand = "watch"
-	setupCommand = "setup"
+	serveCommand        = "serve"
+	configFlag          = "config"
+	mcpCommand          = "mcp"
+	removedWatchCommand = "watch"
+	setupCommand        = "setup"
 )
 
 // TestCLIErrorOutput checks that diagnostics and explicit help use stderr without affecting protocol stdout.
@@ -75,6 +76,14 @@ func TestCLIErrorOutput(t *testing.T) {
 	require.Empty(t, stdout)
 	require.Contains(t, stderr, "SUBFLEET_SESSION_ID")
 
+	// Act by requesting help for the removed terminal monitor without starting a daemon.
+	stdout, stderr, err = runCLI(t, removedWatchCommand, "--help")
+	// Assert the CLI rejects the removed command rather than dispatching to its help.
+	require.ErrorAs(t, err, &exit)
+	require.Equal(t, 1, exit.ExitCode())
+	require.Empty(t, stdout)
+	require.Contains(t, stderr, removedWatchCommand)
+
 	// Arrange root help aliases to verify help prints on stderr with exit 0 and empty stdout.
 	for _, arg := range []string{"-h", "--help"} {
 		t.Run("root/"+arg, func(t *testing.T) {
@@ -85,14 +94,15 @@ func TestCLIErrorOutput(t *testing.T) {
 			// Assert stdout stays empty and root help lists the subcommands on stderr.
 			require.NoError(t, err)
 			require.Empty(t, stdout)
-			for _, command := range []string{serveCommand, mcpCommand, watchCommand, setupCommand, hookCommand} {
+			for _, command := range []string{serveCommand, mcpCommand, setupCommand, hookCommand} {
 				require.Contains(t, stderr, command)
 			}
+			require.NotContains(t, stderr, removedWatchCommand)
 		})
 	}
 
 	// Arrange an invalid flag and both help aliases for every subcommand.
-	for _, command := range []string{serveCommand, mcpCommand, watchCommand, setupCommand, hookCommand} {
+	for _, command := range []string{serveCommand, mcpCommand, setupCommand, hookCommand} {
 		for _, arg := range []string{"--not-an-option", "-h", "--help"} {
 			t.Run(command+"/"+arg, func(t *testing.T) {
 				t.Parallel()
@@ -114,7 +124,13 @@ func TestCLIErrorOutput(t *testing.T) {
 				switch command {
 				case serveCommand:
 					require.Contains(t, stderr, configFlagDescription)
-				case mcpCommand, watchCommand, hookCommand:
+				case mcpCommand:
+					require.Contains(t, stderr, "--url")
+					require.Contains(t, stderr, "http://127.0.0.1:7337")
+					for _, excluded := range []string{"?agent=", "?delegated=", "--agent", "--list-themes", "--theme"} {
+						require.NotContains(t, stderr, excluded)
+					}
+				case hookCommand:
 					require.Contains(t, stderr, urlFlagDescription)
 				case setupCommand:
 					require.Contains(t, stderr, configDirFlagDescription)
