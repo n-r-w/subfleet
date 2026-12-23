@@ -204,8 +204,14 @@ func visibleSessionRow(row *sessionWindowRow) bool {
 		return true
 	}
 	if entry, ok := row.entry.Get(); ok {
-		return !entry.Hidden && entry.Kind != transcript.SessionSuspended &&
-			(entry.Kind != transcript.Thinking || strings.TrimSpace(entry.Text) != "")
+		if entry.Hidden {
+			return false
+		}
+		// Routine stop/idle_ttl/daemon_shutdown releases have empty detail after projection; fault details stay visible.
+		if entry.Kind == transcript.SessionSuspended {
+			return strings.TrimSpace(entry.Detail) != ""
+		}
+		return entry.Kind != transcript.Thinking || strings.TrimSpace(entry.Text) != ""
 	}
 	return row.activity.Outcome.IsSome() && row.activity.Outcome.OrEmpty() != execution.Completed
 }

@@ -3,12 +3,16 @@
 package webmonitor
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
@@ -90,5 +94,130 @@ func TestSessionCutKeepsEqualCursorSlots(t *testing.T) {
 
 		// Assert the lookahead is not returned and the selected slots stay chronological.
 		require.Equal(t, []sessionWindowRow{first, second}, finishSessionCut(cut.rows[:cut.keep], forward))
+	}
+}
+
+// TestSessionPagePreservesNonRoutineSuspensionDiagnostic keeps faulted suspensions visible while hiding routine stops.
+func TestSessionPagePreservesNonRoutineSuspensionDiagnostic(t *testing.T) {
+	t.Parallel()
+	// Arrange one prior visible answer, one routine stop suspension, and one fault-bearing suspension at the tail.
+	const faultDetail = "stop: independent interrupt fault!"
+	now := time.Unix(1_700_000_000, 0).UTC()
+	var promptEvent, routineStop, faultStop execution.HistoryEvent
+	promptEvent.SessionID = "sess"
+	promptEvent.Seq = 1
+	promptEvent.PromptNumber = 1
+	promptEvent.Kind = execution.TurnAccepted
+	promptEvent.Facts.Prompt = mo.Some("prompt")
+	promptEvent.CreatedAt = now
+	routineStop.SessionID = "sess"
+	routineStop.Seq = 2
+	routineStop.PromptNumber = 1
+	routineStop.Kind = execution.SessionSuspended
+	routineStop.Facts.Detail = mo.Some("stop")
+	routineStop.CreatedAt = now.Add(time.Second)
+	faultStop.SessionID = "sess"
+	faultStop.Seq = 3
+	faultStop.PromptNumber = 1
+	faultStop.Kind = execution.SessionSuspended
+	faultStop.Facts.Detail = mo.Some(faultDetail)
+	faultStop.CreatedAt = now.Add(2 * time.Second)
+	events := []execution.HistoryEvent{promptEvent, routineStop, faultStop}
+	positions := map[int64]SessionPosition{
+		1: {Cursor: 10, Settlement: mo.None[execution.Outcome]()},
+		2: {Cursor: 11, Settlement: mo.None[execution.Outcome]()},
+		3: {Cursor: 12, Settlement: mo.None[execution.Outcome]()},
+	}
+	var window SessionWindow
+	window.Prompts = []PromptSpan{
+		{
+			Prompt: 1,
+			First:  1,
+			Last:   3,
+			Cursor: CursorSpan{
+				First: 10,
+				Last:  12,
+			},
+		},
+	}
+	cases := []struct {
+		name       string
+		page       web.TimelinePage
+		wantCursor []int64
+		wantDetail string
+		wantBefore bool
+		wantAfter  bool
+	}{
+		{
+			name: "tail read returns faulted suspension with preserved detail",
+			page: web.TimelinePage{
+				Before: mo.None[int64](),
+				After:  mo.None[int64](),
+				Limit:  1,
+			},
+			wantCursor: []int64{12},
+			wantDetail: faultDetail,
+			wantBefore: true,
+			wantAfter:  false,
+		},
+		{
+			name: "head forward read sees answer with more ahead",
+			page: web.TimelinePage{
+				Before: mo.None[int64](),
+				After:  mo.Some(int64(0)),
+				Limit:  1,
+			},
+			wantCursor: []int64{10},
+			wantDetail: "",
+			wantBefore: false,
+			wantAfter:  true,
+		},
+		{
+			name: "forward after answer skips routine stop and returns faulted suspension",
+			page: web.TimelinePage{
+				Before: mo.None[int64](),
+				After:  mo.Some(int64(10)),
+				Limit:  1,
+			},
+			wantCursor: []int64{12},
+			wantDetail: faultDetail,
+			wantBefore: true,
+			wantAfter:  false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctrl := gomock.NewController(t)
+			read := NewMockSessionReadSnapshot(ctrl)
+			read.EXPECT().ReadPositions(gomock.Any(), "sess", int64(0), int64(3)).Return(positions, nil)
+			read.EXPECT().ReadCorrelationActions(gomock.Any(), "sess", []int64{1}).Return(nil, nil)
+			read.EXPECT().ReadWebEventPage(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, _ WebEventQuery) ([]execution.HistoryEvent, error) {
+					return events, nil
+				},
+			)
+
+			// Act by reading the requested session page through the projector.
+			got, err := readSessionPage(t.Context(), read, web.SessionQuery{
+				ID:   "sess",
+				Page: tc.page,
+			}, &window)
+
+			// Assert only the faulted suspension counts alongside the answer and keeps its original detail.
+			require.NoError(t, err)
+			require.Equal(t, tc.wantBefore, got.hasBefore)
+			require.Equal(t, tc.wantAfter, got.hasAfter)
+			var gotCursors []int64
+			for _, row := range got.rows {
+				gotCursors = append(gotCursors, row.activity.Cursor)
+			}
+			require.Equal(t, tc.wantCursor, gotCursors)
+			if tc.wantDetail != "" {
+				require.Equal(t, transcript.SessionSuspended, got.rows[0].entry.MustGet().Kind)
+				require.Equal(t, tc.wantDetail, got.rows[0].entry.MustGet().Detail)
+			}
+		})
 	}
 }

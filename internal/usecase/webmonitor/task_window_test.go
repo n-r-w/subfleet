@@ -61,6 +61,123 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 	require.Equal(t, "grant", snapshot.Timeline[0].FileLinks[0].Token)
 }
 
+// TestTaskWindowExcludesInternalLifecycleRows verifies internal lifecycle records never count or trip edge flags.
+func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
+	t.Parallel()
+	// Arrange leading bindings, one visible answer, and a trailing internal-only suffix.
+	allRows := []ActivityRow{
+		lifecycleActivity(1, execution.LaunchBound),
+		lifecycleActivity(2, execution.BackendBound),
+		fileActivity(3, "visible answer"),
+		lifecycleActivity(4, execution.CheckpointSaved),
+		lifecycleActivity(5, execution.InterruptIntent),
+		lifecycleActivity(6, execution.ObservationLost),
+		lifecycleActivity(7, execution.RuntimeBound),
+		lifecycleActivity(8, execution.RuntimeReleased),
+		lifecycleActivity(9, execution.SessionSuspended),
+	}
+	cases := []struct {
+		name       string
+		page       web.TimelinePage
+		wantCursor []int64
+		wantBefore bool
+		wantAfter  bool
+	}{
+		{
+			name: "head forward skips leading bindings and ignores trailing internal suffix",
+			page: web.TimelinePage{
+				Before: mo.None[int64](),
+				After:  mo.Some(int64(0)),
+				Limit:  1,
+			},
+			wantCursor: []int64{3},
+			wantBefore: false,
+			wantAfter:  false,
+		},
+		{
+			name: "default tail skips trailing internal suffix and ignores leading bindings",
+			page: web.TimelinePage{
+				Before: mo.None[int64](),
+				After:  mo.None[int64](),
+				Limit:  1,
+			},
+			wantCursor: []int64{3},
+			wantBefore: false,
+			wantAfter:  false,
+		},
+		{
+			name: "forward after visible item returns empty for internal-only suffix",
+			page: web.TimelinePage{
+				Before: mo.None[int64](),
+				After:  mo.Some(int64(3)),
+				Limit:  1,
+			},
+			wantCursor: nil,
+			wantBefore: true,
+			wantAfter:  false,
+		},
+		{
+			name: "backward before visible item returns empty for internal-only prefix",
+			page: web.TimelinePage{
+				Before: mo.Some(int64(3)),
+				After:  mo.None[int64](),
+				Limit:  1,
+			},
+			wantCursor: nil,
+			wantBefore: false,
+			wantAfter:  true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctrl := gomock.NewController(t)
+			read := NewMockSessionReadSnapshot(ctrl)
+			read.EXPECT().ReadTaskBatch(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+				func(_ context.Context, batch TaskBatch) (ActivityPage, error) {
+					var matched []ActivityRow
+					for _, row := range allRows {
+						if (batch.Direction == Forward && row.Cursor > batch.Boundary) ||
+							(batch.Direction == Backward && row.Cursor < batch.Boundary) {
+							matched = append(matched, row)
+						}
+					}
+					return ActivityPage{
+						Rows:     matched,
+						Attempts: nil,
+						More:     false,
+					}, nil
+				},
+			)
+
+			// Act by selecting the requested window against the task snapshot.
+			window, err := readTaskWindow(t.Context(), read, web.TaskQuery{
+				ID:   "task",
+				Page: tc.page,
+			})
+
+			// Assert only visible items are returned and edge flags ignore internal lifecycle rows.
+			require.NoError(t, err)
+			require.Equal(t, tc.wantBefore, window.hasBefore)
+			require.Equal(t, tc.wantAfter, window.hasAfter)
+			var gotCursors []int64
+			for _, row := range window.rows {
+				gotCursors = append(gotCursors, row.activity.Cursor)
+			}
+			require.Equal(t, tc.wantCursor, gotCursors)
+		})
+	}
+}
+
+// lifecycleActivity represents one internal lifecycle row on the task timeline.
+func lifecycleActivity(cursor int64, kind execution.EventKind) ActivityRow {
+	var row ActivityRow
+	row.Cursor = cursor
+	row.Kind = kind
+	return row
+}
+
 // fileActivity represents one complete standalone answer in the task projection test.
 func fileActivity(cursor int64, text string) ActivityRow {
 	var row ActivityRow

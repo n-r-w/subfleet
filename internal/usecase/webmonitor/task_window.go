@@ -68,10 +68,37 @@ func taskKey(row *web.TaskActivity) taskItemKey {
 	}
 }
 
-// visibleTaskRow suppresses correlation echoes and empty reasoning fragments for page counting.
+// visibleTaskRow suppresses correlation echoes, internal lifecycle events, and empty reasoning fragments.
 func visibleTaskRow(row *web.TaskActivity) bool {
 	if row.Hidden {
 		return false
+	}
+	// Match the task timeline client's INTERNAL_LIFECYCLE_KINDS filter so edge flags and limits count visible items.
+	switch row.Kind {
+	case execution.BackendBound,
+		execution.CheckpointSaved,
+		execution.InterruptIntent,
+		execution.LaunchBound,
+		execution.ObservationLost,
+		execution.RuntimeBound,
+		execution.RuntimeReleased,
+		execution.SessionSuspended:
+		return false
+	case execution.SessionCreated,
+		execution.InputSent,
+		execution.TurnAccepted,
+		execution.Output,
+		execution.TurnFinished,
+		execution.SteeringFailed,
+		execution.InputQueued,
+		execution.TurnSteered,
+		execution.ProcessExited,
+		execution.SubmissionFailed,
+		execution.RuntimeCleanupBlocked,
+		execution.RuntimeReleaseFailed,
+		execution.WorkflowEvent:
+		return true
+	default:
 	}
 	if row.Kind != execution.EventKind(execution.Thinking) {
 		return true
