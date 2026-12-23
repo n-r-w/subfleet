@@ -1,15 +1,23 @@
 .sf-stream-viewport {
   --sf-float-bg: rgba(31, 37, 46, 0.94);
+  --sf-float-bg-hover: #303947;
+  --sf-float-bg-active: #3a4556;
   --sf-float-border: #3d444d;
+  --sf-float-border-hover: color-mix(in srgb, var(--sf-accent) 55%, #6e7681);
   --sf-float-shadow: 0 6px 20px rgba(0, 0, 0, 0.48);
+  --sf-float-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.64);
   position: relative;
   min-height: 0;
 }
 
 :root[data-theme="light"] .sf-stream-viewport {
   --sf-float-bg: rgba(255, 255, 255, 0.95);
+  --sf-float-bg-hover: #eef4fc;
+  --sf-float-bg-active: #dce9fa;
   --sf-float-border: #c5ccd5;
+  --sf-float-border-hover: color-mix(in srgb, var(--sf-accent) 55%, #8c959f);
   --sf-float-shadow: 0 6px 20px rgba(31, 35, 40, 0.16);
+  --sf-float-shadow-hover: 0 8px 24px rgba(31, 35, 40, 0.24);
 }
 
 .sf-float-nav {
@@ -24,20 +32,48 @@
   border-radius: 50%;
   background: var(--sf-float-bg);
   backdrop-filter: blur(6px);
-  color: var(--sf-text);
+  color: var(--sf-text-secondary);
   box-shadow: var(--sf-float-shadow);
   font-size: 16px;
   cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease,
+    transform 120ms ease;
   z-index: 4;
 }
 
 .sf-float-nav:focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--sf-accent);
   outline-offset: 2px;
+  color: var(--sf-text);
+  border-color: var(--sf-float-border-hover);
 }
 
 .sf-float-nav:hover {
-  background: var(--sf-surface-active);
+  background: var(--sf-float-bg-hover);
+  border-color: var(--sf-float-border-hover);
+  color: var(--sf-text);
+  box-shadow: var(--sf-float-shadow-hover);
+  transform: translateX(-50%) scale(1.06);
+}
+
+.sf-float-nav:active {
+  background: var(--sf-float-bg-active);
+  transform: translateX(-50%) scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-float-nav {
+    transition: none;
+  }
+
+  .sf-float-nav:hover,
+  .sf-float-nav:active {
+    transform: translateX(-50%);
+  }
 }
 
 .sf-float-top {

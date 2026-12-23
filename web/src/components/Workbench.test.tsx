@@ -31,6 +31,7 @@ describe('Managed workbench', () => {
       root_orchestrator_id: task.id,
       agent: 'Lead',
       status: 'running',
+      transcript_cursor: 0,
       created_at: PRIOR_DAY_ISO,
       latest_activity_at: PRIOR_DAY_ISO,
     };
@@ -50,7 +51,15 @@ describe('Managed workbench', () => {
           ? Response.json({ error: 'Parent temporarily unavailable' }, { status: 503 })
           : Response.json({ ...managed, sessions: [session, sibling] });
       if (!path)
-        return Response.json({ session, history: [], last_event_seq: 1, subagent_roles: {} });
+        return Response.json({
+          cursor: 0,
+          has_before: false,
+          has_after: false,
+          session,
+          history: [],
+          last_event_seq: 1,
+          subagent_roles: {},
+        });
       if (path === 'tasks/orch-alpha/stop-scope?session_id=sf-2')
         return Response.json({
           name: 'Sibling',
@@ -95,7 +104,15 @@ describe('Managed workbench', () => {
     const peerFetch = globalThis.fetch;
     globalThis.fetch = async (input, init) =>
       String(input).endsWith('/sessions/sf-2')
-        ? Response.json({ session: sibling, history: [], last_event_seq: 1, subagent_roles: {} })
+        ? Response.json({
+            cursor: 0,
+            has_before: false,
+            has_after: false,
+            session: sibling,
+            history: [],
+            last_event_seq: 1,
+            subagent_roles: {},
+          })
         : peerFetch(input, init);
     const path = '/tasks/orch-alpha/sessions/sf-1';
     const first = browse(path);
@@ -209,12 +226,16 @@ describe('Managed workbench', () => {
     peer((path) => {
       if (!path)
         return Response.json({
+          cursor: 0,
+          has_before: false,
+          has_after: false,
           session: {
             id: 'sf-1',
             root_orchestrator_id: task.id,
             agent: 'Lead',
             status: 'idle',
             outcome: 'completed',
+            transcript_cursor: 0,
             created_at: PRIOR_DAY_ISO,
             latest_activity_at: PRIOR_DAY_ISO,
           },

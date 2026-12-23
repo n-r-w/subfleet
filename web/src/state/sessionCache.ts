@@ -7,11 +7,14 @@ import type {
 
 // Keep the window in chronological wire order, with entries owned by their history rows.
 export function createSessionDetailCache(response: SessionDetailResponse): SessionDetailCache {
+  const transcriptCursor = response.session.transcript_cursor ?? 0;
   return {
     ...response,
+    cursor: response.cursor ?? 0,
+    session: { ...response.session, transcript_cursor: transcriptCursor },
     subagent_roles: { ...response.subagent_roles },
     windowGen: 0,
-    reconciledCursor: response.session.transcript_cursor,
+    reconciledCursor: transcriptCursor,
     metadataSeq: 0,
     validatedRanges: [],
   };
@@ -29,11 +32,14 @@ export function overlaySession(
   taskCursor: number,
   sequence: number,
 ): SessionDetailCache {
-  const transcript = summary.transcript_cursor;
+  const transcript = summary.transcript_cursor ?? 0;
+  const currentTranscript = cache.session.transcript_cursor ?? 0;
+  const currentCursor = cache.cursor ?? 0;
   if (
-    transcript < cache.session.transcript_cursor ||
-    (transcript === cache.session.transcript_cursor &&
-      (taskCursor < cache.cursor || (taskCursor === cache.cursor && sequence <= cache.metadataSeq)))
+    transcript < currentTranscript ||
+    (transcript === currentTranscript &&
+      (taskCursor < currentCursor ||
+        (taskCursor === currentCursor && sequence <= cache.metadataSeq)))
   )
     return cache;
   const subset: WebSessionSummary = {
@@ -65,7 +71,7 @@ export function overlaySession(
   return {
     ...cache,
     session: { ...cache.session, ...subset },
-    cursor: Math.max(cache.cursor, taskCursor),
+    cursor: Math.max(currentCursor, taskCursor),
     metadataSeq: sequence,
   };
 }
