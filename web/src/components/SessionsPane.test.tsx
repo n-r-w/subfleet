@@ -124,7 +124,9 @@ describe('SessionsPane', () => {
     for (const match of matches) expect(match).not.toHaveClass('sf-nested');
     change('Search subagents', '');
     // Completed subtree collapses by default; expanding reveals the nested failed child with failed icon.
-    fireEvent.click(screen.getByRole('button', { name: /Expand 1 nested subagents/ }));
+    const singleToggle = screen.getByRole('button', { name: 'Expand 1 subagent' });
+    expect(singleToggle).toHaveAttribute('title', '1 subagent');
+    fireEvent.click(singleToggle);
     expect(
       screen
         .getAllByRole('listitem')
@@ -182,23 +184,21 @@ describe('SessionsPane', () => {
     expect(within(rootDoneItem).getByTitle('1 failed')).toHaveTextContent('1');
 
     // Act by expanding the top completed node; its nested completed child stays collapsed until expanded.
-    fireEvent.click(
-      within(rootDoneItem).getByRole('button', { name: /Expand 2 nested subagents/ }),
-    );
+    const rootToggle = within(rootDoneItem).getByRole('button', { name: 'Expand 2 subagents' });
+    expect(rootToggle).toHaveAttribute('title', '2 subagents');
+    fireEvent.click(rootToggle);
     expect(select).not.toHaveBeenCalled();
     expect(screen.getByText('Mid done')).toBeVisible();
     expect(screen.queryByText('Leaf fail')).toBeNull();
 
     // Act by expanding the second level to reveal the third-level leaf.
     const midItem = screen.getByText('Mid done').closest('li') as HTMLElement;
-    fireEvent.click(within(midItem).getByRole('button', { name: /Expand 1 nested subagents/ }));
+    fireEvent.click(within(midItem).getByRole('button', { name: 'Expand 1 subagent' }));
     expect(screen.getByText('Leaf fail')).toBeVisible();
 
     // Act by collapsing the active branch and asserting its compact active indicator appears.
     const rootLiveItem = screen.getByText('Root live').closest('li') as HTMLElement;
-    fireEvent.click(
-      within(rootLiveItem).getByRole('button', { name: /Collapse 1 nested subagents/ }),
-    );
+    fireEvent.click(within(rootLiveItem).getByRole('button', { name: 'Collapse 1 subagent' }));
     expect(screen.queryByText('Child live')).toBeNull();
     expect(within(rootLiveItem).getByTitle('1 active')).toHaveTextContent('1');
   });
@@ -271,7 +271,7 @@ describe('SessionsPane', () => {
     expect(select).toHaveBeenCalledExactlyOnceWith(live.id);
     select.mockClear();
     const card = badge.closest('.sf-session-card') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: /nested subagents/ }));
+    fireEvent.click(within(card).getByRole('button', { name: /subagent/ }));
     expect(select).not.toHaveBeenCalled();
     const time = card.querySelector('time[title]') as HTMLElement;
     expect(time.closest('button')).toBeNull();

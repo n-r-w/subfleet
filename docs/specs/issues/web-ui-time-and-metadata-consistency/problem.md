@@ -2,7 +2,7 @@
 
 ## Key definitions and abbreviations
 
-See [terms.md](terms.md), the [Web Workbench glossary](../web-workbench/terms.md), the [Subfleet glossary](../../../terms.md), and the [UI Date, Time, Duration, and Entity Metadata Guidelines](../../../guidelines/ui-time-and-metadata.md).
+See [terms.md](terms.md), the [Web Workbench glossary](../../features/web-workbench/terms.md), the [Subfleet glossary](../../../terms.md), and the [UI Date, Time, Duration, and Entity Metadata Guidelines](../../../guidelines/ui-time-and-metadata.md).
 
 ## Context
 

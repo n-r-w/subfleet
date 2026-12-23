@@ -29,7 +29,6 @@ const (
 	initTool        = "init"
 	listAgentsTool  = "subagent_list"
 	agentStatusTool = "subagent_status"
-	stopAgentTool   = "subagent_stop"
 )
 
 // UnwrapLazy separates the identity and arguments in an Antigravity lazy wrapper.
@@ -94,7 +93,7 @@ func isSubfleetServer(server string) bool {
 // isSubfleetTool checks whether a name is an actual Subfleet MCP operation.
 func isSubfleetTool(tool string) bool {
 	switch tool {
-	case initTool, listAgentsTool, agentStatusTool, stopAgentTool:
+	case initTool, listAgentsTool, agentStatusTool:
 		return true
 	default:
 		const subfleet = client.SubfleetServerKey

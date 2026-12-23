@@ -17,6 +17,7 @@ func TestSessionScopedIdentity(t *testing.T) {
 		server, tool, wantServer, wantTool string
 	}{
 		{"subfleet_f5e7b250", "workflow_exit", "subfleet", "workflow_exit"},
+		{"subfleet_f5e7b250", "subagent_stop", "subfleet", "subagent_stop"},
 		{"subfleet_f5e7b250", "mcp_subfleet_f5e7b250_workflow_exit", "subfleet", "workflow_exit"},
 		{"subfleet_f5e7b250", "custom_tool", "subfleet_f5e7b250", "custom_tool"},
 		{"subfleet_nothex12", "workflow_exit", "subfleet_nothex12", "workflow_exit"},
@@ -39,6 +40,7 @@ func TestSessionScopedIdentity(t *testing.T) {
 	}{
 		{"mcp_subfleet_workflow_exit", "subfleet", "workflow_exit"},
 		{"Run mcp_subfleet_836f864f_subagent_start", "subfleet", "subagent_start"},
+		{"mcp_subfleet_836f864f_subagent_stop", "subfleet", "subagent_stop"},
 		{"mcp_subfleet_836f864f_workflow_find", "subfleet", "workflow_find"},
 		{"mcp_subfleet_836f864f_custom_tool", "", "mcp_subfleet_836f864f_custom_tool"},
 		{"mcp_subfleet_other_workflow_exit", "", "mcp_subfleet_other_workflow_exit"},

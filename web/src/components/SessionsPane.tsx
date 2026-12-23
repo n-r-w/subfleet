@@ -262,8 +262,8 @@ export function SessionsPane({
                       type="button"
                       className="sf-session-toggle"
                       aria-expanded={expanded}
-                      aria-label={`${expanded ? 'Collapse' : 'Expand'} ${stats.descendantCount} nested subagents`}
-                      title={`${stats.descendantCount} nested subagents`}
+                      aria-label={`${expanded ? 'Collapse' : 'Expand'} ${stats.descendantCount} ${stats.descendantCount === 1 ? 'subagent' : 'subagents'}`}
+                      title={`${stats.descendantCount} ${stats.descendantCount === 1 ? 'subagent' : 'subagents'}`}
                       onClick={() => toggleBranch(session.id, expanded)}
                     >
                       <Chevron />
