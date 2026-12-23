@@ -205,3 +205,69 @@ it.each(['older', 'newer'] as const)(
     }
   },
 );
+
+// Upward user input cancels follow immediately unless an inner scroller consumes it or there is nowhere to scroll up.
+it('reports onUserScrollUp for wheel and upward navigation keys only when scrolling up is possible', () => {
+  // Arrange an overflowing viewport with a nested scrollable payload.
+  const onUserScrollUp = vi.fn();
+  const viewport = document.createElement('div');
+  const payload = document.createElement('pre');
+  const content = document.createElement('span');
+  viewport.append(payload);
+  payload.append(content);
+  payload.style.overflowY = 'auto';
+  Object.defineProperties(viewport, {
+    clientHeight: { value: 300 },
+    scrollHeight: { value: 600 },
+  });
+  Object.defineProperties(payload, {
+    clientHeight: { value: 100 },
+    scrollHeight: { value: 400 },
+  });
+  viewport.scrollTop = 200;
+  payload.scrollTop = 50;
+  const { result, rerender } = renderHook(
+    ({ before }: { before: boolean }) =>
+      useStreamScroll({ before, after: false, busy: false, onUserScrollUp }, ['row']),
+    { initialProps: { before: false } },
+  );
+  act(() => result.current.scrollerRef(viewport));
+  document.body.append(viewport);
+  try {
+    // Act with wheel-up inside an inner scroller that still has room to scroll up.
+    fireEvent.wheel(content, { deltaY: -40 });
+    // Assert the outer stream does not cancel follow when the inner scroller consumes the gesture.
+    expect(onUserScrollUp).not.toHaveBeenCalled();
+
+    // Act with wheel-up at the inner top boundary while the outer viewport is scrolled down.
+    payload.scrollTop = 0;
+    fireEvent.wheel(content, { deltaY: -40 });
+    // Assert onUserScrollUp fires once.
+    expect(onUserScrollUp).toHaveBeenCalledTimes(1);
+
+    // Act with upward navigation keys while scrolled down.
+    fireEvent.keyDown(viewport, { key: 'ArrowUp' });
+    fireEvent.keyDown(viewport, { key: 'PageUp' });
+    fireEvent.keyDown(viewport, { key: 'Home' });
+    fireEvent.keyDown(viewport, { key: ' ', shiftKey: true });
+    // Assert each upward key notifies onUserScrollUp.
+    expect(onUserScrollUp).toHaveBeenCalledTimes(5);
+
+    // Act with wheel-up and upward key at top when no older page exists.
+    onUserScrollUp.mockClear();
+    viewport.scrollTop = 0;
+    fireEvent.wheel(viewport, { deltaY: -40 });
+    fireEvent.keyDown(viewport, { key: 'ArrowUp' });
+    // Assert onUserScrollUp does not fire on a non-scrollable top edge.
+    expect(onUserScrollUp).not.toHaveBeenCalled();
+
+    // Act with wheel-up and upward key at top when an older page exists.
+    rerender({ before: true });
+    fireEvent.wheel(viewport, { deltaY: -40 });
+    fireEvent.keyDown(viewport, { key: 'PageUp' });
+    // Assert older-page availability still triggers onUserScrollUp.
+    expect(onUserScrollUp).toHaveBeenCalledTimes(2);
+  } finally {
+    viewport.remove();
+  }
+});

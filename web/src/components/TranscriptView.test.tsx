@@ -1199,4 +1199,120 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(scroller.scrollTop).toBe(0);
     expect(screen.getByRole('button', { name: /latest/i })).toBeInTheDocument();
   });
+
+  // A gentle upward wheel tick within 20px of bottom cancels live follow immediately.
+  it('cancels auto-follow on a gentle upward wheel tick within the bottom threshold', () => {
+    // Arrange a transcript positioned at the bottom with auto-follow active.
+    const first = makeEntry(0, { kind: 'prompt', text: 'First' });
+    const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
+    const { rerender } = render(
+      <TranscriptView sessionId="sf-wheel" entries={[first, second]} subagentRoles={{}} />,
+    );
+    const scroller = screen.getByTestId('transcript-scroll-container');
+    mockScrollMetrics(scroller, { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
+    fireEvent.scroll(scroller);
+
+    // Act with a small upward wheel tick and a 10px scroll inside the 20px bottom tolerance.
+    fireEvent.wheel(scroller, { deltaY: -10 });
+    scroller.scrollTop = 590;
+    fireEvent.scroll(scroller);
+
+    // Act by appending a new entry and growing scrollHeight.
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1200 });
+    rerender(
+      <TranscriptView
+        sessionId="sf-wheel"
+        entries={[first, second, makeEntry(2, { kind: 'answer', text: 'More' })]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert the viewport stays at 590 instead of snapping back to 1200.
+    expect(scroller.scrollTop).toBe(590);
+  });
+
+  // Shrinking scrollHeight that clamps scrollTop to newMax while paused must not re-enable follow.
+  it('does not re-enable auto-follow when scrollHeight shrinks to clamp scrollTop, and resumes when scrolling down', () => {
+    // Arrange a transcript scrolled away from bottom so auto-follow is paused.
+    const first = makeEntry(0, { kind: 'prompt', text: 'First' });
+    const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
+    const { rerender } = render(
+      <TranscriptView sessionId="sf-shrink" entries={[first, second]} subagentRoles={{}} />,
+    );
+    const scroller = screen.getByTestId('transcript-scroll-container');
+    mockScrollMetrics(scroller, { scrollHeight: 2000, clientHeight: 400, scrollTop: 1600 });
+    fireEvent.scroll(scroller);
+
+    scroller.scrollTop = 1000;
+    fireEvent.scroll(scroller);
+
+    // Act by shrinking scrollHeight so the browser clamps scrollTop down to newMax (bottom === 0).
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1100 });
+    scroller.scrollTop = 700;
+    fireEvent.scroll(scroller);
+
+    // Act by growing the list again.
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1500 });
+    rerender(
+      <TranscriptView
+        sessionId="sf-shrink"
+        entries={[first, second, makeEntry(2, { kind: 'answer', text: 'New' })]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert follow remained paused and scrollTop did not snap to 1500.
+    expect(scroller.scrollTop).toBe(700);
+
+    // Act by genuinely scrolling downward to the bottom and then appending another entry.
+    scroller.scrollTop = 1100;
+    fireEvent.scroll(scroller);
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1700 });
+    rerender(
+      <TranscriptView
+        sessionId="sf-shrink"
+        entries={[
+          first,
+          second,
+          makeEntry(2, { kind: 'answer', text: 'New' }),
+          makeEntry(3, { kind: 'answer', text: 'Latest' }),
+        ]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert follow resumed and tracked the new bottom.
+    expect(scroller.scrollTop).toBe(1700);
+  });
+
+  // Scrolling upward away from bottom still pauses follow even when scrollHeight shrinks simultaneously.
+  it('pauses auto-follow when scrolling upward away from bottom while scrollHeight shrinks', () => {
+    // Arrange a transcript following at the bottom.
+    const first = makeEntry(0, { kind: 'prompt', text: 'First' });
+    const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
+    const { rerender } = render(
+      <TranscriptView sessionId="sf-dual" entries={[first, second]} subagentRoles={{}} />,
+    );
+    const scroller = screen.getByTestId('transcript-scroll-container');
+    mockScrollMetrics(scroller, { scrollHeight: 2000, clientHeight: 400, scrollTop: 1600 });
+    fireEvent.scroll(scroller);
+
+    // Act by shrinking scrollHeight while scrolling upward further than the shrink (awayFromBottom === true).
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1800 });
+    scroller.scrollTop = 1200;
+    fireEvent.scroll(scroller);
+
+    // Act by appending new content.
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 2200 });
+    rerender(
+      <TranscriptView
+        sessionId="sf-dual"
+        entries={[first, second, makeEntry(2, { kind: 'answer', text: 'More' })]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert follow stayed paused at 1200.
+    expect(scroller.scrollTop).toBe(1200);
+  });
 });

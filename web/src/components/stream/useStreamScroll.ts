@@ -53,6 +53,8 @@ export interface StreamPages {
   top?: () => unknown;
   /** Navigate to the live tail. */
   latest?: () => unknown;
+  /** Called synchronously when user input scrolls upward so callers can cancel tail follow. */
+  onUserScrollUp?: () => void;
 }
 
 // The current continuation direction, determined by the last navigation action.
@@ -214,6 +216,8 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
       )
         return;
       const next = event.deltaY < 0 ? 'older' : 'newer';
+      if (next === 'older' && (viewport.scrollTop > 0 || options.current.pages.before))
+        options.current.pages.onUserScrollUp?.();
       arm(next);
       if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
     };
@@ -236,6 +240,14 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
       )
         return;
       const { pages } = options.current;
+      const isScrollUpKey =
+        event.key === 'Home' ||
+        event.key === 'PageUp' ||
+        event.key === 'ArrowUp' ||
+        (event.key === ' ' && event.shiftKey);
+      if (isScrollUpKey && (viewport.scrollTop > 0 || pages.before)) {
+        pages.onUserScrollUp?.();
+      }
       if (event.key === 'Home' && nearTop() && pages.before && pages.top) {
         event.preventDefault();
         void run(pages.top, 'newer', true, true);

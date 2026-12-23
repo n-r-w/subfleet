@@ -143,8 +143,16 @@ export function TranscriptView({
   const [jumpVersion, setJumpVersion] = useState(0);
   const list = useRef<VirtuosoHandle>(null);
   const scroll = useRef<HTMLElement | null>(null);
-  const following = useRef(autoFollow);
-  following.current = autoFollow && !pages?.after;
+  const following = useRef(autoFollow && !pages?.after);
+  if (pages?.after) following.current = false;
+  const pauseFollow = useCallback(() => {
+    following.current = false;
+    setAutoFollow(false);
+  }, []);
+  const resumeFollow = useCallback(() => {
+    following.current = true;
+    setAutoFollow(true);
+  }, []);
   const anchor = useRef<{ key: string; offset: number } | undefined>(undefined);
   const priorTop = useRef(0);
   const priorMax = useRef(0);
@@ -264,6 +272,8 @@ export function TranscriptView({
     }
     anchor.current = undefined;
     priorTop.current = 0;
+    priorMax.current = 0;
+    following.current = !top;
     setAutoFollow(!top);
     if (action) setJumpVersion((version) => version + 1);
     else {
@@ -282,6 +292,7 @@ export function TranscriptView({
       newer: pages?.newer,
       top: () => navigate(true),
       latest: () => navigate(false),
+      onUserScrollUp: pauseFollow,
     },
     rendered,
     pagingError,
@@ -558,6 +569,7 @@ export function TranscriptView({
         data-testid="transcript-scroll-container"
         tabIndex={0}
         totalCount={rendered.length}
+        defaultItemHeight={40}
         firstItemIndex={origin}
         computeItemKey={(index) => rendered[index - origin]?.key ?? index}
         initialTopMostItemIndex={
@@ -576,16 +588,22 @@ export function TranscriptView({
           if (!el) return;
           const top = el.scrollTop;
           const max = Math.max(0, el.scrollHeight - el.clientHeight);
-          const layoutShrank = max < priorMax.current - 2;
-          priorMax.current = max;
-          if (!pages?.after && max - top <= 20) {
-            following.current = true;
-            setAutoFollow(true);
-          } else if ((top < priorTop.current && !layoutShrank) || pages?.after) {
-            following.current = false;
-            setAutoFollow(false);
-          }
+          const bottom = Math.max(0, max - top);
+          const prevTop = priorTop.current;
+          const prevBottom = Math.max(0, priorMax.current - prevTop);
+          const movedUp = top < prevTop;
+          const movedDown = top > prevTop;
+          const awayFromBottom = bottom > prevBottom + 1;
           priorTop.current = top;
+          priorMax.current = max;
+          if (pages?.after) {
+            pauseFollow();
+          } else if (following.current) {
+            // Pure bottom layout clamps keep bottom <= 20; genuine upward travel cancels follow even during shrink.
+            if (movedUp && awayFromBottom && bottom > 20) pauseFollow();
+          } else if (movedDown && bottom <= 20) {
+            resumeFollow();
+          }
           report();
         }}
         rangeChanged={report}

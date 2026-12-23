@@ -590,6 +590,20 @@ export function History({
   const anchor = saved ? (indices.get(saved.key) ?? -1) : -1;
   const at = (index: number) => rendered[index - firstItemIndex];
   const viewport = useRef<HTMLElement | null>(null);
+  // Geometry can change without navigation (footer, streamed row, or composer resize).
+  const frame = useRef(0);
+  const scrollTrack = useRef({ top: 0, max: 0 });
+  const followingRef = useRef(following);
+  const prevFollowingProp = useRef(following);
+  if (prevFollowingProp.current !== following) {
+    prevFollowingProp.current = following;
+    followingRef.current = following;
+  }
+  const pauseFollow = useCallback(() => {
+    cancelAnimationFrame(frame.current);
+    followingRef.current = false;
+    setFollowing(false);
+  }, [setFollowing]);
   const nav = useStreamScroll(
     {
       before: visible && hasMore,
@@ -607,22 +621,18 @@ export function History({
         (() => {
           list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
         }),
+      onUserScrollUp: pauseFollow,
     },
     rendered,
     pagingError,
   );
   const { measure, listChanged } = nav;
-  // Geometry can change without navigation (footer, streamed row, or composer resize).
-  const frame = useRef(0);
-  const scrollTrack = useRef({ top: 0, max: 0 });
-  const followingRef = useRef(following);
-  followingRef.current = following;
   const followTail = useCallback(() => {
     if (!followingRef.current) return;
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const el = viewport.current;
-      if (!el) return;
+      if (!el || !followingRef.current) return;
       list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
       const max = Math.max(0, el.scrollHeight - el.clientHeight);
       el.scrollTop = max;
@@ -660,33 +670,39 @@ export function History({
       max: Math.max(0, el.scrollHeight - el.clientHeight),
     };
     const remember = () => {
+      const top = el.scrollTop;
       const max = Math.max(0, el.scrollHeight - el.clientHeight);
-      const atEnd = !snapshot.has_after && max - el.scrollTop <= 20;
+      const bottom = Math.max(0, max - top);
       const prev = scrollTrack.current;
-      const movedUp = el.scrollTop < prev.top - 2 || el.scrollTop === 0;
-      const layoutShrank = max < prev.max - 2;
-      scrollTrack.current = { top: el.scrollTop, max };
-      if (atEnd) {
+      const prevBottom = Math.max(0, prev.max - prev.top);
+      const movedUp = top < prev.top - 1 || (top === 0 && prev.top > 0);
+      const movedDown = top > prev.top;
+      const awayFromBottom = bottom > prevBottom + 1;
+      scrollTrack.current = { top, max };
+      if (snapshot.has_after) {
+        pauseFollow();
+      } else if (followingRef.current) {
+        // Pure bottom layout clamps keep bottom <= 20; genuine upward travel cancels follow even during shrink.
+        if (!movedUp || !awayFromBottom || bottom <= 20) return;
+        pauseFollow();
+      } else if (movedDown && bottom <= 20) {
         positions.delete(id);
+        followingRef.current = true;
         setFollowing(true);
         return;
       }
-      // Only genuine upward navigation cancels follow, not layout clamps or growing content.
-      if (following && (!movedUp || layoutShrank)) return;
-      cancelAnimationFrame(frame.current);
-      setFollowing(false);
-      const top = el.getBoundingClientRect().top;
-      const first = items().find((row) => row.getBoundingClientRect().bottom > top);
+      const rectTop = el.getBoundingClientRect().top;
+      const first = items().find((row) => row.getBoundingClientRect().bottom > rectTop);
       if (first?.dataset.anchor)
         positions.set(id, {
           key: first.dataset.anchor,
-          offset: top - first.getBoundingClientRect().top,
+          offset: rectTop - first.getBoundingClientRect().top,
         });
     };
     // A docked column changes wrapping above the reader. Keep the same
     // passage even when the previous offset no longer fits in that row.
     const resize = new ResizeObserver(() => {
-      if (following) return followTail();
+      if (followingRef.current) return followTail();
       const reading = positions.get(id);
       if (!reading) return;
       const index = latest.current.indices.get(reading.key);
@@ -703,7 +719,7 @@ export function History({
       resize.disconnect();
       el.removeEventListener('scroll', remember);
     };
-  }, [positions, id, following, setFollowing, followTail, snapshot.has_after]);
+  }, [positions, id, setFollowing, pauseFollow, followTail, snapshot.has_after]);
 
   return (
     <div className="sf-history sf-stream-viewport">
@@ -727,6 +743,7 @@ export function History({
         className="sf-timeline"
         restoreStateFrom={saved?.index === anchor ? saved.state : undefined}
         totalCount={rendered.length}
+        defaultItemHeight={40}
         computeItemKey={(index) => at(index)?.key ?? index}
         firstItemIndex={firstItemIndex}
         initialTopMostItemIndex={

@@ -779,3 +779,139 @@ it('shows a unique multiline subject and a sole result without structured argume
   );
   expect(list.parentElement?.querySelector('.sf-payload pre')?.textContent).toBe('sole output');
 });
+
+// A gentle upward wheel tick within 20px of bottom cancels live follow and any pending followTail RAF.
+it('cancels follow on a gentle upward wheel tick within the bottom threshold', async () => {
+  // Arrange a history timeline following at the bottom.
+  const rows: Activity[] = [
+    {
+      cursor: 1,
+      created_at: '2026-12-21T01:21:38Z',
+      kind: 'text',
+      chat: { attempt_id: 1, item_id: 'a', text: 'Answer' },
+    },
+  ];
+  const { container, setFollowing, update } = history(rows);
+  const el = container.querySelector<HTMLElement>('.sf-timeline');
+  if (!el) throw new Error('Missing timeline');
+  let height = 1000;
+  Object.defineProperties(el, {
+    clientHeight: { get: () => 400 },
+    scrollHeight: { get: () => height },
+  });
+  el.scrollTop = 600;
+  fireEvent.scroll(el);
+
+  // Act with a small upward wheel tick and a scroll within 20px of the bottom.
+  fireEvent.wheel(el, { deltaY: -10 });
+  el.scrollTop = 590;
+  fireEvent.scroll(el);
+
+  // Act by appending a new row and growing scrollHeight.
+  height = 1200;
+  update([
+    ...rows,
+    {
+      cursor: 2,
+      created_at: '2026-12-21T01:21:40Z',
+      kind: 'text',
+      chat: { attempt_id: 1, item_id: 'b', text: 'More' },
+    },
+  ]);
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+  });
+
+  // Assert follow was paused and did not snap back to bottom.
+  expect(setFollowing).toHaveBeenLastCalledWith(false);
+  expect(el.scrollTop).toBe(590);
+});
+
+// Shrinking scrollHeight that clamps scrollTop to newMax while paused must not re-enable follow.
+it('does not re-enable follow when scrollHeight shrinks to clamp scrollTop, and resumes when scrolling down', async () => {
+  // Arrange a history timeline scrolled away from bottom so follow is paused.
+  const rows: Activity[] = [
+    {
+      cursor: 1,
+      created_at: '2026-12-21T01:21:38Z',
+      kind: 'text',
+      chat: { attempt_id: 1, item_id: 'a', text: 'Answer' },
+    },
+  ];
+  const { container, setFollowing, update } = history(rows);
+  const el = container.querySelector<HTMLElement>('.sf-timeline');
+  if (!el) throw new Error('Missing timeline');
+  let height = 2000;
+  Object.defineProperties(el, {
+    clientHeight: { get: () => 400 },
+    scrollHeight: { get: () => height },
+  });
+  el.scrollTop = 1600;
+  fireEvent.scroll(el);
+  el.scrollTop = 1000;
+  fireEvent.scroll(el);
+  expect(setFollowing).toHaveBeenLastCalledWith(false);
+  setFollowing.mockClear();
+
+  // Act by shrinking scrollHeight so the browser clamps scrollTop down to newMax (bottom === 0).
+  height = 1100;
+  el.scrollTop = 700;
+  fireEvent.scroll(el);
+
+  // Act by appending a new row and letting any queued follow frame run.
+  height = 1500;
+  update([
+    ...rows,
+    {
+      cursor: 2,
+      created_at: '2026-12-21T01:21:40Z',
+      kind: 'text',
+      chat: { attempt_id: 1, item_id: 'b', text: 'New' },
+    },
+  ]);
+  await act(async () => {
+    await new Promise(requestAnimationFrame);
+  });
+
+  // Assert follow was not re-enabled by the shrink clamp.
+  expect(setFollowing).not.toHaveBeenCalledWith(true);
+  expect(el.scrollTop).toBe(700);
+
+  // Act by scrolling downward to the bottom.
+  el.scrollTop = 1100;
+  fireEvent.scroll(el);
+
+  // Assert follow resumes on genuine downward arrival at the bottom.
+  expect(setFollowing).toHaveBeenLastCalledWith(true);
+});
+
+// Scrolling upward away from bottom still pauses follow even when scrollHeight shrinks simultaneously.
+it('pauses follow when scrolling upward away from bottom while scrollHeight shrinks', async () => {
+  // Arrange a history timeline following at the bottom.
+  const rows: Activity[] = [
+    {
+      cursor: 1,
+      created_at: '2026-12-21T01:21:38Z',
+      kind: 'text',
+      chat: { attempt_id: 1, item_id: 'a', text: 'Answer' },
+    },
+  ];
+  const { container, setFollowing } = history(rows);
+  const el = container.querySelector<HTMLElement>('.sf-timeline');
+  if (!el) throw new Error('Missing timeline');
+  let height = 2000;
+  Object.defineProperties(el, {
+    clientHeight: { get: () => 400 },
+    scrollHeight: { get: () => height },
+  });
+  el.scrollTop = 1600;
+  fireEvent.scroll(el);
+
+  // Act by shrinking scrollHeight while scrolling upward further than the shrink.
+  height = 1800;
+  el.scrollTop = 1200;
+  fireEvent.scroll(el);
+
+  // Assert follow is paused immediately.
+  expect(setFollowing).toHaveBeenLastCalledWith(false);
+});
