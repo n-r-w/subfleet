@@ -157,8 +157,16 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     padding: 12px 16px 10px;
     border-bottom: 1px solid var(--sf-border);
+  }
+
+  .sf-modal-header-lead {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
   }
 
   .sf-modal-title {
@@ -931,7 +939,7 @@
     margin-left: auto;
   }
 
-  /* /workflow picker modal list */
+  /* Choose workflow modal list (opened from chat header workflow button) */
   .sf-wf-picker-list {
     display: flex;
     flex-direction: column;
@@ -972,25 +980,16 @@
     flex: none;
   }
 
-  .sf-confirm-box {
-    background: var(--sf-bg);
-    border: 1px solid var(--sf-border);
-    border-radius: 8px;
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .sf-confirm-box p {
-    margin: 0;
+  .sf-confirm-copy {
+    margin: 2px 0 4px;
     font-size: 13px;
+    color: var(--sf-text);
   }
 
-  .sf-confirm-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 6px;
+  .sf-confirm-copy code {
+    font-family: var(--sf-font-mono);
+    font-size: 12.5px;
+    color: var(--sf-text);
   }
 </style>
 </head>
@@ -1002,7 +1001,7 @@
     <button type="button" class="review-pill" data-view="launch-cold" aria-pressed="false">2. New chat (cold start)</button>
     <button type="button" class="review-pill" data-view="starting-chat" aria-pressed="false">3. Starting chat (model + Send)</button>
     <button type="button" class="review-pill" data-view="composer" aria-pressed="false">4. Ready chat composer</button>
-    <button type="button" class="review-pill" data-view="workflow-modal" aria-pressed="false">5. /workflow modal</button>
+    <button type="button" class="review-pill" data-view="workflow-modal" aria-pressed="false">5. Choose workflow modal</button>
   </div>
   <div class="review-subbar" id="subbar" style="display: none;"></div>
   <p class="review-note">
@@ -1099,12 +1098,12 @@
     startingQueue: [],
     startingPopup: null,
     startingRefreshing: false,
-    // Ready composer preview state
-    composerModel: 'claude-opus-5-5',
+    // Ready composer preview state (uses codex, which supports live in-session Refresh)
+    composerModel: 'gpt-5.4',
     composerThinking: 'high',
     composerPopup: null,
     refreshingComposer: false,
-    // /workflow modal preview state
+    // Choose workflow modal preview state
     activeChatWorkflow: 'coding',
     confirmReplaceWf: null
   };
@@ -1112,6 +1111,7 @@
   const chevronSvg = `<svg class="sf-chevron" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const refreshSvg = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.36-3.62M13.5 2.5v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const closeSvg = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+  const backSvg = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M9.5 3.5L5 8l4.5 4.5M5.5 8h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const stopSvg = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.4"/><rect x="5.75" y="5.75" width="4.5" height="4.5" rx="0.8" fill="currentColor"/></svg>`;
 
   const entityShapes = {
@@ -1354,7 +1354,7 @@
             </div>
           </div>
           <div class="sf-task-head-actions">
-            ${!isMismatch ? `<button type="button" class="sf-icon-btn sf-icon-danger" title="Stop chat" aria-label="Stop chat">${stopSvg}</button>` : ''}
+            ${isSent ? `<button type="button" class="sf-icon-btn sf-icon-danger" title="Stop chat" aria-label="Stop chat">${stopSvg}</button>` : ''}
           </div>
         </header>
 
@@ -1415,7 +1415,7 @@
   }
 
   function renderComposerView() {
-    const cfg = ORCHESTRATORS.antigravity;
+    const cfg = ORCHESTRATORS.codex;
     const currentObj = cfg.catalog.find((m) => m.model === state.composerModel) || cfg.catalog[0];
     const levels = currentObj ? currentObj.thinking : [];
     return `
@@ -1425,13 +1425,13 @@
             <div class="sf-task-title">${entityIcon('chat')}<strong>subfleet-go</strong></div>
             <div class="sf-task-meta">
               <span class="sf-root-workflow">${entityIcon('workflow', 12)} ${esc(state.activeChatWorkflow)}</span>
-              <span>antigravity · ~/dev/nrw/subfleet-go</span>
+              <span>codex · ~/dev/nrw/subfleet-go</span>
             </div>
           </div>
         </header>
         <section class="sf-composer" aria-label="Chat composer">
           <div class="sf-composer-box">
-            <textarea class="sf-composer-textarea" placeholder="Message antigravity… (/ for commands &amp; skills, @ for files)"></textarea>
+            <textarea class="sf-composer-textarea" placeholder="Message codex… (/ for commands &amp; skills, @ for files)"></textarea>
             <div class="sf-toolbar">
               <button type="button" class="sf-icon-btn" aria-label="Add" title="Add">+</button>
               <div class="sf-settings-inline">
@@ -1484,21 +1484,19 @@
   }
 
   function renderWorkflowModalView() {
+    const confirming = !!state.confirmReplaceWf;
     return `
       <div class="sf-modal sf-modal-wide" role="dialog" aria-label="Choose workflow">
         <div class="sf-modal-header">
-          <h2 class="sf-modal-title">Choose workflow</h2>
+          <div class="sf-modal-header-lead">
+            ${confirming ? `<button type="button" class="sf-icon-btn" data-wf-cancel-confirm="1" aria-label="Back to workflows" title="Back to workflows">${backSvg}</button>` : ''}
+            <h2 class="sf-modal-title">${confirming ? 'Replace workflow' : 'Choose workflow'}</h2>
+          </div>
           <button type="button" class="sf-icon-btn" aria-label="Close" title="Close">${closeSvg}</button>
         </div>
         <div class="sf-launch">
-          ${state.confirmReplaceWf ? `
-            <div class="sf-confirm-box">
-              <p>Replace <code>${esc(state.activeChatWorkflow)}</code> with <code>${esc(state.confirmReplaceWf)}</code>?</p>
-              <div class="sf-confirm-actions">
-                <button type="button" class="sf-btn" data-wf-cancel-confirm="1">Back</button>
-                <button type="button" class="sf-btn sf-btn-primary" data-wf-apply-confirm="1">Replace workflow</button>
-              </div>
-            </div>
+          ${confirming ? `
+            <p class="sf-confirm-copy">Replace <code>${esc(state.activeChatWorkflow)}</code> with <code>${esc(state.confirmReplaceWf)}</code>?</p>
           ` : `
             <div class="sf-wf-picker-list" role="listbox" aria-label="Available workflows">
               ${WORKFLOWS.map((wf) => {
@@ -1515,6 +1513,7 @@
           `}
           <div class="sf-launch-footer">
             <button type="button" class="sf-btn">Cancel</button>
+            ${confirming ? `<button type="button" class="sf-btn sf-btn-primary" data-wf-apply-confirm="1">Replace workflow</button>` : ''}
           </div>
         </div>
       </div>
@@ -1573,7 +1572,7 @@
     } else {
       stage.classList.remove('has-workflow-space');
       stage.innerHTML = renderWorkflowModalView();
-      note.innerHTML = '<strong>Active chat <code>/workflow</code> modal:</strong> Displays two-column rows (monospace ID left, muted truncated description right, full text on hover). The active workflow is marked and disabled; selecting another transitions to replacement confirmation.';
+      note.innerHTML = '<strong>Chat header Choose workflow modal:</strong> Opened from the workflow button in the chat header; replaces bare ID buttons with two-column rows (monospace ID left, muted truncated description right, full text on hover). The active workflow is marked and disabled; selecting another transitions to replacement confirmation.';
     }
   }
 
@@ -1796,7 +1795,7 @@
     const compModel = e.target.closest('[data-composer-model]');
     if (compModel) {
       const next = compModel.dataset.composerModel;
-      const obj = ORCHESTRATORS.antigravity.catalog.find((m) => m.model === next);
+      const obj = ORCHESTRATORS.codex.catalog.find((m) => m.model === next);
       state.composerModel = next;
       if (!obj || !obj.thinking.length) state.composerThinking = '';
       else if (!obj.thinking.includes(state.composerThinking)) state.composerThinking = obj.thinking[0];
@@ -1819,9 +1818,9 @@
       state.composerPopup = null;
       render();
       setTimeout(() => {
-        const extra = ORCHESTRATORS.antigravity.refreshedExtra;
-        if (extra && !ORCHESTRATORS.antigravity.catalog.some((m) => m.model === extra.model)) {
-          ORCHESTRATORS.antigravity.catalog.push(extra);
+        const extra = ORCHESTRATORS.codex.refreshedExtra;
+        if (extra && !ORCHESTRATORS.codex.catalog.some((m) => m.model === extra.model)) {
+          ORCHESTRATORS.codex.catalog.push(extra);
         }
         state.refreshingComposer = false;
         render();

@@ -14,7 +14,7 @@ See [problem.md](problem.md) for the observed problems (`PRM.01`: `PRB.01`, `PRB
 2. Eliminate waiting during the chat startup period by letting operators view or adjust the model and thinking level and submit their first prompt (plus follow-ups) immediately while the assistant initializes.
 3. Durably remember the operator's last-used model and thinking level per orchestrator configuration across browsers and devices, while honoring explicit updates to static configuration.
 4. Keep model catalogs fresh without delaying **New chat** or shifting controls under the pointer, combining session-observed caching, non-disruptive background refresh for future opens, and on-demand **Refresh** controls.
-5. Present human-readable workflow descriptions alongside workflow identifiers in both **New chat** and `/workflow`.
+5. Present human-readable workflow descriptions alongside workflow identifiers in both **New chat** and the chat header's **Choose workflow** modal.
 
 ## Affected Scenarios
 
@@ -27,7 +27,7 @@ See [problem.md](problem.md) for the observed problems (`PRM.01`: `PRB.01`, `PRB
 - Changing model or thinking level inside a chat and seeing that choice pre-selected on the next **New chat** for the same orchestrator configuration.
 - Editing the static model or thinking default for an orchestrator configuration in Subfleet's configuration file, reloading configuration, and seeing the updated static default supersede the older remembered selection.
 - Explicitly refreshing available models from **New chat** or from a chat composer (whether the chat is starting, ready, or idle-released).
-- Choosing an optional initial workflow in **New chat** or activating/replacing a workflow via `/workflow` inside a chat.
+- Choosing an optional initial workflow in **New chat** or activating/replacing a workflow via the chat header's **Choose workflow** modal inside a chat.
 
 ## Scope and Non-Scope
 
@@ -37,7 +37,7 @@ See [problem.md](problem.md) for the observed problems (`PRM.01`: `PRB.01`, `PRB
 - Durable per-orchestrator model catalog caching and remembered default `(model, thinking)` persistence across sessions and browsers, with static configuration override semantics and backend-change invalidation.
 - Starting-state composer continuity: showing and changing `(model, thinking)` from the cached catalog during the chat startup period, submitting the first prompt and queueing follow-ups immediately during startup, and safe reconciliation if live session capabilities reject a stale cached selection.
 - Passive catalog updates from every live managed chat capability discovery, non-disruptive background refresh for subsequent **New chat** opens, and explicit **Refresh** controls in **New chat** and the chat composer for assistants that support catalog refresh.
-- Two-column workflow options (identifier and human-readable description) in both **New chat** and `/workflow`.
+- Two-column workflow options (identifier and human-readable description) in both **New chat** and the **Choose workflow** modal.
 - Technology-agnostic conceptual UI mockup ([mockup.html](mockup.html)) fixing user flows, hierarchy, key states, and spatial stability.
 
 ### Out of Scope
@@ -52,13 +52,13 @@ See [problem.md](problem.md) for the observed problems (`PRM.01`: `PRB.01`, `PRB
 
 ### Functional Requirements
 
-- [ ] **FRQ.01 (Model and thinking selection in New chat):**
+- [X] **FRQ.01 (Model and thinking selection in New chat):**
   - When a cached model catalog exists for the selected orchestrator configuration, **New chat** displays a searchable model selector and a thinking-level selector directly beneath the **Orchestrator** control.
   - Switching orchestrators immediately displays that orchestrator's own cached catalog and pre-selected `(model, thinking)` pair.
   - When the selected model has no supported thinking levels, the thinking selector is hidden.
   - When switching to a model whose supported thinking levels do not include the previous level, the selector picks a valid supported level if a matching remembered or static level exists for that model, or prompts the operator to choose a thinking level before launching (matching composer behavior).
   - Submitting **Start chat** launches the new chat directly with the chosen launch selection rather than starting with defaults and reconfiguring afterward.
-- [ ] **FRQ.02 (Remembered per-orchestrator defaults and static configuration precedence):**
+- [X] **FRQ.02 (Remembered per-orchestrator defaults and static configuration precedence):**
   - Subfleet durably remembers the operator's last-used `(model, thinking)` selection per named orchestrator configuration across browsers and devices.
   - The remembered default updates automatically whenever the operator creates a chat with an explicit launch selection or changes the model or thinking level inside a chat (whether starting, ready, working, or idle-released).
   - Pre-selection precedence for **New chat** is:
@@ -67,31 +67,31 @@ See [problem.md](problem.md) for the observed problems (`PRM.01`: `PRB.01`, `PRB
     3. Assistant native default (when neither is set).
   - When the operator edits the static model or thinking level for an orchestrator configuration in Subfleet's configuration file and reloads configuration (or restarts), the updated static configuration supersedes and resets the previously remembered selection for that orchestrator until the operator explicitly chooses a different selection in Web Workbench again.
   - If an orchestrator configuration is reassigned to a different backend, its previously cached model catalog and remembered default are invalidated immediately so incompatible models are never displayed.
-- [ ] **FRQ.03 (Model catalog cache and non-disruptive background refresh):**
+- [X] **FRQ.03 (Model catalog cache and non-disruptive background refresh):**
   - Subfleet durably caches the latest discovered model catalog (model names, supported thinking tiers, and image support) per orchestrator configuration together with a freshness timestamp.
   - Every live managed chat updates its orchestrator's cached catalog whenever the assistant reports capabilities.
   - Opening **New chat** serves cached model catalogs immediately without blocking on any assistant CLI process.
   - When opening **New chat** for an orchestrator whose assistant supports pre-session catalog refresh and whose cache is missing or stale, Subfleet triggers an asynchronous background refresh that updates durable storage for future opens without mutating the currently open **New chat** dialog.
-- [ ] **FRQ.04 (On-demand model catalog refresh in New chat and chat composer):**
+- [X] **FRQ.04 (On-demand model catalog refresh in New chat and chat composer):**
   - For orchestrators whose assistant supports on-demand catalog refresh, a compact **Refresh** icon button appears beside the model and thinking controls in both **New chat** and the chat composer.
   - For assistants without refresh support (such as generic assistants without side-effect-free model listing), the **Refresh** button is omitted with no disabled placeholder or notice.
   - Clicking **Refresh** in **New chat** queries available models, updates durable cache storage, and updates the open dialog's model and thinking controls in place while preserving the operator's current choice if still supported (or falling back cleanly and signaling if unavailable).
   - Clicking **Refresh** in the chat composer refreshes the catalog, updates the composer's controls, and updates the orchestrator's cached catalog: on a ready live chat it queries the live assistant session; on a starting or idle-released chat without a ready session it runs a lightweight stateless refresh without spawning or disrupting a full chat session.
   - Refresh errors are shown inline in context without blocking chat creation, typing, or submitting messages using already-known settings.
-- [ ] **FRQ.05 (Cold-start presentation in New chat):**
+- [X] **FRQ.05 (Cold-start presentation in New chat):**
   - When an orchestrator configuration has no cached model catalog yet, **New chat** does not display empty dropdowns.
   - If static configuration provides a default selection or the assistant supports refresh, **New chat** reserves a fixed-height inline bar displaying the static default (or `Default model`) alongside the **Refresh** button when supported, allowing the operator either to start immediately with defaults or to click **Refresh** to load the full selectors in place.
   - If an orchestrator configuration has no cached catalog, no static default, and no refresh capability, the model/thinking row is omitted cleanly.
-- [ ] **FRQ.06 (Workflow descriptions in New chat and `/workflow`):**
+- [X] **FRQ.06 (Workflow descriptions in New chat and Choose workflow):**
   - Launch options provide both identifier and configured human-readable description for every permitted workflow.
   - In **New chat**, the workflow selector popup expands wider than its narrow trigger (capped within viewport bounds), supports search/filtering, and renders each workflow as a two-column row matching the `/` skills menu: monospace workflow identifier on the left and muted single-line truncated description on the right, with the full description accessible via tooltip.
-  - In a chat, the `/workflow` picker renders permitted workflows as a vertical list of two-column rows using the same identifier-left / muted-description-right pattern, clearly marking the currently active workflow as non-selectable and preserving replacement confirmation when switching active workflows.
-- [ ] **FRQ.07 (Model and thinking controls and reconciliation during the chat startup period):**
+  - In a chat, the **Choose workflow** modal (opened from the chat header's workflow button) renders permitted workflows as a vertical list of two-column rows using the same identifier-left / muted-description-right pattern, clearly marking the currently active workflow as non-selectable and preserving replacement confirmation when switching active workflows.
+- [X] **FRQ.07 (Model and thinking controls and reconciliation during the chat startup period):**
   - Throughout the chat startup period of a newly created chat, the composer immediately displays the chat's active launch selection and allows choosing or changing the model and thinking level using the orchestrator's cached model catalog (when available).
   - When no cached catalog exists yet for a starting chat, the composer renders a fixed-height static selection indicator (static/launch default or `Default model`) alongside the **Refresh** button when supported; clicking **Refresh** loads selectable controls in place during startup.
   - Any model or thinking change made during startup before the first prompt is submitted is automatically applied once the assistant session becomes ready and before dispatching that prompt; changes made after a prompt is already submitted apply to the following turn (matching active-turn behavior).
   - When the assistant session finishes initializing and reports its authoritative live capabilities, if a previously chosen cached model or thinking level is unsupported by the live session, Subfleet updates the catalog from the live session, surfaces the unavailability inline in the composer, and holds automatic dispatch of any pending first prompt until the operator selects a supported setting rather than silently sending on a different model.
-- [ ] **FRQ.08 (Immediate prompt submission and follow-up queueing during the chat startup period):**
+- [X] **FRQ.08 (Immediate prompt submission and follow-up queueing during the chat startup period):**
   - Throughout the chat startup period of a newly created chat, the operator can submit the first prompt immediately without waiting for assistant initialization to finish.
   - Upon submission during startup, the prompt is durably accepted, displayed in the chat stream alongside the ongoing startup progress indicator, and dispatched automatically once the assistant session becomes ready and any chosen model/thinking override is confirmed.
   - After the first prompt is submitted during startup, the composer switches to follow-up queueing (`Queue`) so additional follow-up messages can be queued in order while startup completes.
@@ -100,13 +100,13 @@ See [problem.md](problem.md) for the observed problems (`PRM.01`: `PRB.01`, `PRB
 
 ### Non-Functional Requirements
 
-- [ ] **NRQ.01 (Spatial and temporal stability across asynchronous updates):**
+- [X] **NRQ.01 (Spatial and temporal stability across asynchronous updates):**
   - Silent background catalog refreshes never mutate option lists or shift controls while **New chat** is open.
   - Cold-start, refresh-in-progress, and startup-to-ready transitions preserve control-bar height and button alignment so workspace lists, composer layout, and primary actions never shift under the pointer.
   - Transient refresh loading indicators use a brief appearance delay and minimum visible duration so fast completions do not flicker while slower refreshes remain clearly indicated.
-- [ ] **NRQ.02 (Side-effect-free catalog refresh and authentication boundaries):**
+- [X] **NRQ.02 (Side-effect-free catalog refresh and authentication boundaries):**
   - Pre-session and cold-chat catalog refreshes must not create persistent chat sessions, conversation rollouts, or external conversation artifacts, and must use only standard assistant CLI execution without accessing assistant authentication credentials separately.
-- [ ] **NRQ.03 (Visual consistency and accessibility):**
+- [X] **NRQ.03 (Visual consistency and accessibility):**
   - All new icon-only utility controls (including **Refresh**) follow Web Workbench's borderless quiet-chrome icon button style with clear accessible labels and tooltips, preserving one primary action per dialog or composer and adhering to Web Workbench's UI hierarchy and truncation priority guidelines.
 
 ## Justification of Requirements
@@ -125,16 +125,46 @@ See [problem.md](problem.md) for the observed problems (`PRM.01`: `PRB.01`, `PRB
 
 ## Critical Scenarios
 
-- **SCN.01 (Launch with remembered default and override):** An operator previously used `codex` with `gpt-5.4` / `high`. Opening **New chat** pre-selects `gpt-5.4` / `high` immediately. Switching to `gpt-5.4-mini` / `medium` and clicking **Start chat** opens the chat directly with `gpt-5.4-mini` / `medium` and records that pair as the new remembered default for `codex`.
-- **SCN.02 (In-chat change updates future New chat default):** An operator switches an active `antigravity` chat from `claude-opus-5-5` / `medium` to `gemini-4-neon` / `xhigh`. Later opening **New chat** on `antigravity` (even in another browser) pre-selects `gemini-4-neon` / `xhigh`.
-- **SCN.03 (Static configuration edit supersedes remembered default):** After `codex` has a remembered UI default of `gpt-5.4-mini` / `medium`, the operator edits the static default for `codex` in Subfleet's configuration file to `gpt-5.4` / `high` and reloads configuration. Opening **New chat** on `codex` now pre-selects `gpt-5.4` / `high` until the operator explicitly picks a different pair again.
-- **SCN.04 (Adjust model and send immediately during chat startup):** An operator starts a new `antigravity` chat. While the chat is still in its startup period, the composer immediately shows the cached model/thinking selectors and an enabled **Send** button. The operator changes the model to `gemini-4-neon` / `xhigh`, types a prompt, and clicks **Send**. The prompt appears immediately in the stream alongside the startup progress row, the composer switches to **Queue** for follow-ups, and once initialization finishes, Subfleet applies `gemini-4-neon` / `xhigh` and dispatches the prompt automatically.
-- **SCN.05 (Stale cached model rejected upon live session readiness):** An operator picks a cached model in **New chat** or during startup and submits a prompt before initialization finishes. When the assistant finishes opening, the live session reports that the chosen model is no longer available. Subfleet does not silently dispatch the prompt on a fallback model; instead it updates the catalog from the live session, holds dispatch, shows an inline unavailability notice, and sends once the operator picks a supported setting and resumes.
-- **SCN.06 (Startup failure after prompt submitted during startup):** An operator submits the first prompt while a newly created chat is starting, and the assistant then fails to initialize. The chat marks the startup failed with recovery actions and clearly marks the prompt as not delivered without losing the message text.
-- **SCN.07 (Spatial stability during stale background refresh):** An operator opens **New chat** when the cached catalog for `antigravity` is stale. The cached catalog renders immediately and stays frozen while the modal remains open; the asynchronous background refresh updates only durable storage so the next **New chat** open sees the updated models.
-- **SCN.08 (Cold start and explicit Refresh without vertical shift):** An operator switches to `pi`, which has never been launched and has a static default configured. The fixed-height row displays the static default alongside **Refresh** without empty dropdowns; clicking **Refresh** loads `pi`'s models in place without shifting the workspace list below.
-- **SCN.09 (Explicit Refresh in active, starting, and idle-released chats):** Clicking **Refresh** beside model and thinking controls updates the picker and cached catalog on a ready chat via live discovery, and on a starting or idle-released chat via lightweight stateless discovery without starting a full chat session. For an assistant without catalog refresh support (such as generic ACP), no **Refresh** button is shown and its catalog populates after its first live session opens.
-- **SCN.10 (Workflow descriptions in New chat and `/workflow`):** Opening the workflow selector in **New chat** shows a widened searchable popup with monospace workflow IDs on the left and muted single-line truncated descriptions on the right (full description on hover). Opening `/workflow` inside a chat displays the same two-column layout with the active workflow marked and replacement confirmation preserved.
+- **SCN.01 (Launch with remembered default, orchestrator switch, thinking-free model, and override — `FRQ.01`, `FRQ.02`):**
+  - *Precondition:* `codex` has cached models `gpt-5.4` (`low`, `medium`, `high`, `xhigh`) and `gpt-5.4-mini` (`low`, `medium`, `high`) with remembered default `gpt-5.4` / `high`; `antigravity` has cached models including `gemini-pro-orchestrator` (no thinking levels) with remembered default `claude-opus-5-5` / `high`.
+  - *Trigger & expected outcome:* Opening **New chat** on `codex` pre-selects `gpt-5.4` and `high` immediately. Switching orchestrator to `antigravity` immediately displays `antigravity`'s catalog with `claude-opus-5-5` / `high`; selecting `gemini-pro-orchestrator` hides the thinking selector. Switching back to `codex`, picking `gpt-5.4-mini` / `medium`, and clicking **Start chat** launches the chat directly targeting `gpt-5.4-mini` / `medium` and updates `codex`'s remembered default to `gpt-5.4-mini` / `medium`.
+- **SCN.02 (In-chat model change updates future New chat defaults — `FRQ.02`):**
+  - *Precondition:* An operator opens an active `antigravity` chat running `claude-opus-5-5` / `medium`.
+  - *Trigger & expected outcome:* The operator switches the chat's composer controls to `gemini-4-neon` / `xhigh`. Later opening **New chat** for `antigravity` (including from another browser session) pre-selects `gemini-4-neon` / `xhigh`.
+- **SCN.03 (Static configuration edit supersedes remembered default — `FRQ.02`):**
+  - *Precondition:* `codex` has a remembered UI default of `gpt-5.4-mini` / `medium` while static configuration had `gpt-5.4` / `high`.
+  - *Trigger & expected outcome:* The operator edits `codex`'s static default in Subfleet's configuration file (for example, changing it to `gpt-5.4` / `xhigh`, or clearing static defaults) and reloads configuration. Opening **New chat** on `codex` no longer uses `gpt-5.4-mini` / `medium`; it pre-selects the new static default (`gpt-5.4` / `xhigh`) or falls back to native default if cleared, until the operator explicitly picks a different setting in Web Workbench again.
+- **SCN.04 (Adjust model, submit first prompt, and queue follow-up during chat startup — `FRQ.07`, `FRQ.08`, `NRQ.01`):**
+  - *Precondition:* `antigravity` has a cached model catalog (`claude-opus-5-5` / `high` and `gemini-4-neon` / `xhigh`). The operator creates a new `antigravity` chat whose assistant CLI takes several seconds to initialize.
+  - *Trigger & expected outcome:* Immediately upon entering the starting chat (while `Preparing antigravity…` is shown), the composer displays selectable `Model` and `Thinking` controls and an enabled **Send** button once text is entered. The operator changes the selection to `gemini-4-neon` / `xhigh`, enters `"Summarize startup options"`, and clicks **Send**. The prompt appears immediately in the stream above `Preparing antigravity…` without a transient "Sending" badge on the prompt bubble, and the composer switches to **Queue**. While still starting, the operator queues a follow-up `"List trade-offs"` and switches the composer selection to `claude-opus-5-5` / `high`. Once initialization completes, Subfleet applies `gemini-4-neon` / `xhigh` and dispatches `"Summarize startup options"` automatically; the queued follow-up then uses `claude-opus-5-5` / `high`.
+- **SCN.05 (Stale cached model rejected upon live session readiness — `FRQ.07`, `FRQ.08`):**
+  - *Precondition:* `antigravity`'s cached catalog lists `retired-model` / `high`, which the live assistant no longer supports. The operator starts a new chat with `retired-model` / `high` and submits `"Check status"` while the chat is still starting.
+  - *Trigger & expected outcome:* When the assistant finishes initializing and reports its live catalog without `retired-model`, Subfleet does not silently dispatch `"Check status"` on a fallback model. Instead, Subfleet updates the orchestrator's cached catalog from the live session, holds `"Check status"` in the paused queue (`Queue paused`), and shows an inline unavailability alert in the composer. Selecting a supported model/thinking pair and resuming dispatches `"Check status"` on the newly chosen setting.
+- **SCN.06 (Startup failure after prompt submitted during startup — `FRQ.08`):**
+  - *Precondition:* An operator creates a new chat and submits `"Run diagnostics"` during its startup period before assistant initialization finishes.
+  - *Trigger & expected outcome:* Assistant startup then fails (for example, CLI exits unexpectedly or times out). The chat transitions to failed startup with standard launch recovery (`Retry launch`), clearly marks `"Run diagnostics"` as not delivered (never silently assumed sent), and preserves recovery of the original message text.
+- **SCN.07 (Spatial stability and frozen snapshot during stale background refresh — `FRQ.03`, `NRQ.01`):**
+  - *Precondition:* `antigravity` has a cached model catalog older than the freshness threshold, while the live CLI now exposes an additional model `gemini-4-carbon`.
+  - *Trigger & expected outcome:* The operator opens **New chat** and opens the `Model` dropdown. The cached list renders immediately and remains unchanged while the modal stays open, even after the asynchronous background refresh finishes. Closing and reopening **New chat** then displays `gemini-4-carbon` in the list.
+- **SCN.08 (Cold start and explicit Refresh in New chat without vertical shift — `FRQ.04`, `FRQ.05`, `NRQ.01`):**
+  - *Precondition:* `pi` has never been launched (empty catalog cache), supports pre-session refresh, and has static configuration `anthropic/claude-sonnet-4` / `medium`.
+  - *Trigger & expected outcome:* Selecting `pi` in **New chat** does not show empty dropdowns; it renders a fixed-height inline bar displaying `anthropic/claude-sonnet-4 · medium` beside the **Refresh** icon button, keeping the workspace list below at the exact same vertical position. Clicking **Refresh** loads `pi`'s selectable `Model` and `Thinking` dropdowns in place at the same bar height without shifting the workspace list or footer.
+- **SCN.09 (On-demand Refresh across ready, starting, and idle-released chats, plus unsupported assistant — `FRQ.03`, `FRQ.04`, `FRQ.05`, `NRQ.02`):**
+  - *Precondition:* Operator has a ready `codex` chat, an idle-released `codex` chat (no live CLI process running), a starting `pi` chat, and a `generic` ACP orchestrator without stateless model listing.
+  - *Trigger & expected outcome:* Clicking **Refresh** in the ready `codex` chat updates its live picker and cached catalog through the live session. Clicking **Refresh** in the idle-released `codex` chat or starting `pi` chat refreshes available models via lightweight stateless discovery without starting a full chat session or creating persistent conversation rollouts/files. For the `generic` ACP orchestrator, no **Refresh** button is shown in **New chat** or the composer (and its cold-start row is omitted when no static default exists); once a live `generic` ACP chat opens and reports capabilities, subsequent **New chat** opens display its cached catalog.
+- **SCN.10 (Workflow descriptions in New chat and chat header Choose workflow modal — `FRQ.06`, `NRQ.03`):**
+  - *Precondition:* Multiple workflows (`code-assessment`, `coding`, `git-merge`, `refactoring`, `tech-solution`) are permitted, each with a configured description; an active chat currently runs `coding`.
+  - *Trigger & expected outcome:* Opening the workflow selector in **New chat** opens a widened searchable popup showing monospace workflow IDs on the left and muted single-line truncated descriptions on the right (full text on hover), allowing search by ID or description and clearing selection. Clicking the workflow icon button in the active chat header opens the **Choose workflow** modal displaying the same two-column rows with `coding` marked active and disabled; selecting `git-merge` transitions to replacement confirmation with `←` Back top-left in the modal header, `×` Close top-right, plain confirmation copy, and a single footer row (`Cancel`, `Replace workflow`).
+- **SCN.11 (Backend reassignment invalidates stale catalog and remembered default — `FRQ.02`):**
+  - *Precondition:* An orchestrator configuration named `assistant` was backed by `codex` and has cached Codex models plus remembered default `gpt-5.4` / `high`.
+  - *Trigger & expected outcome:* The operator edits Subfleet's configuration file to point `assistant` at an `antigravity` backend and reloads configuration. Opening **New chat** for `assistant` immediately drops the old Codex catalog and `gpt-5.4` / `high` default rather than displaying Codex models under an Antigravity backend.
+- **SCN.12 (Refresh failure and removed-model fallback without blocking work — `FRQ.04`, `NRQ.02`):**
+  - *Precondition:* An operator opens **New chat** (or a chat composer) with an already-cached catalog where `codex` currently has `gpt-5.4` selected, and triggers **Refresh**.
+  - *Trigger & expected outcome:* (a) When the refresh fails (for example, CLI unreachable or gateway auth error), an inline error (with any credential values redacted) appears in context, the previously known models and workspace selection stay intact, and the operator can still start a chat or send a message using known settings. (b) When refresh succeeds and `gpt-5.4` is no longer present in the refreshed catalog, the UI surfaces clearly that the previous selection is unavailable and falls back to a valid available option (or prompts selection) rather than submitting an invalid model silently.
+- **SCN.13 (Cold-start Starting chat submission and image-limit reconciliation — `FRQ.07`, `FRQ.08`):**
+  - *Precondition:* Case A: `pi` has no cached catalog yet (cold start) and a new `pi` chat is created. Case B: `antigravity` has a cached model flagged as image-capable and a new `antigravity` chat is created.
+  - *Trigger & expected outcome:* In Case A, during startup the composer shows the static default indicator beside **Refresh** and omits image attachment until capability is known, while allowing immediate text prompt **Send** (and clicking **Refresh** loads model selectors in place during startup). In Case B, during startup the operator attaches a valid image and clicks **Send**; if the live session later reports stricter image limits or no image support for that model, Subfleet holds dispatch with an inline attachment-limit notice rather than dropping the image silently.
+- **NRQ.01, NRQ.02, NRQ.03 (Cross-cutting verification):** Spatial/temporal stability (`NRQ.01`) is verified across `SCN.04`, `SCN.07`, and `SCN.08` (no layout shifts and non-flickering delayed refresh indicator); side-effect-free probing and authentication boundaries (`NRQ.02`) are verified in `SCN.09` and `SCN.12`; quiet-chrome button geometry, accessible labels/tooltips, and two-column truncation priority (`NRQ.03`) are verified visually against [mockup.html](mockup.html) and Web Workbench UI guidelines across `SCN.01`, `SCN.04`, `SCN.08`, and `SCN.10`.
 
 ## Open Questions
 
