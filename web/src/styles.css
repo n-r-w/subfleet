@@ -354,7 +354,6 @@ details[open] > summary > .sf-chevron,
 }
 .sf-card-wrap {
   position: relative;
-  --sf-card-bg: var(--sf-bg);
 }
 .sf-card-wrap + .sf-card-wrap {
   border-top: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent);
@@ -362,58 +361,45 @@ details[open] > summary > .sf-chevron,
 [data-grouping="project"] > .sf-card-wrap {
   margin-inline-start: 16px;
 }
-.sf-card-wrap:hover,
-.sf-card-wrap:has(> .sf-card-actions[data-open]) {
-  --sf-card-bg: var(--sf-surface-hover);
-}
-.sf-card-wrap:has(> .sf-card[aria-current="page"]) {
-  --sf-card-bg: var(--sf-surface-active);
-}
 .sf-chat-dot {
   flex: 0 0 7px;
   height: 7px;
   border-radius: 50%;
   background: currentColor;
 }
-/* Float row actions over the trailing edge on hover/focus without reserving an empty gap at rest. */
+/* Reveal row actions on hover/focus/open while clearing trailing title space instead of masking text. */
 .sf-card-actions {
   position: absolute;
   inset-block-start: 2px;
   inset-inline-end: 4px;
-  padding-inline-start: 14px;
-  border-radius: 6px;
-  background: linear-gradient(to right, transparent, var(--sf-card-bg) 12px, var(--sf-card-bg));
   opacity: 0;
   pointer-events: none;
 }
 .sf-card-wrap:is(:hover, :focus-within) .sf-card-actions,
 .sf-card-actions[data-open] {
   opacity: 1;
-}
-/* Keep the left fade transparent to pointer clicks so trailing title clicks still open the chat. */
-:where(.sf-card-wrap:is(:hover, :focus-within)) .sf-card-actions > *,
-.sf-card-actions:where([data-open]) > * {
   pointer-events: auto;
 }
-:where(.sf-card-wrap:is(:hover, :focus-within, :has(> .sf-card-actions[data-open]))) .sf-chat-dot {
-  visibility: hidden;
+:where(.sf-card-wrap:is(:hover, :focus-within):has(.sf-card-actions)) .sf-card > .sf-row,
+:where(.sf-card-wrap:has(> .sf-card-actions[data-open])) .sf-card > .sf-row {
+  padding-inline-end: 26px;
 }
 @media (hover: none) {
   .sf-card-actions {
     opacity: 1;
-    padding-inline-start: 0;
-    background: transparent;
-  }
-  .sf-card-actions > * {
     pointer-events: auto;
-  }
-  :where(.sf-card-wrap:is(:hover, :focus-within, :has(> .sf-card-actions[data-open])))
-    .sf-chat-dot {
-    visibility: visible;
   }
   :where(.sf-card-wrap:has(.sf-card-actions)) .sf-card > .sf-row {
     padding-inline-end: 26px;
   }
+}
+/* Keep ghost action hover/open backgrounds distinct when nested inside an already-hovered row. */
+:is(.sf-card-actions, .sf-queue-actions)
+  .sf-icon-btn.ant-btn.ant-btn-sm.ant-btn-text:not([data-tone]):is(
+    :hover:not(:disabled),
+    [aria-expanded="true"]
+  ) {
+  background: color-mix(in srgb, var(--sf-text) 10%, transparent);
 }
 .sf-card .sf-row,
 .sf-session-select .sf-row {

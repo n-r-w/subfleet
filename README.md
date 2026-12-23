@@ -1,83 +1,115 @@
 # Subfleet
 
-![Subfleet: one catalog for your local coding subagents](docs/assets/banner.png)
+![Subfleet](docs/assets/banner.png)
 
-**Configure your coding subagents and multi-stage workflows once, then use them from any MCP-compatible agent.** Subfleet is a local daemon that gives your primary coding assistant (Claude Code, Codex CLI, Antigravity, VS Code, or any stdio MCP client) two core capabilities: a shared fleet of specialized CLI subagents (Pi, Codex, Antigravity, or any ACP-compatible CLI) and stateful, stage-by-stage [workflows](docs/operation.md#workflows), all visible live in the built-in Web monitoring page and the `sfw` terminal monitor.
+**Combine multiple coding agents, models, and working modes into one local, workflow-driven system.**
+
+Subfleet turns standalone coding CLIs (**Claude Code, Codex CLI, Antigravity, Pi, VS Code, or any ACP/MCP agent**) into a coordinated engineering team on your machine. Drive work directly from the built-in **Web Workbench** or from your preferred terminal/IDE assistant, delegate parallel and nested tasks to specialized subagents running on different CLIs and models, and keep complex engineering work on track with **stateful, stage-by-stage workflows**.
 
 > [!WARNING]
 > Subfleet is in early alpha. Configuration, APIs, and CLI behavior are under active development and may change in breaking ways between releases.
 
+<p align="center">
+  <img src="docs/assets/workbench-main.png" alt="Subfleet Web Workbench managing a multi-agent coding workflow with live subagent delegation, queued follow-ups, and external CLI sessions side by side" />
+</p>
+
+<details>
+<summary><strong>More Web Workbench views: Subagent transcript inspection &amp; Git diff review</strong></summary>
+
+<br />
+
+**Drill into any delegated subagent** to inspect its backend, model, active workflow transitions, structured tool calls, and nested delegations live:
+
+<p align="center">
+  <img src="docs/assets/workbench-subagent.png" alt="Subfleet Web Workbench subagent detail view showing Codex reviewer session, workflow transitions, structured test execution output, and nested delegation" />
+</p>
+
+**Review Git changes across worktrees** directly inside Web Workbench with staged, unstaged, and untracked file lists and syntax-highlighted diffs:
+
+<p align="center">
+  <img src="docs/assets/workbench-changes.png" alt="Subfleet Web Workbench Git Changes and syntax-highlighted diff view for modified repository files" />
+</p>
+
+</details>
+
 ## Why Subfleet?
 
-Working with AI coding tools today usually means living with four trade-offs:
+Modern AI coding tools are powerful on their own, yet working across real engineering tasks still hits the same walls:
 
-- **Siloed setups:** every coding client has its own way to define subagents, prompts, and processes, so switching tools means rebuilding your setup from scratch.
-- **One CLI does not fit every job:** you may want one tool or model for deep read-only investigation, another for fast focused edits, and a fresh independent session for code review.
-- **Giant prompts fall apart:** stuffing a multi-step engineering process into a single prompt leads agents to skip steps, blur responsibilities, or lose track after context compaction.
-- **Opaque, fragile delegation:** background subagents are hard to follow while they run, and work is easily lost when a client restarts.
+- **Every tool locks you into its own silo:** subagents, custom instructions, and team rules live inside one client. Switch from Claude Code to Codex, Antigravity, or Pi and you rebuild everything from scratch.
+- **No single agent or model is best at every step:** you want a fast, read-only model for codebase tracing, a strong coding agent for isolated implementation, and a fresh independent session on a different CLI for review, without manually copying context between terminals.
+- **Giant playbooks drift and break:** cramming a multi-stage engineering process into one system prompt leads agents to skip checks, blur roles, or forget where they were after context compaction.
+- **Background work turns into a black box:** once an agent spawns parallel helpers, it is hard to see what is running, steer the work, inspect diffs, or resume cleanly after a disconnect.
 
-Subfleet decouples **the client you talk to** from **the team and processes that do the work**. You define your roles, permissions, and workflows once locally, and any MCP client can run them.
+Subfleet solves this by separating **how you interact** from **the agents and workflows that execute the work**:
+
+1. **Mix agents and modes freely:** launch managed orchestrator chats straight from **Web Workbench** (locally or over a trusted LAN), or work from **Claude Code, Codex CLI, Antigravity, Pi, or VS Code** while Subfleet observes them in the same workspace.
+2. **Compose a heterogeneous fleet:** assign each role its own backend (`pi`, `codex`, `acp` for Antigravity or any ACP-compatible CLI), model, thinking level, instructions, sandbox, and delegation grants, including multi-level nested delegation.
+3. **Enforce real engineering workflows:** define reusable YAML state machines that feed an agent one stage at a time, validate transitions and rework loops, attach automatically to subagent roles, and survive context compaction and daemon restarts.
+4. **Stay in full control from one cockpit:** watch live transcripts, queue or steer follow-ups while agents work, stop an entire run or a single delegated branch, inspect referenced files, review Git diffs across worktrees, and reload configuration without restarting.
 
 ## How it works
 
-![How Subfleet works](docs/assets/overview.svg)
+![How Subfleet combines coding agents across modes under shared workflows](docs/assets/overview.svg)
 
-A typical session looks like this:
+Consider a typical feature task, like the webhook retry queue shown above:
 
-1. **Start in your preferred client** (Claude Code, Codex, Antigravity, or VS Code) and activate a workflow or ask your agent to tackle a task.
-2. **Delegate in parallel:** your agent starts specialized roles (for example, a read-only `analyst` on Pi and a `coder` on Codex) in isolated background sessions without filling up its own context window.
-3. **Move through structured stages:** each workflow feeds the agent one stage at a time, validates transitions, and routes failed checks back for rework instead of letting steps be skipped.
-4. **Follow live in [Web Workbench](docs/operation.md#web-workbench) or `sfw`:** inspect delegated work and workflows in your browser or terminal. You can also start a managed chat in Workbench and direct it without opening a separate MCP client.
+1. **Start in Web Workbench or your CLI:** open a managed chat in your browser or launch your connected CLI (`claude --agent subfleet`, `codex -p subfleet`, `agy --agent subfleet`, or `pi --subfleet`) and activate your `coding` workflow.
+2. **Execute stage by stage:** in `plan`, the orchestrator delegates read-only codebase tracing to `investigator` on **Pi** without bloating its own context window.
+3. **Delegate across backends in parallel:** after transitioning to `build`, `coder` on **Antigravity** implements the feature and runs `-race` tests. In `verify`, an independent `reviewer` on **Codex** starts in a clean session with its own `review` workflow (and can delegate test collection to a nested `extractor`).
+4. **Steer, review, and ship from Web Workbench:** queue follow-up instructions while subagents finish, inspect any subagent's tool calls and workflow transitions, review the resulting Git diff in **Changes**, and archive completed work once merged.
 
-## Workflows: stage-by-stage execution
+## Stage-by-stage workflows
 
-Workflows are a first-class part of Subfleet, designed to make complex engineering tasks repeatable across clients and models.
+Workflows are a first-class primitive in Subfleet, built to make complex tasks repeatable across every client and model.
 
-Instead of handing an agent an entire playbook upfront, a workflow guides it **one stage at a time**, delivering only the current stage's goal, instructions, and allowed next moves:
+Instead of dumping a massive playbook upfront, Subfleet delivers **one stage at a time**: only the active stage's goal, instructions, and valid next transitions:
 
-- **Validated state machine:** define stages (`initial` to `final`), forward `advance` transitions (including conditional branches with explicit `grounds`), and `rework` edges that send work back to an earlier stage when verification fails. Subfleet checks every requested transition against the graph.
-- **Standalone or attached to subagents:** run a workflow directly in your main orchestrator, or configure `initial_workflow` on a subagent role so every new delegated session starts in the right stage automatically.
-- **Reusable YAML with prompt fragments:** author workflows once as plain YAML files with shared `{{relative/path}}` includes and use the exact same process from Claude Code, Codex, Antigravity, or VS Code.
-- **Survives compaction and restarts:** active workflow runs, stage progress, and instructions persist locally. After a disconnect, daemon restart, or context compaction, the agent gets its current run state back and continues where it left off.
+- **Validated state machine:** define `initial` to `final` stages, forward `advance` edges (including conditional branches with explicit `grounds`), and `rework` edges that route failed verification back to an earlier stage. Subfleet validates every transition against the graph.
+- **Portable across every mode:** author a workflow once in plain YAML with reusable `{{relative/path}}` prompt includes, then run the exact same process from Web Workbench, Claude Code, Codex CLI, Antigravity, or Pi.
+- **Standalone or attached to roles:** run a workflow in your top-level orchestrator, or set `initial_workflow` on a subagent role so every new delegated session automatically enters stage one.
+- **Durable across compaction and restarts:** active runs and stage state persist locally. After a disconnect, restart, or context compaction, lifecycle hooks (or `workflow_find` / `workflow_inspect`) restore the active stage so work continues where it left off.
 
-## Key capabilities
+See [docs/examples/workflows/review.yaml](docs/examples/workflows/review.yaml) for a working example and [Workflows](docs/operation.md#workflows) for the full schema.
 
-- **Configure once, use anywhere:** expose the same catalog of subagents and workflows to every stdio MCP client on your machine.
-- **Mix CLIs and models freely:** combine Pi, Codex, Antigravity, and any ACP-compatible CLI in the same task, assigning each role its own backend, instructions, and sandbox settings.
-- **Async parallel execution:** launch multiple subagents concurrently, wait for one or all results, send follow-ups, or stop sessions on demand.
-- **Durable and resumable:** sessions and workflow runs persist locally across daemon restarts and client context compaction.
-- **Controlled delegation:** decide which roles external clients or subagents can start, and enforce read-only or sandboxed modes per role.
-- **Web Workbench:** launch a named orchestrator, queue follow-ups, stop a delegated branch and review diffs by checkout. Follow external clients alongside managed chats without taking control of them.
+## Web Workbench
 
-## Install
+Open `http://127.0.0.1:7337/` whenever `subfleet serve` is running. Web Workbench brings managed chats and external CLI orchestrators together in one browser workspace:
+
+- **Managed chats:** launch named orchestrator configurations (`orchestrator.managed`) on Pi, Codex, Antigravity, or any ACP CLI, pick a workspace and optional workflow, switch models and thinking levels, attach images, and use `@` file mentions or `/` commands.
+- **Queue and Steer:** queue follow-up turns while a chat is busy (with inline editing, pausing, and withdrawal) or steer an in-flight reply when supported.
+- **External sessions side by side:** follow workflows and delegated subagents launched from Claude Code, Codex CLI, Antigravity, Pi, or VS Code in the same project tree without taking control of the external client.
+- **Nested Activity and Changes:** inspect hierarchical subagent trees, expand structured tool arguments and outputs, open referenced files in the built-in File Viewer, and review Git diffs by checkout/worktree.
+- **Archive, live reload, and optional LAN access:** archive or restore chats and whole projects, reload `config.yaml` with one click, and optionally expose Workbench to trusted devices on your LAN (see [Trusted LAN access](docs/operation.md#trusted-lan-access)).
+
+## Quick start
+
+### 1. Install
 
 Requirements:
 
 - Linux or macOS (`amd64` or `arm64`)
-- At least one backend CLI installed and configured with model access: `pi`, `agy` (recommended over ACP without `tmux`, or via `tmux`), `codex`, or any ACP-compatible CLI
+- At least one supported CLI installed and signed in with model access: `pi`, `codex`, `agy` (Antigravity over ACP), or any ACP-compatible CLI
 
-Download a prebuilt archive from [GitHub Releases](https://github.com/n-r-w/subfleet/releases) and extract `subfleet` and `sfw` into a directory on your `PATH` (for example, `~/.local/bin`):
+Download a prebuilt archive from [GitHub Releases](https://github.com/n-r-w/subfleet/releases) and extract `subfleet` into a directory on your `PATH` (for example, `~/.local/bin`):
 
 ```sh
 tar -xzf subfleet_<version>_<os>_<arch>.tar.gz -C ~/.local/bin
 ```
 
-Or build from source (requires [Go](https://go.dev/dl/) 1.27.5 or newer and [Node.js](https://nodejs.org/) 24+):
+Or build from source (requires [Go](https://go.dev/dl/) 1.27.5+ and [Node.js](https://nodejs.org/) 24+):
 
 ```sh
 git clone https://github.com/n-r-w/subfleet.git &&
   cd subfleet &&
   npm --prefix web ci --ignore-scripts &&
   npm --prefix web run build &&
-  go build -o ./bin/subfleet ./cmd/subfleet &&
-  install -m 755 ./scripts/sfw ./bin/sfw
+  go build -o ./bin/subfleet ./cmd/subfleet
 ```
 
-Add the directory containing `subfleet` and `sfw` to your `PATH` so you can run them from any project directory.
+Add the directory containing `subfleet` to your `PATH` (or invoke `subfleet` by its absolute path).
 
-> If you prefer not to edit `PATH`, run `subfleet` and `sfw` by their absolute paths. `sfw` automatically finds the `subfleet` binary next to it.
-
-## Configure
+### 2. Configure backends, roles, and managed chats
 
 Create `~/.config/subfleet/config.yaml`:
 
@@ -85,7 +117,7 @@ Create `~/.config/subfleet/config.yaml`:
 mkdir -p ~/.config/subfleet
 ```
 
-This minimal configuration lets any external client delegate to the Pi subagent `analyst`. Only roles Subfleet can launch belong in `agents`. Put `type` on the backend, not on the role. By default external clients can start all configured roles, while subagents cannot delegate further. See [Agent permissions](docs/operation.md#agent-permissions) to change these grants.
+Below is a practical starting config that wires `pi` (swap in `codex`, `antigravity`, or any ACP CLI you have installed), defines a read-only `analyst` subagent, and enables a `daily` managed chat profile in Web Workbench:
 
 ```yaml
 backends:
@@ -93,45 +125,83 @@ backends:
     type: pi
     bin: pi
 
+orchestrator:
+  managed:
+    daily:
+      backend: pi
+
 agents:
   analyst:
     backend: pi
-    description: Reviews code and explains findings.
+    description: Reviews code and explains findings without editing files.
     instructions: Review the requested code without editing it. Report concrete findings with file references.
+    exclude_tools: [write, edit, bash]
 ```
 
-For a multi-backend starting point (`pi`, `acp` for Antigravity, and `codex`), copy [docs/examples/config.yaml](docs/examples/config.yaml) and keep only installed backends and the roles that use them. For every available option and default, see [docs/examples/config.full.yaml](docs/examples/config.full.yaml) and the [Configuration guide](docs/operation.md#configuration).
+For a multi-backend starter (`pi`, `acp` for Antigravity, and `codex`), copy [docs/examples/config.yaml](docs/examples/config.yaml) and keep only installed backends. For every option, delegation grants, and read-only sandboxes, see [docs/examples/config.full.yaml](docs/examples/config.full.yaml) and [Configuration](docs/operation.md#configuration).
 
-## Run the daemon
-
-Use matching daemon, bridge and monitor versions. If replacing an earlier installation, stop it and choose a fresh `server.state_dir` for this version. Do not reuse or delete the old database.
-
-Start Subfleet in the foreground:
+### 3. Start the daemon
 
 ```sh
 subfleet serve
 ```
 
-To use a different config file, pass `--config /absolute/path/to/config.yaml` or set `SUBFLEET_CONFIG` (the flag takes precedence). MCP, hooks and Workbench default to `127.0.0.1:7337`. [LAN access](docs/operation.md#trusted-lan-access) gives anyone who can reach Workbench unauthenticated control of managed work, not just a monitoring view.
-
-In another terminal, verify that the daemon is running and your role is available:
+Pass `--config /absolute/path/to/config.yaml` or set `SUBFLEET_CONFIG` to use a custom config path. Verify the daemon and your configured roles in another terminal:
 
 ```sh
 curl -sS http://127.0.0.1:7337/health
 curl -sS 'http://127.0.0.1:7337/api/v1/agents'
 ```
 
-Look for `"ok":true` in the health response and `"available":true` for your role.
+Look for `"ok":true` in `/health` and `"available":true` for your roles. After editing `config.yaml`, reload live from Web Workbench (**Reload config**) or via `POST /api/v1/reload`. To run Subfleet automatically at login, see [Run as a background service](docs/operation.md#run-as-a-background-service).
 
-After editing the YAML file, [reload the configuration](docs/operation.md#reload-configuration-and-logs) without restarting. To start Subfleet automatically at login, see [Run as a background service](docs/operation.md#run-as-a-background-service).
+## Connect your agent or open Web Workbench
 
-## Connect to an MCP client
+You can start working immediately in Web Workbench, connect any of your existing coding CLIs, or use both together against the same daemon.
 
-Register one **stdio** server running `subfleet mcp`. Use the same entry when the client runs as a subagent. The bridge connects to `http://127.0.0.1:7337` by default. For another port, use arguments such as `["mcp", "--url", "http://127.0.0.1:7444"]`. Supply only the loopback base URL. Direct HTTP, paths and query parameters are unsupported.
+### Web Workbench (browser)
 
-Leave `SUBFLEET_SESSION_ID` unset for external clients. For delegated work the CLI must start a separate bridge for each session and forward that process's inherited `SUBFLEET_SESSION_ID` unchanged, including on resume. Never set a fixed value. For Pi, use an MCP extension or wrapper that forwards the environment.
+Open [`http://127.0.0.1:7337/`](http://127.0.0.1:7337/), click **New chat**, select a profile from `orchestrator.managed` (such as `daily`), choose a project directory and optional workflow, and click **Start chat**. See [Web Workbench](docs/operation.md#web-workbench) for launch options, recovery, and LAN setup.
 
-**VS Code** (`.vscode/mcp.json`):
+### Claude Code
+
+```sh
+subfleet setup claude
+claude --agent subfleet
+```
+
+Registers the `subfleet` stdio MCP server, `SessionStart` / `PostToolUse` lifecycle hooks (automatic token init and post-compaction recovery), and an ownership-marked `subfleet` orchestrator agent that disables Claude Code's competing built-in `Agent` tool while leaving plain `claude` sessions untouched. See [Claude Code setup and hooks](docs/operation.md#claude-code-setup-and-hooks).
+
+### Codex CLI
+
+```sh
+subfleet setup codex
+codex -p subfleet
+```
+
+Registers `[mcp_servers.subfleet]` with `SUBFLEET_SESSION_ID` forwarding, installs and trusts Subfleet's `SessionStart` / `PostToolUse` / `PreToolUse` hooks, and creates an ownership-marked `subfleet` profile that disables built-in Codex subagents. The trusted `SessionStart` hook also delivers orchestrator instructions to plain `codex` and IDEs using `codex app-server`. See [Codex setup and hooks](docs/operation.md#codex-setup-and-hooks).
+
+### Antigravity CLI
+
+```sh
+subfleet setup antigravity
+agy --agent subfleet
+```
+
+Registers `mcpServers.subfleet`, `SessionStart` / `PostToolUse` / `PreInvocation` hooks (automatic startup initialization and post-compaction state restoration), and an ownership-marked agent definition when shared instructions or Antigravity tools are configured. See [Antigravity setup and hooks](docs/operation.md#antigravity-setup-and-hooks).
+
+### Pi CLI (1.10.0+)
+
+```sh
+subfleet setup pi
+pi --subfleet
+```
+
+Registers `mcpServers.subfleet` in `mcp.json` and installs an ownership-marked `extensions/subfleet.ts` extension that bridges Pi lifecycle hooks. Plain `pi` keeps Subfleet MCP active; pass `--subfleet` to enable orchestrator instructions and tool settings (with a positional prompt, separate it via `pi --subfleet -- "your prompt"` or `pi --subfleet -p "your prompt"`). See [Pi setup and hooks](docs/operation.md#pi-setup-and-hooks).
+
+### VS Code or any stdio MCP client
+
+Register one **stdio** MCP server running `subfleet mcp` (for a custom daemon port, pass `["mcp", "--url", "http://127.0.0.1:7444"]`). Example `.vscode/mcp.json`:
 
 ```json
 {
@@ -145,156 +215,31 @@ Leave `SUBFLEET_SESSION_ID` unset for external clients. For delegated work the C
 }
 ```
 
-**Claude Code:**
+All `subfleet setup <client>` commands are idempotent, never overwrite user-authored files, and support `--dry-run`, `--config <path>`, `--config-dir <path>`, and `--uninstall`. To customize shared `orchestrator.agent_name`, `instructions`, or per-client settings under `orchestrator.clients.<client>`, see [Orchestrator profile and client settings](docs/operation.md#orchestrator-profile-and-client-settings) and [Connect a client](docs/operation.md#connect-a-client).
 
-```sh
-subfleet setup claude
-```
+## Try it out
 
-This idempotently registers `mcpServers.subfleet` in `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json` when overridden, with `--managed-by-hooks`, a 60-minute stdio timeout, and `alwaysLoad: true`), registers Subfleet's `SessionStart` and `PostToolUse` hooks in `~/.claude/settings.json` (or `<config-dir>/settings.json`), and creates an ownership-marked orchestrator agent at `~/.claude/agents/<agent_name>.md` (default `subfleet.md`) that disables Claude Code's competing built-in `Agent` subagent tool while leaving other MCP servers, settings, third-party hooks, and plain `claude` sessions untouched. Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, `--config-dir <path>` to override `$CLAUDE_CONFIG_DIR`, or `--uninstall` to remove Subfleet's entries and managed agent files.
+### Delegate to a specialized subagent
 
-Launch Claude Code with the managed Subfleet orchestrator agent:
+In Web Workbench or your connected CLI, ask your orchestrator to delegate a task:
 
-```sh
-claude --agent subfleet
-```
+> Ask `analyst` to review my uncommitted changes and report findings with file and line references.
 
-Replace `subfleet` with your configured `orchestrator.agent_name` if customized. See [Claude Code setup and hooks](docs/operation.md#claude-code-setup-and-hooks) for details.
+Your orchestrator starts `analyst` in an isolated background session (`subagent_start`), waits for completion (`subagent_wait`), and incorporates the findings while you can follow every step live in Web Workbench's **Activity** panel.
 
-**Codex CLI:**
+### Run a stage-by-stage workflow
 
-```sh
-subfleet setup codex
-```
+Copy [docs/examples/workflows](docs/examples/workflows) next to your `config.yaml` and add `workflows_dir: workflows` (then click **Reload config**). Ask your agent:
 
-This idempotently registers `[mcp_servers.subfleet]` in `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`, with `--managed-by-hooks`, `env_vars = ["SUBFLEET_SESSION_ID"]`, and `tool_timeout_sec = 3600`), registers and trusts Subfleet's `SessionStart`, `PostToolUse`, and `PreToolUse` hooks in `$CODEX_HOME/hooks.json` and `[hooks.state]`, and creates an ownership-marked Codex profile at `$CODEX_HOME/<agent_name>.config.toml` (default `subfleet.config.toml`) that disables Codex's competing built-in subagents (`[agents] enabled = false`) while leaving other config entries and third-party hooks untouched. Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, `--config-dir <path>` to override `$CODEX_HOME`, or `--uninstall` to remove Subfleet's entries and managed profile files.
+> Use Subfleet's `review` workflow for the changes in this directory.
 
-With the daemon running, the trusted `SessionStart` hook supplies orchestrator instructions to every top-level Codex session, including plain `codex` and IDEs using `codex app-server`. Delegated Subfleet sessions are excluded. After upgrading, rerun `subfleet setup codex` once to remove any old instruction copy from the managed profile.
-
-To apply the profile's other settings, launch Codex with
-
-```sh
-codex -p subfleet
-```
-
-Replace `subfleet` with your configured `orchestrator.agent_name` if customized. See [Codex setup and hooks](docs/operation.md#codex-setup-and-hooks) for details.
-
-**Antigravity CLI:**
-
-```sh
-subfleet setup antigravity
-```
-
-This idempotently updates only the `subfleet` entries in `~/.gemini/config/mcp_config.json` and `~/.gemini/config/hooks.json`, leaving other MCP servers, hook groups, and `AGENTS.md` untouched. It enables automatic startup initialization (`SessionStart`, injecting `orchestrator_token` and available catalogs without extra tool calls) and automatic state restoration after context compaction (`PreInvocation`). Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, `--config-dir <path>` to target another directory, or `--uninstall` to remove Subfleet's entries and managed agent files.
-
-**Pi CLI (1.10.0+):**
-
-```sh
-subfleet setup pi
-```
-
-This idempotently registers `mcpServers.subfleet` in `$PI_CODING_AGENT_DIR/mcp.json` (default `~/.pi/agent/mcp.json`, with `--managed-by-hooks`, `exposure: "direct"`, and `timeout: 3600`) and installs an ownership-marked extension at `$PI_CODING_AGENT_DIR/extensions/subfleet.ts` while leaving other MCP servers and settings untouched. Use `--dry-run` to preview changes, `--config /path/to/config.yaml` (or `SUBFLEET_CONFIG`) to read a non-default Subfleet config file, `--config-dir <path>` to override `$PI_CODING_AGENT_DIR`, or `--uninstall` to remove Subfleet's `mcp.json` entry and managed extension.
-
-Launch Pi in orchestrator mode to enable orchestrator instructions and `orchestrator.clients.pi` tool settings (plain `pi` still keeps Subfleet MCP and lifecycle hooks active):
-
-```sh
-pi --subfleet
-```
-
-Replace `subfleet` with your configured `orchestrator.agent_name` if customized. When passing a positional prompt alongside `--subfleet`, separate it with `--` or use `-p` (for example, `pi --subfleet -- "your prompt"` or `pi --subfleet -p "your prompt"`), because Pi's CLI parser otherwise consumes the immediately following positional argument as the flag value. See [Pi setup and hooks](docs/operation.md#pi-setup-and-hooks) for details.
-
-**Orchestrator profile and agent configuration (`config.yaml`):**
-
-`subfleet setup antigravity`, `subfleet setup claude`, `subfleet setup codex`, and `subfleet setup pi` read shared orchestrator settings (`agent_name`, `instructions`, `instructions_file`) and client-specific settings under `orchestrator.clients.<client>` from `~/.config/subfleet/config.yaml`:
-
-```yaml
-orchestrator:
-  agent_name: subfleet # optional; defaults to "subfleet"
-  instructions: | # optional inline instructions shared by orchestrator clients
-    Coordinate work through delegated subagents.
-  instructions_file: agents/main.md # optional; resolved relative to config.yaml or ~/
-  clients:
-    antigravity:
-      description: Subfleet orchestrator agent. # optional
-      tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, schedule]
-    claude:
-      description: Subfleet orchestrator agent. # optional
-      tools: [Read, Edit, Write, Bash, Glob, Grep] # optional
-      disallowed_tools: [WebFetch] # optional; "Agent" is always included automatically
-      model: sonnet # optional
-      effort: high # optional: low | medium | high | xhigh | max
-      permission_mode: acceptEdits # optional: default | acceptEdits | auto | dontAsk | bypassPermissions | plan
-    codex:
-      sandbox_mode: workspace-write # optional: read-only | workspace-write | danger-full-access
-      approval_policy: on-request   # optional: untrusted | on-request | never
-      web_search: cached            # optional: disabled | cached | live
-      shell_tool: true              # optional: bool
-    pi:
-      tools: [read, grep, find, ls] # optional allowlist; [] disables non-MCP tools while keeping active MCP tools
-      exclude_tools: [write, edit, bash] # optional denylist (applies to all tools, including MCP)
-      replace_system_prompt: false # optional: bool; replaces default prompt preamble when instructions are non-empty
-```
-
-- `subfleet setup claude` always creates or updates `~/.claude/agents/<agent_name>.md` (or `<config-dir>/agents/<agent_name>.md`, with `Agent` always in `disallowedTools`, optional instructions from `instructions` / `instructions_file`, and any settings under `orchestrator.clients.claude`) using an ownership marker so user-authored files are never overwritten or deleted.
-- `subfleet setup codex` always creates or updates `$CODEX_HOME/<agent_name>.config.toml` (with `[agents] enabled = false`, and any settings under `orchestrator.clients.codex`) using an ownership marker so user-authored files are never overwritten or deleted.
-- `subfleet setup antigravity` creates or updates `~/.gemini/config/agents/<agent_name>.md` (also ownership-marked) when `instructions`, `instructions_file`, or `orchestrator.clients.antigravity.tools` is configured. Launch Antigravity with that agent selected:
-
-```sh
-agy --agent subfleet
-```
-
-- `subfleet setup pi` always creates or updates `$PI_CODING_AGENT_DIR/extensions/subfleet.ts` (also ownership-marked) with the configured `--<agent_name>` flag, orchestrator instructions, and `orchestrator.clients.pi` settings. Launch Pi in orchestrator mode with `pi --subfleet` (or `pi --subfleet -- "your prompt"` / `pi --subfleet -p "your prompt"`).
-
-Replace `subfleet` with your configured `orchestrator.agent_name` if customized. Re-run `subfleet setup antigravity`, `subfleet setup claude`, `subfleet setup codex`, or `subfleet setup pi` after editing `orchestrator` settings. Run `--uninstall` before changing `orchestrator.agent_name` on Antigravity, Claude Code, or Codex if you want the previously generated file removed automatically. See [Antigravity setup and hooks](docs/operation.md#antigravity-setup-and-hooks), [Claude Code setup and hooks](docs/operation.md#claude-code-setup-and-hooks), [Codex setup and hooks](docs/operation.md#codex-setup-and-hooks), and [Pi setup and hooks](docs/operation.md#pi-setup-and-hooks) for details.
-
-### Troubleshooting the connection
-
-If the bridge cannot connect, check the daemon port and remove old URL registrations. An empty `SUBFLEET_SESSION_ID` is invalid. If the variable is missing from a delegated bridge, the client appears external. It cannot see its assigned run. Without an assignment it may silently gain top-level permissions.
-
-For Codex, check the `warning` on the backend in `/health`. Missing forwarding in the enabled user registration does not block launch. Run `subfleet setup codex` (or ensure `env_vars = ["SUBFLEET_SESSION_ID"]` is configured under `[mcp_servers.subfleet]`) and restart the client. Check project overrides and wrappers even if there is no warning.
-
-## Delegate a task
-
-Open your project in your MCP client and ask it to delegate a task to an available role, for example `analyst`:
-
-> Ask `analyst` to review my uncommitted changes. Report findings with file and line references. Do not edit files.
-
-The agent calls `init`, chooses a target with `subagent_list`, assigns the task with `subagent_start` and reads the answer with `subagent_wait`. It can check progress, follow up or stop work using `subagent_status`, `subagent_send` and `subagent_stop`.
-
-Asking a role not to edit files is only an instruction. To enforce read-only access, configure tool restrictions or a read-only sandbox in the [Configuration guide](docs/operation.md#configuration).
-
-## Run a workflow
-
-To guide a task through a set of stages, enable a [workflow catalog](docs/operation.md#workflows) that includes the example `review` workflow. Ask your client:
-
-> Use Subfleet's review workflow for the changes in this directory. Give me the run ID so I can resume later.
-
-The client needs `init` and the workflow tools enabled. Prompt menus are optional. Standalone runs are isolated to the `orchestrator_token` returned by `init` (at most one active run per orchestrator). If you lost the run ID within that conversation, ask it to call `workflow_find` with its token. Only the delegated session itself can continue its assigned run.
-
-To assign the same workflow to new delegated tasks, set `initial_workflow: review` on a subagent that has the `review` grant and [delegated MCP access](docs/operation.md#workflows).
-
-## Monitor sessions and workflows
-
-Open `http://127.0.0.1:7337/` to follow tasks across projects. To start work there too, add `orchestrator.managed` choices to your config and select **Reload config**, then **New chat**. See [Web Workbench](docs/operation.md#web-workbench) for a Pi example, launch requirements and recovery controls.
-
-For terminal-based monitoring, open a terminal in your project directory and run:
-
-```sh
-sfw
-```
-
-<p align="center">
-  <img src="docs/assets/sfw.png" alt="sfw terminal monitor showing active sessions, tool calls, and workflow transitions" width="760" />
-</p>
-
-`sfw` is a shortcut for `subfleet watch`. Select a session to read its history and follow live output. Press `w` for active and recently closed workflows or `e` for recent workflow errors, even before a session starts. If Subfleet cannot save a session update, a red storage error appears above the selected journal. In a Git repository, `sfw` shows work across all worktrees of that repository (requires Git 2.31 or later on `PATH`).
-
-Pass `--url http://127.0.0.1:<port>` for a non-default daemon address, or `--agent orchestrator` to show only standalone work and first-level delegations. To follow work a subagent launches, use its exact role name with `--agent`. See [Monitor sessions and workflows](docs/operation.md#monitor-sessions-and-workflows) for examples, keyboard shortcuts and color themes.
+In Web Workbench, you can also pick a workflow directly in **New chat** or type `/workflow` in an idle managed chat. To run a workflow automatically inside delegated roles, set `initial_workflow: review` on that role alongside its `workflows` grant.
 
 ## Next steps
 
-- [Configuration](docs/operation.md#configuration) - set up Pi, Antigravity, Codex, and ACP roles, read-only modes, and delegation grants
-- [Web Workbench](docs/operation.md#web-workbench) and [terminal monitor](docs/operation.md#terminal-monitor-sfw) - direct chats, review changes or inspect sessions with `sfw`
-- [Reload configuration and logs](docs/operation.md#reload-configuration-and-logs) - apply config changes live and inspect logs
-- [Run as a background service](docs/operation.md#run-as-a-background-service) - autostart with `systemd` (Linux) or `launchd` (macOS)
-- [Troubleshooting](docs/operation.md#troubleshooting) - diagnose connection, role, and task issues
+- [Configuration](docs/operation.md#configuration) - configure Pi, Codex, Antigravity, and generic ACP backends, read-only sandboxes, delegation grants, and `orchestrator.clients.*`
+- [Workflows](docs/operation.md#workflows) - write reusable YAML workflows with stages, transitions, rework loops, and prompt fragments
+- [Web Workbench](docs/operation.md#web-workbench) - launch managed chats, queue/steer work, inspect Git diffs, manage archive, and configure trusted LAN access
+- [Reload configuration and logs](docs/operation.md#reload-configuration-and-logs) - apply config changes live and inspect structured logs
+- [Run as a background service](docs/operation.md#run-as-a-background-service) - autostart Subfleet with `systemd` (Linux) or `launchd` (macOS)
+- [Troubleshooting](docs/operation.md#troubleshooting) - diagnose MCP bridges, Codex forwarding, role availability, and task failures

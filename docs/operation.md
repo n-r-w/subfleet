@@ -56,7 +56,7 @@ agents:
 
 ### Agent permissions
 
-Use matching versions of the daemon, bridge and watch with a fresh `server.state_dir`. Stop an older installation before reusing its port. Keep its incompatible database separate. Remove client entries and role classifications from `agents`, as well as obsolete policies such as `callers`, `strict_callers` and `default_caller`.
+Use matching versions of the daemon and bridge with a fresh `server.state_dir`. Stop an older installation before reusing its port. Keep its incompatible database separate. Remove client entries and role classifications from `agents`, as well as obsolete policies such as `callers`, `strict_callers` and `default_caller`.
 
 Set top-level grants under `orchestrator` and each subagent's own grants under its role. Names are case-sensitive. The role name `orchestrator` is reserved; `Orchestrator` is a different, valid name.
 
@@ -81,7 +81,37 @@ The two grants are independent: `agents` selects roles, `workflows` selects work
 
 Changes affect new discovery and launches. Removing a role prevents its accepted sessions from discovering or starting new children, but they can still check, message, wait for or stop existing children.
 
+#### Orchestrator profile and client settings
+
 In addition to `agents` and `workflows` grants, `orchestrator:` accepts shared orchestrator profile settings and strictly validated client-specific subsections under `orchestrator.clients.<client>`:
+
+```yaml
+orchestrator:
+  agent_name: subfleet # optional; defaults to "subfleet"
+  instructions: | # optional inline instructions shared by orchestrator clients
+    Coordinate work through delegated subagents.
+  instructions_file: agents/main.md # optional; resolved relative to config.yaml or ~/
+  clients:
+    antigravity:
+      description: Subfleet orchestrator agent. # optional
+      tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, schedule]
+    claude:
+      description: Subfleet orchestrator agent. # optional
+      tools: [Read, Edit, Write, Bash, Glob, Grep] # optional
+      disallowed_tools: [WebFetch] # optional; "Agent" is always included automatically
+      model: sonnet # optional
+      effort: high # optional: low | medium | high | xhigh | max
+      permission_mode: acceptEdits # optional: default | acceptEdits | auto | dontAsk | bypassPermissions | plan
+    codex:
+      sandbox_mode: workspace-write # optional: read-only | workspace-write | danger-full-access
+      approval_policy: on-request   # optional: untrusted | on-request | never
+      web_search: cached            # optional: disabled | cached | live
+      shell_tool: true              # optional: bool
+    pi:
+      tools: [read, grep, find, ls] # optional allowlist; [] disables non-MCP tools while keeping active MCP tools
+      exclude_tools: [write, edit, bash] # optional denylist (applies to all tools, including MCP)
+      replace_system_prompt: false # optional: bool; replaces default prompt preamble when instructions are non-empty
+```
 
 - Shared fields: `agent_name` (optional, default `"subfleet"`), `instructions` (optional inline text), and `instructions_file` (optional path resolved relative to `config.yaml` or `~/`).
 - `orchestrator.clients.antigravity`: optional `description` (non-empty string, default `"Subfleet orchestrator agent."`) and `tools` (list of Antigravity tool names).
@@ -89,11 +119,11 @@ In addition to `agents` and `workflows` grants, `orchestrator:` accepts shared o
 - `orchestrator.clients.codex`: optional `sandbox_mode` (`read-only`, `workspace-write`, or `danger-full-access`), `approval_policy` (`untrusted`, `on-request`, or `never`), `web_search` (`disabled`, `cached`, or `live`), and `shell_tool` (`true` or `false`).
 - `orchestrator.clients.pi`: optional `tools` (allowlist of Pi tool names or `*` glob patterns; omitting allows default active tools, while an explicit empty `[]` disables built-in and non-MCP tools while keeping active MCP tools such as `mcp__subfleet__*`), `exclude_tools` (denylist of tool names or `*` glob patterns applied to all tools, including MCP tools), and `replace_system_prompt` (`true` or `false`, default `false`; replaces Pi's default prompt preamble when `instructions` / `instructions_file` are non-empty, and is a no-op when instructions are empty).
 
-Both `subfleet serve` and `subfleet setup <client>` reject unknown client names under `orchestrator.clients` and unknown keys inside any client block.
+Both `subfleet serve` and `subfleet setup <client>` reject unknown client names under `orchestrator.clients` and unknown keys inside any client block. Re-run `subfleet setup <client>` after editing `orchestrator` settings. Run `--uninstall` before changing `orchestrator.agent_name` on Antigravity, Claude Code, or Codex if you want the previously generated file removed automatically.
 
 ### Connect a client
 
-Register [one stdio server](../README.md#connect-to-an-mcp-client) running `subfleet mcp` for both external and delegated launches. The bridge needs no daemon configuration file. The default is `http://127.0.0.1:7337`. For another port, use `subfleet mcp --url http://127.0.0.1:7444`. Do not add a path or query or register a direct HTTP server. When a client manages startup discovery through lifecycle hooks, pass `--managed-by-hooks` to `subfleet mcp` so `tools/list` omits `init`, `subagent_list`, and `workflow_list` while keeping all other permitted tools visible.
+Register [one stdio server](../README.md#vs-code-or-any-stdio-mcp-client) running `subfleet mcp` for both external and delegated launches. The bridge needs no daemon configuration file. The default is `http://127.0.0.1:7337`. For another port, use `subfleet mcp --url http://127.0.0.1:7444`. Do not add a path or query or register a direct HTTP server. When a client manages startup discovery through lifecycle hooks, pass `--managed-by-hooks` to `subfleet mcp` so `tools/list` omits `init`, `subagent_list`, and `workflow_list` while keeping all other permitted tools visible.
 
 External clients leave `SUBFLEET_SESSION_ID` unset. Each delegated CLI must launch its own bridge with the global session ID it inherits from Subfleet. Preserve the variable exactly on launch and resume. Do not share a bridge across delegated sessions or hard-code an ID. Check environment forwarding in wrappers, including Pi's MCP extension. Only use trusted local processes: the ID identifies a session, not an authenticated user.
 
@@ -346,46 +376,9 @@ server:
 
 On startup, `subfleet serve` logs `web_mode` (`local` or `lan`) and `web_addr`. In LAN mode, MCP endpoints (`/mcp`), client hooks (`/api/v1/hooks/*`), and non-web Operator endpoints stay strictly on `127.0.0.1:<server.port>` and are never exposed on the LAN listener.
 
-### Terminal monitor (`sfw`)
-
-Open a terminal in your project directory and run:
-
-```sh
-sfw
-```
-
-`sfw` runs `subfleet watch`. If `sfw` is not on your `PATH`, invoke it by its absolute path (for example `/path/to/bin/sfw`).
-
-Useful options:
-
-- `--url http://127.0.0.1:<port>` - connect to a daemon on a custom port
-- `--agent <name>` - match the immediate initiator exactly, including case, even after role removal. Omit for all work in scope.
-
-For example, if an external client launches a role named `Orchestrator` which then launches `helper`:
-
-- `sfw --agent orchestrator` shows standalone runs and the first delegation, including any workflow assigned to `Orchestrator`.
-- `sfw --agent Orchestrator` shows the session and runs it launched for `helper`. The filter selects the launcher, not the executor.
-- `sfw --agent ORCHESTRATOR` shows no work unless that exact name also initiated work.
-
-Behavior notes:
-
-- `sfw` requires Git 2.31 or later on `PATH`, even when run outside a Git repository.
-- Inside a Git repository, `sfw` shows sessions, runs and workflow errors across its worktrees. Removing a worktree does not hide recorded work.
-- Outside a Git repository, `sfw` shows sessions, runs and workflow errors in the current directory and its descendants.
-- Archived sessions and their workflow runs are hidden from the default lists, as they are from the project monitor. To browse or restore them, use **Archive** in Web Workbench.
-- The session list shows active sessions first, followed by up to 20 inactive sessions from the last 24 hours. The selected journal stays open when its session leaves that list. The header shows the selected initiator → executor. A lost connection resumes from the last displayed event; a denied or missing journal clears the selection.
-
-The summary at the top of the screen shows the number of active runs and the latest change, even before you start a session. Press `w` to replace the list with run details. Move between runs with the arrow keys and page through long details with `Page Up` and `Page Down`. Standalone details show only `orchestrator`. Delegated details show the initiator → executor and the global session ID. The selection follows the run as the order changes. Press `w` again to return to sessions. Your selected journal and scroll position stay in view. Run refreshes are independent of session updates. If a refresh fails, check the error in the footer before relying on the last displayed data.
-
-The header shows how many [recent workflow errors](#logs-and-saved-state) match the same filters, even with no sessions. On narrow screens, `e:2` means two matches. An ellipsis means the first refresh is pending. A `!` instead of a count means the refresh failed. Check the footer for the cause. Any retained details are from the last successful refresh.
-
-Press `e` to inspect failures, newest first. Each entry shows the operation, time, original message and any known initiator, directory, run ID and global session ID. Press `e` again to return to sessions or `w` to switch to runs. Browsing errors leaves the journal and its scroll position intact.
-
-A red **Storage error** above the selected journal means Subfleet could not save an update. This is a live warning, not a subagent failure or a lost connection. The journal still shows committed events. Focus it with `Tab` or a click and use `Page Up` and `Page Down` to read a long cause.
-
 ### Inspect work over HTTP
 
-The Operator API is for the local owner. `GET /api/v1/agents` lists every configured subagent, including hidden or unavailable roles, with its description, backend, driver and availability. `GET /api/v1/workflow-runs`, `GET /api/v1/workflow-errors`, `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}/events` accept `agent` (initiator), `project` (absolute directory) and `git_common_dir` (recorded absolute Git common directory). All supplied filters must match. Use the global session `id`, not the orchestrator-local ID. History returns a finite newline-delimited JSON snapshot or a live stream with `Accept: text/event-stream`. The `agent` query uses the same case-sensitive selection as `sfw --agent`. An unmatched name returns no rows. An out-of-scope journal returns 404, even when resuming with `Last-Event-ID`. Removing roles or changing grants does not affect these reads or the scope of [workflow errors](#logs-and-saved-state).
+The Operator API is for the local owner. `GET /api/v1/agents` lists every configured subagent, including hidden or unavailable roles, with its description, backend, driver and availability. `GET /api/v1/workflow-runs`, `GET /api/v1/workflow-errors`, `GET /api/v1/sessions` and `GET /api/v1/sessions/{id}/events` accept `agent` (initiator), `project` (absolute directory) and `git_common_dir` (recorded absolute Git common directory). All supplied filters must match. Use the global session `id`, not the orchestrator-local ID. History returns a finite newline-delimited JSON snapshot or a live stream with `Accept: text/event-stream`. The `agent` query matches the immediate initiator exactly, including case, even after role removal. An unmatched name returns no rows. An out-of-scope journal returns 404, even when resuming with `Last-Event-ID`. Removing roles or changing grants does not affect these reads or the scope of [workflow errors](#logs-and-saved-state).
 
 For example, to inspect work initiated by external clients in the current Git repository, including linked worktrees:
 
@@ -400,34 +393,6 @@ Use your daemon's port. The `runs` array includes all active runs, then all runs
 - Use `run_id` to track a run. Check `workflow_id`, `stage_id`, `revision`, `created_at` and `updated_at` for progress. Closed runs keep the last stage. A `replaced` run links to its `successor_id`; `exited` indicates explicit closure and `failed` indicates an assignment that ended before first acceptance.
 - Compare `cwd`, `physical_cwd` and, when present, `git_common_dir` to distinguish workspaces.
 - For standalone work, `initiator` is `orchestrator` and both `agent` and `session_id` are absent. For delegated work, `initiator` names the immediate parent and `agent` names the executor. The optional `session_id` links to the global journal, even outside the session list. A task launched by a subagent appears under that subagent's name, not the original host's.
-
-### Controls
-
-| Control | Effect |
-| --- | --- |
-| `w` | Switch between sessions and workflow runs. |
-| `e` | Switch between sessions and recent workflow errors. |
-| `Page Up`/`Page Down` | Page through the selected run or error in the list pane, or the storage error when the journal has focus. |
-| `Tab` or left-click | Switch focus between the list and the transcript pane. Left-clicking a session row selects it. |
-| `Up`/`Down` or mouse wheel | Move selection or scroll the transcript. The mouse wheel acts on the pane under the pointer. |
-| `p` | Expand or fold long messages and recorded tool arguments. |
-| `m` | Toggle mouse mode so you can select and copy text with your terminal, then press `m` again to resume mouse navigation. |
-| `q` or `Ctrl+C` | Quit `sfw` without stopping the daemon. |
-
-Scrolling up pauses auto-follow and shows `[SCROLL +N]` in the header. Scroll back to the bottom to resume `[FOLLOW]`.
-
-### Watch theme
-
-Set `terminal_monitor.theme` in your Subfleet YAML to change the color scheme of `sfw`:
-
-```yaml
-terminal_monitor:
-  theme: tokyo-night
-```
-
-Run `sfw --list-themes` to list all built-in theme names. If `terminal_monitor.theme` is omitted, `sfw` uses `terminal` (your terminal's ANSI palette).
-
-`sfw` reads `SUBFLEET_CONFIG` if set, or `~/.config/subfleet/config.yaml` otherwise. Reopen `sfw` to apply a theme change; no daemon reload is needed.
 
 ## Reload configuration and logs
 
@@ -455,10 +420,9 @@ Subfleet preserves original errors, native transcripts, and recorded tool data (
 
 - Foreground `subfleet serve` writes readable diagnostics to stderr. Check the client's `subfleet mcp` stderr for connection and protocol failures.
 - Rotating JSON logs are written to `<state_dir>/subfleet.log` (default: `~/.local/state/subfleet/subfleet.log`).
-- In `sfw`, press `p` to expand recorded arguments alongside the tool result, including after a restart. If an ACP agent supplies or revises the argument object after the call starts, `sfw` shows the final values when the call finishes.
 - In `GET /api/v1/sessions/{id}/events`, match `tool_call` and `tool_result` by `tool_id` within the same prompt. When the result includes `args`, use that object in place of the initial arguments. ACP results use the raw output when available; otherwise the journal shows the supplied content, including file diffs.
-- The live storage error above the journal comes from the selected session’s `write_fault` in `GET /api/v1/sessions`. It can appear without a new event and clears when the refreshed summary no longer reports it.
-- `sfw` and `GET /api/v1/workflow-errors` filter the same window of up to 20 most recent workflow failures since daemon startup, newest first, even with no current catalog. Optional `agent` (immediate initiator), `project` (physical directory and descendants) and `git_common_dir` (recorded Git common directory) filters intersect. Failures with no known project do not appear in `sfw`. Omit all API filters to include failures without known ownership. Logs retain earlier failures, subject to the logging threshold and rotation.
+- Storage write faults appear live in Web Workbench and in the session's `write_fault` field on `GET /api/v1/sessions`, clearing automatically once persistence recovers.
+- `GET /api/v1/workflow-errors` returns a window of up to 20 most recent workflow failures since daemon startup, newest first, even with no current catalog. Optional `agent` (immediate initiator), `project` (physical directory and descendants) and `git_common_dir` (recorded Git common directory) filters intersect. Omit all API filters to include failures without known ownership. Logs retain earlier failures, subject to the logging threshold and rotation.
 - Reload failures are logged at error level. For verbose diagnostics, set `server.log_level: debug`, reload, reproduce the issue, and then switch back to `info`.
 - A client disconnect does not stop running subagent work, and completed history survives a daemon restart as long as you keep the same `state_dir` and native backend session files.
 
@@ -470,7 +434,7 @@ Before setting up a service:
 2. Copy the service template for your OS and replace these placeholders:
    - `@SUBFLEET_BIN@` - absolute path to the `subfleet` binary
    - `@USER_HOME@` - your home directory path
-   - `@SERVICE_PATH@` - colon-separated directories containing `git` (Git 2.31 or later, so `subfleet serve` records the Git repository for new sessions and `sfw` in a Git repository can see them), your backend CLIs (`pi`, `agy`, `codex`, or custom ACP CLIs), their runtimes, and `tmux` (if using `type: tmux`). Service managers do not load your interactive shell profile.
+   - `@SERVICE_PATH@` - colon-separated directories containing `git` (Git 2.31 or later, so `subfleet serve` records the Git repository for new sessions and Web Workbench groups worktrees under one project), your backend CLIs (`pi`, `agy`, `codex`, or custom ACP CLIs), their runtimes, and `tmux` (if using `type: tmux`). Service managers do not load your interactive shell profile.
 3. If your config file is not at `~/.config/subfleet/config.yaml`, update the `--config` argument in the template.
 
 ### Linux: systemd user unit
@@ -538,5 +502,5 @@ The provided templates start Subfleet at login; they do not automatically restar
   ```
   Check `available`, `reason`, and `warning`. Common causes: `orchestrator.agents` or the parent role's `agents` grant excludes the role, the CLI binary is not on the daemon's `PATH` (especially under `systemd` or `launchd`), or the installed CLI version is unsupported.
 - **A role is available, but tasks still fail:** Availability checks verify the CLI binary and version, not sign-in or model access. Run the backend CLI directly in your terminal to confirm authentication and model configuration.
-- **A delegated task failed or stopped unexpectedly:** Open `sfw` in the project directory to read the session transcript, and check `<state_dir>/subfleet.log` (or service logs) for backend startup or runtime errors.
+- **A delegated task failed or stopped unexpectedly:** Open the session in Web Workbench to inspect its transcript and failure details, and check `<state_dir>/subfleet.log` (or service logs) for backend startup or runtime errors.
 - **A delegated agent cannot access its children:** Use the original `orchestrator_token` from the same delegated session. If acceptance is pending, wait briefly and retry the call.

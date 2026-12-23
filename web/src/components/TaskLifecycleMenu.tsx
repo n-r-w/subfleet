@@ -1,4 +1,4 @@
-import { EllipsisOutlined } from '@ant-design/icons';
+import { MoreOutlined } from '@ant-design/icons';
 import { Dropdown, type MenuProps, Modal, Popconfirm } from 'antd';
 import { type ReactElement, useRef, useState } from 'react';
 import type { TaskCard } from '../api/types';
@@ -119,7 +119,7 @@ export function TaskLifecycleMenu({
           }}
         >
           <IconButton
-            icon={<EllipsisOutlined />}
+            icon={<MoreOutlined />}
             label={`Actions for ${task.title}`}
             aria-haspopup="menu"
             aria-expanded={open}
@@ -168,7 +168,7 @@ export function ProjectLifecycleMenu({
       }}
     >
       <IconButton
-        icon={<EllipsisOutlined />}
+        icon={<MoreOutlined />}
         label={`Actions for ${project.name}`}
         aria-haspopup="menu"
         aria-expanded={open}

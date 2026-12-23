@@ -6,55 +6,60 @@ See [terms.md](terms.md), the [Subfleet glossary](../../../terms.md), and the [W
 
 ## Context
 
-In Web Workbench, operators start managed chats from the **New chat** modal by selecting a named managed orchestrator (`antigravity`, `codex`, `pi`, and similar configurations), a workspace directory, and an optional initial workflow. Inside an active chat, operators can switch the model and thinking level in the composer toolbar or activate/replace a workflow via `/workflow`.
+In Web Workbench, operators start managed chats from **New chat** by choosing an orchestrator configuration (such as Antigravity, Codex, Pi, or another compatible assistant), a workspace directory, and an optional initial workflow. After a chat is created, Subfleet starts and initializes the underlying assistant session before the chat becomes ready. Inside a chat, operators choose the model and thinking level in the composer and activate or replace workflows via `/workflow`.
 
 ## Observed Problem
 
-- **PRM.01**: Operators cannot choose or verify the model and thinking level when creating a new managed chat, and Subfleet does not remember an operator's last-used model and thinking level per orchestrator across chats.
-  - **PRB.01**: Starting a chat with a non-default model or thinking level requires extra steps and wasted latency. In the **New chat** modal, there are no model or thinking controls; the operator must start the chat, wait for the driver session to open with static configuration or native CLI defaults, and only then change the model and thinking level in the composer before sending the first prompt. Examples: launching an `antigravity` or `codex` chat when the operator wants a specific high-reasoning model immediately instead of the CLI's default.
-  - **PRB.02**: Changing the model or thinking level in one chat does not persist as the default for subsequent chats on the same orchestrator. Static `model` and `thinking` values exist only in `config.yaml` (`orchestrator.managed.<name>`), while runtime selections live only inside individual chat records (`managed_chats.controls`) and ephemeral React component refs. Examples: an operator repeatedly switches every newly created `codex` chat to the same preferred model and reasoning effort because Subfleet forgets the choice on the next **New chat**.
-  - **PRB.03**: Model and thinking catalogs cannot be refreshed on demand when provider models change or before the first chat opens. Drivers currently discover models and thinking tiers only when opening a chat session, and there is no control in either **New chat** or the active chat composer to refresh available models when a provider adds models, an account changes, or CLI configuration is updated.
-- **PRM.02**: Workflow selectors in Web Workbench display only workflow IDs without descriptions, making workflow choice opaque compared to other pickers in the same interface.
-  - **PRB.04**: In the **New chat** modal, the workflow dropdown is locked to the narrow trigger button width and lists bare workflow IDs (`code-assessment`, `coding`, `git-merge`, `refactoring`, `tech-solution`) without their descriptions, even though every workflow definition already has a mandatory `description`. Examples: choosing an initial workflow without remembering exact scope distinctions between `coding`, `refactoring`, and `tech-solution`.
-  - **PRB.05**: In an active chat, the `/workflow` modal (`WorkflowPicker`) likewise renders bare workflow ID buttons with no descriptions, creating inconsistency with the `/` skills and commands menu that already displays a name on the left and a muted description on the right.
+- **PRM.01**: Operators face avoidable waiting and repetitive manual reconfiguration when starting and using managed chats across models and thinking levels: they cannot see or set the model and thinking level before launch or while a new chat is starting, cannot submit their first prompt until assistant initialization finishes, cannot rely on Subfleet remembering their last choice per orchestrator configuration, and cannot refresh available model lists when provider availability changes.
+  - **PRB.01**: An operator opens **New chat** intending to start work with a specific non-default model or thinking level. Step where it breaks: **New chat** offers only orchestrator configuration, workspace directory, and optional workflow, with no model or thinking controls, so the chat always starts with static configuration or assistant defaults and forces the operator to wait for startup and switch settings afterward. Examples: starting an Antigravity or Codex chat when the operator wants a specific high-reasoning model immediately rather than the default.
+  - **PRB.01.1**: After creating a new chat, an operator wants to set or adjust the model and thinking level right away (so they do not forget before sending) or finish typing or pasting their first prompt and submit it immediately while the assistant CLI is still starting. Step where it breaks: Throughout the chat startup period, model and thinking selectors are unavailable (because available options appear only after the assistant session finishes initializing) and submitting a message is disabled, forcing the operator to sit idle waiting for startup to complete before configuring the model or clicking Send. Examples: creating a new Antigravity, Codex, or Pi chat, drafting or pasting a task prompt within a few seconds, and having to wait for the startup indicator to clear before selecting the model or sending the message.
+  - **PRB.02**: An operator selects a preferred model and thinking level in one chat and later opens **New chat** for the same orchestrator configuration (in the same or another browser or device). Step where it breaks: Subfleet does not persist the last-used model and thinking level per orchestrator configuration, so every subsequent chat reverts to static configuration or assistant defaults and must be switched again manually. Examples: repeatedly switching every newly created Codex chat to the same preferred model and reasoning effort.
+  - **PRB.03**: A provider adds new models, changes supported thinking tiers, or the operator updates an account or CLI configuration, and wants to choose from the updated model list before starting a chat or inside an existing chat. Step where it breaks: Model and thinking options are discovered only when an assistant session opens, with no way to refresh the model catalog on demand in **New chat** or inside an existing chat, leaving newly available models invisible and outdated lists stale until a fresh session is created. Examples: enabling a new model or updating provider settings and seeing only old choices in an existing chat or no choices at all before launching a new one.
+- **PRM.02**: Workflow selectors in Web Workbench display only bare workflow identifiers without descriptions, making workflow choice opaque and error-prone compared to other pickers in the same interface.
+  - **PRB.04**: An operator opens **New chat** and opens the workflow selector to attach an initial workflow. Step where it breaks: The dropdown is constrained to the narrow trigger button width and lists only raw workflow identifiers without their configured descriptions, forcing the operator to remember the scope distinctions between similarly named workflows. Examples: choosing between `coding`, `refactoring`, and `tech-solution` without seeing what each workflow covers.
+  - **PRB.05**: Inside a chat, an operator opens `/workflow` to activate or replace a workflow. Step where it breaks: The picker displays bare workflow identifier buttons with no descriptions, creating inconsistency with the `/` skills and commands menu that already shows names alongside descriptions. Examples: switching workflows mid-conversation when multiple workflows are permitted for the orchestrator.
 
 ## Affected Audience
 
-Operators using Web Workbench (desktop and mobile browsers, local or LAN) to launch and manage orchestrator chats and workflows.
+Operators using Web Workbench (desktop and mobile browsers, local or remote LAN access) to start and direct managed orchestrator chats and workflows.
 
 ## Evidence
 
-- `web/src/components/Launch.tsx` renders only orchestrator selection, workspace selection, and a narrow `Select` of raw workflow ID strings; `POST /api/v1/web/tasks` (`WebCreateTask` in `api/operator/main.tsp`) has no `model` or `thinking` fields.
-- `internal/config/managed.go` supports static `model` and `thinking` in `config.yaml`, while `web/src/components/Launch.tsx` persists only `subfleet:last-orchestrator` in `localStorage` and `web/src/components/Settings.tsx` retains per-model thinking levels only in a component-scoped `useRef`.
-- `internal/infra/driver/{codex,pi,acp}` discover model catalogs during session open; no persisted per-orchestrator catalog cache or on-demand refresh endpoint exists.
-- `internal/config/workflows.go` requires `description` on every workflow definition, but `internal/usecase/catalog/managed.go` (`Service.LaunchOptions`) projects workflows to `[]string` IDs only, consumed by both `Launch.tsx` and `WorkflowPicker.tsx`.
-- `web/src/components/DraftEditor.tsx` and `web/src/styles.css` (`.sf-command-item`, `.sf-command-name`, `.sf-command-hint`) already establish the two-column left-name / right-muted-description pattern for skills and slash commands.
+- **New chat** currently offers only orchestrator configuration, workspace directory, and a narrow dropdown of raw workflow identifiers, with no model or thinking selection.
+- Immediately after a new chat is created, the chat enters its startup period with no model or thinking controls in the composer and with message submission disabled until assistant initialization and tool discovery finish; the operator can type a draft, but cannot set the model or submit the message until startup completes.
+- Model and thinking selections made in one chat are not persisted across new chats for the same orchestrator configuration; only the last-used orchestrator name is remembered locally in the browser, while static model and thinking defaults exist solely in Subfleet's configuration file.
+- Web Workbench offers no on-demand refresh control for model catalogs in **New chat** or in the chat composer, and model lists are populated only when a live assistant session opens.
+- Every configured workflow already requires a human-readable description, yet both the **New chat** workflow dropdown and the active chat `/workflow` picker render bare workflow identifiers only, whereas the `/` skills and commands palette already displays entries with descriptions.
 
 ## Impact
 
-- **PRM.01**: **MEDIUM**. Adds friction and delay to every new chat launch when operators work with multiple models or thinking levels, and makes newly released provider models invisible until a fresh session is created.
+- **PRM.01**: **HIGH**. Adds recurring wait time and manual reconfiguration friction to every new chat launch, forces operators to pause during chat startup before selecting a model or submitting their first prompt, and hides newly available provider models until a new session opens.
 - **PRM.02**: **LOW-MEDIUM**. Slows workflow selection and increases the chance of picking an unintended workflow when multiple workflows share similar names.
 
 ## Current State
 
-- **New chat** receives `configurations: string[]`, `directories: string[]`, and `workflows: string[]` from `GET /api/v1/web/launch-options`.
-- Creating a chat submits workspace, configuration name, catalog revision, operation ID, and optional workflow ID. Initial model and thinking come solely from `config.yaml` (`orchestrator.managed.<name>`) or the underlying CLI's native default.
-- Model and thinking pickers appear only inside an opened chat after the driver reports `CapabilitiesChanged`.
-- Both the **New chat** workflow dropdown and the in-chat `/workflow` modal display workflow IDs without descriptions.
+- **New chat** displays orchestrator configurations, workspace directories, and bare workflow identifiers; initial model and thinking come solely from Subfleet's static configuration file or the underlying assistant's native default.
+- While a newly created chat is in its startup period, model and thinking selectors do not appear in the composer and sending the first prompt is blocked until the assistant finishes starting.
+- Model and thinking controls appear in the composer only after the assistant session becomes ready, and selections made there apply only to that individual chat without carrying over to future chats.
+- Neither **New chat** nor the chat composer provides a way to refresh available model catalogs on demand.
+- Both the **New chat** workflow dropdown and the `/workflow` picker show workflow identifiers without descriptions.
 
 ## Desired State
 
-Operators can view and override the model and thinking level directly in **New chat** with instant pre-populated defaults remembered per orchestrator on the server, refresh available models on demand in both **New chat** and active chats without UI shifts under the cursor, and scan workflow descriptions alongside workflow IDs in both **New chat** and `/workflow`.
+Operators can view and choose the model and thinking level directly in **New chat** with pre-populated per-orchestrator defaults (remembering their last choice while honoring explicit edits to Subfleet's static configuration), adjust the model or thinking level and submit their first prompt immediately during the chat startup period without waiting for assistant initialization to complete, refresh available model catalogs on demand when provider availability changes, and scan workflow descriptions alongside workflow identifiers in both **New chat** and `/workflow`.
 
 ## Problem Boundary
 
-Covers the Web Workbench **New chat** flow, active chat model/thinking toolbar refresh, `/workflow` picker, and the Operator API / daemon persistence / driver catalog discovery that back them. Does not cover external read-only CLI sessions, `sfw` terminal UI, or MCP tool contracts.
+Covers the Web Workbench **New chat** dialog, newly created managed chats during their chat startup period, existing managed chat composer model/thinking controls and `/workflow` picker, and operator-visible model catalog and default-selection behavior across managed orchestrator configurations.
+
+Does not cover speeding up underlying assistant CLI cold starts or maintaining pre-warmed CLI process pools, external read-only CLI sessions, the terminal monitor (`sfw`), or MCP tool contracts.
 
 ## Assumptions
 
-- Operators typically have a preferred model and thinking level per named orchestrator configuration rather than per individual project.
-- Managed drivers that support lightweight pre-session model listing (`codex`, `pi`, Antigravity `agy`) can respond within a few seconds when the underlying CLI is installed and authenticated.
+- Operators typically have one preferred working model and thinking level per named orchestrator configuration rather than a separate default per project directory.
+- Assistants that support listing models outside a live conversation can return their catalog promptly when installed and authenticated, while assistants without such capability still populate their catalog once a chat session opens.
+- When an operator explicitly changes the static model or thinking level for an orchestrator configuration in Subfleet's configuration file and reloads configuration, they intend the updated static value to take effect rather than remain overridden by an older remembered selection.
 
 ## Open Questions
 
-None for problem framing. Solution and product details are tracked in [prd.md](prd.md) and [solution.md](solution.md).
+No open questions remain for problem framing. Requirement details (such as catalog freshness policy, cold-chat refresh behavior, and validation edge cases) are deferred to the requirements stage.

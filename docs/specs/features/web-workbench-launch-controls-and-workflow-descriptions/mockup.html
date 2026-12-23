@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Conceptual Mockup: New chat model controls, catalog refresh, and workflow descriptions</title>
+<title>Conceptual Mockup: Launch Controls, Starting-State Continuity, Catalog Refresh, and Workflow Descriptions</title>
 <style>
   *, *::before, *::after {
     box-sizing: border-box;
@@ -20,7 +20,7 @@
   }
 
   .review-container {
-    max-width: 780px;
+    max-width: 820px;
     margin: 0 auto;
   }
 
@@ -30,7 +30,19 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .review-subbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
     margin-bottom: 10px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px dashed #30363d;
+    background: rgba(139, 148, 158, 0.06);
   }
 
   .review-label {
@@ -49,7 +61,6 @@
     font-size: 12px;
     font-family: inherit;
     cursor: pointer;
-    transition: background 0.12s, border-color 0.12s, color 0.12s;
   }
 
   .review-pill:hover {
@@ -60,6 +71,12 @@
     background: #1677ff;
     border-color: #1677ff;
     color: #ffffff;
+  }
+
+  .review-pill-subtle[aria-pressed="true"] {
+    background: rgba(22, 119, 255, 0.18);
+    border-color: #1677ff;
+    color: #79c0ff;
   }
 
   .review-note {
@@ -83,7 +100,7 @@
     color: #e6edf3;
   }
 
-  /* Workbench dark tokens are kept inline so this preview works offline. */
+  /* Workbench dark tokens kept inline so this preview works offline */
   .sf-stage {
     color-scheme: dark;
     --sf-bg: #0d1117;
@@ -98,8 +115,12 @@
     --sf-text-secondary: color-mix(in srgb, var(--sf-text) 45%, var(--sf-text-muted));
     --sf-accent: #1677ff;
     --sf-accent-soft: rgba(22, 119, 255, 0.16);
+    --sf-prompt-bg: #1c2430;
     --sf-entity-workflow: #2dd4bf;
     --sf-hl-value: #79c0ff;
+    --sf-hl-keyword: #f85149;
+    --sf-err-bg: rgba(248, 81, 73, 0.1);
+    --sf-err-border: rgba(248, 81, 73, 0.4);
     --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
     position: relative;
@@ -114,7 +135,7 @@
   }
 
   .sf-stage.has-workflow-space {
-    padding-bottom: 210px;
+    padding-bottom: 245px;
   }
 
   .sf-modal {
@@ -129,14 +150,14 @@
   }
 
   .sf-modal.sf-modal-wide {
-    width: 520px;
+    width: 540px;
   }
 
   .sf-modal-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 14px 18px 12px;
+    padding: 12px 16px 10px;
     border-bottom: 1px solid var(--sf-border);
   }
 
@@ -147,25 +168,63 @@
     color: var(--sf-text);
   }
 
-  .sf-close-btn {
+  /* Quiet-chrome 26x26 borderless ghost icon buttons per UI guidelines */
+  .sf-icon-btn {
     appearance: none;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: transparent;
     border: none;
+    border-radius: 6px;
     color: var(--sf-text-muted);
-    font-size: 18px;
-    line-height: 1;
     cursor: pointer;
-    padding: 2px 4px;
-    border-radius: 4px;
+    padding: 0;
+    transition: color 0.12s, background 0.12s;
   }
 
-  .sf-close-btn:hover {
+  .sf-icon-btn:hover:not(:disabled) {
     color: var(--sf-text);
     background: var(--sf-surface-hover);
   }
 
+  .sf-icon-btn:focus-visible {
+    outline: 2px solid var(--sf-accent);
+    outline-offset: 1px;
+  }
+
+  .sf-icon-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .sf-icon-btn.sf-icon-danger {
+    color: var(--sf-hl-keyword);
+  }
+
+  .sf-icon-btn.sf-icon-danger:hover:not(:disabled) {
+    color: var(--sf-hl-keyword);
+    background: rgba(248, 81, 73, 0.14);
+  }
+
+  @keyframes sf-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes sf-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.85); }
+  }
+
+  .sf-spinning svg {
+    animation: sf-spin 0.8s linear infinite;
+  }
+
   .sf-launch {
-    padding: 14px 18px 16px;
+    padding: 14px 16px 16px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -213,7 +272,7 @@
   .sf-orch-btn[aria-pressed="true"] {
     border-color: var(--sf-accent);
     background: rgba(22, 119, 255, 0.14);
-    color: #79c0ff;
+    color: var(--sf-hl-value);
   }
 
   /* Fixed-height settings row for spatial stability */
@@ -242,49 +301,21 @@
     white-space: nowrap;
   }
 
-  .sf-icon-btn {
-    appearance: none;
-    width: 28px;
-    height: 28px;
-    flex-shrink: 0;
+  .sf-composer-static {
+    flex: 0 1 auto;
+    max-width: 260px;
+    height: 26px;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    background: transparent;
-    border: 1px solid var(--sf-border);
+    padding: 0 8px;
     border-radius: 6px;
+    border: 1px dashed var(--sf-border);
+    background: rgba(13, 17, 23, 0.45);
+    font-size: 12px;
     color: var(--sf-text-muted);
-    cursor: pointer;
-    padding: 0;
-    transition: border-color 0.12s, color 0.12s, background 0.12s;
-  }
-
-  .sf-icon-btn:hover:not(:disabled) {
-    color: var(--sf-text);
-    background: var(--sf-surface-hover);
-    border-color: var(--sf-btn-border);
-  }
-
-  .sf-icon-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .sf-icon-btn.sf-icon-ghost {
-    border-color: transparent;
-  }
-
-  .sf-icon-btn.sf-icon-ghost:hover:not(:disabled) {
-    border-color: transparent;
-    background: var(--sf-surface-hover);
-  }
-
-  @keyframes sf-spin {
-    to { transform: rotate(360deg); }
-  }
-
-  .sf-spinning svg {
-    animation: sf-spin 0.8s linear infinite;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .sf-select-wrap {
@@ -297,7 +328,7 @@
   }
 
   .sf-select-wrap.sf-thinking-wrap {
-    flex: 0 0 124px;
+    flex: 0 0 120px;
   }
 
   .sf-select-wrap.sf-workflow-wrap {
@@ -410,12 +441,12 @@
   }
 
   .sf-popup.sf-popup-model {
-    width: 320px;
+    width: 300px;
     max-width: calc(100vw - 48px);
   }
 
   .sf-popup.sf-popup-thinking {
-    width: 150px;
+    width: 144px;
     right: 0;
     left: auto;
   }
@@ -424,8 +455,26 @@
     width: min(520px, calc(100vw - 56px));
   }
 
+  .sf-popup-search {
+    width: 100%;
+    height: 26px;
+    padding: 0 8px;
+    margin-bottom: 4px;
+    background: var(--sf-bg);
+    border: 1px solid var(--sf-border);
+    border-radius: 5px;
+    color: var(--sf-text);
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+  }
+
+  .sf-popup-search:focus {
+    border-color: var(--sf-accent);
+  }
+
   .sf-popup-list {
-    max-height: 220px;
+    max-height: 210px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -464,7 +513,7 @@
     margin-left: 4px;
   }
 
-  /* Two-column workflow row matching Skills */
+  /* Two-column workflow row using Tier 2 (ID) + Tier 4 (description) priority without percentage caps */
   .sf-workflow-item {
     display: flex;
     align-items: baseline;
@@ -478,15 +527,17 @@
     font-weight: 500;
     font-size: 12.5px;
     color: var(--sf-text);
-    flex-shrink: 0;
-    max-width: 45%;
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .sf-workflow-desc {
+    flex: 1 1 0;
     min-width: 0;
+    max-width: max-content;
     margin-left: auto;
     font-size: 12px;
     color: var(--sf-text-muted);
@@ -559,7 +610,7 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
-    max-height: 170px;
+    max-height: 165px;
     overflow-y: auto;
     padding-right: 4px;
   }
@@ -590,19 +641,44 @@
     border-color: rgba(22, 119, 255, 0.45);
   }
 
+  .sf-icon-badge-wrap {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+  }
+
+  .sf-active-dot {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--sf-hl-value);
+    box-shadow: 0 0 0 1.5px var(--sf-surface);
+    animation: sf-pulse 1.6s ease-in-out infinite;
+  }
+
   [data-entity] { flex: none; vertical-align: middle; overflow: visible; }
   [data-entity="project"] { color: #eab650; }
   [data-entity="workflow"] { color: var(--sf-entity-workflow); }
+  [data-entity="chat"] { color: var(--sf-text-secondary); }
 
   .sf-dir-name {
     font-weight: 600;
     color: var(--sf-text);
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .sf-dir-parent {
     color: var(--sf-text-muted);
     font-size: 12.5px;
+    flex: 1 1 0;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -647,9 +723,9 @@
     cursor: not-allowed;
   }
 
-  /* Simulated active chat Composer */
+  /* Simulated chat view (Starting and Active Composer) */
   .sf-chat-frame {
-    width: 640px;
+    width: 660px;
     max-width: 100%;
     background: var(--sf-bg);
     border: 1px solid var(--sf-border);
@@ -659,10 +735,26 @@
   }
 
   .sf-task-head {
-    padding: 5px 8px;
+    padding: 8px 12px;
     border-bottom: 1px solid var(--sf-border);
     border-radius: 10px 10px 0 0;
     background: var(--sf-surface);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .sf-task-head-main {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .sf-task-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
   }
 
   .sf-task-title, .sf-task-meta, .sf-root-workflow {
@@ -672,14 +764,115 @@
   }
 
   .sf-task-title { font-size: 14px; }
+  .sf-untitled { color: var(--sf-text-muted); font-weight: 500; }
+
   .sf-task-meta {
     flex-wrap: wrap;
-    margin-top: 4px;
+    margin-top: 3px;
     color: var(--sf-text-muted);
     font-size: 11.5px;
   }
+
   .sf-root-workflow { color: var(--sf-text-secondary); font-weight: 500; }
-  .sf-composer { padding: 6px 14px 10px; }
+
+  .sf-stream {
+    min-height: 132px;
+    padding: 14px 16px 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  .sf-prompt-bubble {
+    background: var(--sf-prompt-bg);
+    border-radius: 10px;
+    padding: 9px 12px;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--sf-text);
+  }
+
+  .sf-prompt-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .sf-row-time {
+    flex: none;
+    width: 5ch;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-live-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+    padding: 2px 2px;
+  }
+
+  .sf-spinner-dot {
+    width: 12px;
+    height: 12px;
+    border: 1.8px solid rgba(121, 192, 255, 0.25);
+    border-top-color: var(--sf-hl-value);
+    border-radius: 50%;
+    animation: sf-spin 0.8s linear infinite;
+    flex: none;
+  }
+
+  .sf-queue-strip {
+    margin: 0 14px 6px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--sf-border);
+    background: var(--sf-surface);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .sf-queue-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--sf-text-muted);
+  }
+
+  .sf-queue-item {
+    font-size: 12.5px;
+    color: var(--sf-text);
+    padding: 2px 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-composer { padding: 6px 14px 12px; }
+
+  .sf-inline-alert {
+    margin-bottom: 6px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--sf-err-border);
+    background: var(--sf-err-bg);
+    color: #ffa198;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
 
   .sf-composer-box {
     background: var(--sf-surface);
@@ -691,11 +884,23 @@
 
   .sf-composer-box:focus-within { border-color: var(--sf-accent); }
 
-  .sf-composer-input {
-    min-height: 40px;
-    color: var(--sf-text-muted);
+  .sf-composer-textarea {
+    width: 100%;
+    min-height: 44px;
+    max-height: 120px;
+    resize: none;
+    border: none;
+    background: transparent;
+    color: var(--sf-text);
+    font-family: inherit;
     font-size: 13px;
-    padding: 6px 6px 2px 10px;
+    line-height: 1.45;
+    padding: 8px 10px 2px;
+    outline: none;
+  }
+
+  .sf-composer-textarea::placeholder {
+    color: var(--sf-text-muted);
   }
 
   .sf-toolbar {
@@ -704,6 +909,7 @@
     gap: 6px;
     flex-wrap: wrap;
     padding: 4px 6px 6px;
+    min-height: 36px;
   }
 
   .sf-settings-inline {
@@ -714,7 +920,7 @@
   }
 
   .sf-composer-model {
-    width: 190px;
+    width: 188px;
   }
 
   .sf-composer-thinking {
@@ -763,7 +969,7 @@
     font-size: 11px;
     color: var(--sf-entity-workflow);
     font-family: inherit;
-    flex-shrink: 0;
+    flex: none;
   }
 
   .sf-confirm-box {
@@ -792,13 +998,15 @@
 <div class="review-container">
   <div class="review-bar" role="toolbar" aria-label="Mockup views">
     <span class="review-label">View:</span>
-    <button type="button" class="review-pill" data-view="launch-ready" aria-pressed="true">1. New chat (cached + Refresh + Workflow)</button>
+    <button type="button" class="review-pill" data-view="launch-ready" aria-pressed="true">1. New chat (cached)</button>
     <button type="button" class="review-pill" data-view="launch-cold" aria-pressed="false">2. New chat (cold start)</button>
-    <button type="button" class="review-pill" data-view="composer" aria-pressed="false">3. Active chat composer (+ Refresh)</button>
-    <button type="button" class="review-pill" data-view="workflow-modal" aria-pressed="false">4. Active chat /workflow modal</button>
+    <button type="button" class="review-pill" data-view="starting-chat" aria-pressed="false">3. Starting chat (model + Send)</button>
+    <button type="button" class="review-pill" data-view="composer" aria-pressed="false">4. Ready chat composer</button>
+    <button type="button" class="review-pill" data-view="workflow-modal" aria-pressed="false">5. /workflow modal</button>
   </div>
+  <div class="review-subbar" id="subbar" style="display: none;"></div>
   <p class="review-note">
-    Conceptual mockup fixing user flows, information hierarchy, key states, and spatial stability. Concrete widget implementation uses idiomatic Ant Design and <code>SearchSelect</code> primitives in <code>web/</code>. Reviewer notes remain outside the simulated interface.
+    Conceptual mockup fixing user flows, information hierarchy, key states, and spatial stability. Concrete widget implementation and styling are left to idiomatic primitives of the target UI stack. Reviewer controls and notes sit outside the simulated interface.
   </p>
 
   <div class="sf-stage has-workflow-space" id="stage"></div>
@@ -880,28 +1088,42 @@
     selectedProject: '~/dev/nrw/subfleet-go',
     workflow: '',
     openPopup: 'workflow',
+    popupSearch: '',
     refreshingLaunch: false,
+    // Starting chat preview state
+    startingScenario: 'drafting', // 'drafting' | 'sent' | 'cold' | 'mismatch'
+    startingModel: 'gemini-4-neon',
+    startingThinking: 'xhigh',
+    startingDraft: 'Review startup latency across managed drivers and summarize options.',
+    startingPendingPrompt: 'Review startup latency across managed drivers and summarize options.',
+    startingQueue: [],
+    startingPopup: null,
+    startingRefreshing: false,
+    // Ready composer preview state
     composerModel: 'claude-opus-5-5',
     composerThinking: 'high',
     composerPopup: null,
     refreshingComposer: false,
+    // /workflow modal preview state
     activeChatWorkflow: 'coding',
     confirmReplaceWf: null
   };
 
   const chevronSvg = `<svg class="sf-chevron" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const refreshSvg = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.36-3.62M13.5 2.5v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const closeSvg = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+  const stopSvg = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.4"/><rect x="5.75" y="5.75" width="4.5" height="4.5" rx="0.8" fill="currentColor"/></svg>`;
 
-  // Workbench entity shapes used by the standalone launch and composer previews.
   const entityShapes = {
     project: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     workflow: '<rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/>'
   };
 
-  // Renders a production-shaped icon; adjacent text provides its label.
-  function entityIcon(kind, size = 16) {
-    return `<svg data-entity="${kind}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${entityShapes[kind]}</svg>`;
+  function entityIcon(kind, size = 16, active = false) {
+    const svg = `<svg data-entity="${kind}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${entityShapes[kind]}</svg>`;
+    if (!active) return svg;
+    return `<span class="sf-icon-badge-wrap" title="Starting">${svg}<span class="sf-active-dot" aria-hidden="true"></span></span>`;
   }
 
   function esc(s) {
@@ -916,6 +1138,9 @@
     const hasCatalog = cfg.catalog.length > 0;
     const currentModelObj = cfg.catalog.find((m) => m.model === sel.model) || cfg.catalog[0];
     const levels = currentModelObj ? currentModelObj.thinking : [];
+    const q = state.popupSearch.trim().toLowerCase();
+    const filteredModels = q ? cfg.catalog.filter((m) => m.model.toLowerCase().includes(q)) : cfg.catalog;
+    const filteredWfs = q ? WORKFLOWS.filter((w) => w.id.toLowerCase().includes(q) || w.description.toLowerCase().includes(q)) : WORKFLOWS;
 
     let settingsRowHtml = '';
     if (hasCatalog) {
@@ -926,8 +1151,9 @@
             ${chevronSvg}
           </button>
           <div class="sf-popup sf-popup-model ${state.openPopup === 'model' ? 'open' : ''}">
+            <input type="text" class="sf-popup-search" data-popup-search="1" placeholder="Filter models" value="${esc(state.popupSearch)}" aria-label="Filter models">
             <div class="sf-popup-list" role="listbox">
-              ${cfg.catalog.map((m) => `
+              ${filteredModels.map((m) => `
                 <button type="button" class="sf-option" role="option" data-pick-model="${esc(m.model)}" aria-selected="${m.model === sel.model}">
                   <span class="sf-select-value">${esc(m.model)}</span>
                   ${m.model === sel.model ? '<span class="sf-option-check">&#10003;</span>' : ''}
@@ -980,7 +1206,7 @@
       <div class="sf-modal" role="dialog" aria-label="New chat">
         <div class="sf-modal-header">
           <h2 class="sf-modal-title">New chat</h2>
-          <button type="button" class="sf-close-btn" aria-label="Close">&times;</button>
+          <button type="button" class="sf-icon-btn" aria-label="Close" title="Close">${closeSvg}</button>
         </div>
         <div class="sf-launch">
           <div class="sf-orchestrators">
@@ -1023,8 +1249,9 @@
                 ${chevronSvg}
               </button>
               <div class="sf-popup sf-popup-workflow ${state.openPopup === 'workflow' ? 'open' : ''}">
+                <input type="text" class="sf-popup-search" data-popup-search="1" placeholder="Filter workflows" value="${esc(state.popupSearch)}" aria-label="Filter workflows">
                 <div class="sf-popup-list" role="listbox">
-                  ${WORKFLOWS.map((wf) => `
+                  ${filteredWfs.map((wf) => `
                     <button type="button" class="sf-option" role="option" data-pick-workflow="${esc(wf.id)}" aria-selected="${wf.id === state.workflow}" title="${esc(wf.id + ': ' + wf.description)}">
                       <span class="sf-workflow-item">
                         <span class="sf-workflow-name">${esc(wf.id)}</span>
@@ -1044,6 +1271,149 @@
     `;
   }
 
+  function renderStartingChatView() {
+    const scenario = state.startingScenario;
+    const isCold = scenario === 'cold';
+    const isSent = scenario === 'sent';
+    const isMismatch = scenario === 'mismatch';
+    const targetName = isCold ? 'pi' : 'antigravity';
+    const cfg = ORCHESTRATORS[targetName];
+    const catalog = isCold ? cfg.catalog : cfg.catalog;
+    const currentObj = catalog.find((m) => m.model === state.startingModel) || catalog[0];
+    const levels = currentObj ? currentObj.thinking : [];
+    const primaryLabel = isSent ? 'Queue' : 'Send';
+    const showPendingPrompt = isSent;
+    const draftValue = (isSent || isMismatch) ? '' : state.startingDraft;
+    const submitDisabled = isMismatch || !draftValue.trim();
+
+    let settingsHtml = '';
+    if (isCold && !catalog.length) {
+      const label = state.startingRefreshing
+        ? 'Refreshing models…'
+        : [cfg.configuredStatic.model, cfg.configuredStatic.thinking].filter(Boolean).join(' · ');
+      settingsHtml = `
+        <span class="sf-composer-static">${esc(label)}</span>
+        <button type="button" class="sf-icon-btn ${state.startingRefreshing ? 'sf-spinning' : ''}" data-refresh-starting="1" ${state.startingRefreshing ? 'disabled' : ''} title="Refresh models" aria-label="Refresh models">
+          ${refreshSvg}
+        </button>
+      `;
+    } else {
+      const displayModel = isMismatch ? 'claude-opus-5-5' : state.startingModel;
+      const displayThinking = isMismatch ? 'high' : state.startingThinking;
+      settingsHtml = `
+        <div class="sf-select-wrap sf-composer-model">
+          <button type="button" class="sf-select-trigger" data-starting-toggle="model" aria-expanded="${state.startingPopup === 'model'}" ${state.startingRefreshing ? 'disabled' : ''} aria-label="Model">
+            <span class="sf-select-value">${esc(displayModel)}</span>
+            ${chevronSvg}
+          </button>
+          <div class="sf-popup sf-popup-up sf-popup-model ${state.startingPopup === 'model' ? 'open' : ''}">
+            <div class="sf-popup-list" role="listbox">
+              ${catalog.map((m) => `
+                <button type="button" class="sf-option" role="option" data-starting-model="${esc(m.model)}" aria-selected="${m.model === displayModel}">
+                  <span class="sf-select-value">${esc(m.model)}</span>
+                  ${m.model === displayModel ? '<span class="sf-option-check">&#10003;</span>' : ''}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+        ${levels.length ? `
+          <div class="sf-select-wrap sf-composer-thinking">
+            <button type="button" class="sf-select-trigger" data-starting-toggle="thinking" aria-expanded="${state.startingPopup === 'thinking'}" ${state.startingRefreshing ? 'disabled' : ''} aria-label="Thinking">
+              <span class="sf-select-value">${esc(displayThinking)}</span>
+              ${chevronSvg}
+            </button>
+            <div class="sf-popup sf-popup-up sf-popup-thinking ${state.startingPopup === 'thinking' ? 'open' : ''}">
+              <div class="sf-popup-list" role="listbox">
+                ${levels.map((lvl) => `
+                  <button type="button" class="sf-option" role="option" data-starting-thinking="${esc(lvl)}" aria-selected="${lvl === displayThinking}">
+                    <span class="sf-select-value">${esc(lvl)}</span>
+                    ${lvl === displayThinking ? '<span class="sf-option-check">&#10003;</span>' : ''}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        ` : ''}
+        <button type="button" class="sf-icon-btn ${state.startingRefreshing ? 'sf-spinning' : ''}" data-refresh-starting="1" ${state.startingRefreshing ? 'disabled' : ''} title="Refresh models" aria-label="Refresh models">
+          ${refreshSvg}
+        </button>
+      `;
+    }
+
+    return `
+      <div class="sf-chat-frame">
+        <header class="sf-task-head">
+          <div class="sf-task-head-main">
+            <div class="sf-task-title">
+              ${entityIcon('chat', 16, !isMismatch)}
+              <strong class="sf-untitled">New chat</strong>
+            </div>
+            <div class="sf-task-meta">
+              <span>${esc(targetName)} · ~/dev/nrw/subfleet-go</span>
+            </div>
+          </div>
+          <div class="sf-task-head-actions">
+            ${!isMismatch ? `<button type="button" class="sf-icon-btn sf-icon-danger" title="Stop chat" aria-label="Stop chat">${stopSvg}</button>` : ''}
+          </div>
+        </header>
+
+        <div class="sf-stream">
+          ${showPendingPrompt ? `
+            <div class="sf-prompt-bubble">
+              <span class="sf-prompt-text">${esc(state.startingPendingPrompt)}</span>
+              <span class="sf-row-time">19:24</span>
+            </div>
+          ` : ''}
+          ${!isMismatch ? `
+            <div class="sf-live-progress" role="status">
+              <span class="sf-spinner-dot" aria-hidden="true"></span>
+              <span>Preparing ${esc(targetName)}…</span>
+            </div>
+          ` : ''}
+        </div>
+
+        ${isSent && state.startingQueue.length ? `
+          <div class="sf-queue-strip">
+            <div class="sf-queue-head"><span>&#9662;</span><strong>Queue</strong><span class="sf-count">${state.startingQueue.length}</span></div>
+            ${state.startingQueue.map((item) => `<div class="sf-queue-item">${esc(item)}</div>`).join('')}
+          </div>
+        ` : ''}
+
+        ${isMismatch ? `
+          <div class="sf-queue-strip">
+            <div class="sf-queue-head">
+              <span>&#9662;</span>
+              <strong>Queue</strong>
+              <span class="sf-count">1</span>
+              <span style="margin-left:auto;font-size:11.5px;">|| Queue paused</span>
+            </div>
+            <div class="sf-queue-item">${esc(state.startingPendingPrompt)}</div>
+          </div>
+        ` : ''}
+
+        <section class="sf-composer" aria-label="Chat composer">
+          ${isMismatch ? `
+            <div class="sf-inline-alert" role="alert">
+              <span>claude-opus-5-5 high is unavailable. Choose another setting to resume the queued message.</span>
+              <button type="button" class="sf-btn" data-resolve-mismatch="1">Use gemini-4-neon · xhigh</button>
+            </div>
+          ` : ''}
+          <div class="sf-composer-box">
+            <textarea class="sf-composer-textarea" data-starting-draft="1" placeholder="${isSent ? 'Queue a follow-up message…' : isMismatch ? 'Choose a supported model to resume…' : `Message ${esc(targetName)}… (@ for files)`}">${esc(draftValue)}</textarea>
+            <div class="sf-toolbar">
+              <button type="button" class="sf-icon-btn" aria-label="Add" title="Add">+</button>
+              <div class="sf-settings-inline">${settingsHtml}</div>
+              <div class="sf-submit-right">
+                <button type="button" class="sf-btn sf-btn-primary" data-starting-submit="1" ${submitDisabled ? 'disabled' : ''}>${primaryLabel} &#8629;</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    `;
+  }
+
   function renderComposerView() {
     const cfg = ORCHESTRATORS.antigravity;
     const currentObj = cfg.catalog.find((m) => m.model === state.composerModel) || cfg.catalog[0];
@@ -1051,20 +1421,22 @@
     return `
       <div class="sf-chat-frame">
         <header class="sf-task-head">
-          <div class="sf-task-title">${entityIcon('chat')}<strong>subfleet-go</strong></div>
-          <div class="sf-task-meta">
-            <span class="sf-root-workflow">${entityIcon('workflow', 12)} ${esc(state.activeChatWorkflow)}</span>
-            <span>antigravity · ~/dev/nrw/subfleet-go</span>
+          <div class="sf-task-head-main">
+            <div class="sf-task-title">${entityIcon('chat')}<strong>subfleet-go</strong></div>
+            <div class="sf-task-meta">
+              <span class="sf-root-workflow">${entityIcon('workflow', 12)} ${esc(state.activeChatWorkflow)}</span>
+              <span>antigravity · ~/dev/nrw/subfleet-go</span>
+            </div>
           </div>
         </header>
         <section class="sf-composer" aria-label="Chat composer">
           <div class="sf-composer-box">
-            <div class="sf-composer-input">Message antigravity… (/ for commands &amp; skills, @ for files)</div>
+            <textarea class="sf-composer-textarea" placeholder="Message antigravity… (/ for commands &amp; skills, @ for files)"></textarea>
             <div class="sf-toolbar">
-              <button type="button" class="sf-icon-btn sf-icon-ghost" aria-label="Add" title="Add">+</button>
+              <button type="button" class="sf-icon-btn" aria-label="Add" title="Add">+</button>
               <div class="sf-settings-inline">
                 <div class="sf-select-wrap sf-composer-model">
-                  <button type="button" class="sf-select-trigger" data-composer-toggle="model" aria-expanded="${state.composerPopup === 'model'}" ${state.refreshingComposer ? 'disabled' : ''}>
+                  <button type="button" class="sf-select-trigger" data-composer-toggle="model" aria-expanded="${state.composerPopup === 'model'}" ${state.refreshingComposer ? 'disabled' : ''} aria-label="Model">
                     <span class="sf-select-value">${esc(state.composerModel)}</span>
                     ${chevronSvg}
                   </button>
@@ -1081,7 +1453,7 @@
                 </div>
                 ${levels.length ? `
                   <div class="sf-select-wrap sf-composer-thinking">
-                    <button type="button" class="sf-select-trigger" data-composer-toggle="thinking" aria-expanded="${state.composerPopup === 'thinking'}" ${state.refreshingComposer ? 'disabled' : ''}>
+                    <button type="button" class="sf-select-trigger" data-composer-toggle="thinking" aria-expanded="${state.composerPopup === 'thinking'}" ${state.refreshingComposer ? 'disabled' : ''} aria-label="Thinking">
                       <span class="sf-select-value">${esc(state.composerThinking)}</span>
                       ${chevronSvg}
                     </button>
@@ -1097,12 +1469,12 @@
                     </div>
                   </div>
                 ` : ''}
-                <button type="button" class="sf-icon-btn sf-icon-ghost ${state.refreshingComposer ? 'sf-spinning' : ''}" data-refresh-composer="1" ${state.refreshingComposer ? 'disabled' : ''} title="Refresh models" aria-label="Refresh models">
+                <button type="button" class="sf-icon-btn ${state.refreshingComposer ? 'sf-spinning' : ''}" data-refresh-composer="1" ${state.refreshingComposer ? 'disabled' : ''} title="Refresh models" aria-label="Refresh models">
                   ${refreshSvg}
                 </button>
               </div>
               <div class="sf-submit-right">
-                <button type="button" class="sf-btn sf-btn-primary">Send &#8629;</button>
+                <button type="button" class="sf-btn sf-btn-primary" disabled>Send &#8629;</button>
               </div>
             </div>
           </div>
@@ -1116,7 +1488,7 @@
       <div class="sf-modal sf-modal-wide" role="dialog" aria-label="Choose workflow">
         <div class="sf-modal-header">
           <h2 class="sf-modal-title">Choose workflow</h2>
-          <button type="button" class="sf-close-btn" aria-label="Close">&times;</button>
+          <button type="button" class="sf-icon-btn" aria-label="Close" title="Close">${closeSvg}</button>
         </div>
         <div class="sf-launch">
           ${state.confirmReplaceWf ? `
@@ -1149,38 +1521,88 @@
     `;
   }
 
+  function renderSubbar() {
+    const sub = document.getElementById('subbar');
+    if (state.view !== 'starting-chat') {
+      sub.style.display = 'none';
+      sub.innerHTML = '';
+      return;
+    }
+    sub.style.display = 'flex';
+    const items = [
+      { id: 'drafting', label: 'A. Drafting (cached catalog)' },
+      { id: 'sent', label: 'B. Prompt sent while starting' },
+      { id: 'cold', label: 'C. Cold start (no cache yet)' },
+      { id: 'mismatch', label: 'D. Stale-cache mismatch on ready' }
+    ];
+    sub.innerHTML = `<span class="review-label">Starting state:</span>` + items.map((it) => `
+      <button type="button" class="review-pill review-pill-subtle" data-starting-scenario="${it.id}" aria-pressed="${state.startingScenario === it.id}">${it.label}</button>
+    `).join('');
+  }
+
   function render() {
     const stage = document.getElementById('stage');
     const note = document.getElementById('stateNote');
     document.querySelectorAll('[data-view]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.view === state.view));
     });
+    renderSubbar();
 
     if (state.view === 'launch-ready' || state.view === 'launch-cold') {
       stage.classList.toggle('has-workflow-space', state.openPopup === 'workflow');
       stage.innerHTML = renderLaunchModal();
       if (state.view === 'launch-ready') {
-        note.innerHTML = '<strong>New chat (cached state):</strong> Model and Thinking controls sit directly under Orchestrator alongside a compact <code>Refresh</code> icon button (rendered only when the driver supports catalog probing). The displayed catalog snapshot stays frozen while the modal is open; stale background refreshes update only server storage for subsequent opens. The Workflow dropdown expands beyond trigger width and uses the two-column Skills pattern.';
+        note.innerHTML = '<strong>New chat (cached state):</strong> Searchable Model and Thinking selectors sit directly under Orchestrator alongside a quiet-chrome <code>26×26</code> ghost <code>Refresh</code> icon button (omitted when unsupported). The open modal holds a frozen catalog snapshot while background refreshes update only durable storage. The Workflow popup expands beyond its trigger with search and two-column ID + description rows.';
       } else {
-        note.innerHTML = '<strong>New chat (cold start for pi):</strong> Before any catalog has been cached, the <code>28px</code> row reserves fixed height (showing the static <code>config.yaml</code> default or <code>Default model</code> plus <code>Refresh</code>). Clicking <code>Refresh</code> loads models in place without shifting the workspace list below.';
+        note.innerHTML = '<strong>New chat (cold start):</strong> Before any catalog is cached, the <code>28px</code> bar reserves fixed height (showing the static configuration default or <code>Default model</code> plus <code>Refresh</code>). Clicking <code>Refresh</code> loads models in place without shifting the workspace list below.';
       }
+    } else if (state.view === 'starting-chat') {
+      stage.classList.remove('has-workflow-space');
+      stage.innerHTML = renderStartingChatView();
+      const captions = {
+        drafting: '<strong>Starting chat (cached catalog):</strong> Immediately after creating a chat, the composer already exposes the cached Model and Thinking selectors and an enabled <code>Send</code> button while <code>Preparing antigravity…</code> runs above. Changing model before sending updates the selection that will be applied as soon as the session becomes ready.',
+        sent: '<strong>Prompt sent during startup:</strong> Clicking <code>Send</code> while starting displays the prompt immediately in the stream (without a noisy "Sending" badge on the bubble), keeps <code>Preparing…</code> below, and switches the composer primary action to <code>Queue</code> for follow-ups. Dispatch happens automatically when startup completes.',
+        cold: '<strong>Starting chat (cold start):</strong> When no catalog is cached yet, the composer reserves a compact static selection chip plus ghost <code>Refresh</code> button and still allows immediate <code>Send</code> using the configured/default model. Clicking <code>Refresh</code> loads selectors via stateless discovery during startup.',
+        mismatch: '<strong>Stale-cache mismatch reconciliation:</strong> If a cached model chosen before readiness turns out unsupported once the live session opens, Subfleet holds dispatch of the pending first prompt (never sending silently on a fallback model), surfaces the unavailability inline, and updates the catalog from the live session.'
+      };
+      note.innerHTML = captions[state.startingScenario];
     } else if (state.view === 'composer') {
       stage.classList.remove('has-workflow-space');
       stage.innerHTML = renderComposerView();
-      note.innerHTML = '<strong>Active chat composer:</strong> The same compact <code>Refresh</code> icon button sits beside Model and Thinking. Clicking it triggers driver model rediscovery, updates the active chat picker, and updates the server catalog cache for that orchestrator.';
+      note.innerHTML = '<strong>Ready chat composer:</strong> The same quiet-chrome <code>26×26</code> ghost <code>Refresh</code> button sits beside Model and Thinking. Clicking it re-discovers available models on the live session (or runs a lightweight stateless probe when the chat is idle-released) and updates both the picker and durable cache.';
     } else {
       stage.classList.remove('has-workflow-space');
       stage.innerHTML = renderWorkflowModalView();
-      note.innerHTML = '<strong>Active chat <code>/workflow</code> modal:</strong> Replaces bare ID buttons with a two-column list matching <code>New chat</code> and Skills (monospace ID left, muted truncated description right, full text on hover). The active workflow is marked and disabled; selecting another transitions to replacement confirmation.';
+      note.innerHTML = '<strong>Active chat <code>/workflow</code> modal:</strong> Displays two-column rows (monospace ID left, muted truncated description right, full text on hover). The active workflow is marked and disabled; selecting another transitions to replacement confirmation.';
     }
   }
+
+  document.addEventListener('input', (e) => {
+    if (e.target.matches('[data-popup-search]')) {
+      state.popupSearch = e.target.value;
+      render();
+      const input = document.querySelector('[data-popup-search]');
+      if (input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+      return;
+    }
+    if (e.target.matches('[data-starting-draft]')) {
+      state.startingDraft = e.target.value;
+      const btn = document.querySelector('[data-starting-submit]');
+      if (btn) btn.disabled = state.startingScenario === 'mismatch' || !state.startingDraft.trim();
+    }
+  });
 
   document.addEventListener('click', (e) => {
     const viewBtn = e.target.closest('[data-view]');
     if (viewBtn) {
       state.view = viewBtn.dataset.view;
       state.openPopup = null;
+      state.popupSearch = '';
       state.composerPopup = null;
+      state.startingPopup = null;
       state.confirmReplaceWf = null;
       if (state.view === 'launch-ready') {
         state.orch = 'antigravity';
@@ -1192,11 +1614,20 @@
       return;
     }
 
+    const startScn = e.target.closest('[data-starting-scenario]');
+    if (startScn) {
+      state.startingScenario = startScn.dataset.startingScenario;
+      state.startingPopup = null;
+      render();
+      return;
+    }
+
     const orchBtn = e.target.closest('[data-orch]');
     if (orchBtn) {
       state.orch = orchBtn.dataset.orch;
       state.view = ORCHESTRATORS[state.orch].catalog.length ? 'launch-ready' : 'launch-cold';
       state.openPopup = null;
+      state.popupSearch = '';
       render();
       return;
     }
@@ -1205,6 +1636,7 @@
     if (toggle) {
       const k = toggle.dataset.toggle;
       state.openPopup = state.openPopup === k ? null : k;
+      state.popupSearch = '';
       render();
       return;
     }
@@ -1219,6 +1651,7 @@
       if (!obj || !obj.thinking.length) sel.thinking = '';
       else if (!obj.thinking.includes(sel.thinking)) sel.thinking = obj.thinking.includes('high') ? 'high' : obj.thinking[0];
       state.openPopup = null;
+      state.popupSearch = '';
       render();
       return;
     }
@@ -1244,6 +1677,7 @@
     if (pickWf) {
       state.workflow = pickWf.dataset.pickWorkflow;
       state.openPopup = null;
+      state.popupSearch = '';
       render();
       return;
     }
@@ -1271,6 +1705,83 @@
         state.refreshingLaunch = false;
         render();
       }, 650);
+      return;
+    }
+
+    const startToggle = e.target.closest('[data-starting-toggle]');
+    if (startToggle) {
+      const k = startToggle.dataset.startingToggle;
+      state.startingPopup = state.startingPopup === k ? null : k;
+      render();
+      return;
+    }
+
+    const startModel = e.target.closest('[data-starting-model]');
+    if (startModel) {
+      const next = startModel.dataset.startingModel;
+      const targetName = state.startingScenario === 'cold' ? 'pi' : 'antigravity';
+      const obj = ORCHESTRATORS[targetName].catalog.find((m) => m.model === next);
+      state.startingModel = next;
+      if (!obj || !obj.thinking.length) state.startingThinking = '';
+      else if (!obj.thinking.includes(state.startingThinking)) state.startingThinking = obj.thinking[0];
+      state.startingPopup = null;
+      if (state.startingScenario === 'mismatch') state.startingScenario = 'sent';
+      render();
+      return;
+    }
+
+    const startThinking = e.target.closest('[data-starting-thinking]');
+    if (startThinking) {
+      state.startingThinking = startThinking.dataset.startingThinking;
+      state.startingPopup = null;
+      render();
+      return;
+    }
+
+    const refStart = e.target.closest('[data-refresh-starting]');
+    if (refStart) {
+      state.startingRefreshing = true;
+      state.startingPopup = null;
+      render();
+      setTimeout(() => {
+        const targetName = state.startingScenario === 'cold' ? 'pi' : 'antigravity';
+        const cfg = ORCHESTRATORS[targetName];
+        if (!cfg.catalog.length && cfg.refreshedCatalog) {
+          cfg.catalog = cfg.refreshedCatalog.slice();
+          state.startingModel = 'anthropic/claude-sonnet-4';
+          state.startingThinking = 'medium';
+        } else if (cfg.refreshedExtra && !cfg.catalog.some((m) => m.model === cfg.refreshedExtra.model)) {
+          cfg.catalog.push(cfg.refreshedExtra);
+        }
+        state.startingRefreshing = false;
+        render();
+      }, 650);
+      return;
+    }
+
+    const startSubmit = e.target.closest('[data-starting-submit]');
+    if (startSubmit) {
+      const text = state.startingDraft.trim();
+      if (state.startingScenario === 'drafting' || state.startingScenario === 'cold') {
+        if (text) {
+          state.startingPendingPrompt = text;
+          state.startingDraft = '';
+          state.startingScenario = 'sent';
+          render();
+        }
+      } else if (state.startingScenario === 'sent' && text) {
+        state.startingQueue.push(text);
+        state.startingDraft = '';
+        render();
+      }
+      return;
+    }
+
+    if (e.target.closest('[data-resolve-mismatch]')) {
+      state.startingModel = 'gemini-4-neon';
+      state.startingThinking = 'xhigh';
+      state.startingScenario = 'sent';
+      render();
       return;
     }
 
@@ -1339,9 +1850,10 @@
     }
 
     if (!e.target.closest('.sf-select-wrap')) {
-      if (state.openPopup || state.composerPopup) {
+      if (state.openPopup || state.composerPopup || state.startingPopup) {
         state.openPopup = null;
         state.composerPopup = null;
+        state.startingPopup = null;
         render();
       }
     }
