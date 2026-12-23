@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Action, WebSessionSummary } from '../api/types';
 import { PRIOR_DAY_ISO } from '../test/shell';
-import { Delegation } from './Delegation';
+import { ChildSettlement, Delegation } from './Delegation';
 
 // Completed waits distinguish cancellation, timeout, and diagnostic icon failure.
 it.each([
@@ -39,26 +39,15 @@ it.each([
     fireEvent.click(icon?.closest('summary') as HTMLElement);
 
     // Assert the icon state, trailing note, results, and optional diagnostic.
-    if (label) {
-      const result = screen.getByText(label);
-      expect(result).toHaveAttribute('data-state', state);
-    } else {
-      expect(screen.queryByText('Error')).toBeNull();
-    }
-    expect(
-      screen.getByText(
-        outcome.timed_out && label === 'Timed out'
-          ? 'Timeout 1h:30m'
-          : 'Timeout 1h:30m · 0 of 2 results',
-      ),
-    ).toBeVisible();
-    expect(screen.queryAllByText('Technical details')).toHaveLength(diagnostic ? 1 : 0);
+    if (label) expect(screen.getByText(label)).toHaveAttribute('data-state', state);
+    expect(screen.getByText('1h:30m')).toBeVisible();
+    expect(screen.queryAllByText('Unknown session')).toHaveLength(diagnostic ? 1 : 0);
     expect(screen.getByText('10s')).toBeVisible();
   },
 );
 
-// The Workbench summarizes mixed results without exposing response bodies or redundant Waited text.
-it('keeps expanded wait rows compact when a target returned a response', () => {
+// A verified wait exposes its returned response on both streams.
+it('exposes an expandable wait response without repeating the launch description', () => {
   // Arrange a mixed result and its inactive sibling.
   const action: Action = {
     id: 'wait',
@@ -76,7 +65,7 @@ it('keeps expanded wait rows compact when a target returned a response', () => {
   const { container } = render(<Delegation action={action} onSelect={vi.fn()} />);
 
   // Act by expanding its disclosure.
-  const heading = screen.getByText('Subagent ×2');
+  const heading = screen.getByText('Wait · Subagent ×2');
   expect(container.querySelector('svg[data-entity="wait"]')).toHaveAttribute(
     'data-call-state',
     'succeeded',
@@ -84,90 +73,73 @@ it('keeps expanded wait rows compact when a target returned a response', () => {
   expect(heading.closest('summary')).not.toHaveTextContent(/Waited|Waiting/);
   fireEvent.click(heading);
 
-  // Assert the compact expanded body groups results and inactive targets without response text.
-  expect(screen.getByText('Timeout 5m · 1 result · 1 inactive')).toBeVisible();
-  expect(screen.getByText('Inactive')).toBeVisible();
-  expect(container.querySelector('.sf-wait-chip[data-state="inactive"]')).toHaveTextContent(
-    'Subagent #1',
-  );
-  expect(screen.queryByText('Monitor-only report')).toBeNull();
-  expect(screen.queryByText(/\b(Any|All)\b/)).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
+  // Assert the body groups results and inactive targets and preserves the response.
+  expect(screen.getByText('Inactive sessions')).toBeVisible();
+  expect(screen.getByText('Monitor-only report')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
 });
 
-// An active subagent keeps its in-progress badge after launch returns, without showing RPC duration.
-it('tracks live subagent status on one delegation row without Started or Failed pills', () => {
-  // Arrange a launched subagent session currently running.
+// A returned invocation is complete even if its child is still running.
+it.each([
+  ['subagent_start', 'Start'],
+  ['subagent_send', 'Send'],
+  ['subagent_stop', 'Stop'],
+] as const)('uses the %s verb and ties pending to invocation return', (tool, verb) => {
+  // Arrange a pending invocation and a known target.
   const action: Action = {
-    id: 'start-1',
+    id: 'action',
     owner: 'task',
-    tool: 'subagent_start',
+    tool,
     target_id: 'sf-1',
     invoked: 1,
-    returned: 2,
     invoked_at: PRIOR_DAY_ISO,
-    returned_at: new Date(Date.parse(PRIOR_DAY_ISO) + 1000).toISOString(),
     timeout_seconds: 0,
     targets: [],
   };
-  const runningSession = {
-    id: 'sf-1',
-    local_id: 'sf-1',
-    orchestrator_id: 'task',
-    agent: 'analyst',
-    status: 'running',
-    description: 'Check icons',
-    created_at: PRIOR_DAY_ISO,
-  } as WebSessionSummary;
-  const { container, rerender } = render(
-    <Delegation
-      action={action}
-      sessions={[runningSession]}
-      onSelect={vi.fn()}
-      activeTurn
-      now={Date.parse(PRIOR_DAY_ISO) + 10000}
-    />,
+  const sessions = [
+    { id: 'sf-1', agent: 'coder', status: 'running', description: 'Track A' } as WebSessionSummary,
+  ];
+  const onSelect = vi.fn();
+  const { rerender } = render(
+    <Delegation action={action} sessions={sessions} onSelect={onSelect} />,
   );
-
-  // Assert the pending icon represents the turn, not an unfinished RPC.
-  expect(container.querySelector('svg[data-entity="subagent"]')).toHaveAttribute(
-    'data-call-state',
-    'pending',
-  );
-  expect(screen.queryByText(/Started|Pending/)).toBeNull();
-  expect(screen.queryByText(/^(1|10)s$/)).toBeNull();
-
-  // Act settle the turn as failed.
+  // Act by opening the target and observing the returned invocation.
+  fireEvent.click(screen.getByRole('button', { name: 'coder · Track A' }));
+  expect(screen.getByRole('img', { name: 'Agent: running' })).toBeVisible();
   rerender(
-    <Delegation
-      action={action}
-      sessions={[{ ...runningSession, status: 'error' }]}
-      onSelect={vi.fn()}
-      result={{ outcome: 'failed' }}
-      activeTurn={false}
-    />,
+    <Delegation action={{ ...action, returned: 2 }} sessions={sessions} onSelect={onSelect} />,
   );
-  // Assert failed subagent shows failed icon badge and no Failed text.
-  expect(container.querySelector('svg[data-entity="subagent"]')).toHaveAttribute(
-    'data-call-state',
-    'failed',
-  );
-  expect(screen.queryByText('Failed')).toBeNull();
+  // Assert the returned action has its own lifecycle.
+  expect(onSelect).toHaveBeenCalledWith('sf-1');
+  expect(screen.getByText(`${verb} ·`)).toBeVisible();
+  expect(screen.getByRole('img', { name: 'Agent: succeeded' })).toBeVisible();
+});
 
-  // Act settle the turn as stopped by user.
-  rerender(
-    <Delegation
-      action={action}
-      sessions={[{ ...runningSession, status: 'idle' }]}
-      onSelect={vi.fn()}
-      result={{ outcome: 'stopped', stopped_by: 'user' }}
-      activeTurn={false}
+// A separately recorded completion can open the agent and expand diagnostic details independently.
+it('renders the failed child settlement with independent target navigation and disclosure', () => {
+  // Arrange a failed child settlement with original response and error.
+  const onSelect = vi.fn();
+  render(
+    <ChildSettlement
+      settlement={{
+        session_id: 'child',
+        agent: 'coder',
+        description: 'Track B',
+        prompt_number: 1,
+        outcome: 'failed',
+        response: 'partial response',
+        error: 'original error',
+      }}
+      timestamp={PRIOR_DAY_ISO}
+      onSelect={onSelect}
     />,
   );
-  // Assert stopped subagent keeps a clean icon and shows Stopped right note.
-  expect(container.querySelector('svg[data-entity="subagent"]')).toHaveAttribute(
-    'data-call-state',
-    'succeeded',
-  );
-  expect(screen.getByText('Stopped')).toHaveAttribute('data-state', 'stopped');
+  // Act on each independent control.
+  fireEvent.click(screen.getByRole('button', { name: 'coder · Track B' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Finished details' }));
+  // Assert navigation, outcome, and lossless details.
+  expect(onSelect).toHaveBeenCalledWith('child');
+  expect(screen.getByRole('img', { name: 'Agent: failed' })).toBeVisible();
+  expect(screen.getByText('partial response')).toBeVisible();
+  expect(screen.getByText('original error')).toBeVisible();
 });

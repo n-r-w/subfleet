@@ -1,13 +1,25 @@
 import type { WorkflowCall } from '../api/types';
 import { workflowCallPreview, workflowRawFallback } from '../utils/format';
 import { EntityIcon } from './EntityIcon';
+import { BoundedPayloadBlock } from './ui/BoundedPayloadBlock';
 
 // The same title, preview, and icon status travel with each workflow call row.
-export function WorkflowCallHeading({ call }: { call: WorkflowCall }) {
+export function WorkflowCallHeading({
+  call,
+  pending = call.state === 'pending',
+}: {
+  call: WorkflowCall;
+  pending?: boolean;
+}) {
   const { title, detail } = workflowCallPreview(call);
   return (
     <>
-      <EntityIcon kind="workflow" callState={call.state} title="Workflow" />
+      <EntityIcon
+        kind="workflow"
+        subtle
+        callState={call.state === 'pending' && !pending ? undefined : call.state}
+        title="Workflow"
+      />
       <span className="sf-workflow-call-title sf-priority-primary" title={title}>
         {title}
       </span>
@@ -16,7 +28,7 @@ export function WorkflowCallHeading({ call }: { call: WorkflowCall }) {
           className="sf-workflow-call-preview sf-step-preview sf-priority-preview"
           title={detail}
         >
-          {detail}
+          · {detail}
         </span>
       )}
     </>
@@ -31,7 +43,7 @@ export function WorkflowCallBody({ call }: { call: WorkflowCall }) {
   if (call.state === 'pending') return null;
   if (call.state === 'failed') {
     return call.error_text ? (
-      <pre className="sf-code-block sf-code-error">{call.error_text}</pre>
+      <BoundedPayloadBlock label="Error" text={call.error_text} error />
     ) : null;
   }
   const raw = workflowRawFallback(call);
@@ -79,7 +91,7 @@ export function WorkflowCallBody({ call }: { call: WorkflowCall }) {
           ))}
         </ul>
       )}
-      {raw && <pre className="sf-code-block">{raw}</pre>}
+      {raw && <BoundedPayloadBlock label="Result" text={raw} />}
     </div>
   );
 }

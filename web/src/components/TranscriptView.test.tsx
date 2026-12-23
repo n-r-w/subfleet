@@ -318,6 +318,7 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
       <TranscriptView sessionId="sf-1" entries={entries} subagentRoles={{}} />
     </>,
   );
+  fireEvent.click(screen.getByRole('button', { name: /workflow_inspect \(1\).*workflow_find/ }));
   const inspected = screen.getByText('coding · Inspected · replaced');
   expect(inspected).toHaveStyle({ flexGrow: '0', flexShrink: '1' });
   expect(inspected.parentElement?.querySelector('.sf-workflow-call-preview')).toHaveStyle({
@@ -346,11 +347,12 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
   expect(
     screen.getByText('Switched workflows.', { selector: '.sf-structured-body div' }),
   ).toBeInTheDocument();
+  fireEvent.click(screen.getAllByText('Workflow · Inspect').at(-1) as HTMLElement);
   expect(screen.getByText('Unparsed reply')).toBeVisible();
   const workflowError = screen.getByText('Cannot read this run.', {
-    selector: '.sf-code-block.sf-code-error',
+    selector: '.sf-payload[data-error="true"] pre',
   });
-  expect(workflowError).toHaveStyle({ color: '#ff7b72' });
+  expect(workflowError).toBeVisible();
   expect(failedWorkflowIcon?.closest('.sf-entry-panel')).toHaveClass('sf-status-failure');
   expect(screen.queryByText('Failed')).toBeNull();
   expect(container).not.toHaveTextContent(/opaque-run|opaque-successor|run_id|revision|47/);
@@ -371,6 +373,7 @@ it('omits unknown execution duration on a failed or inactive turn', () => {
         sessionId="sf-turn"
         entries={entries}
         sessionActive={sessionActive}
+        activeTurn={entries.includes(next) ? 2 : undefined}
         subagentRoles={{}}
       />
     );
@@ -424,6 +427,7 @@ it.each(['result', 'stop'] as const)(
           sessionId="sf-steered"
           entries={entries}
           sessionActive={sessionActive}
+          activeTurn={sessionActive ? 1 : undefined}
           subagentRoles={{}}
         />
       );
@@ -489,6 +493,8 @@ it('ticks pending transcript entries and freezes at the recorded completion', ()
     const { rerender } = render(
       <TranscriptView
         sessionId="sf-timing"
+        sessionActive
+        activeTurn={1}
         entries={[tool]}
         history={history}
         subagentRoles={{}}
@@ -498,7 +504,7 @@ it('ticks pending transcript entries and freezes at the recorded completion', ()
     // Assert the duration ticks and both timestamps expose hover precision.
     expect(screen.getByText('2s')).toBeVisible();
     expect(screen.getAllByTitle('Dec 21, 01:21:38')).toHaveLength(2);
-    expect(screen.getByText('stopped').parentElement).not.toHaveTextContent('2s');
+    expect(screen.getByTitle('stopped').parentElement).not.toHaveTextContent('2s');
     // Act by settling the call at the recorded finish time and advancing the clock again.
     const completed = {
       ...tool,
@@ -508,6 +514,8 @@ it('ticks pending transcript entries and freezes at the recorded completion', ()
     rerender(
       <TranscriptView
         sessionId="sf-timing"
+        sessionActive
+        activeTurn={1}
         entries={[completed]}
         history={history}
         subagentRoles={{}}
@@ -520,6 +528,120 @@ it('ticks pending transcript entries and freezes at the recorded completion', ()
   } finally {
     vi.useRealTimers();
   }
+});
+
+// Subagent Detail uses explicit child settlements but leaves the unmatched native wait as a generic tool.
+it('renders a direct-child settlement before lifecycle filters and does not parse a generic wait', () => {
+  // Arrange the production wire shapes of a settlement and an unmatched wait result.
+  const child = {
+    session_id: 'direct',
+    agent: 'extractor',
+    description: 'Scan sources',
+    prompt_number: 1,
+    outcome: 'completed' as const,
+    response: 'Found the source',
+  };
+  const entry = makeEntry(2, {
+    kind: 'tool',
+    tool_name: 'subagent_wait',
+    tool_state: 'succeeded',
+    result: '{"results":[]}',
+  });
+  const onSelect = vi.fn();
+  render(
+    <TranscriptView
+      sessionId="parent"
+      onSelect={onSelect}
+      entries={[entry]}
+      subagentRoles={{}}
+      history={[
+        {
+          cursor: 1,
+          slot: 0,
+          seq: 0,
+          prompt_number: 0,
+          kind: 'turn_finished',
+          created_at: entry.created_at,
+          child_settlement: child,
+        },
+      ]}
+    />,
+  );
+  // Act by opening the child and independently expanding both payloads.
+  fireEvent.click(screen.getByRole('button', { name: 'extractor · Scan sources' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Finished details' }));
+  fireEvent.click(screen.getByRole('button', { name: /subagent_wait/ }));
+  // Assert that the parent timeline shows the settlement and the tool's original result, not a parsed wait.
+  expect(onSelect).toHaveBeenCalledWith('direct');
+  expect(screen.getByText('Finished ·')).toBeVisible();
+  expect(screen.getByText('Found the source')).toBeVisible();
+  expect(screen.getByText('{"results":[]}')).toBeVisible();
+  expect(screen.queryByRole('img', { name: /Wait:/ })).toBeNull();
+});
+
+// A group grows around an earlier selection and restores its individual rows after moving between views.
+it('keeps new members expanded across a cropped and remounted transcript', () => {
+  // Arrange two intermediate steps and stream-scoped persisted membership.
+  const members = new Set<string>();
+  const thought = (n: number) => makeEntry(n, { kind: 'thinking', text: `Reasoning ${n}` });
+  const view = (entries: TranscriptEntry[]) => (
+    <TranscriptView
+      sessionId="scope"
+      entries={entries}
+      subagentRoles={{}}
+      expandedMembers={members}
+    />
+  );
+  const mounted = render(view([thought(2), thought(3)]));
+  // Act by expanding, joining both edges, then remounting with only new appended members.
+  fireEvent.click(screen.getByRole('button', { name: /2 thoughts/ }));
+  mounted.rerender(view([thought(1), thought(2), thought(3), thought(4), thought(5)]));
+  mounted.unmount();
+  const cropped = render(view([thought(4), thought(5)]));
+  // Assert the new members preserve the group and remain separate virtual items.
+  expect(screen.getByRole('button', { name: /2 thoughts/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  const first = cropped.container.querySelector('[data-member="4"]');
+  const second = cropped.container.querySelector('[data-member="5"]');
+  expect(first?.closest('[data-item-index]')).not.toBe(second?.closest('[data-item-index]'));
+  expect(first).toHaveClass('sf-step-group-child');
+  expect(second).toHaveClass('sf-step-group-child');
+});
+
+// A result without a recorded start is completed, not an active call despite missing completed_at.
+it('groups an orphan success but pins a live or failed tool outside reasoning', () => {
+  // Arrange a live turn and a thought preceding a tool call.
+  const thought = makeEntry(1, { kind: 'thinking', text: 'Independent reasoning' });
+  const tool = makeEntry(2, {
+    kind: 'tool',
+    tool_name: 'read',
+    tool_state: 'pending',
+    text: '',
+    turn_number: 1,
+  });
+  const view = (entry: TranscriptEntry) => (
+    <TranscriptView
+      sessionId="active"
+      entries={[thought, entry]}
+      sessionActive
+      activeTurn={1}
+      subagentRoles={{}}
+    />
+  );
+  const { rerender } = render(view(tool));
+  expect(screen.getByRole('img', { name: 'Tool: running' })).toBeVisible();
+  // Act by observing a successful result without a completion stamp.
+  rerender(view({ ...tool, tool_state: 'succeeded', result: 'Output' }));
+  expect(screen.getByRole('button', { name: /read \(1\), 1 thought/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  // Assert failure changes its placement and visible state, instead of folding it.
+  rerender(view({ ...tool, tool_state: 'failed', result: 'Failed to read' }));
+  expect(screen.queryByRole('button', { name: /read \(1\), 1 thought/ })).toBeNull();
+  expect(screen.getByRole('img', { name: 'Tool: failed' })).toBeVisible();
 });
 
 // A long transcript renders a viewport-sized subset and separates forward paging from jumping to latest.
@@ -542,6 +664,8 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
   );
   const { rerender } = render(pane(false));
   const viewport = () => screen.getByTestId('transcript-scroll-container');
+  expect(viewport().querySelectorAll('article')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: /200 thoughts/ }));
   expect(viewport().querySelectorAll('article').length).toBeLessThan(entries.length);
   expect(viewport().querySelectorAll('article').length).toBeGreaterThan(0);
   expect(screen.queryByRole('button', { name: /expand all|collapse all/ })).toBeNull();
@@ -582,7 +706,13 @@ describe('TranscriptView folding and auto-follow', () => {
     const initialEntries: TranscriptEntry[] = [promptEntry, thinkingEntry, toolEntry, answerEntry];
 
     const { rerender } = render(
-      <TranscriptView sessionId="sf-1" entries={initialEntries} subagentRoles={{}} />,
+      <TranscriptView
+        sessionId="sf-1"
+        sessionActive
+        activeTurn={1}
+        entries={initialEntries}
+        subagentRoles={{}}
+      />,
     );
 
     // Assert the prompt and answer show their bodies once without expanding activity.
@@ -619,7 +749,9 @@ describe('TranscriptView folding and auto-follow', () => {
     ];
     rerender(<TranscriptView sessionId="sf-1" entries={updatedEntries} subagentRoles={{}} />);
 
-    // Assert both manual choices survived and the new answer is readable immediately.
+    // Assert the settled tool folds into the preceding thought without discarding its manual disclosure.
+    expect(screen.queryByText('UPDATED_TOOL_RESULT_BODY')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /run_command \(1\), 1 thought/ }));
     expect(screen.getByText('UPDATED_TOOL_RESULT_BODY')).toBeInTheDocument();
     expect(answerHeader).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByText('UNIQUE_STREAMED_BODY')).toBeVisible();
@@ -968,18 +1100,19 @@ describe('TranscriptView folding and auto-follow', () => {
     );
 
     // Assert empty lifecycle entries have readable previews, carry the static class, and have no expand arrow.
-    expect(screen.getByText('Session started')).toBeInTheDocument();
+    expect(screen.getByText('· Session started')).toBeInTheDocument();
     expect(screen.queryByText('Session suspended')).toBeNull();
     expect(document.querySelector('[data-entry="4"], [data-entry="5"]')).toBeNull();
     const staticPanels = document.querySelectorAll('.sf-entry-static');
-    expect(staticPanels).toHaveLength(1);
+    expect(staticPanels).toHaveLength(2);
     for (const panel of staticPanels) {
       expect(panel.querySelector('.ant-collapse-expand-icon')).toBeNull();
-      expect(panel.querySelector('.sf-chevron')).toBeNull();
+      if (panel.textContent?.includes('Session started'))
+        expect(panel.querySelector('.sf-chevron')).toBeNull();
     }
 
     // Act open the expandable diagnostic row.
-    fireEvent.click(screen.getByRole('button', { name: /opaque payload/ }));
+    fireEvent.click(screen.getByTitle('opaque payload'));
 
     // Assert thinking row is expandable with an inline chevron and without a redundant internal "output" pill.
     const thinkingPreview = screen.getByText('Checking internal layout carefully.', {
@@ -989,14 +1122,11 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(
       thinkingPreview.closest('.sf-entry-header-left')?.querySelector('.sf-chevron'),
     ).not.toBeNull();
-    const copy = screen
-      .getByText('opaque payload', { selector: '.sf-entry-preview' })
-      .closest('.sf-entry-header')
-      ?.querySelector('.sf-entry-time button');
-    expect(copy).toHaveAccessibleName('Copy');
-    expect(copy).toHaveTextContent(/^$/);
+    const diagnostic = screen.getByTitle('opaque payload').closest('details');
+    if (!diagnostic) throw new Error('Missing diagnostic');
+    expect(within(diagnostic).getByRole('button', { name: 'Copy' })).toHaveTextContent(/^$/);
     expect(screen.queryByText('output')).not.toBeInTheDocument();
-    expect(screen.getByText('future_event_v9')).toBeInTheDocument();
+    expect(screen.queryByText('future_event_v9')).not.toBeInTheDocument();
     expect(screen.queryByText('(no additional details)')).not.toBeInTheDocument();
 
     // Assert Top appears when scrolled away from top and scrolls back to top while pausing auto-follow.

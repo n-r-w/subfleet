@@ -7,7 +7,6 @@ import { ApiError, postReload } from '../api/client';
 import type { Chat, SessionDetailCache, TasksDeleted } from '../api/types';
 import { FileGrantEpoch } from '../state/fileGrantEpoch';
 import { visibleTranscriptEntries } from '../state/sessionCache';
-import { isActiveStatus } from '../state/sessionTree';
 import type { TaskState } from '../state/taskHistory';
 import type { ThemeMode } from '../state/theme';
 import { useOutcomes } from '../state/useOutcomes';
@@ -136,6 +135,29 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   } = useTask(leavingDeleted === locationKey ? undefined : id);
   const snapshot = task.data;
   const [historyPositions] = useState<HistoryPositions>(() => new Map());
+  const [taskGroups] = useState(() => new Map<string, Set<string>>());
+  const [sessionGroups] = useState(() => new Map<string, { root: string; members: Set<string> }>());
+  const taskGroupId = snapshot?.task.id;
+  const taskGroupMembers = useMemo(
+    () => (taskGroupId ? (taskGroups.get(taskGroupId) ?? new Set<string>()) : undefined),
+    [taskGroupId, taskGroups],
+  );
+  const groupSessionId = sessionDetail?.session.id;
+  const groupRoot = sessionDetail?.session.root_orchestrator_id;
+  const sessionGroup = useMemo(
+    () =>
+      groupSessionId && groupRoot
+        ? (sessionGroups.get(groupSessionId) ?? { root: groupRoot, members: new Set<string>() })
+        : undefined,
+    [groupRoot, groupSessionId, sessionGroups],
+  );
+  // Register each mounted view on its own lifecycle so clearing one scope cannot re-register another.
+  useLayoutEffect(() => {
+    if (taskGroupId && taskGroupMembers) taskGroups.set(taskGroupId, taskGroupMembers);
+  }, [taskGroupId, taskGroupMembers, taskGroups]);
+  useLayoutEffect(() => {
+    if (groupSessionId && sessionGroup) sessionGroups.set(groupSessionId, sessionGroup);
+  }, [groupSessionId, sessionGroup, sessionGroups]);
   const { connectionState, reconnectNow, grantEpoch } = useWebStream({
     sessionId,
     onReconnect,
@@ -175,6 +197,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
       for (const session of cached?.sessions ?? []) sessions.add(session.id);
       reset.delete(task);
       historyPositions.delete(task);
+      taskGroups.delete(task);
+    }
+    for (const [key, group] of sessionGroups) {
+      if (sessions.has(key) || deleted.has(group.root)) sessionGroups.delete(key);
     }
     const sessionQueries = queryClient.getQueriesData<SessionDetailCache>({
       queryKey: ['sessionDetail'],
@@ -335,7 +361,8 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
           onSelect={handleSelectSession}
           history={sessionDetail.history}
           sessionId={sessionDetail.session.id}
-          sessionActive={isActiveStatus(sessionDetail.session.status)}
+          sessionActive={sessionDetail.session.status === 'running'}
+          expandedMembers={sessionGroup?.members}
           lastEventSeq={sessionDetail.last_event_seq}
           entries={visibleEntries}
           activeTurn={sessionDetail.active_turn}
@@ -431,6 +458,7 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   work={work}
                   lifecycle={lifecycle}
                   positions={historyPositions}
+                  expandedMembers={taskGroupMembers}
                   onFile={route.openFile}
                   current={confirmed}
                   mounted={mounted}

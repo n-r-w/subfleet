@@ -4,6 +4,7 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../api/types';
 import { sessionEntryKey } from '../state/sessionCache';
 import { useSessionFiles } from '../state/sourceFiles';
+import { isIntermediateSubagent, isSubagentQuery, type Step } from '../state/stepGroups';
 import { useLiveNow } from '../state/useLiveNow';
 import {
   attributed,
@@ -12,24 +13,39 @@ import {
   entryKindLabel,
   entryStatusColor,
   hasExpandableTranscriptBody,
-  nativeWaitSummary,
   subagentCallPreview,
+  toolDisplayName,
 } from '../utils/format';
 import { CopyButton } from './CopyButton';
-import { Delegation, verifiedWait } from './Delegation';
+import { ChildSettlement, Delegation, verifiedWait } from './Delegation';
 import { Chevron } from './Disclosure';
 import { EntityIcon } from './EntityIcon';
 import type { OpenFile } from './fileviewer/linkText';
+import { nativeWait } from './SubagentCallBody';
+import { DiagnosticRow } from './stream/DiagnosticRow';
 import { FloatingScrollNav } from './stream/FloatingScrollNav';
+import { StepGroupRow } from './stream/StepGroupRow';
+import { useStepGroups } from './stream/useStepGroups';
 import { useStreamIndex } from './stream/useStreamIndex';
 import { type StreamPages, useStreamScroll } from './stream/useStreamScroll';
 import { thinking } from './Thinking';
 import { OperationTiming } from './Timing';
 import { TranscriptEntryBody } from './TranscriptEntryBody';
+import { WaitHeading } from './WaitDetails';
 import { WorkflowCallHeading } from './WorkflowCallBody';
+import { WorkflowEventHeading } from './WorkflowEventBody';
 
-// Fallback label for unnamed waits.
-const waitIconLabel = 'Wait';
+// Native diagnostics, faults, and lifecycle notices share the system event presentation.
+const systemEntries = new Set([
+  'diagnostic',
+  'interrupt_diagnostic',
+  'lifecycle_failure',
+  'unknown_event',
+  'session_started',
+  'session_suspended',
+  'turn_failed',
+  'turn_finished_other',
+]);
 
 // A rendered row can wrap a native entry or represent a standalone history record.
 type TranscriptPanel = {
@@ -81,6 +97,8 @@ export interface TranscriptViewProps {
   pages?: StreamPages;
   pagingError?: Error;
   activeTurn?: number;
+  /** Full membership of the stream's expanded groups. */
+  expandedMembers?: Set<string>;
   setViewport?: (first: number, last: number, following: boolean) => void;
 }
 
@@ -88,7 +106,7 @@ export function TranscriptView({
   positions,
   sessions,
   sessionId,
-  sessionActive = true,
+  sessionActive = false,
 
   onOpenFile,
   entries,
@@ -99,6 +117,7 @@ export function TranscriptView({
   pagingError,
   setViewport,
   activeTurn,
+  expandedMembers,
 }: TranscriptViewProps) {
   const [saved] = useState(() => positions?.get(sessionId));
   const [overrides, setOverrides] = useState<Record<string, boolean>>(saved?.overrides ?? {});
@@ -110,17 +129,20 @@ export function TranscriptView({
   following.current = autoFollow && !pages?.after;
   const anchor = useRef<{ key: string; offset: number } | undefined>(undefined);
   const priorTop = useRef(0);
+  const priorMax = useRef(0);
 
   // Persist explicit folds, not a snapshot of the keys that existed before a live patch.
   const visible = useMemo(
     () =>
-      entries.filter((entry) =>
-        entry.kind === 'thinking'
-          ? Boolean(entryContent(entry))
-          : entry.kind !== 'session_suspended' ||
-            [entry.text, entry.detail, entry.result].some(
-              (value) => value && value !== 'Session suspended',
-            ),
+      entries.filter(
+        (entry) =>
+          !entry.hidden &&
+          (entry.kind === 'thinking'
+            ? Boolean(entryContent(entry))
+            : entry.kind !== 'session_suspended' ||
+              [entry.text, entry.detail, entry.result].some(
+                (value) => value && value !== 'Session suspended',
+              )),
       ),
     [entries],
   );
@@ -141,6 +163,10 @@ export function TranscriptView({
     }
     for (const row of history ?? []) {
       const key = sessionEntryKey(row);
+      if (row.child_settlement) {
+        ordered.push({ key: `child:${key}`, row, expandable: false });
+        continue;
+      }
       const entry = remaining.get(key);
       if (entry) {
         addEntry(entry, row);
@@ -158,46 +184,24 @@ export function TranscriptView({
     for (const entry of remaining.values()) addEntry(entry);
     return ordered;
   }, [visible, history]);
-  const isPendingPanel = useMemo(() => {
-    let latestTurn = 0;
-    let latestIndependentPrompt: number | undefined;
-    const settledTurns = new Set<number>();
-    for (const entry of entries) {
-      latestTurn = Math.max(latestTurn, entry.turn_number);
-      if (entry.kind === 'prompt' && entry.event_kind !== 'turn_steered') {
-        latestIndependentPrompt = Math.max(latestIndependentPrompt ?? 0, entry.turn_number);
-      }
-      if (
-        entry.kind === 'turn_failed' ||
-        entry.kind === 'turn_finished_other' ||
-        (entry.kind === 'prompt' && entry.settlement)
-      )
-        settledTurns.add(entry.turn_number);
-    }
-    for (const row of history ?? []) {
-      latestTurn = Math.max(latestTurn, row.prompt_number);
-      if (row.outcome || row.kind === 'turn_failed' || row.kind === 'turn_finished')
-        settledTurns.add(row.prompt_number);
-    }
-    // A delivered steer advances the prompt number without starting a separate run.
-    const activeTurnStart = activeTurn ?? latestIndependentPrompt ?? latestTurn;
-    const runActive = sessionActive && !settledTurns.has(latestTurn);
-    return ({ entry, row }: TranscriptPanel) => {
+  const isPendingPanel = useCallback(
+    ({ entry, row }: TranscriptPanel) => {
       if (!entry) return !!row?.action && row.action.returned === undefined;
       if (
-        !runActive ||
+        !sessionActive ||
+        activeTurn === undefined ||
         entry.completed_at ||
-        entry.turn_number < activeTurnStart ||
-        settledTurns.has(entry.turn_number)
+        entry.turn_number < activeTurn
       )
         return false;
       return (
-        (entry.kind === 'tool' && entry.tool_state === 'pending') ||
-        (entry.kind === 'subagent' && entry.subagent?.state === 'pending') ||
+        entry.tool_state === 'pending' ||
+        entry.subagent?.state === 'pending' ||
         entry.workflow_call?.state === 'pending'
       );
-    };
-  }, [entries, history, sessionActive, activeTurn]);
+    },
+    [sessionActive, activeTurn],
+  );
   const hasPending = useMemo(() => panels.some(isPendingPanel), [panels, isPendingPanel]);
   const now = useLiveNow(hasPending);
   const expandable = useMemo(() => panels.filter((panel) => panel.expandable), [panels]);
@@ -213,8 +217,28 @@ export function TranscriptView({
       ),
     [expandable, overrides],
   );
-  const indices = useMemo(() => new Map(panels.map((item, index) => [item.key, index])), [panels]);
-  const keys = useMemo(() => panels.map((item) => item.key), [panels]);
+  const classify = useCallback(
+    (item: TranscriptPanel): Step | undefined => {
+      const { entry } = item;
+      if (!entry || isPendingPanel(item)) return undefined;
+      const timing = { startedAt: entry.created_at, endedAt: entry.completed_at };
+      const thought = entry.kind === 'thinking' ? entryContent(entry) : undefined;
+      if (thought) return { ...timing, thought };
+      if (entry.workflow_call?.state === 'succeeded')
+        return { ...timing, name: entry.workflow_call.op };
+      if (entry.subagent)
+        return entry.subagent.state === 'succeeded' && isIntermediateSubagent(entry.subagent.op)
+          ? { ...timing, name: entry.subagent.op }
+          : undefined;
+      return entry.kind === 'tool' && entry.tool_state === 'succeeded'
+        ? { ...timing, name: toolDisplayName(entry.tool_name, entry.tool_server) ?? 'Tool' }
+        : undefined;
+    },
+    [isPendingPanel],
+  );
+  const { rows: rendered, toggle: toggleGroup } = useStepGroups(panels, classify, expandedMembers);
+  const keys = useMemo(() => rendered.map(({ key }) => key), [rendered]);
+  const indices = useMemo(() => new Map(keys.map((key, index) => [key, index])), [keys]);
   const origin = useStreamIndex(indices, keys, jumpVersion);
   const navigate = async (top: boolean) => {
     const action = top ? pages?.top : pages?.latest;
@@ -262,7 +286,11 @@ export function TranscriptView({
         offset: rect.top - first.getBoundingClientRect().top,
       };
     if (first && last)
-      setViewport?.(Number(first.dataset.cursor), Number(last.dataset.cursor), following.current);
+      setViewport?.(
+        Number(first.dataset.cursor),
+        Number(last.dataset.cursorEnd ?? last.dataset.cursor),
+        following.current,
+      );
   }, [setViewport]);
   const { measure } = nav;
   const followTail = useCallback(() => {
@@ -270,13 +298,14 @@ export function TranscriptView({
       list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
       scroll.current.scrollTop = scroll.current.scrollHeight;
       priorTop.current = scroll.current.scrollTop;
+      priorMax.current = Math.max(0, scroll.current.scrollHeight - scroll.current.clientHeight);
     }
     measure();
     report();
   }, [measure, report]);
   useLayoutEffect(() => {
-    if (panels.length) followTail();
-  }, [panels, followTail]);
+    if (rendered.length) followTail();
+  }, [rendered, followTail]);
   useLayoutEffect(() => {
     if (saved && !saved.autoFollow && !saved.anchor && scroll.current) {
       scroll.current.scrollTop = saved.top;
@@ -302,6 +331,36 @@ export function TranscriptView({
   function panel(item: TranscriptPanel, expanded: boolean, toggle: () => void) {
     const { key, entry, row, expandable } = item;
     const action = row?.action;
+    if (row?.child_settlement)
+      return {
+        key,
+        className: 'sf-entry-panel sf-entry-static',
+        label: (
+          <ChildSettlement
+            settlement={row.child_settlement}
+            timestamp={row.created_at}
+            onSelect={onSelect}
+          />
+        ),
+        children: null,
+      };
+    if (entry && systemEntries.has(entry.kind))
+      return {
+        key,
+        className: 'sf-entry-panel sf-entry-static',
+        label: (
+          <DiagnosticRow
+            text={entryContent(entry)}
+            fallback={
+              entry.kind === 'session_started' ? 'Session started' : entryKindLabel(entry.kind)
+            }
+            error={entry.result && entry.result !== entryContent(entry) ? entry.result : undefined}
+            timestamp={entry.created_at}
+            failed={entry.status === 'failure'}
+          />
+        ),
+        children: null,
+      };
     const verified =
       !entry && action?.tool === 'subagent_wait'
         ? verifiedWait(action, sessions, onSelect)
@@ -313,51 +372,47 @@ export function TranscriptView({
         label: (
           <div data-entry={key}>
             {action ? (
-              <Delegation
-                sessions={sessions}
-                action={action}
-                onSelect={onSelect}
-                now={now}
-                pending={isPendingPanel(item)}
-              />
+              <Delegation sessions={sessions} action={action} onSelect={onSelect} now={now} />
             ) : (
-              <div className="sf-row">
-                <b
-                  className="sf-pill"
-                  data-state={row?.outcome}
-                  title={row?.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
-                >
-                  {row?.outcome}
-                </b>
-                {row && <OperationTiming timestamp={row.created_at} />}
-              </div>
+              <DiagnosticRow
+                fallback={row?.outcome}
+                timestamp={row?.created_at}
+                failed={row?.outcome === 'failed'}
+              />
             )}
           </div>
         ),
       };
     }
     const workflowCall = entry?.workflow_call;
-    const nativeWait = entry?.subagent?.op === 'subagent_wait' ? entry.subagent : undefined;
-    const nativeWaitState = nativeWait ? nativeWaitSummary(nativeWait) : undefined;
     const wait =
       verified ??
-      (nativeWait &&
-        nativeWaitState && {
-          detail: subagentCallPreview(nativeWait, subagentRoles).detail,
-          callState: nativeWaitState.callState,
-          note: nativeWaitState.note,
-        });
+      (entry?.subagent?.op === 'subagent_wait'
+        ? nativeWait(entry.subagent, subagentRoles, sessions, sessionId, onSelect)
+        : undefined);
     const copy =
-      !entry || workflowCall || wait
-        ? undefined
-        : entry.kind === 'tool'
-          ? entry.result
-          : entryContent(entry);
+      entry?.kind === 'prompt' || entry?.kind === 'answer' || entry?.kind === 'thinking'
+        ? entryContent(entry)
+        : undefined;
     const message = entry?.kind === 'prompt' || entry?.kind === 'answer';
+    const subagentPreview =
+      entry?.subagent && !wait ? subagentCallPreview(entry.subagent, subagentRoles) : undefined;
+    const toolName =
+      entry?.kind === 'tool'
+        ? (toolDisplayName(entry.tool_name, entry.tool_server) ?? 'tool')
+        : undefined;
     const preview =
-      !entry || workflowCall || wait || (message && active.has(key))
+      !entry ||
+      workflowCall ||
+      entry.workflow ||
+      wait ||
+      (message && expanded) ||
+      (toolName && expanded)
         ? undefined
-        : buildEntryPreview(entry, subagentRoles);
+        : (subagentPreview?.detail ??
+          (toolName
+            ? buildEntryPreview(entry, subagentRoles).slice(toolName.length).trim()
+            : buildEntryPreview(entry, subagentRoles)));
     const entryClass = entry ? ` sf-entry-${entry.kind} sf-status-${entry.status}` : '';
     const waitClass = wait ? ' sf-entry-wait' : '';
     const timestamp = entry?.created_at ?? action?.invoked_at;
@@ -369,31 +424,40 @@ export function TranscriptView({
     const heading = (
       <span className="sf-entry-header-left">
         {workflowCall ? (
-          <WorkflowCallHeading call={workflowCall} />
+          <WorkflowCallHeading call={workflowCall} pending={isPendingPanel(item)} />
+        ) : entry?.workflow ? (
+          <WorkflowEventHeading event={entry.workflow} />
         ) : wait ? (
-          <>
-            <EntityIcon kind="wait" callState={wait.callState} title={waitIconLabel} />
-            <span className="sf-wait-heading" title={wait.detail || waitIconLabel}>
-              <span>{wait.detail || waitIconLabel}</span>
-            </span>
-          </>
+          <WaitHeading
+            {...wait}
+            callState={
+              wait.callState === 'pending' && !isPendingPanel(item) ? 'succeeded' : wait.callState
+            }
+          />
         ) : (
           entry &&
-          (entry.kind === 'tool' ||
-          entry.kind === 'thinking' ||
-          entry.kind === 'workflow' ||
-          entry.kind === 'subagent' ? (
-            <EntityIcon
-              kind={entry.kind}
-              callState={
-                entry.kind === 'tool'
-                  ? entry.tool_state
-                  : entry.kind === 'subagent'
-                    ? entry.subagent?.state
-                    : undefined
-              }
-              title={entryKindLabel(entry.kind)}
-            />
+          (entry.kind === 'tool' || entry.kind === 'thinking' || entry.kind === 'subagent' ? (
+            <>
+              <EntityIcon
+                kind={entry.subagent?.op === 'init' ? 'setup' : entry.kind}
+                subtle={entry.subagent ? isSubagentQuery(entry.subagent.op) : undefined}
+                callState={
+                  entry.tool_state === 'failed' || entry.subagent?.state === 'failed'
+                    ? 'failed'
+                    : isPendingPanel(item)
+                      ? 'pending'
+                      : entry.kind !== 'thinking'
+                        ? 'succeeded'
+                        : undefined
+                }
+                title={entry.subagent?.op === 'init' ? 'Setup' : entryKindLabel(entry.kind)}
+              />
+              {(toolName || subagentPreview?.title) && (
+                <span className="sf-priority-primary" title={toolName || subagentPreview?.title}>
+                  {toolName || subagentPreview?.title}
+                </span>
+              )}
+            </>
           ) : (
             <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
               {entryKindLabel(entry.kind)}
@@ -406,15 +470,21 @@ export function TranscriptView({
           </Tag>
         ) : null}
         {preview ? (
-          <span className="sf-entry-preview" title={preview}>
-            {entry?.kind === 'thinking' ? thinking(preview) : preview}
+          <span
+            className={`sf-entry-preview sf-priority-preview${toolName ? ' sf-tool-preview' : ''}`}
+            title={preview}
+          >
+            {entry?.kind === 'thinking'
+              ? thinking(preview)
+              : subagentPreview
+                ? ` · ${preview}`
+                : preview}
           </span>
         ) : null}
         {expandable && <Chevron />}
         {entry && row?.outcome && (
           <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
         )}
-        {wait?.note && <b data-state={wait.note.state}>{wait.note.label}</b>}
       </span>
     );
     return {
@@ -444,8 +514,8 @@ export function TranscriptView({
           />
         </div>
       ),
-      children: verified ? (
-        verified.body
+      children: wait ? (
+        wait.body
       ) : expandable && entry ? (
         pages ? (
           <LinkedEntryBody
@@ -464,7 +534,14 @@ export function TranscriptView({
       ) : null,
     };
   }
-  const savedIndex = jumpVersion === 0 && saved?.anchor ? indices.get(saved.anchor) : undefined;
+  const savedIndex =
+    jumpVersion === 0 && saved?.anchor
+      ? (indices.get(saved.anchor) ??
+        rendered.findIndex(
+          (row) =>
+            row.kind === 'group-header' && row.members.some((item) => item.key === saved.anchor),
+        ))
+      : -1;
   return (
     <div className="sf-transcript-wrapper sf-stream-viewport">
       <Virtuoso
@@ -473,13 +550,11 @@ export function TranscriptView({
         className="sf-transcript-scroll"
         data-testid="transcript-scroll-container"
         tabIndex={0}
-        totalCount={panels.length}
+        totalCount={rendered.length}
         firstItemIndex={origin}
-        computeItemKey={(index) => panels[index - origin]?.key ?? index}
+        computeItemKey={(index) => rendered[index - origin]?.key ?? index}
         initialTopMostItemIndex={
-          savedIndex !== undefined
-            ? { index: savedIndex, align: 'start', offset: saved?.offset }
-            : 0
+          savedIndex >= 0 ? { index: savedIndex, align: 'start', offset: saved?.offset } : 0
         }
         scrollerRef={(node) => {
           scroll.current = node instanceof HTMLElement ? node : null;
@@ -489,10 +564,13 @@ export function TranscriptView({
           const el = scroll.current;
           if (!el) return;
           const top = el.scrollTop;
-          if (!pages?.after && el.scrollHeight - top - el.clientHeight <= 20) {
+          const max = Math.max(0, el.scrollHeight - el.clientHeight);
+          const layoutShrank = max < priorMax.current - 2;
+          priorMax.current = max;
+          if (!pages?.after && max - top <= 20) {
             following.current = true;
             setAutoFollow(true);
-          } else if (top < priorTop.current || pages?.after) {
+          } else if ((top < priorTop.current && !layoutShrank) || pages?.after) {
             following.current = false;
             setAutoFollow(false);
           }
@@ -503,14 +581,31 @@ export function TranscriptView({
         totalListHeightChanged={followTail}
         followOutput={() => (following.current ? 'auto' : false)}
         itemContent={(index) => {
-          const item = panels[index - origin];
-          if (!item) return null;
+          const virtual = rendered[index - origin];
+          if (!virtual) return null;
+          const cursor = (item: TranscriptPanel) => item.row?.cursor ?? item.entry?.index;
+          if (virtual.kind === 'group-header')
+            return (
+              <div
+                className="sf-step-group-header"
+                data-member={virtual.key}
+                data-cursor={cursor(virtual.item)}
+                data-cursor-end={cursor(virtual.members.at(-1) ?? virtual.item)}
+              >
+                <StepGroupRow
+                  steps={virtual.steps}
+                  expanded={virtual.expanded}
+                  onToggle={() => toggleGroup(virtual.members, !virtual.expanded)}
+                />
+              </div>
+            );
+          const item = virtual.item;
           const expanded = active.has(item.key);
           const toggle = () => setOverrides((old) => ({ ...old, [item.key]: !expanded }));
           const { className, label, children } = panel(item, expanded, toggle);
           return (
             <article
-              className={className}
+              className={`${className}${virtual.kind === 'group-child' ? ' sf-step-group-child' : ''}`}
               data-member={item.key}
               data-cursor={item.row?.cursor ?? item.entry?.index}
             >

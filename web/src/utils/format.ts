@@ -310,12 +310,6 @@ export function formatWaitTargets(names: string[]) {
 // Keep the preview separator with the preview so both disappear when expanded.
 export const waitPreviewSeparator = ' · ';
 
-// The title describes the call phase, leaving terminal diagnostics to the badge.
-export function waitTitle(pending: boolean) {
-  const labels = subagentLabels.subagent_wait;
-  return pending ? labels.pending : labels.success;
-}
-
 // Counts remain available for the Workbench metadata when a diagnostic takes precedence.
 export function waitStatus({
   total,
@@ -376,7 +370,13 @@ export function waitStatus({
 
 // Native arguments can repeat a target; wait observes each session only once.
 export function nativeWaitTargetIDs(call: TranscriptSubagentCall) {
-  return [...new Set(call.session_ids)];
+  return [
+    ...new Set([
+      ...(call.session_ids ?? []),
+      ...(call.wait_results ?? []).map(({ id }) => id),
+      ...(call.wait_inactive_session_ids ?? []),
+    ]),
+  ];
 }
 
 // Derives the shared wait icon state, trailing note, and diagnostic badge from a native result.
@@ -391,11 +391,6 @@ export function nativeWaitSummary(call: TranscriptSubagentCall) {
     error: call.state === 'failed' || !!call.error_text,
     timedOut: call.wait_timeout,
   });
-}
-
-// Derives the shared badge from a native transcript result.
-export function nativeWaitStatus(call: TranscriptSubagentCall) {
-  return nativeWaitSummary(call).badge;
 }
 
 // Only an unparsed successful result may fall back to raw output, never setup or a diagnostic.
@@ -441,7 +436,7 @@ export function hasSubagentCallBody(call: TranscriptSubagentCall) {
 export function subagentCallPreview(call: TranscriptSubagentCall, roles: Record<string, string>) {
   if (call.op === 'subagent_wait') {
     return {
-      title: waitTitle(call.state === 'pending'),
+      title: subagentOperation(call),
       detail: formatWaitTargets(
         nativeWaitTargetIDs(call).map((id) => roles[id] || waitLabels.subagent),
       ),
@@ -456,6 +451,12 @@ export function subagentCallPreview(call: TranscriptSubagentCall, roles: Record<
       ? ''
       : line;
   };
+  if (call.op === 'subagent_start' || call.op === 'subagent_send' || call.op === 'subagent_stop') {
+    return {
+      title: titleWithTarget(subagentOperation(call)),
+      detail: detail(call.description || call.message || call.prompt),
+    };
+  }
   if (call.state === 'failed')
     return { title: titleWithTarget(labels.failure), detail: detail(call.error_text) };
   if (call.state === 'pending')
@@ -544,7 +545,7 @@ export function entryContent(entry: TranscriptEntry) {
 
 // Some tool entries carry output in text instead of a separate result.
 export function toolOutput(entry: TranscriptEntry) {
-  return entry.result?.trim() ? entry.result : entry.text;
+  return entry.result || entry.text;
 }
 
 // Build the compact header text independently of disclosure state.
@@ -554,7 +555,7 @@ export function buildEntryPreview(
 ): string {
   if (entry.kind === 'tool') {
     const name = toolDisplayName(entry.tool_name, entry.tool_server) ?? 'tool';
-    const detail = toolContext(entry.detail, entry.tool_args, toolOutput(entry));
+    const detail = toolContext(entry.subject ?? entry.detail, entry.tool_args, toolOutput(entry));
     return `${name}${detail ? ` · ${detail}` : ''}`;
   }
   if (entry.kind === 'subagent' && entry.subagent) {
@@ -606,12 +607,7 @@ export function hasExpandableTranscriptBody(entry: TranscriptEntry): boolean {
       return Boolean(entryContent(entry));
     case 'subagent': {
       const call = entry.subagent;
-      return (
-        !!call &&
-        ((call.op !== 'subagent_start' && call.op !== 'subagent_send') ||
-          call.state === 'failed' ||
-          !!call.error_text)
-      );
+      return !!call && (call.op === 'subagent_wait' || hasSubagentCallBody(call));
     }
     case 'workflow':
       return entry.workflow_call
@@ -619,7 +615,7 @@ export function hasExpandableTranscriptBody(entry: TranscriptEntry): boolean {
         : Boolean(entry.workflow);
     case 'tool':
       return Boolean(
-        entry.detail ||
+        entry.subject ||
           entry.result ||
           entry.text ||
           (entry.tool_args && entry.tool_args.length > 0),

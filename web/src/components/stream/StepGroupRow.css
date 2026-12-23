@@ -1,0 +1,48 @@
+.sf-step-group.sf-row {
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--sf-text-secondary);
+  cursor: pointer;
+  text-align: left;
+}
+.sf-step-group:hover {
+  color: var(--sf-text);
+}
+.sf-step-group > svg {
+  flex: none;
+}
+.sf-step-group[aria-expanded="true"] .sf-chevron {
+  transform: rotate(90deg);
+}
+.sf-step-group-child {
+  border-inline-start: 1px solid var(--sf-border);
+  margin-inline-start: 7px;
+  padding-inline-start: 12px;
+}
+.sf-entry-panel.sf-step-group-child {
+  border-radius: 0;
+}
+.sf-step-group-child > :first-child {
+  margin-block: 0;
+}
+
+/* Move the virtual item's spacing inside the rail so adjacent child segments meet. */
+.sf-timeline .sf-step-group-header {
+  margin-inline: 18px;
+}
+.sf-timeline .sf-step-group-child {
+  margin-inline-start: 25px;
+  padding: 3px 0;
+}
+.sf-transcript-scroll .sf-step-group-header {
+  margin-inline: 8px;
+}
+.sf-transcript-scroll .sf-step-group-child {
+  margin-inline-start: 15px;
+  padding: 1px 0 1px 8px;
+}
+:is(.sf-timeline, .sf-transcript-scroll) [data-item-index]:has(> .sf-step-group-child) {
+  padding-block: 0;
+}

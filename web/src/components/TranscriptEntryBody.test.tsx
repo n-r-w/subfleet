@@ -59,7 +59,7 @@ it('uses roles instead of session identifiers in subagent previews and results',
     />,
   );
   // Assert the collapsed row previews the target roles without redundant Waited text.
-  const header = screen.getByText('Reviewer, Analyst').closest('.sf-entry-header');
+  const header = screen.getByText('Wait · Reviewer, Analyst').closest('.sf-entry-header');
   expect(header?.querySelector('svg[data-entity="wait"]')).toHaveAttribute(
     'data-call-state',
     'succeeded',
@@ -251,19 +251,19 @@ describe('transcript file links', () => {
       />,
     );
     // Assert complete values are unchanged and keys or ungranted command text never link.
-    const rows = [...container.querySelectorAll('dl dd')];
-    expect(rows.map((r) => r.textContent)).toEqual([0, 1, 4, 3, 2].map((i) => tool_args[i]?.value));
+    const rows = [...container.querySelectorAll('dl dd, .sf-payload pre')];
+    expect(rows.map((r) => r.textContent)).toEqual([0, 4, 3, 2, 1].map((i) => tool_args[i]?.value));
     expect(
       rows.map((r) => [...r.querySelectorAll('a')].map((link) => link.getAttribute('href'))),
     ).toEqual([
       ['/files/a'],
-      ['/files/b', '/files/b', '/files/a', '/files/a', '/files/a'],
       [],
       ['/files/a'],
       ['/files/a'],
+      ['/files/b', '/files/b', '/files/a', '/files/a', '/files/a'],
     ]);
     // Act on the canonical path's granted link after the display sort.
-    const canonical = rows.at(-1)?.querySelector('a');
+    const canonical = rows[3]?.querySelector('a');
     if (!canonical) throw new Error('missing canonical path');
     fireEvent.click(canonical);
     // Assert the grant still refers to the original argument name.
@@ -274,4 +274,46 @@ describe('transcript file links', () => {
       }),
     );
   });
+});
+
+// Expanded generic tools use the unflattened subject and authoritative result only.
+it('preserves unique subject and sole result, without duplicating flattened detail', () => {
+  // Arrange a tool with empty arguments and a lossy detail preview.
+  const { container, rerender } = render(
+    <TranscriptEntryBody
+      entry={{
+        ...base,
+        kind: 'tool',
+        text: undefined,
+        tool_args: [],
+        subject: 'input\n  line',
+        detail: 'input line',
+        result: 'original\n  output',
+      }}
+      subagentRoles={{}}
+    />,
+  );
+  // Assert both exact payloads are visible and the flattened preview is not a body paragraph.
+  expect([...container.querySelectorAll('pre')].map((node) => node.textContent)).toEqual([
+    'input\n  line',
+    'original\n  output',
+  ]);
+  // Act by replacing the subject with one already represented as an argument.
+  rerender(
+    <TranscriptEntryBody
+      entry={{
+        ...base,
+        kind: 'tool',
+        text: undefined,
+        subject: 'src.go',
+        tool_args: [{ key: 'path', value: 'src.go' }],
+        result: 'sole output',
+      }}
+      subagentRoles={{}}
+    />,
+  );
+  // Assert duplicate input is omitted but the result is still framed.
+  expect([...container.querySelectorAll('pre')].map((node) => node.textContent)).toEqual([
+    'sole output',
+  ]);
 });

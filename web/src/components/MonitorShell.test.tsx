@@ -167,6 +167,44 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     subagent_roles: {},
   };
 
+  // Group membership is local to each session and discarded on confirmed deletion.
+  it('restores a session group after a view switch but not after its session is deleted', async () => {
+    // Arrange two session views with overlapping numeric member keys.
+    const grouped = [
+      { ...original, index: 1, kind: 'thinking', text: 'First fixture thought' },
+      { ...original, index: 2, kind: 'thinking', text: 'Second fixture thought' },
+    ];
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (!url.includes('/sessions/')) return Response.json(page);
+      const id = url.includes('/sessions/other') ? 'other' : 'sf-cached-1';
+      return Response.json({
+        ...snapshot,
+        session: { ...snapshot.session, id },
+        history: transcriptHistory(grouped),
+      });
+    });
+    renderSession();
+    const group = () => screen.findByRole('button', { name: /2 thoughts/ });
+    fireEvent.click(await group());
+    expect(await group()).toHaveAttribute('aria-expanded', 'true');
+
+    // Act by switching sessions and returning while the first is still present.
+    fireEvent.click(screen.getByText('switch session'));
+    await waitFor(async () => expect(await group()).toHaveAttribute('aria-expanded', 'false'));
+    fireEvent.click(screen.getByText('return to session'));
+    await waitFor(async () => expect(await group()).toHaveAttribute('aria-expanded', 'true'));
+
+    // Act by deleting the first session from another view, then reopening its fixture key.
+    fireEvent.click(screen.getByText('switch session'));
+    await waitFor(async () => expect(await group()).toHaveAttribute('aria-expanded', 'false'));
+    const stream = await taskStream();
+    act(() => stream?.emitEvent('tasks_deleted', { task_ids: ['sf-cached-1'] }));
+    fireEvent.click(screen.getByText('return to session'));
+    // Assert a reused fixture identity does not resurrect the deleted session's group membership.
+    expect(await group()).toHaveAttribute('aria-expanded', 'false');
+  });
+
   async function taskStream() {
     await waitFor(() => expect(StubEventSource.instances.at(-1)?.url).toContain('task=orch-alpha'));
     return StubEventSource.instances.at(-1);
@@ -534,7 +572,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       fireEvent.scroll(scroll);
       scroll.scrollTop = 15;
       fireEvent.scroll(scroll);
-      fireEvent.click(await screen.findByRole('link', { name: 'src' }));
+      // Availability may replace the Markdown DOM after the wait; click the current grant node.
+      await waitFor(() =>
+        expect(screen.getByRole('link', { name: 'src' })).toHaveAttribute('href', '/files/old#L2'),
+      );
+      fireEvent.click(screen.getByRole('link', { name: 'src' }));
       const dialog = await screen.findByRole('dialog');
       await waitFor(() =>
         expect(requests.filter((u) => u.includes('/sessions/sf-cached-1'))).toHaveLength(3),
@@ -625,9 +667,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     });
     // Act by opening the workbench on the settled chat.
     browse('/tasks/orch-alpha');
-    await waitFor(() =>
-      expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible(),
-    );
+    await waitFor(() => expect(screen.getByTitle('Check dependencies')).toBeVisible());
     // Assert the card shows creation time, with elapsed time to the last activity.
     const card = await screen.findByRole('button', { name: /^(?!Actions for).*Plan migration/ });
     const cardTiming = card.querySelector('.sf-card-time');
@@ -656,7 +696,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await waitFor(() =>
       expect(screen.getAllByText(/Network unavailable/).length).toBeGreaterThan(0),
     );
-    expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible();
+    expect(screen.getByTitle('Check dependencies')).toBeVisible();
     expect(screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ })).toBeVisible();
   });
 
@@ -922,13 +962,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(main.queryByText(/Delegated sessions/)).toBeNull();
     expect(main.queryByText(/observed origin/)).toBeNull();
     const start = await main.findByRole('button', {
-      name: 'coder: Cached task description',
+      name: 'coder · Cached task description',
     });
-    expect(start).not.toHaveAttribute('title');
+    expect(start).toHaveAttribute('title', 'coder · Cached task description');
     expect(start.closest('details')).toBeNull();
     expect(start.parentElement?.querySelector('svg[data-entity="subagent"]')).toHaveAttribute(
       'data-call-state',
-      'pending',
+      'succeeded',
     );
     expect(start.parentElement).not.toHaveTextContent('Started');
     fireEvent.click(start);
@@ -936,7 +976,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
     wheelEarlier();
-    await waitFor(() => expect(screen.getByText('Session created')).toBeVisible());
+    await waitFor(() => expect(screen.getByTitle('Session created')).toBeVisible());
     const inspector = screen.getByRole('complementary', { name: 'Activity' });
     expect(within(inspector).getByLabelText('Search subagents')).toBeVisible();
     const list = within(inspector).getByRole('list', { name: 'Subagents' });
@@ -945,13 +985,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(await screen.findByText('Answer', { selector: '.sf-entry-tag' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /stop|send|steer/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    await waitFor(() => expect(screen.getByText('Session created')).toBeVisible());
-    expect(screen.getByText('Check dependencies', { selector: 'summary span' })).toBeVisible();
+    await waitFor(() => expect(screen.getByTitle('Session created')).toBeVisible());
+    expect(screen.getByTitle('Check dependencies')).toBeVisible();
   });
 
-  it('distinguishes delegated steps, results and messages from root activity', async () => {
+  it('shows root activity, independent child settlements, and both external waits', async () => {
     const session = snapshot.session;
-    const step = { ...detail.timeline[0], session_id: session.id };
+    // Arrange the strict wire shape: own activity plus a direct-child settlement.
+    const step = detail.timeline[0];
     const action = (tool: string, cursor: number) => ({
       cursor,
       kind: 'tool_call',
@@ -974,9 +1015,13 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         cursor: 8,
         created_at: PRIOR_DAY_ISO,
         kind: 'turn_finished',
-        session_id: session.id,
-        prompt_number: 1,
-        outcome: 'completed',
+        child_settlement: {
+          session_id: session.id,
+          agent: session.agent,
+          description: session.description,
+          prompt_number: 1,
+          outcome: 'completed',
+        },
       },
       action('subagent_wait', 9),
       {
@@ -1012,48 +1057,35 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     );
     browse('/tasks/orch-alpha');
     const main = within(screen.getByRole('main'));
-    const preview = await main.findByText('Check dependencies', { selector: 'summary span' });
-    expect(preview.closest('article')).toHaveClass('sf-subagent-step');
-    const finished = preview
-      .closest('.sf-timeline')
-      ?.querySelector('article.sf-subagent-result') as HTMLElement | null;
+    const preview = await main.findByTitle('Check dependencies');
+    // Assert own workflow rows and the child's completion retain their separate axes.
+    expect(preview.closest('article')).not.toHaveClass('sf-subagent-step');
+    const finished = (await main.findByText('Finished ·')).closest('article');
     if (!finished) throw Error('Missing result article');
-    const result = await within(finished).findByRole('button', {
-      name: 'coder: Cached task description',
-    });
-    expect(result.closest('article')).toBe(finished);
-    expect(finished.querySelector('[data-entity="subagent"]')).toBeVisible();
+    expect(
+      await within(finished).findByRole('button', { name: 'coder · Cached task description' }),
+    ).toBeVisible();
+    expect(within(finished).getByRole('img', { name: 'Agent: succeeded' })).toBeVisible();
     expect(main.getByRole('img', { name: 'Workflow' })).toBeVisible();
-    expect(result).not.toHaveAttribute('title', session.id);
-    expect(finished).not.toHaveTextContent(/Turn|#1|completed|Done/);
-    expect(finished).toHaveTextContent('Cached task description');
-    expect(main.queryByText(/Started|Sent|Pending|Error/)).toBeNull();
-    const pendingIcon = main.getByRole('img', { name: 'Agent: running' });
-    expect(pendingIcon).toHaveAttribute('data-call-state', 'pending');
-    expect(pendingIcon.closest('details')).toBeNull();
-    const failedIcon = main.getByRole('img', { name: 'Agent: failed' });
-    expect(failedIcon).toHaveAttribute('data-call-state', 'failed');
-    expect(failedIcon.closest('details')).not.toBeNull();
-    fireEvent.click(failedIcon.closest('summary') as HTMLElement);
-    fireEvent.click(main.getByText('Technical details'));
+    expect(main.getByRole('img', { name: 'Agent: running' })).toBeVisible();
+    expect(main.getByRole('img', { name: 'Agent: failed' })).toBeVisible();
+    // Act by opening the failed call and the timed-out wait after the routine wait.
+    fireEvent.click(main.getByRole('button', { name: 'Start details' }));
     expect(main.getByText('no resources')).toBeVisible();
     const waitIcons = main.getAllByRole('img', { name: 'Wait: succeeded' });
-    // Routine wait is omitted in external sessions; only the timed-out wait renders.
-    expect(waitIcons).toHaveLength(1);
-    const waitIcon = waitIcons[0] as HTMLElement;
+    expect(waitIcons).toHaveLength(2);
+    const waitIcon = waitIcons[1] as HTMLElement;
     fireEvent.click(waitIcon);
     const expanded = waitIcon.closest('details');
     if (!expanded) throw Error('Missing action details');
+    // Assert the target description is not repeated on the collapsed row.
     expect(expanded).toHaveAttribute('open');
     expect(expanded).toHaveTextContent('Timed out');
-    expect(expanded).toHaveTextContent('1 result');
-    expect(expanded).not.toHaveTextContent(/sf-cached|instruction #|Waited/i);
-    const body = expanded.querySelector('div');
-    if (!body) throw Error('Missing action body');
-    expect(within(body).getByRole('button', { name: 'coder' })).toHaveAttribute(
-      'title',
-      'coder: Cached task description',
-    );
+    expect(expanded.querySelector('summary')).toHaveTextContent('Wait · coder');
+    expect(expanded.querySelector('summary')).not.toHaveTextContent('Cached task description');
+    expect(
+      within(expanded).getByRole('button', { name: 'coder' }).closest('[title]'),
+    ).toHaveAttribute('title', 'Cached task description');
   });
 
   it('opens root progress in the header and expands readable workflow changes without run identifiers', async () => {
@@ -1207,7 +1239,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(sibling.getByTitle(/^other · plan · active/m)).toHaveAttribute('data-state', 'active');
     expect(activity.queryByText(/orchestrate|legacy/)).toBeNull();
     expect(activity.getAllByTitle(/· plan · active/)).toHaveLength(1);
-    expect(await session.findByText('audit · Workflow selected · plan')).toBeVisible();
+    expect(await session.findByTitle('audit · plan')).toBeVisible();
     expect(session.queryByTitle(/^Workflow audit · stage plan/)).toBeNull();
     expect(session.queryByTitle(/^Workflow other · stage plan/)).toBeNull();
 
@@ -1627,7 +1659,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json(url.includes('/tasks/') ? detail : page);
     });
     const first = browse('/tasks/orch-alpha');
-    await screen.findByText('Check dependencies', { selector: 'summary span' });
+    await screen.findByTitle('Check dependencies');
     expect(await screen.findByRole('button', { name: /Failed/ })).toBeVisible();
     const toggle = screen.getByRole('button', { name: /Chats · 1 new/ });
     expect(toggle).not.toHaveTextContent('1');

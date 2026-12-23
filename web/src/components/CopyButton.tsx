@@ -7,11 +7,12 @@ import { useCopyText } from './useCopyText';
 export function CopyButton({
   text,
   message,
-  showLabel,
+  payload,
 }: {
   text: string;
   message?: boolean;
-  showLabel?: boolean;
+  /** Uses the persistent ghost control in a payload header. */
+  payload?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -42,18 +43,17 @@ export function CopyButton({
       <Button
         size="small"
         type="text"
-        className={showLabel ? 'sf-block-copy' : 'sf-message-copy'}
+        className={payload ? 'sf-payload-copy' : 'sf-message-copy'}
         aria-label={label}
-        icon={showLabel ? undefined : copied ? <CheckOutlined /> : <CopyOutlined />}
+        title={label}
+        icon={copied ? <CheckOutlined /> : <CopyOutlined />}
         onMouseDown={(event) => event.preventDefault()}
         onKeyDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
           void handleCopy();
         }}
-      >
-        {showLabel ? label : null}
-      </Button>
+      />
       {manualDialog}
     </>
   );

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { type VirtuosoHandle, VirtuosoMockContext } from 'react-virtuoso';
 import { expect, it, vi } from 'vitest';
@@ -249,15 +249,16 @@ it('reconciles an interrupted answer live, after reload and across pages', () =>
 // All thoughts render as collapsible single-line previews matching peer activity columns.
 it('keeps peer activity columns and shows collapsible thoughts and useful tool context', async () => {
   // Arrange mixed siblings in one viewport.
-  const { container, findByText } = history();
+  const { container, findByTitle } = history();
   render(<style>{styles}</style>);
   // Act wait for virtual rows.
-  await findByText(/Short/, { selector: 'summary strong' });
+  fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
+  await findByTitle(/Short/);
   // Assert every thought and tool uses a consistent collapsible row with single-line ellipsis preview.
   const rows = container.querySelectorAll('article > .sf-step');
   expect(rows).toHaveLength(4);
   expect(rows[0]?.tagName).toBe('DETAILS');
-  expect(rows[0]?.querySelector('summary strong')).toHaveTextContent('Short');
+  expect(rows[0]?.querySelector('summary .sf-step-preview')).toHaveTextContent('Short');
   expect(rows[0]?.querySelector('.sf-step-preview')).toHaveStyle({
     whiteSpace: 'nowrap',
     textOverflow: 'ellipsis',
@@ -279,7 +280,7 @@ it('keeps peer activity columns and shows collapsible thoughts and useful tool c
   expect(failedToolIcon).toHaveAttribute('data-call-state', 'failed');
   expect(failedToolIcon).toHaveAttribute('aria-label', 'Tool: failed');
   expect(failedToolIcon?.querySelector('.sf-ic-badge-err')).not.toBeNull();
-  expect(rows[2]?.querySelector('.sf-code-block.sf-code-error[role="alert"]')).toHaveTextContent(
+  expect(rows[2]?.querySelector('.sf-payload[data-error="true"] pre')).toHaveTextContent(
     'operator cause',
   );
   expect(rows[3]?.querySelector('summary')).toHaveTextContent(/run · .*code.*execute/);
@@ -333,6 +334,9 @@ it('shows compact managed workflow reads and ordinary foreign tools', async () =
   ]);
   // Act by waiting for virtual rows and opening the completed workflow.
   expect((await findByText('Workflow · Inspect')).closest('details')).toBeNull();
+  fireEvent.click(
+    await screen.findByRole('button', { name: /workflow_inspect \(1\).*workflow_transition/ }),
+  );
   const summary = await findByText('coding · Inspected · replaced');
   const disclosure = summary.closest('details');
   expect(disclosure).not.toHaveAttribute('open');
@@ -408,6 +412,7 @@ it('renders structured setup, discovery, stop and failed start', async () => {
   );
 
   // Act by opening each visible structured row.
+  fireEvent.click(await screen.findByRole('button', { name: /init \(1\).*subagent_list/ }));
   await findByText('Subagents · 1 available');
   const summaries = Array.from(container.querySelectorAll('summary.sf-row'));
   for (const summary of summaries) fireEvent.click(summary);
@@ -424,8 +429,8 @@ it('renders structured setup, discovery, stop and failed start', async () => {
     expect.stringContaining('Setup'),
     expect.stringContaining('Subagents · 1 available'),
     expect.stringContaining('Subagents · No sessions'),
-    expect.stringContaining('Stopped'),
-    expect.stringContaining('Start subagent'),
+    expect.stringContaining('Stop'),
+    expect.stringContaining('Start'),
   ]);
   expect(container).toHaveTextContent('Checks changes');
   expect(
@@ -478,7 +483,7 @@ it('resolves subagent roles only for direct children keyed by local ID', async (
 
   // Act by rendering and expanding the rejected subagent_stop row.
   const { container, findByText } = history([rejectedStop], sessions);
-  const summary = await findByText('Stop subagent');
+  const summary = await findByText('Stop', { selector: 'summary span' });
   fireEvent.click(summary);
 
   // Assert the grandchild's role does not appear in either the summary or expanded body.
@@ -519,14 +524,14 @@ it('renders requested targets and inline error text for failed multi-target wait
 
   // Act by opening the failed wait disclosure once.
   const { container, findByText } = history([failedWait], sessions);
-  const heading = await findByText('coder, Subagent');
+  const heading = await findByText('Wait · coder, Subagent');
   const details = heading.closest('details');
   expect(details).not.toBeNull();
   expect(details?.querySelector('svg[data-entity="wait"]')).toHaveAttribute(
     'data-call-state',
     'failed',
   );
-  expect(container).not.toHaveTextContent(/Waited|Waiting|Error/);
+  expect(heading.closest('summary')).not.toHaveTextContent(/Waited|Waiting|Error/);
   fireEvent.click(heading);
 
   // Assert compact target labels and the original diagnostic without duplicated state.
@@ -534,7 +539,9 @@ it('renders requested targets and inline error text for failed multi-target wait
   expect(details).toHaveTextContent('coder');
   expect(details).toHaveTextContent('Subagent');
   expect(details).not.toHaveTextContent(/Operation|State/);
-  expect(details?.querySelector('pre.sf-code-error')).toHaveTextContent('unknown session sf-99');
+  expect(details?.querySelector('.sf-payload[data-error="true"] pre')).toHaveTextContent(
+    'unknown session sf-99',
+  );
   expect(details?.querySelector('details')).toBeNull();
   expect(container).not.toHaveTextContent('Technical details');
 });
@@ -555,8 +562,9 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
     },
   );
   try {
-    const { container, findByText, setFollowing } = history();
-    await findByText(/Short/, { selector: 'summary strong' });
+    const { container, findByTitle, setFollowing } = history();
+    fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
+    await findByTitle(/Short/);
     const el = container.querySelector<HTMLElement>('.sf-timeline');
     if (!el) throw new Error('Missing timeline');
     let height = 900;
@@ -609,7 +617,7 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
 });
 
 // Single-line timeline rows protect primary workflow/call identities over secondary previews.
-it('prioritizes workflow labels, role badges, and context tags over free-text previews', async () => {
+it('prioritizes workflow labels and plain context over free-text previews', async () => {
   // Arrange a workflow transition, workflow call, subagent call, and tool call with long previews.
   const base = {
     created_at: new Date(2026, 11, 21, 18, 52, 10).toISOString(),
@@ -685,7 +693,7 @@ it('prioritizes workflow labels, role badges, and context tags over free-text pr
   // Act by waiting for all four rows to render.
   const wfAction = await findByTitle('subagent-coding · implement → verify');
   const wfCallTitle = await findByText('coding · Inspected · verify');
-  const subagentTitle = await findByText('Started · coder');
+  const subagentTitle = await findByText('Start · coder');
   const toolSummary = (await findByText('read')).closest('span.sf-priority-primary');
 
   // Assert Tier 2 composite workflow label protects the transition stage over its workflow prefix.
@@ -698,13 +706,14 @@ it('prioritizes workflow labels, role badges, and context tags over free-text pr
   expect(wfPrefix).toHaveStyle({ flexShrink: '1000' });
   expect(wfDetail).toHaveStyle({ flexShrink: '1' });
 
-  // Assert Tier 1 role pill stays fixed, Tier 3 ground pill yields before Tier 2, and Tier 4 basis yields first.
+  // Assert plain Tier 3 ground yields after the Tier 4 basis and there is no role pill.
   const wfSummary = wfAction.closest('summary');
   const rolePill = wfSummary?.querySelector(':scope > .sf-pill');
   const groundWrap = wfSummary?.querySelector('.sf-priority-context');
   const basisPreview = wfSummary?.querySelector('.sf-priority-preview');
-  expect(rolePill).toHaveStyle({ flexShrink: '0' });
-  expect(rolePill).not.toHaveStyle({ maxWidth: '24%' });
+  expect(rolePill).toBeNull();
+  expect(groundWrap).toHaveTextContent('· User changes scope');
+  expect(groundWrap?.querySelector('.sf-pill')).toBeNull();
   expect(groundWrap).toHaveAttribute('title', 'User changes scope');
   expect(groundWrap).toHaveStyle({ flexGrow: '1000', flexBasis: '0px' });
   expect(basisPreview).toHaveAttribute('title', longBasis);
@@ -723,6 +732,48 @@ it('prioritizes workflow labels, role badges, and context tags over free-text pr
   });
 
   // Assert tool row exposes the full truncated label in its hover tooltip.
-  expect(toolSummary).toHaveAttribute('title', 'read · web/src/components/History.tsx');
+  expect(toolSummary?.nextElementSibling).toHaveAttribute(
+    'title',
+    'web/src/components/History.tsx',
+  );
   expect(container.querySelectorAll('article > .sf-step')).toHaveLength(4);
+});
+
+// Expanded tool rows preserve raw inputs and sole output without repeating their previews.
+it('shows a unique multiline subject and a sole result without structured arguments', async () => {
+  // Arrange two completed calls separated by a diagnostic.
+  const created_at = new Date(2026, 11, 21, 1, 21, 38).toISOString();
+  const { findByText } = history([
+    {
+      cursor: 1,
+      created_at,
+      kind: 'tool_result',
+      chat: {
+        attempt_id: 1,
+        item_id: 'a',
+        tool: 'read',
+        tool_args: { path: 'example.go' },
+        tool_subject: 'line 1\n  line 2',
+      },
+    },
+    { cursor: 2, created_at, kind: 'diagnostic' },
+    {
+      cursor: 3,
+      created_at,
+      kind: 'tool_result',
+      chat: { attempt_id: 1, item_id: 'b', tool: 'list', tool_args: {}, text: 'sole output' },
+    },
+  ]);
+  // Act by expanding each tool.
+  const read = (await findByText('read')).closest('summary');
+  const list = (await findByText('list')).closest('summary');
+  if (!read || !list) throw new Error('Missing tool summary');
+  fireEvent.click(read);
+  fireEvent.click(list);
+  // Assert expanded names stay compact and original body text is unchanged.
+  await waitFor(() => expect(read).not.toHaveTextContent('line 1'));
+  expect(read.parentElement?.querySelector('.sf-payload pre')?.textContent).toBe(
+    'line 1\n  line 2',
+  );
+  expect(list.parentElement?.querySelector('.sf-payload pre')?.textContent).toBe('sole output');
 });

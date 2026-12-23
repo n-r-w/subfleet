@@ -513,22 +513,6 @@
   margin-inline: 10px;
   font-size: 12px;
 }
-.sf-timeline article.sf-subagent-result {
-  padding: 2px 12px;
-}
-.sf-timeline .sf-row > strong {
-  flex: none;
-}
-.sf-subagent-result > .sf-row {
-  flex-wrap: nowrap;
-}
-.sf-timeline article.sf-subagent-step {
-  margin-inline-start: 19px;
-}
-.sf-subagent-step .sf-step {
-  border-inline-start: 2px solid var(--sf-border);
-  padding-inline-start: 7px;
-}
 .sf-timeline [data-item-index] {
   padding-block: 3px;
 }
@@ -655,50 +639,6 @@
 .sf-wait-step > div > :not(.sf-wait-caption) {
   overflow-wrap: anywhere;
 }
-.sf-wait-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
-}
-.sf-wait-group-label {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--sf-text-muted);
-  margin-bottom: 3px;
-}
-.sf-wait-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.sf-wait-chip-entry {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.sf-wait-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--sf-text-muted) 14%, transparent);
-  color: var(--sf-text);
-  font-size: 11.5px;
-}
-.sf-wait-chip-btn {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--sf-hl-value);
-  cursor: pointer;
-}
-.sf-wait-chip-btn:hover {
-  text-decoration: underline;
-}
 .sf-step:where([open]) > summary {
   margin-bottom: 6px;
 }
@@ -718,6 +658,7 @@
   order: 3;
 }
 .sf-step.sf-row > b + .sf-op-timing,
+.sf-target-heading > b.sf-event-note + .sf-op-timing,
 .sf-step > summary.sf-row > b + .sf-op-timing {
   margin-inline-start: 0;
 }
@@ -752,12 +693,6 @@
 }
 .sf-action-link:hover {
   text-decoration: underline;
-}
-.sf-subagent-result .sf-action-link {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 0 1 auto;
 }
 .sf-tabs .sf-tab.ant-btn {
   position: relative;
@@ -1050,4 +985,59 @@ body .ant-popover.ant-popconfirm {
   padding: 8px;
   font-size: 12px;
   color: var(--sf-text-muted);
+}
+
+/* Timeline disclosure and domain tones shared with Subagent Detail. */
+[data-entity="setup"] {
+  color: var(--sf-text-secondary);
+}
+[data-entity="system"],
+[data-subtle="true"] {
+  color: var(--sf-text-muted);
+}
+.sf-step > summary.sf-stream-summary {
+  padding-inline: 0;
+}
+.sf-stream-summary > svg,
+.sf-entry-header-left > svg {
+  flex: none;
+}
+.sf-tool-preview,
+.sf-event-verb {
+  color: var(--sf-text-muted);
+}
+.sf-event-verb,
+.sf-event-note {
+  flex: none;
+  white-space: nowrap;
+}
+.sf-target-heading {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.sf-target-event .sf-event-note {
+  margin-inline-start: auto;
+}
+.sf-inline-disclosure {
+  flex: none;
+  border: 0;
+  background: transparent;
+  padding: 3px;
+  color: var(--sf-text-muted);
+  cursor: pointer;
+}
+.sf-inline-disclosure[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.sf-target-body {
+  margin: 4px 0 6px 22px;
+}
+.sf-target-body:not([hidden]),
+.sf-tool-arguments {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.sf-step[open] > summary .sf-tool-preview {
+  display: none;
 }

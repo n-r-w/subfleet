@@ -64,6 +64,18 @@ const shapes = {
       <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" />
     </>
   ),
+  setup: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="m7 9 3 3-3 3m6 0h4" />
+    </>
+  ),
+  system: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5m0-8h.01" />
+    </>
+  ),
   wait: (
     <>
       <circle cx="12" cy="12" r="9" />
@@ -95,6 +107,7 @@ interface EntityIconProps {
   className?: string; // Optional extra CSS classes applied to the root SVG element.
   title?: string; // Base accessible label and hover tooltip text.
   size?: number; // Explicit square size in pixels; defaults to 16 across all surfaces.
+  subtle?: boolean; // Calmer tone for a read-only query.
   callState?: CallIconState; // Lifecycle state for call rows; pending and failed add a corner badge.
   'data-state'?: string; // Optional non-call state attribute used for chat status coloring.
 }
@@ -105,6 +118,7 @@ export function EntityIcon({
   className,
   title,
   size = 16,
+  subtle,
   callState,
   'data-state': state,
 }: EntityIconProps) {
@@ -117,6 +131,7 @@ export function EntityIcon({
     <svg
       className={className}
       data-entity={kind}
+      data-subtle={subtle || undefined}
       data-state={state}
       data-call-state={callState}
       width={size}

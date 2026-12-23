@@ -72,8 +72,8 @@ it('builds subagent previews from structured fields rather than wire content', (
 
   // Assert titles carry useful context but never display the wire payload.
   expect(setup).toEqual({ title: 'Setup', detail: '' });
-  expect(failed).toEqual({ title: 'Start subagent', detail: '' });
-  expect(stopped).toEqual({ title: 'Stopped · coder', detail: 'completed' });
+  expect(failed).toEqual({ title: 'Start', detail: '' });
+  expect(stopped).toEqual({ title: 'Stop · coder', detail: '' });
 });
 
 // Empty parsed subagent discovery/status stay flat, while multi-target waits remain expandable.
@@ -130,7 +130,7 @@ it('expands subagent calls only when body content is present', () => {
   expect(hasSubagentCallBody(timedOutWait)).toBe(true);
   expect(hasSubagentCallBody(multiTargetWait)).toBe(true);
   expect(subagentCallPreview(multiTargetWait, { 'sf-1': 'coder' })).toEqual({
-    title: 'Waiting',
+    title: 'Wait',
     detail: 'coder, Subagent',
   });
 });

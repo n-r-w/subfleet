@@ -1,0 +1,56 @@
+.sf-payload {
+  min-width: 0;
+  border: 1px solid var(--sf-border);
+  border-radius: 6px;
+  background: var(--sf-surface);
+}
+.sf-payload-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 8px 4px;
+  color: var(--sf-text-muted);
+}
+.sf-payload-copy.ant-btn {
+  width: 26px;
+  height: 26px;
+  color: var(--sf-text-muted);
+}
+.sf-payload-copy.ant-btn:hover {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+.sf-payload-viewport {
+  position: relative;
+}
+.sf-payload-viewport[data-bounded="true"] .sf-payload-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+}
+.sf-payload-content pre {
+  margin: 0;
+  padding: 6px 8px;
+  font: 12px / 1.5 var(--sf-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sf-payload[data-error="true"] pre {
+  color: var(--sf-hl-keyword);
+}
+.sf-payload-fade {
+  position: absolute;
+  inset: auto 0 0;
+  height: 18px;
+  pointer-events: none;
+  background: linear-gradient(transparent, var(--sf-surface));
+}
+.sf-payload-toggle {
+  color: var(--sf-text-muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+.sf-payload-toggle:hover {
+  color: var(--sf-text);
+}

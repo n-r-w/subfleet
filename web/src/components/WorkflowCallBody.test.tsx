@@ -53,7 +53,7 @@ it('keeps multiline errors verbatim and shows fallback only on unparsed success'
     />,
   );
   // Assert the monospace failure block retains the source text.
-  expect(container.querySelector('.sf-code-block.sf-code-error')?.textContent).toBe(error);
+  expect(container.querySelector('.sf-payload[data-error="true"] pre')?.textContent).toBe(error);
   expect(container).not.toHaveTextContent('unparsed');
   // Act with a successful response that could not be decoded.
   rerender(

@@ -1,0 +1,75 @@
+// An intermediate step eligible for grouping.
+export type Step = {
+  /** Tool or query name, when the step is a call. */
+  name?: string;
+  /** Reasoning text, when the step is a thought. */
+  thought?: string;
+  /** Start or instantaneous timestamp. */
+  startedAt?: string;
+  /** Finish stamp of an operation with an observed start. */
+  endedAt?: string;
+};
+
+// A rendered row or an aggregate header, with individually virtualized children.
+export type StreamItem<T> =
+  | { kind: 'item' | 'group-child'; key: string; item: T }
+  | { kind: 'group-header'; key: string; item: T; members: T[]; steps: Step[]; expanded: boolean };
+
+// Flattens maximal contiguous runs of foldable items without modifying expansion state.
+export function groupStreamItems<T extends { key: string }>(
+  items: readonly T[],
+  classify: (item: T) => Step | undefined,
+  expandedMembers: ReadonlySet<string>,
+): StreamItem<T>[] {
+  const rows: StreamItem<T>[] = [];
+  let members: T[] = [];
+  let steps: Step[] = [];
+  function flush() {
+    const item = members[0];
+    if (!item) return;
+    if (members.length === 1) rows.push({ kind: 'item', key: item.key, item });
+    else {
+      const expanded = members.some(({ key }) => expandedMembers.has(key));
+      rows.push({ kind: 'group-header', key: `group:${item.key}`, item, members, steps, expanded });
+      if (expanded)
+        for (const child of members)
+          rows.push({ kind: 'group-child', key: child.key, item: child });
+    }
+    members = [];
+    steps = [];
+  }
+  for (const item of items) {
+    const step = classify(item);
+    if (step) {
+      members.push(item);
+      steps.push(step);
+    } else {
+      flush();
+      rows.push({ kind: 'item', key: item.key, item });
+    }
+  }
+  flush();
+  return rows;
+}
+
+// Shared fold eligibility for typed subagent operations, regardless of stream.
+export function isIntermediateSubagent(op: string) {
+  return op === 'init' || op === 'subagent_status' || op === 'subagent_list';
+}
+
+// Setup has its own icon; only read-only subagent queries use the calmer tone.
+export function isSubagentQuery(op: string) {
+  return isIntermediateSubagent(op) && op !== 'init';
+}
+
+// Applies disclosure to the whole group, including newly coalesced members.
+export function setGroupMembers(
+  expanded: Set<string>,
+  members: readonly { key: string }[],
+  open: boolean,
+) {
+  for (const { key } of members) {
+    if (open) expanded.add(key);
+    else expanded.delete(key);
+  }
+}

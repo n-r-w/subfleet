@@ -118,6 +118,7 @@ export function Timeline({
   work,
   lifecycle,
   positions,
+  expandedMembers,
   current,
   mounted,
   loadOlder,
@@ -131,6 +132,8 @@ export function Timeline({
   work: Workbench;
   lifecycle: TaskLifecycle;
   positions: HistoryPositions;
+  /** Persisted step-group membership for this task stream. */
+  expandedMembers?: Set<string>;
   onFile: (request: FileRequest) => void;
   current: boolean;
   mounted: boolean;
@@ -216,6 +219,7 @@ export function Timeline({
           snapshot={snapshot}
           onSelect={onSelect}
           positions={positions}
+          expandedMembers={expandedMembers}
           onFile={onFile}
           pendingMessage={liveMessage}
         />

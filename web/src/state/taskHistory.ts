@@ -7,18 +7,9 @@ import type {
   WorkflowCall,
 } from '../api/types';
 
-// Settled outcome folded from a subagent's matching turn_finished event.
-export interface SubagentSettlement {
-  outcome?: Activity['outcome']; // Final turn outcome for the delegated run.
-  stopped_by?: Activity['stopped_by']; // Optional actor attribution when stopped.
-  text?: string; // Optional expandable result text from the completion record.
-  error?: string; // Optional diagnostic error from the completion record.
-}
-
 // Display-only attribution leaves the raw timeline and file grants untouched.
 export type HistoryRow = Activity & {
   partial?: boolean;
-  subagent_result?: SubagentSettlement;
 };
 
 // Item identities are local to the attempt, including across retries.
@@ -27,6 +18,7 @@ function chatKey(attempt: number, id: string) {
 }
 
 export function itemKey(row: Activity) {
+  if (row.child_settlement) return `child:${row.cursor}`;
   // A bodyless outcome is an independent fact, never a replacement snapshot.
   if (row.kind === 'turn_finished' && !row.chat?.text) return String(row.cursor);
   if (row.chat?.tool_id && (row.kind === 'tool_call' || row.kind === 'tool_result'))
@@ -115,12 +107,7 @@ function hasReplacementInput(row: Activity) {
 
 // Admission updates carry no message body; a complete item replaces deltas.
 function combine(previous: HistoryRow | undefined, row: Activity): HistoryRow {
-  if (row.action) {
-    const chosen: HistoryRow = previous && previous.cursor > row.cursor ? previous : row;
-    return previous?.subagent_result && !chosen.subagent_result
-      ? { ...chosen, subagent_result: previous.subagent_result }
-      : chosen;
-  }
+  if (row.action) return previous && previous.cursor > row.cursor ? previous : row;
   const chat = row.chat;
   if (!previous?.chat || !chat) return row;
   const replacedInput = hasReplacementInput(row);
@@ -184,54 +171,16 @@ function emptyThought(row: Activity) {
   );
 }
 
-// Find the matching unsettled subagent launch/message row for a subagent's turn_finished fact.
-function findMatchingDelegation(rows: List<HistoryRow>, row: Activity): number {
-  if (row.kind !== 'turn_finished' || !row.session_id || row.chat?.text) return -1;
-  for (let i = rows.size - 1; i >= 0; i--) {
-    const candidate = rows.get(i);
-    const a = candidate?.action;
-    if (!a || (a.tool !== 'subagent_start' && a.tool !== 'subagent_send')) continue;
-    if (a.target_id !== row.session_id || a.diagnostic || candidate.subagent_result) continue;
-    if (a.invoked > row.cursor) continue;
-    if (
-      a.target_prompt !== undefined &&
-      row.prompt_number !== undefined &&
-      a.target_prompt !== row.prompt_number
-    )
-      continue;
-    return i;
-  }
-  return -1;
-}
-
 // Fold updates before deciding visibility so whitespace deltas can extend a visible thought.
 function project(history: ReturnType<typeof emptyHistory>, row: Activity) {
   const sessionCursors = trackSessions(history.sessionCursors, row);
   // Keep internal lifecycle facts in the raw timeline for cursor and page reconciliation.
-  if (row.action?.caller_session_id || INTERNAL_LIFECYCLE_KINDS.has(row.kind))
+  if (
+    !row.child_settlement &&
+    (row.action?.caller_session_id || INTERNAL_LIFECYCLE_KINDS.has(row.kind))
+  )
     return { ...history, sessionCursors };
   const { rows, indices } = history;
-  // Fold a subagent's completion into its launch/send row so one live row tracks the turn.
-  const delegationIndex = findMatchingDelegation(rows, row);
-  if (delegationIndex >= 0) {
-    const candidate = rows.get(delegationIndex);
-    if (candidate) {
-      const settled: HistoryRow = {
-        ...candidate,
-        subagent_result: {
-          outcome: row.outcome,
-          stopped_by: row.stopped_by,
-          text: row.chat?.text,
-          error: row.chat?.error,
-        },
-      };
-      return {
-        rows: rows.set(delegationIndex, settled),
-        indices,
-        sessionCursors,
-      };
-    }
-  }
   const key = itemKey(row);
   const index = indices.get(key, rows.size);
   const item = combine(rows.get(index), row);

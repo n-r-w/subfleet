@@ -1,5 +1,5 @@
 import { Tag } from 'antd';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { TranscriptEntry } from '../api/types';
 import { renderSafeMarkdown } from '../markdown/render';
 import type { FileSource } from '../state/sourceFiles';
@@ -13,7 +13,8 @@ import {
 } from './fileviewer/linkText';
 import { SubagentCallBody } from './SubagentCallBody';
 import { thinking } from './Thinking';
-import { ToolArgumentsList } from './ToolArgumentsList';
+import { ToolPayload } from './ToolPayload';
+import { BoundedPayloadBlock } from './ui/BoundedPayloadBlock';
 import { WorkflowCallBody } from './WorkflowCallBody';
 import { WorkflowEventBody } from './WorkflowEventBody';
 
@@ -37,7 +38,8 @@ export function Answer({
     if (markdownRef.current) markdownRef.current.innerHTML = sanitizedMarkdown;
   }, [sanitizedMarkdown]);
 
-  useEffect(() => {
+  // Keep the click handler synchronized with the rendered grants before the new DOM can be used.
+  useLayoutEffect(() => {
     const root = markdownRef.current;
     if (!root || !onOpenFile) return;
     const handleClick = (event: MouseEvent) => {
@@ -104,31 +106,15 @@ export function TranscriptEntryBody({
   }
 
   if (entry.kind === 'tool') {
-    const output = toolOutput(entry);
-    const showFullDetail =
-      Boolean(entry.detail) && (entry.detail?.includes('\n') || (entry.detail?.length ?? 0) > 100);
     return (
-      <div className="sf-structured-body">
-        {showFullDetail ? (
-          <div className="sf-tool-meta">
-            <span className="sf-muted">{entry.detail}</span>
-          </div>
-        ) : null}
-
-        {entry.tool_args && entry.tool_args.length > 0 ? (
-          <ToolArgumentsList args={entry.tool_args} source={source} onOpenFile={onOpenFile} />
-        ) : null}
-        {output ? (
-          <div className="sf-section">
-            <div className="sf-section-label">Result</div>
-            <pre
-              className={`sf-code-block${entry.tool_state === 'failed' ? ' sf-code-error' : ''}`}
-            >
-              {output}
-            </pre>
-          </div>
-        ) : null}
-      </div>
+      <ToolPayload
+        subject={entry.subject}
+        args={entry.tool_args}
+        result={toolOutput(entry)}
+        failed={entry.tool_state === 'failed'}
+        source={source}
+        onOpenFile={onOpenFile}
+      />
     );
   }
 
@@ -159,9 +145,13 @@ export function TranscriptEntryBody({
         </pre>
       ) : null}
       {entry.result ? (
-        <pre className="sf-code-block">
-          {entry.kind === 'thinking' ? thinking(entry.result) : entry.result}
-        </pre>
+        entry.kind === 'thinking' || entry.kind === 'prompt' ? (
+          <pre className="sf-plain-text">
+            {entry.kind === 'thinking' ? thinking(entry.result) : entry.result}
+          </pre>
+        ) : (
+          <BoundedPayloadBlock label="Result" text={entry.result} />
+        )
       ) : null}
     </div>
   );

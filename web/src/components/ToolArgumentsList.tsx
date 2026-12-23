@@ -2,6 +2,21 @@ import type { TranscriptFileLink, TranscriptToolArgument } from '../api/types';
 import type { FileSource } from '../state/sourceFiles';
 import { formatToolArgument } from '../utils/format';
 import { type OpenFile, renderTextWithFileLinks } from './fileviewer/linkText';
+import { BoundedPayloadBlock } from './ui/BoundedPayloadBlock';
+
+// Normalizes the two wire shapes without losing the source argument key or preformatted text.
+export function toolArguments(
+  args?: Record<string, unknown> | TranscriptToolArgument[],
+  links?: Record<string, TranscriptFileLink[]>,
+) {
+  return Array.isArray(args)
+    ? args
+    : Object.entries(args ?? {}).map(([key, value]) => ({
+        key,
+        value: formatToolArgument(value),
+        file_links: links?.[key],
+      }));
+}
 
 // Both timelines render sorted arguments while granting by the original argument name.
 export function ToolArgumentsList({
@@ -19,30 +34,40 @@ export function ToolArgumentsList({
   /** Opens a linked file in the Workbench. */
   onOpenFile?: OpenFile;
 }) {
-  const normalized = Array.isArray(args)
-    ? args
-    : Object.entries(args).map(([key, value]) => ({
-        key,
-        value: formatToolArgument(value),
-        file_links: links?.[key],
-      }));
-  if (!normalized.length) return null;
+  const rows = toolArguments(args, links)
+    .toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(({ key: argKey, value: sourceText, file_links }) => ({
+      argKey,
+      sourceText,
+      short: !sourceText.includes('\n') && sourceText.length <= 80,
+      rendered: source
+        ? renderTextWithFileLinks(sourceText, file_links, { ...source, argKey }, onOpenFile)
+        : sourceText,
+    }));
+  if (!rows.length) return null;
   return (
-    <dl className="sf-args-list">
-      {normalized
-        .toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-        .map(({ key, value, file_links }) => (
-          <div key={key} className="sf-arg-row">
-            <dt>
-              <code>{key}</code>
-            </dt>
-            <dd>
-              {source
-                ? renderTextWithFileLinks(value, file_links, { ...source, argKey: key }, onOpenFile)
-                : value}
-            </dd>
-          </div>
+    <div className="sf-tool-arguments">
+      {rows.some((row) => row.short) && (
+        <dl className="sf-args-list">
+          {rows
+            .filter((row) => row.short)
+            .map(({ argKey, rendered }) => (
+              <div key={argKey} className="sf-arg-row">
+                <dt>
+                  <code>{argKey}</code>
+                </dt>
+                <dd>{rendered}</dd>
+              </div>
+            ))}
+        </dl>
+      )}
+      {rows
+        .filter((row) => !row.short)
+        .map(({ argKey, sourceText, rendered }) => (
+          <BoundedPayloadBlock key={argKey} label={argKey} text={sourceText}>
+            {rendered}
+          </BoundedPayloadBlock>
         ))}
-    </dl>
+    </div>
   );
 }

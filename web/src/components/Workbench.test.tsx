@@ -762,6 +762,7 @@ describe('Managed workbench', () => {
     // Act by opening the managed task and expanding both thoughts.
     browse('/tasks/orch-alpha');
     await connect();
+    fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
     const shortSummary = await screen.findByText('Check the UI', {
       selector: 'summary .sf-step-preview',
     });
@@ -1457,7 +1458,7 @@ describe('Managed workbench', () => {
       'succeeded',
     );
     expect(entries[0]?.querySelector('summary')).not.toHaveTextContent(/Waited|Waiting/);
-    expect(entries[0]).toHaveTextContent(/1 of 2/);
+    expect(entries[0]).toHaveTextContent('Wait results');
     expect(entries[0]).toHaveTextContent('stopped by you');
     expect(entries[1]).toHaveTextContent('unit tests');
     expect(entries[1]).not.toHaveTextContent(/unverified-call|private-call/);

@@ -234,8 +234,8 @@ it('folds a read result and accepts a same-cursor outcome correction', () => {
   ).toBe(completed_at);
 });
 
-// Subagent turn completions fold into their matching start/send action while unmatched completions stay visible.
-it('folds subagent turn_finished into its matching delegation row and preserves standalone completions', () => {
+// Direct-child settlements have a chronological row independent of the action.
+it('keeps direct-child settlement chronological when its action is corrected', () => {
   // Arrange an earlier standalone completion followed by a matched start and completion pair.
   const base = { created_at: '2026-01-01T00:00:00Z' };
   const priorFinish: Activity = {
@@ -270,14 +270,20 @@ it('folds subagent turn_finished into its matching delegation row and preserves 
     timeline: [priorFinish, launch],
   } as TaskSnapshot);
 
-  // Act by streaming the matching failed turn_finished and then an action update.
+  // Act by streaming the matching failed child settlement and then an action update.
+  const child = {
+    session_id: 'sf-1',
+    agent: 'coder',
+    description: 'Track A',
+    prompt_number: 2,
+    outcome: 'failed' as const,
+    response: '',
+  };
   const settled = appendActivity(state, {
     ...base,
     cursor: 4,
     kind: 'turn_finished',
-    session_id: 'sf-1',
-    prompt_number: 2,
-    outcome: 'failed',
+    child_settlement: child,
   });
   const afterUpdate = appendActivity(settled, {
     ...launch,
@@ -285,16 +291,8 @@ it('folds subagent turn_finished into its matching delegation row and preserves 
     action: { ...launchAction, returned: 5 },
   });
 
-  // Assert the prior unmatched completion stays standalone while the matched pair folds into one row.
-  expect(settled?.history.rows.size).toBe(2);
-  expect(settled?.history.rows.get(0)?.kind).toBe('turn_finished');
-  expect(settled?.history.rows.get(1)?.action?.id).toBe('start-2');
-  expect(settled?.history.rows.get(1)?.subagent_result).toEqual({
-    outcome: 'failed',
-    stopped_by: undefined,
-    text: undefined,
-    error: undefined,
-  });
-  expect(afterUpdate?.history.rows.size).toBe(2);
-  expect(afterUpdate?.history.rows.get(1)?.subagent_result?.outcome).toBe('failed');
+  // Assert each record remains independent and the empty response survives.
+  expect(afterUpdate?.history.rows.size).toBe(3);
+  expect(afterUpdate?.history.rows.get(1)?.action?.returned).toBe(5);
+  expect(afterUpdate?.history.rows.get(2)?.child_settlement).toEqual(child);
 });

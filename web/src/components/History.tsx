@@ -1,4 +1,3 @@
-import { Button } from 'antd';
 import {
   type RefObject,
   useCallback,
@@ -9,8 +8,9 @@ import {
   useState,
 } from 'react';
 import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
-import type { Action, Activity } from '../api/types';
+import type { Activity } from '../api/types';
 import { useTaskFiles } from '../state/sourceFiles';
+import { isIntermediateSubagent, isSubagentQuery, type Step } from '../state/stepGroups';
 import { type HistoryRow, itemKey, type TaskState } from '../state/taskHistory';
 import { useLiveNow } from '../state/useLiveNow';
 import type { Attachment } from '../state/useWorkbench';
@@ -19,31 +19,32 @@ import {
   attributed,
   hasSubagentCallBody,
   hasWorkflowCallBody,
-  nativeWaitSummary,
   singleLine,
   subagentCallPreview,
   toolContext,
   toolDisplayName,
-  workflowGround,
-  workflowStages,
 } from '../utils/format';
 import { Attachments } from './Attachments';
 import { CopyButton } from './CopyButton';
-import { Delegation, sessionLabel } from './Delegation';
+import { ChildSettlement, Delegation } from './Delegation';
 import { DisclosureSummary } from './Disclosure';
 import { type CallIconState, EntityIcon } from './EntityIcon';
 import { type FileRequest, renderTextWithFileLinks } from './fileviewer/linkText';
-import { SubagentCallBody } from './SubagentCallBody';
+import { nativeWait, SubagentCallBody } from './SubagentCallBody';
+import { DiagnosticRow } from './stream/DiagnosticRow';
 import { FloatingScrollNav } from './stream/FloatingScrollNav';
+import { StepGroupRow } from './stream/StepGroupRow';
+import { useStepGroups } from './stream/useStepGroups';
 import { useStreamIndex } from './stream/useStreamIndex';
 import { useStreamScroll } from './stream/useStreamScroll';
 import { thinking } from './Thinking';
 import { OperationTiming } from './Timing';
-import { ToolArgumentsList } from './ToolArgumentsList';
+import { ToolPayload } from './ToolPayload';
 import { Answer } from './TranscriptEntryBody';
-import { WorkflowLabel } from './WorkflowBadge';
+import { BoundedPayloadBlock } from './ui/BoundedPayloadBlock';
+import { WaitHeading } from './WaitDetails';
 import { WorkflowCallBody, WorkflowCallHeading } from './WorkflowCallBody';
-import { WorkflowEventBody } from './WorkflowEventBody';
+import { WorkflowEventBody, WorkflowEventHeading } from './WorkflowEventBody';
 
 interface Props {
   snapshot: TaskState;
@@ -86,18 +87,29 @@ function ActivityItem({
   onSelect,
   onFile,
   subagentRoles,
-  activeTurn,
   pending,
   now,
+  openItems,
 }: Props & {
   row: HistoryRow;
   subagentRoles: Record<string, string>;
-  activeTurn: boolean;
   pending: boolean;
   now: number;
+  /** Preserves individual disclosure while Virtuoso unmounts group children. */
+  openItems: Set<string>;
 }) {
   const { chat, kind } = row;
-  const [expanded, setExpanded] = useState(false);
+  const key = itemKey(row);
+  const [expanded, setExpanded] = useState(() => openItems.has(key));
+  const disclosure = {
+    open: expanded,
+    onToggle: (event: React.ToggleEvent<HTMLDetailsElement>) => {
+      const open = event.currentTarget.open;
+      if (open) openItems.add(key);
+      else openItems.delete(key);
+      setExpanded(open);
+    },
+  };
   const available = useTaskFiles(snapshot.task.id, row);
   const links = useMemo(
     () => chat?.file_links?.filter((l) => available.has(l.token)),
@@ -113,8 +125,16 @@ function ActivityItem({
         grants.filter((link) => available.has(link.token)),
       ]),
     );
-  const id = row.action?.target_id || chat?.target_id || row.session_id;
-  const session = id ? snapshot.sessions.find((s) => s.id === id) : undefined;
+  if (row.child_settlement)
+    return (
+      <article data-anchor={itemKey(row)}>
+        <ChildSettlement
+          settlement={row.child_settlement}
+          timestamp={row.created_at}
+          onSelect={onSelect}
+        />
+      </article>
+    );
   if (row.action)
     return (
       <article data-anchor={itemKey(row)}>
@@ -122,9 +142,6 @@ function ActivityItem({
           action={row.action}
           onSelect={onSelect}
           sessions={snapshot.sessions}
-          result={row.subagent_result}
-          activeTurn={activeTurn}
-          pending={pending}
           now={now}
         />
       </article>
@@ -144,25 +161,19 @@ function ActivityItem({
       now={now}
     />
   );
-  const label = sessionLabel(session, 'Open subagent');
-  const sessionButton = id && (
-    <Button size="small" onClick={() => onSelect(id)}>
-      {label}
-    </Button>
-  );
   if (row.workflow_call) {
     const call = row.workflow_call;
     const heading = (
       <>
-        <WorkflowCallHeading call={call} />
+        <WorkflowCallHeading call={call} pending={pending} />
         {callTiming}
       </>
     );
     return (
       <article data-anchor={itemKey(row)}>
         {hasWorkflowCallBody(call) ? (
-          <details className="sf-step">
-            <DisclosureSummary className="sf-row">{heading}</DisclosureSummary>
+          <details className="sf-step" {...disclosure}>
+            <DisclosureSummary className="sf-row sf-stream-summary">{heading}</DisclosureSummary>
             <div>
               <WorkflowCallBody call={call} />
             </div>
@@ -177,31 +188,33 @@ function ActivityItem({
     const call = row.subagent;
     const { title, detail } = subagentCallPreview(call, subagentRoles);
     const wait = call.op === 'subagent_wait';
-    const waitSummary = wait ? nativeWaitSummary(call) : undefined;
+    const waitSummary = wait
+      ? nativeWait(call, subagentRoles, snapshot.sessions, snapshot.task.id, onSelect)
+      : undefined;
     const heading = (
       <>
-        <EntityIcon
-          kind={wait ? 'wait' : 'subagent'}
-          callState={wait ? waitSummary?.callState : call.state}
-          title={wait ? 'Wait' : 'Subagent'}
-        />
         {waitSummary ? (
-          <>
-            <span className="sf-wait-heading" title={detail || 'Wait'}>
-              <span>{detail || 'Wait'}</span>
-            </span>
-            {waitSummary.note && (
-              <b data-state={waitSummary.note.state}>{waitSummary.note.label}</b>
-            )}
-          </>
+          <WaitHeading
+            {...waitSummary}
+            callState={
+              waitSummary.callState === 'pending' && !pending ? 'succeeded' : waitSummary.callState
+            }
+          />
         ) : (
           <>
+            <EntityIcon
+              kind={call.op === 'init' ? 'setup' : 'subagent'}
+              subtle={isSubagentQuery(call.op)}
+              callState={call.state === 'pending' && !pending ? undefined : call.state}
+              title={call.op === 'init' ? 'Setup' : 'Subagent'}
+            />
             <span className="sf-priority-primary" title={title}>
               {title}
             </span>
             {detail && (
               <span className="sf-step-preview sf-priority-preview" title={detail}>
-                {detail}
+                {' '}
+                · {detail}
               </span>
             )}
           </>
@@ -211,10 +224,10 @@ function ActivityItem({
     );
     return (
       <article data-anchor={itemKey(row)}>
-        {hasSubagentCallBody(call) ? (
-          <details className={wait ? 'sf-step sf-wait-step' : 'sf-step'}>
-            <DisclosureSummary className="sf-row">{heading}</DisclosureSummary>
-            <SubagentCallBody call={call} subagentRoles={subagentRoles} compactWait />
+        {wait || hasSubagentCallBody(call) ? (
+          <details className={wait ? 'sf-step sf-wait-step' : 'sf-step'} {...disclosure}>
+            <DisclosureSummary className="sf-row sf-stream-summary">{heading}</DisclosureSummary>
+            {waitSummary?.body ?? <SubagentCallBody call={call} subagentRoles={subagentRoles} />}
           </details>
         ) : (
           <div className="sf-step sf-row">{heading}</div>
@@ -222,82 +235,43 @@ function ActivityItem({
       </article>
     );
   }
-  if (row.workflow) {
-    const event = row.workflow;
-    const workflowDetail =
-      event.successor_workflow_id ||
-      (event.kind === 'exit' ? 'exited' : workflowStages(event) || event.kind);
-    const workflowSeparator = event.successor_workflow_id ? ' → ' : ' · ';
-    const action = `${event.workflow_id}${workflowSeparator}${workflowDetail}`;
-    const roleLabel = session?.agent || 'Subagent';
-    const groundLabel = event.ground ? workflowGround(event.ground) : undefined;
-    const previewText = event.basis || event.reason;
-
+  if (row.workflow)
     return (
-      <article data-anchor={itemKey(row)} className={id ? 'sf-subagent-step' : undefined}>
+      <article data-anchor={itemKey(row)}>
         <details className="sf-step">
-          <DisclosureSummary className="sf-row">
-            <EntityIcon kind="workflow" title="Workflow" />
-            <WorkflowLabel
-              workflow={event.workflow_id}
-              detail={workflowDetail}
-              separator={workflowSeparator}
-              title={action}
-            />
-            {id && (
-              <span className="sf-pill" title={roleLabel}>
-                {roleLabel}
-              </span>
-            )}
-            {groundLabel && (
-              <span
-                className="sf-priority-context sf-priority-context-pill sf-step-preview"
-                title={groundLabel}
-              >
-                <span className="sf-pill">{groundLabel}</span>
-              </span>
-            )}
-            {previewText && (
-              <span className="sf-step-preview sf-priority-preview" title={previewText}>
-                {previewText}
-              </span>
-            )}
+          <DisclosureSummary className="sf-row sf-stream-summary">
+            <WorkflowEventHeading event={row.workflow} />
             {timestamp}
           </DisclosureSummary>
-          {sessionButton}
-          <WorkflowEventBody event={event} />
+          <WorkflowEventBody event={row.workflow} />
         </details>
       </article>
     );
-  }
   if (tool || kind === 'thinking') {
     const toolName = toolDisplayName(chat?.tool, chat?.tool_server);
-    // Expanded tools already display their full arguments and output in the body.
-    const context =
-      tool &&
-      (!expanded || chat?.tool_subject?.trim()) &&
-      toolContext(chat?.tool_subject, chat?.tool_args, text);
-    const toolTitle = [toolName, context].filter(Boolean).join(' · ') || undefined;
+    const context = tool && !expanded && toolContext(chat?.tool_subject, chat?.tool_args, text);
     const thinkingTitle = !tool ? singleLine(text) || undefined : undefined;
     return (
       <article data-anchor={itemKey(row)}>
-        <details className="sf-step" onToggle={(event) => setExpanded(event.currentTarget.open)}>
-          <DisclosureSummary className="sf-row">
+        <details className="sf-step" {...disclosure}>
+          <DisclosureSummary className="sf-row sf-stream-summary">
             <EntityIcon
               kind={tool ? 'tool' : 'thinking'}
-              callState={toolState}
+              callState={toolState === 'pending' && !pending ? undefined : toolState}
               title={tool ? 'Tool' : 'Thinking'}
             />
             {tool ? (
-              <span className="sf-priority-primary" title={toolTitle}>
-                {toolName}
+              <>
+                <span className="sf-priority-primary" title={toolName}>
+                  {toolName || 'Tool'}
+                </span>
                 {context && (
-                  <span>
-                    {toolName && ' · '}
-                    {context}
+                  <span className="sf-priority-preview sf-tool-preview" title={context}>
+                    {' '}
+                    · {context}
                   </span>
                 )}
-              </span>
+              </>
             ) : (
               <span className="sf-step-preview sf-priority-preview" title={thinkingTitle}>
                 {thinking(singleLine(text))}
@@ -305,33 +279,26 @@ function ActivityItem({
             )}
             {tool && kind !== 'thinking' ? callTiming : timestamp}
           </DisclosureSummary>
-          {sessionButton}
-          {chat?.tool_args && (
-            <ToolArgumentsList
-              args={chat.tool_args}
-              source={source}
+          {tool ? (
+            <ToolPayload
+              subject={chat?.tool_subject}
+              args={chat?.tool_args}
               links={argLinks}
+              source={source}
               onOpenFile={open}
+              result={text}
+              error={chat?.error}
+              failed={chat?.tool_failed}
             />
+          ) : (
+            text && <pre className="sf-plain-text">{thinking(text, links, source, open)}</pre>
           )}
-          {text && (
-            <pre className={chat?.tool_failed ? 'sf-code-block sf-code-error' : 'sf-plain-text'}>
-              {tool
-                ? renderTextWithFileLinks(text, links, source, open)
-                : thinking(text, links, source, open)}
-            </pre>
-          )}
-          {chat?.error && (
-            <pre className="sf-code-block sf-code-error" role="alert">
-              {chat.error}
-            </pre>
-          )}
+          {!tool && chat?.error && <BoundedPayloadBlock label="Error" text={chat.error} error />}
         </details>
       </article>
     );
   }
   const finished = kind === 'turn_finished' && !answer;
-  const speaker = prompt ? 'You' : answer ? 'Answer' : undefined;
   const promptStatus =
     prompt && (steer || chat.delivery !== 'acknowledged')
       ? steer
@@ -414,90 +381,36 @@ function ActivityItem({
       </article>
     );
   }
-  if (finished && id) {
-    const standaloneError =
-      chat?.error &&
-      (chat.error !== snapshot.chat?.error || chat.attempt_id !== snapshot.chat?.attempt_id)
-        ? chat.error
-        : undefined;
-    const standaloneHeader = (
-      <>
-        <EntityIcon
-          kind="subagent"
-          callState={row.outcome === 'failed' ? 'failed' : 'succeeded'}
-          title="Agent"
-        />
-        <button type="button" className="sf-action-link" onClick={() => onSelect(id)}>
-          {label}
-        </button>
-        {row.outcome === 'stopped' && (
-          <b
-            data-state="stopped"
-            title={row.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
-          >
-            Stopped
-          </b>
-        )}
-        {timestamp}
-      </>
-    );
+  const error =
+    chat?.error &&
+    (chat.error !== snapshot.chat?.error || chat.attempt_id !== snapshot.chat?.attempt_id)
+      ? chat.error
+      : undefined;
+  if (!finished || text || error)
     return (
-      <article className="sf-subagent-result" data-speaker={speaker} data-anchor={itemKey(row)}>
-        {text || standaloneError ? (
-          <details className="sf-step">
-            <DisclosureSummary className="sf-row">{standaloneHeader}</DisclosureSummary>
-            <div>
-              {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
-              {text && <pre className="sf-plain-text">{text}</pre>}
-              {standaloneError && (
-                <details className="sf-failure">
-                  <DisclosureSummary>Technical details</DisclosureSummary>
-                  <pre className="sf-plain-text">{standaloneError}</pre>
-                </details>
-              )}
-            </div>
-          </details>
-        ) : (
-          <div className="sf-step sf-row">{standaloneHeader}</div>
-        )}
+      <article data-anchor={itemKey(row)}>
+        <DiagnosticRow
+          text={text}
+          fallback={activityLabel(kind)}
+          error={error}
+          timestamp={row.created_at}
+          failed={row.outcome === 'failed' || !!error}
+        />
       </article>
     );
-  }
   return (
-    <article
-      className={finished ? 'sf-subagent-result' : ''}
-      data-speaker={speaker}
-      data-anchor={itemKey(row)}
-    >
+    <article data-anchor={itemKey(row)}>
       <div className="sf-row">
-        <strong
-          className="sf-pill"
-          data-state={finished ? row.outcome : undefined}
-          title={finished && row.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}
-        >
-          {finished ? finishLabel(row.outcome) : activityLabel(kind)}
-        </strong>
-        {id && sessionButton}
-        {!finished && row.outcome && (
-          <b data-state={row.outcome}>{attributed(row.outcome, row.stopped_by)}</b>
-        )}
+        <EntityIcon
+          kind="system"
+          title={finishLabel(row.outcome)}
+          callState={row.outcome === 'failed' ? 'failed' : undefined}
+        />
+        <span title={row.stopped_by ? attributed(row.outcome, row.stopped_by) : undefined}>
+          {finishLabel(row.outcome)}
+        </span>
         {timestamp}
       </div>
-
-      {chat?.images && <Attachments task={snapshot.task.id} images={chat.images} />}
-      {text && (
-        <details>
-          <DisclosureSummary>Details</DisclosureSummary>
-          <pre className="sf-plain-text">{text}</pre>
-        </details>
-      )}
-      {chat?.error &&
-        (chat.error !== snapshot.chat?.error || chat.attempt_id !== snapshot.chat?.attempt_id) && (
-          <details className="sf-failure">
-            <DisclosureSummary>Technical details</DisclosureSummary>
-            <pre className="sf-plain-text">{chat.error}</pre>
-          </details>
-        )}
     </article>
   );
 }
@@ -545,16 +458,6 @@ function TimelineFooter({ context }: { context: TimelineContext }) {
   return <LiveActivityFooter taskId={context.taskId} pendingMessage={context.pendingMessage} />;
 }
 
-// Problematic waits surface timeout, cancellation, or call/target diagnostics in external sessions.
-function isProblemWait(action: Action) {
-  return Boolean(
-    action.timed_out ||
-      action.canceled ||
-      action.diagnostic ||
-      action.targets.some((t) => t.diagnostic),
-  );
-}
-
 // Renders the durable history and follows live additions until the user scrolls away.
 export function History({
   snapshot,
@@ -575,6 +478,7 @@ export function History({
   setVisibleEnd,
   startAtTop = false,
   pendingMessage,
+  expandedMembers,
   visible = true,
 }: Props & {
   hasMore: boolean;
@@ -593,24 +497,13 @@ export function History({
   following: boolean;
   setFollowing: (value: boolean) => void;
   pendingMessage?: PendingMessage;
+  /** Full membership of the stream's expanded groups. */
+  expandedMembers?: Set<string>;
   visible?: boolean;
 }) {
   const id = snapshot.task.id;
-  const { rows: rawRows, indices: rawIndices } = snapshot.history;
-  // External sessions omit routine wait rows because live subagent rows already show progress.
-  const { rows, indices } = useMemo(() => {
-    if (snapshot.task.kind !== 'external') {
-      return { rows: rawRows, indices: rawIndices };
-    }
-    const filtered = rawRows.filter(
-      (row) => row.action?.tool !== 'subagent_wait' || isProblemWait(row.action),
-    );
-    const map = new Map<string, number>();
-    filtered.forEach((row, index) => {
-      map.set(itemKey(row), index);
-    });
-    return { rows: filtered, indices: map };
-  }, [snapshot.task.kind, rawRows, rawIndices]);
+  const [openItems] = useState(() => new Set<string>());
+  const { rows } = snapshot.history;
   const { timeline, chat, task } = snapshot;
   const settledAttempts = useMemo(() => {
     const attempts = new Set<number>();
@@ -645,32 +538,35 @@ export function History({
     }
     return roles;
   }, [id, snapshot.sessions]);
-  // Track the latest unsettled delegation per subagent so live running status binds only to it.
-  const latestUnsettled = useMemo(() => {
-    const latestByTarget = new Map<string, string>();
-    rows.forEach((row) => {
-      const a = row.action;
-      if (
-        !a ||
-        (a.tool !== 'subagent_start' && a.tool !== 'subagent_send') ||
-        !a.target_id ||
-        a.diagnostic
-      )
-        return;
-      if (row.subagent_result) {
-        latestByTarget.delete(a.target_id);
-      } else {
-        latestByTarget.set(a.target_id, a.id);
-      }
-    });
-    return new Set(latestByTarget.values());
-  }, [rows]);
+  const items = useMemo(() => rows.map((row) => ({ key: itemKey(row), row })).toArray(), [rows]);
+  const classify = useCallback(
+    ({ row }: { row: HistoryRow }): Step | undefined => {
+      if (row.child_settlement || row.action || row.workflow || isPending(row)) return undefined;
+      const timing = { startedAt: row.created_at, endedAt: row.completed_at };
+      if (row.kind === 'thinking' && row.chat?.text?.trim() && !row.chat.error)
+        return { ...timing, thought: row.chat.text };
+      if (activityCallState(row) !== 'succeeded') return undefined;
+      if (row.workflow_call) return { ...timing, name: row.workflow_call.op };
+      if (row.subagent)
+        return isIntermediateSubagent(row.subagent.op)
+          ? { ...timing, name: row.subagent.op }
+          : undefined;
+      return { ...timing, name: toolDisplayName(row.chat?.tool, row.chat?.tool_server) ?? 'Tool' };
+    },
+    [isPending],
+  );
+  const { rows: rendered, toggle } = useStepGroups(items, classify, expandedMembers);
   const [saved] = useState(() => positions.get(id));
-  const keys = useMemo(() => rows.map(itemKey).toArray(), [rows]);
+  const keys = useMemo(() => rendered.map(({ key }) => key), [rendered]);
+  const indices = useMemo(() => new Map(keys.map((key, index) => [key, index])), [keys]);
   const firstItemIndex = useStreamIndex(indices, keys);
-  const anchor = saved ? (indices.get(saved.key) ?? -1) : -1;
-  const at = (index: number) =>
-    index >= firstItemIndex ? rows.get(index - firstItemIndex) : undefined;
+  const anchor = saved
+    ? (indices.get(saved.key) ??
+      rendered.findIndex(
+        (row) => row.kind === 'group-header' && row.members.some((item) => item.key === saved.key),
+      ))
+    : -1;
+  const at = (index: number) => rendered[index - firstItemIndex];
   const viewport = useRef<HTMLElement | null>(null);
   const nav = useStreamScroll(
     {
@@ -798,15 +694,16 @@ export function History({
         tabIndex={0}
         rangeChanged={({ endIndex }) => {
           const row = at(endIndex);
-          if (row) setVisibleEnd?.(row.cursor);
+          if (row)
+            setVisibleEnd?.(
+              (row.kind === 'group-header' ? (row.members.at(-1) ?? row.item) : row.item).row
+                .cursor,
+            );
         }}
         className="sf-timeline"
         restoreStateFrom={saved?.index === anchor ? saved.state : undefined}
-        totalCount={rows.size}
-        computeItemKey={(index) => {
-          const row = at(index);
-          return row ? itemKey(row) : index;
-        }}
+        totalCount={rendered.length}
+        computeItemKey={(index) => at(index)?.key ?? index}
         firstItemIndex={firstItemIndex}
         initialTopMostItemIndex={
           anchor >= 0
@@ -821,20 +718,32 @@ export function History({
           followTail();
         }}
         itemContent={(index) => {
-          const row = at(index);
+          const item = at(index);
+          if (!item) return null;
+          if (item.kind === 'group-header')
+            return (
+              <div className="sf-step-group-header" data-anchor={item.key}>
+                <StepGroupRow
+                  steps={item.steps}
+                  expanded={item.expanded}
+                  onToggle={() => toggle(item.members, !item.expanded)}
+                />
+              </div>
+            );
+          const { row } = item.item;
           return (
-            row && (
+            <div className={item.kind === 'group-child' ? 'sf-step-group-child' : undefined}>
               <ActivityItem
                 row={row}
                 snapshot={snapshot}
                 onSelect={onSelect}
                 onFile={onFile}
                 subagentRoles={subagentRoles}
-                activeTurn={Boolean(row.action && latestUnsettled.has(row.action.id))}
                 pending={isPending(row)}
                 now={now}
+                openItems={openItems}
               />
-            )
+            </div>
           );
         }}
       />
