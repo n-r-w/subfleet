@@ -2,17 +2,27 @@ import type { Step } from '../../state/stepGroups';
 import { singleLine } from '../../utils/format';
 import { formatDuration, formatFullDateTime, formatTime } from '../../utils/time';
 import { Chevron } from '../Disclosure';
+import { EntityIcon } from '../EntityIcon';
 import './StepGroupRow.css';
+
+// Accessible name of the group icon when it carries a running badge.
+const STEPS_LABEL = 'Steps';
 
 // A virtual step-group header has the same timing and inline disclosure axis as an event.
 export function StepGroupRow({
   steps,
   expanded,
   onToggle,
+  now,
 }: {
+  /** Intermediate steps summarized by this row. */
   steps: readonly Step[];
+  /** Whether the group members are visible. */
   expanded: boolean;
+  /** Toggle disclosure for the group. */
   onToggle: () => void;
+  /** Latest shared clock sample for running calls. */
+  now?: number;
 }) {
   const counts = new Map<string, number>();
   const thoughts: string[] = [];
@@ -34,10 +44,19 @@ export function StepGroupRow({
     .filter(Boolean)
     .join(', ');
   const title = [...tools, thoughtCount].filter(Boolean).join(', ');
-  const peek = singleLine(thoughts.at(-1));
+  const activeStep = steps.findLast((step) => step.pending);
+  const pending = activeStep !== undefined;
+  const peek = expanded
+    ? undefined
+    : singleLine(activeStep ? (activeStep.activePreview ?? activeStep.name) : thoughts.at(-1));
   const first = steps[0]?.startedAt;
   const last = steps.at(-1)?.endedAt ?? steps.at(-1)?.startedAt;
-  const duration = Date.parse(last ?? '') - Date.parse(first ?? '');
+  const endMs = pending ? (now ?? Date.now()) : Date.parse(last ?? '');
+  const duration = endMs - Date.parse(first ?? '');
+  const timingTitle =
+    first === last
+      ? formatFullDateTime(first)
+      : `${formatFullDateTime(first)} – ${formatFullDateTime(last)}`;
   return (
     <button
       type="button"
@@ -45,32 +64,22 @@ export function StepGroupRow({
       aria-expanded={expanded}
       onClick={onToggle}
     >
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        fill="none"
-        aria-hidden="true"
-      >
-        <rect x="3" y="4" width="13" height="5" rx="1" />
-        <path d="M6 12h13v4H6m3 3h12" />
-      </svg>
+      <EntityIcon
+        kind="steps"
+        callState={pending ? 'pending' : undefined}
+        title={pending ? STEPS_LABEL : undefined}
+      />
       <span className="sf-priority-primary" title={title}>
         {labels}
       </span>
-      {!expanded && peek && (
+      {peek && (
         <span className="sf-step-preview sf-priority-preview" title={peek}>
           {' '}
           · {peek}
         </span>
       )}
       <Chevron />
-      <span
-        className="sf-op-timing"
-        title={`${formatFullDateTime(first)} – ${formatFullDateTime(last)}`}
-      >
+      <span className="sf-op-timing" title={timingTitle}>
         {duration >= 1000 && <span className="sf-op-duration">{formatDuration(duration)}</span>}
         <time className="sf-op-time" dateTime={last}>
           {formatTime(last)}

@@ -27,6 +27,11 @@ export interface StreamFollowParams {
   prevMax: number;
 }
 
+// A return toward the tail must make progress and land within the follow threshold.
+function approachesTail(bottom: number, prevBottom: number) {
+  return bottom < prevBottom && bottom <= SCROLL_THRESHOLD_PX;
+}
+
 // Determine whether a scroll event should pause, resume, or preserve tail follow.
 export function nextStreamFollow({
   following,
@@ -47,9 +52,7 @@ export function nextStreamFollow({
     return movedUp && awayFromBottom && bottom > SCROLL_THRESHOLD_PX ? 'pause' : 'keep';
   }
   // Require progress toward the bottom (or exact arrival from a prior bottom clamp) so upward size compensation cannot resume follow.
-  return movedDown &&
-    bottom <= SCROLL_THRESHOLD_PX &&
-    (bottom < prevBottom || (bottom === 0 && prevBottom === 0))
+  return movedDown && (approachesTail(bottom, prevBottom) || (bottom === 0 && prevBottom === 0))
     ? 'resume'
     : 'keep';
 }
@@ -100,6 +103,10 @@ export interface StreamPages {
   latest?: () => unknown;
   /** Called synchronously when user input scrolls upward so callers can cancel tail follow. */
   onUserScrollUp?: () => void;
+  /** Called when downward user input brings the viewport within the live-tail threshold. */
+  onUserScrollBottom?: () => void;
+  /** Called when the scroll viewport is resized. */
+  onResize?: () => void;
 }
 
 // The current continuation direction, determined by the last navigation action.
@@ -237,26 +244,26 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
       const top = viewport.scrollTop;
       const next = top < last ? 'older' : top > last ? 'newer' : undefined;
       const gesture = input.current;
-      const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight - top);
-      const prevBottom = Math.max(0, height - viewport.clientHeight - last);
-      // Pause follow on genuine upward drag/touch travel even when virtual row heights shift, while ignoring shrink clamps.
-      if (
-        next === 'older' &&
-        gesture &&
-        gesture.until >= performance.now() &&
-        (!gesture.direction || gesture.direction === 'older') &&
-        bottom > prevBottom
-      ) {
-        options.current.pages.onUserScrollUp?.();
-      }
-      // Ignore layout jumps, but allow small estimate corrections during virtual scrolling.
-      if (
+      const userScroll =
         next &&
         gesture &&
         gesture.until >= performance.now() &&
-        (!gesture.direction || gesture.direction === next) &&
-        Math.abs(height - viewport.scrollHeight) <= SCROLL_THRESHOLD_PX
-      ) {
+        (!gesture.direction || gesture.direction === next);
+      const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight - top);
+      const prevBottom = Math.max(0, height - viewport.clientHeight - last);
+      // Pause follow on genuine upward drag/touch travel even when virtual row heights shift, while ignoring shrink clamps.
+      if (userScroll && next === 'older' && bottom > prevBottom)
+        options.current.pages.onUserScrollUp?.();
+      // Compare with geometry sampled at input time, including any silent growth before the gesture.
+      if (
+        userScroll &&
+        next === 'newer' &&
+        !options.current.pages.after &&
+        approachesTail(bottom, prevBottom)
+      )
+        options.current.pages.onUserScrollBottom?.();
+      // Ignore layout jumps, but allow small estimate corrections during virtual scrolling.
+      if (userScroll && Math.abs(height - viewport.scrollHeight) <= SCROLL_THRESHOLD_PX) {
         arm(gesture.direction, gesture.until === Infinity);
         if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);
       }
@@ -332,7 +339,10 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
         arm(event.shiftKey ? 'older' : 'newer');
       }
     };
-    const resize = new ResizeObserver(listChanged);
+    const resize = new ResizeObserver(() => {
+      options.current.pages.onResize?.();
+      listChanged();
+    });
     resize.observe(viewport);
     viewport.addEventListener('scroll', scroll);
     viewport.addEventListener('scrollend', scrollEnd);

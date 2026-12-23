@@ -654,42 +654,72 @@ it('restores a saved collapsed group when earlier members coalesce with it', asy
   expect(positions.get('scope')).toMatchObject({ anchor: '100', offset: 5 });
 });
 
-// A result without a recorded start is completed, not an active call despite missing completed_at.
-it('groups an orphan success but pins a live or failed tool outside reasoning', async () => {
-  // Arrange a live turn and a thought preceding a tool call.
-  const thought = makeEntry(1, { kind: 'thinking', text: 'Independent reasoning' });
-  const tool = makeEntry(2, {
-    kind: 'tool',
-    tool_name: 'read',
-    tool_state: 'pending',
-    text: '',
-    turn_number: 1,
-  });
-  const view = (entry: TranscriptEntry) => (
-    <TranscriptView
-      sessionId="active"
-      entries={[thought, entry]}
-      sessionActive
-      activeTurn={1}
-      subagentRoles={{}}
-    />
-  );
-  const { rerender } = render(view(tool));
-  const viewport = screen.getByTestId('transcript-scroll-container');
-  expect(await screen.findByRole('img', { name: 'Tool: running' })).toBeVisible();
-  // Act by observing a successful result without a completion stamp as the list shrinks.
-  const scrollTo = vi.spyOn(viewport, 'scrollTop', 'set');
-  rerender(view({ ...tool, tool_state: 'succeeded', result: 'Output' }));
-  // Assert successful folding preserves live-tail follow.
-  expect(scrollTo).toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: /read \(1\), 1 thought/ })).toHaveAttribute(
-    'aria-expanded',
-    'false',
-  );
-  // Assert failure changes its placement and visible state, instead of folding it.
-  rerender(view({ ...tool, tool_state: 'failed', result: 'Failed to read' }));
-  expect(screen.queryByRole('button', { name: /read \(1\), 1 thought/ })).toBeNull();
-  expect(screen.getByRole('img', { name: 'Tool: failed' })).toBeVisible();
+// Starting and successfully settling an adjacent tool preserves the collapsed tail row.
+it('groups live calls immediately and pins failures and inactive calls outside the group', async () => {
+  // Arrange an existing collapsed group and a tool about to start on its turn.
+  try {
+    const thought = makeEntry(1, { kind: 'thinking', text: 'Independent reasoning' });
+    const prior = makeEntry(2, { kind: 'tool', tool_name: 'bash', tool_state: 'succeeded' });
+    const tool = makeEntry(3, {
+      kind: 'tool',
+      tool_name: 'read',
+      tool_state: 'pending',
+      subject: 'src/main.ts',
+      created_at: '2026-12-17T08:00:01Z',
+    });
+    const view = (entry?: TranscriptEntry, sessionActive = true) => (
+      <TranscriptView
+        sessionId="active"
+        entries={entry ? [thought, prior, entry] : [thought, prior]}
+        sessionActive={sessionActive}
+        activeTurn={1}
+        subagentRoles={{}}
+      />
+    );
+    const { rerender } = render(view());
+    const viewport = screen.getByTestId('transcript-scroll-container');
+    const group = await screen.findByRole('button', { name: /bash \(1\), 1 thought/ });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-17T08:00:02Z'));
+    const rows = () => viewport.querySelectorAll('[data-member]');
+    expect(rows()).toHaveLength(1);
+
+    // Act by starting the read, then let its elapsed time tick.
+    rerender(view(tool));
+    // Assert the running summary takes the existing row, not a second row.
+    expect(within(group).getByRole('img', { name: 'Steps: running' })).toBeVisible();
+    expect(group).toHaveTextContent('read · src/main.ts');
+    expect(group).toHaveTextContent('2s');
+    expect(rows()).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(group).toHaveTextContent('3s');
+
+    // Act by settling successfully.
+    rerender(view({ ...tool, tool_state: 'succeeded', completed_at: '2026-12-17T08:00:03Z' }));
+    // Assert the same collapsed row returns to thought preview and stops ticking.
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    expect(group).toHaveTextContent('Independent reasoning');
+    expect(group).not.toHaveTextContent('src/main.ts');
+    expect(screen.queryByRole('img', { name: 'Steps: running' })).toBeNull();
+    expect(rows()).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(group).toHaveTextContent('3s');
+
+    // Act by observing the failure outcome instead.
+    rerender(view({ ...tool, tool_state: 'failed', result: 'Failed to read' }));
+    // Assert failure stays visible as its own row.
+    expect(rows()).toHaveLength(2);
+    expect(screen.getByRole('img', { name: 'Tool: failed' })).toBeVisible();
+
+    // Act by opening an inactive turn with an unfinished call.
+    rerender(view(tool, false));
+    // Assert the orphan remains outside with no running indicator.
+    expect(rows()).toHaveLength(2);
+    expect(group).not.toHaveTextContent('read (1)');
+    expect(screen.queryByRole('img', { name: /: running$/ })).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 // An unsaved attached cut initially shows its last row without a later update.
@@ -756,6 +786,7 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
 });
 
 describe('TranscriptView folding and auto-follow', () => {
+  // Expanded live groups retain their child disclosures as calls settle and new answers arrive.
   it('shows messages in full, folds activity and preserves manual toggles across live patches', async () => {
     // Arrange prompt, answer, thinking, and tool entries.
     const promptEntry = makeEntry(0, { kind: 'prompt', text: 'UNIQUE_PROMPT_FULL_BODY' });
@@ -791,11 +822,12 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(answerHeader).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('UNIQUE_TOOL_RESULT_BODY')).not.toBeInTheDocument();
 
-    // Act expand entry 2 (tool) by clicking its collapse header.
+    // Act by opening the live step group, then its tool disclosure.
+    fireEvent.click(screen.getByRole('button', { name: /run_command \(1\), 1 thought/ }));
     const toolIcon = screen.getByRole('img', { name: 'Tool: running' });
     expect(toolIcon).toBeVisible();
     expect(toolIcon).toHaveAttribute('data-call-state', 'pending');
-    const toolHeader = screen.getByText(/run_command/i).closest('.sf-entry-toggle');
+    const toolHeader = toolIcon.closest('.sf-entry-toggle');
     expect(toolHeader).not.toBeNull();
     if (!toolHeader) {
       throw new Error('expected tool collapse header');
@@ -817,9 +849,11 @@ describe('TranscriptView folding and auto-follow', () => {
     ];
     rerender(<TranscriptView sessionId="sf-1" entries={updatedEntries} subagentRoles={{}} />);
 
-    // Assert the settled tool folds into the preceding thought without discarding its manual disclosure.
-    expect(screen.queryByText('UPDATED_TOOL_RESULT_BODY')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /run_command \(1\), 1 thought/ }));
+    // Assert its group and its child tool both retain their manual disclosures after settling.
+    expect(screen.getByRole('button', { name: /run_command \(1\), 1 thought/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
     expect(screen.getByText('UPDATED_TOOL_RESULT_BODY')).toBeInTheDocument();
     expect(answerHeader).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByText('UNIQUE_STREAMED_BODY')).toBeVisible();
@@ -879,6 +913,66 @@ describe('TranscriptView folding and auto-follow', () => {
     fireEvent.click(jumpButton);
     expect(scroller.scrollTop).toBe(1500);
     expect(screen.queryByRole('button', { name: /latest/i })).not.toBeInTheDocument();
+  });
+
+  // Shrinking a viewport keeps tail followers pinned without moving paused readers.
+  it('repins the transcript on viewport shrink only while following', async () => {
+    // Arrange stable rows and a viewport observer with browser-like scroll clamping.
+    const callbacks = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(el: Element) {
+          callbacks.set(el, () => this.callback([{ target: el } as ResizeObserverEntry], this));
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    try {
+      render(
+        <TranscriptView
+          sessionId="resize"
+          entries={[makeEntry(1, { kind: 'answer', text: 'Latest reply' })]}
+          subagentRoles={{}}
+        />,
+      );
+      await screen.findByText('Latest reply');
+      const viewport = screen.getByTestId('transcript-scroll-container');
+      let height = 600;
+      let top = 600;
+      Object.defineProperties(viewport, {
+        clientHeight: { get: () => height },
+        scrollHeight: { value: 1200 },
+        scrollTop: {
+          get: () => top,
+          set: (value: number) => {
+            top = Math.min(value, 1200 - height);
+          },
+        },
+      });
+      fireEvent.scroll(viewport);
+
+      // Act by shrinking the viewport while following.
+      height = 500;
+      act(() => callbacks.get(viewport)?.());
+      // Assert the new tail stays visible with unchanged rows.
+      expect(viewport.scrollTop).toBe(700);
+      expect(screen.queryByRole('button', { name: /latest/i })).toBeNull();
+
+      // Act by leaving the tail and shrinking again.
+      fireEvent.wheel(viewport, { deltaY: -100 });
+      viewport.scrollTop = 600;
+      fireEvent.scroll(viewport);
+      height = 400;
+      act(() => callbacks.get(viewport)?.());
+      // Assert the paused reader stays put.
+      expect(viewport.scrollTop).toBe(600);
+      expect(screen.getByRole('button', { name: /latest/i })).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   // Verifies SubagentCallBody hides raw_result on init while displaying structured subagent/workflow lists.
@@ -1316,8 +1410,8 @@ describe('TranscriptView folding and auto-follow', () => {
     expect(scroller.scrollTop).toBe(1200);
   });
 
-  // Upward virtual-list size compensation near bottom must not resume follow, while genuine downward scroll does.
-  it('does not resume auto-follow on upward size compensation within 20px of bottom', () => {
+  // The same bottom geometry resumes following only after genuine downward input.
+  it.each([false, true])('handles silent growth with downward wheel input = %s', (wheel) => {
     // Arrange a transcript paused 10px above the bottom (scrollHeight 1000, clientHeight 400, max 600, top 590).
     const first = makeEntry(0, { kind: 'prompt', text: 'First' });
     const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
@@ -1332,9 +1426,10 @@ describe('TranscriptView folding and auto-follow', () => {
     scroller.scrollTop = 590;
     fireEvent.scroll(scroller);
 
-    // Act with upward size compensation raising both scrollHeight and scrollTop by 100 (bottom stays 10).
-    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1100 });
-    scroller.scrollTop = 690;
+    // Act after silent growth, either returning toward the tail or compensating without user input.
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1040 });
+    if (wheel) fireEvent.wheel(scroller, { deltaY: 40 });
+    scroller.scrollTop = 630;
     fireEvent.scroll(scroller);
 
     // Act by appending new content.
@@ -1347,28 +1442,8 @@ describe('TranscriptView folding and auto-follow', () => {
       />,
     );
 
-    // Assert follow stayed paused at 690 instead of snapping to 1300.
-    expect(scroller.scrollTop).toBe(690);
-
-    // Act by genuinely scrolling down to the bottom (bottom === 0) and appending again.
-    scroller.scrollTop = 900;
-    fireEvent.scroll(scroller);
-    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1500 });
-    rerender(
-      <TranscriptView
-        sessionId="sf-comp"
-        entries={[
-          first,
-          second,
-          makeEntry(2, { kind: 'answer', text: 'More' }),
-          makeEntry(3, { kind: 'answer', text: 'Latest' }),
-        ]}
-        subagentRoles={{}}
-      />,
-    );
-
-    // Assert follow resumed and tracked the new bottom.
-    expect(scroller.scrollTop).toBe(1500);
+    // Assert only the genuine gesture resumed follow and caught the append.
+    expect(scroller.scrollTop).toBe(wheel ? 1300 : 630);
   });
 
   // A small upward scrollbar drag pauses follow so subsequent appends preserve reading position.

@@ -8,7 +8,16 @@ export type Step = {
   startedAt?: string;
   /** Finish stamp of an operation with an observed start. */
   endedAt?: string;
+  /** Whether this intermediate call is currently executing. */
+  pending?: boolean;
+  /** Concise active-call preview shown on the collapsed group row while running. */
+  activePreview?: string;
 };
+
+// Only successful calls and genuinely live unfinished calls may join a group.
+export function isFoldableCall(state: string | undefined, pending: boolean): boolean {
+  return state === 'succeeded' || (state === 'pending' && pending);
+}
 
 // A rendered row or an aggregate header, with individually virtualized children.
 type StreamItem<T> =

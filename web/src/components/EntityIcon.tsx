@@ -39,6 +39,12 @@ const workingChatLabel = 'working';
 
 // Base 24x24 vector paths for each entity icon kind.
 const shapes = {
+  steps: (
+    <>
+      <rect x="3" y="4" width="13" height="5" rx="1" />
+      <path d="M6 12h13v4H6m3 3h12" />
+    </>
+  ),
   project: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
   chat: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
   external: (

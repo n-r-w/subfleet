@@ -10,7 +10,12 @@ import {
 import { type StateSnapshot, Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { Activity } from '../api/types';
 import { useTaskFiles } from '../state/sourceFiles';
-import { isIntermediateSubagent, isSubagentQuery, type Step } from '../state/stepGroups';
+import {
+  isFoldableCall,
+  isIntermediateSubagent,
+  isSubagentQuery,
+  type Step,
+} from '../state/stepGroups';
 import { type HistoryRow, itemKey, type TaskState } from '../state/taskHistory';
 import { useLiveNow } from '../state/useLiveNow';
 import type { Attachment } from '../state/useWorkbench';
@@ -574,19 +579,35 @@ export function History({
   const items = useMemo(() => rows.map((row) => ({ key: itemKey(row), row })).toArray(), [rows]);
   const classify = useCallback(
     ({ row }: { row: HistoryRow }): Step | undefined => {
-      if (row.child_settlement || row.action || row.workflow || isPending(row)) return undefined;
+      if (row.child_settlement || row.action || row.workflow) return undefined;
       const timing = { startedAt: row.created_at, endedAt: row.completed_at };
       if (row.kind === 'thinking' && row.chat?.text?.trim() && !row.chat.error)
         return { ...timing, thought: row.chat.text };
-      if (activityCallState(row) !== 'succeeded') return undefined;
-      if (row.workflow_call) return { ...timing, name: row.workflow_call.op };
-      if (row.subagent)
-        return isIntermediateSubagent(row.subagent.op)
-          ? { ...timing, name: row.subagent.op }
+      const pending = isPending(row);
+      if (!isFoldableCall(activityCallState(row), pending)) return undefined;
+
+      if (row.workflow_call) {
+        const { op, workflow_id } = row.workflow_call;
+        const activePreview = pending ? [op, workflow_id].filter(Boolean).join(' · ') : undefined;
+        return { ...timing, name: op, pending: pending || undefined, activePreview };
+      }
+      if (row.subagent) {
+        if (!isIntermediateSubagent(row.subagent.op)) return undefined;
+        const preview = pending ? subagentCallPreview(row.subagent, subagentRoles) : undefined;
+        const activePreview = preview
+          ? [preview.title, preview.detail].filter(Boolean).join(' · ')
           : undefined;
-      return { ...timing, name: toolDisplayName(row.chat?.tool, row.chat?.tool_server) ?? 'Tool' };
+        return { ...timing, name: row.subagent.op, pending: pending || undefined, activePreview };
+      }
+      const name = toolDisplayName(row.chat?.tool, row.chat?.tool_server) ?? 'Tool';
+      const activePreview = pending
+        ? [name, toolContext(row.chat?.tool_subject, row.chat?.tool_args, row.chat?.text)]
+            .filter(Boolean)
+            .join(' · ')
+        : undefined;
+      return { ...timing, name, pending: pending || undefined, activePreview };
     },
-    [isPending],
+    [isPending, subagentRoles],
   );
   const { rows: rendered, toggle } = useStepGroups(items, classify, expandedMembers);
   const [saved] = useState(() => positions.get(id));
@@ -609,6 +630,11 @@ export function History({
     followingRef.current = false;
     setFollowing(false);
   }, [setFollowing]);
+  const resumeFollow = useCallback(() => {
+    positions.delete(id);
+    followingRef.current = true;
+    setFollowing(true);
+  }, [positions, id, setFollowing]);
   const nav = useStreamScroll(
     {
       before: visible && hasMore,
@@ -627,6 +653,7 @@ export function History({
           list.current?.scrollToIndex({ index: 'LAST', align: 'end' });
         }),
       onUserScrollUp: pauseFollow,
+      onUserScrollBottom: resumeFollow,
     },
     rendered,
     pagingError,
@@ -689,9 +716,7 @@ export function History({
       if (transition === 'pause') {
         pauseFollow();
       } else if (transition === 'resume') {
-        positions.delete(id);
-        followingRef.current = true;
-        setFollowing(true);
+        resumeFollow();
         return;
       } else if (followingRef.current) {
         return;
@@ -724,7 +749,7 @@ export function History({
       resize.disconnect();
       el.removeEventListener('scroll', remember);
     };
-  }, [positions, id, setFollowing, pauseFollow, followTail, snapshot.has_after]);
+  }, [positions, id, pauseFollow, resumeFollow, followTail, snapshot.has_after]);
 
   return (
     <div className="sf-history sf-stream-viewport">
@@ -772,6 +797,7 @@ export function History({
                 <StepGroupRow
                   steps={item.steps}
                   expanded={item.expanded}
+                  now={now}
                   onToggle={() => toggle(item.members, !item.expanded)}
                 />
               </div>

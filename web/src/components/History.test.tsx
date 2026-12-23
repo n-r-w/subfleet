@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { type VirtuosoHandle, VirtuosoMockContext } from 'react-virtuoso';
 import { expect, it, vi } from 'vitest';
@@ -334,11 +334,16 @@ it('shows compact managed workflow reads and ordinary foreign tools', async () =
       },
     },
   ]);
-  // Act by waiting for virtual rows and opening the completed workflow.
+  // Assert the pending query shares the collapsed row with the completed calls.
+  const group = await screen.findByRole('button', {
+    name: /workflow_inspect \(2\).*workflow_transition/,
+  });
+  expect(within(group).getByRole('img', { name: 'Steps: running' })).toBeVisible();
+  expect(within(group).getByTitle('workflow_inspect')).toBeVisible();
+
+  // Act by expanding the group and opening the completed workflow.
+  fireEvent.click(group);
   expect((await findByText('Workflow · Inspect')).closest('details')).toBeNull();
-  fireEvent.click(
-    await screen.findByRole('button', { name: /workflow_inspect \(1\).*workflow_transition/ }),
-  );
   const summary = await findByText('coding · Inspected · replaced');
   const disclosure = summary.closest('details');
   expect(disclosure).not.toHaveAttribute('open');
@@ -548,6 +553,74 @@ it('renders requested targets and inline error text for failed multi-target wait
   expect(container).not.toHaveTextContent('Technical details');
 });
 
+// A live tool joins the History group without adding a row, but a failure stays visible.
+it('shows a live step group through a successful settlement and breaks out a failure', async () => {
+  // Arrange an external timeline with a thought and a completed tool at its tail.
+  try {
+    const started = '2026-12-17T08:00:00Z';
+    const base: Activity[] = [
+      {
+        cursor: 1,
+        created_at: started,
+        kind: 'thinking',
+        chat: { attempt_id: 1, item_id: 'thought', text: 'Check the source' },
+      },
+      {
+        cursor: 2,
+        created_at: started,
+        kind: 'tool_result',
+        chat: { attempt_id: 1, item_id: 'prior', tool: 'bash' },
+      },
+    ];
+    const call = {
+      cursor: 3,
+      created_at: '2026-12-17T08:00:01Z',
+      kind: 'tool_call',
+      chat: { attempt_id: 1, item_id: 'read', tool: 'read', tool_subject: 'src/main.ts' },
+    } satisfies Activity;
+    const { container, update } = history(base);
+    const group = await screen.findByRole('button', { name: /bash \(1\), 1 thought/ });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-17T08:00:02Z'));
+    const rows = () => container.querySelectorAll('[data-anchor]');
+    expect(rows()).toHaveLength(1);
+
+    // Act by adding the running call.
+    update([...base, call]);
+    // Assert the collapsed row is reused and its active preview and duration are visible.
+    expect(within(group).getByRole('img', { name: 'Steps: running' })).toBeVisible();
+    expect(group).toHaveTextContent('read · src/main.ts');
+    expect(group).toHaveTextContent('2s');
+    expect(rows()).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(group).toHaveTextContent('3s');
+
+    // Act by replacing the pending row with its successful result.
+    const result = {
+      ...call,
+      kind: 'tool_result',
+      completed_at: '2026-12-17T08:00:03Z',
+    } satisfies Activity;
+    update([...base, result]);
+    // Assert the group stays collapsed and returns to settled timing and reasoning preview.
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    expect(group).toHaveTextContent('Check the source');
+    expect(group).not.toHaveTextContent('src/main.ts');
+    expect(screen.queryByRole('img', { name: 'Steps: running' })).toBeNull();
+    expect(rows()).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(group).toHaveTextContent('3s');
+
+    // Act by observing the failed outcome instead.
+    update([...base, { ...result, chat: { ...result.chat, tool_failed: true, error: 'Denied' } }]);
+    // Assert the failure is a top-level row rather than a group member.
+    expect(rows()).toHaveLength(2);
+    expect(screen.getByRole('img', { name: 'Tool: failed' })).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 // Only readers at the end should move when layout measurements change.
 it('follows resize until scrolling up and resumes at Latest', async () => {
   // Arrange a measured scroller and capture its resize notifications.
@@ -618,44 +691,42 @@ it('follows resize until scrolling up and resumes at Latest', async () => {
   }
 });
 
-// Upward size compensation within 20px of bottom must not resume follow, while genuine downward scroll does.
-it('does not resume follow on upward size compensation within 20px of bottom', async () => {
-  // Arrange a history timeline paused 10px above bottom (scrollHeight 1200, clientHeight 600, max 600, top 590).
-  const { container, findByTitle, setFollowing } = history();
-  fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
-  await findByTitle(/Short/);
-  const el = container.querySelector<HTMLElement>('.sf-timeline');
-  if (!el) throw new Error('Missing timeline');
-  let height = 1200;
-  Object.defineProperties(el, {
-    clientHeight: { value: 600 },
-    scrollHeight: { get: () => height, configurable: true },
-  });
-  await new Promise(requestAnimationFrame);
-  el.scrollTop = 600;
-  fireEvent.scroll(el);
+// Only downward input resumes follow within 20px of bottom after silent growth.
+it.each([false, true])(
+  'handles silent timeline growth with downward wheel input = %s',
+  async (wheel) => {
+    // Arrange a history timeline paused 10px above bottom (scrollHeight 1200, clientHeight 600, max 600, top 590).
+    const { container, findByTitle, setFollowing } = history();
+    fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
+    await findByTitle(/Short/);
+    const el = container.querySelector<HTMLElement>('.sf-timeline');
+    if (!el) throw new Error('Missing timeline');
+    let height = 1200;
+    Object.defineProperties(el, {
+      clientHeight: { value: 600 },
+      scrollHeight: { get: () => height, configurable: true },
+    });
+    await new Promise(requestAnimationFrame);
+    el.scrollTop = 600;
+    fireEvent.scroll(el);
 
-  // Act pause follow with a small upward drag of 10px.
-  fireEvent.mouseDown(el, { button: 0 });
-  el.scrollTop = 590;
-  fireEvent.scroll(el);
-  fireEvent.mouseUp(window);
-  expect(setFollowing).toHaveBeenLastCalledWith(false);
-  setFollowing.mockClear();
+    // Act pause follow with a small upward drag of 10px.
+    fireEvent.mouseDown(el, { button: 0 });
+    el.scrollTop = 590;
+    fireEvent.scroll(el);
+    fireEvent.mouseUp(window);
+    expect(setFollowing).toHaveBeenLastCalledWith(false);
+    setFollowing.mockClear();
 
-  // Act simulate upward size compensation raising both scrollHeight and scrollTop by 100 (bottom stays 10).
-  height = 1300;
-  el.scrollTop = 690;
-  fireEvent.scroll(el);
-  // Assert follow was not falsely resumed.
-  expect(setFollowing).not.toHaveBeenCalledWith(true);
-
-  // Act genuinely scroll down to the bottom (bottom === 0).
-  el.scrollTop = 700;
-  fireEvent.scroll(el);
-  // Assert follow resumed.
-  expect(setFollowing).toHaveBeenLastCalledWith(true);
-});
+    // Act after silent growth, either returning toward the tail or compensating without user input.
+    height = 1240;
+    if (wheel) fireEvent.wheel(el, { deltaY: 40 });
+    el.scrollTop = 630;
+    fireEvent.scroll(el);
+    // Assert only the genuine gesture resumes follow.
+    expect(setFollowing.mock.calls.some(([value]) => value === true)).toBe(wheel);
+  },
+);
 
 // Single-line timeline rows protect primary workflow/call identities over secondary previews.
 it('prioritizes workflow labels and plain context over free-text previews', async () => {

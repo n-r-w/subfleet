@@ -4,7 +4,12 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../api/types';
 import { sessionEntryKey } from '../state/sessionCache';
 import { useSessionFiles } from '../state/sourceFiles';
-import { isIntermediateSubagent, isSubagentQuery, type Step } from '../state/stepGroups';
+import {
+  isFoldableCall,
+  isIntermediateSubagent,
+  isSubagentQuery,
+  type Step,
+} from '../state/stepGroups';
 import { useLiveNow } from '../state/useLiveNow';
 import {
   buildEntryPreview,
@@ -251,21 +256,36 @@ export function TranscriptView({
   const classify = useCallback(
     (item: TranscriptPanel): Step | undefined => {
       const { entry } = item;
-      if (!entry || isPendingPanel(item)) return undefined;
+      if (!entry) return undefined;
+      const pending = isPendingPanel(item);
       const timing = { startedAt: entry.created_at, endedAt: entry.completed_at };
       const thought = entry.kind === 'thinking' ? entryContent(entry) : undefined;
       if (thought) return { ...timing, thought };
-      if (entry.workflow_call?.state === 'succeeded')
-        return { ...timing, name: entry.workflow_call.op };
-      if (entry.subagent)
-        return entry.subagent.state === 'succeeded' && isIntermediateSubagent(entry.subagent.op)
-          ? { ...timing, name: entry.subagent.op }
+
+      const { workflow_call: workflow, subagent } = entry;
+      if (workflow && isFoldableCall(workflow.state, pending)) {
+        const { op, workflow_id } = workflow;
+        const activePreview = pending ? [op, workflow_id].filter(Boolean).join(' · ') : undefined;
+        return { ...timing, name: op, pending: pending || undefined, activePreview };
+      }
+      if (subagent) {
+        if (!isIntermediateSubagent(subagent.op) || !isFoldableCall(subagent.state, pending))
+          return undefined;
+        const preview = pending ? subagentCallPreview(subagent, subagentRoles) : undefined;
+        const activePreview = preview
+          ? [preview.title, preview.detail].filter(Boolean).join(' · ')
           : undefined;
-      return entry.kind === 'tool' && entry.tool_state === 'succeeded'
-        ? { ...timing, name: toolDisplayName(entry.tool_name, entry.tool_server) ?? 'Tool' }
-        : undefined;
+        return { ...timing, name: subagent.op, pending: pending || undefined, activePreview };
+      }
+      if (entry.kind !== 'tool' || !isFoldableCall(entry.tool_state, pending)) return undefined;
+      return {
+        ...timing,
+        name: toolDisplayName(entry.tool_name, entry.tool_server) ?? 'Tool',
+        pending: pending || undefined,
+        activePreview: pending ? buildEntryPreview(entry, subagentRoles) : undefined,
+      };
     },
-    [isPendingPanel],
+    [isPendingPanel, subagentRoles],
   );
   const { rows: rendered, toggle: toggleGroup } = useStepGroups(panels, classify, expandedMembers);
   const { origin, indices } = useStreamIndex(rendered, jumpVersion);
@@ -288,6 +308,8 @@ export function TranscriptView({
       list.current?.scrollToIndex({ index: top ? 0 : 'LAST', align: top ? 'start' : 'end' });
     }
   };
+  // The resize handler calls the latest follow action, which uses this hook's measurement.
+  const followTailRef = useRef<() => void>(() => {});
   const nav = useStreamScroll(
     {
       before: pages?.before ?? false,
@@ -298,6 +320,8 @@ export function TranscriptView({
       top: () => navigate(true),
       latest: () => navigate(false),
       onUserScrollUp: pauseFollow,
+      onUserScrollBottom: resumeFollow,
+      onResize: () => followTailRef.current(),
     },
     rendered,
     pagingError,
@@ -334,6 +358,7 @@ export function TranscriptView({
     measure();
     report();
   }, [measure, report]);
+  followTailRef.current = followTail;
   useLayoutEffect(() => {
     if (rendered.length) followTail();
   }, [rendered, followTail]);
@@ -627,6 +652,7 @@ export function TranscriptView({
                 <StepGroupRow
                   steps={virtual.steps}
                   expanded={virtual.expanded}
+                  now={now}
                   onToggle={() => toggleGroup(virtual.members, !virtual.expanded)}
                 />
               </div>
