@@ -263,7 +263,8 @@ export function TranscriptView({
       if (thought) return { ...timing, thought };
 
       const { workflow_call: workflow, subagent } = entry;
-      if (workflow && isFoldableCall(workflow.state, pending)) {
+      if (workflow) {
+        if (!isFoldableCall(workflow.state, pending)) return undefined;
         const { op, workflow_id } = workflow;
         const activePreview = pending ? [op, workflow_id].filter(Boolean).join(' · ') : undefined;
         return { ...timing, name: op, pending: pending || undefined, activePreview };
@@ -308,8 +309,9 @@ export function TranscriptView({
       list.current?.scrollToIndex({ index: top ? 0 : 'LAST', align: top ? 'start' : 'end' });
     }
   };
-  // The resize handler calls the latest follow action, which uses this hook's measurement.
+  // Hook callbacks run on the scroller and need the latest follow/report closures.
   const followTailRef = useRef<() => void>(() => {});
+  const reportRef = useRef<() => void>(() => {});
   const nav = useStreamScroll(
     {
       before: pages?.before ?? false,
@@ -320,7 +322,11 @@ export function TranscriptView({
       top: () => navigate(true),
       latest: () => navigate(false),
       onUserScrollUp: pauseFollow,
-      onUserScrollBottom: resumeFollow,
+      onUserScrollBottom: () => {
+        if (following.current) return;
+        resumeFollow();
+        reportRef.current();
+      },
       onResize: () => followTailRef.current(),
     },
     rendered,
@@ -348,6 +354,7 @@ export function TranscriptView({
         following.current,
       );
   }, [setViewport]);
+  reportRef.current = report;
   const { measure, listChanged } = nav;
   const followTail = useCallback(() => {
     if (following.current && scroll.current) {

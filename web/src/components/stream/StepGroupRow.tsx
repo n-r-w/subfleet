@@ -50,8 +50,18 @@ export function StepGroupRow({
     ? undefined
     : singleLine(activeStep ? (activeStep.activePreview ?? activeStep.name) : thoughts.at(-1));
   const first = steps[0]?.startedAt;
-  const last = steps.at(-1)?.endedAt ?? steps.at(-1)?.startedAt;
-  const endMs = pending ? (now ?? Date.now()) : Date.parse(last ?? '');
+  // Parallel calls can finish out of order; take the latest completion across the whole group.
+  let last = steps.at(-1)?.endedAt ?? steps.at(-1)?.startedAt;
+  let lastMs = Date.parse(last ?? '');
+  for (const step of steps) {
+    const candidate = step.endedAt ?? step.startedAt;
+    const ms = Date.parse(candidate ?? '');
+    if (Number.isFinite(ms) && (!Number.isFinite(lastMs) || ms > lastMs)) {
+      last = candidate;
+      lastMs = ms;
+    }
+  }
+  const endMs = pending ? (now ?? Date.now()) : lastMs;
   const duration = endMs - Date.parse(first ?? '');
   const timingTitle =
     first === last

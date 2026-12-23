@@ -1411,39 +1411,112 @@ describe('TranscriptView folding and auto-follow', () => {
   });
 
   // The same bottom geometry resumes following only after genuine downward input.
-  it.each([false, true])('handles silent growth with downward wheel input = %s', (wheel) => {
-    // Arrange a transcript paused 10px above the bottom (scrollHeight 1000, clientHeight 400, max 600, top 590).
-    const first = makeEntry(0, { kind: 'prompt', text: 'First' });
-    const second = makeEntry(1, { kind: 'answer', text: 'Answer' });
-    const { rerender } = render(
-      <TranscriptView sessionId="sf-comp" entries={[first, second]} subagentRoles={{}} />,
+  it.each([false, true])('handles silent growth with downward wheel input = %s', async (wheel) => {
+    // Arrange a transcript paused 5px above the bottom within one virtual row span (605..635 stays inside row 12).
+    const initial = Array.from({ length: 25 }, (_, i) =>
+      makeEntry(i, { kind: 'answer', text: `Answer ${i}` }),
     );
-    const scroller = screen.getByTestId('transcript-scroll-container');
-    mockScrollMetrics(scroller, { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 });
-    fireEvent.scroll(scroller);
-
-    fireEvent.wheel(scroller, { deltaY: -10 });
-    scroller.scrollTop = 590;
-    fireEvent.scroll(scroller);
-
-    // Act after silent growth, either returning toward the tail or compensating without user input.
-    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1040 });
-    if (wheel) fireEvent.wheel(scroller, { deltaY: 40 });
-    scroller.scrollTop = 630;
-    fireEvent.scroll(scroller);
-
-    // Act by appending new content.
-    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1300 });
-    rerender(
+    const setViewport = vi.fn();
+    const { rerender } = render(
       <TranscriptView
         sessionId="sf-comp"
-        entries={[first, second, makeEntry(2, { kind: 'answer', text: 'More' })]}
+        entries={initial}
+        subagentRoles={{}}
+        setViewport={setViewport}
+      />,
+    );
+    const scroller = screen.getByTestId('transcript-scroll-container');
+    await waitFor(() =>
+      expect(scroller.querySelectorAll('[data-member]').length).toBeGreaterThan(0),
+    );
+    mockScrollMetrics(scroller, { scrollHeight: 1010, clientHeight: 400, scrollTop: 610 });
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        return this === scroller ? new DOMRect(0, 0, 500, 400) : new DOMRect(0, 0, 500, 100);
+      });
+    try {
+      fireEvent.scroll(scroller);
+
+      fireEvent.wheel(scroller, { deltaY: -5 });
+      scroller.scrollTop = 605;
+      fireEvent.scroll(scroller);
+
+      // Act after silent growth, either returning toward the tail or compensating without user input.
+      Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1040 });
+      if (wheel) fireEvent.wheel(scroller, { deltaY: 30 });
+      scroller.scrollTop = 635;
+      fireEvent.scroll(scroller);
+
+      // Assert viewport consumers immediately see the updated follow state before any new rows arrive.
+      expect(setViewport.mock.calls.at(-1)?.[2]).toBe(wheel);
+
+      // Act by appending new content.
+      Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1300 });
+      rerender(
+        <TranscriptView
+          sessionId="sf-comp"
+          entries={[...initial, makeEntry(25, { kind: 'answer', text: 'More' })]}
+          subagentRoles={{}}
+          setViewport={setViewport}
+        />,
+      );
+
+      // Assert only the genuine gesture resumed follow and caught the append.
+      expect(scroller.scrollTop).toBe(wheel ? 1300 : 635);
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
+  // Settled group duration and end time reflect the latest completion across overlapping members.
+  it('uses the latest completion across out-of-order overlapping calls in a step group', async () => {
+    // Arrange an active long command followed by a shorter read that finishes first.
+    const longStart = new Date(2026, 11, 21, 12, 0, 0).toISOString();
+    const shortStart = new Date(2026, 11, 21, 12, 0, 1).toISOString();
+    const shortEnd = new Date(2026, 11, 21, 12, 0, 2).toISOString();
+    const longEnd = new Date(2026, 11, 21, 12, 1, 0).toISOString();
+    const longCmd = makeEntry(1, {
+      kind: 'tool',
+      tool_name: 'execute',
+      tool_state: 'pending',
+      turn_number: 1,
+      created_at: longStart,
+    });
+    const quickRead = makeEntry(2, {
+      kind: 'tool',
+      tool_name: 'read',
+      tool_state: 'succeeded',
+      turn_number: 1,
+      created_at: shortStart,
+      completed_at: shortEnd,
+    });
+    const { rerender } = render(
+      <TranscriptView
+        sessionId="sf-overlap"
+        sessionActive
+        activeTurn={1}
+        entries={[longCmd, quickRead]}
         subagentRoles={{}}
       />,
     );
 
-    // Assert only the genuine gesture resumed follow and caught the append.
-    expect(scroller.scrollTop).toBe(wheel ? 1300 : 630);
+    // Act by settling the earlier-started long command one minute later.
+    rerender(
+      <TranscriptView
+        sessionId="sf-overlap"
+        sessionActive
+        activeTurn={1}
+        entries={[{ ...longCmd, tool_state: 'succeeded', completed_at: longEnd }, quickRead]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert the collapsed group reflects the full 1m span and 12:01 completion time, not 2s / 12:00.
+    const group = await screen.findByRole('button', { name: /execute \(1\), read \(1\)/ });
+    expect(group.querySelector('.sf-op-duration')).toHaveTextContent('1m');
+    expect(group.querySelector('time')).toHaveAttribute('datetime', longEnd);
+    expect(group.querySelector('time')).toHaveTextContent('12:01');
   });
 
   // A small upward scrollbar drag pauses follow so subsequent appends preserve reading position.

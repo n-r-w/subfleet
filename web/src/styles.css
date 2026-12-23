@@ -1374,12 +1374,13 @@ details[open] > summary > .sf-chevron,
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Keep active subagent count pinned right on chat cards while the timestamp truncates cleanly. */
+/* Keep active subagent count pinned right on chat cards while reserving its pill height. */
 .sf-card > .sf-card-time {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-height: 19px;
 }
 .sf-card-time-text {
   min-width: 0;
