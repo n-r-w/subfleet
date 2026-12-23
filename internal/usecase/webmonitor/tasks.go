@@ -173,7 +173,7 @@ func applyChatFault(row *TaskRow, faults map[string]chat.State) {
 	}
 }
 
-// taskCard converts a TaskRow into its navigation card with derived project, origin, and status.
+// taskCard builds the navigation header, preserving the managed outcome separately from grouping status.
 func taskCard(row *TaskRow) web.Task {
 	identity := projectid.Identity(row.GitCommonDir, row.PhysicalCWD)
 	origin := observedOrigin
@@ -189,11 +189,13 @@ func taskCard(row *TaskRow) web.Task {
 	}
 	current, ok := row.Workflow.Get()
 	kind, status := web.TaskExternal, string(web.TaskExternal)
+	outcome := mo.None[execution.Outcome]()
 	title := cmp.Or(current.Description, row.Description, current.WorkflowID, externalTitle)
 	if configuration, managed := row.Configuration.Get(); managed {
 		kind, status = web.TaskManaged, createdStatus
 		title = row.Title.OrElse(configuration)
 		state := row.Chat.OrEmpty()
+		outcome = state.Outcome
 		switch {
 		case state.Status == chat.Failed || state.Outcome.OrEmpty() == execution.Failed:
 			status = chat.Failed
@@ -210,6 +212,7 @@ func taskCard(row *TaskRow) web.Task {
 		Title:            title,
 		Kind:             kind,
 		Status:           status,
+		Outcome:          outcome,
 		Configuration:    row.Configuration,
 		Origin:           origin,
 		Initiator:        mo.EmptyableToOption(row.Initiator),

@@ -387,10 +387,29 @@ func sessionViewerEntries(rows []operator.WebSessionActivity) []operator.Session
 
 // sessionViewerEntry adapts the fields compared by the file viewer parity check.
 func sessionViewerEntry(entry operator.TranscriptEntry) operator.SessionTranscriptEntry {
-	var result operator.SessionTranscriptEntry
-	result.TurnNumber, result.Kind = entry.TurnNumber, entry.Kind
-	result.FileLinks, result.ToolArgs = entry.FileLinks, entry.ToolArgs
-	return result
+	return operator.SessionTranscriptEntry{
+		CompletedAt:  nil,
+		CreatedAt:    time.Time{},
+		Detail:       nil,
+		EventKind:    nil,
+		FileLinks:    entry.FileLinks,
+		Hidden:       false,
+		Kind:         entry.Kind,
+		Outcome:      nil,
+		Result:       nil,
+		Settlement:   nil,
+		Status:       "",
+		Subagent:     nil,
+		Subject:      nil,
+		Text:         nil,
+		ToolArgs:     entry.ToolArgs,
+		ToolName:     nil,
+		ToolServer:   nil,
+		ToolState:    nil,
+		TurnNumber:   entry.TurnNumber,
+		Workflow:     nil,
+		WorkflowCall: nil,
+	}
 }
 
 func viewerLinks(

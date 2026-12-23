@@ -13,6 +13,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
@@ -38,8 +39,13 @@ func TestReplayIntervalsMergeTransitively(t *testing.T) {
 			Last:  12,
 		}},
 	}
-	var point SessionPoint
-	point.Cursor = 9
+	point := SessionPoint{
+		Cursor:    9,
+		ID:        "",
+		Seq:       0,
+		CreatedAt: time.Time{},
+		Kind:      "",
+	}
 
 	// Act by building replay units and merging a direct point within the overlap.
 	intervals := buildReplayIntervals(prompts, []SessionPoint{point})
@@ -62,16 +68,8 @@ func TestSessionCutKeepsEqualCursorSlots(t *testing.T) {
 	t.Parallel()
 	// Arrange two visible entries at one cursor and one at its neighboring cursor.
 	entry := fileEntry(transcript.Answer, "text", nil)
-	first := sessionWindowRow{
-		activity: web.SessionActivity{},
-		entry:    mo.Some(entry),
-		point:    mo.None[SessionPoint](),
-	}
-	first.activity.Cursor = 10
-	second := first
-	second.activity.Slot = 1
-	neighbor := first
-	neighbor.activity.Cursor = 11
+	first := cutEntry(10, 0, entry)
+	second := cutEntry(10, 1, entry)
 
 	// Act by taking one visible item before or after the group.
 	for _, forward := range []bool{true, false} {
@@ -82,18 +80,76 @@ func TestSessionCutKeepsEqualCursorSlots(t *testing.T) {
 			keep:   0,
 			limit:  1,
 		}
+		neighborCursor := int64(11)
 		if forward {
 			require.False(t, cut.add(&first))
 			require.False(t, cut.add(&second))
 		} else {
-			neighbor.activity.Cursor = 9
+			neighborCursor = 9
 			require.False(t, cut.add(&second))
 			require.False(t, cut.add(&first))
 		}
+		neighbor := cutEntry(neighborCursor, 0, entry)
 		require.True(t, cut.add(&neighbor))
 
 		// Assert the lookahead is not returned and the selected slots stay chronological.
 		require.Equal(t, []sessionWindowRow{first, second}, finishSessionCut(cut.rows[:cut.keep], forward))
+	}
+}
+
+// cutEntry makes a visible transcript row at a specified cursor and slot.
+func cutEntry(cursor int64, slot int, entry transcript.Entry) sessionWindowRow {
+	return sessionWindowRow{
+		activity: web.SessionActivity{
+			Cursor:          cursor,
+			Slot:            slot,
+			Seq:             0,
+			PromptNumber:    0,
+			CreatedAt:       time.Time{},
+			Kind:            "",
+			Entry:           mo.None[web.TranscriptEntry](),
+			ChildSettlement: mo.None[web.ChildSettlement](),
+			Action:          mo.None[web.SessionAction](),
+			Outcome:         mo.None[execution.Outcome](),
+			StoppedBy:       mo.None[string](),
+		},
+		entry: mo.Some(entry),
+		point: mo.None[SessionPoint](),
+	}
+}
+
+// sessionPageEvent constructs one event for the first prompt of the fixture session.
+func sessionPageEvent(
+	seq int64, kind execution.EventKind, createdAt time.Time, prompt, detail mo.Option[string],
+) execution.HistoryEvent {
+	return execution.HistoryEvent{
+		SessionID:    "sess",
+		Seq:          seq,
+		PromptNumber: 1,
+		Kind:         kind,
+		CreatedAt:    createdAt,
+		Facts: execution.HistoryFacts{
+			StoppedBy:        mo.None[string](),
+			BackendID:        mo.None[string](),
+			Prompt:           prompt,
+			OutputKind:       mo.None[execution.OutputKind](),
+			Text:             mo.None[string](),
+			ToolName:         mo.None[string](),
+			ToolServer:       mo.None[string](),
+			ToolOutput:       mo.None[string](),
+			ToolCallID:       mo.None[string](),
+			ToolSubject:      mo.None[string](),
+			ToolArgs:         nil,
+			Failed:           mo.None[bool](),
+			Outcome:          mo.None[execution.Outcome](),
+			Response:         mo.None[string](),
+			Failure:          mo.None[execution.HistoryFailure](),
+			Detail:           detail,
+			PaneScreen:       mo.None[string](),
+			HandlerID:        mo.None[string](),
+			InstalledVersion: mo.None[string](),
+			Workflow:         mo.None[workflow.Event](),
+		},
 	}
 }
 
@@ -103,34 +159,23 @@ func TestSessionPagePreservesNonRoutineSuspensionDiagnostic(t *testing.T) {
 	// Arrange one prior visible answer, one routine stop suspension, and one fault-bearing suspension at the tail.
 	const faultDetail = "stop: independent interrupt fault!"
 	now := time.Unix(1_700_000_000, 0).UTC()
-	var promptEvent, routineStop, faultStop execution.HistoryEvent
-	promptEvent.SessionID = "sess"
-	promptEvent.Seq = 1
-	promptEvent.PromptNumber = 1
-	promptEvent.Kind = execution.TurnAccepted
-	promptEvent.Facts.Prompt = mo.Some("prompt")
-	promptEvent.CreatedAt = now
-	routineStop.SessionID = "sess"
-	routineStop.Seq = 2
-	routineStop.PromptNumber = 1
-	routineStop.Kind = execution.SessionSuspended
-	routineStop.Facts.Detail = mo.Some("stop")
-	routineStop.CreatedAt = now.Add(time.Second)
-	faultStop.SessionID = "sess"
-	faultStop.Seq = 3
-	faultStop.PromptNumber = 1
-	faultStop.Kind = execution.SessionSuspended
-	faultStop.Facts.Detail = mo.Some(faultDetail)
-	faultStop.CreatedAt = now.Add(2 * time.Second)
-	events := []execution.HistoryEvent{promptEvent, routineStop, faultStop}
+	noText := mo.None[string]()
+	events := []execution.HistoryEvent{
+		sessionPageEvent(1, execution.TurnAccepted, now, mo.Some("prompt"), noText),
+		sessionPageEvent(2, execution.SessionSuspended, now.Add(time.Second), noText, mo.Some("stop")),
+		sessionPageEvent(3, execution.SessionSuspended, now.Add(2*time.Second), noText, mo.Some(faultDetail)),
+	}
 	positions := map[int64]SessionPosition{
 		1: {Cursor: 10, Settlement: mo.None[execution.Outcome]()},
 		2: {Cursor: 11, Settlement: mo.None[execution.Outcome]()},
 		3: {Cursor: 12, Settlement: mo.None[execution.Outcome]()},
 	}
-	var window SessionWindow
-	window.Prompts = []PromptSpan{
-		{
+	window := SessionWindow{
+		Record:     SessionRecord{},
+		Cursor:     0,
+		ActiveTurn: mo.None[int64](),
+		Roles:      nil,
+		Prompts: []PromptSpan{{
 			Prompt: 1,
 			First:  1,
 			Last:   3,
@@ -138,7 +183,8 @@ func TestSessionPagePreservesNonRoutineSuspensionDiagnostic(t *testing.T) {
 				First: 10,
 				Last:  12,
 			},
-		},
+		}},
+		Points: nil,
 	}
 	cases := []struct {
 		name       string

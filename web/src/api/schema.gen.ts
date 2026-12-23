@@ -1859,6 +1859,8 @@ export interface components {
             project: components["schemas"]["WebTaskProject"];
             /** @enum {string} */
             status: "external" | "created" | "working" | "failed" | "finished";
+            /** @description Recorded managed chat outcome, independent of status grouping. */
+            outcome?: components["schemas"]["WebSessionOutcome"];
             active_count: number;
             /**
              * Format: date-time

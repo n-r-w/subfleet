@@ -5,6 +5,7 @@ package webmonitor
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
@@ -12,7 +13,9 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
 // TestTaskWindowGrantsOnlyEmittedItems restricts file grant issuance to selected arguments and messages.
@@ -24,8 +27,29 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 	read := NewMockSessionReadSnapshot(ctrl)
 	source := NewMockSessionSource(ctrl)
 	grants := NewMockFileGrantIssuer(ctrl)
-	var record TaskRecord
-	record.Task.ID = "task"
+	record := TaskRecord{
+		Task: TaskRow{
+			ArchivedAt:       mo.None[time.Time](),
+			Waiting:          false,
+			Chat:             mo.None[chat.State](),
+			ID:               "task",
+			Configuration:    mo.None[string](),
+			Title:            mo.None[string](),
+			Registered:       false,
+			CWD:              "",
+			PhysicalCWD:      "",
+			GitCommonDir:     "",
+			Initiator:        "",
+			Description:      "",
+			ActiveCount:      0,
+			CreatedAt:        time.Time{},
+			LatestActivityAt: time.Time{},
+			Cursor:           0,
+			Workflow:         mo.None[RunRow](),
+		},
+		Sessions:  nil,
+		Workflows: nil,
+	}
 	repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, call func(SessionReadSnapshot) error) error { return call(read) },
 	)
@@ -172,20 +196,51 @@ func TestTaskWindowExcludesInternalLifecycleRows(t *testing.T) {
 
 // lifecycleActivity represents one internal lifecycle row on the task timeline.
 func lifecycleActivity(cursor int64, kind execution.EventKind) ActivityRow {
-	var row ActivityRow
-	row.Cursor = cursor
-	row.Kind = kind
-	return row
+	return taskWindowActivity(cursor, kind, "", mo.None[chat.Item]())
 }
 
 // fileActivity represents one complete standalone answer in the task projection test.
 func fileActivity(cursor int64, text string) ActivityRow {
-	var row ActivityRow
-	var fact chat.Item
-	fact.Text = text
-	row.Cursor = cursor
-	row.Kind = execution.EventKind(execution.Text)
-	row.ManagedCWD = "/app"
-	row.Chat = mo.Some(fact)
-	return row
+	fact := chat.Item{
+		InterruptedAnswerID: mo.None[string](),
+		ToolID:              "",
+		ToolSubject:         "",
+		ToolServer:          "",
+		ToolOutput:          "",
+		ToolArgs:            nil,
+		ToolFailed:          false,
+		Images:              nil,
+		MessageID:           0,
+		AttemptID:           0,
+		ID:                  "",
+		Text:                text,
+		CallID:              "",
+		Tool:                "",
+		TargetID:            "",
+		Diagnostic:          "",
+		Delivery:            "",
+		Delta:               false,
+	}
+	return taskWindowActivity(cursor, execution.EventKind(execution.Text), "/app", mo.Some(fact))
+}
+
+// taskWindowActivity constructs one timeline row without related journal or session facts.
+func taskWindowActivity(cursor int64, kind execution.EventKind, cwd string, item mo.Option[chat.Item]) ActivityRow {
+	return ActivityRow{
+		ChildSettlement: mo.None[ChildSettlement](),
+		ManagedCWD:      cwd,
+		AttemptID:       0,
+		Action:          mo.None[delegation.Action](),
+		Seq:             mo.None[int64](),
+		Chat:            item,
+		Cursor:          cursor,
+		CreatedAt:       time.Time{},
+		CompletedAt:     mo.None[time.Time](),
+		Kind:            kind,
+		SessionID:       mo.None[string](),
+		PromptNumber:    mo.None[int64](),
+		Outcome:         mo.None[execution.Outcome](),
+		StoppedBy:       mo.None[string](),
+		Workflow:        mo.None[workflow.Event](),
+	}
 }

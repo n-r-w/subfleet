@@ -18,7 +18,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 )
 
-// TestTaskOrdering separates stable sidebar sections from the live feed.
+// TestTaskOrdering keeps navigation grouping independent of recorded chat outcomes.
 func TestTaskOrdering(t *testing.T) {
 	t.Parallel()
 	// Arrange an older working chat with newer activity, ties, and an unknown project.
@@ -26,14 +26,20 @@ func TestTaskOrdering(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
+	outcomes := map[string]mo.Option[execution.Outcome]{
+		"e": mo.Some(execution.Stopped),
+		"g": mo.Some(execution.Failed),
+		"h": mo.Some(execution.Completed),
+	}
 	rows := []TaskRow{
-		navigationRow("a", "/alpha", chat.Working, 1, 9),
-		navigationRow("b", "/alpha", chat.Working, 2, 8),
-		navigationRow("c", "/alpha", chat.Working, 2, 8),
-		navigationRow("d", "", "external", 3, 7),
-		navigationRow("e", "/Zeta", "finished", 4, 6),
-		navigationRow("f", "/Zeta", "created", 5, 5),
-		navigationRow("g", "/Zeta", chat.Failed, 4, 4),
+		navigationRow("a", "/alpha", chat.Working, 1, 9, outcomes["a"]),
+		navigationRow("b", "/alpha", chat.Working, 2, 8, outcomes["b"]),
+		navigationRow("c", "/alpha", chat.Working, 2, 8, outcomes["c"]),
+		navigationRow("d", "", "external", 3, 7, outcomes["d"]),
+		navigationRow("e", "/Zeta", chat.Ready, 4, 6, outcomes["e"]),
+		navigationRow("f", "/Zeta", "created", 5, 5, outcomes["f"]),
+		navigationRow("g", "/Zeta", chat.Failed, 4, 4, outcomes["g"]),
+		navigationRow("h", "/Zeta", chat.Ready, 3, 3, outcomes["h"]),
 	}
 	for _, tc := range []struct {
 		grouping    web.Grouping
@@ -41,17 +47,17 @@ func TestTaskOrdering(t *testing.T) {
 	}{
 		{
 			grouping: web.GroupProject,
-			ids:      []string{"c", "b", "a", "f", "g", "e", "d"},
+			ids:      []string{"c", "b", "a", "f", "g", "e", "h", "d"},
 			groups:   []string{"alpha", "Zeta", "Unknown project"},
 		},
 		{
 			grouping: web.GroupActivity,
-			ids:      []string{"c", "b", "a", "g", "f", "e", "d"},
+			ids:      []string{"c", "b", "a", "g", "f", "e", "h", "d"},
 			groups:   []string{"working", "failed", "created", "finished", "external"},
 		},
 		{
 			grouping: web.GroupFeed,
-			ids:      []string{"a", "c", "b", "d", "e", "f", "g"},
+			ids:      []string{"a", "c", "b", "d", "e", "f", "g", "h"},
 			groups:   []string{"feed"},
 		},
 	} {
@@ -69,11 +75,15 @@ func TestTaskOrdering(t *testing.T) {
 			Limit:          len(rows),
 			Offset:         0,
 		})
-		// Assert the section sequence and descending ID tie breaks in each view.
+		// Assert the section sequence, tie breaks, and unchanged recorded outcomes in each view.
 		require.NoError(t, err)
 		var ids, groups []string
 		for _, card := range page.Tasks {
 			ids = append(ids, card.ID)
+			require.Equal(t, outcomes[card.ID], card.Outcome, card.ID)
+			if tc.grouping == web.GroupActivity {
+				require.Equal(t, card.Status, card.GroupKey)
+			}
 			for _, row := range rows {
 				if row.ID == card.ID {
 					require.Equal(t, row.CreatedAt, card.CreatedAt)
@@ -105,10 +115,11 @@ func TestArchiveSearchHint(t *testing.T) {
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
 	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
+	noOutcome := mo.None[execution.Outcome]()
 	rows := []TaskRow{
-		navigationRow("a", "/active", chat.Ready, 3, 5),
-		navigationRow("b", "/archive", "external", 2, 4),
-		navigationRow("c", "/older", chat.Ready, 1, 3),
+		navigationRow("a", "/active", chat.Ready, 3, 5, noOutcome),
+		navigationRow("b", "/archive", "external", 2, 4, noOutcome),
+		navigationRow("c", "/older", chat.Ready, 1, 3, noOutcome),
 	}
 	rows[1].ArchivedAt, rows[2].ArchivedAt = mo.Some(time.UnixMilli(7)), mo.Some(time.UnixMilli(6))
 	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(slices.Clone(rows), nil)
@@ -199,8 +210,10 @@ func TestManagedSetupProjection(t *testing.T) {
 	require.JSONEq(t, raw, item.Text)
 }
 
-// navigationRow supplies a minimal task record with independently controlled ordering timestamps.
-func navigationRow(id, path, status string, created, latest int64) TaskRow {
+// navigationRow supplies a task record with independently controlled timestamps and chat outcome.
+func navigationRow(
+	id, path, status string, created, latest int64, outcome mo.Option[execution.Outcome],
+) TaskRow {
 	managed := status != "external"
 	state := chat.State{
 		Stopping:   false,
@@ -209,7 +222,7 @@ func navigationRow(id, path, status string, created, latest int64) TaskRow {
 		Version:    execution.Version{},
 		Status:     status,
 		Delivery:   "",
-		Outcome:    mo.TupleToOption(execution.Completed, status == "finished"),
+		Outcome:    outcome,
 		Diagnostic: "",
 		Blocked:    false,
 		Controls:   chat.Controls{},

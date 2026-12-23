@@ -65,7 +65,7 @@ func TestServiceDelegation(t *testing.T) {
 			return call.Tool == delegation.Start || call.Tool == delegation.Send
 		})).Times(2)
 		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), Invocation{
-			Tool:     "subagent_stop",
+			Tool:     delegation.Stop,
 			LocalIDs: []string{"local-1"},
 			Timeout:  0,
 		})

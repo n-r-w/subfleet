@@ -2201,17 +2201,20 @@ type WebTask struct {
 	Configuration *string    `json:"configuration,omitempty"`
 
 	// CreatedAt When the chat or standalone workflow run was created.
-	CreatedAt        time.Time      `json:"created_at"`
-	Cwd              *string        `json:"cwd,omitempty"`
-	Id               string         `json:"id"`
-	Initiator        *string        `json:"initiator,omitempty"`
-	Kind             WebTaskKind    `json:"kind"`
-	LatestActivityAt time.Time      `json:"latest_activity_at"`
-	Origin           WebTaskOrigin  `json:"origin"`
-	PhysicalCwd      *string        `json:"physical_cwd,omitempty"`
-	Project          WebTaskProject `json:"project"`
-	Status           WebTaskStatus  `json:"status"`
-	Title            string         `json:"title"`
+	CreatedAt        time.Time     `json:"created_at"`
+	Cwd              *string       `json:"cwd,omitempty"`
+	Id               string        `json:"id"`
+	Initiator        *string       `json:"initiator,omitempty"`
+	Kind             WebTaskKind   `json:"kind"`
+	LatestActivityAt time.Time     `json:"latest_activity_at"`
+	Origin           WebTaskOrigin `json:"origin"`
+
+	// Outcome Recorded managed chat outcome, independent of status grouping.
+	Outcome     *WebSessionOutcome `json:"outcome,omitempty"`
+	PhysicalCwd *string            `json:"physical_cwd,omitempty"`
+	Project     WebTaskProject     `json:"project"`
+	Status      WebTaskStatus      `json:"status"`
+	Title       string             `json:"title"`
 
 	// Waiting An outstanding wait by this task's current turn, independent of active_count.
 	Waiting  bool             `json:"waiting"`

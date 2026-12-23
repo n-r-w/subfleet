@@ -18,6 +18,7 @@ type webSchema struct {
 	Maximum              *int                 `yaml:"maximum"`
 	Format               string               `yaml:"format"`
 	Ref                  string               `yaml:"$ref"`
+	AllOf                []webSchema          `yaml:"allOf"`
 	Required             []string             `yaml:"required"`
 	Enum                 []string             `yaml:"enum"`
 	EnumNames            []string             `yaml:"x-enum-varnames"`
@@ -86,8 +87,20 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	// Act by decoding the embedded OpenAPI specification.
 	require.NoError(t, yaml.Unmarshal(historySpec, &contract))
 
-	// Assert entity creation is required and elapsed operations expose optional date-time endpoints.
+	// Assert a task's optional outcome does not change its required grouping status.
 	task := contract.Components.Schemas["WebTask"]
+	require.NotContains(t, task.Required, "outcome")
+	outcome := task.Properties["outcome"]
+	require.Len(t, outcome.AllOf, 1)
+	require.Equal(t, "#/components/schemas/WebSessionOutcome", outcome.AllOf[0].Ref)
+	require.Contains(t, task.Required, "status")
+	require.ElementsMatch(
+		t,
+		[]string{"external", "created", "working", "failed", "finished"},
+		task.Properties["status"].Enum,
+	)
+
+	// Assert entity creation is required and elapsed operations expose optional date-time endpoints.
 	require.Contains(t, task.Required, "created_at")
 	require.Equal(t, "date-time", task.Properties["created_at"].Format)
 	for model, field := range map[string]string{

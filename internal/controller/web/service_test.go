@@ -501,6 +501,56 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	require.False(t, hasSecondWaitResp, "absent wait result response must be omitted")
 }
 
+// TestTaskWireOutcome preserves managed outcomes without changing status or adding an external outcome.
+func TestTaskWireOutcome(t *testing.T) {
+	t.Parallel()
+	// Arrange task headers whose grouping status is independent of the recorded outcome.
+	for _, tc := range []struct {
+		kind    TaskKind
+		status  string
+		outcome mo.Option[execution.Outcome]
+	}{
+		{kind: TaskManaged, status: "finished", outcome: mo.Some(execution.Stopped)},
+		{kind: TaskManaged, status: "finished", outcome: mo.Some(execution.Completed)},
+		{kind: TaskManaged, status: "failed", outcome: mo.Some(execution.Failed)},
+		{kind: TaskExternal, status: "external", outcome: mo.None[execution.Outcome]()},
+	} {
+		task := Task{
+			ArchivedAt:       mo.None[time.Time](),
+			Waiting:          false,
+			ID:               "task",
+			Title:            "Task",
+			Status:           tc.status,
+			Outcome:          tc.outcome,
+			Origin:           "unknown",
+			Kind:             tc.kind,
+			Configuration:    mo.None[string](),
+			Initiator:        mo.None[string](),
+			CWD:              mo.None[string](),
+			PhysicalCWD:      mo.None[string](),
+			Project:          TaskProject{},
+			ActiveCount:      0,
+			CreatedAt:        time.Time{},
+			LatestActivityAt: time.Time{},
+			Workflow:         mo.None[TaskWorkflow](),
+		}
+
+		// Act by mapping and encoding the shared task header.
+		encoded, err := json.Marshal(mapTask(&task))
+		require.NoError(t, err)
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(encoded, &body))
+
+		// Assert terminal values are preserved verbatim and absence means no key, not null.
+		require.Equal(t, tc.status, body["status"])
+		if outcome, ok := tc.outcome.Get(); ok {
+			require.Equal(t, string(outcome), body["outcome"])
+		} else {
+			require.NotContains(t, body, "outcome")
+		}
+	}
+}
+
 // TestTimelineParametersRejectInvalidBounds verifies both HTTP detail routes share strict cursor validation.
 func TestTimelineParametersRejectInvalidBounds(t *testing.T) {
 	t.Parallel()

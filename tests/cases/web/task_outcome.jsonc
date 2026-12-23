@@ -1,0 +1,29 @@
+{
+  "name": "Task cards report persisted managed outcomes without changing activity grouping",
+  "steps": [
+    // Arrange two finished chats, one failed chat, and an external workflow root.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"catalog"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"seed","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,last_local_seq) VALUES('stopped-chat','stop-owner',3000,0),('completed-chat','complete-owner',2000,0),('failed-chat','failed-owner',1000,0); INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('stopped-chat','Review'),('completed-chat','Review'),('failed-chat','Review'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('stopped-chat','{}',1,1,'ready'),('completed-chat','{}',1,1,'ready'),('failed-chat','{}',1,1,'failed'); INSERT INTO managed_attempts(owner,id,delivery,outcome) VALUES('stopped-chat',1,'acknowledged','stopped'),('completed-chat',1,'acknowledged','completed'),('failed-chat',1,'acknowledged','failed'); INSERT INTO workflow_runs(id,workflow_id,initiator,cwd,physical_cwd,definition_json,route_json,visited_json,stage_id,revision,status,created_at_ms,updated_at_ms) VALUES('external','review','orchestrator','/example','/example','{}','[]','{}','plan',1,'active',4000,4000); COMMIT;"}},
+    // Act by reading the grouped list and the stopped task directly.
+    {"id":"list","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks","raw_query":"grouping=activity"}},
+    {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/stopped-chat"}},
+    // Assert the shared task header agrees with the detail response.
+    {"id":"check-detail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response.body.task}}","expected":"{{steps.list.response.body.tasks.1.task}}"}}
+  ],
+  // Assert completed and stopped share their existing group, and only managed outcomes are reported.
+  "assert": {
+    "code":"OK",
+    "response_from_step":"list",
+    "response_mode":"partial",
+    "response":{"status":200,"body":{
+      "groups":[{"key":"failed","count":1},{"key":"finished","count":2},{"key":"external","count":1}],
+      "tasks":[
+        {"group_key":"failed","task":{"id":"failed-chat","status":"failed","outcome":"failed"}},
+        {"group_key":"finished","task":{"id":"stopped-chat","status":"finished","outcome":"stopped"}},
+        {"group_key":"finished","task":{"id":"completed-chat","status":"finished","outcome":"completed"}},
+        {"group_key":"external","task":{"id":"external","status":"external","outcome":{"$absent":true}}}
+      ]
+    }}
+  }
+}

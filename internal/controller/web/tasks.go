@@ -147,6 +147,7 @@ func mapTask(task *Task) webapi.WebTask {
 		Kind:             webapi.WebTaskKind(task.Kind),
 		Title:            task.Title,
 		Status:           webapi.WebTaskStatus(task.Status),
+		Outcome:          mapOutcome(task.Outcome),
 		Configuration:    task.Configuration.ToPointer(),
 		Initiator:        task.Initiator.ToPointer(),
 		Origin:           webapi.WebTaskOrigin(task.Origin),

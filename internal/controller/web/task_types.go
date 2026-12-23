@@ -107,6 +107,8 @@ type Task struct {
 	Title string
 	// Status is the aggregated task status string.
 	Status string
+	// Outcome holds the recorded managed chat outcome, independently of status grouping.
+	Outcome mo.Option[execution.Outcome]
 	// Origin describes how the task was created or discovered.
 	Origin string
 	// Kind distinguishes managed tasks from external tasks.

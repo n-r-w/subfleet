@@ -177,10 +177,16 @@ func (s *readSnapshot) ReadCorrelationActions(
 			actions = append(actions, action)
 		}
 		if localID, ok := local.Get(); ok {
-			var target delegation.Target
-			target.LocalID = localID
 			last := &actions[len(actions)-1]
-			last.Targets = append(last.Targets, target)
+			last.Targets = append(last.Targets, delegation.Target{
+				LocalID:    localID,
+				SessionID:  mo.None[string](),
+				Attempt:    mo.None[int64](),
+				Outcome:    mo.None[execution.Outcome](),
+				Inactive:   false,
+				StoppedBy:  mo.None[string](),
+				Diagnostic: mo.None[string](),
+			})
 		}
 	}
 	return actions, rows.Err()

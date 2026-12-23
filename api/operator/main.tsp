@@ -730,6 +730,8 @@ model WebTask {
   physical_cwd?: string;
   project: WebTaskProject;
   status: "external" | "created" | "working" | "failed" | "finished";
+  /** Recorded managed chat outcome, independent of status grouping. */
+  outcome?: WebSessionOutcome;
   active_count: integer;
   /** When the chat or standalone workflow run was created. */
   created_at: utcDateTime;

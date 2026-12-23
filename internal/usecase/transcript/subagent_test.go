@@ -430,11 +430,30 @@ func TestVerifiedStopMatchesOnlyItsTarget(t *testing.T) {
 	t.Parallel()
 	// Arrange a verified invocation and two native stop observations using caller-local identities.
 	var p Projector
-	var action delegation.Action
-	action.Tool = delegation.Stop
-	action.CallerPrompt = mo.Some(int64(1))
-	action.TargetLocalID = mo.Some("second")
-	p.SetVerifiedActions([]delegation.Action{action})
+	p.SetVerifiedActions([]delegation.Action{{
+		ID:              "",
+		Owner:           "",
+		Tool:            delegation.Stop,
+		CallerSessionID: mo.None[string](),
+		CallerAttempt:   mo.None[int64](),
+		CallerPrompt:    mo.Some(int64(1)),
+		Invoked:         0,
+		InvokedAt:       time.Time{},
+		Effect:          mo.None[int64](),
+		Returned:        mo.None[int64](),
+		ReturnedAt:      mo.None[time.Time](),
+		TargetID:        mo.None[string](),
+		TargetLocalID:   mo.Some("second"),
+		TargetAttempt:   mo.None[int64](),
+		TargetPrompt:    mo.None[int64](),
+		TargetSeq:       mo.None[int64](),
+		TargetCursor:    mo.None[int64](),
+		Targets:         nil,
+		Timeout:         0,
+		TimedOut:        mo.None[bool](),
+		Canceled:        false,
+		Diagnostic:      mo.None[string](),
+	}})
 
 	// Act by observing a successful unmatched stop and then the corroborated echo.
 	first := p.Apply(

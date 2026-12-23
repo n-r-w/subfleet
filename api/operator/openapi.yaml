@@ -4725,6 +4725,10 @@ components:
             - working
             - failed
             - finished
+        outcome:
+          allOf:
+            - $ref: '#/components/schemas/WebSessionOutcome'
+          description: Recorded managed chat outcome, independent of status grouping.
         active_count:
           type: integer
         created_at:
