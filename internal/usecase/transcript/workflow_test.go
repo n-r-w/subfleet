@@ -56,7 +56,6 @@ func TestWorkflowMultiPatchSuppressesToolAndAppendsCard(t *testing.T) {
 	foreign := makeToolEvent(2, 1, execution.ToolCall, "workflow_transition", "foreign", "", "", nil, mo.None[bool]())
 	foreign.Facts.ToolServer = mo.Some("other")
 	p.Apply(foreign)
-	reflowBefore := p.ReflowRevision()
 
 	// Act by applying EventWorkflow(EventTransition).
 	res := p.Apply(makeWorkflowEvent(3, 1, workflow.EventTransition))
@@ -74,7 +73,6 @@ func TestWorkflowMultiPatchSuppressesToolAndAppendsCard(t *testing.T) {
 	require.Equal(t, Workflow, res.Patches[1].Entry.Kind)
 	require.Equal(t, StatusInfo, res.Patches[1].Entry.Status)
 	require.False(t, res.Patches[1].Entry.Hidden)
-	require.Greater(t, p.ReflowRevision(), reflowBefore)
 }
 
 // TestVerifiedDelegationReplacementMakesObservationVisible restores a native call when its journal evidence is removed.
@@ -84,10 +82,30 @@ func TestVerifiedDelegationReplacementMakesObservationVisible(t *testing.T) {
 	var p Projector
 	p.Apply(makeToolEvent(1, 1, execution.ToolResult, delegation.Send, "native-send", "", "{}",
 		map[string]any{"session_id": "sf-2"}, mo.Some(false)))
-	var action delegation.Action
-	action.Tool = delegation.Send
-	action.CallerPrompt = mo.Some(int64(1))
-	action.TargetLocalID = mo.Some("sf-2")
+	action := delegation.Action{
+		ID:              "",
+		Owner:           "",
+		Tool:            delegation.Send,
+		CallerSessionID: mo.None[string](),
+		CallerAttempt:   mo.None[int64](),
+		CallerPrompt:    mo.Some(int64(1)),
+		Invoked:         0,
+		InvokedAt:       time.Time{},
+		Effect:          mo.None[int64](),
+		Returned:        mo.None[int64](),
+		ReturnedAt:      mo.None[time.Time](),
+		TargetID:        mo.None[string](),
+		TargetLocalID:   mo.Some("sf-2"),
+		TargetAttempt:   mo.None[int64](),
+		TargetPrompt:    mo.None[int64](),
+		TargetSeq:       mo.None[int64](),
+		TargetCursor:    mo.None[int64](),
+		Targets:         nil,
+		Timeout:         0,
+		TimedOut:        mo.None[bool](),
+		Canceled:        false,
+		Diagnostic:      mo.None[string](),
+	}
 	hidden := p.SetVerifiedActions([]delegation.Action{action})
 	require.Len(t, hidden, 1)
 	require.True(t, hidden[0].Entry.Hidden)

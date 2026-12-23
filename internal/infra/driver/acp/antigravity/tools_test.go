@@ -177,7 +177,7 @@ func TestNormalize(t *testing.T) {
 		Raw: jsontext.Value(`{"title":"Run manage_task","kind":"other"}`),
 	}
 
-	// Act and assert Subject stays empty so watch falls back to summarizing arguments while Tool keeps the tool name.
+	// Act and assert that Tool keeps its name and an empty Subject lets the transcript summarize the arguments.
 	got = normalizeToolCall(otherWithoutSummary)
 	require.Equal(t, "manage_task", got.Tool)
 	require.Empty(t, got.Subject)

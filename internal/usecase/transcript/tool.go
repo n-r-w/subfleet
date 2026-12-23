@@ -63,7 +63,6 @@ func (p *Projector) projectTool(ev *execution.HistoryEvent, text string, settled
 	op := PatchUpdate
 	if update {
 		p.entries[index], p.meta[index] = entry, meta
-		p.markMutated()
 	} else {
 		index = p.appendEntry(entry, meta).Entry.Index
 		op = PatchAppend

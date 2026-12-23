@@ -37,18 +37,16 @@ type toolCallKey struct {
 // Projector projects committed session history events into semantic entries and incremental patches.
 // The zero value is ready for use.
 type Projector struct {
-	verified       mo.Option[map[int64][]delegation.Action] // Journaled actions grouped by caller prompt when enabled.
-	entries        []Entry                                  // Entries in arrival order.
-	meta           []entryMeta                              // Bookkeeping aligned with entries.
-	groups         map[int64][]int                          // Tool and workflow entry indices per prompt.
-	revision       uint64                                   // Counts changes to entries or roles.
-	reflowRevision uint64                                   // Counts in-place edits or learned role changes.
-	answerPrompt   int64                                    // Prompt accumulating streamed answer text.
-	answer         []string                                 // Observed answer chunks for answerPrompt.
-	promptRows     map[int64]int                            // Accepted prompt numbers mapped to entry indices.
-	queued         map[int64]string                         // Prompt text waiting for acceptance or cancellation.
-	calls          map[toolCallKey]int                      // Native call identities mapped to entry indices.
-	subagentRoles  map[string]string                        // Learned child session IDs mapped to role names.
+	verified      mo.Option[map[int64][]delegation.Action] // Journaled actions grouped by caller prompt when enabled.
+	entries       []Entry                                  // Entries in arrival order.
+	meta          []entryMeta                              // Bookkeeping aligned with entries.
+	groups        map[int64][]int                          // Tool and workflow entry indices per prompt.
+	answerPrompt  int64                                    // Prompt accumulating streamed answer text.
+	answer        []string                                 // Observed answer chunks for answerPrompt.
+	promptRows    map[int64]int                            // Accepted prompt numbers mapped to entry indices.
+	queued        map[int64]string                         // Prompt text waiting for acceptance or cancellation.
+	calls         map[toolCallKey]int                      // Native call identities mapped to entry indices.
+	subagentRoles map[string]string                        // Learned child session IDs mapped to role names.
 }
 
 // Entries returns a copy of all projected entries in arrival order.
@@ -60,12 +58,6 @@ func (p *Projector) Entries() []Entry {
 func (p *Projector) SubagentRoles() map[string]string {
 	return maps.Clone(p.subagentRoles)
 }
-
-// Revision increments whenever entries are added or mutated, or when learned subagent roles change.
-func (p *Projector) Revision() uint64 { return p.revision }
-
-// ReflowRevision increments whenever an existing entry or learned subagent role is mutated in place.
-func (p *Projector) ReflowRevision() uint64 { return p.reflowRevision }
 
 // Apply projects one committed session history event and returns the resulting incremental patches.
 func (p *Projector) Apply(ev execution.HistoryEvent) ApplyResult {
@@ -208,7 +200,6 @@ func (p *Projector) stopPrompt(ev *execution.HistoryEvent, detail string) []Patc
 	var patches []Patch
 	if row, ok := p.promptRows[prompt]; ok {
 		p.entries[row].Settlement = SettlementInterrupted
-		p.markMutated()
 		patches = append(patches, Patch{
 			Op:    PatchUpdate,
 			Entry: p.entries[row],
@@ -292,17 +283,10 @@ func (p *Projector) appendEntry(entry Entry, meta entryMeta) Patch {
 		}
 		p.groups[entry.TurnNumber] = append(p.groups[entry.TurnNumber], entry.Index)
 	}
-	p.revision++
 	return Patch{
 		Op:    PatchAppend,
 		Entry: entry,
 	}
-}
-
-// markMutated bumps both revisions when an existing entry or learned subagent role changes in place.
-func (p *Projector) markMutated() {
-	p.revision++
-	p.reflowRevision++
 }
 
 // singlePatch wraps one patch in an ApplyResult with no subagent role changes.

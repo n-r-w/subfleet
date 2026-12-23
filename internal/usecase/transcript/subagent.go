@@ -307,7 +307,6 @@ func (p *Projector) recordSubagentRoles(call *SubagentCall) bool {
 		}
 		if p.subagentRoles[sessionID] != role {
 			p.subagentRoles[sessionID] = role
-			p.markMutated()
 			changed = true
 		}
 	})

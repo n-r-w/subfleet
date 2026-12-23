@@ -89,7 +89,6 @@ func (p *Projector) matchPrompt(prompt int64, skip int) []Patch {
 		entry := &p.entries[i]
 		if entry.Hidden != matched[i] {
 			entry.Hidden = matched[i]
-			p.markMutated()
 			if i != skip {
 				patches = append(patches, Patch{
 					Op:    PatchUpdate,

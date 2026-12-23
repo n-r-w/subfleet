@@ -545,7 +545,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 // TestWebTranscriptRestoresSoleToolOutput preserves Web result content without repurposing the collapsed preview.
 func TestWebTranscriptRestoresSoleToolOutput(t *testing.T) {
 	t.Parallel()
-	// Arrange the shared transcript shape also used by watch: sole output is stored as the preview.
+	// Arrange a transcript entry whose sole tool output is stored as the preview.
 	entry := fileEntry(transcript.Tool, "", nil)
 	entry.Detail = "line one\n  line two"
 	entry.SoleResult = true

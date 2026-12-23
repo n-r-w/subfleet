@@ -111,7 +111,7 @@ func TestSubagentSendAcknowledgement(t *testing.T) {
 	require.Equal(t, "unexpected", rawEntry.Subagent.MustGet().RawResult)
 }
 
-// TestSubagentAll24FieldsAndRoleLearning verifies every SubagentCall field, role learning, and revision bumps.
+// TestSubagentAll24FieldsAndRoleLearning verifies structured subagent fields and role learning.
 func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
 	t.Parallel()
 
@@ -135,7 +135,7 @@ func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
 	require.NotEmpty(t, listCall.RawResult)
 	require.False(t, listOut.RolesChanged)
 
-	// Act 2: canonical subagent_start teaches session_id -> role and bumps revisions.
+	// Act 2: a canonical subagent_start result identifies a session and its role.
 	startArgs := map[string]any{
 		"orchestrator_token": "sfo_hidden",
 		"subagent":           "coder",
@@ -156,18 +156,14 @@ func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
 			mo.None[bool](),
 		),
 	)
-	revBeforeRole := p.Revision()
-	reflowBeforeRole := p.ReflowRevision()
 	startOut := p.Apply(makeToolEvent(
 		4, 1, execution.ToolResult, "subagent_start", "c-start", "",
 		`{"session_id":"sf-child-1"}`,
 		nil, mo.Some(false),
 	))
 
-	// Assert start fields, learned role, RolesChanged, and Revision/ReflowRevision bumps.
+	// Assert the start fields, learned role, and role-change signal.
 	require.True(t, startOut.RolesChanged)
-	require.Greater(t, p.Revision(), revBeforeRole+1)
-	require.Greater(t, p.ReflowRevision(), reflowBeforeRole+1)
 	require.Equal(t, map[string]string{"sf-child-1": "coder"}, p.SubagentRoles())
 
 	startCall, ok := startOut.Patches[0].Entry.Subagent.Get()
@@ -223,7 +219,7 @@ func TestSubagentAll24FieldsAndRoleLearning(t *testing.T) {
 		{ID: "sf-child-2", Outcome: "stopped", StoppedBy: mo.Some("user"), Response: mo.None[string]()},
 	}, waitCall.WaitResults)
 
-	// Act 5: subagent_status teaches a second role and bumps revisions.
+	// Act 5: a subagent_status result identifies a second role.
 	p.Apply(makeToolEvent(8, 1, execution.ToolCall, "subagent_status", "c-status", "", "", nil, mo.None[bool]()))
 	statusOut := p.Apply(makeToolEvent(
 		9,

@@ -62,7 +62,7 @@ func TestProjectorAll21EventKinds(t *testing.T) {
 	var p Projector
 	ts := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 
-	// Act & Assert: internal lifecycle markers emit zero patches and do not bump revisions.
+	// Act & Assert: internal lifecycle markers emit no patches or entries.
 	silentKinds := []execution.EventKind{
 		execution.BackendBound,
 		execution.InputSent,
@@ -77,8 +77,6 @@ func TestProjectorAll21EventKinds(t *testing.T) {
 		require.Empty(t, res.Patches)
 		require.False(t, res.RolesChanged)
 	}
-	require.Equal(t, uint64(0), p.Revision())
-	require.Equal(t, uint64(0), p.ReflowRevision())
 	require.Empty(t, p.Entries())
 
 	// Act & Assert: SessionCreated emits SessionStarted.
@@ -264,9 +262,6 @@ func TestProjectorMultiPatchOutcomeStopped(t *testing.T) {
 	tf.Text = mo.Some("First chunk")
 	p.Apply(makeEvent(2, 1, execution.Output, ts, tf))
 
-	revBefore := p.Revision()
-	reflowBefore := p.ReflowRevision()
-
 	// Act by finishing with OutcomeStopped carrying a distinct final response and an interrupt diagnostic.
 	ff := emptyFacts()
 	ff.Outcome = mo.Some(execution.Stopped)
@@ -294,9 +289,6 @@ func TestProjectorMultiPatchOutcomeStopped(t *testing.T) {
 	require.Equal(t, 3, res.Patches[2].Entry.Index)
 	require.Equal(t, "interrupt timed out", res.Patches[2].Entry.Detail)
 	require.Equal(t, StatusFailure, res.Patches[2].Entry.Status)
-
-	require.Greater(t, p.Revision(), revBefore)
-	require.Greater(t, p.ReflowRevision(), reflowBefore)
 }
 
 // TestProjectorCanceledQueuedPrompt verifies a queued prompt stopped before acceptance emits one canceled Prompt patch.
