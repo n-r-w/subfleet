@@ -58,6 +58,9 @@ const systemEntries = new Set([
   'turn_finished_other',
 ]);
 
+// Turn- and session-level failures render inside bordered failure cards rather than flat diagnostics.
+const failureCardEntries = new Set(['turn_failed', 'lifecycle_failure']);
+
 // A rendered row can wrap a native entry or represent a standalone history record.
 type TranscriptPanel = {
   /** Stable disclosure and scroll-anchor identity. */
@@ -446,10 +449,11 @@ export function TranscriptView({
         ),
         children: null,
       };
-    if (entry && systemEntries.has(entry.kind))
+    if (entry && systemEntries.has(entry.kind)) {
+      const failureCard = failureCardEntries.has(entry.kind) && entry.status === 'failure';
       return {
         key,
-        className: 'sf-entry-panel sf-entry-static',
+        className: `sf-entry-panel sf-entry-static${failureCard ? ' sf-entry-failure-card' : ''}`,
         label: (
           <DiagnosticRow
             text={entryContent(entry)}
@@ -463,14 +467,16 @@ export function TranscriptView({
         ),
         children: null,
       };
+    }
     const verified =
       !entry && action?.tool === 'subagent_wait'
         ? verifiedWait(action, sessions, onSelect)
         : undefined;
     if (!entry && !verified) {
+      const failureCard = !action && row?.outcome === 'failed';
       return {
         key,
-        className: 'sf-entry-panel sf-entry-static',
+        className: `sf-entry-panel sf-entry-static${failureCard ? ' sf-entry-failure-card' : ''}`,
         label: (
           <div data-entry={key}>
             {action ? (
@@ -560,6 +566,8 @@ export function TranscriptView({
                 </span>
               )}
             </>
+          ) : message ? (
+            <span className="sf-entry-tag sf-entry-kind">{entryKindLabel(entry.kind)}</span>
           ) : (
             <Tag color={entryStatusColor(entry.status, entry.kind)} className="sf-entry-tag">
               {entryKindLabel(entry.kind)}

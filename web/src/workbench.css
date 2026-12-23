@@ -509,17 +509,18 @@
 .sf-timeline [data-item-index] {
   padding-block: 3px;
 }
+.sf-timeline [data-item-index]:has(.sf-message-answer) {
+  padding-block: 8px 6px;
+}
 .sf-timeline article:has(> .sf-step) {
   background: transparent;
   border: none;
-  color: var(--sf-text);
+  color: var(--sf-text-secondary);
   padding: 0 8px;
 }
 .sf-step[open] > :not(summary) {
   margin-inline-start: 11px;
   padding-inline-start: 12px;
-}
-.sf-step[open] > :not(summary) {
   border-inline-start: 2px solid var(--sf-border);
   color: var(--sf-text);
 }
@@ -540,7 +541,8 @@
 .sf-timeline article.sf-message-answer {
   background: transparent;
   border: none;
-  padding: 4px 12px;
+  border-inline-start: 2px solid var(--sf-answer-accent);
+  padding: 4px 12px 4px 10px;
 }
 .sf-prompt-main,
 .sf-answer-main {
@@ -641,11 +643,30 @@
 .sf-step.sf-row {
   padding: 3px 4px;
   flex-wrap: nowrap;
+  color: var(--sf-text-secondary);
 }
 .sf-step > summary.sf-row {
   flex-wrap: nowrap;
   padding: 3px 4px;
   border-radius: 5px;
+  color: var(--sf-text-secondary);
+}
+.sf-step.sf-row > .sf-step-preview,
+.sf-step > summary.sf-row > .sf-step-preview {
+  color: var(--sf-text-muted);
+}
+.sf-step[open] summary .sf-step-preview {
+  display: none;
+}
+.sf-step.sf-row
+  > [data-entity]:where(:not([data-call-state="pending"], [data-call-state="failed"])),
+.sf-row.sf-target-heading
+  > [data-entity]:where(:not([data-call-state="pending"], [data-call-state="failed"])),
+.sf-step
+  > summary.sf-row
+  > [data-entity]:where(:not([data-call-state="pending"], [data-call-state="failed"])) {
+  opacity: 0.78;
+  transition: opacity 120ms ease;
 }
 .sf-step > summary.sf-row > .sf-chevron {
   order: 1;
@@ -655,17 +676,30 @@
     transform 120ms ease,
     opacity 120ms ease;
 }
-.sf-step > summary.sf-row:hover > .sf-chevron {
+.sf-step > summary.sf-row:is(:hover, :focus-visible) > .sf-chevron {
   opacity: 1;
 }
 .sf-wait-step > summary.sf-row {
   white-space: nowrap;
 }
-.sf-step > summary.sf-row:hover {
-  background: var(--sf-surface-hover);
+.sf-step.sf-row:hover {
+  color: var(--sf-text);
 }
-.sf-step[open] summary .sf-step-preview {
-  display: none;
+.sf-step > summary.sf-row:is(:hover, :focus-visible) {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text);
+}
+.sf-step.sf-row:hover > .sf-step-preview:not(.sf-tool-preview, .sf-workflow-call-preview),
+.sf-step
+  > summary.sf-row:is(:hover, :focus-visible)
+  > .sf-step-preview:not(.sf-tool-preview, .sf-workflow-call-preview) {
+  color: var(--sf-text);
+}
+.sf-step.sf-row:hover > [data-entity],
+.sf-row.sf-target-heading:hover > [data-entity],
+.sf-row.sf-target-heading:has(:focus-visible) > [data-entity],
+.sf-step > summary.sf-row:is(:hover, :focus-visible) > [data-entity] {
+  opacity: 1;
 }
 .sf-wait-step > summary > :is(b, .sf-op-timing) {
   flex: none;
@@ -998,15 +1032,11 @@ body .ant-popover.ant-popconfirm {
 [data-subtle="true"] {
   color: var(--sf-text-muted);
 }
-.sf-step > summary.sf-stream-summary {
-  padding-inline: 0;
-}
 .sf-stream-summary > svg,
 .sf-entry-header-left > svg {
   flex: none;
 }
-.sf-tool-preview,
-.sf-event-verb {
+.sf-tool-preview {
   color: var(--sf-text-muted);
 }
 .sf-event-verb,
@@ -1017,11 +1047,34 @@ body .ant-popover.ant-popconfirm {
 .sf-row.sf-target-heading {
   flex-wrap: nowrap;
   gap: 6px;
+  padding: 3px 4px;
+  color: var(--sf-text-secondary);
+}
+.sf-row.sf-target-heading:hover,
+.sf-row.sf-target-heading:has(:focus-visible) {
+  color: var(--sf-text);
 }
 .sf-target-heading > .sf-priority-primary {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Match peer step tones at rest; highlight the whole clickable target uniformly on hover or focus. */
+.sf-target-heading .sf-target-link {
+  color: inherit;
+  transition: color 120ms ease;
+}
+.sf-target-description {
+  color: var(--sf-text-muted);
+  transition: color 120ms ease;
+}
+.sf-target-heading .sf-target-link:is(:hover, :focus-visible) {
+  color: var(--sf-hl-value);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sf-target-heading .sf-target-link:is(:hover, :focus-visible) .sf-target-description {
+  color: inherit;
 }
 .sf-target-event .sf-event-note {
   margin-inline-start: auto;
@@ -1039,6 +1092,7 @@ body .ant-popover.ant-popconfirm {
 }
 .sf-target-body {
   margin: 4px 0 6px 22px;
+  color: var(--sf-text);
 }
 .sf-target-body:not([hidden]),
 .sf-tool-arguments {

@@ -1623,4 +1623,126 @@ describe('TranscriptView folding and auto-follow', () => {
     // Assert user upward input canceled the tail jump.
     expect(scroller.scrollTop).toBe(170);
   });
+
+  // Prompt and Answer rows use quiet borderless kind labels while keeping collapsible headers and settlement tags.
+  it('renders quiet borderless Prompt and Answer labels that stay collapsible while keeping settlement warning tags', async () => {
+    // Arrange a prompt and a settled answer entry with a warning settlement badge.
+    const promptEntry = makeEntry(0, {
+      kind: 'prompt',
+      text: 'Inspect CSP policy for HTML preview.',
+    });
+    const answerEntry = makeEntry(1, {
+      kind: 'answer',
+      status: 'assistant',
+      text: 'Configured inside files.go response headers.',
+      settlement: 'interrupted',
+    });
+
+    // Act render the transcript with both conversation entries expanded by default.
+    render(
+      <TranscriptView
+        sessionId="sf-quiet-labels"
+        entries={[promptEntry, answerEntry]}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert Prompt and Answer use quiet borderless text labels while the settlement stays a warning tag pill.
+    const promptLabel = await screen.findByText('Prompt', { selector: '.sf-entry-tag' });
+    const answerLabel = await screen.findByText('Answer', { selector: '.sf-entry-tag' });
+    const settlementTag = screen.getByText('interrupted', { selector: '.sf-entry-tag' });
+    expect(promptLabel).not.toHaveClass('ant-tag');
+    expect(answerLabel).not.toHaveClass('ant-tag');
+    expect(settlementTag).toHaveClass('ant-tag');
+
+    // Act collapse both Prompt and Answer headers via their disclosure toggles.
+    const promptToggle = await screen.findByRole('button', { name: /^Prompt/ });
+    const answerToggle = await screen.findByRole('button', { name: /^Answer/ });
+    expect(promptToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(answerToggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(promptToggle);
+    fireEvent.click(answerToggle);
+
+    // Assert both headers collapse cleanly and expose their single-line preview text.
+    expect(promptToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(answerToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(promptToggle).getByText('Inspect CSP policy for HTML preview.')).toBeVisible();
+    expect(
+      within(answerToggle).getByText(/Configured inside files\.go response headers\./),
+    ).toBeVisible();
+  });
+
+  // Turn and session failures use failure-card wrappers while failed calls and failed answers do not.
+  it('applies failure cards only to turn and session failures while keeping error details expandable', async () => {
+    // Arrange turn_failed, lifecycle_failure, a history-only failed row, a failed tool, and a failed answer.
+    const entries: TranscriptEntry[] = [
+      makeEntry(1, {
+        kind: 'turn_failed',
+        status: 'failure',
+        text: 'Turn execution aborted',
+      }),
+      makeEntry(2, {
+        kind: 'lifecycle_failure',
+        status: 'failure',
+        text: 'Backend process crashed',
+      }),
+      makeEntry(4, {
+        kind: 'tool',
+        status: 'failure',
+        tool_name: 'execute',
+        tool_state: 'failed',
+        result: 'exit status 1',
+      }),
+      makeEntry(5, {
+        kind: 'answer',
+        status: 'failure',
+        text: 'Partial failed answer',
+      }),
+    ];
+    const history: NonNullable<React.ComponentProps<typeof TranscriptView>['history']> = [
+      {
+        cursor: 3,
+        seq: 3,
+        prompt_number: 2,
+        created_at: '2026-12-17T08:02:00Z',
+        kind: 'turn_finished',
+        outcome: 'failed',
+        slot: 0,
+      },
+    ];
+
+    // Act render the mixed failure rows in the transcript.
+    render(
+      <TranscriptView
+        sessionId="sf-failure-cards"
+        entries={entries}
+        history={history}
+        subagentRoles={{}}
+      />,
+    );
+
+    // Assert only turn/session failures get failure-card framing while tool and answer failures stay outside cards.
+    const turnFailed = await screen.findByTitle('Turn execution aborted');
+    const lifecycleFailed = await screen.findByTitle('Backend process crashed');
+    const historyFailed = await screen.findByTitle('failed');
+    const toolFailed = await screen.findByText('execute');
+    const answerFailed = await screen.findByText('Partial failed answer');
+
+    expect(turnFailed.closest('.sf-entry-panel')).toHaveClass('sf-entry-failure-card');
+    expect(lifecycleFailed.closest('.sf-entry-panel')).toHaveClass('sf-entry-failure-card');
+    expect(historyFailed.closest('.sf-entry-panel')).toHaveClass('sf-entry-failure-card');
+    expect(toolFailed.closest('.sf-entry-panel')).not.toHaveClass('sf-entry-failure-card');
+    expect(answerFailed.closest('.sf-entry-panel')).not.toHaveClass('sf-entry-failure-card');
+
+    // Act expand the lifecycle failure diagnostic row and assert its full error message is readable.
+    const lifecycleDetails = lifecycleFailed.closest('details');
+    if (!lifecycleDetails) throw new Error('Missing lifecycle failure disclosure');
+    fireEvent.click(lifecycleDetails.querySelector('summary') as HTMLElement);
+    expect(lifecycleDetails).toHaveAttribute('open');
+    await waitFor(() =>
+      expect(
+        within(lifecycleDetails).getByText('Backend process crashed', { selector: 'pre' }),
+      ).toBeVisible(),
+    );
+  });
 });

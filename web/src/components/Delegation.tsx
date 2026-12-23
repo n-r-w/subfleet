@@ -201,6 +201,17 @@ function TargetEvent({
   body?: React.ReactNode;
 }) {
   const label = [role, description].filter(Boolean).join(' · ');
+  const targetContent = (
+    <>
+      <span className="sf-target-role">{role}</span>
+      {description && (
+        <>
+          {' '}
+          <span className="sf-target-description">· {description}</span>
+        </>
+      )}
+    </>
+  );
   const [expanded, setExpanded] = useState(false);
   const bodyId = useId();
   return (
@@ -210,16 +221,16 @@ function TargetEvent({
         <span className="sf-event-verb">{verb} ·</span>
         {onSelect ? (
           <button
-            className="sf-action-link sf-priority-primary"
+            className="sf-action-link sf-target-link sf-priority-primary"
             title={label}
             type="button"
             onClick={onSelect}
           >
-            {label}
+            {targetContent}
           </button>
         ) : (
           <span className="sf-priority-primary" title={label}>
-            {label}
+            {targetContent}
           </span>
         )}
         {body && (

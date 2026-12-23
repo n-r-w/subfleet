@@ -1,18 +1,27 @@
 .sf-step-group.sf-row {
   width: 100%;
   flex-wrap: nowrap;
-  padding: 4px 0;
+  padding: 4px;
   border: 0;
+  border-radius: 5px;
   background: transparent;
   color: var(--sf-text-secondary);
   cursor: pointer;
   text-align: left;
 }
-.sf-step-group:hover {
+.sf-step-group:is(:hover, :focus-visible) {
+  background: var(--sf-surface-hover);
   color: var(--sf-text);
 }
 .sf-step-group > svg {
   flex: none;
+}
+.sf-step-group > [data-entity]:not([data-call-state="pending"], [data-call-state="failed"]) {
+  opacity: 0.78;
+  transition: opacity 120ms ease;
+}
+.sf-step-group:is(:hover, :focus-visible) > [data-entity] {
+  opacity: 1;
 }
 .sf-step-group[aria-expanded="true"] .sf-chevron {
   transform: rotate(90deg);
@@ -34,11 +43,14 @@
   margin-inline: 18px;
 }
 .sf-timeline .sf-step-group-child {
-  margin-inline-start: 25px;
+  margin-inline-start: 29px;
   padding: 3px 0;
 }
 .sf-transcript-scroll .sf-step-group-header {
-  margin-inline: 8px;
+  margin-inline: 0;
+}
+.sf-transcript-scroll .sf-step-group.sf-row {
+  padding: 4px 8px;
 }
 .sf-transcript-scroll .sf-step-group-child {
   margin-inline-start: 15px;
