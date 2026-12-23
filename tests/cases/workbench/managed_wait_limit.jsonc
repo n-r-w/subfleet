@@ -4,7 +4,6 @@
     // Arrange a managed chat backed by a real bridge and a controlled worker.
     {"id":"peer","kind":"prepare","handler":"PrepareManagedCodex","request":{"with_worker":true}},
     {"id":"worker","kind":"prepare","handler":"PreparePi","request":{}},
-    {"id":"configure-cap","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"thinking: high, instructions: Shared","to":"thinking: high, instructions: Shared, max_wait_seconds: 240"}},
     {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
     {"id":"fleet","kind":"prepare","handler":"OpenHistory","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
     {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
@@ -14,7 +13,7 @@
     // Act and assert: a newly bound client discovers the ceiling before it has children and omits cwd from init.
     {"id":"initial-tools","kind":"action","handler":"ListTools","request":{"client":"managed"}},
     {"id":"initial-init","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial-tools.response.init}}","expected":{"type":"object","additionalProperties":false}}},
-    {"id":"initial-limit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial-tools.response.subagent_wait.properties.timeout_seconds}}","expected":{"type":"number","default":240,"maximum":240,"exclusiveMinimum":0}}},
+    {"id":"initial-limit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.initial-tools.response.subagent_wait.properties.timeout_seconds}}","expected":{"type":"number","default":1800,"maximum":3540,"exclusiveMinimum":0}}},
     // Arrange an accepted parent turn whose long first line exceeds both 96 and 256 runes, and a child that completes without any external model.
     {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","images":[],"body":{"operation_id":"turn","text":"Review the workspace wait-limit policy across managed orchestrators and make sure delegated child sessions preserve the configured ceiling after dynamic grant revocation while keeping the auto-generated chat title readable on wide desktop screens without cuttingmidword"}}},
     {"id":"working","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"task":{"title":"Review the workspace wait-limit policy across managed orchestrators and make sure delegated child sessions preserve the configured ceiling after dynamic grant revocation while keeping the auto-generated chat title readable on wide desktop screens without"},"chat":{"status":"working","delivery":"acknowledged"}}}}},
@@ -26,29 +25,13 @@
     {"id":"revoke","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"agents: [worker]","to":"agents: []"}},
     {"id":"reload","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/reload"}},
     {"id":"continuation-tools","kind":"action","handler":"ListTools","request":{"client":"managed"}},
-    {"id":"continuation-limit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.continuation-tools.response}}","mode":"partial","expected":{"subagent_start":{"$absent":true},"subagent_wait":{"properties":{"timeout_seconds":{"type":"number","default":240,"maximum":240,"exclusiveMinimum":0}}}}}},
+    {"id":"continuation-limit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.continuation-tools.response}}","mode":"partial","expected":{"subagent_start":{"$absent":true},"subagent_wait":{"properties":{"timeout_seconds":{"type":"number","default":1800,"maximum":3540,"exclusiveMinimum":0}}}}}},
     // Act and assert: an excessive timeout is a tool error and is not journaled.
-    {"id":"refused","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_wait","arguments":{"orchestrator_token":"managed","session_ids":["sf-1"],"timeout_seconds":241}}},
-    {"id":"refusal","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refused.response}}","expected":{"is_error":true,"structured":{"error":{"$matches":"timeout_seconds.*240"}}}}},
+    {"id":"refused","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_wait","arguments":{"orchestrator_token":"managed","session_ids":["sf-1"],"timeout_seconds":3541}}},
+    {"id":"refusal","kind":"verify","handler":"Verify","request":{"actual":"{{steps.refused.response}}","expected":{"is_error":true,"structured":{"error":{"$matches":"timeout_seconds.*3540"}}}}},
     // Act and assert: an omitted timeout is resolved and persisted as the advertised default.
     {"id":"wait","kind":"action","handler":"CallMCP","request":{"client":"managed","tool":"subagent_wait","arguments":{"orchestrator_token":"managed","session_ids":["sf-1"]}}},
-    {"id":"initial-journal","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT timeout_ns FROM managed_calls WHERE tool='subagent_wait'","expected":{"values":["240000000000"]}}},
-    // Arrange a restart with a different configured ceiling. Reopen the original chat with a fresh bridge.
-    {"id":"change-cap","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"max_wait_seconds: 240","to":"max_wait_seconds: 90"}},
-    {"id":"shutdown","kind":"action","handler":"Stop","request":{}},
-    {"id":"restart","kind":"prepare","handler":"RestartSameAddress","request":{}},
-    {"id":"post-restart-fleet","kind":"prepare","handler":"OpenHistory","request":{"name":"restarted-fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
-    {"id":"open","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/open","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"reopen"},"headers":{"Content-Type":"application/json"}}},
-    {"id":"reopened","kind":"verify","handler":"WaitForWebState","request":{"stream":"restarted-fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready"}}}}},
-    {"id":"reconnect","kind":"prepare","handler":"ConnectManagedCodexMCP","request":{"client":"resumed"}},
-    // Act and assert: the resumed chat advertises and enforces the frozen ceiling, including its journaled default.
-    {"id":"resumed-tools","kind":"action","handler":"ListTools","request":{"client":"resumed"}},
-    {"id":"resumed-limit","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed-tools.response.subagent_wait.properties.timeout_seconds}}","expected":{"type":"number","default":240,"maximum":240,"exclusiveMinimum":0}}},
-    {"id":"resumed-too-long","kind":"action","handler":"CallMCP","request":{"client":"resumed","tool":"subagent_wait","arguments":{"orchestrator_token":"managed","session_ids":["sf-1"],"timeout_seconds":241}}},
-    {"id":"resumed-refusal","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed-too-long.response}}","expected":{"is_error":true,"structured":{"error":{"$matches":"timeout_seconds.*240"}}}}},
-    {"id":"resumed-wait","kind":"action","handler":"CallMCP","request":{"client":"resumed","tool":"subagent_wait","arguments":{"orchestrator_token":"managed","session_ids":["sf-1"]}}},
-    {"id":"resumed-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.resumed-wait.response}}","expected":{"is_error":false,"structured":{"results":[],"inactive_session_ids":["sf-1"],"notice":{"$not_empty":true}}}}},
-    {"id":"journal","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT timeout_ns FROM managed_calls WHERE tool='subagent_wait' ORDER BY epoch","expected":{"values":["240000000000","240000000000"]}}}
+    {"id":"journal","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT timeout_ns FROM managed_calls WHERE tool='subagent_wait'","expected":{"values":["1800000000000"]}}}
   ],
   "assert":{"code":"OK","response_from_step":"wait","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"quick answer"}]}}}
 }

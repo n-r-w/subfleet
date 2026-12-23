@@ -149,6 +149,82 @@ func TestServiceDelegation(t *testing.T) {
 		require.ErrorIs(t, err, delegation.WaitTimeoutError{Policy: caller.WaitPolicy})
 	})
 
+	t.Run("delegated wait tightens the caller policy before journaling", func(t *testing.T) {
+		t.Parallel()
+		const roleCeiling = 300 * time.Second
+		for _, tc := range []struct {
+			name          string
+			callerCeiling time.Duration
+			requested     mo.Option[time.Duration]
+			want          time.Duration
+			wantRejection bool
+		}{
+			{"role ceiling rejects", 600 * time.Second, mo.Some(301 * time.Second), roleCeiling, true},
+			{"caller ceiling still applies", 150 * time.Second, mo.Some(151 * time.Second), 150 * time.Second, true},
+			{"omission uses tighter ceiling", 600 * time.Second, mo.None[time.Duration](), roleCeiling, false},
+			{"accepts explicit ceiling", 600 * time.Second, mo.Some(roleCeiling), roleCeiling, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				// Arrange a verified delegated role with a catalog ceiling and a separate caller policy.
+				m := newTestMocks(t)
+				delegated := actor
+				delegated.Agent = "coder"
+				delegated.SessionID = mo.Some("sf-2")
+				caller := creds
+				caller.Credentials.SessionID = delegated.SessionID
+				caller.WaitPolicy = delegation.NewWaitPolicy(mo.Some(tc.callerCeiling))
+				req := mcpcontroller.WaitRequest{
+					LocalIDs: []string{"local-1"},
+					Timeout:  tc.requested,
+				}
+				m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), caller.Credentials).Return(delegated, nil)
+				m.catalog.EXPECT().WaitPolicy(delegated).Return(delegation.NewWaitPolicy(mo.Some(roleCeiling)))
+				owner := delegated.OrchestratorID.OrEmpty()
+				waited := WaitResult{
+					Results:          nil,
+					InactiveLocalIDs: req.LocalIDs,
+					TimedOut:         false,
+				}
+				if !tc.wantRejection {
+					m.calls.EXPECT().BeginCall(t.Context(), CallOwner{
+						Owner: owner,
+						Epoch: mo.None[int64](),
+					},
+						gomock.Any(), Invocation{
+							Tool:     delegation.Wait,
+							LocalIDs: req.LocalIDs,
+							Timeout:  tc.want,
+						})
+					m.status.EXPECT().Wait(t.Context(), owner, WaitRequest{
+						LocalIDs: req.LocalIDs,
+						Timeout:  tc.want,
+					}, nil).
+						Return(waited, nil)
+					m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Any(), CallCompletion{
+						Wait:       mo.Some(waited),
+						Canceled:   false,
+						Diagnostic: "",
+					})
+					m.signals.EXPECT().CallCommitted(owner).Times(2)
+				}
+
+				// Act by waiting on an owned child with the specified timeout or omission.
+				got, err := m.service.WaitSubagents(t.Context(), caller, req, nil)
+
+				// Assert rejection without a journal or wait, or delivery with the resolved timeout.
+				if tc.wantRejection {
+					require.ErrorIs(t, err, delegation.WaitTimeoutError{
+						Policy: delegation.NewWaitPolicy(mo.Some(tc.want)),
+					})
+					return
+				}
+				require.NoError(t, err)
+				require.Equal(t, mcpcontroller.WaitResult(waited), got)
+			})
+		}
+	})
+
 	t.Run("wait subagents translates progress callback", func(t *testing.T) {
 		t.Parallel()
 		// Arrange verified actor and a wait call that emits progress.
