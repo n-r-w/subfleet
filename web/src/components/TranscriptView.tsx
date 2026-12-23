@@ -554,7 +554,11 @@ export function TranscriptView({
         firstItemIndex={origin}
         computeItemKey={(index) => rendered[index - origin]?.key ?? index}
         initialTopMostItemIndex={
-          savedIndex >= 0 ? { index: savedIndex, align: 'start', offset: saved?.offset } : 0
+          savedIndex >= 0
+            ? { index: savedIndex, align: 'start', offset: saved?.offset }
+            : following.current
+              ? { index: 'LAST', align: 'end' }
+              : 0
         }
         scrollerRef={(node) => {
           scroll.current = node instanceof HTMLElement ? node : null;

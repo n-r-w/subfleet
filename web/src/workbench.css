@@ -315,6 +315,14 @@
   font-family: var(--sf-font-mono);
   font-size: 12.5px;
 }
+.sf-pill.sf-diff-branch {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sf-orchestrators .ant-btn[aria-pressed="false"] {
   border: 1px solid var(--sf-border);
   color: var(--sf-text-secondary);
@@ -951,9 +959,14 @@ body .ant-popover.ant-popconfirm {
   flex: none;
   white-space: nowrap;
 }
-.sf-target-heading {
+.sf-row.sf-target-heading {
   flex-wrap: nowrap;
   gap: 6px;
+}
+.sf-target-heading > .sf-priority-primary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sf-target-event .sf-event-note {
   margin-inline-start: auto;

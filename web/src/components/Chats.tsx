@@ -79,7 +79,11 @@ function Card({
           className="sf-card-meta"
           title={[context, task.physical_cwd ?? task.project.path].filter(Boolean).join(' · ')}
         >
-          {context && <span className="sf-chat-context">{context}</span>}
+          {context && (
+            <span className="sf-chat-context" title={context}>
+              {context}
+            </span>
+          )}
           {showStatus && (
             <span className="sf-pill" data-state={status}>
               {status}

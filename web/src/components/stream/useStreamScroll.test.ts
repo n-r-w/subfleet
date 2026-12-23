@@ -93,6 +93,53 @@ it.each(['older', 'newer'] as const)(
   },
 );
 
+// Wheel motion belongs to the inner payload until it reaches the matching edge.
+it.each(['older', 'newer'] as const)(
+  'pages %s only at the inner scroll boundary',
+  async (direction) => {
+    // Arrange an outer viewport at the corresponding loaded edge and a nested scrollable payload.
+    const older = direction === 'older';
+    const load = vi.fn();
+    const viewport = document.createElement('div');
+    const payload = document.createElement('pre');
+    const content = document.createElement('span');
+    viewport.append(payload);
+    payload.append(content);
+    payload.style.overflowY = 'auto';
+    Object.defineProperties(viewport, {
+      clientHeight: { value: 300 },
+      scrollHeight: { value: 600 },
+    });
+    Object.defineProperties(payload, {
+      clientHeight: { value: 100 },
+      scrollHeight: { value: 400 },
+    });
+    viewport.scrollTop = older ? 0 : 300;
+    payload.scrollTop = 150;
+    const { result } = renderHook(() =>
+      useStreamScroll({ before: older, after: !older, busy: false, [direction]: load }, ['row']),
+    );
+    act(() => result.current.scrollerRef(viewport));
+    const deltaY = older ? -30 : 30;
+
+    document.body.append(viewport);
+    try {
+      // Act inside the payload with room left; assert the outer stream stays on the current page.
+      fireEvent.wheel(content, { deltaY });
+      expect(load).not.toHaveBeenCalled();
+
+      // Act at the matching boundary; assert the same gesture can now continue the outer stream.
+      payload.scrollTop = older ? 0 : 300;
+      await act(async () => {
+        fireEvent.wheel(content, { deltaY });
+      });
+      expect(load).toHaveBeenCalledOnce();
+    } finally {
+      viewport.remove();
+    }
+  },
+);
+
 // Underfill stops after two automatic requests, and user gestures can continue it in either direction.
 it.each(['older', 'newer'] as const)(
   'caps underfill and continues by wheel or key toward %s',

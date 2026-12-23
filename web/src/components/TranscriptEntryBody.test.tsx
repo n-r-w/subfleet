@@ -59,6 +59,7 @@ it('uses roles instead of session identifiers in subagent previews and results',
     />,
   );
   // Assert the collapsed row previews the target roles without redundant Waited text.
+  await waitFor(() => expect(screen.getByText('Wait · Reviewer, Analyst')).toBeVisible());
   const header = screen.getByText('Wait · Reviewer, Analyst').closest('.sf-entry-header');
   expect(header?.querySelector('svg[data-entity="wait"]')).toHaveAttribute(
     'data-call-state',
@@ -108,7 +109,7 @@ describe('transcript file links', () => {
       />
     );
     const { rerender } = renderStream(body('first'));
-    expect(screen.getByRole('link', { name: 'source' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'source' })).toHaveAttribute(
       'href',
       '/files/first#L2-L4',
     );

@@ -100,7 +100,8 @@ export function useReview(task?: string, session?: string) {
     visit(location.pathname, params, true, 0);
   }
   function closeFiles() {
-    if (fileDepth) void navigate(-fileDepth);
+    // A cold URL can supply files that were never pushed into this tab's history.
+    if (fileDepth && fileDepth >= files.length) void navigate(-fileDepth);
     else visit(location.pathname, inspector(), true, 0);
   }
   return {

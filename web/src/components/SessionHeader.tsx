@@ -89,7 +89,7 @@ function SessionInfo({
   const parentContent = (
     <>
       <EntityIcon kind="parent" size={12} />
-      {parentName}
+      <span className="sf-parent-role">{parentName}</span>
     </>
   );
   const runtime = [initiator, session.backend, session.model, session.thinking]

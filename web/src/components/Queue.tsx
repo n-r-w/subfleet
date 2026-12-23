@@ -8,7 +8,7 @@ import {
 } from '@ant-design/icons';
 import type { EditorView } from '@codemirror/view';
 import { Dropdown } from 'antd';
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Chat, Controls } from '../api/types';
 import { type Edit, queueEdit, type Workbench } from '../state/useWorkbench';
 import { uploads, useImages } from './Attachments';
@@ -54,18 +54,13 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
   useLayoutEffect(() => {
     if (itemId !== undefined) setCollapsed(false);
   }, [itemId]);
-  // Reveal the card on mount, including when a removed target moves it into the recovery slot.
-  const revealCard = useCallback((node: HTMLDivElement | null) => {
-    node?.scrollIntoView?.({ block: 'nearest' });
-  }, []);
+  const editCardRef = useRef<HTMLDivElement>(null);
   const pending = work.pending(id)?.intent.kind;
   const finishing = pending === 'edit' || pending === 'cancel_edit';
   const change = (value: Partial<Edit>) => {
     if (edit && !finishing) work.edit(id, { ...edit, ...value });
   };
   const images = useImages(id, edit?.images ?? [], (next) => change({ images: next }));
-  if (!queue.length && !edit) return null;
-
   const files = uploads(edit?.images ?? []);
   // A pause receipt can reach us before the refreshed controls. Only newer snapshots can revoke it.
   const revoked = edit && controls.editing === false && queue_revision > edit.beforePause;
@@ -81,6 +76,19 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
             ? 'Use the main composer for this command.'
             : (skillIssue(edit, chat) ??
               (files.length ? images.problem(controls.images) : undefined));
+  const attachments = edit?.images;
+  const inRecovery = !target;
+  useLayoutEffect(() => {
+    // Reveal the card on open, relocation or content changes that can hide its toolbar.
+    if (!collapsed && itemId !== undefined) {
+      void attachments;
+      void inRecovery;
+      void issue;
+      editCardRef.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [attachments, collapsed, inRecovery, issue, itemId]);
+  if (!queue.length && !edit) return null;
+
   const blocked = disabled || !!issue || !edit || (!edit.text.trim() && !edit.images.length);
   function submit() {
     if (blocked || !edit) return;
@@ -107,7 +115,7 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
     });
   }
   const editCard = edit && (
-    <div key={edit.item} ref={revealCard} className="sf-queue-edit">
+    <div key={edit.item} ref={editCardRef} className="sf-queue-edit">
       {images.previews}
       {issue && (
         <div role="alert" className="sf-queue-warning">
@@ -195,7 +203,7 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
           <div className="sf-queue-actions">
             <span className="sf-queue-paused">Paused</span>
             <IntentButton
-              type="primary"
+              type="default"
               intent={`resume:${queue_revision}`}
               disabled={disabled || !can_resume || !!overflow}
               onClick={() =>

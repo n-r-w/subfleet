@@ -61,7 +61,7 @@ it.each([
     );
 
     // Act by opening the compact disclosure.
-    const summary = screen.getByRole('button', { name: /investigator/ });
+    const summary = await screen.findByRole('button', { name: /investigator/ });
     expect(summary).toHaveAttribute('aria-expanded', 'false');
     expect(summary).not.toHaveTextContent(/Waited|Waiting/);
     fireEvent.click(summary);
@@ -119,7 +119,7 @@ it('copies and toggles a long verified wait response', async () => {
     );
 
     // Act by opening the wait and copying its result.
-    fireEvent.click(screen.getByRole('button', { name: /Subagent/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Subagent/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
 
     // Assert the clipboard receives the original multiline response.
@@ -186,7 +186,7 @@ it('folds verified and native waits together and restores their saved overrides'
   const { unmount } = render(transcript);
 
   // Act by opening each wait independently.
-  for (const wait of screen.getAllByRole('button', { name: /Wait/ })) fireEvent.click(wait);
+  for (const wait of await screen.findAllByRole('button', { name: /Wait/ })) fireEvent.click(wait);
 
   // Assert all three waits open without Waited text.
   const waits = screen.getAllByRole('button', { name: /Wait/ });
@@ -202,7 +202,7 @@ it('folds verified and native waits together and restores their saved overrides'
   render(transcript);
 
   // Assert the transcript restores the expanded waits.
-  const restored = screen.getAllByRole('button', { name: /Wait/ });
+  const restored = await screen.findAllByRole('button', { name: /Wait/ });
   expect(restored).toHaveLength(3);
   for (const wait of restored) expect(wait).toHaveAttribute('aria-expanded', 'true');
 
@@ -263,7 +263,7 @@ function mockScrollMetrics(
 }
 
 // Workflow reads expose the stage and diagnostic, not structured internal metadata.
-it('renders compact workflow reads and foreign names in the transcript', () => {
+it('renders compact workflow reads and foreign names in the transcript', async () => {
   // Arrange neighboring successful, empty, failed and foreign tool rows.
   const entries = [
     makeEntry(0, {
@@ -318,7 +318,9 @@ it('renders compact workflow reads and foreign names in the transcript', () => {
       <TranscriptView sessionId="sf-1" entries={entries} subagentRoles={{}} />
     </>,
   );
-  fireEvent.click(screen.getByRole('button', { name: /workflow_inspect \(1\).*workflow_find/ }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: /workflow_inspect \(1\).*workflow_find/ }),
+  );
   const inspected = screen.getByText('coding · Inspected · replaced');
   expect(inspected).toHaveStyle({ flexGrow: '0', flexShrink: '1' });
   expect(inspected.parentElement?.querySelector('.sf-workflow-call-preview')).toHaveStyle({
@@ -531,7 +533,7 @@ it('ticks pending transcript entries and freezes at the recorded completion', ()
 });
 
 // Subagent Detail uses explicit child settlements but leaves the unmatched native wait as a generic tool.
-it('renders a direct-child settlement before lifecycle filters and does not parse a generic wait', () => {
+it('renders a direct-child settlement before lifecycle filters and does not parse a generic wait', async () => {
   // Arrange the production wire shapes of a settlement and an unmatched wait result.
   const child = {
     session_id: 'direct',
@@ -568,7 +570,7 @@ it('renders a direct-child settlement before lifecycle filters and does not pars
     />,
   );
   // Act by opening the child and independently expanding both payloads.
-  fireEvent.click(screen.getByRole('button', { name: 'extractor · Scan sources' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'extractor · Scan sources' }));
   fireEvent.click(screen.getByRole('button', { name: 'Finished details' }));
   fireEvent.click(screen.getByRole('button', { name: /subagent_wait/ }));
   // Assert that the parent timeline shows the settlement and the tool's original result, not a parsed wait.
@@ -580,7 +582,7 @@ it('renders a direct-child settlement before lifecycle filters and does not pars
 });
 
 // A group grows around an earlier selection and restores its individual rows after moving between views.
-it('keeps new members expanded across a cropped and remounted transcript', () => {
+it('keeps new members expanded across a cropped and remounted transcript', async () => {
   // Arrange two intermediate steps and stream-scoped persisted membership.
   const members = new Set<string>();
   const thought = (n: number) => makeEntry(n, { kind: 'thinking', text: `Reasoning ${n}` });
@@ -594,12 +596,12 @@ it('keeps new members expanded across a cropped and remounted transcript', () =>
   );
   const mounted = render(view([thought(2), thought(3)]));
   // Act by expanding, joining both edges, then remounting with only new appended members.
-  fireEvent.click(screen.getByRole('button', { name: /2 thoughts/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /2 thoughts/ }));
   mounted.rerender(view([thought(1), thought(2), thought(3), thought(4), thought(5)]));
   mounted.unmount();
   const cropped = render(view([thought(4), thought(5)]));
   // Assert the new members preserve the group and remain separate virtual items.
-  expect(screen.getByRole('button', { name: /2 thoughts/ })).toHaveAttribute(
+  expect(await screen.findByRole('button', { name: /2 thoughts/ })).toHaveAttribute(
     'aria-expanded',
     'true',
   );
@@ -611,7 +613,7 @@ it('keeps new members expanded across a cropped and remounted transcript', () =>
 });
 
 // A result without a recorded start is completed, not an active call despite missing completed_at.
-it('groups an orphan success but pins a live or failed tool outside reasoning', () => {
+it('groups an orphan success but pins a live or failed tool outside reasoning', async () => {
   // Arrange a live turn and a thought preceding a tool call.
   const thought = makeEntry(1, { kind: 'thinking', text: 'Independent reasoning' });
   const tool = makeEntry(2, {
@@ -632,7 +634,7 @@ it('groups an orphan success but pins a live or failed tool outside reasoning', 
   );
   const { rerender } = render(view(tool));
   const viewport = screen.getByTestId('transcript-scroll-container');
-  expect(screen.getByRole('img', { name: 'Tool: running' })).toBeVisible();
+  expect(await screen.findByRole('img', { name: 'Tool: running' })).toBeVisible();
   // Act by observing a successful result without a completion stamp as the list shrinks.
   const scrollTo = vi.spyOn(viewport, 'scrollTop', 'set');
   rerender(view({ ...tool, tool_state: 'succeeded', result: 'Output' }));
@@ -646,6 +648,21 @@ it('groups an orphan success but pins a live or failed tool outside reasoning', 
   rerender(view({ ...tool, tool_state: 'failed', result: 'Failed to read' }));
   expect(screen.queryByRole('button', { name: /read \(1\), 1 thought/ })).toBeNull();
   expect(screen.getByRole('img', { name: 'Tool: failed' })).toBeVisible();
+});
+
+// An unsaved attached cut initially shows its last row without a later update.
+it('opens an unvisited attached transcript at the live end', async () => {
+  // Arrange a compact overflowing cut with a unique row at each edge.
+  const entries = Array.from({ length: 50 }, (_, index) =>
+    makeEntry(index + 1, { kind: 'answer', text: `Message ${index + 1}` }),
+  );
+  // Act by opening the session without a saved position.
+  render(<TranscriptView sessionId="fresh" entries={entries} subagentRoles={{}} />);
+  const viewport = screen.getByTestId('transcript-scroll-container');
+
+  // Assert the measured virtual window renders the last row, not the head.
+  await waitFor(() => expect(viewport.querySelector('[data-cursor="50"]')).not.toBeNull());
+  expect(viewport.querySelector('[data-cursor="1"]')).toBeNull();
 });
 
 // A long transcript renders a viewport-sized subset and separates forward paging from jumping to latest.
@@ -669,7 +686,7 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
   const { rerender } = render(pane(false));
   const viewport = () => screen.getByTestId('transcript-scroll-container');
   expect(viewport().querySelectorAll('article')).toHaveLength(0);
-  fireEvent.click(screen.getByRole('button', { name: /200 thoughts/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /200 thoughts/ }));
   expect(viewport().querySelectorAll('article').length).toBeLessThan(entries.length);
   expect(viewport().querySelectorAll('article').length).toBeGreaterThan(0);
   expect(screen.queryByRole('button', { name: /expand all|collapse all/ })).toBeNull();
@@ -697,7 +714,7 @@ it('virtualizes both cuts and routes head, adjacent, and live-tail navigation in
 });
 
 describe('TranscriptView folding and auto-follow', () => {
-  it('shows messages in full, folds activity and preserves manual toggles across live patches', () => {
+  it('shows messages in full, folds activity and preserves manual toggles across live patches', async () => {
     // Arrange prompt, answer, thinking, and tool entries.
     const promptEntry = makeEntry(0, { kind: 'prompt', text: 'UNIQUE_PROMPT_FULL_BODY' });
     const thinkingEntry = makeEntry(1, { kind: 'thinking', text: 'UNIQUE_THINKING_FULL_BODY' });
@@ -725,7 +742,7 @@ describe('TranscriptView folding and auto-follow', () => {
     );
 
     // Assert the prompt and answer show their bodies once without expanding activity.
-    expect(screen.getByText('UNIQUE_PROMPT_FULL_BODY')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('UNIQUE_PROMPT_FULL_BODY')).toBeVisible());
     expect(screen.getByText('UNIQUE_ANSWER_SECOND_LINE')).toBeVisible();
     const answerHeader = screen.getByText('Answer').closest('.sf-entry-toggle');
     fireEvent.click(screen.getByText('Answer'));
@@ -823,7 +840,7 @@ describe('TranscriptView folding and auto-follow', () => {
   });
 
   // Verifies SubagentCallBody hides raw_result on init while displaying structured subagent/workflow lists.
-  it('omits raw_result for init subagent calls while rendering structured lists', () => {
+  it('omits raw_result for init subagent calls while rendering structured lists', async () => {
     const initEntry = makeEntry(0, {
       kind: 'subagent',
       status: 'success',
@@ -842,8 +859,8 @@ describe('TranscriptView folding and auto-follow', () => {
 
     render(<TranscriptView sessionId="sf-init" entries={[initEntry]} subagentRoles={{}} />);
 
+    await waitFor(() => expect(document.querySelector('.sf-entry-toggle')).toBeVisible());
     const header = document.querySelector('.sf-entry-toggle');
-    expect(header).not.toBeNull();
     if (!header) {
       throw new Error('expected collapse header');
     }
@@ -935,7 +952,6 @@ describe('TranscriptView folding and auto-follow', () => {
   });
 
   it('CopyButton resets its timer on repeat clicks and offers manual copy on clipboard rejection', async () => {
-    vi.useFakeTimers();
     const originalClipboard = navigator.clipboard;
     try {
       // Arrange clipboard mock that resolves first and then rejects.
@@ -964,7 +980,7 @@ describe('TranscriptView folding and auto-follow', () => {
       );
 
       // Copy directly from a collapsed message without changing its reading state.
-      fireEvent.click(screen.getByText('Prompt'));
+      fireEvent.click(await screen.findByRole('button', { name: /^Prompt/ }));
       const copyButton = screen.getByRole('button', { name: 'Copy message' });
       const timeBox = copyButton.closest('.sf-entry-time');
       expect(timeBox).not.toBeNull();
@@ -979,6 +995,7 @@ describe('TranscriptView folding and auto-follow', () => {
       expect(timeEl).toHaveAttribute('title', 'Dec 21, 01:21:38');
 
       // Act click Copy, advance 1000ms, then click again so the reset timer must extend.
+      vi.useFakeTimers();
       await act(async () => {
         fireEvent.click(copyButton);
         await Promise.resolve();
@@ -1040,6 +1057,7 @@ describe('TranscriptView folding and auto-follow', () => {
       <TranscriptView entries={[entry]} sessionId="s" subagentRoles={{}} />,
     );
     // Assert the trigger contains only inline formatting.
+    await waitFor(() => expect(container.querySelector('.sf-entry-preview')).toBeVisible());
     const preview = container.querySelector('.sf-entry-preview');
     if (!preview) throw new Error('Missing preview');
     expect(preview.textContent).toBe('First next a_b docs');
@@ -1069,7 +1087,7 @@ describe('TranscriptView folding and auto-follow', () => {
   });
 
   // Verifies empty lifecycle entries render as non-expandable static rows, internal event_kind pills are hidden except for unknown_event, and Jump to top works.
-  it('renders empty lifecycle rows statically, hides redundant event_kind pills, and supports Jump to top', () => {
+  it('renders empty lifecycle rows statically, hides redundant event_kind pills, and supports Jump to top', async () => {
     // Arrange a mix of empty lifecycle rows, an expandable thinking row with raw event_kind, and an unknown_event row.
     const startedEntry = makeEntry(0, {
       kind: 'session_started',
@@ -1109,7 +1127,7 @@ describe('TranscriptView folding and auto-follow', () => {
     );
 
     // Assert empty lifecycle entries have readable previews, carry the static class, and have no expand arrow.
-    expect(screen.getByText('· Session started')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('· Session started')).toBeVisible());
     expect(screen.queryByText('Session suspended')).toBeNull();
     expect(document.querySelector('[data-entry="4"], [data-entry="5"]')).toBeNull();
     const staticPanels = document.querySelectorAll('.sf-entry-static');

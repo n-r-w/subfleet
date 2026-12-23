@@ -109,7 +109,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     return Response.json(tokens.filter((token) => token !== 'missing'));
   }
 
-  function renderSession() {
+  function renderSession(path = '/sessions/sf-cached-1') {
     const fetch = globalThis.fetch;
     globalThis.fetch = async (input, init) => {
       const url = String(input);
@@ -126,7 +126,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       <QueryClientProvider client={client}>
         <FeedbackProvider>
           <MeasuredStream>
-            <MemoryRouter initialEntries={['/sessions/sf-cached-1']}>
+            <MemoryRouter initialEntries={[path]}>
               <Link to="/sessions/other">switch session</Link>
               <Link to="/sessions/sf-cached-1">return to session</Link>
               <Routes>
@@ -373,7 +373,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     await screen.findByText('Alternate session');
     expired = true;
     fireEvent.click(screen.getByText('return to session'));
-    expect(await screen.findByText('Answer', { selector: '.sf-entry-tag' })).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByText('Answer', { selector: '.sf-entry-tag' })).toBeVisible(),
+    );
 
     // Assert the cached answer stays visible and its native anchor is renewed in place.
     expect(screen.getByText('src')).not.toHaveAttribute('href');
@@ -473,6 +475,50 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(drawer.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(scroll.scrollTop).toBe(15);
     expect(report).toBeInTheDocument();
+  });
+
+  // Back retraces a nested file, while Close also dismisses a directly opened base file.
+  it('dismisses the entire nested Drawer from a cold file URL', async () => {
+    // Arrange a direct file route with no file navigation state.
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes('/file-availability?')) return availableResponse(url);
+      if (url.includes('/api/v1/sessions/'))
+        return Response.json({
+          ...snapshot,
+          history: transcriptHistory([
+            {
+              ...original,
+              text: '[report](report.md)',
+              file_links: [{ raw_target: 'report.md', token: 'root' }],
+            },
+          ]),
+        });
+      const root = url.endsWith('/root');
+      return Response.json({
+        name: root ? 'report.md' : 'next.md',
+        path: root ? '/report.md' : '/next.md',
+        size: 12,
+        preview_kind: 'markdown',
+        media_type: 'text/markdown',
+        text: root ? '[next](next.md)' : 'Nested content',
+        file_links: root ? [{ raw_target: 'next.md', token: 'next' }] : [],
+      });
+    });
+    renderSession('/sessions/sf-cached-1?source=1&file=report.md');
+    const drawer = within(await screen.findByRole('dialog'));
+
+    // Act by opening and backing out of the nested file; assert the original stays open.
+    fireEvent.click(await drawer.findByRole('link', { name: 'next' }));
+    await drawer.findByText('Nested content');
+    fireEvent.click(drawer.getByRole('button', { name: 'Back' }));
+    expect(await drawer.findByRole('link', { name: 'next' })).toBeVisible();
+
+    // Act from the same nested URL again; assert Close dismisses both files.
+    fireEvent.click(drawer.getByRole('link', { name: 'next' }));
+    await drawer.findByText('Nested content');
+    fireEvent.click(drawer.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('resumes a Drawer download once with the renewed grant after a failed probe', async () => {
@@ -982,7 +1028,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     const list = within(inspector).getByRole('list', { name: 'Subagents' });
     expect(within(list).getAllByRole('button')).toHaveLength(2);
     fireEvent.click(within(list).getAllByRole('button')[0] as HTMLElement);
-    expect(await screen.findByText('Answer', { selector: '.sf-entry-tag' })).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByText('Answer', { selector: '.sf-entry-tag' })).toBeVisible(),
+    );
     expect(screen.queryByRole('button', { name: /stop|send|steer/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.getByTitle('Session created')).toBeVisible());
@@ -1239,7 +1287,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(sibling.getByTitle(/^other · plan · active/m)).toHaveAttribute('data-state', 'active');
     expect(activity.queryByText(/orchestrate|legacy/)).toBeNull();
     expect(activity.getAllByTitle(/· plan · active/)).toHaveLength(1);
-    expect(await session.findByTitle('audit · plan')).toBeVisible();
+    await waitFor(() => expect(session.getByTitle('audit · plan')).toBeVisible());
     expect(session.queryByTitle(/^Workflow audit · stage plan/)).toBeNull();
     expect(session.queryByTitle(/^Workflow other · stage plan/)).toBeNull();
 
@@ -1377,9 +1425,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     browse(path);
     const history = await screen.findByTestId('transcript-scroll-container');
     // Assert the same interleaving and subscription on both routes, omitting standalone completed rows.
-    expect(history).toHaveTextContent(/First answer.*Second request.*Subagent.*Second answer/);
+    await waitFor(() =>
+      expect(history).toHaveTextContent(/First answer.*Second request.*Subagent.*Second answer/),
+    );
     expect(within(history).queryByText('completed')).toBeNull();
-    expect(within(history).getByRole('img', { name: 'Wait: running' })).toHaveAttribute(
+    expect(await within(history).findByRole('img', { name: 'Wait: running' })).toHaveAttribute(
       'data-call-state',
       'pending',
     );
@@ -1623,6 +1673,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     fireEvent.click(within(inspector).getByRole('button', { name: /a\.ts/ }));
     await waitFor(() => expect(paths).toEqual(['src/a.ts']));
     const diffPane = within(await screen.findByLabelText('Diff'));
+    expect(diffPane.getByTitle('fix/tax')).toHaveTextContent('fix/tax');
     fireEvent.click(diffPane.getByLabelText('Next file'));
     await waitFor(() => expect(paths).toEqual(['src/a.ts', 'src/b.ts']));
     expect(within(inspector).getByRole('button', { name: /b\.ts/ })).toHaveAttribute(

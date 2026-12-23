@@ -66,6 +66,25 @@ interface ScrollInput {
   until: number;
 }
 
+// Let nested vertical scrollers consume a wheel gesture until their matching edge.
+function innerCanScroll(event: WheelEvent, viewport: HTMLElement) {
+  for (
+    let element = event.target instanceof Element ? event.target : null;
+    element && element !== viewport;
+    element = element.parentElement
+  ) {
+    const { scrollHeight, scrollTop, clientHeight } = element;
+    if (scrollHeight <= clientHeight + 1) continue;
+    const { overflowY } = getComputedStyle(element);
+    if (
+      (overflowY === 'auto' || overflowY === 'scroll') &&
+      (event.deltaY < 0 ? scrollTop > 0 : scrollTop + clientHeight < scrollHeight - 1)
+    )
+      return true;
+  }
+  return false;
+}
+
 // Coordinate physical scroll measurements with bounded automatic and intentional paging.
 export function useStreamScroll(pages: StreamPages, items: readonly unknown[], error?: Error) {
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
@@ -187,7 +206,13 @@ export function useStreamScroll(pages: StreamPages, items: readonly unknown[], e
       measure();
     };
     const wheel = (event: WheelEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || !event.deltaY) return;
+      if (
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        !event.deltaY ||
+        innerCanScroll(event, viewport)
+      )
+        return;
       const next = event.deltaY < 0 ? 'older' : 'newer';
       arm(next);
       if (next === 'older' ? nearTop() : nearBottom()) continueAt(next, true);

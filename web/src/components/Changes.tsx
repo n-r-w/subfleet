@@ -8,6 +8,9 @@ const previousFileLabel = 'Previous file';
 const nextFileLabel = 'Next file';
 const refreshDiffLabel = 'Refresh diff';
 
+// Branch label for a checkout with no named branch.
+const detachedBranchLabel = 'Detached HEAD';
+
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, fetchChanges, fetchDiff } from '../api/client';
 import type { Changes, Diff } from '../api/types';
@@ -227,7 +230,7 @@ export function ChangeList({
     <div className="sf-scroll sf-changes">
       <div className="sf-row">
         <strong>
-          {data ? data.branch || 'Detached HEAD' : 'Changes'}
+          {data ? data.branch || detachedBranchLabel : 'Changes'}
           {data?.unborn ? ' · No commits yet' : ''}
         </strong>
         {session && (
@@ -366,6 +369,7 @@ export function DiffView({
   const files = data?.files ?? [];
   const index = files.findIndex((file) => file.path === path);
   const valid = !error && !!data && root === data.root && index >= 0;
+  const branch = valid ? data.branch || detachedBranchLabel : undefined;
   const query = useQuery({
     queryKey: ['diff', task, session, root, path, checkout.dataUpdatedAt],
     queryFn: ({ signal }) => fetchDiff(task, session, root as string, path as string, signal),
@@ -398,7 +402,11 @@ export function DiffView({
         heading={
           <>
             <strong title={`${root}/${path}`}>{path}</strong>
-            {valid && <span className="sf-pill">{data.branch || 'Detached HEAD'}</span>}
+            {branch && (
+              <span className="sf-pill sf-diff-branch" title={branch}>
+                {branch}
+              </span>
+            )}
           </>
         }
         tools={

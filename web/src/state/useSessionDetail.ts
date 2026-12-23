@@ -13,6 +13,9 @@ import {
 import type { TaskState } from './taskHistory';
 import { sessionDetailQueryKey } from './useWebStream';
 
+// Item target shared by detail navigation and dirty-prefix reads.
+const PAGE_SIZE = 50;
+
 // The current visible cursor span and attachment intent, independent of overscan.
 interface SessionViewport {
   /** First rendered member in the viewport. */
@@ -63,16 +66,11 @@ export function useSessionDetail(sessionId?: string) {
       const end = right === undefined ? undefined : Math.min(right, span?.last ?? right);
       const inPlace = started && (started.has_after || reason === 'dirty');
       const requestedEnd =
-        inPlace &&
-        reason === 'dirty' &&
-        !started.has_after &&
-        started.dirtyBeforeCursor !== undefined
-          ? Math.min(end ?? 0, started.dirtyBeforeCursor - 1)
-          : end;
+        reason === 'dirty' && started && span ? unvalidatedDirtyEnd(started, span) : end;
       if (inPlace && requestedEnd === undefined) return started;
       const page = await fetchSessionDetail(
         sessionId,
-        started ? { limit: 50, before: inPlace ? (requestedEnd ?? 0) + 1 : undefined } : {},
+        started ? { limit: PAGE_SIZE, before: inPlace ? (requestedEnd ?? 0) + 1 : undefined } : {},
         signal,
       );
       const cached = current();
@@ -105,7 +103,7 @@ export function useSessionDetail(sessionId?: string) {
       viewport.current = span;
       if (!sessionId || working.current) return;
       const cache = queryClient.getQueryData<SessionDetailCache>(sessionDetailQueryKey(sessionId));
-      if (!cache || !dirtyIntersection(cache, span)) return;
+      if (!cache || unvalidatedDirtyEnd(cache, span) === undefined) return;
       if (queryClient.isFetching({ queryKey: sessionDetailQueryKey(sessionId), exact: true }))
         return;
       void request('dirty');
@@ -142,7 +140,7 @@ export function useSessionDetail(sessionId?: string) {
             {
               before: older ? first : undefined,
               after: newer ? last : mode === 'top' ? 0 : undefined,
-              limit: 50,
+              limit: PAGE_SIZE,
             },
             signal,
           ),
@@ -182,14 +180,14 @@ export function useSessionDetail(sessionId?: string) {
         const span = viewport.current;
         if (newer && !page.has_after && cached.dirtyBeforeCursor !== undefined) {
           queryClient.setQueryData(queryKey, state);
-          if (span && dirtyIntersection(state, span)) {
+          if (span && unvalidatedDirtyEnd(state, span) !== undefined) {
             const refreshed = await request('dirty', true);
             // Failed or superseded reads leave the marker available to Retry.
             if (
               working.current !== ticket ||
               !refreshed.data ||
               refreshed.isError ||
-              dirtyIntersection(refreshed.data, span)
+              unvalidatedDirtyEnd(refreshed.data, span) !== undefined
             )
               return;
           }
@@ -233,12 +231,29 @@ export function useSessionDetail(sessionId?: string) {
   };
 }
 
-// Decide whether a previously unvalidated part of the dirty prefix is visible.
-function dirtyIntersection(cache: SessionDetailCache, span: SessionViewport) {
-  const { dirtyBeforeCursor } = cache;
-  if (dirtyBeforeCursor === undefined || span.first >= dirtyBeforeCursor) return false;
-  const end = Math.min(span.last, dirtyBeforeCursor - 1);
-  return !cache.validatedRanges.some((range) => range.first <= span.first && range.last >= end);
+// Return the upper edge only if a bounded viewport slice still needs validation.
+function unvalidatedDirtyEnd(cache: SessionDetailCache, span: SessionViewport) {
+  const { dirtyBeforeCursor, history, validatedRanges } = cache;
+  const loadedEnd = history.at(-1)?.cursor;
+  if (dirtyBeforeCursor === undefined || loadedEnd === undefined) return;
+  const end = Math.min(span.last, loadedEnd, dirtyBeforeCursor - 1);
+  if (span.first > end) return;
+
+  // A collapsed header can report many pages of members. Count only the upper
+  // page, letting sparse cursors and hidden markers retain their wire coordinates.
+  let start: number | undefined;
+  let remaining = PAGE_SIZE;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const row = history[i];
+    if (!row || row.cursor > end) continue;
+    if (row.cursor < span.first) break;
+    if (row.entry?.hidden) continue;
+    start = row.cursor;
+    if (--remaining === 0) break;
+  }
+  if (start === undefined) return;
+  const first = start;
+  if (!validatedRanges.some((range) => range.first <= first && range.last >= end)) return end;
 }
 
 // Apply fresher summary metadata without HTTP; only changed transcript bodies need a page read.
@@ -282,7 +297,8 @@ export function useRefreshSessionDetail(
       if (overlaid !== state) client.setQueryData(key, overlaid);
       void request('live').then(({ data }) => {
         const span = viewport.current;
-        if (data && span && dirtyIntersection(data, span) && !data.has_after) void request('dirty');
+        if (data && span && !data.has_after && unvalidatedDirtyEnd(data, span) !== undefined)
+          void request('dirty');
       });
       return;
     }

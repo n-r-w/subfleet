@@ -120,6 +120,82 @@ it('revalidates an overlapping dirty prefix once when the reader enters it', asy
   expect(result.current.sessionDetail?.history.map((row) => row.cursor)).toEqual([1, 4, 8, 12]);
 });
 
+// A collapsed row can span several pages, but only its upper dirty page is revalidated.
+it.each(['overlapping tail', 'forward reattachment'])(
+  'bounds collapsed dirty coverage on %s',
+  async (mode) => {
+    // Arrange a three-page collapsed run and a newer session snapshot.
+    const forward = mode === 'forward reattachment';
+    const rows = (first: number, last: number) =>
+      Array.from({ length: last - first + 1 }, (_, i) => fact(first + i));
+    const tail = page(151, rows(102, 151), true);
+    vi.mocked(fetchSessionDetail).mockImplementation(async (_id, params) => {
+      if (params.before === 102) return page(151, rows(52, 101), true);
+      if (params.before === 52)
+        return forward
+          ? page(101, rows(2, 51), true)
+          : page(151, [fact(2, 'corrected after exposure'), ...rows(3, 51)], true);
+      if (params.before === 101) return page(150, rows(51, 100), true);
+      if (params.before === 51) return page(150, rows(1, 50));
+      if (params.after === 101) return tail;
+      if (forward && params.before === 2) return page(101, rows(1, 1));
+      if (!params.limit)
+        return forward
+          ? { ...page(101, rows(52, 101), true), has_after: true }
+          : page(150, rows(101, 150), true);
+      return tail;
+    });
+    const { result, rerender } = harness();
+    await waitFor(() => expect(result.current.sessionDetail).toBeDefined());
+    await act(async () => {
+      await result.current.loadOlder();
+    });
+    await act(async () => {
+      await result.current.loadOlder();
+    });
+
+    // Act by refreshing one collapsed span across the dirty boundary.
+    act(() => result.current.setViewport(1, 101, !forward));
+    rerender({ task: summary(tail) });
+    await waitFor(() => expect(result.current.sessionDetail?.dirtyBeforeCursor).toBe(102));
+    if (forward) {
+      await act(async () => {
+        await result.current.loadNewer();
+      });
+    } else {
+      await waitFor(() => expect(result.current.sessionDetailQuery.isFetching).toBe(false));
+    }
+    const dirtyReads = () =>
+      vi.mocked(fetchSessionDetail).mock.calls.filter(([, params]) => params.before === 102);
+    await waitFor(() => expect(dirtyReads()).toHaveLength(1));
+
+    // Assert a repeated report cannot re-request the same page or block reattachment.
+    act(() => result.current.setViewport(1, 151, !forward));
+    expect(dirtyReads()).toHaveLength(1);
+    if (forward) {
+      expect(result.current.sessionDetail).toMatchObject({
+        has_after: false,
+        reconciledCursor: 151,
+        dirtyBeforeCursor: undefined,
+      });
+    } else {
+      // Act by exposing earlier members; only then should an earlier page be read.
+      act(() => result.current.setViewport(2, 51, false));
+      await waitFor(() =>
+        expect(result.current.sessionDetail?.history[1]?.entry?.text).toBe(
+          'corrected after exposure',
+        ),
+      );
+      // Assert exposure refreshed a distinct page.
+      expect(fetchSessionDetail).toHaveBeenLastCalledWith(
+        's',
+        { limit: 50, before: 52 },
+        expect.any(AbortSignal),
+      );
+    }
+  },
+);
+
 // Allow navigation and viewport changes while a live response is still in flight.
 function holdPage() {
   let release!: (response: SessionDetailResponse) => void;

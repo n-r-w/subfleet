@@ -787,7 +787,9 @@ describe('Managed composer', () => {
     active = false;
     changed();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    const resume = screen.getByRole('button', { name: 'Resume' });
+    expect(resume).toHaveClass('ant-btn-default');
+    fireEvent.click(resume);
     await waitFor(() =>
       expect(sent).toEqual([
         'tasks/orch-alpha/messages',
@@ -1883,7 +1885,13 @@ describe('Managed composer', () => {
     await waitFor(() => expect(edit).toHaveTextContent('Again src/invoice.ts'));
     expect(mutations).not.toContainEqual(['tasks/orch-alpha/queue/5', expect.anything()]);
 
+    // Act: type ordinary text without growing the card.
+    const reveal = vi.spyOn(Element.prototype, 'scrollIntoView').mockClear();
+    typeText(edit, 'Again src/invoice.ts with more text');
+    expect(reveal.mock.contexts).not.toContain(edit.closest('.sf-queue-edit'));
+
     // Act: add an unsupported image and verify the editor alone reports it.
+    reveal.mockClear();
     const save = within(queue).getByRole('button', { name: 'Save ↵' });
     fireEvent.paste(edit, {
       clipboardData: { files: [new File(['GIF'], 'anim.gif', { type: 'image/gif' })] },
@@ -1892,9 +1900,15 @@ describe('Managed composer', () => {
     expect(screen.getAllByRole('alert')).toEqual([card.getByRole('alert')]);
     expect(within(queue).getByText('anim.gif')).toBeVisible();
     expect(save).toBeDisabled();
+    const editCard = edit.closest('.sf-queue-edit');
+    expect(reveal.mock.contexts).toContain(editCard);
     fireEvent.click(within(queue).getByRole('button', { name: 'Remove image 2' }));
+    reveal.mockClear();
     await pasteScreenshot(edit, within(queue), 2);
     await waitFor(() => expect(save).toBeEnabled());
+    expect(reveal.mock.contexts).toContain(editCard);
+    expect(within(queue).getByLabelText('Queued message')).toBe(edit);
+    reveal.mockRestore();
     fireEvent.click(save);
 
     // Assert save retains the first attachment and uploads the second.
