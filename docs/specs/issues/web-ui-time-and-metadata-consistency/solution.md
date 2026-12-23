@@ -109,10 +109,10 @@ All timestamps needed for chat duration and tool/wait execution duration are alr
 
 - Intentionally omitted by user decision because `subfleet watch` is scheduled for removal in [`RM27`](../../../roadmap.md#rm27planned-remove-subfleet-watch-sfw-terminal-monitor). No changes were made under `internal/controller/watch/`.
 
-### 7. Planned-Feature Compatibility (`RM21`, `RM22`)
+### 7. Planned-Feature Compatibility (`RM21`)
 
-- `RM22` (`docs/specs/features/web-workbench-collapsed-intermediate-steps/solution.md`) previously described a local elapsed formatter (`4m 05s` / `1h 12m`). Implementation of `RM22` must instead import `formatDuration` and `<OperationTiming />` from `web/src/utils/time.ts` / `web/src/components/Timing.tsx`, yielding `10s`, `4m`, `5h:10m` positioned to the left of fixed right-aligned `HH:MM`.
-- `RM21` unified stream headers preserve the compact `SessionHeader` factual strip and `corner-left-up` parent chip specified here.
+- The consolidated Web Workbench visual rebuild ([`RM21`](../../features/web-workbench-visual-rebuild/solution.md), which absorbed former `RM22` collapsed intermediate steps) imports `formatDuration` and `<OperationTiming />` from `web/src/utils/time.ts` / `web/src/components/Timing.tsx`, yielding `10s`, `4m`, `5h:10m` positioned to the left of fixed right-aligned `HH:MM`.
+- `RM21` unified stream headers preserve the compact `SessionHeader` factual strip and compact `corner-left-up` parent chip (`↰ <agent>`) specified in [`ui-time-and-metadata.md`](../../../guidelines/ui-time-and-metadata.md).
 
 ## Performance and Resource Considerations
 

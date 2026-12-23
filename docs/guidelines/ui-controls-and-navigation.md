@@ -1,8 +1,8 @@
 # UI Buttons, Header Navigation, and Stream Scroll Controls Guidelines
 
-This guideline defines the single canonical convention for button visual hierarchy, panel header layout, step-back and dismissal transitions, and stream scroll navigation across Subfleet's Web Workbench.
+This guideline defines the single canonical convention for button visual hierarchy, panel header layout, Top Bar sidebar toggles, step-back and dismissal transitions, stream scroll navigation, and queue editing across Subfleet's Web Workbench.
 
-For dates, times, durations, entity icons, lifecycle status marks, and horizontal text truncation priority, see [`ui-time-and-metadata.md`](ui-time-and-metadata.md).
+For dates, times, durations, entity icons, lifecycle status marks, event grammar, and horizontal text truncation priority, see [`ui-time-and-metadata.md`](ui-time-and-metadata.md).
 
 ## 1. Surface Separation: Quiet Chrome vs. Critical Path and Dialogs
 
@@ -12,7 +12,7 @@ Choose a button's visual weight by its **surface and role**, not by ad-hoc per-s
 
 All navigation, utility, and routine control buttons inside view headers (`TaskHeader`, `SessionHeader`, `DiffView`, `FileViewerHeader`, `Chats` archive header), `TopBar`, panel toolbars, and list rows use **borderless `26×26px` ghost icon buttons** (`type="text"`):
 
-- **Neutral utility / navigation (`ghost`):** muted icon (`--sf-text-muted`) with transparent background and border at rest, shifting to `--sf-surface-hover` and `--sf-text` on hover (for example, `←` Back, `×` Close, `Archive`, `‹` / `›` Prev/Next file, `↻` Refresh, `Copy`, `Download`, `↗` Open in new tab, `TopBar` reload/theme/sidebar toggles, and Composer `+`).
+- **Neutral utility / navigation (`ghost`):** muted icon (`--sf-text-muted`) with transparent background and border at rest, shifting to `--sf-surface-hover` and `--sf-text` on hover (for example, `←` Back, `×` Close, `Archive`, `‹` / `›` Prev/Next file, `↻` Refresh, `Copy`, `Download`, `↗` Open in new tab, `TopBar` reload/settings/theme/sidebar toggles, Composer and Queue edit card `+`, and row `✎` / `×` / `⋯`).
 - **Destructive hover on `Delete`:** neutral muted icon at rest so it does not compete visually with active status, shifting to red (`--sf-hl-keyword`) with a soft red tint on hover and while its confirmation popover is open.
 - **In-header interrupt (`ghost danger`):** `Stop` in active chat and subagent headers uses the **same borderless `26×26px` ghost icon slot** (circle-stop icon) colored red (`--sf-hl-keyword`), with a soft red hover tint. Do not render a bordered or filled text pill for `Stop` in a header; the explicit confirmation popover/modal (`Stop chat?` / `Stop subagent?`) carries the framed confirmation buttons. While stopping is in flight, render a red loading spinner in the same `26×26px` slot so adjacent controls and titles never shift.
 - **Segmented mode toggles:** compact view-mode switchers inside a header (such as `Preview | Raw` in File Viewer) remain inline in the right-hand tool group alongside ghost icon utilities.
@@ -21,15 +21,21 @@ All navigation, utility, and routine control buttons inside view headers (`TaskH
 
 Framed and filled text buttons (`Primary`, `Danger`, `Secondary`) are reserved exclusively for confirmation dialogs, forms, and critical-path actions where the user commits a decision or unblocks a primary workflow:
 
-- **Primary (filled accent):** at most **one** primary action per screen, form, or modal (for example, `Send ↵` / `Queue ↵` / `Steer ↵` in the Composer, `Create chat` in the New Chat modal, and blocked-state recovery actions such as `Resume chat`, `Retry launch`, or `Restore` when a chat cannot accept input).
+- **Primary (filled accent):** at most **one** primary action per screen, form, or modal (for example, `Send ↵` / `Queue ↵` / `Steer ↵` in the Composer, `Save ↵` in an inline Queue edit card, `Create chat` in the New Chat modal, and blocked-state recovery actions such as `Resume chat`, `Retry launch`, or `Restore` when a chat cannot accept input).
 - **Danger (framed red tint):** irreversible or interrupting confirmation actions inside dialogs/popovers (for example, `Stop chat`, `Stop subagent`, `Delete permanently`, `Empty archive`) and critical connectivity recovery (`Reconnect` in `TopBar` when disconnected).
-- **Secondary (framed neutral text):** secondary dialog/form actions (`Cancel`, `Try again`, `Retry`) and in-stream pagination buttons (`Load more`, `Load earlier`). Do not use framed `Secondary` buttons for header navigation or icon utilities.
+- **Secondary (framed neutral text):** secondary dialog/form actions (`Cancel`, `Try again`, `Retry`). Do not use framed `Secondary` buttons for header navigation, icon utilities, or manual stream pagination (`Load earlier entries`).
 
 ### Interactive Inline Chips vs. Static Tags
 
-Clickable triggers embedded in metadata strips or rows (such as the parent-session `corner-left-up` chip, active workflow popover trigger, or inline subagent navigation links) must remain visually distinct from non-interactive badges (role tags, branch pills, numeric counters) via interactive color and hover feedback.
+Clickable triggers embedded in metadata strips or rows (such as the compact parent-session `↰ <agent>` chip, active workflow popover trigger, or inline subagent navigation links) must remain visually distinct from non-interactive badges (role tags, branch pills, numeric counters) via interactive color and hover feedback.
 
-## 2. Panel Header Anatomy and Transition Semantics
+## 2. Top Bar Sidebar Layout Toggles
+
+- Consolidate workspace panel toggles into one right-aligned layout group in `TopBar` after the utility divider (`Reload config`, `Settings`, `Toggle theme` `|` `Chats`, `Activity`; future bottom panels such as `Terminal` join the same right-aligned group).
+- **Closed-only numeric badges:** render each sidebar toggle with a **filled pane icon and no numeric count badge** while its panel is open, and switch to an **outline pane icon with its unread/active count badge only while closed** (when count > 0).
+- Preserve existing responsive panel behavior: docked sidebars on desktop (`>= 920px`) and dismissible overlay drawers with backdrop/`Escape` dismissal on narrower viewports (`< 920px`).
+
+## 3. Panel Header Anatomy and Transition Semantics
 
 Every view header follows one consistent left-to-right structure across the entire Web Workbench:
 
@@ -49,29 +55,37 @@ Every view header follows one consistent left-to-right structure across the enti
 3. **Distinct glyphs for item paging vs. Back navigation.**
    - Use chevron icons (`‹` / `›`) for previous/next item stepping (such as Diff View files) rather than arrow icons (`←` / `→`), so item paging is never confused with `←` Back.
 4. **Loading and error fallback headers.**
-   - Fallback headers rendered during lazy-chunk loading or error recovery must preserve the same ghost icon navigation (`←` on the left when applicable, `×` on the right) rather than reverting to unstyled text buttons.
+   - Fallback headers rendered during query loading, lazy-chunk loading, or error recovery must preserve the exact same ghost icon navigation (`←` on the left when applicable, `×` on the right) rather than reverting to unstyled text buttons.
 
-## 3. Stream Scroll Navigation (Floating Viewport Control)
+## 4. Stream Scroll Navigation (Symmetrical Floating Viewport Controls)
 
-All chronological streams — Main Chat, External Session, and Subagent Detail — share one unified scroll navigation model:
+All chronological streams — Main Chat, External Session, and Subagent Detail — share one unified virtualized, paginated scroll navigation model:
 
-- **No header scroll controls and no stream sub-toolbars:**
+- **No header scroll controls, no stream sub-toolbars, and no manual load buttons:**
   - Do not render `↓ Latest` inside `TaskHeader` (or any view header).
-  - Do not render a secondary `TRANSCRIPT (<N> ENTRIES)` toolbar above the subagent transcript.
-  - Do not render `Expand all` / `Collapse all` or `Top` (`↑`) controls. Chronological streams are tail-oriented and paginated (with subagent transcript pagination tracked in `RM28`), so a `Top` jump cannot reliably reach the start of multi-hour sessions without pulling hours of history, and `Expand all` degrades usability on large transcripts.
-- **Shared floating `↓` (Jump to latest) button:**
-  - Render one circular (`32×32px`) elevated floating button (`--sf-float-bg`, subtle border, soft shadow) centered near the bottom edge of the scroll viewport — positioned directly above the Composer in managed chats and above the bottom viewport edge in read-only streams (External Session, Subagent Detail).
-  - **Auto-follow visibility:** hidden while the viewport is at the live tail (auto-following); appears smoothly when scrolled away from the bottom, acting as a non-intrusive cue that auto-follow is paused; clicking scrolls to the latest entry and resumes auto-follow.
-  - Because the button floats inside the scroll container rather than occupying header space, scrolling never shifts titles or header buttons.
+  - Do not render a secondary `TRANSCRIPT (<N> ENTRIES)` toolbar (`Top`, `Latest`, `Expand all` / `Collapse all`) above the subagent transcript.
+  - Do not render manual `Load earlier entries` / `Earlier activity` buttons; older and newer pages load automatically on scroll, reserving inline status UI strictly for a loading spinner or fetch-error retry.
+- **Symmetrical floating `↑` (Jump to top) and `↓` (Jump to latest) controls:**
+  - Render circular (`32×32px`) elevated floating buttons (`--sf-float-bg`, subtle border, soft shadow) centered inside the scroll viewport:
+    - **Bottom-center `↓` (Jump to latest):** visible whenever the stream overflows (or newer unloaded pages exist) and the viewport is **not** at the bottom; clicking jumps directly to the live tail (reloading the tail page if detached at an earlier window) and resumes auto-follow.
+    - **Top-center `↑` (Jump to top):** visible strictly when the stream overflows and the viewport is **neither at the bottom nor at the top**; clicking jumps directly to the **true beginning** of the entire conversation or subagent transcript (loading the head window from `after=0` when paginated, rather than only the top of the currently loaded page).
+    - **Edge states:** when at the bottom (live tail), both `↑` and `↓` are hidden; when at the true top of an overflowing stream, `↑` is hidden while `↓` stays visible.
+  - Because both buttons float inside the scroll viewport rather than occupying header space, scrolling never shifts titles or header controls.
 
-## 4. Spatial Stability and Accessibility
+## 5. Queue Editing and Attachment Controls
+
+- **Clean collapsible `Queue <N>` header:** keep only the collapse toggle (`▾` / `▸`), `Queue`, count badge (plus an `Editing` badge if collapsed during an active edit), and `Paused` / `Resume` controls when paused without an active edit. Never mount attachment (`+` / paperclip), `Cancel`, or `Save` controls in the shared `Queue` header.
+- **Self-contained inline Queue edit card:** render editing controls directly inside the edited queue item mirroring the main composer (`Attachments` strip at top, local inline validation alert with plain format names such as `PNG or JPEG`, bounded scrollable editor, bottom-left `26×26px` ghost `+` for images and `@` file mentions, and bottom-right secondary `Cancel` + primary `Save ↵`), while keeping the bottom main composer visible and independent.
+- **Dynamic bounded queue scroll:** bound the queue list vertically with internal scroll (compact at rest `~24vh` / `175px` max, expanding to `~40vh` / `300px` max while editing and scrolling the edited card into view).
+- **Uniform attachment tiles:** render valid previews and invalid/unsupported attachment items in both Composer and Queue edit cards with uniform `72×54px` tile geometry (invalid tiles may widen horizontally up to a safe cap while maintaining `54px` height) and one `18×18px` circular corner `×` button that never overlaps filenames or extensions.
+
+## 6. Spatial Stability and Accessibility
 
 - **Zero scroll-induced layout shift:** header height, title truncation width, and right-hand button positions must remain completely static during scrolling and live streaming updates.
-- **Uniform icon grid and accessible labels:** every icon-only ghost button uses a `26×26px` hit target and must provide both `aria-label` and `title` describing its exact action (for example, `Back`, `Stop subagent`, `Previous file`, `Jump to latest`, `Close`).
+- **Uniform icon grid and accessible labels:** every icon-only ghost button uses a `26×26px` hit target and must provide both `aria-label` and `title` describing its exact action (for example, `Back`, `Stop subagent`, `Previous file`, `Jump to top`, `Jump to latest`, `Close`).
 - **Keyboard and hover consistency:** all buttons expose clear focus-visible outlines and consistent hover states in both dark and light themes.
 
-## 5. Relationship to Planned Features
+## 7. Relationship to Planned Features
 
-- [`RM21`](../roadmap.md#rm21planned-web-workbench-ui-consistency-audit-and-unified-controls-headers-and-stream-navigation) implements this guideline across all Web Workbench views and extracts shared header and floating scroll-navigation primitives (aligning with `RM17`).
-- [`RM28`](../roadmap.md#rm28planned-subagent-transcript-backward-pagination-and-virtualization) aligns subagent transcript loading and rendering with Main Chat (`History`) via cursor-based backward pagination and virtualization so multi-hour autonomous subagents stay bounded and share the same stream mechanics.
-- Upcoming timeline features (`RM22`, `RM23`) and new panels (`RM13`, `RM14`) must follow the quiet-chrome header rules and floating stream navigation defined here without reintroducing stream sub-toolbars or header scroll buttons.
+- [`RM21`](../roadmap.md#rm21planned-web-workbench-unified-visual-interface-rebuild) implements this guideline across all Web Workbench views together with unified stream pagination, virtualization, event taxonomy, collapsible intermediate step groups, compact bounded tool expansion, and self-contained queue editing (see [`docs/specs/features/web-workbench-visual-rebuild/`](../specs/features/web-workbench-visual-rebuild/prd.md)).
+- Upcoming panels (`RM13` bottom terminal, `RM14` project file browser) must follow the quiet-chrome header rules, right-aligned Top Bar toggle grouping, and floating stream navigation defined here without reintroducing stream sub-toolbars or header scroll buttons.

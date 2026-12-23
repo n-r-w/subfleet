@@ -1,6 +1,6 @@
 # UI Date, Time, Duration, Icons, Status, and Entity Metadata Guidelines
 
-This guideline defines the single canonical convention for formatting dates, times, durations, entity icons, lifecycle statuses, disclosure rows, and compact entity metadata across Subfleet's human-facing interfaces (Web Workbench and `subfleet watch` TUI).
+This guideline defines the single canonical convention for formatting dates, times, durations, entity icons, lifecycle statuses, session boundaries, event row grammar, disclosure rows, and compact entity metadata across Subfleet's human-facing interfaces (Web Workbench and `subfleet watch` TUI).
 
 ## 1. Single Source of Truth
 
@@ -44,15 +44,15 @@ Navigation cards and detail headers show `created_at` and elapsed duration: “s
 
 ### B. Momentary Operations Inside an Entity (Timeline and Transcript Rows)
 
-Operations executed inside a chat or subagent (tool calls, delegation actions/waits, workflow events, user prompts, assistant answers, and grouped intermediate steps) **omit the date** because the parent chat or subagent already displays it.
+Operations executed inside a chat or subagent (tool calls, delegation actions/waits/completions, workflow events, system diagnostics, user prompts, assistant answers, and grouped intermediate steps) **omit the date** because the parent chat or subagent already displays it.
 
 - Display fixed-width 24-hour `HH:MM` pinned cleanly to the right edge of every row (`tabular-nums`, `5ch` width).
 - When an operation has an execution duration (for example, a tool call, wait, or collapsed step group), render the duration right-aligned **to the left of `HH:MM`** so the `HH:MM` column stays on one exact vertical axis across timed operations, instantaneous events, and messages:
 
 ```text
 read · workflow_activate.json              1s  01:21
-coding · scope                                 01:21
-investigator                               4m  01:25
+coding · scope → implement                     01:21
+Wait · investigator                        4m  01:25
 full-suite                             5h:10m  06:35
 ```
 
@@ -65,33 +65,46 @@ full-suite                             5h:10m  06:35
 - Join factual attributes with ` · ` in a single consistent order matching the chat header:
 
 ```text
-antigravity · gemini-4-neon-high · ~/dev/nrw/subfleet-go · Dec 22, 01:21, 3m
+antigravity · gemini-4-neon · high · ~/dev/nrw/subfleet-go · Dec 22, 01:21, 3m
 ```
 
   When a separate `thinking` level is present, append it directly after `model` with ` · ` (`gemini-4-neon · high`).
-- **Parent session navigation**: When a nested subagent links to its parent session, render a compact interactive chip with a `corner-left-up` ("up one level") icon and the parent session label (without the word `Parent` and without a downward `↳` arrow), visually distinguishing the clickable control from adjacent non-interactive tags such as active workflow progress.
+- **Compact parent session chip (`↰ <parent agent>`):** when a nested subagent links to its parent session in `SessionHeader`, render a compact interactive chip with the `corner-left-up` icon and the **parent agent role only** (`↰ analyst`), exposing the full parent description solely in its hover `title` tooltip. Whenever a parent-session chip is present, omit the redundant initiator label from the adjacent factual strip.
+- **Separator-safe narrow truncation:** lay out the `SessionHeader` metadata strip on a single non-wrapping flex track where the working directory path shrinks down to zero width (carrying its leading ` · ` inside the shrinking element so collapsing the path never leaves an orphaned double `· ·`) before entity timing (`<Mon> <D>, HH:MM, <dur>`) loses width.
 
-## 5. Entity Icons, Lifecycle Status, and Row Alignment
+## 5. Entity Icons, Session Boundaries, Lifecycle Status, and Row Grammar
 
-- **Single icon component and uniform default size (Web UI)**: Render all entity pictograms through `web/src/components/EntityIcon.tsx` at a uniform default size (`16px`). Pass an explicit smaller size (for example, `12px`) only for inline metadata badges such as compact workflow stage chips. Orient entity shapes (for example, the diagonal workflow icon) so the bottom-right corner remains legible when a status mark is applied.
-- **Icon-first lifecycle status**: Convey baseline lifecycle states (in progress, failed, or normal completion and readiness, for example `pending`, `running`, `starting`, `Working`, `succeeded`, `completed`, `idle`, `Ready`, or `failed`) on the entity icon rather than with text pills, parenthesized suffixes, `State` metadata rows, standalone completion rows, or progress ellipses (for example, `(succeeded)`, `Inspecting…`, or `Starting subagent…`):
+- **Single icon component, strict domain vocabulary, and uniform default size (Web UI):** render all entity pictograms through `web/src/components/EntityIcon.tsx` at a uniform default size (`16px`; pass `12px` only for compact inline metadata badges such as workflow stage chips). Maintain strict domain separation across the 11 entity icon kinds:
+  - `project`, `chat`, `external`, `parent` for workspace and navigation surfaces.
+  - `tool` exclusively for ordinary/external tools.
+  - `setup` for session initialization (`init` / `Setup`).
+  - `workflow` for workflow queries and transitions (visually calmer for read-only queries `workflow_inspect` / `workflow_find` / `workflow_list` than for state transitions).
+  - `subagent` for subagent operations (visually calmer for read-only queries `subagent_status` / `subagent_list` than for delegation actions and completions).
+  - `wait` for subagent waits.
+  - `thinking` for reasoning entries.
+  - `system` for diagnostics and lifecycle notices/failures (replacing ad-hoc colored badge pills).
+- **Icon-first lifecycle status**: Convey baseline lifecycle states (in progress, failed, or normal completion and readiness, for example `pending`, `running`, `starting`, `Working`, `succeeded`, `completed`, `idle`, `Ready`, or `failed`) on the entity icon rather than with text pills, parenthesized suffixes, `State` metadata rows, or progress ellipses (for example, `(succeeded)`, `Inspecting…`, or `Starting subagent…`):
   - **In progress**: show a pulsing 6px blue corner dot (`--sf-hl-value`) matching the active count indicator (`1 active`), respecting `prefers-reduced-motion`.
   - **Failed**: show a red corner cross on the entity icon. Keep error output styled as errors inside expanded bodies, and reserve full-row red failure cards for turn- or session-level errors rather than call rows (for example, `tool`, `workflow`, `subagent`, and `wait` calls).
   - **Baseline completion or readiness**: render the clean base entity icon with no corner checkmark and no completion text badge.
   - Keep `title` and `aria-label` on stateful icons so hover tooltips and assistive technology expose the exact state.
-- **Non-baseline text qualifiers**: Show concise text qualifiers only for states that cannot be distinguished by the two `16px` corner marks alone (for example, `stopped by ...`, `Timed out`, `Canceled`, `Inactive`, `storage fault`, `Waiting`, or active counts such as `2 active`), placed right-aligned before the timestamp on rows or in card metadata. Do not invent extra sub-5px corner shapes that become illegible at `16px`.
-- **Flush-left row axis and inline disclosure**: Align all timeline and transcript row icons flush left on one vertical axis without reserving an empty leading gutter on non-expandable rows. Place the disclosure chevron inline immediately after the row label or preview, and size labels to content (`flex: 0 1 auto`) so short text does not push the inline chevron to the right edge.
-- **Delegation and wait deduplication** *(pending revision in [`ISS.46`](../specs/issues/web-timeline-event-taxonomy-and-session-boundaries/prd.md), which replaces silent `turn_finished` folding with explicit `Finished ·` rows, keeps `Wait · <roles>` visible across both managed chats and external sessions, enforces strict current-agent session boundaries by removing child subagent workflow events from Main Chat, and adds dedicated `setup` and `system` icons)*:
-  - Fold a subagent's matching `turn_finished` event into its `subagent_start` or `subagent_send` row so one live row transitions from spinner to final icon state without duplicating the entry; render unmatched completions on the same flush-left axis.
-  - Omit routine `subagent_wait` rows from external session timelines (where live subagent rows already show progress) and show waits there only on timeout, cancellation, or error. Whenever a wait row is shown, omit `Waiting` or `Waited` words next to the clock icon, collapse repeated target roles in headers (for example, `investigator ×2`), and group expanded targets under section labels as compact chips with entity-icon status rather than repeating full launch links or `completed`/`failed` text tags.
+- **Non-baseline text qualifiers**: Show concise text qualifiers only for states that cannot be distinguished by the two `16px` corner marks alone (for example, `Stopped` with attribution tooltip, `Timed out`, `Canceled`, `Inactive`, `storage fault`, `Waiting`, or active counts such as `2 active`), placed right-aligned before the timestamp on rows or in card metadata. Do not invent extra sub-5px corner shapes that become illegible at `16px`.
+- **Flush-left row axis, uniform `·` separators, and inline disclosure**: Align all timeline and transcript row icons flush left on one vertical axis without reserving an empty leading gutter on non-expandable rows. Separate structured row segments uniformly with middle-dot (`·`) separators across all chronological streams (`Start · coder · <description>`, `bash · <preview>`, `Setup · <summary>`, `coding · scope → implement · <ground> · <basis>`), never mixing `:` between role and description. Place the disclosure chevron inline immediately after the row label or preview, and size labels to content (`flex: 0 1 auto`) so short text does not push the inline chevron to the right edge.
+- **Strict current-agent session boundaries:**
+  - Main Chat and External Session timelines display strictly events owned by the root orchestrator plus **direct-child** `Finished` settlements. Never mix child subagents' internal workflow transitions, indented child-step wrappers, role pills on workflow rows, or grandchild events into the parent timeline; each subagent's live workflow stage appears on its right-panel `Activity` card and `SessionHeader`, and its own transitions live in Subagent Detail.
+  - Subagent Detail transcripts display the selected subagent's own events plus its **direct children's** `Start`, `Send`, `Stop`, `Wait`, and chronological `Finished` settlement rows (never leaking grandchildren's internal steps or workflows).
+- **Uniform delegation, completion, and wait grammar (shared across Main Chat, External Session, and Subagent Detail):**
+  - Delegation lifecycle rows use explicit muted verbs and clickable targets: `Start · <role> · <description>`, `Send · <role> · <description>`, `Stop · <role> · <description>`, and `Finished · <role> · <description>`.
+  - Subagent turn settlements appear chronologically as explicit `Finished ·` rows (never silently folded into earlier `Start`/`Send` rows), carrying completion `HH:MM`, icon outcome state (or trailing `Stopped` with attribution tooltip), and expandable bounded summary/error details when present.
+  - `Wait · <roles>` rows stay visible in **both** Managed Chats and External Sessions (never suppressing routine completed waits), collapse repeated roles (`coder ×2, behavior-assessor`), omit a single target's full launch description from the collapsed row, and expose full target details in tooltips and expandable target chips/responses.
 
 ## 6. Information Priority and Truncation Order
 
 When multiple items share a single-line row or compact metadata strip in Web Workbench, allocate horizontal space across four priority tiers so lower-priority text yields cleanly to ellipsis (down to zero width) before higher-priority information is clipped:
 
-1. **Tier 1 (fixed signals; never truncated):** entity icons and status marks, right-aligned operation timing (`duration` + `HH:MM`), inline disclosure chevrons (`›`), compact discrete state/actor markers (for example, role pills such as `coder`, active counts such as `1 active`, non-baseline outcomes such as `Stopped` or `Timed out`, storage fault tags, and branch-toggle counters). Use `flex: none`.
-2. **Tier 2 (structured identity and state transition):** workflow and stage/transition labels (`workflow_id · from → to`, `workflow_id · stage`, `workflow_id · exited`), tool and operation names (`read`, `bash`, `Workflow · Inspect`, `Started · coder`), wait targets, and project folder names in workspace pickers. Use `flex: 0 1 auto; min-width: 0` (`.sf-priority-primary` / `.sf-wf-label` / `.sf-workflow-call-title`) so secondary previews never squeeze them. Inside composite workflow labels (`WorkflowLabel`), truncate the `workflow_id` prefix (`flex: 0 1000 auto`) before the distinguishing stage, transition, or successor target (`flex: 0 1 auto`) without percentage caps.
-3. **Tier 3 (contextual qualifiers):** transition ground tags (for example, `User changes scope`, `Direct implement`) and secondary structural context sharing a single line with Tier 2 and Tier 4. Use `flex: 1000 1 0; min-width: 0; max-width: max-content` (`.sf-priority-context`, wrapping pills in `.sf-priority-context-pill` so padded pills clip cleanly to zero width without leaving an empty pill stub) so Tier 3 stays full while Tier 4 shrinks and yields only after Tier 4 is exhausted.
+1. **Tier 1 (fixed signals; never truncated):** entity icons and status marks, right-aligned operation timing (`duration` + `HH:MM`), inline disclosure chevrons (`›`), compact discrete state/actor markers (for example, role tags such as `coder`, active counts such as `1 active`, non-baseline outcomes such as `Stopped` or `Timed out`, storage fault tags, and branch-toggle counters). Use `flex: none`.
+2. **Tier 2 (structured identity and state transition):** workflow and stage/transition labels (`workflow_id · from → to`, `workflow_id · stage`, `workflow_id · exited`), tool and operation names (`read`, `bash`, `Workflow · Inspect`, `Start · coder`, `Finished · coder`), wait targets (`Wait · coder ×2`), and project folder names in workspace pickers. Use `flex: 0 1 auto; min-width: 0` (`.sf-priority-primary` / `.sf-wf-label` / `.sf-workflow-call-title`) so secondary previews never squeeze them. Inside composite workflow labels (`WorkflowLabel`), truncate the `workflow_id` prefix (`flex: 0 1000 auto`) before the distinguishing stage, transition, or successor target (`flex: 0 1 auto`) without percentage caps.
+3. **Tier 3 (contextual qualifiers):** workflow transition grounds rendered as **plain secondary text separated by ` · ` without a bordered pill** (for example, `· User changes scope`, `· Direct implement`) and secondary structural context sharing a single line with Tier 2 and Tier 4. Use `flex: 1000 1 0; min-width: 0; max-width: max-content` (`.sf-priority-context`) so Tier 3 stays full while Tier 4 shrinks and yields cleanly to zero width only after Tier 4 is exhausted.
 4. **Tier 4 (free-text previews and secondary descriptions):** workflow `basis` / `reason` excerpts, workflow-call and subagent-call detail previews, parent directory paths in workspace pickers, and standalone thinking previews. Use `flex: 1 1 0; min-width: 0; max-width: max-content` (`.sf-priority-preview`) so previews take only the space left after Tiers 1–3, keep inline disclosure chevrons snug after short text, and compress smoothly to ellipsis before any higher-priority tier loses width.
 
 - **Accessibility of truncated content:** every truncatable Tier 2, Tier 3, and Tier 4 element must expose its full untruncated text via a `title` attribute (and expandable row body where applicable) so no information is permanently lost on narrow panels.
@@ -99,5 +112,5 @@ When multiple items share a single-line row or compact metadata strip in Web Wor
 
 ## 7. Relationship to Planned Features
 
-- For Web Workbench buttons, panel headers, Back/Close transitions, and floating stream scroll navigation, see [`ui-controls-and-navigation.md`](ui-controls-and-navigation.md).
-- Upcoming Web Workbench features (`RM21` unified controls, headers, and stream navigation, `RM22` collapsible intermediate steps, `RM23` compact tool call expansion, and `RM28` subagent transcript pagination) must import and reuse the shared timing module, `WorkflowLabel`, priority classes, and operation-row alignment defined in this guideline rather than introducing local duration formatters or ad-hoc flex/truncation rules, and align event boundaries, icons, and delegation/wait grammar with [`ISS.46`](../specs/issues/web-timeline-event-taxonomy-and-session-boundaries/prd.md).
+- For Web Workbench buttons, panel headers, Top Bar layout toggles, Back/Close transitions, floating stream scroll navigation, and queue/attachment ergonomics, see [`ui-controls-and-navigation.md`](ui-controls-and-navigation.md).
+- [`RM21`](../roadmap.md#rm21planned-web-workbench-unified-visual-interface-rebuild) ([`docs/specs/features/web-workbench-visual-rebuild/`](../specs/features/web-workbench-visual-rebuild/prd.md)) consolidates and implements the unified Web Workbench visual rebuild—reusing the shared timing module, `WorkflowLabel`, priority classes, strict session boundaries, entity icons, delegation/wait/completion grammar, collapsible intermediate step groups, and bounded tool expansion defined here.

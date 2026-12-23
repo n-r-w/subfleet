@@ -1,0 +1,2982 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Subfleet Web Workbench — Final Target Visual Design</title>
+<style>
+  /* Host-page layout: follows Orca theme tokens without redefining :root tokens */
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--background, #0d1117);
+    color: var(--foreground, #e6edf3);
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* Minimal single-row screen & viewport switcher (strictly outside simulated UI) */
+  .rv-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 8px 10px;
+    background: var(--card, #161b22);
+    border-bottom: 1px solid var(--border, #30363d);
+    font-size: 11.5px;
+  }
+  .rv-seg {
+    display: inline-flex;
+    align-items: center;
+    background: var(--muted, #21262d);
+    border: 1px solid var(--border, #30363d);
+    border-radius: var(--radius, 6px);
+    padding: 2px;
+    gap: 2px;
+  }
+  .rv-ctrl-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+  }
+  .rv-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground, #8b949e);
+    padding: 3px 8px;
+    border-radius: calc(var(--radius, 6px) - 2px);
+    font-size: 11.5px;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .rv-btn:hover { background: var(--accent, #292e36); color: var(--accent-foreground, #e6edf3); }
+  .rv-btn.is-active { background: var(--primary, #1677ff); color: var(--primary-foreground, #ffffff); font-weight: 500; }
+  .rv-btn:focus-visible { outline: 2px solid var(--ring, #1677ff); outline-offset: 1px; }
+
+  .rv-stage {
+    padding: 10px 0;
+    display: flex;
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+
+  .rv-callout {
+    padding: 8px 12px;
+    background: var(--card, #161b22);
+    border-top: 1px solid var(--border, #30363d);
+    color: var(--muted-foreground, #8b949e);
+    font-size: 11.5px;
+    line-height: 1.5;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 12px;
+  }
+  .rv-callout strong { color: var(--foreground, #e6edf3); }
+  .rv-callout code {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--muted, #21262d);
+    color: var(--foreground, #e6edf3);
+  }
+
+  /* =====================================================================
+     SIMULATED SUBFLEET WEB WORKBENCH (100% Production-Faithful Target UI)
+     ===================================================================== */
+  .sf-wb-frame {
+    --sf-entity-workflow: #2dd4bf;
+    --sf-bg: #0d1117;
+    --sf-surface: #161b22;
+    --sf-surface-hover: #1c2128;
+    --sf-surface-active: #1c2430;
+    --sf-border: #30363d;
+    --sf-btn-bg: #212830;
+    --sf-btn-border: #484f58;
+    --sf-text: #e6edf3;
+    --sf-text-muted: #8b949e;
+    --sf-text-secondary: #b5bec7;
+    --sf-accent: #1677ff;
+    --sf-accent-hover: #4096ff;
+    --sf-accent-tint: rgba(22, 119, 255, 0.14);
+    --sf-code-bg: #0b0e14;
+    --sf-prompt-bg: #171f29;
+    --sf-float-bg: rgba(31, 37, 46, 0.94);
+    --sf-menu-bg: #1c222b;
+    --sf-float-border: #3d444d;
+    --sf-float-shadow: 0 6px 20px rgba(0, 0, 0, 0.48);
+    --sf-err-border: #f5222d;
+    --sf-err-tint: rgba(255, 123, 114, 0.14);
+    --sf-warn-tint: rgba(234, 182, 80, 0.12);
+    --sf-hl-keyword: #ff7b72;
+    --sf-hl-string: #a5d6ff;
+    --sf-hl-value: #79c0ff;
+    --sf-hl-symbol: #d2a8ff;
+    --sf-hl-addition: #7ee787;
+    --sf-hl-thinking: #eab650;
+    --sf-hl-setup: #79c0ff;
+    --sf-hl-system: #d29922;
+    --sf-tag-purple-bg: rgba(210, 168, 255, 0.12);
+    --sf-tag-teal-bg: rgba(45, 212, 191, 0.12);
+    --sf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    width: 100%;
+    height: 700px;
+    background: var(--sf-bg);
+    color: var(--sf-text);
+    font-family: var(--sf-font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+    border: 1px solid var(--sf-border);
+    border-radius: var(--radius, 8px);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    transition: width 0.2s ease;
+  }
+
+  .sf-wb-frame[data-sf-theme="light"] {
+    --sf-entity-workflow: #0d9488;
+    --sf-bg: #f6f8fa;
+    --sf-surface: #ffffff;
+    --sf-surface-hover: #f0f4f8;
+    --sf-surface-active: #e6f4ff;
+    --sf-border: #d0d7de;
+    --sf-btn-bg: #f6f8fa;
+    --sf-btn-border: #b6bec8;
+    --sf-text: #1f2328;
+    --sf-text-muted: #59636e;
+    --sf-text-secondary: #3b434b;
+    --sf-accent: #1677ff;
+    --sf-accent-hover: #0958d9;
+    --sf-accent-tint: rgba(22, 119, 255, 0.10);
+    --sf-code-bg: #f6f8fa;
+    --sf-prompt-bg: #eaeff6;
+    --sf-float-bg: rgba(255, 255, 255, 0.95);
+    --sf-menu-bg: #ffffff;
+    --sf-float-border: #c5ccd5;
+    --sf-float-shadow: 0 6px 20px rgba(31, 35, 40, 0.16);
+    --sf-err-border: #cf1322;
+    --sf-err-tint: rgba(207, 34, 46, 0.10);
+    --sf-warn-tint: rgba(154, 103, 0, 0.10);
+    --sf-hl-keyword: #cf222e;
+    --sf-hl-string: #0a3069;
+    --sf-hl-value: #0550ae;
+    --sf-hl-symbol: #6639ba;
+    --sf-hl-addition: #116329;
+    --sf-hl-thinking: #946000;
+    --sf-hl-setup: #0550ae;
+    --sf-hl-system: #9a6700;
+    --sf-tag-purple-bg: rgba(102, 57, 186, 0.10);
+    --sf-tag-teal-bg: rgba(13, 148, 136, 0.10);
+  }
+
+  .sf-wb-frame.is-narrow { width: 760px; min-width: 760px; flex-shrink: 0; }
+
+  /* Entity icons (uniform 16px default, 12px inline badges) */
+  .sf-ic { flex: none; display: inline-block; vertical-align: middle; overflow: visible; }
+  .sf-ic[data-entity="project"],
+  .sf-ic[data-entity="thinking"] { color: var(--sf-hl-thinking); }
+  .sf-ic[data-entity="subagent"] { color: var(--sf-hl-symbol); }
+  .sf-ic[data-entity="workflow"] { color: var(--sf-entity-workflow); }
+  .sf-ic[data-entity="tool"],
+  .sf-ic[data-entity="chat"],
+  .sf-ic[data-entity="external"] { color: var(--sf-text-muted); }
+  .sf-ic[data-entity="wait"] { color: var(--sf-hl-value); }
+  .sf-ic[data-entity="setup"] { color: var(--sf-hl-setup); }
+  .sf-ic[data-entity="system"] { color: var(--sf-hl-system); }
+  .sf-ic[data-call-state="pending"] { color: var(--sf-hl-value); }
+  .sf-ic[data-entity="subagent"][data-call-state="pending"] { color: var(--sf-hl-symbol); }
+  .sf-ic[data-call-state="failed"] { color: var(--sf-hl-keyword); }
+  .sf-ic-muted { opacity: 0.72; }
+  .sf-ic-badge-err { stroke: var(--sf-hl-keyword); }
+  .sf-ic-pulse-dot { fill: var(--sf-hl-value); stroke: none; }
+  .sf-ic-pulse-halo {
+    fill: none; stroke: var(--sf-hl-value); stroke-width: 2.2; opacity: 0.28;
+    transform-origin: 18.5px 18.5px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .sf-ic-pulse-dot { animation: sf-pulse-dot 1.8s ease-in-out infinite alternate; }
+    .sf-ic-pulse-halo { animation: sf-pulse-halo 1.8s ease-in-out infinite alternate; }
+  }
+  @keyframes sf-pulse-dot { to { opacity: 0.55; } }
+  @keyframes sf-pulse-halo { to { transform: scale(1.38); opacity: 0; } }
+
+  /* Zone A: Uniform 26x26px borderless ghost icon buttons */
+  .sf-ghost {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    min-width: 26px; height: 26px; padding: 0 5px; border: 1px solid transparent; border-radius: 6px;
+    background: transparent; color: var(--sf-text-muted); font-family: inherit; font-size: 12px;
+    cursor: pointer; flex: none; position: relative; transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .sf-ghost:hover:not(:disabled) { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-ghost:disabled { opacity: 0.45; cursor: default; }
+  .sf-ghost.is-active {
+    background: var(--sf-surface-active);
+    color: var(--sf-hl-value);
+    border-color: color-mix(in srgb, var(--sf-accent) 55%, var(--sf-border));
+  }
+  .sf-ghost:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 1px; }
+  .sf-ghost-danger { color: var(--sf-hl-keyword); }
+  .sf-ghost-danger:hover:not(:disabled) { background: var(--sf-err-tint); color: var(--sf-hl-keyword); }
+  .sf-ghost-delete:hover:not(:disabled) { background: var(--sf-err-tint); color: var(--sf-hl-keyword); }
+  .sf-ghost-icon-only { width: 26px; height: 26px; padding: 0; }
+
+  /* Filter icon rotation (faithful to ChatListControls.tsx & workbench.css) */
+  .sf-filter-icon { transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+  .sf-ghost[aria-expanded="true"] .sf-filter-icon { transform: rotate(180deg); }
+  .sf-ghost[data-filtered="true"] { color: var(--sf-hl-value); }
+
+  /* TopBar panel toggle: filled icon when open (NO count badge); outline + badge ONLY when closed */
+  .sf-sidebar-toggle {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    min-width: 26px; height: 26px; padding: 0 5px; border: 0; border-radius: 6px;
+    background: transparent; color: var(--sf-text-muted); font-family: inherit; font-size: 12px;
+    cursor: pointer; flex: none; transition: background 0.12s, color 0.12s;
+  }
+  .sf-sidebar-toggle[aria-expanded="true"] { color: var(--sf-text); }
+  .sf-sidebar-toggle:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-sidebar-toggle:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 1px; }
+  .sf-sidebar-toggle b {
+    font-size: 11px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
+    color: var(--sf-hl-value);
+  }
+  .sf-sidebar-toggle b[data-state="failed"] { color: var(--sf-hl-keyword); }
+
+  /* Zone B: Dialogs & Critical Path buttons (26px height) */
+  .sf-btn-primary {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 26px; padding: 0 11px; border: 1px solid transparent; border-radius: 6px;
+    background: var(--sf-accent); color: #ffffff; font-family: inherit; font-size: 12px; font-weight: 500;
+    cursor: pointer; flex: none;
+  }
+  .sf-btn-primary:hover:not(:disabled) { background: var(--sf-accent-hover); }
+  .sf-btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+  .sf-btn-secondary {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 26px; padding: 0 10px; border: 1px solid var(--sf-btn-border); border-radius: 6px;
+    background: var(--sf-btn-bg); color: var(--sf-text); font-family: inherit; font-size: 12px; font-weight: 500;
+    cursor: pointer; flex: none;
+  }
+  .sf-btn-secondary:hover:not(:disabled) { background: var(--sf-surface-hover); }
+  .sf-btn-secondary:disabled { opacity: 0.5; cursor: default; }
+  .sf-btn-danger {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 26px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--sf-hl-keyword) 55%, transparent); border-radius: 6px;
+    background: var(--sf-err-tint); color: var(--sf-hl-keyword); font-family: inherit; font-size: 12px; font-weight: 500;
+    cursor: pointer; flex: none;
+  }
+  .sf-vdiv { width: 1px; height: 16px; background: var(--sf-border); flex: none; margin: 0 2px; }
+
+  /* Reusable pills, counts, status dots (faithful to workbench.css & styles.css) */
+  .sf-count {
+    font-size: 10.5px; font-weight: 500; color: var(--sf-text-muted); opacity: 0.9;
+    padding: 0 5px; border-radius: 999px;
+    background: color-mix(in srgb, var(--sf-border) 48%, transparent);
+    line-height: 1.45; font-variant-numeric: tabular-nums; flex: none;
+  }
+  .sf-pill {
+    flex: none; display: inline-flex; align-items: center; white-space: nowrap;
+    height: 19px; line-height: 17px; font-size: 11px; font-weight: 600;
+    padding: 0 5px; border-radius: 4px; border: 0;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    color: var(--sf-text-muted);
+  }
+  .sf-pill[data-state="active"] { color: var(--sf-hl-value); }
+  .sf-pill[data-state="failed"] { color: var(--sf-hl-keyword); }
+  .sf-pill[data-state="Stopped"],
+  .sf-pill[data-state="Waiting"] { color: var(--sf-hl-thinking); }
+  .sf-running { display: inline-flex; align-items: center; color: var(--sf-hl-value); white-space: nowrap; flex: none; }
+  .sf-running::before {
+    content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px;
+    border-radius: 50%; background: currentColor;
+    box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 24%, transparent);
+  }
+  .sf-chat-dot {
+    flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--sf-hl-value); margin-left: auto;
+  }
+  .sf-meta-state {
+    display: inline-flex; align-items: center; gap: 5px;
+    color: var(--sf-text-muted); font-weight: 600; white-space: nowrap; flex: none;
+  }
+  .sf-meta-state::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+  }
+
+  /* Disclosure chevron (matches Disclosure.tsx + styles.css:261-271) */
+  .sf-disc-chev {
+    flex: none; width: 12px; height: 12px; color: var(--sf-text-muted);
+    transition: transform 0.14s ease;
+  }
+  [aria-expanded="true"] > .sf-disc-chev,
+  details[open] > summary > .sf-disc-chev { transform: rotate(90deg); }
+
+  /* TopBar */
+  .sf-topbar {
+    height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; background: var(--sf-surface); border-bottom: 1px solid var(--sf-border); gap: 8px;
+  }
+  .sf-topbar-left, .sf-topbar-right { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .sf-brand {
+    font-weight: 600; font-size: 13.5px; letter-spacing: -0.01em;
+    display: inline-flex; align-items: center; gap: 7px; color: var(--sf-text);
+  }
+  .sf-live-pill {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 500;
+    color: var(--sf-hl-addition); padding: 1px 7px; border-radius: 4px;
+    background: color-mix(in srgb, var(--sf-hl-addition) 12%, transparent);
+    margin-left: 4px;
+  }
+
+  /* Main 3-column Workbench shell */
+  .sf-body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
+
+  /* Left sidebar: Chats / Archive (faithful to Chats.tsx + ChatListControls.tsx + TaskLifecycleMenu.tsx) */
+  .sf-left {
+    width: 248px; flex: none; background: var(--sf-surface); border-right: 1px solid var(--sf-border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .sf-wb-frame.is-narrow .sf-left { width: 210px; }
+  .sf-left.is-hidden { display: none; }
+
+  .sf-chat-tools {
+    padding: 6px 8px; border-bottom: 1px solid var(--sf-border);
+    display: flex; flex-direction: column; gap: 6px; flex: none; background: var(--sf-surface);
+  }
+  .sf-tool-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .sf-archive-head { display: flex; align-items: center; gap: 5px; min-height: 26px; font-size: 12.5px; }
+  .sf-search-input {
+    flex: 1; min-width: 0; height: 26px; padding: 0 8px; border-radius: 6px;
+    border: 1px solid var(--sf-border); background: var(--sf-bg); color: var(--sf-text);
+    font: 12px var(--sf-font-sans);
+  }
+  .sf-search-input:focus { outline: none; border-color: var(--sf-accent); }
+  .sf-select {
+    flex: 1; min-width: 0; height: 26px; padding: 0 22px 0 7px; border-radius: 6px;
+    border: 1px solid var(--sf-border); background-color: var(--sf-bg); color: var(--sf-text);
+    font: 11.5px var(--sf-font-sans); cursor: pointer; appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%238b949e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 6px center;
+  }
+  .sf-filter-btn-wrap { position: relative; display: inline-flex; flex: none; }
+  .sf-filter-badge {
+    position: absolute; top: -4px; right: -4px; min-width: 14px; height: 14px; padding: 0 3px;
+    border-radius: 999px; background: var(--sf-accent); color: #fff;
+    font-size: 9.5px; font-weight: 600; line-height: 14px; text-align: center;
+    box-shadow: 0 0 0 1.5px var(--sf-surface); pointer-events: none;
+  }
+  .sf-filter-drawer {
+    padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--sf-border) 60%, transparent);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
+    font-size: 11.5px; color: var(--sf-text-secondary);
+  }
+  .sf-filter-drawer label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+
+  .sf-pane-scroll { flex: 1; overflow-y: auto; min-height: 0; }
+
+  /* Project group header (exact Chats.tsx:219-285 + styles.css:420-446) */
+  .sf-group {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; align-items: center; gap: 2px;
+    padding: 3px 6px; font-weight: 600; font-size: 12px;
+    color: var(--sf-text-muted); background: var(--sf-surface);
+  }
+  .sf-group-toggle {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px;
+    color: inherit; background: none; border: 0; padding: 3px 2px;
+    cursor: pointer; font: inherit; text-align: left;
+  }
+  .sf-group-toggle:hover { color: var(--sf-text); }
+  .sf-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-group-indicators {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex: none;
+  }
+  .sf-group-actions { display: inline-flex; align-items: center; gap: 1px; flex: none; position: relative; }
+
+  /* Chat cards (exact Chats.tsx + styles.css:302-419) */
+  .sf-card-wrap { position: relative; }
+  .sf-card-wrap + .sf-card-wrap { border-top: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent); }
+  [data-grouping="project"] > .sf-card-wrap { margin-left: 14px; }
+  .sf-card {
+    display: block; width: 100%; font: inherit; font-size: 12px;
+    padding: 6px 10px; color: inherit; background: transparent; border: 0;
+    text-align: left; cursor: pointer; transition: background 0.1s;
+  }
+  .sf-card:hover { background: var(--sf-surface-hover); }
+  .sf-card[aria-current="page"] {
+    background: var(--sf-surface-active);
+    box-shadow: inset 3px 0 var(--sf-accent);
+  }
+  .sf-card-row {
+    display: flex; align-items: center; gap: 6px; padding-right: 24px; min-width: 0;
+  }
+  .sf-card-title {
+    font-weight: 500; font-size: 12px; color: var(--sf-text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; min-width: 0;
+  }
+  .sf-card-meta {
+    padding-left: 22px; min-height: 18px; display: flex; align-items: center;
+    gap: 4px; flex-wrap: wrap; color: var(--sf-text-muted); font-size: 11.5px; margin-top: 2px;
+  }
+  .sf-chat-context { font-family: var(--sf-font-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-card-time {
+    padding-left: 22px; font: 11px var(--sf-font-mono); font-variant-numeric: tabular-nums;
+    color: var(--sf-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px;
+  }
+  /* Per-card overflow menu (TaskLifecycleMenu.tsx) */
+  .sf-card-actions {
+    position: absolute; top: 3px; right: 6px; opacity: 0; pointer-events: none; transition: opacity 0.1s;
+  }
+  .sf-card-wrap:hover .sf-card-actions,
+  .sf-card-wrap:focus-within .sf-card-actions,
+  .sf-card-actions[data-open="true"] { opacity: 1; pointer-events: auto; }
+
+  .sf-archive-footer {
+    flex: none; padding: 5px 8px; border-top: 1px solid var(--sf-border); background: var(--sf-surface);
+  }
+  .sf-archive-footer-btn {
+    width: 100%; height: 26px; border: 0; border-radius: 6px; background: transparent;
+    color: var(--sf-text-muted); font: 12px var(--sf-font-sans); font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .sf-archive-footer-btn:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+  .sf-archive-footer-btn.is-danger { color: var(--sf-hl-keyword); }
+  .sf-archive-footer-btn.is-danger:hover { background: var(--sf-err-tint); }
+
+  /* Right sidebar: Activity / Changes (faithful to SessionsPane.tsx + Changes.tsx) */
+  .sf-right {
+    width: 256px; flex: none; background: var(--sf-surface); border-left: 1px solid var(--sf-border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .sf-right.is-hidden { display: none; }
+  .sf-wb-frame.is-narrow .sf-right:not(.is-hidden) {
+    position: absolute; right: 0; top: 0; bottom: 0; z-index: 12;
+    box-shadow: -6px 0 20px rgba(0, 0, 0, 0.35);
+  }
+  .sf-tabs {
+    display: flex; align-items: center; gap: 4px; padding: 0 8px;
+    height: 36px; border-bottom: 1px solid var(--sf-border); flex: none;
+  }
+  .sf-tab {
+    border: 0; background: transparent; color: var(--sf-text-muted);
+    font-family: inherit; font-size: 12px; font-weight: 500;
+    padding: 7px 6px; cursor: pointer; position: relative;
+  }
+  .sf-tab:hover { color: var(--sf-text); }
+  .sf-tab[aria-pressed="true"] { color: var(--sf-text); }
+  .sf-tab[aria-pressed="true"]::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--sf-accent);
+  }
+
+  /* Session cards in right Activity pane (exact SessionsPane.tsx + styles.css:1164-1230) */
+  .sf-session-list { list-style: none; margin: 0; padding: 0; }
+  .sf-session-card {
+    display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; gap: 3px;
+    padding: 7px 10px; text-align: left; color: var(--sf-text-muted);
+    background: transparent; border: 0; cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 45%, transparent);
+  }
+  .sf-session-card[data-active="true"] { color: var(--sf-text); }
+  .sf-session-card:hover { background: var(--sf-surface-hover); }
+  .sf-session-card[data-selected="true"] {
+    background: var(--sf-surface-active);
+    box-shadow: inset 3px 0 var(--sf-accent);
+  }
+  .sf-session-top { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+  .sf-sess-desc {
+    font-weight: 600; font-size: 12px; line-height: 1.32; color: inherit;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .sf-session-meta {
+    padding-left: 22px; display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; min-width: 0;
+  }
+  .sf-session-toggle {
+    display: inline-flex; align-items: center; gap: 3px; padding: 1px 4px;
+    border: 0; border-radius: 4px; background: none; color: var(--sf-text-muted);
+    font: inherit; cursor: pointer; flex: none;
+  }
+  .sf-session-toggle:hover { background: var(--sf-surface-hover); color: var(--sf-text); }
+
+  /* Changes list (exact Changes.tsx:218-296 + styles.css:987-1095) */
+  .sf-changes { padding: 8px 10px; font-size: 12px; }
+  .sf-changes-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 26px; }
+  .sf-changes details { margin-top: 8px; }
+  .sf-changes summary {
+    display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 12px;
+    color: var(--sf-text-secondary); cursor: pointer; list-style: none; padding: 2px 0;
+  }
+  .sf-changes summary::-webkit-details-marker { display: none; }
+  .sf-file-row {
+    display: flex; align-items: center; gap: 5px; width: calc(100% - 14px); margin-left: 14px;
+    padding: 5px 4px 5px 8px; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--sf-border) 55%, transparent);
+    background: transparent; color: var(--sf-text); font: inherit; font-size: 12px;
+    text-align: left; cursor: pointer; white-space: nowrap;
+  }
+  .sf-file-row:hover { background: var(--sf-surface-hover); }
+  .sf-file-row[aria-current="true"] {
+    background: var(--sf-surface-active);
+    box-shadow: inset 3px 0 var(--sf-accent);
+  }
+  .sf-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .sf-layer { display: inline-flex; align-items: center; gap: 4px; font: 11px var(--sf-font-mono); flex: none; }
+  .sf-git-st {
+    font: bold 11.5px var(--sf-font-mono); color: var(--sf-hl-thinking);
+    padding: 0 3px; border: 1px solid transparent; border-radius: 4px; line-height: 1.3;
+  }
+  .sf-git-st.staged {
+    background: color-mix(in srgb, var(--sf-hl-addition) 10%, transparent);
+    border-color: color-mix(in srgb, var(--sf-hl-addition) 45%, transparent);
+  }
+  .sf-git-st[data-status="A"] { color: var(--sf-hl-addition); }
+  .sf-diff-add-n { color: var(--sf-hl-addition); font-weight: 600; }
+  .sf-diff-del-n { color: var(--sf-hl-keyword); font-weight: 600; }
+
+  .sf-pane-empty { padding: 16px 10px; text-align: center; font-size: 12px; color: var(--sf-text-muted); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+
+  /* Center Pane */
+  .sf-center {
+    flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+    background: var(--sf-bg); position: relative;
+  }
+
+  /* Unified View Header (Zone A Quiet Chrome + Leading-Left Back) */
+  .sf-view-head {
+    flex: none; background: var(--sf-surface); border-bottom: 1px solid var(--sf-border);
+    padding: 7px 12px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .sf-head-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+  .sf-head-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+  .sf-head-title {
+    font-weight: 600; font-size: 13.5px; color: var(--sf-text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+  }
+  .sf-head-actions { display: flex; align-items: center; gap: 3px; flex: none; position: relative; }
+
+  .sf-meta-strip {
+    display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow: hidden;
+    font-size: 11.5px; color: var(--sf-text-muted); min-width: 0; position: relative;
+  }
+  .sf-meta-sep { color: var(--sf-text-muted); flex: none; opacity: 0.65; }
+  .sf-meta-model { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-meta-path { flex: 1 100 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sf-meta-time { flex: none; font-family: var(--sf-font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--sf-text-muted); }
+
+  /* Interactive root workflow button in TaskHeader (exact workbench.css:434-453) */
+  .sf-root-workflow {
+    display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0;
+    background: transparent; font: inherit; font-weight: 500; color: var(--sf-text-secondary);
+    cursor: pointer; min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sf-root-workflow:hover { text-decoration: underline; }
+
+  .sf-role-tag {
+    display: inline-flex; align-items: center; height: 19px; padding: 0 5px;
+    border-radius: 4px; font-size: 11px; font-weight: 500; flex: none;
+    background: var(--sf-tag-purple-bg); color: var(--sf-hl-symbol);
+  }
+  .sf-wf-tag {
+    display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 5px;
+    border-radius: 4px; font-size: 11px; flex: 0 1 auto; min-width: 0; max-width: 190px;
+    background: var(--sf-tag-teal-bg); color: var(--sf-entity-workflow);
+  }
+  .sf-parent-chip {
+    display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px;
+    border-radius: 5px; font-size: 11.5px; font-family: inherit;
+    background: var(--sf-accent-tint); color: var(--sf-hl-value);
+    border: 1px solid color-mix(in srgb, var(--sf-hl-value) 30%, transparent);
+    cursor: pointer; flex: none; white-space: nowrap;
+  }
+  .sf-parent-chip:hover { filter: brightness(1.14); }
+
+  /* Stream + Symmetrical Floating Scroll Navigation (↑ top + ↓ bottom) */
+  .sf-stream-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+  .sf-stream {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 48px;
+    display: flex; flex-direction: column; gap: 5px;
+    scrollbar-color: rgba(139, 148, 158, 0.35) transparent;
+  }
+  .sf-float-nav {
+    position: absolute; left: 50%; width: 32px; height: 32px; border-radius: 50%;
+    border: 1px solid var(--sf-float-border); background: var(--sf-float-bg);
+    backdrop-filter: blur(6px); color: var(--sf-text); box-shadow: var(--sf-float-shadow);
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    opacity: 0; pointer-events: none; transition: opacity 0.16s, transform 0.16s, background 0.12s; z-index: 8;
+  }
+  .sf-float-top { top: 10px; transform: translateX(-50%) translateY(-8px); }
+  .sf-float-bottom { bottom: 10px; transform: translateX(-50%) translateY(8px); }
+  .sf-float-nav.is-shown { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  .sf-float-nav:hover { background: var(--sf-surface-active); }
+
+  .sf-msg { border-radius: 8px; padding: 8px 11px; display: flex; flex-direction: column; gap: 4px; }
+  .sf-msg-prompt { background: var(--sf-prompt-bg); border: 1px solid var(--sf-border); }
+  .sf-msg-answer { background: var(--sf-surface); border: 1px solid var(--sf-border); }
+  .sf-msg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--sf-text-muted); min-height: 26px; }
+  .sf-msg-role { font-weight: 600; color: var(--sf-text-secondary); }
+  .sf-msg-meta { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+  .sf-msg-body { font-size: 13px; color: var(--sf-text); }
+  .sf-msg-body p { margin: 0 0 6px; }
+  .sf-msg-body p:last-child { margin-bottom: 0; }
+  .sf-msg-body code { font-family: var(--sf-font-mono); font-size: 11.5px; background: var(--sf-code-bg); padding: 1px 4px; border-radius: 4px; }
+
+  .sf-row {
+    display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 2px 6px; border-radius: 6px;
+    min-width: 0; width: 100%; border: 0; background: transparent; color: var(--sf-text);
+    font-family: inherit; font-size: 12.5px; text-align: left;
+  }
+  button.sf-row { cursor: pointer; }
+  button.sf-row:hover { background: var(--sf-surface-hover); }
+  .sf-row.is-quiet { color: var(--sf-text-muted); }
+
+  /* 4-tier horizontal priority classes (plain text Tier 3 ground without pill/border) */
+  .sf-p-primary { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .sf-p-context {
+    flex: 1000 1 0; min-width: 0; max-width: max-content;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--sf-text-secondary);
+  }
+  .sf-p-preview { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sf-text-muted); }
+  .sf-wf-label { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
+  .sf-wf-id { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sf-entity-workflow); font-weight: 500; }
+  .sf-wf-stage { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sf-text); }
+  .sf-verb { color: var(--sf-text-muted); font-weight: 500; flex: none; }
+  .sf-target-link {
+    display: inline-flex; align-items: center; min-width: 0; flex: 0 1 auto;
+    color: var(--sf-hl-value); text-decoration: none; cursor: pointer;
+    background: transparent; border: 0; padding: 0; font: inherit; gap: 5px;
+  }
+  .sf-target-link:hover { text-decoration: underline; }
+  .sf-target-role { font-weight: 500; flex: none; }
+  .sf-target-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--sf-text-muted); font-weight: 400; }
+
+  .sf-chevron { flex: none; color: var(--sf-text-muted); font-size: 13px; line-height: 1; display: inline-flex; transition: transform 0.12s; }
+  .is-open > .sf-row .sf-chevron { transform: rotate(90deg); }
+
+  .sf-op-right { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex: none; }
+  .sf-qualifier { font-size: 11px; padding: 0 5px; border-radius: 4px; flex: none; background: var(--sf-warn-tint); color: var(--sf-hl-thinking); }
+  .sf-qualifier-stop { background: var(--sf-err-tint); color: var(--sf-hl-keyword); }
+  .sf-op-dur { font: 11px var(--sf-font-mono); font-variant-numeric: tabular-nums; color: var(--sf-text-muted); white-space: nowrap; }
+  .sf-op-time { font: 11px var(--sf-font-mono); font-variant-numeric: tabular-nums; color: var(--sf-text-muted); width: 5ch; text-align: right; white-space: nowrap; }
+
+  .sf-step-group-children {
+    margin-left: 13px; padding-left: 10px; border-left: 1.5px solid var(--sf-border);
+    display: flex; flex-direction: column; gap: 2px; margin-top: 2px; margin-bottom: 4px;
+  }
+  .sf-step-group-summary { font-weight: 500; color: var(--sf-text-secondary); }
+
+  .sf-step-body {
+    margin: 3px 0 6px 22px; padding: 8px 10px; border-radius: 7px;
+    background: var(--sf-surface); border: 1px solid var(--sf-border);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .sf-args-grid { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11.5px; align-items: baseline; }
+  .sf-arg-kv { display: inline-flex; gap: 6px; min-width: 0; max-width: 100%; }
+  .sf-arg-k { color: var(--sf-text-muted); font-family: var(--sf-font-mono); flex: none; }
+  .sf-arg-v { color: var(--sf-text); font-family: var(--sf-font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .sf-framed-block { border: 1px solid var(--sf-border); border-radius: 6px; background: var(--sf-code-bg); overflow: hidden; }
+  .sf-framed-block.is-error { border-color: color-mix(in srgb, var(--sf-hl-keyword) 45%, transparent); }
+  .sf-framed-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 2px 6px 2px 9px; border-bottom: 1px solid var(--sf-border);
+    background: var(--sf-surface); font-size: 11px; color: var(--sf-text-muted); min-height: 30px;
+  }
+  .sf-framed-label { font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; font-size: 10.5px; }
+  .sf-framed-block.is-error .sf-framed-label { color: var(--sf-hl-keyword); }
+  .sf-framed-content-wrap { position: relative; }
+  .sf-framed-pre {
+    margin: 0; padding: 8px 10px; font: 11.5px/1.48 var(--sf-font-mono); color: var(--sf-text);
+    white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow-y: auto;
+  }
+  .sf-framed-block.is-expanded .sf-framed-pre { max-height: none; }
+  .sf-framed-fade {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 28px;
+    background: linear-gradient(to bottom, transparent, var(--sf-code-bg)); pointer-events: none;
+  }
+  .sf-framed-block.is-expanded .sf-framed-fade { display: none; }
+  .sf-framed-foot { padding: 4px 8px; border-top: 1px solid var(--sf-border); background: var(--sf-surface); display: flex; align-items: center; }
+  .sf-show-all-btn { border: 0; background: transparent; color: var(--sf-hl-value); font: 11.5px var(--sf-font-sans); font-weight: 500; cursor: pointer; padding: 1px 2px; }
+  .sf-show-all-btn:hover { text-decoration: underline; }
+  .sf-file-link { color: var(--sf-hl-value); text-decoration: underline; text-decoration-style: dotted; cursor: pointer; background: none; border: 0; padding: 0; font: inherit; }
+
+  .sf-wait-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .sf-wait-chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 5px;
+    font-size: 11.5px; background: var(--sf-bg); border: 1px solid var(--sf-border); color: var(--sf-text); cursor: pointer;
+  }
+  .sf-wait-chip:hover { border-color: var(--sf-accent); }
+
+  /* Live chat progress row (exact TaskActivity.tsx:199-204) */
+  .sf-chat-progress {
+    flex: none; display: flex; align-items: center; gap: 7px;
+    padding: 5px 16px 6px; font-size: 12px; color: var(--sf-text-muted);
+    background: var(--sf-bg);
+  }
+  .sf-spin {
+    width: 12px; height: 12px; border-radius: 50%;
+    border: 1.8px solid color-mix(in srgb, var(--sf-text-muted) 30%, transparent);
+    border-top-color: var(--sf-hl-value);
+    animation: sf-rot 0.9s linear infinite; flex: none;
+  }
+  @keyframes sf-rot { to { transform: rotate(360deg); } }
+
+  /* Composer & Queue (self-contained Subfleet edit box inside Queue + independent Composer) */
+  .sf-composer-zone {
+    flex: none; background: var(--sf-bg); padding: 0 12px 10px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .sf-queue-card {
+    border: 1px solid var(--sf-border); border-radius: 8px; background: var(--sf-surface);
+    overflow: visible;
+  }
+  .sf-queue-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 3px 6px; background: color-mix(in srgb, var(--sf-bg) 55%, var(--sf-surface));
+    border-radius: 7px 7px 0 0; font-size: 12px; min-height: 30px;
+  }
+  .sf-queue-card:not(.is-collapsed) .sf-queue-head { border-bottom: 1px solid var(--sf-border); }
+  .sf-queue-card.is-collapsed .sf-queue-head { border-radius: 7px; }
+  .sf-queue-toggle {
+    display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent;
+    color: var(--sf-text); font: inherit; font-weight: 600; padding: 2px 4px; border-radius: 5px;
+    cursor: pointer;
+  }
+  .sf-queue-toggle:hover { background: var(--sf-surface-hover); }
+  .sf-queue-list {
+    max-height: 156px; overflow-y: auto;
+    scrollbar-color: rgba(139, 148, 158, 0.35) transparent;
+  }
+  .sf-queue-list.is-editing { max-height: 256px; }
+  .sf-queue-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+  .sf-queue-row {
+    padding: 4px 6px 4px 10px; font-size: 12px; color: var(--sf-text-secondary);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px;
+    transition: background 0.1s;
+  }
+  .sf-queue-row + .sf-queue-row,
+  .sf-queue-row + .sf-queue-edit-wrap,
+  .sf-queue-edit-wrap + .sf-queue-row { border-top: 1px solid color-mix(in srgb, var(--sf-border) 50%, transparent); }
+  .sf-queue-edit-wrap {
+    padding: 6px 8px;
+    background: color-mix(in srgb, var(--sf-accent) 6%, var(--sf-surface));
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .sf-queue-editor-box {
+    border: 1px solid var(--sf-accent); border-radius: 7px; background: var(--sf-bg);
+    display: flex; flex-direction: column; overflow: visible;
+  }
+  .sf-queue-editor-box .sf-composer-input { max-height: 82px; overflow-y: auto; }
+  .sf-queue-editor-box .sf-att-bar,
+  .sf-composer-box .sf-att-bar { max-height: 76px; overflow-y: auto; }
+  .sf-queue-text {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden;
+  }
+  .sf-queue-text-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sf-queue-att-hint {
+    flex: none; display: inline-flex; align-items: center; gap: 3px;
+    font-size: 11px; color: var(--sf-text-muted); padding: 0 5px; height: 18px;
+    border-radius: 4px; background: color-mix(in srgb, var(--sf-border) 42%, transparent);
+  }
+  .sf-composer-box {
+    border: 1px solid var(--sf-border); border-radius: 8px; background: var(--sf-surface);
+    display: flex; flex-direction: column; overflow: visible; transition: border-color 0.12s;
+  }
+
+  /* Uniform Attachment Tiles (ISS.41) */
+  .sf-att-bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; padding: 8px 10px 2px; }
+  .sf-att-tile {
+    position: relative; width: 72px; height: 54px; border-radius: 6px;
+    border: 1px solid var(--sf-border); background: var(--sf-bg); flex: none;
+  }
+  .sf-att-tile-btn {
+    width: 100%; height: 100%; padding: 0; border: 0; border-radius: 5px; background: transparent;
+    overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .sf-att-tile.is-invalid {
+    min-width: 72px; max-width: 120px; width: auto;
+    border-color: var(--sf-hl-keyword); background: var(--sf-err-tint);
+    padding: 8px 8px 5px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  }
+  .sf-att-tile.is-invalid .sf-ic,
+  .sf-att-alert .sf-ic { color: var(--sf-hl-keyword); }
+  .sf-att-invalid-name {
+    max-width: 100%; font: 11px/1.2 var(--sf-font-mono); color: var(--sf-text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sf-att-tile-rm {
+    position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%;
+    border: 1px solid var(--sf-border); background: var(--sf-surface); color: var(--sf-text-muted);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28); display: inline-flex; align-items: center; justify-content: center;
+    padding: 0; cursor: pointer; z-index: 2;
+  }
+  .sf-att-tile-rm:hover { color: var(--sf-hl-keyword); border-color: var(--sf-hl-keyword); }
+  .sf-att-alert {
+    display: flex; align-items: center; gap: 7px; padding: 5px 9px; border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--sf-hl-keyword) 40%, transparent);
+    background: var(--sf-err-tint); color: var(--sf-hl-keyword); font-size: 12px;
+  }
+
+  .sf-composer-body { padding: 7px 10px 4px; }
+  .sf-composer-input { border: 0; background: transparent; color: var(--sf-text); font: 13px/1.45 var(--sf-font-sans); outline: none; width: 100%; resize: none; }
+  .sf-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px 6px; }
+  .sf-composer-left { display: flex; align-items: center; gap: 4px; min-width: 0; position: relative; }
+  .sf-settings-select {
+    height: 26px; padding: 0 20px 0 7px; border-radius: 6px; font: 11.5px var(--sf-font-sans);
+    background-color: transparent; border: 1px solid transparent; color: var(--sf-text-secondary);
+    cursor: pointer; appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 12 12' fill='none' stroke='%238b949e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 5px center;
+  }
+  .sf-settings-select:hover { border-color: var(--sf-border); background-color: var(--sf-surface-hover); }
+
+  /* Popovers & Dropdown Menus */
+  .sf-pop {
+    position: absolute; right: 0; top: 30px; z-index: 30; width: 242px; padding: 10px; border-radius: 8px;
+    background: var(--sf-menu-bg); border: 1px solid var(--sf-float-border); box-shadow: var(--sf-float-shadow);
+    display: none; flex-direction: column; gap: 7px; color: var(--sf-text);
+  }
+  .sf-pop.is-open { display: flex; }
+  .sf-pop-menu {
+    position: absolute; right: 0; top: 28px; z-index: 30; min-width: 164px; padding: 4px; border-radius: 7px;
+    background: var(--sf-menu-bg); border: 1px solid var(--sf-float-border); box-shadow: var(--sf-float-shadow);
+    display: none; flex-direction: column; gap: 1px;
+  }
+  .sf-pop-menu.is-open { display: flex; }
+  .sf-pop-item {
+    border: 0; background: transparent; color: var(--sf-text); text-align: left;
+    padding: 5px 8px; border-radius: 5px; font-size: 12px; cursor: pointer;
+    display: flex; align-items: center; gap: 6px; font-family: inherit; white-space: nowrap;
+  }
+  .sf-pop-item:hover { background: var(--sf-surface-hover); }
+  .sf-pop-item.is-danger { color: var(--sf-hl-keyword); }
+  .sf-pop-divider { height: 1px; background: var(--sf-border); margin: 3px 2px; }
+
+  /* Diff View (exact Changes.tsx:299-438) */
+  .sf-diff-body { flex: 1; overflow-y: auto; padding: 10px 12px; background: var(--sf-bg); display: flex; flex-direction: column; gap: 8px; }
+  .sf-diff-code { border: 1px solid var(--sf-border); border-radius: 6px; overflow: hidden; font: 12px/1.55 var(--sf-font-mono); background: var(--sf-code-bg); }
+  .sf-diff-hunk { color: var(--sf-hl-value); padding: 4px 10px; background: var(--sf-accent-tint); }
+  .sf-diff-line { padding: 1px 10px; white-space: pre-wrap; word-break: break-word; }
+  .sf-diff-del { background: rgba(255, 123, 114, 0.14); color: var(--sf-hl-keyword); }
+  .sf-diff-add { background: rgba(126, 231, 135, 0.14); color: var(--sf-hl-addition); }
+
+  /* File Viewer Drawer (exact FileViewerHeader.tsx + ui-controls-and-navigation.md §2) */
+  .sf-drawer-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 15; display: none; justify-content: flex-end; }
+  .sf-drawer-backdrop.is-open { display: flex; }
+  .sf-drawer {
+    width: 68%; max-width: 660px; min-width: 340px; height: 100%;
+    background: var(--sf-surface); border-left: 1px solid var(--sf-border);
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column;
+  }
+  .sf-line-chip {
+    height: 20px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--sf-border);
+    background: var(--sf-bg); color: var(--sf-hl-value); font: 11px var(--sf-font-mono); cursor: pointer; flex: none;
+  }
+  .sf-viewer-size { font: 11px var(--sf-font-mono); color: var(--sf-text-muted); flex: none; }
+  .sf-viewer-path {
+    border: 0; background: transparent; padding: 0; text-align: left; cursor: pointer;
+    font: 11.5px var(--sf-font-mono); color: var(--sf-text-muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+  }
+  .sf-viewer-path:hover { color: var(--sf-text); text-decoration: underline; }
+  .sf-seg-mode { display: inline-flex; align-items: center; height: 26px; border: 1px solid var(--sf-border); border-radius: 6px; padding: 2px; background: var(--sf-bg); gap: 1px; }
+  .sf-seg-mode button { border: 0; background: transparent; color: var(--sf-text-muted); font-size: 11px; height: 20px; padding: 0 7px; border-radius: 4px; cursor: pointer; }
+  .sf-seg-mode button.is-active { background: var(--sf-surface-active); color: var(--sf-text); font-weight: 500; }
+  .sf-drawer-body { flex: 1; overflow-y: auto; padding: 14px 16px; background: var(--sf-bg); font-size: 12.5px; }
+  .sf-drawer-body h4 { margin: 0 0 8px; font-size: 14px; }
+  .sf-drawer-body h5 { margin: 12px 0 5px; font-size: 12.5px; color: var(--sf-text); }
+  .sf-drawer-body ul { margin: 4px 0 10px; padding-left: 18px; color: var(--sf-text-secondary); }
+  .sf-drawer-body li { margin-bottom: 4px; }
+  .sf-drawer-body code { font-family: var(--sf-font-mono); font-size: 11.5px; background: var(--sf-code-bg); padding: 1px 4px; border-radius: 4px; }
+  .sf-drawer-body pre { margin: 0; padding: 10px; border-radius: 6px; background: var(--sf-code-bg); border: 1px solid var(--sf-border); font: 11.5px/1.5 var(--sf-font-mono); white-space: pre-wrap; }
+
+  /* ArchivedBar (exact ArchivedBar.tsx + workbench.css:872-879) */
+  .sf-archived-bar {
+    flex: none; padding: 8px 12px; border-top: 1px solid var(--sf-border);
+    background: var(--sf-surface); color: var(--sf-text-muted); font-size: 12px;
+  }
+
+  /* Lightbox */
+  .sf-lightbox { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.72); z-index: 35; display: none; align-items: center; justify-content: center; padding: 20px; }
+  .sf-lightbox.is-open { display: flex; }
+  .sf-lightbox-card { background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 10px; width: 420px; max-width: 100%; overflow: hidden; box-shadow: var(--sf-float-shadow); }
+  .sf-lightbox-head { height: 38px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 12px; border-bottom: 1px solid var(--sf-border); }
+  .sf-lightbox-img { height: 220px; background: linear-gradient(135deg, #1b2838, #273e57); display: flex; align-items: center; justify-content: center; color: #a5d6ff; font-family: var(--sf-font-mono); font-size: 12px; }
+</style>
+</head>
+<body>
+
+<!-- PURE SCREEN & VIEWPORT SWITCHER -->
+<div class="rv-bar" role="region" aria-label="Screen navigation">
+  <div class="rv-seg" id="rv-screens">
+    <button type="button" class="rv-btn is-active" data-screen="main">1. Main Chat</button>
+    <button type="button" class="rv-btn" data-screen="subagent">2. Subagent Detail</button>
+    <button type="button" class="rv-btn" data-screen="queue">3. Composer &amp; Queue</button>
+    <button type="button" class="rv-btn" data-screen="diff">4. Diff &amp; Changes</button>
+    <button type="button" class="rv-btn" data-screen="viewer">5. File Viewer</button>
+    <button type="button" class="rv-btn" data-screen="archive">6. Archive &amp; External</button>
+  </div>
+  <div class="rv-ctrl-group">
+    <div class="rv-seg" id="rv-theme">
+      <button type="button" class="rv-btn is-active" data-theme="dark">Dark</button>
+      <button type="button" class="rv-btn" data-theme="light">Light</button>
+    </div>
+    <div class="rv-seg" id="rv-width">
+      <button type="button" class="rv-btn is-active" data-width="desktop">Desktop</button>
+      <button type="button" class="rv-btn" data-width="narrow">Narrow (760px)</button>
+    </div>
+  </div>
+</div>
+
+<!-- SIMULATED SUBFLEET WEB WORKBENCH (100% Production-Faithful Target UI) -->
+<div class="rv-stage">
+  <div class="sf-wb-frame" id="sf-app" data-sf-theme="dark"></div>
+</div>
+
+<!-- COMPACT CONTEXT NOTE (outside simulated UI) -->
+<div class="rv-callout" id="rv-callout"></div>
+
+<script>
+(() => {
+  const state = {
+    screen: 'main',
+    theme: 'dark',
+    width: 'desktop',
+    leftOpen: true,
+    rightOpen: true,
+    rightTab: 'activity',
+    archiveMode: false,
+    archiveSubView: 'archived_chat',
+    /* Left sidebar (Chats + ChatListControls) state */
+    chatSearch: '',
+    chatGrouping: 'project',
+    chatFiltersOpen: false,
+    filterProject: '',
+    filterHideExternal: false,
+    filterActiveWorkflow: false,
+    collapsedProjects: {},
+    openMenuId: '',
+    /* Right sidebar (SessionsPane + Changes) state */
+    sessSearch: '',
+    sessStatus: 'all',
+    sessSort: 'active',
+    sessExpanded: { 'sf-root-analyst': true },
+    /* Stream & Queue interactive state (6-item scrollable & collapsible Queue) */
+    groupOpen: { 'm-grp1': false, 's-grp1': false },
+    itemOpen: { 'm-fail-bash': false, 'm-wait1': false, 'm-fin1': false, 'm-diag': false, 's-read1': true, 'e-wait1': false },
+    blockExpanded: { 'm-fail-out': false, 's-read-out': false },
+    queueCollapsed: false,
+    queueScrollTop: 0,
+    queueScrollTarget: true,
+    queueItems: [
+      {
+        id: 1,
+        text: 'Verify TopBar sidebar toggles hide count badges while panels are open.',
+        attachments: []
+      },
+      {
+        id: 2,
+        text: 'Check narrow 760px truncation on Subagent Detail metadata strip.',
+        attachments: [{ id: 'q2-png', name: 'narrow-760.png', valid: true }]
+      },
+      {
+        id: 3,
+        text: 'Also capture screenshots of the 760px narrow header with active workflow chip and long title.',
+        attachments: [
+          { id: 'q3-png', name: 'screenshot-01.png', valid: true },
+          { id: 'q3-gif', name: 'anim.gif', valid: false }
+        ]
+      },
+      {
+        id: 4,
+        text: 'Update ui-time-and-metadata.md Section 5 after verifying Wait rows.',
+        attachments: []
+      },
+      {
+        id: 5,
+        text: 'Run task check and compare integration test wall time against baseline.',
+        attachments: []
+      },
+      {
+        id: 6,
+        text: 'Clean up obsolete specs once consolidated PRD and delivery plan are approved.',
+        attachments: []
+      }
+    ],
+    draft: {
+      text: 'Compare this screenshot with the current header spacing.',
+      attachments: [
+        { id: 'd-png', name: 'draft-header.png', valid: true }
+      ]
+    },
+    queueEditing: 3,
+    editBuffer: {
+      text: 'Also capture screenshots of the 760px narrow header with active workflow chip and long title.',
+      attachments: [
+        { id: 'q3-png', name: 'screenshot-01.png', valid: true },
+        { id: 'q3-gif', name: 'anim.gif', valid: false }
+      ]
+    },
+    earlierLoaded: false,
+    diffIdx: 0,
+    drawerOpen: false,
+    drawerHistory: ['web/src/components/SessionHeader.tsx', 'docs/guidelines/ui-time-and-metadata.md'],
+    drawerMode: 'preview',
+    stopPopOpen: false,
+    wfPopOpen: false,
+    composerMenuOpen: false,
+    queueMenuOpen: false,
+    sendingMode: 'queue',
+    settingsOpen: false,
+    lightboxOpen: false,
+    copiedKey: '',
+    scrollPos: { main: 46, subagent: 90, queue: 9999, archive: 60 }
+  };
+
+  let uid = 0;
+
+  function esc(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  /* Real Subfleet favicon SVG (web/public/favicon.svg) */
+  const BRAND_LOGO = `<svg viewBox="0 0 64 64" width="21" height="21" aria-hidden="true">
+    <rect width="64" height="64" rx="14" fill="#0c1b33"/>
+    <rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#1e3a5f" stroke-width="2"/>
+    <path d="M 33 19 A 12 12 0 0 1 45 31" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M 33 10 A 21 21 0 0 1 54 31" fill="none" stroke="#4ade80" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M 10 36 L 14 36 L 19 40 L 24 39 L 25 31 C 25.3 29 26.8 28 28.8 28 L 34.2 28 C 36.2 28 37.7 29 38 31 L 39 38 L 46 38 C 50.8 38 54 41.1 54 45.5 C 54 49.9 50.8 53 46 53 L 24 53 C 20 53 17.8 52 16 50 L 14 54 L 10 54 L 12.2 47.2 L 9.5 46.2 C 8.5 45.8 8.5 44.2 9.5 43.8 L 12.2 42.8 Z" fill="#eef6ff"/>
+  </svg>`;
+
+  const ENTITY_SHAPES = {
+    project: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    external: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/>',
+    subagent: '<rect x="2.5" y="6.5" width="19" height="14.5" rx="3.5"/><path d="M12 6.5V3"/><circle cx="12" cy="2.6" r="0.8" fill="currentColor"/><circle cx="8.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13.5" r="1.25" fill="currentColor" stroke="none"/>',
+    parent: '<path d="m14 9-5-5-5 5M20 20h-7a4 4 0 0 1-4-4V4"/>',
+    workflow: '<rect x="3" y="13.5" width="6.5" height="6" rx="1.4"/><rect x="13.5" y="3" width="6.5" height="6" rx="1.4"/><path d="M6.25 13.5V8a2 2 0 0 1 2-2h5.25"/>',
+    tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/>',
+    thinking: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>',
+    wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    setup: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    system: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+    steps: '<path d="m12 3 9 4.5-9 4.5-9-4.5L12 3z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>'
+  };
+
+  function entityIcon(kind, { size = 16, callState = '', title = '', muted = false } = {}) {
+    const id = 'm' + (++uid);
+    const shape = ENTITY_SHAPES[kind] || ENTITY_SHAPES.tool;
+    let badge = '';
+    if (callState === 'failed') {
+      badge = '<path class="sf-ic-badge-err" stroke-width="2.5" d="M15.8 15.8 21.2 21.2M21.2 15.8 15.8 21.2"/>';
+    } else if (callState === 'pending') {
+      badge = '<circle class="sf-ic-pulse-halo" cx="18.5" cy="18.5" r="5.1"/><circle class="sf-ic-pulse-dot" cx="18.5" cy="18.5" r="4.5"/>';
+    }
+    const inner = badge
+      ? `<defs><mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect x="0" y="0" width="24" height="24" fill="white"/><circle cx="18.5" cy="18.5" r="${callState === 'pending' ? 5.8 : 5.5}" fill="black"/></mask></defs><g mask="url(#${id})">${shape}</g>${badge}`
+      : shape;
+    return `<svg class="sf-ic ${muted ? 'sf-ic-muted' : ''}" data-entity="${kind}"${callState ? ` data-call-state="${callState}"` : ''} width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"${title ? ` aria-label="${esc(title)}"` : ' aria-hidden="true"'}>${title ? `<title>${esc(title)}</title>` : ''}${inner}</svg>`;
+  }
+
+  const UI_IC = {
+    back: '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>',
+    close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    stop: '<circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"/>',
+    archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+    restore: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/>',
+    reload: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>',
+    moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+    up: '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
+    down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+    prev: '<path d="m15 18-6-6 6-6"/>',
+    next: '<path d="m9 18 6-6-6-6"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    ext: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    edit: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+    ellipsis: '<circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+    at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
+    slash: '<path d="M7 20 17 4"/>'
+  };
+
+  function uiIcon(name, size = 14) {
+    return `<svg class="sf-ic" width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${UI_IC[name]}</svg>`;
+  }
+
+  function discChevron() {
+    return `<svg class="sf-disc-chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 2.4 7.8 6l-3.6 3.6"/></svg>`;
+  }
+
+  /* Exact FilterBarsIcon from ChatListControls.tsx:14-32 */
+  function filterBarsIcon() {
+    return `<svg class="sf-filter-icon sf-ic" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M2 4.2h12"/><path d="M4.2 8h7.6"/><path d="M6.4 11.8h3.2"/></svg>`;
+  }
+
+  /* Exact SidebarToggle SVG from TopBar.tsx:47-70 */
+  function sidebarToggleIcon(side, open) {
+    const left = side === 'left';
+    return `<svg class="sf-ic" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+      ${open ? `<rect x="${left ? 2.4 : 12.6}" y="3.6" width="5" height="12.8" rx="1.2" fill="currentColor" stroke="none" opacity="0.85"/>` : ''}
+      <rect x="1.8" y="3" width="16.4" height="14" rx="2.2"/>
+      <path d="${left ? 'M7.4 3v14' : 'M12.6 3v14'}"/>
+    </svg>`;
+  }
+
+  function copyButton(key) {
+    const copied = state.copiedKey === key;
+    return `<button type="button" class="sf-ghost sf-ghost-icon-only" data-copy-key="${esc(key)}" title="${copied ? 'Copied' : 'Copy'}" aria-label="Copy">${uiIcon(copied ? 'check' : 'copy', 14)}</button>`;
+  }
+
+  function opTiming(time, duration = '', qualifier = '', qualifierDanger = false) {
+    return `<span class="sf-op-right">${qualifier ? `<span class="sf-qualifier ${qualifierDanger ? 'sf-qualifier-stop' : ''}">${esc(qualifier)}</span>` : ''}${duration ? `<span class="sf-op-dur">${esc(duration)}</span>` : ''}<span class="sf-op-time" title="Dec 22, ${esc(time)}:14">${esc(time)}</span></span>`;
+  }
+
+  function metaFacts(modelText, pathText, timingText) {
+    return `
+      <span class="sf-meta-model" title="${esc(modelText)}">${esc(modelText)}</span>
+      <span class="sf-meta-path" title="${esc(pathText)}">· ${esc(pathText)}</span>
+      <span class="sf-meta-sep">·</span>
+      <span class="sf-meta-time" title="${esc(timingText)}">${esc(timingText)}</span>`;
+  }
+
+  function floatNavButtons(sid) {
+    return `
+      <button type="button" class="sf-float-nav sf-float-top" data-jump-top="${esc(sid)}" title="Jump to top" aria-label="Jump to top">${uiIcon('up', 16)}</button>
+      <button type="button" class="sf-float-nav sf-float-bottom" data-jump-latest="${esc(sid)}" title="Jump to latest" aria-label="Jump to latest">${uiIcon('down', 16)}</button>`;
+  }
+
+  function framedBlock(id, label, content, { isError = false, lines = 0, copyKey = '' } = {}) {
+    const expanded = !!state.blockExpanded[id];
+    const long = lines > 14;
+    return `
+      <div class="sf-framed-block ${isError ? 'is-error' : ''} ${expanded ? 'is-expanded' : ''}">
+        <div class="sf-framed-head">
+          <span class="sf-framed-label">${esc(label)}</span>
+          ${copyKey ? copyButton(copyKey) : ''}
+        </div>
+        <div class="sf-framed-content-wrap">
+          <pre class="sf-framed-pre">${content}</pre>
+          ${long ? '<div class="sf-framed-fade"></div>' : ''}
+        </div>
+        ${long ? `<div class="sf-framed-foot"><button type="button" class="sf-show-all-btn" data-expand-block="${esc(id)}">${expanded ? 'Show less' : `Show all (${lines} lines)`}</button></div>` : ''}
+      </div>`;
+  }
+
+  /* Realistic dataset matching Chats.tsx, SessionsPane.tsx, Changes.tsx */
+  const PROJECTS = [
+    { key: 'subfleet-go', name: 'subfleet-go', path: '~/dev/nrw/subfleet-go' },
+    { key: 'orca-tools', name: 'orca-tools', path: '~/dev/nrw/orca-tools' }
+  ];
+
+  const ACTIVE_CHATS = [
+    {
+      id: 'chat-main', project: 'subfleet-go', kind: 'managed', title: 'Consolidate Web UI rebuild specs',
+      config: 'antigravity', status: 'working', activeCount: 2, workflow: { id: 'coding', stage: 'implement' },
+      time: 'Dec 22, 18:50, 14m', order: 4, nav: 'main', unseen: false
+    },
+    {
+      id: 'chat-queue', project: 'subfleet-go', kind: 'managed', title: 'Image upload & queue UX check',
+      config: 'codex', status: 'working', activeCount: 0, workflow: null,
+      time: 'Dec 22, 21:40, 6m', order: 3, nav: 'queue', unseen: false
+    },
+    {
+      id: 'chat-ext', project: 'subfleet-go', kind: 'external', title: 'External Codex orchestrator run',
+      config: 'codex', status: 'ready', activeCount: 0, workflow: null,
+      time: 'Dec 22, 19:10, 42m', order: 2, nav: 'external', unseen: false
+    },
+    {
+      id: 'chat-orca', project: 'orca-tools', kind: 'managed', title: 'MCP schema sync helper',
+      config: 'claude-opus', status: 'ready', activeCount: 0, workflow: null,
+      time: 'Dec 22, 15:20, 9m', order: 1, nav: 'main', unseen: true
+    }
+  ];
+
+  const ARCHIVED_CHATS = [
+    {
+      id: 'arch-1', project: 'subfleet-go', kind: 'managed', title: 'Legacy watch TUI icon alignment draft',
+      config: 'antigravity', time: 'Dec 21, 16:40, 12m'
+    },
+    {
+      id: 'arch-2', project: 'subfleet-go', kind: 'external', title: 'Codex CLI standalone audit',
+      config: 'codex', time: 'Dec 20, 11:15, 28m'
+    }
+  ];
+
+  const SESSIONS = [
+    {
+      id: 'sf-root-analyst', parent: null, depth: 0, agent: 'analyst',
+      desc: 'Audit Web UI issues, roadmap items, chronology, and spec overlaps',
+      status: 'running', outcome: null, wf: null, time: 'Dec 22, 22:05, 4m', order: 5
+    },
+    {
+      id: 'sf-inv-1', parent: 'sf-root-analyst', depth: 1, agent: 'investigator',
+      desc: 'fixed issues ISS.08-40,42 plus RM19: surviving UI constraints and any explicit deferred or stale parts',
+      status: 'running', outcome: null, wf: { id: 'subagent-coding', stage: 'implement' }, time: 'Dec 22, 22:05, 4m', order: 4
+    },
+    {
+      id: 'sf-inv-2', parent: 'sf-root-analyst', depth: 1, agent: 'investigator',
+      desc: 'RM09,10,11.1,12,15 and unindexed feature folders: acceptance gaps',
+      status: 'idle', outcome: 'completed', wf: null, time: 'Dec 22, 22:05, 3m', order: 3
+    },
+    {
+      id: 'sf-beh', parent: null, depth: 0, agent: 'behavior-assessor',
+      desc: 'Verify nested timeline ownership and wait semantics',
+      status: 'idle', outcome: 'completed', wf: null, time: 'Dec 22, 18:54, 2m', order: 2
+    },
+    {
+      id: 'sf-stopped', parent: null, depth: 0, agent: 'coder',
+      desc: 'Draft legacy TUI header alignment',
+      status: 'idle', outcome: 'stopped', wf: null, time: 'Dec 22, 18:42, 5m', order: 1
+    }
+  ];
+
+  const DIFF_FILES = [
+    {
+      dir: 'web/src/components/',
+      path: 'web/src/components/SessionHeader.tsx',
+      staged: true, status: 'M', added: 14, removed: 21,
+      hunk: '@@ -66,18 +66,14 @@ function SessionInfo({ session, parentLabel }) {',
+      lines: [
+        { t: ' ', s: '  const parentId = session.parent_session_id;' },
+        { t: '-', s: '  const initiator = session.initiator !== "orchestrator" ? session.initiator : undefined;' },
+        { t: '-', s: '  const parentName = parentLabel || "Parent session";' },
+        { t: '+', s: '  const initiator = !parentId && session.initiator !== "orchestrator" ? session.initiator : undefined;' },
+        { t: '+', s: '  const parentName = parentAgent || "Parent";' },
+        { t: '+', s: '  const parentTitle = parentLabel ? `Parent session: ${parentLabel}` : "Parent session";' },
+        { t: ' ', s: '  return (' },
+        { t: ' ', s: '    <div className="sf-detail-meta-strip">' },
+        { t: ' ', s: '      <Tag color="purple">{session.agent}</Tag>' },
+        { t: '+', s: '      {parentId && <button className="sf-parent-chip" title={parentTitle}>{parentContent}</button>}' }
+      ]
+    },
+    {
+      dir: 'web/src/components/',
+      path: 'web/src/components/History.tsx',
+      staged: false, status: 'M', added: 86, removed: 142,
+      hunk: '@@ -214,19 +214,12 @@ function TimelineRow({ item }) {',
+      lines: [
+        { t: '-', s: '  if (item.kind === "workflow_transition" && item.session_id !== taskRootSessionId) {' },
+        { t: '-', s: '    return <ChildIndentedWorkflowRow item={item} />;' },
+        { t: '-', s: '  }' },
+        { t: '+', s: '  // Enforce strict current-agent session boundary; child workflows live in Subagent Detail.' },
+        { t: '+', s: '  if (item.kind === "workflow_transition" && !belongsToCurrentAgent(item)) return null;' },
+        { t: '+', s: '  if (item.kind === "turn_finished") return <DelegationRow verb="Finished" item={item} />;' }
+      ]
+    },
+    {
+      dir: 'docs/guidelines/',
+      path: 'docs/guidelines/ui-time-and-metadata.md',
+      staged: false, status: 'M', added: 9, removed: 6,
+      hunk: '@@ -72,15 +72,18 @@',
+      lines: [
+        { t: '-', s: '- **Parent session navigation**: ... render a compact interactive chip with corner-left-up and the parent session label' },
+        { t: '+', s: '- **Parent session navigation**: ... render a compact interactive chip with corner-left-up and the parent agent name only (full description in tooltip), omitting duplicate initiator text.' },
+        { t: '-', s: '- Fold a subagent matching turn_finished event into its subagent_start or subagent_send row.' },
+        { t: '+', s: '- Render subagent settlements as explicit Finished · rows and keep Wait · <roles> visible in both managed and external sessions.' }
+      ]
+    }
+  ];
+
+  const THUMB_SVG = `<svg width="70" height="52" viewBox="0 0 70 52" fill="none" aria-hidden="true">
+    <rect width="70" height="52" fill="#132235"/>
+    <rect x="0" y="0" width="70" height="10" fill="#1b2e46"/>
+    <circle cx="6" cy="5" r="1.8" fill="#58a6ff"/>
+    <rect x="12" y="3.5" width="20" height="3" rx="1.5" fill="#79c0ff" opacity="0.5"/>
+    <rect x="5" y="15" width="16" height="31" rx="2" fill="#1b2e46"/>
+    <rect x="25" y="15" width="40" height="12" rx="2" fill="#223a57"/>
+    <rect x="29" y="19" width="24" height="3" rx="1.5" fill="#a5d6ff" opacity="0.8"/>
+    <rect x="25" y="31" width="40" height="15" rx="2" fill="#1b2e46"/>
+    <rect x="29" y="35" width="30" height="2.5" rx="1" fill="#7ee787" opacity="0.7"/>
+    <rect x="29" y="40" width="20" height="2.5" rx="1" fill="#8b949e" opacity="0.6"/>
+  </svg>`;
+
+  const LONG_TEST_OUT = [
+    '=== RUN   TestSessionHistoryDirectChildSettlements',
+    '=== PAUSE TestSessionHistoryDirectChildSettlements',
+    '=== CONT  TestSessionHistoryDirectChildSettlements',
+    '    session_history_test.go:118:',
+    '        Error Trace:  internal/usecase/webmonitor/session_history_test.go:118',
+    '        Error:        Expected direct child Finished row for sf-142 in selected session history',
+    '                      got: []WebSessionActivityEntry{start(sf-142), wait(sf-142)}',
+    '                      want: []WebSessionActivityEntry{start(sf-142), wait(sf-142), finished(sf-142)}',
+    '        Test:         TestSessionHistoryDirectChildSettlements',
+    '--- FAIL: TestSessionHistoryDirectChildSettlements (0.04s)',
+    '=== RUN   TestTaskProjectionOmitsChildWorkflows',
+    '--- PASS: TestTaskProjectionOmitsChildWorkflows (0.01s)',
+    '=== RUN   TestWaitRowVisibleInExternalSession',
+    '--- PASS: TestWaitRowVisibleInExternalSession (0.01s)',
+    '=== RUN   TestSessionDetailPaginationStableEntryID',
+    '    session_detail_test.go:84: entry_index shifted after prepending page cursor=204',
+    '--- FAIL: TestSessionDetailPaginationStableEntryID (0.02s)',
+    'FAIL',
+    'FAIL\tgithub.com/n-r-w/subfleet-go/internal/usecase/webmonitor\t0.412s',
+    'FAIL'
+  ].join('\n');
+
+  const LONG_GO_OUT = [
+    '  1 | // Package webmonitor projects task timelines and session detail history.',
+    '  2 | package webmonitor',
+    '  3 | ',
+    '  4 | import (',
+    '  5 |   "context"',
+    '  6 |   "github.com/n-r-w/subfleet-go/internal/domain/activity"',
+    '  7 | )',
+    '  8 | ',
+    '  9 | // ProjectSessionHistory merges session patches, verified delegations, and direct child settlements.',
+    ' 10 | func ProjectSessionHistory(ctx context.Context, in SessionHistoryInput) ([]Entry, error) {',
+    ' 11 |   entries := make([]Entry, 0, len(in.Patches)+len(in.Actions)+len(in.ChildSettlements))',
+    ' 12 |   for _, patch := range in.Patches {',
+    ' 13 |     entries = append(entries, projectPatch(patch))',
+    ' 14 |   }',
+    ' 15 |   // Preserve direct child settlement timestamps and summary payloads without leaking grandchildren.',
+    ' 16 |   for _, fin := range in.ChildSettlements {',
+    ' 17 |     entries = append(entries, projectChildFinished(fin))',
+    ' 18 |   }',
+    ' 19 |   return sortStableByCursor(entries), nil',
+    ' 20 | }'
+  ].join('\n');
+
+  const MD_TIME_RAW = [
+    '# UI Date, Time, Duration, Icons, Status, and Entity Metadata Guidelines',
+    '',
+    '## 4. Compact Entity Metadata Strip',
+    '- Omit self-evident field-name prefixes (Backend, Model, Dir, Created, Duration).',
+    '- Parent session navigation: render a compact interactive chip with corner-left-up',
+    '  icon and the parent agent name (full description in tooltip), omitting duplicate',
+    '  initiator text.',
+    '',
+    '## 5. Entity Icons and Event Boundaries',
+    '- Strict domain icons: setup, system, tool, workflow, subagent, wait, thinking.',
+    '- Render subagent settlements as explicit Finished rows in chronological order.',
+    '- Keep Wait rows visible in both managed chats and external sessions.'
+  ].join('\n');
+
+  const MD_CONTROLS_RAW = [
+    '# UI Buttons, Header Navigation, and Stream Scroll Controls Guidelines',
+    '',
+    '## 1. Surface Separation: Quiet Chrome vs. Critical Path',
+    '- Zone A (headers, top bar, toolbars, sidebars): borderless 26x26px ghost icon buttons.',
+    '- Zone B (dialogs, composer submit, blocked recovery): framed Primary / Danger / Secondary.',
+    '',
+    '## 2. Panel Header Anatomy',
+    '- Leading top-left: ghost Back arrow in drilled-in views.',
+    '- Trailing top-right: context tools | lifecycle or Close.',
+    '- Drawers with multi-step navigation keep Back on the left and Close on the right.',
+    '',
+    '## 3. Stream Scroll Navigation',
+    '- Floating ↓ appears whenever scrolled away from the bottom (jumps to very bottom).',
+    '- Floating ↑ appears whenever neither at bottom nor at top (jumps to very top).'
+  ].join('\n');
+
+  const TSX_HEADER_RAW = [
+    'export function SessionHeader({ session, actions, ...info }: Props) {',
+    '  const parentId = session.parent_session_id;',
+    '  const parentName = info.parentAgent || "Parent";',
+    '  const parentTitle = info.parentLabel ? `Parent session: ${info.parentLabel}` : "Parent session";',
+    '  const initiator = !parentId && session.initiator !== "orchestrator" ? session.initiator : undefined;',
+    '  return (',
+    '    <header className="sf-detail-head">',
+    '      <EntityIcon kind="subagent" callState={sessionCallState(session.status, session.outcome)} />',
+    '      <strong>{session.description || session.agent}</strong>',
+    '      {actions}',
+    '    </header>',
+    '  );',
+    '}'
+  ].join('\n');
+
+  function renderLayers(file) {
+    return `
+      <span class="sf-layer">
+        <span class="sf-git-st ${file.staged ? 'staged' : ''}" data-status="${file.status}" title="${file.staged ? 'Staged' : 'Unstaged'} · Modified">${file.status}</span>
+        ${file.added ? `<span class="sf-diff-add-n">+${file.added}</span>` : ''}
+        ${file.removed ? `<span class="sf-diff-del-n">−${file.removed}</span>` : ''}
+      </span>`;
+  }
+
+  /* 1. TopBar (exact TopBar.tsx + RM13 right-aligned Chats & Activity toggles) */
+  function renderTopBar() {
+    const chatsUnseen = 1;
+    const activityActive = 2;
+    return `
+      <header class="sf-topbar">
+        <div class="sf-topbar-left">
+          <span class="sf-brand">${BRAND_LOGO}<span>Subfleet</span></span>
+          <span class="sf-live-pill" title="Connected to daemon event stream">Live</span>
+        </div>
+        <div class="sf-topbar-right" style="position:relative;">
+          <button type="button" class="sf-ghost sf-ghost-icon-only" title="Reload config" aria-label="Reload config">${uiIcon('reload', 14)}</button>
+          <button type="button" class="sf-ghost sf-ghost-icon-only ${state.settingsOpen ? 'is-active' : ''}" data-action="toggle-settings" aria-expanded="${state.settingsOpen}" title="Settings" aria-label="Settings">${uiIcon('settings', 14)}</button>
+          <div class="sf-pop ${state.settingsOpen ? 'is-open' : ''}" style="right:68px;top:32px;width:225px;">
+            <div style="font-weight:600;font-size:12.5px;">Sending while working</div>
+            <div style="display:flex;gap:14px;">
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+                <input type="radio" name="sending" ${state.sendingMode === 'queue' ? 'checked' : ''} data-set-sending="queue" /> Queue
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+                <input type="radio" name="sending" ${state.sendingMode === 'steer' ? 'checked' : ''} data-set-sending="steer" /> Steer
+              </label>
+            </div>
+            <div style="font-size:11px;color:var(--sf-text-muted);line-height:1.35;">Steer guides the current reply when supported. Otherwise, messages queue.</div>
+          </div>
+          <button type="button" class="sf-ghost sf-ghost-icon-only" data-action="toggle-theme" title="${state.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}" aria-label="Toggle theme">${uiIcon(state.theme === 'dark' ? 'sun' : 'moon', 14)}</button>
+          <span class="sf-vdiv"></span>
+          <button type="button" class="sf-sidebar-toggle" data-action="toggle-left"
+            aria-expanded="${state.leftOpen}"
+            title="${state.leftOpen ? 'Hide chats' : `Show chats · ${chatsUnseen} new`}"
+            aria-label="Chats${!state.leftOpen ? ` · ${chatsUnseen} new` : ''}">
+            ${sidebarToggleIcon('left', state.leftOpen)}
+            ${!state.leftOpen && chatsUnseen > 0 ? `<b data-state="finished">${chatsUnseen}</b>` : ''}
+          </button>
+          <button type="button" class="sf-sidebar-toggle" data-action="toggle-right"
+            aria-expanded="${state.rightOpen}"
+            title="${state.rightOpen ? 'Hide activity and changes' : `Show activity and changes · ${activityActive} active`}"
+            aria-label="Activity${!state.rightOpen ? ` · ${activityActive} active` : ''}">
+            ${sidebarToggleIcon('right', state.rightOpen)}
+            ${!state.rightOpen && activityActive > 0 ? `<b data-state="active">${activityActive}</b>` : ''}
+          </button>
+        </div>
+      </header>`;
+  }
+
+  /* 2. Left Sidebar (100% faithful to Chats.tsx + ChatListControls.tsx + TaskLifecycleMenu.tsx) */
+  function renderChatCard(chat, { grouped, archived, selected }) {
+    const menuId = `card-menu-${chat.id}`;
+    const menuOpen = state.openMenuId === menuId;
+    const context = [chat.config, !grouped ? chat.project : null].filter(Boolean).join(' · ');
+    const callState = archived ? '' : (chat.status === 'working' ? 'pending' : '');
+    const navAttr = archived
+      ? 'data-action="open-archived-chat"'
+      : chat.nav === 'external'
+        ? 'data-action="open-external"'
+        : `data-nav-screen="${chat.nav}"`;
+    return `
+      <div class="sf-card-wrap">
+        <button type="button" class="sf-card" ${selected ? 'aria-current="page"' : ''} ${navAttr}>
+          <div class="sf-card-row">
+            ${chat.kind === 'managed'
+              ? entityIcon('chat', { callState, title: archived ? 'Archived chat' : (chat.status === 'working' ? 'Working' : 'Ready') })
+              : entityIcon('external', { title: 'External session' })}
+            <span class="sf-card-title" title="${esc(chat.title)}">${esc(chat.title)}</span>
+            ${!archived && chat.unseen ? '<span class="sf-chat-dot" title="Completed" aria-label="Completed"></span>' : ''}
+          </div>
+          ${(!archived && (context || chat.activeCount > 0 || chat.workflow)) ? `
+            <div class="sf-card-meta">
+              ${context ? `<span class="sf-chat-context">${esc(context)}</span>` : ''}
+              ${chat.activeCount > 0 ? `<span class="sf-pill sf-running" data-state="active">${chat.activeCount} active</span>` : ''}
+              ${chat.workflow ? `<span class="sf-wf-tag" title="${esc(chat.workflow.id)} · ${esc(chat.workflow.stage)}">${entityIcon('workflow', { size: 12 })}<span class="sf-wf-id">${esc(chat.workflow.id)}</span><span class="sf-wf-stage">· ${esc(chat.workflow.stage)}</span></span>` : ''}
+            </div>
+          ` : ''}
+          <div class="sf-card-time">${esc(chat.time)}</div>
+        </button>
+        <div class="sf-card-actions" data-open="${menuOpen}">
+          <button type="button" class="sf-ghost sf-ghost-icon-only" data-toggle-menu="${menuId}" aria-label="Actions for ${esc(chat.title)}" title="Actions for ${esc(chat.title)}" aria-haspopup="menu" aria-expanded="${menuOpen}">${uiIcon('ellipsis', 14)}</button>
+          <div class="sf-pop-menu ${menuOpen ? 'is-open' : ''}">
+            ${!archived && chat.kind === 'managed' ? `<button type="button" class="sf-pop-item" data-action="close-menus">Rename</button>` : ''}
+            <button type="button" class="sf-pop-item" data-action="close-menus">${archived ? 'Restore' : 'Archive'}</button>
+            <div class="sf-pop-divider"></div>
+            <button type="button" class="sf-pop-item is-danger" data-action="close-menus">Delete permanently</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderProjectGroupHeader(project, items, { archived, closed }) {
+    const menuId = `proj-menu-${archived ? 'arch-' : ''}${project.key}`;
+    const menuOpen = state.openMenuId === menuId;
+    const activeHidden = closed ? items.reduce((n, c) => n + (c.activeCount || (c.status === 'working' ? 1 : 0)), 0) : 0;
+    const unreadHidden = closed && activeHidden === 0 && items.some(c => c.unseen);
+    return `
+      <div class="sf-group">
+        <button type="button" class="sf-group-toggle" data-toggle-project="${esc(project.key)}" aria-expanded="${!closed}" title="${esc(project.path)}">
+          ${discChevron()}
+          ${entityIcon('project', { size: 16 })}
+          <span class="sf-group-name">${esc(project.name)}</span>
+          ${(items.length > 1 || (archived && closed)) ? `<span class="sf-count">${items.length}</span>` : ''}
+          ${(activeHidden > 0 || unreadHidden) ? `
+            <span class="sf-group-indicators">
+              ${activeHidden > 0 ? `<span class="sf-pill sf-running" data-state="active" title="${activeHidden} active">${activeHidden}</span>` : ''}
+              ${unreadHidden ? '<span class="sf-chat-dot" title="Completed"></span>' : ''}
+            </span>` : ''}
+        </button>
+        <span class="sf-group-actions">
+          ${!archived ? `<button type="button" class="sf-ghost sf-ghost-icon-only" title="New chat in ${esc(project.name)}" aria-label="New chat in ${esc(project.name)}">${uiIcon('plus', 14)}</button>` : ''}
+          <button type="button" class="sf-ghost sf-ghost-icon-only" data-toggle-menu="${menuId}" title="Actions for ${esc(project.name)}" aria-label="Actions for ${esc(project.name)}" aria-haspopup="menu" aria-expanded="${menuOpen}">${uiIcon('ellipsis', 14)}</button>
+          <div class="sf-pop-menu ${menuOpen ? 'is-open' : ''}">
+            ${archived ? `
+              <button type="button" class="sf-pop-item" data-action="close-menus">Restore project</button>
+              <button type="button" class="sf-pop-item is-danger" data-action="close-menus">Delete archived</button>
+            ` : `
+              <button type="button" class="sf-pop-item" data-action="close-menus">Archive project</button>
+              <button type="button" class="sf-pop-item is-danger" data-action="close-menus">Delete project permanently</button>
+            `}
+          </div>
+        </span>
+      </div>`;
+  }
+
+  function renderLeftPane() {
+    const q = state.chatSearch.trim().toLowerCase();
+    if (state.archiveMode) {
+      const matches = ARCHIVED_CHATS.filter(c => !q || c.title.toLowerCase().includes(q) || c.project.includes(q));
+      const proj = PROJECTS[0];
+      const closed = !!state.collapsedProjects['arch-' + proj.key];
+      return `
+        <aside class="sf-left ${state.leftOpen ? '' : 'is-hidden'}">
+          <div class="sf-chat-tools">
+            <div class="sf-archive-head">
+              <button type="button" class="sf-ghost sf-ghost-icon-only" data-action="exit-archive" title="Back to chats" aria-label="Back to chats">${uiIcon('back', 15)}</button>
+              <strong>Archive</strong>
+              <span class="sf-count">${ARCHIVED_CHATS.length}</span>
+            </div>
+            <div class="sf-tool-row">
+              <input class="sf-search-input" type="text" value="${esc(state.chatSearch)}" data-input="chat-search" placeholder="Search archive" aria-label="Search archive" />
+            </div>
+          </div>
+          <div class="sf-pane-scroll">
+            ${matches.length ? `
+              <section data-grouping="project">
+                ${renderProjectGroupHeader({ ...proj, key: 'arch-' + proj.key }, matches, { archived: true, closed })}
+                ${!closed ? matches.map((c, idx) => renderChatCard(c, { grouped: true, archived: true, selected: idx === 0 && state.archiveSubView === 'archived_chat' })).join('') : ''}
+              </section>
+            ` : `
+              <div class="sf-pane-empty">
+                <span>No matching archived items</span>
+                <button type="button" class="sf-btn-secondary" data-action="clear-chat-filters">Clear search</button>
+              </div>
+            `}
+          </div>
+          <footer class="sf-archive-footer">
+            <button type="button" class="sf-archive-footer-btn is-danger">Empty archive <span class="sf-count">${ARCHIVED_CHATS.length}</span></button>
+          </footer>
+        </aside>`;
+    }
+
+    const activeFilterCount = (state.filterProject ? 1 : 0) + (state.filterHideExternal ? 1 : 0) + (state.filterActiveWorkflow ? 1 : 0);
+    const filtered = ACTIVE_CHATS.filter(c => {
+      if (state.filterProject && c.project !== state.filterProject) return false;
+      if (state.filterHideExternal && c.kind === 'external') return false;
+      if (state.filterActiveWorkflow && !c.workflow) return false;
+      if (q && !c.title.toLowerCase().includes(q) && !c.project.toLowerCase().includes(q) && !c.config.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const isSelected = (c) => {
+      if (c.id === 'chat-main') return state.screen === 'main' || state.screen === 'subagent' || state.screen === 'diff' || state.screen === 'viewer';
+      if (c.id === 'chat-queue') return state.screen === 'queue';
+      if (c.id === 'chat-ext') return state.screen === 'archive' && state.archiveSubView === 'external';
+      return false;
+    };
+
+    let listHtml = '';
+    if (!filtered.length) {
+      listHtml = `
+        <div class="sf-pane-empty">
+          <span>No matching chats</span>
+          <button type="button" class="sf-btn-secondary" data-action="clear-chat-filters">Clear filters</button>
+        </div>`;
+    } else if (state.chatGrouping === 'project') {
+      listHtml = PROJECTS.map(p => {
+        const items = filtered.filter(c => c.project === p.key);
+        if (!items.length) return '';
+        const closed = !!state.collapsedProjects[p.key];
+        return `
+          <section data-grouping="project">
+            ${renderProjectGroupHeader(p, items, { archived: false, closed })}
+            ${!closed ? items.map(c => renderChatCard(c, { grouped: true, archived: false, selected: isSelected(c) })).join('') : ''}
+          </section>`;
+      }).join('');
+    } else if (state.chatGrouping === 'activity') {
+      const running = filtered.filter(c => c.status === 'working' || c.activeCount > 0);
+      const recent = filtered.filter(c => !(c.status === 'working' || c.activeCount > 0));
+      listHtml = [
+        running.length ? `<section data-grouping="activity"><div class="sf-group"><span>Active</span><span class="sf-count">${running.length}</span></div>${running.map(c => renderChatCard(c, { grouped: false, archived: false, selected: isSelected(c) })).join('')}</section>` : '',
+        recent.length ? `<section data-grouping="activity"><div class="sf-group"><span>Idle</span>${recent.length > 1 ? `<span class="sf-count">${recent.length}</span>` : ''}</div>${recent.map(c => renderChatCard(c, { grouped: false, archived: false, selected: isSelected(c) })).join('')}</section>` : ''
+      ].join('');
+    } else {
+      const sorted = [...filtered].sort((a, b) => b.order - a.order);
+      listHtml = `<section data-grouping="feed">${sorted.map(c => renderChatCard(c, { grouped: false, archived: false, selected: isSelected(c) })).join('')}</section>`;
+    }
+
+    return `
+      <aside class="sf-left ${state.leftOpen ? '' : 'is-hidden'}">
+        <div class="sf-chat-tools">
+          <div class="sf-tool-row">
+            <input class="sf-search-input" type="text" value="${esc(state.chatSearch)}" data-input="chat-search" placeholder="Search chats" aria-label="Search chats" />
+            <button type="button" class="sf-ghost sf-ghost-icon-only" title="New chat" aria-label="New chat">${uiIcon('plus', 15)}</button>
+          </div>
+          <div class="sf-tool-row">
+            <select class="sf-select" aria-label="Grouping" data-action="change-grouping">
+              <option value="project" ${state.chatGrouping === 'project' ? 'selected' : ''}>Project</option>
+              <option value="feed" ${state.chatGrouping === 'feed' ? 'selected' : ''}>Recent first</option>
+              <option value="activity" ${state.chatGrouping === 'activity' ? 'selected' : ''}>Activity</option>
+            </select>
+            <span class="sf-filter-btn-wrap">
+              <button type="button" class="sf-ghost sf-ghost-icon-only ${state.chatFiltersOpen ? 'is-active' : ''}" data-action="toggle-chat-filters" aria-expanded="${state.chatFiltersOpen}" data-filtered="${activeFilterCount > 0}" title="${state.chatFiltersOpen ? 'Hide filters' : 'Show filters'}${activeFilterCount ? ` (${activeFilterCount} active)` : ''}" aria-label="Filters">${filterBarsIcon()}</button>
+              ${activeFilterCount > 0 ? `<span class="sf-filter-badge" aria-hidden="true">${activeFilterCount}</span>` : ''}
+            </span>
+          </div>
+          ${state.chatFiltersOpen ? `
+            <div class="sf-filter-drawer">
+              <select class="sf-select" aria-label="Project" data-action="change-filter-project">
+                <option value="" ${!state.filterProject ? 'selected' : ''}>All projects</option>
+                ${PROJECTS.map(p => `<option value="${esc(p.key)}" ${state.filterProject === p.key ? 'selected' : ''}>${esc(p.name)} · ${esc(p.path)}</option>`).join('')}
+              </select>
+              <label><input type="checkbox" ${state.filterHideExternal ? 'checked' : ''} data-action="toggle-hide-external" /> Hide external</label>
+              <label><input type="checkbox" ${state.filterActiveWorkflow ? 'checked' : ''} data-action="toggle-active-workflow" /> Active workflow only</label>
+              <button type="button" class="sf-btn-secondary" style="width:100%;" data-action="clear-chat-filters" ${!activeFilterCount && !q ? 'disabled' : ''}>Clear filters</button>
+            </div>
+          ` : ''}
+        </div>
+        <div class="sf-pane-scroll">${listHtml}</div>
+        <footer class="sf-archive-footer">
+          <button type="button" class="sf-archive-footer-btn" data-action="enter-archive">
+            <span>Archive</span><span class="sf-count">${ARCHIVED_CHATS.length}</span>
+          </button>
+        </footer>
+      </aside>`;
+  }
+
+  /* 3. Right Sidebar (100% faithful to MonitorShell.tsx + SessionsPane.tsx + Changes.tsx) */
+  function renderRightPane() {
+    const isArchivedChat = state.screen === 'archive' && state.archiveSubView === 'archived_chat';
+    const actActive = state.rightTab === 'activity';
+
+    let bodyHtml = '';
+    if (isArchivedChat) {
+      bodyHtml = `<div class="sf-pane-scroll"><div class="sf-pane-empty">${actActive ? 'No subagents yet' : 'No local changes.'}</div></div>`;
+    } else if (actActive) {
+      const sq = state.sessSearch.trim().toLowerCase();
+      const filtering = sq !== '' || state.sessStatus !== 'all';
+      const matched = SESSIONS.filter(s => {
+        const effOutcome = s.status === 'running' ? 'active' : s.outcome;
+        if (state.sessStatus !== 'all' && state.sessStatus !== effOutcome) return false;
+        if (sq && ![s.agent, s.desc, s.wf?.id, s.wf?.stage].some(v => v && v.toLowerCase().includes(sq))) return false;
+        return true;
+      });
+      const sorted = [...matched].sort((a, b) => {
+        if (state.sessSort === 'newest') return b.order - a.order;
+        if (state.sessSort === 'oldest') return a.order - b.order;
+        const aRun = a.status === 'running' ? 1 : 0;
+        const bRun = b.status === 'running' ? 1 : 0;
+        if (aRun !== bRun) return bRun - aRun;
+        return b.order - a.order;
+      });
+      /* Preserve parent-child DFS order when not filtered into flat matches */
+      const ordered = [];
+      const added = new Set();
+      function visit(parent, depth) {
+        for (const s of sorted) {
+          if (s.parent === parent && !added.has(s.id)) {
+            added.add(s.id);
+            const children = sorted.filter(c => c.parent === s.id);
+            const activeDesc = children.filter(c => c.status === 'running').length;
+            const expanded = !children.length || filtering || (state.sessExpanded[s.id] !== undefined ? state.sessExpanded[s.id] : activeDesc > 0);
+            ordered.push({ s, depth, childrenCount: children.length, activeDesc, expanded });
+            if (expanded) visit(s.id, depth + 1);
+          }
+        }
+      }
+      visit(null, 0);
+      for (const s of sorted) {
+        if (!added.has(s.id)) ordered.push({ s, depth: 0, childrenCount: 0, activeDesc: 0, expanded: true });
+      }
+
+      bodyHtml = `
+        <div class="sf-chat-tools">
+          <div class="sf-tool-row">
+            <input class="sf-search-input" type="text" value="${esc(state.sessSearch)}" data-input="sess-search" placeholder="Search subagents" aria-label="Search subagents" />
+          </div>
+          <div class="sf-tool-row">
+            <select class="sf-select" aria-label="Filter by status" data-action="change-sess-status">
+              <option value="all" ${state.sessStatus === 'all' ? 'selected' : ''}>All</option>
+              <option value="active" ${state.sessStatus === 'active' ? 'selected' : ''}>Running</option>
+              <option value="completed" ${state.sessStatus === 'completed' ? 'selected' : ''}>Completed</option>
+              <option value="failed" ${state.sessStatus === 'failed' ? 'selected' : ''}>Failed</option>
+              <option value="stopped" ${state.sessStatus === 'stopped' ? 'selected' : ''}>Stopped</option>
+            </select>
+            <select class="sf-select" aria-label="Sort subagents" data-action="change-sess-sort">
+              <option value="active" ${state.sessSort === 'active' ? 'selected' : ''}>Running first</option>
+              <option value="newest" ${state.sessSort === 'newest' ? 'selected' : ''}>Newest</option>
+              <option value="oldest" ${state.sessSort === 'oldest' ? 'selected' : ''}>Oldest</option>
+            </select>
+          </div>
+        </div>
+        ${!ordered.length ? `
+          <div class="sf-pane-empty">
+            <span>No matching subagents</span>
+            <button type="button" class="sf-btn-secondary" data-action="reset-sess-filters">Reset</button>
+          </div>
+        ` : `
+          <ul class="sf-pane-scroll sf-session-list" aria-label="Subagents">
+            ${ordered.map(({ s, depth, childrenCount, activeDesc, expanded }) => {
+              const running = s.status === 'running';
+              const selected = state.screen === 'subagent' && s.id === 'sf-inv-1';
+              return `
+                <li style="margin-left:${Math.min(depth, 4) * 16}px;">
+                  <div class="sf-session-card" data-active="${running}" ${selected ? 'data-selected="true"' : ''} data-nav-screen="subagent">
+                    <div class="sf-session-top">
+                      ${entityIcon('subagent', { callState: running ? 'pending' : (s.outcome === 'failed' ? 'failed' : ''), title: running ? 'Running' : (s.outcome || 'Idle') })}
+                      <span class="sf-sess-desc" title="${esc(s.desc)}">${esc(s.desc)}</span>
+                    </div>
+                    <div class="sf-session-meta">
+                      ${s.outcome === 'stopped' ? '<span class="sf-pill" data-state="Stopped">Stopped</span>' : ''}
+                      <span class="sf-role-tag">${esc(s.agent)}</span>
+                      ${s.wf ? `<span class="sf-wf-tag" title="${esc(s.wf.id)} · ${esc(s.wf.stage)}">${entityIcon('workflow', { size: 12 })}<span class="sf-wf-stage">${esc(s.wf.stage)}</span></span>` : ''}
+                      ${childrenCount > 0 ? `
+                        <button type="button" class="sf-session-toggle" data-toggle-sess="${esc(s.id)}" aria-expanded="${expanded}" title="${childrenCount} nested subagents">
+                          ${discChevron()}<span class="sf-count">${childrenCount}</span>
+                        </button>` : ''}
+                      ${childrenCount > 0 && !expanded && activeDesc > 0 ? `<span class="sf-group-indicators"><span class="sf-pill sf-running" data-state="active" title="${activeDesc} active">${activeDesc}</span></span>` : ''}
+                    </div>
+                    <div class="sf-card-time">${esc(s.time)}</div>
+                  </div>
+                </li>`;
+            }).join('')}
+          </ul>
+        `}`;
+    } else {
+      /* Exact Changes.tsx directory-grouped ChangeList */
+      const dirs = new Map();
+      DIFF_FILES.forEach((f, idx) => {
+        const list = dirs.get(f.dir) || [];
+        list.push({ ...f, idx });
+        dirs.set(f.dir, list);
+      });
+      bodyHtml = `
+        <div class="sf-pane-scroll sf-changes">
+          <div class="sf-changes-head">
+            <strong>main</strong>
+            <button type="button" class="sf-ghost sf-ghost-icon-only" title="Refresh changes" aria-label="Refresh changes">${uiIcon('reload', 14)}</button>
+          </div>
+          ${[...dirs.entries()].map(([dir, files]) => `
+            <details open>
+              <summary>${discChevron()}<span>${esc(dir)}</span>${files.length > 1 ? `<span class="sf-count">${files.length}</span>` : ''}</summary>
+              ${files.map(f => `
+                <button type="button" class="sf-file-row" ${state.screen === 'diff' && state.diffIdx === f.idx ? 'aria-current="true"' : ''} data-open-diff="${f.idx}" title="${esc(f.path)}">
+                  <span class="sf-file-name">${esc(f.path.slice(f.path.lastIndexOf('/') + 1))}</span>
+                  ${renderLayers(f)}
+                </button>
+              `).join('')}
+            </details>
+          `).join('')}
+        </div>`;
+    }
+
+    return `
+      <aside class="sf-right ${state.rightOpen ? '' : 'is-hidden'}">
+        <div class="sf-tabs">
+          <button type="button" class="sf-tab" aria-pressed="${actActive}" data-right-tab="activity">Activity</button>
+          <button type="button" class="sf-tab" aria-pressed="${!actActive}" data-right-tab="changes">Changes</button>
+        </div>
+        ${bodyHtml}
+      </aside>`;
+  }
+
+  /* 4A. Main Chat (TaskHeader + History + LiveProgress + Composer) */
+  function renderMainChat() {
+    const grpOpen = !!state.groupOpen['m-grp1'];
+    const failOpen = !!state.itemOpen['m-fail-bash'];
+    const waitOpen = !!state.itemOpen['m-wait1'];
+    const finOpen = !!state.itemOpen['m-fin1'];
+    const diagOpen = !!state.itemOpen['m-diag'];
+
+    return `
+      <header class="sf-view-head">
+        <div class="sf-head-top">
+          <div class="sf-head-title-wrap">
+            ${entityIcon('chat', { callState: 'pending', title: 'Working' })}
+            <span class="sf-head-title" title="Consolidate Web UI rebuild specs">Consolidate Web UI rebuild specs</span>
+          </div>
+          <div class="sf-head-actions">
+            <button type="button" class="sf-ghost sf-ghost-danger sf-ghost-icon-only" data-action="toggle-stop-pop" title="Stop chat" aria-label="Stop chat">${uiIcon('stop', 15)}</button>
+            <div class="sf-pop ${state.stopPopOpen ? 'is-open' : ''}">
+              <div style="font-weight:600;font-size:12.5px;">Stop chat and 2 active subagents?</div>
+              <div style="font-size:11.5px;color:var(--sf-text-muted);">Stops running turns in this chat and its active child subagents.</div>
+              <div style="display:flex;justify-content:flex-end;gap:6px;">
+                <button type="button" class="sf-btn-secondary" data-action="toggle-stop-pop">Cancel</button>
+                <button type="button" class="sf-btn-danger" data-action="toggle-stop-pop">Stop chat</button>
+              </div>
+            </div>
+            <span class="sf-vdiv"></span>
+            <button type="button" class="sf-ghost sf-ghost-icon-only" title="Archive" aria-label="Archive">${uiIcon('archive', 14)}</button>
+            <button type="button" class="sf-ghost sf-ghost-delete sf-ghost-icon-only" title="Delete permanently" aria-label="Delete permanently">${uiIcon('trash', 14)}</button>
+          </div>
+        </div>
+        <div class="sf-meta-strip">
+          <button type="button" class="sf-root-workflow" data-action="toggle-wf-pop" title="coding · implement">
+            ${entityIcon('workflow', { size: 12 })}
+            <span class="sf-wf-id">coding</span><span class="sf-wf-stage">· implement</span>
+          </button>
+          <div class="sf-pop ${state.wfPopOpen ? 'is-open' : ''}" style="left:0;right:auto;top:24px;width:270px;">
+            <div><strong>coding · implement</strong> <span style="color:var(--sf-hl-value);">active</span></div>
+            <div style="font-size:11.5px;color:var(--sf-text-secondary);">Consolidate Web UI rebuild specs and align headers, timeline taxonomy, and virtualization.</div>
+          </div>
+          <span class="sf-meta-sep">·</span>
+          <span class="sf-meta-model">antigravity</span>
+          <span class="sf-meta-sep">·</span>
+          <span class="sf-meta-path" title="~/dev/nrw/subfleet-go">~/dev/nrw/subfleet-go</span>
+          <span class="sf-running" style="font-size:11.5px;margin-left:2px;">2 active</span>
+        </div>
+      </header>
+
+      <div class="sf-stream-wrap">
+        <div class="sf-stream" id="sf-stream" data-stream-id="main">
+          <div class="sf-msg sf-msg-prompt">
+            <div class="sf-msg-head">
+              <span class="sf-msg-role">You</span>
+              <span class="sf-msg-meta">${copyButton('m-prompt')}<span class="sf-op-time" title="Dec 22, 18:50:04">18:50</span></span>
+            </div>
+            <div class="sf-msg-body">
+              <p>Verify direct-child settlement projection in <code>session_activity.go</code>, align headers and timeline taxonomy, and run the webmonitor test suite.</p>
+            </div>
+          </div>
+
+          <div class="${grpOpen ? 'is-open' : ''}">
+            <button type="button" class="sf-row" data-toggle-group="m-grp1" aria-expanded="${grpOpen}" title="read (2), setup (1), workflow_list (1), 1 thought · 18:50–18:52">
+              ${entityIcon('steps', { muted: true })}
+              <span class="sf-p-primary sf-step-group-summary">read (2), setup (1), workflow_list (1), 1 thought</span>
+              ${!grpOpen ? '<span class="sf-p-preview" title="Checking session_activity.go for direct-child settlement fields…">· Checking session_activity.go for direct-child settlement fields…</span>' : ''}
+              <span class="sf-chevron">›</span>
+              ${opTiming('18:52', '14s')}
+            </button>
+            ${grpOpen ? `
+              <div class="sf-step-group-children">
+                <div class="sf-row is-quiet">
+                  ${entityIcon('setup', { title: 'Setup' })}
+                  <span class="sf-p-primary">Setup</span>
+                  <span class="sf-p-preview">· 10 subagents, 5 workflows</span>
+                  ${opTiming('18:50', '0s')}
+                </div>
+                <div class="sf-row is-quiet">
+                  ${entityIcon('workflow', { muted: true, title: 'Workflow query' })}
+                  <span class="sf-p-primary">Workflows · 5 available</span>
+                  ${opTiming('18:50', '0s')}
+                </div>
+                <div class="sf-row">
+                  ${entityIcon('thinking', { title: 'Thinking' })}
+                  <span class="sf-p-preview" style="color:var(--sf-text-secondary);">Checking <strong>session_activity.go</strong> for direct-child settlement fields…</span>
+                  ${opTiming('18:51')}
+                </div>
+                <div class="sf-row">
+                  ${entityIcon('tool', { title: 'Tool: read' })}
+                  <span class="sf-p-primary">read</span>
+                  <span class="sf-p-preview">· internal/usecase/webmonitor/session_activity.go</span>
+                  ${opTiming('18:51', '1s')}
+                </div>
+                <div class="sf-row">
+                  ${entityIcon('tool', { title: 'Tool: read' })}
+                  <span class="sf-p-primary">read</span>
+                  <span class="sf-p-preview">· web/src/state/taskHistory.ts</span>
+                  ${opTiming('18:52', '0s')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Plain text Tier 3 ground separated by middle dot (no pill/border) -->
+          <div class="sf-row">
+            ${entityIcon('workflow', { title: 'Workflow transition' })}
+            <span class="sf-wf-label"><span class="sf-wf-id">coding</span><span class="sf-wf-stage">· scope → implement</span></span>
+            <span class="sf-p-context" title="Direct implement">· Direct implement</span>
+            <span class="sf-p-preview" title="Confirmed missing child settlement entries in session detail projection">· Confirmed missing child settlement entries in session detail projection</span>
+            ${opTiming('18:52')}
+          </div>
+
+          <div class="${failOpen ? 'is-open' : ''}">
+            <button type="button" class="sf-row" data-toggle-item="m-fail-bash" aria-expanded="${failOpen}">
+              ${entityIcon('tool', { callState: 'failed', title: 'Tool: failed' })}
+              <span class="sf-p-primary">bash</span>
+              ${!failOpen ? '<span class="sf-p-preview">· go test -race ./internal/usecase/webmonitor/...</span>' : ''}
+              <span class="sf-chevron">›</span>
+              ${opTiming('18:53', '8s')}
+            </button>
+            ${failOpen ? `
+              <div class="sf-step-body">
+                <div class="sf-args-grid">
+                  <div class="sf-arg-kv"><span class="sf-arg-k">WaitMsBeforeAsync</span><span class="sf-arg-v">5000</span></div>
+                  <div class="sf-arg-kv"><span class="sf-arg-k">exit_code</span><span class="sf-arg-v" style="color:var(--sf-hl-keyword);">1</span></div>
+                </div>
+                ${framedBlock('m-fail-cmd', 'command', 'go test -race -v ./internal/usecase/webmonitor/... -run "TestSessionHistoryDirectChildSettlements|TestSessionDetailPaginationStableEntryID"', { lines: 2, copyKey: 'm-fail-cmd' })}
+                ${framedBlock('m-fail-out', 'output · error', esc(LONG_TEST_OUT).replace('internal/usecase/webmonitor/session_history_test.go:118', '<button type="button" class="sf-file-link" data-open-file="internal/usecase/webmonitor/session_history_test.go">internal/usecase/webmonitor/session_history_test.go:118</button>'), { isError: true, lines: 20, copyKey: 'm-fail-out' })}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="sf-row">
+            ${entityIcon('subagent', { title: 'Subagent: start' })}
+            <span class="sf-verb">Start ·</span>
+            <button type="button" class="sf-target-link" data-nav-screen="subagent" title="Open coder · Unify headers, timeline taxonomy, and stream virtualization">
+              <span class="sf-target-role">coder</span>
+              <span class="sf-meta-sep">·</span>
+              <span class="sf-target-desc">Unify headers, timeline taxonomy, and stream virtualization</span>
+            </button>
+            ${opTiming('18:54')}
+          </div>
+
+          <div class="sf-row">
+            ${entityIcon('subagent', { title: 'Subagent: start' })}
+            <span class="sf-verb">Start ·</span>
+            <button type="button" class="sf-target-link" data-nav-screen="subagent" title="Open behavior-assessor · Verify nested timeline ownership and wait semantics">
+              <span class="sf-target-role">behavior-assessor</span>
+              <span class="sf-meta-sep">·</span>
+              <span class="sf-target-desc">Verify nested timeline ownership and wait semantics</span>
+            </button>
+            ${opTiming('18:54')}
+          </div>
+
+          <div class="${waitOpen ? 'is-open' : ''}">
+            <button type="button" class="sf-row" data-toggle-item="m-wait1" aria-expanded="${waitOpen}">
+              ${entityIcon('wait', { title: 'Wait' })}
+              <span class="sf-verb">Wait ·</span>
+              <span class="sf-p-primary">coder, behavior-assessor</span>
+              <span class="sf-chevron">›</span>
+              ${opTiming('18:56', '2m')}
+            </button>
+            ${waitOpen ? `
+              <div class="sf-step-body">
+                <div class="sf-wait-chips">
+                  <button type="button" class="sf-wait-chip" data-nav-screen="subagent">${entityIcon('subagent', { size: 12 })}<span>behavior-assessor · Verify nested timeline ownership</span></button>
+                  <button type="button" class="sf-wait-chip" data-nav-screen="subagent">${entityIcon('subagent', { size: 12, callState: 'pending' })}<span>coder · Unify headers &amp; stream virtualization</span></button>
+                </div>
+                ${framedBlock('m-wait-res', 'result · behavior-assessor', 'Confirmed: session_activity.go omits direct child settlements when only session detail is queried.\nRecommended adding bounded ChildSettlements projection with stable cursor IDs.', { lines: 2, copyKey: 'm-wait-res' })}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="${finOpen ? 'is-open' : ''}">
+            <button type="button" class="sf-row" data-toggle-item="m-fin1" aria-expanded="${finOpen}">
+              ${entityIcon('subagent', { title: 'Subagent: finished' })}
+              <span class="sf-verb">Finished ·</span>
+              <span class="sf-target-link" data-nav-screen="subagent" title="behavior-assessor · Verify nested timeline ownership and wait semantics">
+                <span class="sf-target-role">behavior-assessor</span>
+                <span class="sf-meta-sep">·</span>
+                <span class="sf-target-desc">Verify nested timeline ownership and wait semantics</span>
+              </span>
+              <span class="sf-chevron">›</span>
+              ${opTiming('18:56')}
+            </button>
+            ${finOpen ? `
+              <div class="sf-step-body">
+                ${framedBlock('m-fin-body', 'summary', 'Verified taskHistory.ts and session_activity.go across managed, external, and nested subagent flows. Direct-child settlement rows require backend projection parity.', { lines: 2, copyKey: 'm-fin-body' })}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="sf-row">
+            ${entityIcon('subagent', { callState: 'pending', title: 'Subagent: running' })}
+            <span class="sf-verb">Send ·</span>
+            <button type="button" class="sf-target-link" data-nav-screen="subagent" title="coder · Unify headers, timeline taxonomy, and stream virtualization">
+              <span class="sf-target-role">coder</span>
+              <span class="sf-meta-sep">·</span>
+              <span class="sf-target-desc">Unify headers, timeline taxonomy, and stream virtualization</span>
+            </button>
+            ${opTiming('18:57')}
+          </div>
+
+          <div class="sf-row">
+            ${entityIcon('wait', { callState: 'pending', title: 'Wait: running' })}
+            <span class="sf-verb">Wait ·</span>
+            <span class="sf-p-primary">coder</span>
+            ${opTiming('18:59', '1m')}
+          </div>
+
+          <div class="${diagOpen ? 'is-open' : ''}">
+            <button type="button" class="sf-row" data-toggle-item="m-diag" aria-expanded="${diagOpen}">
+              ${entityIcon('system', { title: 'System diagnostic' })}
+              <span class="sf-verb">Diagnostic ·</span>
+              <span class="sf-p-preview">Rate limit 429 from upstream provider; retrying in 2s</span>
+              <span class="sf-chevron">›</span>
+              ${opTiming('18:59')}
+            </button>
+            ${diagOpen ? `
+              <div class="sf-step-body">
+                ${framedBlock('m-diag-body', 'diagnostic', 'HTTP 429 Too Many Requests from upstream provider endpoint; automatic exponential backoff retry scheduled in 2.0s (attempt 2/5).', { isError: true, lines: 2, copyKey: 'm-diag-body' })}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="sf-msg sf-msg-answer">
+            <div class="sf-msg-head">
+              <span class="sf-msg-role">Assistant</span>
+              <span class="sf-msg-meta">${copyButton('m-answer')}<span class="sf-op-time" title="Dec 22, 19:01:22">19:01</span></span>
+            </div>
+            <div class="sf-msg-body">
+              <p>Confirmed both gaps before refactoring: <code>session_activity.go</code> omits direct child settlement rows, and <code>entry_index</code> renumbers across paginated windows.</p>
+              <p>Review details in <button type="button" class="sf-file-link" data-open-file="docs/guidelines/ui-time-and-metadata.md">docs/guidelines/ui-time-and-metadata.md</button> or click any subagent above to inspect its dedicated transcript.</p>
+            </div>
+          </div>
+        </div>
+        ${floatNavButtons('main')}
+      </div>
+
+      <div class="sf-chat-progress" role="status"><span class="sf-spin" aria-hidden="true"></span><span>Waiting for subagents…</span></div>
+
+      <div class="sf-composer-zone">
+        <div class="sf-composer-box">
+          <div class="sf-composer-body">
+            <textarea class="sf-composer-input" rows="2" placeholder="Message Subfleet… (@ files, / commands &amp; skills)"></textarea>
+          </div>
+          <div class="sf-toolbar">
+            <div class="sf-composer-left">
+              <button type="button" class="sf-ghost sf-ghost-icon-only" data-action="toggle-composer-menu" title="Add" aria-label="Add">${uiIcon('plus', 15)}</button>
+              <div class="sf-pop-menu ${state.composerMenuOpen ? 'is-open' : ''}" style="left:0;right:auto;top:auto;bottom:30px;">
+                <button type="button" class="sf-pop-item" data-action="toggle-composer-menu">${uiIcon('image', 13)}Attach images</button>
+                <button type="button" class="sf-pop-item" data-action="toggle-composer-menu">${uiIcon('at', 13)}Mention file</button>
+                <button type="button" class="sf-pop-item" data-action="toggle-composer-menu">${uiIcon('slash', 13)}Commands</button>
+              </div>
+              <select class="sf-settings-select" aria-label="Model">
+                <option selected>gemini-4-neon</option>
+                <option>gpt-5.4</option>
+                <option>claude-opus-4-6</option>
+              </select>
+              <select class="sf-settings-select" aria-label="Thinking">
+                <option>low</option>
+                <option>medium</option>
+                <option selected>high</option>
+              </select>
+            </div>
+            <button type="button" class="sf-btn-primary">${state.sendingMode === 'steer' ? 'Steer ↵' : 'Queue ↵'}</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /* 4B. Subagent Detail (SessionHeader + TranscriptView) */
+  function renderSubagentDetail() {
+    const grpOpen = !!state.groupOpen['s-grp1'];
+    const readOpen = !!state.itemOpen['s-read1'];
+    const parentFull = 'analyst: Audit Web UI issues, roadmap items, chronology, and spec overlaps';
+
+    return `
+      <header class="sf-view-head">
+        <div class="sf-head-top">
+          <div class="sf-head-title-wrap">
+            <button type="button" class="sf-ghost sf-ghost-icon-only" data-nav-screen="main" title="Back" aria-label="Back">${uiIcon('back', 15)}</button>
+            ${entityIcon('subagent', { callState: 'pending', title: 'Subagent: running' })}
+            <span class="sf-head-title" title="fixed issues ISS.08-40,42 plus RM19: surviving UI constraints and any explicit deferred or stale parts">fixed issues ISS.08-40,42 plus RM19: surviving UI constraints and any explicit deferred or stale parts</span>
+          </div>
+          <div class="sf-head-actions">
+            <button type="button" class="sf-ghost sf-ghost-danger sf-ghost-icon-only" data-action="toggle-stop-pop" title="Stop subagent" aria-label="Stop subagent">${uiIcon('stop', 15)}</button>
+            <div class="sf-pop ${state.stopPopOpen ? 'is-open' : ''}">
+              <div style="font-weight:600;font-size:12.5px;">Stop subagent?</div>
+              <div style="font-size:11.5px;color:var(--sf-text-muted);">Stops this investigator turn immediately.</div>
+              <div style="display:flex;justify-content:flex-end;gap:6px;">
+                <button type="button" class="sf-btn-secondary" data-action="toggle-stop-pop">Cancel</button>
+                <button type="button" class="sf-btn-danger" data-action="toggle-stop-pop">Stop subagent</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="sf-meta-strip">
+          <span class="sf-role-tag">investigator</span>
+          <span class="sf-wf-tag" title="Workflow subagent-coding · stage implement">${entityIcon('workflow', { size: 12 })}<span class="sf-wf-id">subagent-coding</span><span class="sf-wf-stage">· implement</span></span>
+          <button type="button" class="sf-parent-chip" data-nav-screen="main" title="Parent session: ${esc(parentFull)}">
+            ${entityIcon('parent', { size: 12 })}<span>analyst</span>
+          </button>
+          ${metaFacts('antigravity · gemini-4-neon · high', '~/dev/nrw/subfleet-go', 'Dec 22, 22:05, 4m')}
+        </div>
+      </header>
+
+      <div class="sf-stream-wrap">
+        <div class="sf-stream" id="sf-stream" data-stream-id="subagent">
+          ${state.earlierLoaded ? `
+            <div class="sf-row is-quiet">
+              ${entityIcon('setup', { title: 'Setup' })}
+              <span class="sf-p-primary">Setup</span>
+              <span class="sf-p-preview">· 10 subagents, 5 workflows</span>
+              ${opTiming('22:05', '0s')}
+            </div>
+            <div class="sf-row">
+              ${entityIcon('workflow', { title: 'Workflow transition' })}
+              <span class="sf-wf-label"><span class="sf-wf-id">subagent-coding</span><span class="sf-wf-stage">· prepare</span></span>
+              ${opTiming('22:05')}
+            </div>
+          ` : ''}
+
+          <div class="sf-msg sf-msg-prompt">
+            <div class="sf-msg-head">
+              <span class="sf-msg-role">Prompt</span>
+              <span class="sf-msg-meta">${copyButton('s-prompt')}<span class="sf-op-time">22:05</span></span>
+            </div>
+            <div class="sf-msg-body">
+              <p>Inspect surviving UI constraints across fixed issues <code>ISS.08–40</code>, <code>ISS.42</code>, and <code>RM19</code>; flag any stale specs or code reversals.</p>
+            </div>
+          </div>
+
+          <div class="sf-row">
+            ${entityIcon('workflow', { title: 'Workflow transition' })}
+            <span class="sf-wf-label"><span class="sf-wf-id">subagent-coding</span><span class="sf-wf-stage">· prepare → implement</span></span>
+            <span class="sf-p-preview">· Reading TaskHeader, Composer, Queue, and vite.config.ts</span>
+            ${opTiming('22:06')}
+          </div>
+
+          <div class="${grpOpen ? 'is-open' : ''}">
+            <button type="button" class="sf-row" data-toggle-group="s-grp1" aria-expanded="${grpOpen}">
+              ${entityIcon('steps', { muted: true })}
+              <span class="sf-p-primary sf-step-group-summary">read (3), 1 thought</span>
+              ${!grpOpen ? '<span class="sf-p-preview">· Configuration checks reveal strict bundle size constraints restricting startup Brotli bytes…</span>' : ''}
+              <span class="sf-chevron">›</span>
+              ${opTiming('22:08', '18s')}
+            </button>
+            ${grpOpen ? `
+              <div class="sf-step-group-children">
+                <div class="sf-row">${entityIcon('tool')}<span class="sf-p-primary">read</span><span class="sf-p-preview">· web/src/components/TaskHeader.tsx</span>${opTiming('22:07', '0s')}</div>
+                <div class="sf-row">${entityIcon('tool')}<span class="sf-p-primary">read</span><span class="sf-p-preview">· web/vite.config.ts</span>${opTiming('22:07', '0s')}</div>
+                <div class="sf-row">${entityIcon('thinking')}<span class="sf-p-preview" style="color:var(--sf-text-secondary);">Configuration checks reveal strict bundle size constraints restricting startup Brotli bytes…</span>${opTiming('22:08')}</div>
+                <div class="sf-row">${entityIcon('tool')}<span class="sf-p-primary">read</span><span class="sf-p-preview">· web/src/components/Composer.tsx</span>${opTiming('22:08', '0s')}</div>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="${readOpen ? 'is-open' : ''}">
+            <button type="button" class="sf-row" data-toggle-item="s-read1" aria-expanded="${readOpen}">
+              ${entityIcon('tool', { title: 'Tool: read' })}
+              <span class="sf-p-primary">read</span>
+              ${!readOpen ? '<span class="sf-p-preview">· internal/usecase/webmonitor/session_activity.go</span>' : ''}
+              <span class="sf-chevron">›</span>
+              ${opTiming('22:08', '1s')}
+            </button>
+            ${readOpen ? `
+              <div class="sf-step-body">
+                <div class="sf-args-grid">
+                  <div class="sf-arg-kv"><span class="sf-arg-k">Path</span><button type="button" class="sf-file-link sf-arg-v" data-open-file="internal/usecase/webmonitor/session_activity.go">internal/usecase/webmonitor/session_activity.go</button></div>
+                  <div class="sf-arg-kv"><span class="sf-arg-k">Lines</span><span class="sf-arg-v">1–20</span></div>
+                </div>
+                ${framedBlock('s-read-out', 'result', esc(LONG_GO_OUT), { lines: 20, copyKey: 's-read-out' })}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="sf-row">
+            ${entityIcon('subagent')}
+            <span class="sf-verb">Start ·</span>
+            <span class="sf-target-link"><span class="sf-target-role">extractor</span><span class="sf-meta-sep">·</span><span class="sf-target-desc">Collect commit timestamps for ISS.08–42</span></span>
+            ${opTiming('22:08')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('wait')}
+            <span class="sf-verb">Wait ·</span>
+            <span class="sf-p-primary">extractor</span>
+            ${opTiming('22:09', '12s')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('subagent')}
+            <span class="sf-verb">Finished ·</span>
+            <span class="sf-target-link"><span class="sf-target-role">extractor</span><span class="sf-meta-sep">·</span><span class="sf-target-desc">Collect commit timestamps for ISS.08–42</span></span>
+            ${opTiming('22:09')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('system')}
+            <span class="sf-verb">Diagnostic ·</span>
+            <span class="sf-p-preview">Rate limit 429 from upstream provider; retrying in 2s</span>
+            ${opTiming('22:09')}
+          </div>
+          <div class="sf-msg sf-msg-answer">
+            <div class="sf-msg-head">
+              <span class="sf-msg-role">Result</span>
+              <span class="sf-msg-meta">${copyButton('s-ans')}<span class="sf-op-time">22:10</span></span>
+            </div>
+            <div class="sf-msg-body">
+              <p>All surviving constraints and superseded spec sections recorded in the consolidation report.</p>
+            </div>
+          </div>
+        </div>
+        ${floatNavButtons('subagent')}
+      </div>`;
+  }
+
+  function renderAttachmentTiles(attachments, scope) {
+    if (!attachments.length) return '';
+    return `
+      <div class="sf-att-bar">
+        ${attachments.map(att => att.valid ? `
+          <div class="sf-att-tile">
+            <button type="button" class="sf-att-tile-btn" data-action="open-lightbox" title="Preview ${esc(att.name)}" aria-label="Preview ${esc(att.name)}">${THUMB_SVG}</button>
+            <button type="button" class="sf-att-tile-rm" data-remove-att="${scope}:${esc(att.id)}" title="Remove ${esc(att.name)}" aria-label="Remove ${esc(att.name)}">${uiIcon('close', 10)}</button>
+          </div>
+        ` : `
+          <div class="sf-att-tile is-invalid" title="${esc(att.name)}: unsupported format">
+            ${entityIcon('system', { size: 16 })}
+            <span class="sf-att-invalid-name">${esc(att.name)}</span>
+            <button type="button" class="sf-att-tile-rm" data-remove-att="${scope}:${esc(att.id)}" title="Remove ${esc(att.name)}" aria-label="Remove ${esc(att.name)}">${uiIcon('close', 10)}</button>
+          </div>
+        `).join('')}
+      </div>`;
+  }
+
+  /* 4C. Composer & Queue (self-contained Subfleet edit card inside Queue + independent Composer) */
+  function renderQueueComposer() {
+    const editingId = state.queueEditing;
+    const editInvalid = editingId > 0 && state.editBuffer.attachments.some(a => !a.valid);
+    const editBlank = !state.editBuffer.text.trim() && !state.editBuffer.attachments.length;
+    const saveDisabled = editInvalid || editBlank;
+
+    const draftInvalid = state.draft.attachments.some(a => !a.valid);
+    const draftBlank = !state.draft.text.trim() && !state.draft.attachments.length;
+    const submitLabel = state.sendingMode === 'steer' ? 'Steer' : 'Queue';
+    const sendDisabled = draftInvalid || draftBlank;
+
+    return `
+      <header class="sf-view-head">
+        <div class="sf-head-top">
+          <div class="sf-head-title-wrap">
+            ${entityIcon('chat', { callState: 'pending', title: 'Working' })}
+            <span class="sf-head-title">Image upload &amp; queue UX check</span>
+          </div>
+          <div class="sf-head-actions">
+            <button type="button" class="sf-ghost sf-ghost-danger sf-ghost-icon-only" title="Stop chat" aria-label="Stop chat">${uiIcon('stop', 15)}</button>
+            <span class="sf-vdiv"></span>
+            <button type="button" class="sf-ghost sf-ghost-icon-only" title="Archive" aria-label="Archive">${uiIcon('archive', 14)}</button>
+            <button type="button" class="sf-ghost sf-ghost-delete sf-ghost-icon-only" title="Delete permanently" aria-label="Delete permanently">${uiIcon('trash', 14)}</button>
+          </div>
+        </div>
+        <div class="sf-meta-strip">
+          <span class="sf-meta-model">codex</span>
+          <span class="sf-meta-sep">·</span>
+          <span class="sf-meta-path" title="~/dev/nrw/subfleet-go">~/dev/nrw/subfleet-go</span>
+        </div>
+      </header>
+
+      <div class="sf-stream-wrap">
+        <div class="sf-stream" id="sf-stream" data-stream-id="queue">
+          <div class="sf-msg sf-msg-prompt">
+            <div class="sf-msg-head"><span class="sf-msg-role">You</span><span class="sf-msg-meta">${copyButton('q-p1')}<span class="sf-op-time">21:40</span></span></div>
+            <div class="sf-msg-body"><p>Run visual verification across both light and dark themes and compare narrow header truncation.</p></div>
+          </div>
+          <div class="sf-row">
+            ${entityIcon('tool', { title: 'Tool: read' })}
+            <span class="sf-p-primary">read</span>
+            <span class="sf-p-preview">· web/src/components/Queue.tsx</span>
+            ${opTiming('21:40', '0s')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('tool', { callState: 'pending', title: 'Tool: running' })}
+            <span class="sf-p-primary">bash</span>
+            <span class="sf-p-preview">· npx vitest run web/src/components/Composer.test.tsx</span>
+            ${opTiming('21:41', '12s')}
+          </div>
+        </div>
+      </div>
+
+      <div class="sf-chat-progress" role="status"><span class="sf-spin" aria-hidden="true"></span><span>Working…</span></div>
+
+      <div class="sf-composer-zone">
+        ${state.queueItems.length ? `
+          <section class="sf-queue-card ${state.queueCollapsed ? 'is-collapsed' : ''}" aria-label="Pending messages">
+            <div class="sf-queue-head">
+              <button type="button" class="sf-queue-toggle" data-action="toggle-queue-collapse" aria-expanded="${!state.queueCollapsed}" title="${state.queueCollapsed ? 'Expand queue' : 'Collapse queue'}">
+                ${discChevron()}
+                <span>Queue</span>
+                <span class="sf-count">${state.queueItems.length}</span>
+              </button>
+              ${state.queueCollapsed && editingId > 0 ? '<span class="sf-pill" data-state="active">Editing</span>' : ''}
+            </div>
+            ${!state.queueCollapsed ? `
+              <div class="sf-queue-list ${editingId > 0 ? 'is-editing' : ''}" id="sf-queue-list">
+                ${state.queueItems.map(item => {
+                  if (item.id === editingId) {
+                    return `
+                      <div class="sf-queue-edit-wrap" id="sf-queue-active-edit">
+                        ${editInvalid ? `
+                          <div class="sf-att-alert" role="alert">
+                            ${entityIcon('system', { size: 16 })}
+                            <span>Replace unsupported image. Choose PNG or JPEG.</span>
+                          </div>
+                        ` : ''}
+                        <div class="sf-queue-editor-box">
+                          ${renderAttachmentTiles(state.editBuffer.attachments, 'edit')}
+                          <div class="sf-composer-body">
+                            <textarea class="sf-composer-input" rows="2" data-input="queue-edit-text" placeholder="Edit queued message…">${esc(state.editBuffer.text)}</textarea>
+                          </div>
+                          <div class="sf-toolbar">
+                            <div class="sf-composer-left">
+                              <button type="button" class="sf-ghost sf-ghost-icon-only" data-action="toggle-queue-menu" title="Add" aria-label="Add">${uiIcon('plus', 15)}</button>
+                              <div class="sf-pop-menu ${state.queueMenuOpen ? 'is-open' : ''}" style="left:0;right:auto;top:auto;bottom:30px;">
+                                <button type="button" class="sf-pop-item" data-action="toggle-queue-menu">${uiIcon('image', 13)}Attach images</button>
+                                <button type="button" class="sf-pop-item" data-action="toggle-queue-menu">${uiIcon('at', 13)}Mention file</button>
+                              </div>
+                            </div>
+                            <div class="sf-queue-actions">
+                              <button type="button" class="sf-btn-secondary" data-action="queue-cancel">Cancel</button>
+                              <button type="button" class="sf-btn-primary" data-action="queue-save" ${saveDisabled ? 'disabled title="Replace unsupported image before saving"' : ''}>Save ↵</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>`;
+                  }
+                  const imgCount = item.attachments.length;
+                  return `
+                    <div class="sf-queue-row">
+                      <div class="sf-queue-text">
+                        <span class="sf-queue-text-line" title="${esc(item.text)}">${esc(item.text)}</span>
+                        ${imgCount > 0 ? `<span class="sf-queue-att-hint" title="${imgCount} image${imgCount > 1 ? 's' : ''}">${uiIcon('image', 11)}<span>${imgCount}</span></span>` : ''}
+                      </div>
+                      <span class="sf-queue-actions">
+                        <button type="button" class="sf-ghost sf-ghost-icon-only" data-queue-edit="${item.id}" title="Edit queued message" aria-label="Edit queued message">${uiIcon('edit', 14)}</button>
+                        <button type="button" class="sf-ghost sf-ghost-delete sf-ghost-icon-only" data-queue-remove="${item.id}" title="Remove" aria-label="Remove">${uiIcon('close', 14)}</button>
+                      </span>
+                    </div>`;
+                }).join('')}
+              </div>
+            ` : ''}
+          </section>
+        ` : ''}
+
+        ${draftInvalid ? `
+          <div class="sf-att-alert" role="alert">
+            ${entityIcon('system', { size: 16 })}
+            <span>${submitLabel}: Replace unsupported image. Choose PNG or JPEG.</span>
+          </div>
+        ` : ''}
+
+        <div class="sf-composer-box">
+          ${renderAttachmentTiles(state.draft.attachments, 'draft')}
+          <div class="sf-composer-body">
+            <textarea class="sf-composer-input" rows="2" data-input="draft-text" placeholder="Message Subfleet… (@ files, / commands &amp; skills)">${esc(state.draft.text)}</textarea>
+          </div>
+          <div class="sf-toolbar">
+            <div class="sf-composer-left">
+              <button type="button" class="sf-ghost sf-ghost-icon-only" data-action="toggle-composer-menu" title="Add" aria-label="Add">${uiIcon('plus', 15)}</button>
+              <div class="sf-pop-menu ${state.composerMenuOpen ? 'is-open' : ''}" style="left:0;right:auto;top:auto;bottom:30px;">
+                <button type="button" class="sf-pop-item" data-action="toggle-composer-menu">${uiIcon('image', 13)}Attach images</button>
+                <button type="button" class="sf-pop-item" data-action="toggle-composer-menu">${uiIcon('at', 13)}Mention file</button>
+                <button type="button" class="sf-pop-item" data-action="toggle-composer-menu">${uiIcon('slash', 13)}Commands</button>
+              </div>
+              <select class="sf-settings-select" aria-label="Model"><option selected>gpt-5.4</option><option>gemini-4-neon</option></select>
+              <select class="sf-settings-select" aria-label="Thinking"><option selected>high</option><option>medium</option></select>
+            </div>
+            <button type="button" class="sf-btn-primary" ${sendDisabled ? 'disabled' : ''}>${submitLabel} ↵</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /* 4D. Diff View (exact Changes.tsx:350-438 + ui-controls-and-navigation.md §2) */
+  function renderDiffView() {
+    const f = DIFF_FILES[state.diffIdx] || DIFF_FILES[0];
+    return `
+      <header class="sf-view-head">
+        <div class="sf-head-top">
+          <div class="sf-head-title-wrap">
+            <button type="button" class="sf-ghost sf-ghost-icon-only" data-nav-screen="main" title="Back" aria-label="Back">${uiIcon('back', 15)}</button>
+            <span class="sf-head-title" style="font-family:var(--sf-font-mono);font-size:12.5px;" title="${esc(f.path)}">${esc(f.path)}</span>
+            <span class="sf-pill">main</span>
+          </div>
+          <div class="sf-head-actions">
+            <button type="button" class="sf-ghost sf-ghost-icon-only" data-action="diff-prev" ${state.diffIdx === 0 ? 'disabled' : ''} title="Previous file" aria-label="Previous file">${uiIcon('prev', 15)}</button>
+            <button type="button" class="sf-ghost sf-ghost-icon-only" data-action="diff-next" ${state.diffIdx === DIFF_FILES.length - 1 ? 'disabled' : ''} title="Next file" aria-label="Next file">${uiIcon('next', 15)}</button>
+            <button type="button" class="sf-ghost sf-ghost-icon-only" title="Refresh diff" aria-label="Refresh diff">${uiIcon('reload', 14)}</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="sf-diff-body">
+        <div style="display:flex;align-items:center;gap:8px;">${renderLayers(f)}</div>
+        <div class="sf-diff-code">
+          <div class="sf-diff-hunk">${esc(f.hunk)}</div>
+          ${f.lines.map(l => `<div class="sf-diff-line ${l.t === '-' ? 'sf-diff-del' : l.t === '+' ? 'sf-diff-add' : ''}">${esc(l.t)} ${esc(l.s)}</div>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  /* 4E. Archive & External (exact TaskHeader.tsx + ArchivedBar.tsx + ISS.46 External Wait) */
+  function renderExternalAndArchive() {
+    if (state.archiveSubView === 'archived_chat') {
+      return `
+        <header class="sf-view-head">
+          <div class="sf-head-top">
+            <div class="sf-head-title-wrap">
+              ${entityIcon('chat', { title: 'Archived chat' })}
+              <span class="sf-head-title">Legacy watch TUI icon alignment draft</span>
+            </div>
+            <div class="sf-head-actions">
+              <button type="button" class="sf-btn-primary" data-action="open-external">${uiIcon('restore', 13)}<span>Restore</span></button>
+              <span class="sf-vdiv"></span>
+              <button type="button" class="sf-ghost sf-ghost-delete sf-ghost-icon-only" title="Delete permanently" aria-label="Delete permanently">${uiIcon('trash', 14)}</button>
+            </div>
+          </div>
+          <div class="sf-meta-strip">
+            <span class="sf-meta-state">Archived</span>
+            <span class="sf-meta-sep">·</span>
+            <span class="sf-meta-model">antigravity</span>
+            <span class="sf-meta-sep">·</span>
+            <span class="sf-meta-path" title="~/dev/nrw/subfleet-go">~/dev/nrw/subfleet-go</span>
+          </div>
+        </header>
+        <div class="sf-stream-wrap">
+          <div class="sf-stream" id="sf-stream" data-stream-id="archived_chat">
+            <div class="sf-msg sf-msg-prompt">
+              <div class="sf-msg-head"><span class="sf-msg-role">You</span><span class="sf-msg-meta">${copyButton('a-p1')}<span class="sf-op-time">16:40</span></span></div>
+              <div class="sf-msg-body"><p>Draft icon alignment for subfleet watch TUI before we decide whether to retire sfw.</p></div>
+            </div>
+            <div class="sf-msg sf-msg-answer">
+              <div class="sf-msg-head"><span class="sf-msg-role">Assistant</span><span class="sf-msg-meta">${copyButton('a-a1')}<span class="sf-op-time">16:44</span></span></div>
+              <div class="sf-msg-body"><p>Recorded draft notes in ISS.44; superseded once Web Workbench replaces TUI monitoring.</p></div>
+            </div>
+          </div>
+        </div>
+        <div class="sf-archived-bar">Archived chat · read-only</div>`;
+    }
+
+    const waitOpen = !!state.itemOpen['e-wait1'];
+    return `
+      <header class="sf-view-head">
+        <div class="sf-head-top">
+          <div class="sf-head-title-wrap">
+            ${entityIcon('external', { title: 'External session' })}
+            <span class="sf-head-title">External Codex orchestrator run</span>
+          </div>
+          <div class="sf-head-actions">
+            <button type="button" class="sf-ghost sf-ghost-icon-only" title="Archive" aria-label="Archive">${uiIcon('archive', 14)}</button>
+            <button type="button" class="sf-ghost sf-ghost-delete sf-ghost-icon-only" title="Delete permanently" aria-label="Delete permanently">${uiIcon('trash', 14)}</button>
+          </div>
+        </div>
+        <div class="sf-meta-strip">
+          <span class="sf-meta-model">codex</span>
+          <span class="sf-meta-sep">·</span>
+          <span class="sf-meta-path" title="~/dev/nrw/subfleet-go">~/dev/nrw/subfleet-go</span>
+        </div>
+      </header>
+
+      <div class="sf-stream-wrap">
+        <div class="sf-stream" id="sf-stream" data-stream-id="archive">
+          <div class="sf-row is-quiet">
+            ${entityIcon('setup', { title: 'Setup' })}
+            <span class="sf-p-primary">Setup</span>
+            <span class="sf-p-preview">· 10 subagents, 5 workflows</span>
+            ${opTiming('19:10', '0s')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('workflow')}
+            <span class="sf-wf-label"><span class="sf-wf-id">coding</span><span class="sf-wf-stage">· scope → plan</span></span>
+            <span class="sf-p-preview">· Approved consolidated UI requirements and boundaries</span>
+            ${opTiming('19:12')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('workflow')}
+            <span class="sf-wf-label"><span class="sf-wf-id">coding</span><span class="sf-wf-stage">· plan → implement</span></span>
+            <span class="sf-p-preview">· Splitting header primitives, taxonomy, and virtualization tracks</span>
+            ${opTiming('19:15')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('subagent')}
+            <span class="sf-verb">Start ·</span>
+            <button type="button" class="sf-target-link" data-nav-screen="subagent"><span class="sf-target-role">coder</span><span class="sf-meta-sep">·</span><span class="sf-target-desc">Track A · Header &amp; scroll primitives</span></button>
+            ${opTiming('19:16')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('subagent')}
+            <span class="sf-verb">Start ·</span>
+            <button type="button" class="sf-target-link" data-nav-screen="subagent"><span class="sf-target-role">coder</span><span class="sf-meta-sep">·</span><span class="sf-target-desc">Track B · Bounded tool output blocks</span></button>
+            ${opTiming('19:16')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('subagent')}
+            <span class="sf-verb">Start ·</span>
+            <button type="button" class="sf-target-link" data-nav-screen="subagent"><span class="sf-target-role">behavior-assessor</span><span class="sf-meta-sep">·</span><span class="sf-target-desc">Check acceptance criteria</span></button>
+            ${opTiming('19:17')}
+          </div>
+          <div class="${waitOpen ? 'is-open' : ''}">
+            <button type="button" class="sf-row" data-toggle-item="e-wait1" aria-expanded="${waitOpen}">
+              ${entityIcon('wait')}
+              <span class="sf-verb">Wait ·</span>
+              <span class="sf-p-primary">coder ×2, behavior-assessor</span>
+              <span class="sf-chevron">›</span>
+              ${opTiming('19:22', '5m')}
+            </button>
+            ${waitOpen ? `
+              <div class="sf-step-body">
+                <div class="sf-wait-chips">
+                  <span class="sf-wait-chip">${entityIcon('subagent', { size: 12 })}coder · Track A</span>
+                  <span class="sf-wait-chip">${entityIcon('subagent', { size: 12 })}coder · Track B</span>
+                  <span class="sf-wait-chip">${entityIcon('subagent', { size: 12 })}behavior-assessor</span>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('subagent')}
+            <span class="sf-verb">Finished ·</span>
+            <button type="button" class="sf-target-link" data-nav-screen="subagent"><span class="sf-target-role">coder</span><span class="sf-meta-sep">·</span><span class="sf-target-desc">Track A · Header &amp; scroll primitives</span></button>
+            ${opTiming('19:22')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('subagent')}
+            <span class="sf-verb">Finished ·</span>
+            <button type="button" class="sf-target-link" data-nav-screen="subagent"><span class="sf-target-role">coder</span><span class="sf-meta-sep">·</span><span class="sf-target-desc">Track B · Bounded tool output blocks</span></button>
+            ${opTiming('19:24')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('subagent', { callState: 'failed', title: 'Subagent: failed' })}
+            <span class="sf-verb">Finished ·</span>
+            <button type="button" class="sf-target-link" data-nav-screen="subagent"><span class="sf-target-role">behavior-assessor</span><span class="sf-meta-sep">·</span><span class="sf-target-desc">Check acceptance criteria</span></button>
+            ${opTiming('19:26')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('subagent')}
+            <span class="sf-verb">Stop ·</span>
+            <button type="button" class="sf-target-link" data-nav-screen="subagent"><span class="sf-target-role">coder</span><span class="sf-meta-sep">·</span><span class="sf-target-desc">Track B · Bounded tool output blocks</span></button>
+            ${opTiming('19:27')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('subagent')}
+            <span class="sf-verb">Finished ·</span>
+            <button type="button" class="sf-target-link" data-nav-screen="subagent"><span class="sf-target-role">coder</span><span class="sf-meta-sep">·</span><span class="sf-target-desc">Track B · Bounded tool output blocks</span></button>
+            ${opTiming('19:27', '', 'Stopped', true)}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('workflow')}
+            <span class="sf-wf-label"><span class="sf-wf-id">coding</span><span class="sf-wf-stage">· implement → verify</span></span>
+            <span class="sf-p-preview">· All tracks verified across desktop and narrow widths</span>
+            ${opTiming('19:40')}
+          </div>
+          <div class="sf-row">
+            ${entityIcon('workflow')}
+            <span class="sf-wf-label"><span class="sf-wf-id">coding</span><span class="sf-wf-stage">· exited</span></span>
+            <span class="sf-p-preview">· All checks passing; ready for review</span>
+            ${opTiming('19:52')}
+          </div>
+        </div>
+        ${floatNavButtons('archive')}
+      </div>`;
+  }
+
+  /* 5. File Viewer Drawer (exact FileViewerHeader.tsx + ui-controls-and-navigation.md §2) */
+  function renderDrawerBody(filePath) {
+    if (filePath.endsWith('ui-time-and-metadata.md')) {
+      if (state.drawerMode === 'raw') return `<pre>${esc(MD_TIME_RAW)}</pre>`;
+      return `
+        <h4>UI Date, Time, Duration, Icons, Status, and Entity Metadata Guidelines</h4>
+        <h5>4. Compact Entity Metadata Strip</h5>
+        <ul>
+          <li>Omit self-evident field-name prefixes (<code>Backend</code>, <code>Model</code>, <code>Dir</code>, <code>Created</code>, <code>Duration</code>).</li>
+          <li><strong>Parent session navigation:</strong> compact interactive chip with corner-left-up icon and parent agent name (full description in tooltip), without duplicate initiator text.</li>
+        </ul>
+        <h5>5. Entity Icons and Event Boundaries</h5>
+        <ul>
+          <li>Dedicated <code>setup</code>, <code>system</code>, <code>tool</code>, <code>workflow</code>, <code>subagent</code>, <code>wait</code>, and <code>thinking</code> icons.</li>
+          <li>Related guidelines: <button type="button" class="sf-file-link" data-open-file="docs/guidelines/ui-controls-and-navigation.md">docs/guidelines/ui-controls-and-navigation.md</button></li>
+        </ul>`;
+    }
+    if (filePath.endsWith('ui-controls-and-navigation.md')) {
+      if (state.drawerMode === 'raw') return `<pre>${esc(MD_CONTROLS_RAW)}</pre>`;
+      return `
+        <h4>UI Buttons, Header Navigation, and Stream Scroll Controls Guidelines</h4>
+        <h5>1. Surface Separation: Quiet Chrome vs. Critical Path</h5>
+        <ul>
+          <li><strong>Zone A (headers, top bar, toolbars, sidebars):</strong> borderless <code>26×26px</code> ghost icon buttons.</li>
+          <li><strong>Zone B (dialogs, submit, recovery):</strong> framed Primary, Danger, and Secondary buttons.</li>
+        </ul>
+        <h5>2. Panel Header Anatomy</h5>
+        <ul>
+          <li>Leading top-left <code>←</code> Back in drilled-in views; trailing <code>×</code> Close on drawers stays mounted alongside <code>←</code>.</li>
+          <li>See also: <button type="button" class="sf-file-link" data-open-file="web/src/components/SessionHeader.tsx">web/src/components/SessionHeader.tsx</button></li>
+        </ul>`;
+    }
+    if (filePath.endsWith('.tsx')) return `<pre>${esc(TSX_HEADER_RAW)}</pre>`;
+    return `<pre>${esc(LONG_GO_OUT)}</pre>`;
+  }
+
+  function renderDrawer() {
+    const currentFile = state.drawerHistory[state.drawerHistory.length - 1] || 'docs/guidelines/ui-time-and-metadata.md';
+    const hasNestedBack = state.drawerHistory.length > 1;
+    const fname = currentFile.split('/').pop();
+    const isMd = currentFile.endsWith('.md');
+    return `
+      <div class="sf-drawer-backdrop ${state.drawerOpen ? 'is-open' : ''}" data-action="close-drawer-backdrop">
+        <section class="sf-drawer" role="dialog" aria-label="File viewer">
+          <header class="sf-view-head">
+            <div class="sf-head-top">
+              <div class="sf-head-title-wrap">
+                ${hasNestedBack ? `<button type="button" class="sf-ghost sf-ghost-icon-only" data-action="drawer-back" title="Back" aria-label="Back">${uiIcon('back', 15)}</button>` : ''}
+                <span class="sf-head-title" style="font-family:var(--sf-font-mono);font-size:12px;" title="${esc(fname)}">${esc(fname)}</span>
+                ${isMd ? '<button type="button" class="sf-line-chip" data-drawer-mode="raw" title="Jump to line">L70-96</button>' : ''}
+                <span class="sf-viewer-size">7.4 KiB</span>
+              </div>
+              <div class="sf-head-actions">
+                ${isMd ? `
+                  <div class="sf-seg-mode">
+                    <button type="button" class="${state.drawerMode === 'preview' ? 'is-active' : ''}" data-drawer-mode="preview">Preview</button>
+                    <button type="button" class="${state.drawerMode === 'raw' ? 'is-active' : ''}" data-drawer-mode="raw">Raw</button>
+                  </div>
+                ` : ''}
+                ${copyButton('drawer-copy')}
+                <button type="button" class="sf-ghost sf-ghost-icon-only" title="Download" aria-label="Download">${uiIcon('download', 14)}</button>
+                <button type="button" class="sf-ghost sf-ghost-icon-only" title="Open in new tab" aria-label="Open in new tab">${uiIcon('ext', 14)}</button>
+                <span class="sf-vdiv"></span>
+                <button type="button" class="sf-ghost sf-ghost-icon-only" data-action="close-drawer" title="Close" aria-label="Close">${uiIcon('close', 15)}</button>
+              </div>
+            </div>
+            <button type="button" class="sf-viewer-path" data-copy-key="drawer-path" title="Copy path: ~/dev/nrw/subfleet-go/${esc(currentFile)}">~/dev/nrw/subfleet-go/${esc(currentFile)}</button>
+          </header>
+          <div class="sf-drawer-body">${renderDrawerBody(currentFile)}</div>
+        </section>
+      </div>`;
+  }
+
+  function renderLightbox() {
+    return `
+      <div class="sf-lightbox ${state.lightboxOpen ? 'is-open' : ''}" data-action="close-lightbox-backdrop">
+        <div class="sf-lightbox-card" role="dialog" aria-label="Image preview">
+          <div class="sf-lightbox-head">
+            <span style="font-family:var(--sf-font-mono);font-size:12px;">screenshot-01.png (1280×720)</span>
+            <div style="display:flex;align-items:center;gap:2px;">
+              <button type="button" class="sf-ghost sf-ghost-icon-only" title="Download" aria-label="Download">${uiIcon('download', 14)}</button>
+              <button type="button" class="sf-ghost sf-ghost-icon-only" title="Open in new tab" aria-label="Open in new tab">${uiIcon('ext', 14)}</button>
+              <span class="sf-vdiv"></span>
+              <button type="button" class="sf-ghost sf-ghost-icon-only" data-action="close-lightbox" title="Close" aria-label="Close">${uiIcon('close', 15)}</button>
+            </div>
+          </div>
+          <div class="sf-lightbox-img">screenshot-01.png · 1280 × 720</div>
+        </div>
+      </div>`;
+  }
+
+  function updateCallout() {
+    const el = document.getElementById('rv-callout');
+    const notes = {
+      main: `<span><strong>Main Chat:</strong> preserves all sidebar controls (left: search, <code>+</code>, grouping, filters drawer, collapsible projects with <code>+</code> and <code>⋯</code>, card <code>⋯</code>, <code>Archive</code>; right: search, status, sort, collapsible tree <code>▾ 2</code>); right-aligned Top Bar toggles show counts only when closed; plain-text transition <code>ground</code> (<code>· Direct implement</code>); uniform <code>·</code> separators; symmetrical floating <code>↑</code> / <code>↓</code>.</span>`,
+      subagent: `<span><strong>Subagent Detail:</strong> leading <code>←</code> Back on left, red ghost <code>Stop</code> on right, compact parent chip <code>↰ analyst</code> (full description in tooltip, no duplicate initiator), seamless scroll-up pagination, direct-child <code>Finished</code> rows, and symmetrical floating <code>↑</code> / <code>↓</code>.</span>`,
+      queue: `<span><strong>Composer &amp; Queue (6 items):</strong> collapsible <code>▾ Queue 6</code> with bounded scroll (compact at rest, expanded while editing with auto-scroll into view); self-contained edit card with uniform <code>72×54px</code> attachment tiles, local error alert, bottom-left <code>+</code>, and <code>Cancel</code> / <code>Save ↵</code>; independent main composer below.</span>`,
+      diff: `<span><strong>Diff &amp; Changes:</strong> right-hand <code>Changes</code> tab with branch header, <code>↻</code> refresh, and directory groups (staged/unstaged <code>M</code>); Diff View with leading <code>←</code> Back on left and <code>‹</code> / <code>›</code> / <code>↻</code> on right.</span>`,
+      viewer: `<span><strong>File Viewer:</strong> drawer keeping leading <code>←</code> Back (step back one nested file) and trailing <code>×</code> Close simultaneously, line chip <code>L70-96</code>, <code>Preview | Raw</code> toggle, ghost utilities, and clickable copy-path bar.</span>`,
+      archive: `<span><strong>Archive &amp; External:</strong> Archive sidebar with leading ghost <code>←</code>, <code>Search archive</code>, collapsible project groups with <code>⋯</code>, and <code>Empty archive</code> footer; archived chat header with <code>Restore</code> + <code>Delete</code> and bottom <code>Archived chat · read-only</code> bar. Click <code>←</code> to inspect External Session with visible <code>Wait ·</code> rows.</span>`
+    };
+    el.innerHTML = `${notes[state.screen] || ''}<span>Conceptual target UI mockup preserving all existing Web Workbench controls.</span>`;
+  }
+
+  function syncFloatingButtons(stream) {
+    if (!stream) return;
+    const sid = stream.dataset.streamId;
+    const upBtn = document.querySelector(`[data-jump-top="${sid}"]`);
+    const downBtn = document.querySelector(`[data-jump-latest="${sid}"]`);
+    const hasOverflow = stream.scrollHeight > stream.clientHeight + 24;
+    const atBottom = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 20;
+    const atTop = stream.scrollTop <= 16;
+    if (downBtn) downBtn.classList.toggle('is-shown', hasOverflow && !atBottom);
+    if (upBtn) upBtn.classList.toggle('is-shown', hasOverflow && !atBottom && !atTop);
+  }
+
+  function render() {
+    const app = document.getElementById('sf-app');
+    const prevStream = app.querySelector('#sf-stream');
+    if (prevStream && prevStream.dataset.streamId) {
+      state.scrollPos[prevStream.dataset.streamId] = prevStream.scrollTop;
+    }
+    const prevQList = app.querySelector('#sf-queue-list');
+    if (prevQList) state.queueScrollTop = prevQList.scrollTop;
+
+    const activeEl = document.activeElement;
+    const focusedInput = activeEl && activeEl.dataset ? activeEl.dataset.input : null;
+    const selStart = focusedInput ? activeEl.selectionStart : null;
+
+    app.dataset.sfTheme = state.theme;
+    app.classList.toggle('is-narrow', state.width === 'narrow');
+
+    let centerHtml = '';
+    if (state.screen === 'main' || state.screen === 'viewer') centerHtml = renderMainChat();
+    else if (state.screen === 'subagent') centerHtml = renderSubagentDetail();
+    else if (state.screen === 'queue') centerHtml = renderQueueComposer();
+    else if (state.screen === 'diff') centerHtml = renderDiffView();
+    else if (state.screen === 'archive') centerHtml = renderExternalAndArchive();
+
+    app.innerHTML = `
+      ${renderTopBar()}
+      <div class="sf-body">
+        ${renderLeftPane()}
+        <main class="sf-center">${centerHtml}</main>
+        ${renderRightPane()}
+        ${renderDrawer()}
+        ${renderLightbox()}
+      </div>`;
+
+    if (focusedInput) {
+      const nextInput = app.querySelector(`[data-input="${focusedInput}"]`);
+      if (nextInput) {
+        nextInput.focus();
+        if (selStart !== null) nextInput.setSelectionRange(selStart, selStart);
+      }
+    }
+
+    const stream = app.querySelector('#sf-stream');
+    if (stream) {
+      const sid = stream.dataset.streamId;
+      if (state.scrollPos[sid] !== undefined) stream.scrollTop = state.scrollPos[sid];
+      syncFloatingButtons(stream);
+      stream.addEventListener('scroll', () => {
+        state.scrollPos[sid] = stream.scrollTop;
+        syncFloatingButtons(stream);
+        if (sid === 'subagent' && !state.earlierLoaded && stream.scrollTop <= 8) {
+          const prevHeight = stream.scrollHeight;
+          state.earlierLoaded = true;
+          render();
+          const nextStream = document.getElementById('sf-stream');
+          if (nextStream) {
+            nextStream.scrollTop = nextStream.scrollHeight - prevHeight + 8;
+            state.scrollPos.subagent = nextStream.scrollTop;
+            syncFloatingButtons(nextStream);
+          }
+        }
+      });
+    }
+
+    const qList = app.querySelector('#sf-queue-list');
+    if (qList) {
+      qList.scrollTop = state.queueScrollTop;
+      if (state.queueScrollTarget) {
+        const activeEdit = qList.querySelector('#sf-queue-active-edit');
+        if (activeEdit) activeEdit.scrollIntoView({ block: 'nearest' });
+        state.queueScrollTarget = false;
+      }
+      qList.addEventListener('scroll', () => { state.queueScrollTop = qList.scrollTop; });
+    }
+
+    syncReviewerButtons();
+    updateCallout();
+  }
+
+  function syncReviewerButtons() {
+    document.querySelectorAll('#rv-screens .rv-btn').forEach(b => b.classList.toggle('is-active', b.dataset.screen === state.screen));
+    document.querySelectorAll('#rv-theme .rv-btn').forEach(b => b.classList.toggle('is-active', b.dataset.theme === state.theme));
+    document.querySelectorAll('#rv-width .rv-btn').forEach(b => b.classList.toggle('is-active', b.dataset.width === state.width));
+  }
+
+  document.getElementById('rv-screens').addEventListener('click', e => {
+    const b = e.target.closest('[data-screen]');
+    if (!b) return;
+    state.screen = b.dataset.screen;
+    state.archiveMode = state.screen === 'archive';
+    if (state.screen === 'archive') state.archiveSubView = 'archived_chat';
+    state.stopPopOpen = false;
+    state.wfPopOpen = false;
+    state.composerMenuOpen = false;
+    state.settingsOpen = false;
+    state.openMenuId = '';
+    if (state.screen === 'diff') {
+      state.rightTab = 'changes';
+      state.drawerOpen = false;
+    } else if (state.screen === 'viewer') {
+      state.rightTab = 'activity';
+      state.drawerHistory = ['web/src/components/SessionHeader.tsx', 'docs/guidelines/ui-time-and-metadata.md'];
+      state.drawerOpen = true;
+    } else {
+      state.drawerOpen = false;
+      state.rightTab = 'activity';
+    }
+    render();
+  });
+  document.getElementById('rv-theme').addEventListener('click', e => {
+    const b = e.target.closest('[data-theme]');
+    if (b) { state.theme = b.dataset.theme; render(); }
+  });
+  document.getElementById('rv-width').addEventListener('click', e => {
+    const b = e.target.closest('[data-width]');
+    if (!b) return;
+    state.width = b.dataset.width;
+    state.rightOpen = state.width === 'desktop';
+    render();
+  });
+
+  document.getElementById('sf-app').addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.input === 'chat-search') { state.chatSearch = t.value; render(); }
+    else if (t.dataset.input === 'sess-search') { state.sessSearch = t.value; render(); }
+    else if (t.dataset.input === 'queue-edit-text') { state.editBuffer.text = t.value; }
+    else if (t.dataset.input === 'draft-text') { state.draft.text = t.value; }
+  });
+
+  document.getElementById('sf-app').addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.action === 'change-grouping') { state.chatGrouping = t.value; render(); }
+    else if (t.dataset.action === 'change-filter-project') { state.filterProject = t.value; render(); }
+    else if (t.dataset.action === 'toggle-hide-external') { state.filterHideExternal = t.checked; render(); }
+    else if (t.dataset.action === 'toggle-active-workflow') { state.filterActiveWorkflow = t.checked; render(); }
+    else if (t.dataset.action === 'change-sess-status') { state.sessStatus = t.value; render(); }
+    else if (t.dataset.action === 'change-sess-sort') { state.sessSort = t.value; render(); }
+    else if (t.dataset.setSending) { state.sendingMode = t.dataset.setSending; state.settingsOpen = false; render(); }
+  });
+
+  document.getElementById('sf-app').addEventListener('click', e => {
+    const t = e.target.closest('[data-action],[data-nav-screen],[data-right-tab],[data-toggle-group],[data-toggle-item],[data-expand-block],[data-jump-top],[data-jump-latest],[data-open-file],[data-open-diff],[data-drawer-mode],[data-copy-key],[data-toggle-project],[data-toggle-menu],[data-toggle-sess],[data-queue-edit],[data-queue-remove],[data-remove-att]');
+    if (!t || t.tagName === 'SELECT' || t.tagName === 'INPUT') return;
+
+    if (t.dataset.toggleMenu) {
+      e.stopPropagation();
+      state.openMenuId = state.openMenuId === t.dataset.toggleMenu ? '' : t.dataset.toggleMenu;
+      render();
+      return;
+    }
+    if (t.dataset.toggleProject) {
+      state.collapsedProjects[t.dataset.toggleProject] = !state.collapsedProjects[t.dataset.toggleProject];
+      render();
+      return;
+    }
+    if (t.dataset.toggleSess) {
+      e.stopPropagation();
+      const id = t.dataset.toggleSess;
+      state.sessExpanded[id] = state.sessExpanded[id] === false;
+      render();
+      return;
+    }
+    if (t.dataset.queueEdit !== undefined) {
+      const id = Number(t.dataset.queueEdit);
+      const item = state.queueItems.find(q => q.id === id);
+      if (item) {
+        state.queueCollapsed = false;
+        state.queueEditing = id;
+        state.queueScrollTarget = true;
+        state.editBuffer = { text: item.text, attachments: item.attachments.map(a => ({ ...a })) };
+        state.composerMenuOpen = false;
+        state.queueMenuOpen = false;
+        render();
+      }
+      return;
+    }
+    if (t.dataset.queueRemove !== undefined) {
+      const id = Number(t.dataset.queueRemove);
+      state.queueItems = state.queueItems.filter(q => q.id !== id);
+      if (state.queueEditing === id) state.queueEditing = 0;
+      render();
+      return;
+    }
+    if (t.dataset.removeAtt) {
+      const [scope, attId] = t.dataset.removeAtt.split(':');
+      if (scope === 'edit') {
+        state.editBuffer.attachments = state.editBuffer.attachments.filter(a => a.id !== attId);
+      } else {
+        state.draft.attachments = state.draft.attachments.filter(a => a.id !== attId);
+      }
+      render();
+      return;
+    }
+    if (t.dataset.copyKey) {
+      state.copiedKey = t.dataset.copyKey;
+      render();
+      setTimeout(() => { if (state.copiedKey === t.dataset.copyKey) { state.copiedKey = ''; render(); } }, 1200);
+      return;
+    }
+    if (t.dataset.navScreen) {
+      state.screen = t.dataset.navScreen;
+      state.archiveMode = false;
+      state.drawerOpen = false;
+      state.stopPopOpen = false;
+      state.wfPopOpen = false;
+      state.openMenuId = '';
+      render();
+      return;
+    }
+    if (t.dataset.rightTab) { state.rightTab = t.dataset.rightTab; render(); return; }
+    if (t.dataset.toggleGroup) { state.groupOpen[t.dataset.toggleGroup] = !state.groupOpen[t.dataset.toggleGroup]; render(); return; }
+    if (t.dataset.toggleItem) { state.itemOpen[t.dataset.toggleItem] = !state.itemOpen[t.dataset.toggleItem]; render(); return; }
+    if (t.dataset.expandBlock) { state.blockExpanded[t.dataset.expandBlock] = !state.blockExpanded[t.dataset.expandBlock]; render(); return; }
+    if (t.dataset.jumpTop) {
+      const stream = document.getElementById('sf-stream');
+      if (stream) {
+        if (stream.dataset.streamId === 'subagent' && !state.earlierLoaded) {
+          state.earlierLoaded = true;
+          state.scrollPos.subagent = 0;
+          render();
+          return;
+        }
+        stream.scrollTo({ top: 0, behavior: 'smooth' });
+        state.scrollPos[stream.dataset.streamId] = 0;
+      }
+      return;
+    }
+    if (t.dataset.jumpLatest) {
+      const stream = document.getElementById('sf-stream');
+      if (stream) {
+        stream.scrollTo({ top: stream.scrollHeight, behavior: 'smooth' });
+        state.scrollPos[stream.dataset.streamId] = stream.scrollHeight;
+      }
+      return;
+    }
+    if (t.dataset.openFile) {
+      const p = t.dataset.openFile;
+      if (state.drawerHistory[state.drawerHistory.length - 1] !== p) state.drawerHistory.push(p);
+      state.drawerOpen = true;
+      render();
+      return;
+    }
+    if (t.dataset.openDiff !== undefined) {
+      state.diffIdx = Number(t.dataset.openDiff);
+      state.screen = 'diff';
+      state.drawerOpen = false;
+      render();
+      return;
+    }
+    if (t.dataset.drawerMode) { state.drawerMode = t.dataset.drawerMode; render(); return; }
+
+    switch (t.dataset.action) {
+      case 'toggle-left': state.leftOpen = !state.leftOpen; render(); break;
+      case 'toggle-right': state.rightOpen = !state.rightOpen; render(); break;
+      case 'toggle-theme': state.theme = state.theme === 'dark' ? 'light' : 'dark'; render(); break;
+      case 'toggle-stop-pop': state.stopPopOpen = !state.stopPopOpen; render(); break;
+      case 'toggle-wf-pop': state.wfPopOpen = !state.wfPopOpen; render(); break;
+      case 'toggle-queue-collapse': state.queueCollapsed = !state.queueCollapsed; render(); break;
+      case 'toggle-composer-menu': state.composerMenuOpen = !state.composerMenuOpen; state.queueMenuOpen = false; render(); break;
+      case 'toggle-queue-menu': state.queueMenuOpen = !state.queueMenuOpen; state.composerMenuOpen = false; render(); break;
+      case 'toggle-settings': state.settingsOpen = !state.settingsOpen; render(); break;
+      case 'toggle-chat-filters': state.chatFiltersOpen = !state.chatFiltersOpen; render(); break;
+      case 'clear-chat-filters':
+        state.chatSearch = ''; state.filterProject = ''; state.filterHideExternal = false; state.filterActiveWorkflow = false;
+        render(); break;
+      case 'reset-sess-filters':
+        state.sessSearch = ''; state.sessStatus = 'all';
+        render(); break;
+      case 'queue-cancel':
+        state.queueEditing = 0;
+        state.queueMenuOpen = false;
+        render();
+        break;
+      case 'queue-save': {
+        const idx = state.queueItems.findIndex(q => q.id === state.queueEditing);
+        if (idx >= 0) {
+          state.queueItems[idx] = {
+            ...state.queueItems[idx],
+            text: state.editBuffer.text,
+            attachments: state.editBuffer.attachments.map(a => ({ ...a }))
+          };
+        }
+        state.queueEditing = 0;
+        state.queueMenuOpen = false;
+        render();
+        break;
+      }
+      case 'close-menus': state.openMenuId = ''; render(); break;
+      case 'enter-archive': state.screen = 'archive'; state.archiveMode = true; state.archiveSubView = 'archived_chat'; state.openMenuId = ''; render(); break;
+      case 'exit-archive': state.screen = 'archive'; state.archiveMode = false; state.archiveSubView = 'external'; state.openMenuId = ''; render(); break;
+      case 'open-external': state.screen = 'archive'; state.archiveMode = false; state.archiveSubView = 'external'; state.rightTab = 'activity'; state.openMenuId = ''; render(); break;
+      case 'open-archived-chat': state.screen = 'archive'; state.archiveMode = true; state.archiveSubView = 'archived_chat'; state.openMenuId = ''; render(); break;
+      case 'diff-prev': if (state.diffIdx > 0) { state.diffIdx--; render(); } break;
+      case 'diff-next': if (state.diffIdx < DIFF_FILES.length - 1) { state.diffIdx++; render(); } break;
+      case 'drawer-back': if (state.drawerHistory.length > 1) state.drawerHistory.pop(); render(); break;
+      case 'close-drawer': state.drawerOpen = false; render(); break;
+      case 'close-drawer-backdrop': if (e.target === t) { state.drawerOpen = false; render(); } break;
+      case 'open-lightbox': state.lightboxOpen = true; render(); break;
+      case 'close-lightbox': state.lightboxOpen = false; render(); break;
+      case 'close-lightbox-backdrop': if (e.target === t) { state.lightboxOpen = false; render(); } break;
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
