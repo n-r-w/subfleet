@@ -62,9 +62,10 @@ it('archives from the row, navigates to a neighbor, and activates and focuses on
       'page',
     ),
   );
-  // Assert Undo is presented in a notification at the shared top-center offset.
+  // Assert Undo is presented in a bottom-right notification with a standard compact button.
   const undo = await screen.findByRole('button', { name: 'Undo' });
-  expect(undo.closest('.ant-notification-top')).toHaveStyle('--notification-top: 44px');
+  expect(undo).toHaveClass('ant-btn', 'ant-btn-sm');
+  expect(undo.closest('.ant-notification-bottomRight')).toHaveStyle('--notification-bottom: 16px');
 
   // Act on Undo and assert the restored chat receives focus.
   fireEvent.click(undo);

@@ -381,7 +381,15 @@ export function TranscriptView({
       );
   }, [setViewport]);
   reportRef.current = report;
-  const { measure, listChanged } = nav;
+  const { measure, listChanged, scrollerRef: navScrollerRef } = nav;
+  // Keep scrollerRef stable so Virtuoso does not detach and re-attach its scroll listener on every render.
+  const setScrollerRef = useCallback(
+    (node: HTMLElement | Window | null) => {
+      scroll.current = node instanceof HTMLElement ? node : null;
+      navScrollerRef(node);
+    },
+    [navScrollerRef],
+  );
   const followTail = useCallback(() => {
     if (following.current && scroll.current) {
       scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -665,10 +673,7 @@ export function TranscriptView({
               ? { index: 'LAST', align: 'end' }
               : 0
         }
-        scrollerRef={(node) => {
-          scroll.current = node instanceof HTMLElement ? node : null;
-          nav.scrollerRef(node);
-        }}
+        scrollerRef={setScrollerRef}
         onScroll={() => {
           const el = scroll.current;
           if (!el) return;

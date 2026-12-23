@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { App as AntApp } from 'antd';
+import { App as AntApp, Button } from 'antd';
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
@@ -263,15 +263,15 @@ export function useTaskLifecycle({
     if (!ids.length) return;
     const key = `archive-${++requestId.current}`;
     const title = 'project' in target ? target.title : target.name;
+    const label = `Archived “${title}”`;
     notice.success({
       key,
-      title: `Archived “${title}”`,
+      title: createElement('span', { className: 'sf-notice-title-clamp', title: label }, label),
       duration: 8,
       actions: createElement(
-        'button',
+        Button,
         {
-          type: 'button',
-          className: 'sf-undo',
+          size: 'small',
           onClick: () => {
             notice.destroy(key);
             void restore(target, ids);

@@ -866,14 +866,6 @@
   color: var(--sf-text-muted);
   font-size: 12px;
 }
-.sf-undo {
-  border: 0;
-  background: none;
-  color: var(--sf-hl-value);
-  cursor: pointer;
-  font: inherit;
-  font-weight: 600;
-}
 /* Workbench overlays share root tokens because their portals mount under body. */
 .ant-select-dropdown,
 .ant-dropdown .ant-dropdown-menu {
@@ -939,6 +931,96 @@ body .ant-popover.ant-popconfirm {
   background: var(--sf-surface);
   border-bottom: 1px solid var(--sf-border);
   padding-bottom: 8px;
+}
+body .ant-notification {
+  --notification-margin-edge: 16px;
+  width: min(352px, 100vw);
+}
+body .ant-notification .ant-notification-notice,
+body
+  .ant-notification
+  .ant-notification-notice:is(
+    .ant-notification-notice-success,
+    .ant-notification-notice-error,
+    .ant-notification-notice-info,
+    .ant-notification-notice-warning
+  ) {
+  width: min(320px, calc(100vw - 32px));
+  padding: 10px 12px;
+  background: var(--sf-surface);
+  border: 1px solid var(--sf-border);
+  border-radius: 8px;
+  color: var(--sf-text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+body .ant-notification .ant-notification-notice-wrapper {
+  align-items: flex-start;
+  gap: 8px;
+}
+body .ant-notification .ant-notification-notice-icon {
+  font-size: 14px;
+  margin-top: 2px;
+}
+body .ant-notification .ant-notification-notice-section {
+  gap: 4px;
+}
+body .ant-notification .ant-notification-notice-title {
+  color: var(--sf-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+body .ant-notification .ant-notification-notice-closable .ant-notification-notice-title {
+  padding-inline-end: 24px;
+}
+body .ant-notification .ant-notification-notice-description {
+  color: var(--sf-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+body .ant-notification .ant-notification-notice-close {
+  top: 8px;
+  inset-inline-end: 8px;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--sf-text-muted);
+}
+body .ant-notification .ant-notification-notice-close:hover {
+  color: var(--sf-text);
+  background: var(--sf-surface-hover);
+}
+body .ant-notification .ant-notification-notice-actions {
+  float: none;
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.sf-notice-title-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+body .ant-message .ant-message-notice {
+  padding: 6px 12px;
+  background: var(--sf-surface);
+  border: 1px solid var(--sf-border);
+  border-radius: 8px;
+  color: var(--sf-text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+body .ant-message .ant-message-notice-icon {
+  font-size: 14px;
+}
+body .ant-message .ant-message-notice-title {
+  color: var(--sf-text);
+  font-size: 12px;
+  line-height: 1.45;
 }
 .sf-select-popup {
   display: flex;

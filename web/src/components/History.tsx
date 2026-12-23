@@ -674,7 +674,15 @@ export function History({
     rendered,
     pagingError,
   );
-  const { measure, listChanged } = nav;
+  const { measure, listChanged, scrollerRef: navScrollerRef } = nav;
+  // Keep scrollerRef stable so Virtuoso does not detach and re-attach its scroll listener on every render.
+  const setScrollerRef = useCallback(
+    (el: HTMLElement | Window | null) => {
+      viewport.current = el instanceof HTMLElement ? el : null;
+      navScrollerRef(el);
+    },
+    [navScrollerRef],
+  );
   const followTail = useCallback(() => {
     if (!followingRef.current) return;
     cancelAnimationFrame(frame.current);
@@ -796,10 +804,7 @@ export function History({
         ref={list}
         components={{ Footer: TimelineFooter }}
         context={{ taskId: id, pendingMessage: snapshot.has_after ? undefined : pendingMessage }}
-        scrollerRef={(el) => {
-          viewport.current = el instanceof HTMLElement ? el : null;
-          nav.scrollerRef(el);
-        }}
+        scrollerRef={setScrollerRef}
         tabIndex={0}
         rangeChanged={({ endIndex }) => {
           const row = at(endIndex);

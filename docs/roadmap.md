@@ -109,7 +109,7 @@ Add an optional positive integer `max_wait_seconds` setting on delegated roles (
 
 ## RM25[planned]: Context window usage telemetry in managed drivers, Operator API, and Web Workbench composer
 
-Propagate optional context window usage and capacity telemetry end to end from managed drivers ([ACP](../internal/infra/driver/acp/updates/updates.go), [Pi](../internal/infra/driver/pi/), [Codex](../internal/infra/driver/codex/)) through [managed chat state](../internal/domain/chat/) and the [Operator API](../api/operator/main.tsp) to the [Web Workbench composer](../web/src/components/Composer.tsx). Currently ACP treats `KindUsageUpdate` only as a step boundary and operators cannot see how much context remains before sending another message or attachment. When usage and capacity are available, display a compact `26x26px` circular ring in the composer with the percentage inside and a hover card showing exact token counts (`<used>/<limit> (<pct>%)`) and a progress bar (without internal estimation notes); omit the indicator when usage is unknown.
+Propagate optional context window usage and capacity telemetry end to end from managed drivers ([ACP](../internal/infra/driver/acp/updates/updates.go), [Pi](../internal/infra/driver/pi/), [Codex](../internal/infra/driver/codex/)) through [managed chat state](../internal/domain/chat/), SQLite persistence (`managed_conversations`), and the [Operator API](../api/operator/main.tsp) (`WebChat.context_usage`) to the [Web Workbench composer](../web/src/components/Composer.tsx). Persist the latest valid `(used_tokens, limit_tokens)` snapshot per managed chat so reopened sessions show their context fill immediately before the next prompt. When usage and capacity are available, display a compact `26x26px` color-coded circular ring in the composer with the percentage inside and a hover/focus/click popover showing exact token counts (`<used>/<limit> (<pct>%)`) and a progress bar (without internal estimation notes); omit the indicator when usage is unknown. See [terms.md](specs/features/web-workbench-context-usage/terms.md), [problem.md](specs/features/web-workbench-context-usage/problem.md), [prd.md](specs/features/web-workbench-context-usage/prd.md), and [solution.md](specs/features/web-workbench-context-usage/solution.md).
 
 ## RM26[planned]: Post-RM12 managed execution, Stop, and driver lifecycle refactoring
 
@@ -181,3 +181,7 @@ Add full system configuration management to Web Workbench so local and remote op
 5. Defer the editing UX choice to interactive UI prototyping before writing requirements and a technical solution, comparing three candidate options: (A) hybrid structured forms by section plus a raw YAML editor tab, (B) structured forms only, and (C) raw YAML/file editor only with live validation and save-and-apply.
 
 See [problem.md](specs/features/web-workbench-configuration/problem.md).
+
+## RM34[planned]: Remaining subscription quota display for Codex and Antigravity
+
+Collect and display remaining subscription quota for configured Codex and Antigravity backends in Web Workbench, surfacing quota data through backend-specific driver/profile capabilities and the Operator API. Keep quota retrieval within each backend's standard CLI/protocol surface (in particular, never accessing Antigravity authentication tokens outside standard `agy` invocations).
