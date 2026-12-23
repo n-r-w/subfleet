@@ -5,7 +5,7 @@
 For project-wide definitions (`subfleet`, `daemon`, `operator`, `orchestrator`, `subagent`, `session`), see [docs/terms.md](../../../terms.md). For Web UI and file-viewing terms (`local-only mode`, `local-network (LAN) mode`, `transcript file reference`, `in-browser preview`, `file download`), see [docs/specs/features/web-monitor/terms.md](../web-monitor/terms.md) and [docs/specs/features/web-monitor-file-viewer/terms.md](../web-monitor-file-viewer/terms.md).
 
 - **HTML artifact**: A standalone `.html` file generated or referenced during a session (for example, an interactive UI mockup, an architecture or data-flow diagram page, or a visual report).
-- **Rendered HTML preview**: Viewing an HTML artifact as a live, interactive rendered web page in the browser rather than as raw HTML source code, while keeping its scripts isolated from the Subfleet Web UI origin and unauthorized network targets.
+- **Rendered HTML preview**: Viewing an HTML artifact as a live, interactive rendered web page in the browser rather than as raw HTML source code, while keeping its scripts strictly isolated from the Subfleet Web UI origin and APIs.
 
 ## Context
 
@@ -41,24 +41,25 @@ The File Viewer already resolves transcript links to these files and renders Mar
 
 ## Desired State
 
-Operators opening a referenced `.html` file in the Subfleet File Viewer (locally or remotely, in the drawer or in a separate browser tab) can view it as a live rendered page, switch between rendered preview and raw source code, and inspect both self-contained HTML mockups and HTML diagrams/reports using common public CDN libraries, without granting the rendered HTML access to the Subfleet Web UI origin, host files, or arbitrary network endpoints.
+Operators opening a referenced `.html` file in the Subfleet File Viewer (locally or remotely, in the drawer or in a separate browser tab) can view it as a live rendered page, switch between rendered preview and raw source code, and inspect both self-contained HTML mockups and HTML diagrams/reports using external CDN libraries or assets, without granting the rendered HTML access to the Subfleet Web UI origin, host files, or Subfleet APIs.
 
 ## Problem Boundary
 
 Covered:
-- Rendering authorized `.html` files opened through the Subfleet File Viewer (in the drawer and in a separate browser tab) while keeping raw source view and safe attachment downloads available.
-- Supporting both self-contained single-file HTML pages (inline CSS, JS, and `data:` media) and HTML pages that load visualization libraries or fonts from a narrow set of standard public CDNs, while isolating rendered HTML from the Subfleet Web UI origin, cookies/DOM, API endpoints, and arbitrary network or LAN requests.
+- Rendering authorized `.html` / `.htm` files opened through the Subfleet File Viewer (in the drawer, in a dedicated File Viewer tab, and in a direct rendered preview tab) while keeping raw source view and safe attachment downloads available.
+- Supporting both self-contained single-file HTML pages (inline CSS, JS, and `data:` media) and HTML pages that load external visualization libraries, fonts, or media, while isolating rendered HTML strictly from the Subfleet Web UI origin, cookies/storage/DOM, and mutating Subfleet APIs via an opaque-origin sandbox.
 
 Not covered:
 - Inline HTML visual directives embedded directly inside the chat message stream (separate future concern).
 - Serving multi-file web applications or resolving arbitrary relative filesystem directories from inside an HTML preview.
-- Allowing rendered HTML to call Subfleet APIs, access unreferenced host files, or make arbitrary outbound or LAN network requests.
+- Allowing rendered HTML to access the Subfleet Web UI origin, read unreferenced host files, or mutate Subfleet state.
+- Restricting external CDN hosts or arbitrary outbound browser requests made by the rendered HTML artifact itself (Subfleet is a single-owner local developer tool; opaque-origin sandboxing protects Subfleet while keeping external prototypes and diagrams unrestricted).
 - Running auxiliary external HTTP daemons outside Subfleet.
 
 ## Assumptions
 
-- ASM.01: Interactive HTML artifacts intended for File Viewer preview (such as UI mockups and standalone visual reports) are authored as single `.html` files with inline styles/scripts (and optionally standard public CDN libraries), rather than multi-file bundles expecting a directory server.
-- ASM.02: Keeping the Subfleet File Viewer chrome, Markdown renderer, and syntax highlighter free of external runtime dependencies remains preserved; external CDN requests occur only when an opened user HTML file itself references an allowlisted public CDN and internet access is available.
+- ASM.01: Interactive HTML artifacts intended for File Viewer preview (such as UI mockups and standalone visual reports) are authored as single `.html` / `.htm` files with inline styles/scripts (and optionally external CDN libraries or assets), rather than multi-file bundles expecting a directory server.
+- ASM.02: Keeping the Subfleet File Viewer chrome, Markdown renderer, and syntax highlighter free of external runtime dependencies remains preserved; external network requests occur only when an opened user HTML file itself references external resources and network access is available.
 
 ## Open Questions
 
