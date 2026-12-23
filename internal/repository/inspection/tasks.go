@@ -126,23 +126,12 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 	return tasks, rows.Err()
 }
 
-// ReadTask pins the activity high-water mark, current tree, workflows and timeline to one read transaction.
-func (s *Service) ReadTask(
+// ReadTask reads task metadata, the unfiltered session tree, and workflow runs in the pinned snapshot.
+func (s *readSnapshot) ReadTask(
 	ctx context.Context,
 	query webmonitor.TaskRead,
 ) (_ webmonitor.TaskRecord, _ bool, err error) {
-	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{
-		Isolation: sql.LevelDefault,
-		ReadOnly:  true,
-	})
-	if err != nil {
-		return webmonitor.TaskRecord{}, false, err
-	}
-	defer func() {
-		if rb := tx.Rollback(); rb != nil && !errors.Is(rb, sql.ErrTxDone) {
-			err = errors.Join(err, rb)
-		}
-	}()
+	tx := s.tx
 	cte, args := buildFaultOverridesCTE(query.Faults)
 	rows, err := tx.QueryContext(ctx, `WITH `+cte+taskNavigation+` WHERE t.id=?`, append(args, query.ID)...)
 	if err != nil {
@@ -166,15 +155,10 @@ func (s *Service) ReadTask(
 	if err != nil {
 		return webmonitor.TaskRecord{}, false, err
 	}
-	timeline, err := taskTimeline(ctx, tx, query)
-	if err != nil {
-		return webmonitor.TaskRecord{}, false, err
-	}
 	return webmonitor.TaskRecord{
 		Task:      tasks[0],
 		Sessions:  sessions,
 		Workflows: runs,
-		Timeline:  timeline,
 	}, true, nil
 }
 

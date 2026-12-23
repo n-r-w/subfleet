@@ -26,6 +26,7 @@ const expectedCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'un
 
 func makeSessionSummary(id string, now time.Time) SessionSummary {
 	return SessionSummary{
+		TranscriptCursor:   0,
 		Waiting:            false,
 		StoppedBy:          mo.None[string](),
 		ID:                 id,
@@ -69,6 +70,7 @@ func makeTranscriptEntry(index int, kind, status string, now time.Time) Transcri
 		ToolState:    "",
 		Text:         "",
 		Detail:       "",
+		Subject:      "",
 		Result:       "",
 		ToolArgs:     nil,
 		FileLinks:    nil,
@@ -379,12 +381,42 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	answer := makeTranscriptEntry(4, "answer", "success", now)
 	answer.FileLinks = links
 
-	monitor.EXPECT().GetSessionDetail(gomock.Any(), "sf-missing").Return(SessionDetailView{}, ErrUnknownSession)
-	monitor.EXPECT().GetSessionDetail(gomock.Any(), "sf-err").Return(SessionDetailView{}, errors.New("boom"))
-	monitor.EXPECT().GetSessionDetail(gomock.Any(), "sf-1").Return(SessionDetailView{
+	page := TimelinePage{
+		Before: mo.None[int64](),
+		After:  mo.None[int64](),
+		Limit:  50,
+	}
+	var history []SessionActivity
+	for i, entry := range []TranscriptEntry{initEntry, waitEntry, wfEntry, toolEntry, answer} {
+		history = append(history, SessionActivity{
+			Cursor:          int64(i + 1),
+			Seq:             int64(i + 1),
+			PromptNumber:    1,
+			CreatedAt:       now,
+			Kind:            execution.Output,
+			Slot:            0,
+			Entry:           mo.Some(entry),
+			ChildSettlement: mo.None[ChildSettlement](),
+			Action:          mo.None[SessionAction](),
+			Outcome:         mo.None[execution.Outcome](),
+			StoppedBy:       mo.None[string](),
+		})
+	}
+	monitor.EXPECT().GetSessionDetail(gomock.Any(), SessionQuery{
+		ID:   "sf-missing",
+		Page: page,
+	}).Return(SessionDetailView{}, ErrUnknownSession)
+	monitor.EXPECT().GetSessionDetail(gomock.Any(), SessionQuery{
+		ID:   "sf-err",
+		Page: page,
+	}).Return(SessionDetailView{}, errors.New("boom"))
+	monitor.EXPECT().GetSessionDetail(gomock.Any(), SessionQuery{
+		ID:   "sf-1",
+		Page: page,
+	}).Return(SessionDetailView{
 		HomePath:     mo.None[string](),
 		Cursor:       0,
-		History:      nil,
+		History:      history,
 		ProjectKey:   "p_abc",
 		LastEventSeq: 4,
 		Session: SessionDetail{
@@ -398,7 +430,9 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 			Response:      mo.Some(""),
 			TurnStartedAt: mo.Some(now),
 		},
-		Entries:       []TranscriptEntry{initEntry, waitEntry, wfEntry, toolEntry, answer},
+		HasBefore:     false,
+		HasAfter:      false,
+		ActiveTurn:    mo.None[int64](),
 		SubagentRoles: nil,
 	}, nil)
 
@@ -435,8 +469,15 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	require.True(t, hasResp, "explicit empty session response must be present in JSON")
 	require.Empty(t, respVal)
 
-	entries := body["entries"].([]any)
-	require.Len(t, entries, 5)
+	require.NotContains(t, body, "entries")
+	rows := body["history"].([]any)
+	require.Len(t, rows, 5)
+	entries := make([]any, 0, len(rows))
+	for _, row := range rows {
+		entry := row.(map[string]any)["entry"].(map[string]any)
+		require.NotContains(t, entry, "index")
+		entries = append(entries, entry)
+	}
 	wantLinks := []any{map[string]any{"raw_target": "x#L2", "token": "grant", "line_start": float64(2)}}
 	require.Equal(t, wantLinks, entries[4].(map[string]any)["file_links"])
 	require.Equal(t, wantLinks, entries[3].(map[string]any)["tool_args"].([]any)[0].(map[string]any)["file_links"])
@@ -458,6 +499,28 @@ func TestGetSessionDetailOmitsInitRawResultAndPreservesEmptyStrings(t *testing.T
 	require.Equal(t, "user", secondWait["stopped_by"])
 	_, hasSecondWaitResp := secondWait["response"]
 	require.False(t, hasSecondWaitResp, "absent wait result response must be omitted")
+}
+
+// TestTimelineParametersRejectInvalidBounds verifies both HTTP detail routes share strict cursor validation.
+func TestTimelineParametersRejectInvalidBounds(t *testing.T) {
+	t.Parallel()
+	// Arrange a server whose monitor must not be called for invalid pagination.
+	ctrl := gomock.NewController(t)
+	svc := New(policy.WebModeLocal, "127.0.0.1:7337", NewMockMonitorUsecase(ctrl),
+		NewMockFileUsecase(ctrl), NewMockReloadUsecase(ctrl), nil, nil, nil)
+
+	for _, path := range []string{"/api/v1/sessions/sf-1", "/api/v1/web/tasks/orch-1"} {
+		for _, query := range []string{
+			"before=0", "before=-1", "after=-1", "limit=0", "limit=201", "after=0&before=1", "after=no",
+		} {
+			// Act through the generated HTTP router.
+			rec := httptest.NewRecorder()
+			svc.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path+"?"+query, http.NoBody))
+
+			// Assert malformed and conflicting requests are client errors.
+			require.Equal(t, http.StatusBadRequest, rec.Code, "%s?%s", path, query)
+		}
+	}
 }
 
 // TestPostReloadStatusesAndCrossOriginProtection verifies 200/400/503 responses and stdlib CSRF 403 protection.

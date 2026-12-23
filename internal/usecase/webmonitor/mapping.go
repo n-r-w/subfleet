@@ -51,6 +51,10 @@ func (s *Service) mapTranscriptEntry(
 		transcript.InterruptDiagnostic, transcript.LifecycleFailure, transcript.UnknownEvent:
 		// Tool links belong only to individual arguments; other entry text is not scanned.
 	}
+	result := entry.Result
+	if result == "" && entry.SoleResult {
+		result = entry.Detail
+	}
 	return webcontroller.TranscriptEntry{
 		FileLinks:    s.fileLinks(targets, origin, sessionCWD),
 		Index:        entry.Index,
@@ -67,7 +71,8 @@ func (s *Service) mapTranscriptEntry(
 		ToolState:    string(entry.ToolState),
 		Text:         entry.Text,
 		Detail:       entry.Detail,
-		Result:       entry.Result,
+		Subject:      entry.Subject,
+		Result:       result,
 		ToolArgs:     args,
 		Workflow:     entry.Workflow,
 		WorkflowCall: mapWorkflowCall(entry.WorkflowCall),
@@ -186,6 +191,7 @@ type normalizedFailure struct {
 
 // normalizedSessionSummary holds all wire-visible SessionDetail fields in comparable value form.
 type normalizedSessionSummary struct {
+	TranscriptCursor   int64                        // Highest cursor affecting session history.
 	Waiting            bool                         // Active wait flag on the session.
 	ID                 string                       // Operator session identifier.
 	LocalID            string                       // Backend-local session identifier.
@@ -222,6 +228,7 @@ type normalizedSessionSummary struct {
 func normalizeSessionSummary(detail *webcontroller.SessionDetail) normalizedSessionSummary {
 	s := &detail.Summary
 	return normalizedSessionSummary{
+		TranscriptCursor:   s.TranscriptCursor,
 		Waiting:            s.Waiting,
 		ID:                 s.ID,
 		LocalID:            s.LocalID,

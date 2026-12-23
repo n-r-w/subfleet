@@ -22,6 +22,168 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
+// MockSessionReadSnapshot is a mock of SessionReadSnapshot interface.
+type MockSessionReadSnapshot struct {
+	ctrl     *gomock.Controller
+	recorder *MockSessionReadSnapshotMockRecorder
+	isgomock struct{}
+}
+
+// MockSessionReadSnapshotMockRecorder is the mock recorder for MockSessionReadSnapshot.
+type MockSessionReadSnapshotMockRecorder struct {
+	mock *MockSessionReadSnapshot
+}
+
+// NewMockSessionReadSnapshot creates a new mock instance.
+func NewMockSessionReadSnapshot(ctrl *gomock.Controller) *MockSessionReadSnapshot {
+	mock := &MockSessionReadSnapshot{ctrl: ctrl}
+	mock.recorder = &MockSessionReadSnapshotMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockSessionReadSnapshot) EXPECT() *MockSessionReadSnapshotMockRecorder {
+	return m.recorder
+}
+
+// ReadChildSettlement mocks base method.
+func (m *MockSessionReadSnapshot) ReadChildSettlement(ctx context.Context, id string, seq int64) (ChildSettlement, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadChildSettlement", ctx, id, seq)
+	ret0, _ := ret[0].(ChildSettlement)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadChildSettlement indicates an expected call of ReadChildSettlement.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadChildSettlement(ctx, id, seq any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadChildSettlement", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadChildSettlement), ctx, id, seq)
+}
+
+// ReadCorrelationActions mocks base method.
+func (m *MockSessionReadSnapshot) ReadCorrelationActions(ctx context.Context, id string, prompts []int64) ([]delegation.Action, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadCorrelationActions", ctx, id, prompts)
+	ret0, _ := ret[0].([]delegation.Action)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadCorrelationActions indicates an expected call of ReadCorrelationActions.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadCorrelationActions(ctx, id, prompts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadCorrelationActions", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadCorrelationActions), ctx, id, prompts)
+}
+
+// ReadPositions mocks base method.
+func (m *MockSessionReadSnapshot) ReadPositions(ctx context.Context, id string, after, upper int64) (map[int64]SessionPosition, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadPositions", ctx, id, after, upper)
+	ret0, _ := ret[0].(map[int64]SessionPosition)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadPositions indicates an expected call of ReadPositions.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadPositions(ctx, id, after, upper any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadPositions", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadPositions), ctx, id, after, upper)
+}
+
+// ReadSessionActions mocks base method.
+func (m *MockSessionReadSnapshot) ReadSessionActions(ctx context.Context, ids []string) ([]delegation.Action, map[WaitTargetKey]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadSessionActions", ctx, ids)
+	ret0, _ := ret[0].([]delegation.Action)
+	ret1, _ := ret[1].(map[WaitTargetKey]string)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ReadSessionActions indicates an expected call of ReadSessionActions.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadSessionActions(ctx, ids any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadSessionActions", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadSessionActions), ctx, ids)
+}
+
+// ReadSessionWindow mocks base method.
+func (m *MockSessionReadSnapshot) ReadSessionWindow(arg0 context.Context, arg1 string) (SessionWindow, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadSessionWindow", arg0, arg1)
+	ret0, _ := ret[0].(SessionWindow)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ReadSessionWindow indicates an expected call of ReadSessionWindow.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadSessionWindow(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadSessionWindow", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadSessionWindow), arg0, arg1)
+}
+
+// ReadTask mocks base method.
+func (m *MockSessionReadSnapshot) ReadTask(arg0 context.Context, arg1 TaskRead) (TaskRecord, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadTask", arg0, arg1)
+	ret0, _ := ret[0].(TaskRecord)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ReadTask indicates an expected call of ReadTask.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadTask(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadTask", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadTask), arg0, arg1)
+}
+
+// ReadTaskBatch mocks base method.
+func (m *MockSessionReadSnapshot) ReadTaskBatch(arg0 context.Context, arg1 TaskBatch) (ActivityPage, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadTaskBatch", arg0, arg1)
+	ret0, _ := ret[0].(ActivityPage)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadTaskBatch indicates an expected call of ReadTaskBatch.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadTaskBatch(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadTaskBatch", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadTaskBatch), arg0, arg1)
+}
+
+// ReadWebEventPage mocks base method.
+func (m *MockSessionReadSnapshot) ReadWebEventPage(arg0 context.Context, arg1 WebEventQuery) ([]execution.HistoryEvent, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadWebEventPage", arg0, arg1)
+	ret0, _ := ret[0].([]execution.HistoryEvent)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadWebEventPage indicates an expected call of ReadWebEventPage.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadWebEventPage(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadWebEventPage", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadWebEventPage), arg0, arg1)
+}
+
+// TaskItemSpan mocks base method.
+func (m *MockSessionReadSnapshot) TaskItemSpan(ctx context.Context, task string, attempt int64, item string, tool bool) (CursorSpan, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TaskItemSpan", ctx, task, attempt, item, tool)
+	ret0, _ := ret[0].(CursorSpan)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// TaskItemSpan indicates an expected call of TaskItemSpan.
+func (mr *MockSessionReadSnapshotMockRecorder) TaskItemSpan(ctx, task, attempt, item, tool any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TaskItemSpan", reflect.TypeOf((*MockSessionReadSnapshot)(nil).TaskItemSpan), ctx, task, attempt, item, tool)
+}
+
 // MockSessionQueryRepository is a mock of SessionQueryRepository interface.
 type MockSessionQueryRepository struct {
 	ctrl     *gomock.Controller
@@ -122,22 +284,6 @@ func (mr *MockSessionQueryRepositoryMockRecorder) ReadSessionHistory(arg0, arg1 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadSessionHistory", reflect.TypeOf((*MockSessionQueryRepository)(nil).ReadSessionHistory), arg0, arg1)
 }
 
-// ReadTask mocks base method.
-func (m *MockSessionQueryRepository) ReadTask(arg0 context.Context, arg1 TaskRead) (TaskRecord, bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ReadTask", arg0, arg1)
-	ret0, _ := ret[0].(TaskRecord)
-	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
-}
-
-// ReadTask indicates an expected call of ReadTask.
-func (mr *MockSessionQueryRepositoryMockRecorder) ReadTask(arg0, arg1 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadTask", reflect.TypeOf((*MockSessionQueryRepository)(nil).ReadTask), arg0, arg1)
-}
-
 // ReadTaskActivity mocks base method.
 func (m *MockSessionQueryRepository) ReadTaskActivity(arg0 context.Context, arg1 string, arg2 int64, arg3 int) (ActivityPage, bool, error) {
 	m.ctrl.T.Helper()
@@ -167,6 +313,20 @@ func (m *MockSessionQueryRepository) ReadWebEventPage(ctx context.Context, query
 func (mr *MockSessionQueryRepositoryMockRecorder) ReadWebEventPage(ctx, query any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadWebEventPage", reflect.TypeOf((*MockSessionQueryRepository)(nil).ReadWebEventPage), ctx, query)
+}
+
+// WithReadSnapshot mocks base method.
+func (m *MockSessionQueryRepository) WithReadSnapshot(arg0 context.Context, arg1 func(SessionReadSnapshot) error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WithReadSnapshot", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// WithReadSnapshot indicates an expected call of WithReadSnapshot.
+func (mr *MockSessionQueryRepositoryMockRecorder) WithReadSnapshot(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithReadSnapshot", reflect.TypeOf((*MockSessionQueryRepository)(nil).WithReadSnapshot), arg0, arg1)
 }
 
 // MockSessionSource is a mock of SessionSource interface.

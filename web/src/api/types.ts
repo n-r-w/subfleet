@@ -61,7 +61,9 @@ export type ErrorDetail = components['schemas']['ErrorDetail'];
 export type Failure = components['schemas']['Failure'];
 export type ReloadResult = components['schemas']['ReloadResult'];
 export type SessionDetailResponse = components['schemas']['SessionDetailResponse'];
-export type TranscriptEntry = components['schemas']['TranscriptEntry'];
+export type SessionTranscriptEntry = components['schemas']['SessionTranscriptEntry'];
+// View entries use the REST row cursor as their source coordinate, not the standalone SSE index.
+export type TranscriptEntry = SessionTranscriptEntry & { index: number; slot?: number };
 export type TranscriptEntryKind = components['schemas']['TranscriptEntryKind'];
 export type TranscriptEntryStatus = components['schemas']['TranscriptEntryStatus'];
 export type TranscriptPatch = components['schemas']['TranscriptPatch'];
@@ -96,16 +98,4 @@ export type WorkflowEvent = components['schemas']['WorkflowEvent'];
 export type WorkflowEventKind = components['schemas']['WorkflowEventKind'];
 export type WorkflowStage = components['schemas']['WorkflowStage'];
 
-export interface SessionDetailCache {
-  home_path?: string;
-  cursor: number;
-  history: (Omit<SessionDetailResponse['history'][number], 'entry_index'> & {
-    entryKey?: number;
-  })[];
-  project_key: string;
-  session: WebSessionDetail;
-  last_event_seq: number;
-  entriesByIndex: Record<number, TranscriptEntry>;
-  entryIndices: number[];
-  subagent_roles: Record<string, string>;
-}
+export type SessionDetailCache = SessionDetailResponse;

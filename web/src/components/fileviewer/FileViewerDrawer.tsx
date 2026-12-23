@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button, Drawer, Space, Spin } from 'antd';
 import { lazy, Suspense, useState } from 'react';
-import { fetchTask, fetchWebFile, WebFileApiError } from '../../api/client';
+import { fetchSessionDetail, fetchTask, fetchWebFile, WebFileApiError } from '../../api/client';
 import type { SessionDetailCache, TaskSnapshot, TranscriptFileLink } from '../../api/types';
 import { itemKey, type TaskState } from '../../state/taskHistory';
 import type { Review } from '../../state/useReview';
@@ -26,7 +26,7 @@ interface DrawerProps {
   session?: SessionDetailCache;
   /** Session that owns the originating transcript. */
   sessionId?: string;
-  /** Refreshes transcript links to recover an expired grant. */
+  /** Refreshes the current transcript and its grants. */
   refetch: () => Promise<{ data?: SessionDetailCache; isError: boolean }>;
 }
 
@@ -45,17 +45,26 @@ export function FileViewerDrawer({ review, session, task, sessionId, refetch }: 
   async function resolve(signal: AbortSignal, renew = false) {
     let links: TranscriptFileLink[] | undefined;
     if (sessionId) {
-      const result = renew ? await refetch() : undefined;
-      const entry = (result ? result.data : session)?.entriesByIndex[source];
-      if (!result?.isError)
-        links = arg === null ? entry?.file_links : entry?.tool_args?.[Number(arg)]?.file_links;
+      const find = (snapshot?: SessionDetailCache) =>
+        snapshot?.history
+          .filter((row) => row.cursor === source)
+          .flatMap(
+            ({ entry }) =>
+              (arg === null ? entry?.file_links : entry?.tool_args?.[Number(arg)]?.file_links) ??
+              [],
+          );
+      const refreshed = renew ? await refetch() : undefined;
+      links = find(refreshed ? refreshed.data : session);
+      if (!links?.some((link) => link.raw_target === files[0])) {
+        links = find(await fetchSessionDetail(sessionId, { before: source + 1, limit: 5 }, signal));
+      }
     } else if (taskId) {
       const find = (snapshot?: TaskSnapshot | TaskState) =>
         snapshot?.timeline.find(
           (row) => row.cursor === source && !!row.chat && itemKey(row) === item,
         )?.chat?.file_links;
       links = renew ? undefined : find(task);
-      if (!links) links = find(await fetchTask(taskId, source + 1, signal));
+      if (!links) links = find(await fetchTask(taskId, { before: source + 1 }, signal));
     }
     let link = links?.find((l) => l.raw_target === files[0]);
     for (const target of files.slice(1)) {

@@ -2,7 +2,6 @@ package inspection
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -28,16 +27,25 @@ const workflowEffectPosition = `a.cursor=eff.cursor+1 AND a.task_id=eff.task_id`
 
 // taskAttemptEvidence returns journal and native facts for attempts represented on the page.
 func taskAttemptEvidence(
-	ctx context.Context, tx *sql.Tx, owner string, page []webmonitor.ActivityRow,
+	ctx context.Context,
+	tx dbtx,
+	owner string,
+	page []webmonitor.ActivityRow,
+	cache map[int64]webmonitor.AttemptEvidence,
 ) (map[int64]webmonitor.AttemptEvidence, error) {
 	attempts := make(map[int64]webmonitor.AttemptEvidence)
+	out := make(map[int64]webmonitor.AttemptEvidence)
 	for i := range page {
 		if id := page[i].AttemptID; id != 0 {
-			attempts[id] = webmonitor.AttemptEvidence{}
+			if evidence, ok := cache[id]; ok {
+				out[id] = evidence
+			} else {
+				attempts[id] = webmonitor.AttemptEvidence{}
+			}
 		}
 	}
 	if len(attempts) == 0 {
-		return attempts, nil
+		return out, nil
 	}
 	ids, err := json.Marshal(slices.Collect(maps.Keys(attempts)))
 	if err != nil {
@@ -46,7 +54,8 @@ func taskAttemptEvidence(
 	if readErr := readNativeAttempts(ctx, tx, owner, string(ids), attempts); readErr != nil {
 		return nil, readErr
 	}
-	const selected = `SELECT id FROM managed_calls WHERE owner=? AND attempt_id IN (SELECT value FROM json_each(?))`
+	const selected = `SELECT id FROM managed_calls WHERE owner=? AND caller_session IS NULL
+ AND attempt_id IN (SELECT value FROM json_each(?))`
 	actions, err := readActions(ctx, tx, selected, owner, string(ids))
 	if err != nil {
 		return nil, err
@@ -57,12 +66,19 @@ func taskAttemptEvidence(
 		attempt.Delegations = append(attempt.Delegations, actions[i])
 		attempts[id] = attempt
 	}
-	return attempts, readJournalAttempts(ctx, tx, owner, string(ids), attempts)
+	if readErr := readJournalAttempts(ctx, tx, owner, string(ids), attempts); readErr != nil {
+		return nil, readErr
+	}
+	if cache != nil {
+		maps.Copy(cache, attempts)
+	}
+	maps.Copy(out, attempts)
+	return out, nil
 }
 
 // readNativeAttempts reads native Subfleet call and result observations without matching them.
 func readNativeAttempts(
-	ctx context.Context, tx *sql.Tx, owner, ids string, attempts map[int64]webmonitor.AttemptEvidence,
+	ctx context.Context, tx dbtx, owner, ids string, attempts map[int64]webmonitor.AttemptEvidence,
 ) (err error) {
 	const query = `SELECT a.cursor,m.kind,m.attempt_id,coalesce(m.tool_id,''),
  coalesce(m.tool,started.tool,''),coalesce(m.tool_server,started.tool_server,''),
@@ -99,10 +115,10 @@ func readNativeAttempts(
 
 // readJournalAttempts reads workflow effects and failed workflow completions.
 func readJournalAttempts(
-	ctx context.Context, tx *sql.Tx, owner, ids string, attempts map[int64]webmonitor.AttemptEvidence,
+	ctx context.Context, tx dbtx, owner, ids string, attempts map[int64]webmonitor.AttemptEvidence,
 ) (err error) {
 	// The workflow writer appends the lifecycle activity immediately after the effect in the same transaction.
-	const query = `SELECT t.attempt_id,t.id,t.tool,i.cursor,eff.cursor IS NOT NULL,
+	query := `SELECT t.attempt_id,t.id,t.tool,i.cursor,eff.cursor IS NOT NULL,
  CASE WHEN eff.cursor IS NULL THEN coalesce(r.diagnostic,'') ELSE '' END,` + eventrow.Columns + `
  FROM managed_calls t JOIN session_activity i ON i.call_id=t.id AND i.phase='tool_call'
  LEFT JOIN session_activity eff ON eff.call_id=t.id AND eff.phase='tool_effect'
@@ -110,7 +126,8 @@ func readJournalAttempts(
  LEFT JOIN session_activity a ON ` + workflowEffectPosition + ` AND a.run_id=t.target_id
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
  WHERE t.owner=? AND t.attempt_id IN (SELECT value FROM json_each(?))
- AND t.tool NOT IN ` + verifiedTools + ` AND (eff.cursor IS NOT NULL OR coalesce(r.diagnostic,'')!='')
+ AND t.caller_session IS NULL AND t.tool NOT IN ` + verifiedToolsSQL() + `
+ AND (eff.cursor IS NOT NULL OR coalesce(r.diagnostic,'')!='')
  ORDER BY i.cursor`
 	rows, err := tx.QueryContext(ctx, query, owner, ids)
 	if err != nil {

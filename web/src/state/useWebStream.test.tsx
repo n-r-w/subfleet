@@ -8,6 +8,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionDetailResponse, TranscriptEntry, WebSessionDetail } from '../api/types';
+import { transcriptHistory } from '../test/transcript';
 import {
   createSessionDetailCache,
   mergeSessionDetailSnapshot,
@@ -76,6 +77,7 @@ class FakeEventSource {
 
 function makeSession(overrides: Partial<WebSessionDetail> = {}): WebSessionDetail {
   return {
+    transcript_cursor: 0,
     id: 'sf-1',
     local_id: 'local-1',
     agent: 'coder',
@@ -120,10 +122,11 @@ function makeDetailResponse(
   return {
     project_key: 'p_abc',
     cursor: seq,
-    history: [],
-    session: makeSession({ id, last_event_seq: seq }),
+    history: transcriptHistory([...entries].sort((a, b) => a.index - b.index)),
+    session: makeSession({ id, last_event_seq: seq, transcript_cursor: seq }),
     last_event_seq: seq,
-    entries,
+    has_before: false,
+    has_after: false,
     subagent_roles: { child1: 'investigator' },
   };
 }
@@ -143,7 +146,7 @@ describe('sessionCache pure reconciliation', () => {
 
     // Assert the current entries survive and only visible ones appear in order.
     expect(merged).toBe(current);
-    expect(merged.entriesByIndex[0]?.hidden).toBe(true);
+    expect(merged.history[0]?.entry?.hidden).toBe(true);
     expect(visibleTranscriptEntries(merged).map((entry) => entry.index)).toEqual([1, 2]);
   });
 });

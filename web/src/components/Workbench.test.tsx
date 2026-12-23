@@ -46,7 +46,7 @@ describe('Managed workbench', () => {
           ? Response.json({ error: 'Parent temporarily unavailable' }, { status: 503 })
           : Response.json({ ...managed, sessions: [session, sibling] });
       if (!path)
-        return Response.json({ session, entries: [], last_event_seq: 1, subagent_roles: {} });
+        return Response.json({ session, history: [], last_event_seq: 1, subagent_roles: {} });
       if (path === 'tasks/orch-alpha/stop-scope?session_id=sf-2')
         return Response.json({
           name: 'Sibling',
@@ -91,7 +91,7 @@ describe('Managed workbench', () => {
     const peerFetch = globalThis.fetch;
     globalThis.fetch = async (input, init) =>
       String(input).endsWith('/sessions/sf-2')
-        ? Response.json({ session: sibling, entries: [], last_event_seq: 1, subagent_roles: {} })
+        ? Response.json({ session: sibling, history: [], last_event_seq: 1, subagent_roles: {} })
         : peerFetch(input, init);
     const path = '/tasks/orch-alpha/sessions/sf-1';
     const first = browse(path);
@@ -214,7 +214,7 @@ describe('Managed workbench', () => {
             created_at: PRIOR_DAY_ISO,
             latest_activity_at: PRIOR_DAY_ISO,
           },
-          entries: [],
+          history: [],
           last_event_seq: 1,
           subagent_roles: {},
         });
@@ -1376,7 +1376,7 @@ describe('Managed workbench', () => {
         return Response.json({
           ...managed,
           cursor: 13,
-          has_more: true,
+          has_before: true,
           task: { ...managed.task, waiting: true, active_count: 10 },
           chat: { ...ready, status: 'working' },
           timeline: [
@@ -1548,7 +1548,7 @@ describe('Managed workbench', () => {
         return Response.json({
           ...managed,
           task: { ...managed.task, active_count: active },
-          has_more: true,
+          has_before: true,
           timeline: [activity(9, 'input_sent', 'Recent', false, 2, 'instruction')],
         });
       if (path.startsWith('tasks/orch-alpha?before=')) {
@@ -1608,7 +1608,7 @@ describe('Managed workbench', () => {
         return Response.json({
           ...managed,
           cursor: 28,
-          has_more: true,
+          has_before: true,
           timeline: Array.from({ length: 20 }, (_, i) =>
             activity(i + 9, 'input_sent', `Recent ${i}`, false, i + 2, 'instruction'),
           ),
@@ -1661,127 +1661,110 @@ describe('Managed workbench', () => {
     ]);
   });
 
-  it.each(['turn_accepted', 'text'])(
-    'completes an older page starting with %s in one click',
-    async (kind) => {
-      // Arrange the reserved input, bodyless acceptance and a split reply before a complete page.
-      const writeText = vi.fn().mockResolvedValue(undefined);
-      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-      const input = activity(4, 'input_sent', 'Original request', false, 2, 'instruction');
-      const accepted = activity(5, 'turn_accepted', '', false, 2, 'instruction');
-      const rows = [
-        { ...input, chat: { ...input.chat, images: [{ id: 'preview' }] } },
-        { ...accepted, chat: { ...accepted.chat, delivery: 'acknowledged' } },
-        activity(6, 'text', 'First ', true, 2),
-        activity(7, 'text', 'part', true, 2),
-      ];
-      const split = kind === 'turn_accepted' ? 1 : 3;
-      const prior = [
-        activity(1, 'input_sent', 'Earlier request', false, 1, 'instruction'),
-        activity(2, 'text', 'Earlier ', true),
-        activity(3, 'text', 'reply', true),
-      ];
-      const prefix = kind === 'text' ? prior.slice(2) : prior;
-      let finishPrior: () => void;
-      const preceding = new Promise<Response>((resolve) => {
-        finishPrior = () => resolve(Response.json({ ...managed, timeline: prior }));
-      });
-      const reads: string[] = [];
-      peer((path) => {
-        if (path === 'tasks/orch-alpha')
-          return Response.json({
-            ...managed,
-            has_more: true,
-            timeline: [activity(9, 'input_sent', 'Next request', false, 3, 'instruction')],
-          });
-        if (path.startsWith('tasks/orch-alpha?before=')) reads.push(path);
-        if (path === 'tasks/orch-alpha?before=9')
-          return Response.json({ ...managed, has_more: true, timeline: rows.slice(split) });
-        if (path === `tasks/orch-alpha?before=${split + 4}`)
-          return Response.json({
-            ...managed,
-            has_more: prefix.length < prior.length,
-            timeline: [...prefix, ...rows.slice(0, split)],
-          });
-        if (path === 'tasks/orch-alpha?before=4') return preceding;
-      });
-      browse('/tasks/orch-alpha');
-      await screen.findByText('Next request');
-      await connect();
+  it('renders complete earlier logical items in one click', async () => {
+    // Arrange the reserved input, bodyless acceptance and a split reply before a complete page.
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const input = activity(4, 'input_sent', 'Original request', false, 2, 'instruction');
+    const accepted = activity(5, 'turn_accepted', '', false, 2, 'instruction');
+    const rows = [
+      { ...input, chat: { ...input.chat, images: [{ id: 'preview' }] } },
+      { ...accepted, chat: { ...accepted.chat, delivery: 'acknowledged' } },
+      activity(6, 'text', 'First ', true, 2),
+      activity(7, 'text', 'part', true, 2),
+    ];
+    const prior = [
+      activity(1, 'input_sent', 'Earlier request', false, 1, 'instruction'),
+      activity(2, 'text', 'Earlier ', true),
+      activity(3, 'text', 'reply', true),
+    ];
+    let finishPrior: () => void;
+    const preceding = new Promise<Response>((resolve) => {
+      finishPrior = () => resolve(Response.json({ ...managed, timeline: prior }));
+    });
+    const reads: string[] = [];
+    peer((path) => {
+      if (path === 'tasks/orch-alpha')
+        return Response.json({
+          ...managed,
+          has_before: true,
+          timeline: [activity(9, 'input_sent', 'Next request', false, 3, 'instruction')],
+        });
+      if (path.startsWith('tasks/orch-alpha?before=')) reads.push(path);
+      if (path === 'tasks/orch-alpha?before=9')
+        return Response.json({ ...managed, has_before: true, timeline: rows });
+      if (path === 'tasks/orch-alpha?before=4') return preceding;
+    });
+    browse('/tasks/orch-alpha');
+    await screen.findByText('Next request');
+    await connect();
 
-      // Act once, even when acceptance became a separate row at first output.
-      fireEvent.click(screen.getByText('Earlier activity'));
+    // Act once, even when acceptance became a separate row at first output.
+    fireEvent.click(screen.getByText('Earlier activity'));
 
-      // Assert complete, ordered messages with original attachment and copy payloads.
-      const first = await screen.findByText('Original request');
-      await waitFor(() => expect(first).toBeVisible());
-      const instruction = within(first.closest('article') ?? first);
-      expect(instruction.queryByText('Pending')).toBeNull();
-      expect(instruction.queryByText('Accepted')).toBeNull();
-      expect(instruction.getByRole('img', { name: 'Attachment 1' })).toHaveAttribute(
-        'src',
-        '/api/v1/web/tasks/orch-alpha/images/preview',
-      );
-      expect(screen.getAllByText('Original request')).toHaveLength(1);
-      const reply = screen.getByText('First part');
-      expect(first.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      fireEvent.click(instruction.getByRole('button', { name: 'Copy message' }));
-      fireEvent.click(
-        within(reply.closest('article') ?? reply).getByRole('button', { name: 'Copy message' }),
-      );
-      expect(writeText.mock.calls).toEqual([['Original request'], ['First part']]);
-      // The short page still fits the viewport, so Virtuoso reaches the new start.
-      await waitFor(() =>
-        expect(reads).toEqual([
-          'tasks/orch-alpha?before=9',
-          `tasks/orch-alpha?before=${split + 4}`,
-          'tasks/orch-alpha?before=4',
-        ]),
-      );
-      expect(screen.queryByText('reply')).toBeNull();
-      expect(screen.queryByText('Earlier request')).toBeNull();
+    // Assert complete, ordered messages with original attachment and copy payloads.
+    const first = await screen.findByText('Original request');
+    await waitFor(() => expect(first).toBeVisible());
+    const instruction = within(first.closest('article') ?? first);
+    expect(instruction.queryByText('Pending')).toBeNull();
+    expect(instruction.queryByText('Accepted')).toBeNull();
+    expect(instruction.getByRole('img', { name: 'Attachment 1' })).toHaveAttribute(
+      'src',
+      '/api/v1/web/tasks/orch-alpha/images/preview',
+    );
+    expect(screen.getAllByText('Original request')).toHaveLength(1);
+    const reply = screen.getByText('First part');
+    expect(first.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(instruction.getByRole('button', { name: 'Copy message' }));
+    fireEvent.click(
+      within(reply.closest('article') ?? reply).getByRole('button', { name: 'Copy message' }),
+    );
+    expect(writeText.mock.calls).toEqual([['Original request'], ['First part']]);
+    // The short page still fits the viewport, so Virtuoso reaches the new start.
+    await waitFor(() =>
+      expect(reads).toEqual(['tasks/orch-alpha?before=9', 'tasks/orch-alpha?before=4']),
+    );
+    expect(screen.queryByText('reply')).toBeNull();
+    expect(screen.queryByText('Earlier request')).toBeNull();
 
-      // Act by completing the automatic request for the preceding turn.
-      expect(screen.getByRole('button', { name: 'Earlier activity' })).toBeDisabled();
-      await act(async () => finishPrior());
+    // Act by completing the automatic request for the preceding turn.
+    expect(screen.getByRole('button', { name: 'Earlier activity' })).toBeDisabled();
+    await act(async () => finishPrior());
 
-      // Assert the omitted prefix is still reachable and appears exactly once.
-      expect(await screen.findByText('Earlier reply')).toBeVisible();
-      expect(screen.queryByText('Earlier activity')).toBeNull();
-    },
-  );
+    // Assert the omitted prefix is still reachable and appears exactly once.
+    expect(await screen.findByText('Earlier reply')).toBeVisible();
+    expect(screen.queryByText('Earlier activity')).toBeNull();
+  });
 
-  it('recovers the start of a message split across durable pages before copying it', async () => {
+  it('renders a complete streamed answer before copying it', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     let active = 0;
-    const start = activity(5, 'text', 'let', true);
+    const start = activity(2, 'input_sent', 'start', false, 1, 'instruction');
     const readStart = vi.fn(() => start.chat);
     peer((path) => {
       if (path === 'tasks/orch-alpha')
         return Response.json({
           ...managed,
           task: { ...managed.task, active_count: active },
-          has_more: true,
-          timeline: [activity(7, 'text', 'ter', true), activity(9, 'text', 's', true)],
-        });
-      if (path === 'tasks/orch-alpha?before=7') {
-        const response = Response.json({});
-        vi.spyOn(response, 'json').mockResolvedValue({
-          ...managed,
+          has_before: active > 0,
           timeline: [
-            activity(2, 'input_sent', 'start', false, 1, 'instruction'),
-            activity(4, 'turn_accepted', '', false, 1, 'instruction'),
-            {
-              ...start,
-              get chat() {
-                return readStart();
-              },
-            },
+            ...(active
+              ? []
+              : [
+                  {
+                    ...start,
+                    get chat() {
+                      return readStart();
+                    },
+                  },
+                  activity(4, 'turn_accepted', '', false, 1, 'instruction'),
+                ]),
+            activity(5, 'text', 'let', true),
+            activity(7, 'text', 'ter', true),
+            activity(9, 'text', 's', true),
           ],
         });
-        return response;
-      }
     });
     browse('/tasks/orch-alpha');
     const reply = await screen.findByText('letters');
@@ -1800,7 +1783,7 @@ describe('Managed workbench', () => {
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
     await screen.findByText(/3 active/);
     expect(readStart).not.toHaveBeenCalled();
-    expect(screen.queryByText('Earlier activity')).toBeNull();
+    expect(screen.getAllByText('start')).toHaveLength(1);
   });
 
   it('merges task SSE by attempt and item, replaces deltas, copies Markdown and resets a cursor gap', async () => {

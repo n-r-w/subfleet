@@ -46,10 +46,8 @@ type TasksQuery struct {
 type TaskQuery struct {
 	// ID is the task root identifier.
 	ID string
-	// Before optionally paginates timeline entries older than this cursor.
-	Before mo.Option[int64]
-	// Limit bounds the number of timeline entries returned.
-	Limit int
+	// Page selects a chronological window independently of task metadata.
+	Page TimelinePage
 }
 
 // TaskKind distinguishes a managed registration from observed work.
@@ -182,6 +180,10 @@ type TaskOutcome struct {
 
 // TaskActivity identifies one immutable fact and its originating session or workflow.
 type TaskActivity struct {
+	// ChildSettlement carries a direct child's terminal execution facts.
+	ChildSettlement mo.Option[ChildSettlement]
+	// ToolArgLinks groups granted paths by the original managed tool argument key.
+	ToolArgLinks map[string][]TranscriptFileLink
 	// FileLinks holds transcript file references extracted from this item.
 	FileLinks []TranscriptFileLink
 	// Action carries delegation action metadata when applicable.
@@ -232,6 +234,8 @@ type TaskSnapshot struct {
 	Workflows []TaskWorkflow
 	// Timeline holds the requested page of task activity entries.
 	Timeline []TaskActivity
-	// HasMore reports whether older timeline entries exist.
-	HasMore bool
+	// HasBefore reports whether older visible items exist.
+	HasBefore bool
+	// HasAfter reports whether newer visible items exist.
+	HasAfter bool
 }

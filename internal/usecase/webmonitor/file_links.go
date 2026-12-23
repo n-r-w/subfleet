@@ -10,6 +10,7 @@ import (
 	webcontroller "github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/fileref"
+	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
 // fileLinks resolves candidate file targets and issues origin-scoped grants for allowed paths.
@@ -33,39 +34,63 @@ func (s *Service) fileLinks(
 	return links
 }
 
-// taskActivity adapts a durable activity row and extracts file links for complete managed chat messages.
-func (s *Service) taskActivity(taskID string, row *ActivityRow) webcontroller.TaskActivity {
-	var targets []fileref.Target
-	// Only complete managed messages carry links. A fragment may not yet contain a full path.
-	if c, ok := row.Chat.Get(); ok && row.ManagedCWD != "" && !c.Delta {
-		switch {
-		case row.Kind == execution.InputSent || row.Kind == execution.TurnSteered:
-			targets = fileref.PlainTargets(c.Text)
-		case row.Kind == execution.EventKind(execution.Text) || row.Kind == execution.TurnFinished:
-			targets = fileref.MarkdownTargets(c.Text, false)
+// addTaskFileLinks issues grants for a visible emitted managed row after projection and selection.
+func (s *Service) addTaskFileLinks(taskID, cwd string, row *webcontroller.TaskActivity) {
+	c, ok := row.Chat.Get()
+	if !ok || row.Hidden || cwd == "" || c.Delta {
+		return
+	}
+	origin := webcontroller.FileOrigin{
+		Kind: webcontroller.FileOriginTask,
+		ID:   taskID,
+	}
+	switch {
+	case row.Kind == execution.InputSent || row.Kind == execution.TurnSteered:
+		row.FileLinks = s.fileLinks(fileref.PlainTargets(c.Text), origin, cwd)
+	case row.Kind == execution.EventKind(execution.Text) || row.Kind == execution.TurnFinished:
+		row.FileLinks = s.fileLinks(fileref.MarkdownTargets(c.Text, false), origin, cwd)
+	case row.Kind == execution.EventKind(execution.ToolCall) || row.Kind == execution.EventKind(execution.ToolResult):
+		// Use sanitized display arguments, never the tool output or diagnostics.
+		for key, value := range c.ToolArgs {
+			if links := s.fileLinks(
+				toolTargets(key, transcript.FormatToolArgument(value)),
+				origin,
+				cwd,
+			); len(
+				links,
+			) > 0 {
+				if row.ToolArgLinks == nil {
+					row.ToolArgLinks = make(map[string][]webcontroller.TranscriptFileLink)
+				}
+				row.ToolArgLinks[key] = links
+			}
 		}
 	}
+}
+
+// taskActivity adapts durable activity without issuing file grants.
+func taskActivity(row *ActivityRow) webcontroller.TaskActivity {
+	child, hasChild := row.ChildSettlement.Get()
 	return webcontroller.TaskActivity{
-		FileLinks: s.fileLinks(targets, webcontroller.FileOrigin{
-			Kind: webcontroller.FileOriginTask,
-			ID:   taskID,
-		}, row.ManagedCWD),
-		Action:       row.Action,
-		Seq:          row.Seq,
-		Chat:         row.Chat,
-		Cursor:       row.Cursor,
-		CreatedAt:    row.CreatedAt,
-		CompletedAt:  row.CompletedAt,
-		Kind:         row.Kind,
-		SessionID:    row.SessionID,
-		PromptNumber: row.PromptNumber,
-		Outcome:      row.Outcome,
-		StoppedBy:    row.StoppedBy,
-		Workflow:     row.Workflow,
-		WorkflowCall: mo.None[webcontroller.WorkflowCall](),
-		Subagent:     mo.None[webcontroller.TranscriptSubagentCall](),
-		Hidden:       false,
-		Update:       false,
+		FileLinks:       nil,
+		ToolArgLinks:    nil,
+		ChildSettlement: mo.TupleToOption(webcontroller.ChildSettlement(child), hasChild),
+		Action:          row.Action,
+		Seq:             row.Seq,
+		Chat:            row.Chat,
+		Cursor:          row.Cursor,
+		CreatedAt:       row.CreatedAt,
+		CompletedAt:     row.CompletedAt,
+		Kind:            row.Kind,
+		SessionID:       row.SessionID,
+		PromptNumber:    row.PromptNumber,
+		Outcome:         row.Outcome,
+		StoppedBy:       row.StoppedBy,
+		Workflow:        row.Workflow,
+		WorkflowCall:    mo.None[webcontroller.WorkflowCall](),
+		Subagent:        mo.None[webcontroller.TranscriptSubagentCall](),
+		Hidden:          false,
+		Update:          false,
 	}
 }
 

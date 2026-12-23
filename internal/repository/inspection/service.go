@@ -24,6 +24,7 @@ var (
 	_ status.SessionReader              = (*Service)(nil)
 	_ operator.SessionQueryRepository   = (*Service)(nil)
 	_ webmonitor.SessionQueryRepository = (*Service)(nil)
+	_ webmonitor.SessionReadSnapshot    = (*readSnapshot)(nil)
 )
 
 // New constructs an inspection repository on the daemon's SQLite reader.

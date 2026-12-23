@@ -42,6 +42,8 @@ func fileEntry(kind transcript.EntryKind, body string, args []transcript.ToolArg
 		ToolState:    "",
 		Text:         body,
 		Detail:       "",
+		Subject:      "",
+		SoleResult:   false,
 		Result:       "",
 		ToolArgs:     args,
 		Workflow:     mo.None[workflow.Event](),

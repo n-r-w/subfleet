@@ -34,6 +34,8 @@ type Request struct {
 	Task string `json:"task"`
 	// Project substitutes a project key resolved by the case from a previous response.
 	Project string `json:"project"`
+	// Token substitutes an opaque file grant returned by a previous response.
+	Token string `json:"token"`
 	// RawQuery supplies an unencoded query string when Query is nil.
 	RawQuery string `json:"raw_query"`
 	// Query supplies structured query parameters encoded over RawQuery when non-nil.
@@ -156,8 +158,11 @@ func (in Request) openWithClient(ctx context.Context, endpoint string, client *h
 	} else {
 		body.Write(in.Body)
 	}
-	path := strings.NewReplacer("{task}", url.PathEscape(in.Task), "{project}", url.PathEscape(in.Project)).
-		Replace(in.Path)
+	path := strings.NewReplacer(
+		"{task}", url.PathEscape(in.Task),
+		"{project}", url.PathEscape(in.Project),
+		"{token}", url.PathEscape(in.Token),
+	).Replace(in.Path)
 	req, err := http.NewRequestWithContext(ctx, in.Method, endpoint+path, &body)
 	if err != nil {
 		return nil, err

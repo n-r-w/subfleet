@@ -125,7 +125,8 @@ func testStreamCatchUp(t *testing.T, path, wantPath string) {
 
 	now := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
 	baseRec := SessionRecord{
-		Waiting: false,
+		TranscriptCursor: 0,
+		Waiting:          false,
 		View: makeSessionView(
 			"sf-live", "loc-live", "coder", "", execution.Running, 2, false,
 			mo.None[execution.Outcome](), mo.None[string](), mo.None[execution.FailureError](),

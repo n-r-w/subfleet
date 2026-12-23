@@ -122,8 +122,13 @@ func (s *Service) FindHistoryBoundary(ctx context.Context, id string, scope oper
 // ReadEventPage fully releases the SQLite result set before returning events to a network reader.
 func (s *Service) ReadEventPage(
 	ctx context.Context, query operator.EventQuery,
-) (_ []execution.HistoryEvent, err error) {
-	rows, err := s.reader.QueryContext(ctx, selectEvents, query.ID, query.After, query.Upper, query.Limit)
+) ([]execution.HistoryEvent, error) {
+	return readEventPage(ctx, s.reader, query)
+}
+
+// readEventPage decodes immutable event bodies using the supplied read view.
+func readEventPage(ctx context.Context, db dbtx, query operator.EventQuery) (_ []execution.HistoryEvent, err error) {
+	rows, err := db.QueryContext(ctx, selectEvents, query.ID, query.After, query.Upper, query.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("query history for %s: %w", query.ID, err)
 	}

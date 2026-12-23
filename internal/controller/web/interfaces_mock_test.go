@@ -473,18 +473,18 @@ func (m *MockMonitorUsecase) EXPECT() *MockMonitorUsecaseMockRecorder {
 }
 
 // GetSessionDetail mocks base method.
-func (m *MockMonitorUsecase) GetSessionDetail(ctx context.Context, sessionID string) (SessionDetailView, error) {
+func (m *MockMonitorUsecase) GetSessionDetail(ctx context.Context, query SessionQuery) (SessionDetailView, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetSessionDetail", ctx, sessionID)
+	ret := m.ctrl.Call(m, "GetSessionDetail", ctx, query)
 	ret0, _ := ret[0].(SessionDetailView)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetSessionDetail indicates an expected call of GetSessionDetail.
-func (mr *MockMonitorUsecaseMockRecorder) GetSessionDetail(ctx, sessionID any) *gomock.Call {
+func (mr *MockMonitorUsecaseMockRecorder) GetSessionDetail(ctx, query any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSessionDetail", reflect.TypeOf((*MockMonitorUsecase)(nil).GetSessionDetail), ctx, sessionID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSessionDetail", reflect.TypeOf((*MockMonitorUsecase)(nil).GetSessionDetail), ctx, query)
 }
 
 // GetTask mocks base method.

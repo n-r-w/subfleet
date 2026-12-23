@@ -59,6 +59,14 @@ func (s *Service) BeginCall(
 				return writeErr
 			}
 		}
+		if call.Tool == delegation.Stop {
+			// Stop identifies a session, not a new accepted attempt or tool effect.
+			const bind = `UPDATE managed_calls SET target_id=(
+ SELECT session_id FROM call_targets WHERE call_id=? AND ordinal=0) WHERE id=?`
+			if _, writeErr := tx.ExecContext(ctx, bind, id, id); writeErr != nil {
+				return writeErr
+			}
+		}
 		return activity.Call(ctx, tx, id, execution.EventKind(execution.ToolCall), "")
 	})
 	return origin, err

@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"time"
 
@@ -73,9 +72,9 @@ func (s *Service) ListOutcomeRows(ctx context.Context) (_ []webmonitor.OutcomeRo
 }
 
 // taskSessions loads all sessions belonging to the task rooted at id in creation order.
-func taskSessions(ctx context.Context, tx *sql.Tx, id string) (_ []webmonitor.SessionRecord, err error) {
-	const query = `WITH RECURSIVE ` + rootSessionsAllCTE + `
- SELECT ` + webSessionBaseColumns + `, 0, 1` + webSessionLaunchColumns + viewrow.CurrentResult + `
+func taskSessions(ctx context.Context, tx dbtx, id string) (_ []webmonitor.SessionRecord, err error) {
+	query := `WITH RECURSIVE ` + rootSessionsAllCTE + `
+ SELECT ` + webSessionBaseColumns() + `, 0, 1` + webSessionLaunchColumns + viewrow.CurrentResult + `
  JOIN roots rt ON rt.session_id=s.id
  JOIN orchestrators so ON so.id=s.orchestrator_id
  WHERE rt.root_orchestrator_id=? ORDER BY s.rowid`
@@ -95,14 +94,9 @@ func taskSessions(ctx context.Context, tx *sql.Tx, id string) (_ []webmonitor.Se
 	return sessions, rows.Err()
 }
 
-// Read observed delegation and workflow milestones only. Detailed session
-// transcripts stay on the session endpoint, including all intermediate output.
-func taskTimeline(
-	ctx context.Context,
-	tx *sql.Tx,
-	q webmonitor.TaskRead,
-) (webmonitor.ActivityPage, error) {
-	return taskSlice(ctx, tx, q.ID, q.Before.OrElse(math.MaxInt64), q.Limit, false)
+// ReadTaskBatch reads snapshot activity without replaying individual journal phases.
+func (s *readSnapshot) ReadTaskBatch(ctx context.Context, batch webmonitor.TaskBatch) (webmonitor.ActivityPage, error) {
+	return taskSlice(ctx, s.tx, batch, false)
 }
 
 // ReadTaskActivity drains committed facts after a task-local high-water mark.
@@ -132,20 +126,24 @@ func (s *Service) ReadTaskActivity(
 	if err = tx.QueryRowContext(ctx, check, id, after).Scan(&valid); err != nil || !valid {
 		return webmonitor.ActivityPage{}, !valid, err
 	}
-	page, err := taskSlice(ctx, tx, id, after, limit, true)
+	page, err := taskSlice(ctx, tx, webmonitor.TaskBatch{
+		ID:        id,
+		Boundary:  after,
+		Limit:     limit,
+		Direction: webmonitor.Forward,
+		Evidence:  nil,
+	}, true)
 	return page, false, err
 }
 
 // taskSlice reads one bounded page of task activity before or after boundary and enriches verified delegation actions.
 func taskSlice(
 	ctx context.Context,
-	tx *sql.Tx,
-	id string,
-	boundary int64,
-	limit int,
-	forward bool,
+	tx dbtx,
+	batch webmonitor.TaskBatch,
+	streamPhases bool,
 ) (_ webmonitor.ActivityPage, err error) {
-	const query = `SELECT a.cursor,a.session_id,a.seq,coalesce(x.prompt_number,a.prompt_number),
+	query := `SELECT a.cursor,a.session_id,a.seq,coalesce(x.prompt_number,a.prompt_number),
  coalesce(a.phase,m.kind,x.kind,'` + string(execution.WorkflowEvent) + `'),coalesce(x.created_at_ms,a.created_at_ms),
  coalesce(started_act.created_at_ms,call_start.created_at_ms),
  ` + "coalesce(m.outcome," + settlementOutcome + `),
@@ -164,9 +162,12 @@ func taskSlice(
  coalesce(m.tool_id,''),coalesce(m.tool_subject,CASE WHEN m.tool_args IS NULL THEN started.tool_subject END,''),
  coalesce(m.tool_args,started.tool_args),coalesce(m.tool_failed,0),
  m.interrupted_answer_id,coalesce(m.tool_server,started.tool_server,''),coalesce(m.tool_output,''),
+ ` + childSettlementColumns + `,
  ` + eventrow.Columns + `
  FROM session_activity a
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
+ LEFT JOIN sessions cs ON cs.id=a.session_id AND cs.orchestrator_id=a.task_id
+ ` + childSettlementResult + `
  LEFT JOIN workflow_events e ON e.run_id=a.run_id AND e.revision=a.revision
  LEFT JOIN managed_events m ON m.id=a.managed_event` + nativeStartJoin + `
  LEFT JOIN session_activity started_act ON started_act.managed_event=started.id
@@ -179,18 +180,20 @@ func taskSlice(
  LEFT JOIN managed_messages msg ON msg.owner=g.owner AND msg.id=g.message_id
  LEFT JOIN managed_calls t ON t.id=a.call_id
  LEFT JOIN session_activity call_start ON call_start.call_id=a.call_id AND call_start.phase='tool_call'
- AND a.phase='tool_result' AND t.tool NOT IN ` + verifiedTools + `
+ AND a.phase='tool_result' AND t.tool NOT IN ` + verifiedToolsSQL() + `
  LEFT JOIN session_activity eff ON ` + workflowEffectPosition + ` AND eff.phase='tool_effect'
  LEFT JOIN managed_calls w ON w.id=eff.call_id AND w.target_id=a.run_id AND w.owner=a.task_id
  WHERE a.task_id=? AND (
- (a.call_id IS NOT NULL AND t.tool IN ` + verifiedTools + ` AND (? OR a.phase='tool_call'))
- OR (a.call_id IS NOT NULL AND t.tool NOT IN ` + verifiedTools + `
+ (a.call_id IS NOT NULL AND t.caller_session IS NULL AND t.tool IN ` + verifiedToolsSQL() + `
+ AND (? OR a.phase='tool_call'))
+ OR (a.call_id IS NOT NULL AND t.caller_session IS NULL AND t.tool NOT IN ` + verifiedToolsSQL() + `
  AND a.phase='tool_result'
  AND a.diagnostic IS NOT NULL AND a.diagnostic!='' AND NOT EXISTS (
  SELECT 1 FROM session_activity effect WHERE effect.call_id=a.call_id AND effect.phase='tool_effect'))
- OR m.id IS NOT NULL OR a.run_id IS NOT NULL OR x.kind IN ` + settlementKinds + `
- OR (x.kind IN ('` + string(execution.SessionCreated) + `','` + string(execution.TurnAccepted) + `',
- '` + string(execution.TurnSteered) + `') AND NOT EXISTS (
+ OR m.id IS NOT NULL OR (a.run_id IS NOT NULL AND a.session_id IS NULL)
+ OR (cs.id IS NOT NULL AND x.kind IN ` + settlementKinds + `)
+ OR (cs.id IS NOT NULL AND x.kind IN ('` + string(execution.SessionCreated) + `',
+ '` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `') AND NOT EXISTS (
  SELECT 1 FROM managed_calls c JOIN execution_attempts p
  ON p.session_id=c.target_id AND p.attempt_id=c.target_attempt
  WHERE c.target_id=x.session_id AND (p.evidence_seq=x.seq
@@ -199,10 +202,10 @@ func taskSlice(
 	const previous = " AND a.cursor<? ORDER BY a.cursor DESC LIMIT ?"
 	const following = " AND a.cursor>? ORDER BY a.cursor LIMIT ?"
 	order := previous
-	if forward {
+	if batch.Direction == webmonitor.Forward {
 		order = following
 	}
-	rows, err := tx.QueryContext(ctx, query+order, id, forward, boundary, limit+1)
+	rows, err := tx.QueryContext(ctx, query+order, batch.ID, streamPhases, batch.Boundary, batch.Limit+1)
 	if err != nil {
 		return webmonitor.ActivityPage{}, fmt.Errorf("query task timeline: %w", err)
 	}
@@ -210,73 +213,92 @@ func taskSlice(
 	var timeline []webmonitor.ActivityRow
 	more := false
 	for rows.Next() {
-		if len(timeline) == limit {
+		if len(timeline) == batch.Limit {
 			more = true
 			break
 		}
-		var item webmonitor.ActivityRow
-		var fact chat.Item
-		var images, toolArgs []byte
-		var eventID mo.Option[int64]
-		var ms int64
-		var startedMS sql.NullInt64
-		event, scanErr := eventrow.Scan(
-			rows,
-			&item.Cursor,
-			&item.SessionID, &item.Seq,
-			&item.PromptNumber,
-			&item.Kind,
-			&ms, &startedMS,
-			&item.Outcome, &item.StoppedBy,
-			&eventID, &item.ManagedCWD,
-			&fact.AttemptID,
-			&fact.ID,
-			&item.AttemptID,
-			&fact.Text, &fact.MessageID, &images,
-			&fact.Delivery,
-			&fact.Delta,
-			&fact.CallID,
-			&fact.Tool,
-			&fact.TargetID,
-			&fact.Diagnostic, &fact.ToolID, &fact.ToolSubject, &toolArgs, &fact.ToolFailed, &fact.InterruptedAnswerID,
-			&fact.ToolServer, &fact.ToolOutput,
-		)
+		item, scanErr := scanTaskActivity(rows)
 		if scanErr != nil {
-			return webmonitor.ActivityPage{}, fmt.Errorf("scan task activity: %w", scanErr)
+			return webmonitor.ActivityPage{}, scanErr
 		}
-		item.CreatedAt, item.CompletedAt = taskActivityTiming(ms, startedMS)
-		item.Workflow = event
-		if len(images) > 0 {
-			if decodeErr := json.Unmarshal(images, &fact.Images); decodeErr != nil {
-				return webmonitor.ActivityPage{}, decodeErr
-			}
-		}
-		if len(toolArgs) > 0 {
-			if decodeErr := json.Unmarshal(toolArgs, &fact.ToolArgs, jsonopts.PreserveNumbers()); decodeErr != nil {
-				return webmonitor.ActivityPage{}, decodeErr
-			}
-		}
-		if fact.AttemptID != 0 {
-			item.AttemptID = fact.AttemptID
-		}
-		item.Chat = mo.TupleToOption(fact, eventID.IsSome() || fact.CallID != "")
 		timeline = append(timeline, item)
 	}
-	if !forward {
+	if batch.Direction == webmonitor.Backward {
 		slices.Reverse(timeline)
 	}
 	if readErr := errors.Join(rows.Err(), rows.Close()); readErr != nil {
 		return webmonitor.ActivityPage{}, readErr
 	}
-	if actionErr := projectActions(ctx, tx, timeline, forward); actionErr != nil {
+	if actionErr := projectActions(ctx, tx, timeline, streamPhases); actionErr != nil {
 		return webmonitor.ActivityPage{}, actionErr
 	}
-	attempts, err := taskAttemptEvidence(ctx, tx, id, timeline)
+	attempts, err := taskAttemptEvidence(ctx, tx, batch.ID, timeline, batch.Evidence)
 	return webmonitor.ActivityPage{
 		Rows:     timeline,
 		Attempts: attempts,
 		More:     more,
 	}, err
+}
+
+// scanTaskActivity decodes one fact without changing its position in the task stream.
+func scanTaskActivity(rows *sql.Rows) (webmonitor.ActivityRow, error) {
+	var item webmonitor.ActivityRow
+	var fact chat.Item
+	var settlement childSettlementRow
+	var images, toolArgs []byte
+	var eventID mo.Option[int64]
+	var ms int64
+	var startedMS sql.NullInt64
+	event, scanErr := eventrow.Scan(
+		rows,
+		&item.Cursor,
+		&item.SessionID, &item.Seq,
+		&item.PromptNumber,
+		&item.Kind,
+		&ms, &startedMS,
+		&item.Outcome, &item.StoppedBy,
+		&eventID, &item.ManagedCWD,
+		&fact.AttemptID,
+		&fact.ID,
+		&item.AttemptID,
+		&fact.Text, &fact.MessageID, &images,
+		&fact.Delivery,
+		&fact.Delta,
+		&fact.CallID,
+		&fact.Tool,
+		&fact.TargetID,
+		&fact.Diagnostic, &fact.ToolID, &fact.ToolSubject, &toolArgs, &fact.ToolFailed, &fact.InterruptedAnswerID,
+		&fact.ToolServer, &fact.ToolOutput,
+		&settlement.ID, &settlement.Agent, &settlement.Description, &settlement.Prompt,
+		&settlement.Outcome, &settlement.Payload, &settlement.Response,
+	)
+	if scanErr != nil {
+		return webmonitor.ActivityRow{}, fmt.Errorf("scan task activity: %w", scanErr)
+	}
+	item.CreatedAt, item.CompletedAt = taskActivityTiming(ms, startedMS)
+	item.Workflow = event
+	if settlement.ID.IsSome() && settlement.Payload != nil {
+		value, decodeErr := decodeChildSettlement(&settlement)
+		if decodeErr != nil {
+			return webmonitor.ActivityRow{}, decodeErr
+		}
+		item.ChildSettlement = mo.Some(value)
+	}
+	if len(images) > 0 {
+		if decodeErr := json.Unmarshal(images, &fact.Images); decodeErr != nil {
+			return webmonitor.ActivityRow{}, decodeErr
+		}
+	}
+	if len(toolArgs) > 0 {
+		if decodeErr := json.Unmarshal(toolArgs, &fact.ToolArgs, jsonopts.PreserveNumbers()); decodeErr != nil {
+			return webmonitor.ActivityRow{}, decodeErr
+		}
+	}
+	if fact.AttemptID != 0 {
+		item.AttemptID = fact.AttemptID
+	}
+	item.Chat = mo.TupleToOption(fact, eventID.IsSome() || fact.CallID != "")
+	return item, nil
 }
 
 // taskActivityTiming returns an interval only for a result with an observed call start.

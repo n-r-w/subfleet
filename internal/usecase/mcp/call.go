@@ -35,7 +35,7 @@ func (s *Service) beginCall(
 	ctx context.Context, actor *delegation.Identity, binding mo.Option[delegation.ManagedBinding], call Invocation,
 ) (SessionCall, error) {
 	b, bound := binding.Get()
-	if !bound && call.Tool != delegation.Start && call.Tool != delegation.Send && call.Tool != delegation.Wait {
+	if !bound && !delegation.IsVerifiedTool(call.Tool) {
 		return SessionCall{}, nil
 	}
 	if bound {

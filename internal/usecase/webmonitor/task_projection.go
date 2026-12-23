@@ -161,10 +161,7 @@ func distinctDiagnostic(item *chat.Item, diagnostic string) bool {
 }
 
 // projectTaskPage is the common visibility owner for snapshot, pagination, and live delivery.
-func (s *Service) projectTaskPage(
-	task string,
-	page ActivityPage,
-) (rows []web.TaskActivity, attempts map[int64]attemptProjection) {
+func projectTaskPage(page ActivityPage) (rows []web.TaskActivity, attempts map[int64]attemptProjection) {
 	attempts = make(map[int64]attemptProjection, len(page.Attempts))
 	for id, evidence := range page.Attempts {
 		attempts[id] = projectAttempt(evidence)
@@ -172,7 +169,7 @@ func (s *Service) projectTaskPage(
 	rows = make([]web.TaskActivity, 0, len(page.Rows))
 	for i := range page.Rows {
 		row := &page.Rows[i]
-		item := s.taskActivity(task, row)
+		item := taskActivity(row)
 		attempt := attempts[row.AttemptID]
 		applyTaskProjection(&item, attempt)
 		rows = append(rows, item)

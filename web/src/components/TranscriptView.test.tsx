@@ -217,6 +217,7 @@ it('folds verified and native waits together and restores their saved overrides'
 function waitHistoryRow(action: Action) {
   return {
     cursor: action.invoked,
+    slot: 0,
     action,
     seq: 1,
     prompt_number: 1,
@@ -475,6 +476,7 @@ it('ticks pending transcript entries and freezes at the recorded completion', ()
     const history = [
       {
         cursor: 9,
+        slot: 0,
         seq: 9,
         prompt_number: 0,
         kind: 'turn_finished',

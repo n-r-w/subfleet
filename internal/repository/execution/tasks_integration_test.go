@@ -203,28 +203,32 @@ func TestTaskBrowsing(t *testing.T) {
 
 	// Act on direct links outside this page and fetch older entries using an exclusive cursor.
 	selected := web.TaskQuery{
-		ID:     "orch-1",
-		Limit:  2,
-		Before: mo.None[int64](),
+		ID: "orch-1",
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  2,
+		},
 	}
 	snapshot, err := monitor.GetTask(ctx, selected)
 	// Assert repeated registrations and local IDs do not merge sessions. A later suspension is not an outcome.
 	require.NoError(t, err)
 	require.Len(t, snapshot.Sessions, 3)
 	require.Len(t, snapshot.Timeline, 2)
-	require.True(t, snapshot.HasMore)
+	require.True(t, snapshot.HasBefore)
 	require.Greater(t, snapshot.Cursor, snapshot.Timeline[1].Cursor)
 	require.Equal(t, execution.Failed, snapshot.Timeline[0].Outcome.MustGet())
 	require.Equal(t, execution.Completed, snapshot.Timeline[1].Outcome.MustGet())
 
 	// Act by fetching earlier activity from the same direct link.
-	selected.Before = mo.Some(snapshot.Timeline[0].Cursor)
+	selected.Page.Before = mo.Some(snapshot.Timeline[0].Cursor)
 	earlier, err := monitor.GetTask(ctx, selected)
 	// Assert the page excludes the boundary without moving the snapshot cursor.
 	require.NoError(t, err)
-	require.Len(t, earlier.Timeline, 2)
-	require.Equal(t, "one", earlier.Timeline[0].SessionID.MustGet())
-	require.Equal(t, "two", earlier.Timeline[1].SessionID.MustGet())
+	require.Len(t, earlier.Timeline, 1)
+	require.Equal(t, "parent", earlier.Timeline[0].SessionID.MustGet())
+	require.True(t, earlier.HasAfter)
+	require.False(t, earlier.HasBefore)
 	require.Equal(t, snapshot.Cursor, earlier.Cursor)
 
 	// Arrange a matching write fault for one nested session.
@@ -267,15 +271,22 @@ func TestTaskBrowsing(t *testing.T) {
  INSERT INTO session_activity(task_id,caller_id,session_id,seq) VALUES ('orch-1','orch-1','parent',6);
  UPDATE sessions SET last_event_seq=6 WHERE id='parent'`)
 	require.NoError(t, err)
-	detail, err := monitor.GetSessionDetail(ctx, "parent")
+	detail, err := monitor.GetSessionDetail(ctx, web.SessionQuery{
+		ID: "parent",
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  50,
+		},
+	})
 	// Assert the obsolete column is gone, old tools remain generic, and canonical identity drives new cards.
 	require.NoError(t, err)
 	var legacyColumns int
 	require.NoError(t, db.QueryRowContext(ctx,
 		`SELECT count(*) FROM pragma_table_info('sessions') WHERE name='legacy_tool_seq'`).Scan(&legacyColumns))
 	require.Zero(t, legacyColumns)
-	require.True(t, detail.Entries[len(detail.Entries)-2].Subagent.IsNone())
-	require.True(t, detail.Entries[len(detail.Entries)-1].Subagent.IsSome())
+	require.True(t, detail.History[len(detail.History)-2].Entry.MustGet().Subagent.IsNone())
+	require.True(t, detail.History[len(detail.History)-1].Entry.MustGet().Subagent.IsSome())
 	require.Equal(t, detail.Cursor, detail.History[len(detail.History)-1].Cursor)
 
 	// Arrange rejected, stopped-before-acceptance and unconfirmed steering candidates after completion.
@@ -289,10 +300,17 @@ func TestTaskBrowsing(t *testing.T) {
 	require.NoError(t, err)
 
 	// Act through the task, selected session and outcome summary for the same committed facts.
-	selected.Before, selected.Limit = mo.None[int64](), 4
+	selected.Page.Before, selected.Page.Limit = mo.None[int64](), 4
 	settled, err := monitor.GetTask(ctx, selected)
 	require.NoError(t, err)
-	detail, err = monitor.GetSessionDetail(ctx, "parent")
+	detail, err = monitor.GetSessionDetail(ctx, web.SessionQuery{
+		ID: "parent",
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  50,
+		},
+	})
 	require.NoError(t, err)
 	marks, err = monitor.ListTaskOutcomes(ctx)
 	require.NoError(t, err)
@@ -314,7 +332,12 @@ func TestTaskBrowsing(t *testing.T) {
 				matches++
 			}
 		}
-		require.Equal(t, 1, matches)
+		if outcome == execution.Completed {
+			// The successful answer was already observed; its outcome-only marker belongs to the root view.
+			require.Zero(t, matches)
+		} else {
+			require.Equal(t, 1, matches)
+		}
 	}
 	require.Equal(t, mo.Some("user"), settled.Timeline[2].StoppedBy)
 	require.Len(t, marks, 1)
@@ -322,7 +345,7 @@ func TestTaskBrowsing(t *testing.T) {
 	require.Equal(t, mo.Some(marks[0].Cursor), marks[0].FailureCursor)
 
 	// Act by opening the historical run directly.
-	selected.ID, selected.Before = "old", mo.None[int64]()
+	selected.ID, selected.Page.Before = "old", mo.None[int64]()
 	history, err := monitor.GetTask(ctx, selected)
 	// Assert its own activity is available without merging a matching path.
 	require.NoError(t, err)
@@ -402,7 +425,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	client, err := operator.NewClientWithResponses(server.URL)
 	require.NoError(t, err)
 	readSession := func() *operator.SessionDetailResponse {
-		response, readErr := client.GetSessionDetailWithResponse(ctx, parent.ID)
+		response, readErr := client.GetSessionDetailWithResponse(ctx, parent.ID, nil)
 		require.NoError(t, readErr)
 		require.NotNil(t, response.JSON200, string(response.Body))
 		return response.JSON200
@@ -410,9 +433,12 @@ func TestNestedWaitHistory(t *testing.T) {
 	repo := store.New(db, nil)
 	tools := mcp.New(nil, identity, status.New(reader, repo, source, nil, time.Now), nil, nil, repo, source)
 	query := web.TaskQuery{
-		ID:     "orch-1",
-		Limit:  20,
-		Before: mo.None[int64](),
+		ID: "orch-1",
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  20,
+		},
 	}
 	initial, err := monitor.GetTask(ctx, query)
 	require.NoError(t, err)
@@ -423,6 +449,13 @@ func TestNestedWaitHistory(t *testing.T) {
 	})
 	require.NoError(t, err)
 	defer stream.Close()
+	callerStream, err := monitor.OpenStream(ctx, web.StreamRequest{
+		TaskID:    mo.None[string](),
+		SessionID: mo.Some(parent.ID),
+		AfterSeq:  3,
+	})
+	require.NoError(t, err)
+	defer callerStream.Close()
 
 	// Act while the actual wait is in progress, before the observation returns.
 	req := mcpcontroller.WaitRequest{
@@ -432,16 +465,27 @@ func TestNestedWaitHistory(t *testing.T) {
 	var observed bool
 	result, err := tools.WaitSubagents(ctx, creds, req, func(_ context.Context, _ mcpcontroller.WaitProgress) {
 		observed = true
+		pending := nextSessionPatch(t, ctx, callerStream)
+		require.Len(t, pending.Actions, 1)
+		require.True(t, pending.Actions[0].Action.Returned.IsNone())
+		require.False(t, pending.Actions[0].Action.Targets[1].Inactive)
 		// Act by admitting a steer while the same accepted caller is waiting.
 		steer := parent.Admit()
 		require.NoError(t, store.New(db, nil).AdmitAttempt(ctx, steer, 2, mo.None[string]()))
-		active, e := monitor.GetSessionDetail(ctx, parent.ID)
+		active, e := monitor.GetSessionDetail(ctx, web.SessionQuery{
+			ID: parent.ID,
+			Page: web.TimelinePage{
+				Before: mo.None[int64](),
+				After:  mo.None[int64](),
+				Limit:  50,
+			},
+		})
 		// Assert a similarly named native tool remains a diagnostic, not another action.
 		require.NoError(t, e)
 		require.True(t, active.Session.Summary.Waiting)
-		require.Len(t, active.Entries, 3)
-		require.True(t, active.Entries[2].Subagent.IsNone())
-		require.Equal(t, "unrelated", active.Entries[2].Detail)
+		require.Equal(t, mo.Some(int64(1)), active.ActiveTurn)
+		require.True(t, active.History[2].Entry.MustGet().Subagent.IsNone())
+		require.Equal(t, "unrelated", active.History[2].Entry.MustGet().Detail)
 		require.Len(t, active.History, 4)
 		require.True(t, active.History[3].Action.MustGet().Action.Returned.IsNone())
 		// Act by refusing the candidate, leaving the accepted prompt unchanged.
@@ -453,6 +497,7 @@ func TestNestedWaitHistory(t *testing.T) {
 		current := readSession()
 		// Assert the wait survives admission and refusal, including a fresh reader.
 		require.True(t, current.Session.Waiting)
+		require.Equal(t, new(int64(1)), current.ActiveTurn)
 		require.Nil(t, current.History[3].Action.Returned)
 		task, readErr := client.GetTaskWithResponse(ctx, query.ID, &operator.GetTaskParams{})
 		require.NoError(t, readErr)
@@ -467,43 +512,47 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.Equal(t, "first answer", result.Results[0].WaitResponse().MustGet())
 	require.EqualValues(t, 2, result.Results[0].Version.AttemptID)
 
-	var updates []web.TaskActivity
-	readUpdates := func(count int) {
-		t.Helper()
-		// Bound only the stream drain, not setup or the later observer cancellation.
-		drain, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		for len(updates) < count {
-			event, e := stream.ReadNext(drain)
-			require.NoError(t, e)
-			if a, ok := event.Activity.Get(); ok {
-				updates = append(updates, a)
-			}
-		}
+	first := nextSessionPatch(t, ctx, callerStream)
+	require.Len(t, first.Actions, 1)
+	if first.Actions[0].Action.Returned.IsNone() {
+		first = nextSessionPatch(t, ctx, callerStream)
 	}
-	readUpdates(2)
+	require.Len(t, first.Actions, 1)
+	action := first.Actions[0].Action
+	require.True(t, action.Returned.IsSome())
+
 	// Act with an expired observation; a later target change must not rewrite either return.
 	req.Timeout = mo.Some(time.Nanosecond)
 	result, err = tools.WaitSubagents(ctx, creds, req, nil)
 	require.NoError(t, err)
 	require.True(t, result.TimedOut)
 	require.Equal(t, []string{"sf-1"}, result.InactiveLocalIDs)
-	_, err = writer.ExecContext(ctx, `UPDATE sessions SET outcome=NULL,status='running' WHERE id='done'`)
+	_, err = writer.ExecContext(ctx, `UPDATE sessions SET outcome=NULL,status='running' WHERE id='done';
+ INSERT INTO managed_calls(id,owner,epoch,tool) VALUES('root-marker','orch-1',0,'workflow_exit');
+ INSERT INTO session_activity(task_id,call_id,phase,created_at_ms,diagnostic)
+ VALUES('orch-1','root-marker','tool_result',10,'root marker')`)
 	require.NoError(t, err)
-	readUpdates(4)
-	// Assert live updates share invocation identity and replay into one row per call.
-	for i := range updates {
-		require.Greater(t, updates[i].Cursor, initial.Cursor)
-		require.Equal(t, updates[i-i%2].Cursor, updates[i].Action.MustGet().Invoked)
-		require.Equal(t, i%2 == 1, updates[i].Action.MustGet().Returned.IsSome())
+	source.CallCommitted("orch-1")
+
+	// Assert the root stream contains no nested wait phase before the committed marker.
+	drain, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		event, e := stream.ReadNext(drain)
+		require.NoError(t, e)
+		if row, ok := event.Activity.Get(); ok {
+			require.True(t, row.Action.IsNone())
+			require.Equal(t, "root-marker", row.Chat.MustGet().CallID)
+			break
+		}
 	}
 	reloaded := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "")
 	after, err := reloaded.GetTask(ctx, query)
 	require.NoError(t, err)
 	require.Equal(t, 3, after.Task.ActiveCount)
-	require.Len(t, after.Timeline, 4)
-	require.Equal(t, updates[3].Cursor, after.Cursor)
-	action := after.Timeline[2].Action.MustGet()
+	for _, row := range after.Timeline {
+		require.True(t, row.Action.IsNone())
+	}
 	require.Equal(t, parent.ID, action.CallerSessionID.MustGet())
 	require.Equal(t, parent.Version.AttemptID, action.CallerAttempt.MustGet())
 	require.Len(t, action.Targets, 2)
@@ -512,14 +561,14 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.Equal(t, "done", action.Targets[1].SessionID.MustGet())
 	require.Equal(t, execution.Completed, action.Targets[1].Outcome.MustGet())
 	require.EqualValues(t, 1, action.Targets[1].Attempt.MustGet())
-	require.EqualValues(t, 1, after.Timeline[3].Action.MustGet().CallerAttempt.MustGet())
-	require.True(t, after.Timeline[3].Action.MustGet().TimedOut.MustGet())
-	require.True(t, after.Timeline[3].Action.MustGet().Targets[1].Inactive)
-	require.False(t, after.Timeline[3].Action.MustGet().Targets[0].Inactive)
-	// Assert streaming from before return masks inactive targets on the invocation, even after the journal is complete.
-	require.False(t, updates[2].Action.MustGet().Targets[1].Inactive)
-	require.True(t, updates[3].Action.MustGet().Targets[1].Inactive)
-	detail, err := reloaded.GetSessionDetail(ctx, parent.ID)
+	detail, err := reloaded.GetSessionDetail(ctx, web.SessionQuery{
+		ID: parent.ID,
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  50,
+		},
+	})
 	require.NoError(t, err)
 	require.False(t, detail.Session.Summary.Waiting)
 	require.Equal(t, after.Cursor, detail.Cursor)
@@ -533,7 +582,8 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.Equal(t, detail.Cursor, snapshot.Cursor)
 	require.Equal(t, detail.LastEventSeq, snapshot.LastEventSeq)
 	require.Len(t, snapshot.History, 5)
-	require.Equal(t, new(0), snapshot.History[0].EntryIndex)
+	require.NotNil(t, snapshot.History[0].Entry)
+	require.Zero(t, snapshot.History[0].Slot)
 	partial := snapshot.History[3].Action
 	require.Equal(t, action.ID, partial.Id)
 	require.Equal(t, parent.ID, *partial.CallerSessionId)
@@ -545,7 +595,9 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.Equal(t, new(true), snapshot.History[4].Action.Targets[1].Inactive)
 	require.Nil(t, snapshot.History[4].Action.Canceled)
 	require.Nil(t, snapshot.History[4].Outcome)
-	require.True(t, after.Timeline[3].Outcome.IsNone())
+	for _, item := range after.Timeline {
+		require.True(t, item.Outcome.IsNone())
+	}
 	marks, err := reloaded.ListTaskOutcomes(ctx)
 	require.NoError(t, err)
 	require.Empty(t, marks)
@@ -563,25 +615,38 @@ func TestNestedWaitHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, task.JSON200)
 
-	// Assert the historical wait still has its original answer and Workbench never includes answer bodies.
+	// Assert the historical wait still has its original answer and stays absent from the root timeline.
 	require.Equal(t, new("first answer"), later.History[3].Action.Targets[1].Response)
-	require.Equal(t, partial.Id, task.JSON200.Timeline[2].Action.Id)
-	require.Nil(t, task.JSON200.Timeline[2].Action.Targets[1].Response)
-	require.Equal(t, new(true), task.JSON200.Timeline[3].Action.Targets[1].Inactive)
+	require.Equal(t, new(true), later.History[4].Action.Targets[1].Inactive)
+	for _, row := range task.JSON200.Timeline {
+		require.Nil(t, row.Action)
+	}
+
+	// Wait for the owner's snapshot to publish a particular completed invocation.
+	readReturn := func(local string) delegation.Action {
+		t.Helper()
+		for {
+			patch := nextSessionPatch(t, drain, callerStream)
+			for i := range patch.Actions {
+				call := &patch.Actions[i].Action
+				if call.Returned.IsSome() && len(call.Targets) == 1 && call.Targets[0].LocalID == local {
+					return *call
+				}
+			}
+		}
+	}
 
 	// Act with a verified but invalid target after draining the stream.
 	req.LocalIDs, req.Timeout = []string{"sf-999"}, mo.Some(time.Second)
 	_, err = tools.WaitSubagents(ctx, creds, req, nil)
 	require.Error(t, err)
-	readUpdates(6)
-	// Assert the live return preserves the original error without inventing a timeout or target.
-	rejected := updates[5].Action.MustGet()
+	// Assert the owner's live return preserves the original error without inventing a timeout or target.
+	rejected := readReturn("sf-999")
 	require.Equal(t, err.Error(), rejected.Diagnostic.MustGet())
 	require.True(t, rejected.TimedOut.IsNone())
 	require.False(t, rejected.Canceled)
 	require.True(t, rejected.Targets[0].SessionID.IsNone())
-	require.Equal(t, updates[4].Cursor, rejected.Invoked)
-	require.Equal(t, updates[5].Cursor, rejected.Returned.MustGet())
+	require.Greater(t, rejected.Returned.MustGet(), rejected.Invoked)
 	invalid := readSession().History[5].Action
 	require.Equal(t, err.Error(), *invalid.Diagnostic)
 	require.Nil(t, invalid.Canceled)
@@ -592,12 +657,15 @@ func TestNestedWaitHistory(t *testing.T) {
 	canceled, stop := context.WithCancel(ctx)
 	defer stop()
 	req.LocalIDs = []string{"sf-2"}
+	var pending *operator.WebAction
 	_, err = tools.WaitSubagents(
 		canceled,
 		creds,
 		req,
 		func(_ context.Context, _ mcpcontroller.WaitProgress) {
-			require.True(t, readSession().Session.Waiting)
+			current := readSession()
+			require.True(t, current.Session.Waiting)
+			pending = current.History[len(current.History)-1].Action
 			// Act by accepting another prompt before the old wait returns.
 			_, e := writer.ExecContext(ctx, `UPDATE sessions SET attempt_id=3,prompt_number=2 WHERE id='sf-1';
  INSERT INTO execution_attempts(session_id,attempt_id,prompt_number,phase) VALUES('sf-1',3,2,'acknowledged')`)
@@ -608,14 +676,13 @@ func TestNestedWaitHistory(t *testing.T) {
 		},
 	)
 	require.ErrorIs(t, err, context.Canceled)
-	readUpdates(8)
-	// Assert forward projection hides cancellation until the return cursor.
-	pending := updates[6].Action.MustGet()
-	interrupted := updates[7].Action.MustGet()
-	require.Equal(t, pending.ID, interrupted.ID)
-	require.True(t, pending.Returned.IsNone())
-	require.False(t, pending.Canceled)
-	require.Equal(t, updates[7].Cursor, interrupted.Returned.MustGet())
+	// Assert cancellation is absent at admission and visible in the owner's settled stream.
+	interrupted := readReturn("sf-2")
+	require.NotNil(t, pending)
+	require.Equal(t, pending.Id, interrupted.ID)
+	require.Nil(t, pending.Returned)
+	require.Nil(t, pending.Canceled)
+	require.Greater(t, interrupted.Returned.MustGet(), interrupted.Invoked)
 	require.True(t, interrupted.Canceled)
 	require.True(t, interrupted.Diagnostic.IsNone())
 	require.True(t, interrupted.TimedOut.IsNone())

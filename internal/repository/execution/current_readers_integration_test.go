@@ -154,9 +154,12 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 
 	// Act by reloading the verified wait without the live fault.
 	task, err := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "").GetTask(ctx, web.TaskQuery{
-		ID:     call.Owner,
-		Limit:  1,
-		Before: mo.None[int64](),
+		ID: call.Owner,
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  1,
+		},
 	})
 	// Assert the recorded target retains the same outcome, owner and diagnostic.
 	require.NoError(t, err)
@@ -255,7 +258,14 @@ func TestFollowupWriteFault(t *testing.T) {
 	assert.Equal(t, writeErr.Error(), session.WriteFault.Message)
 
 	// Act through detail and the project status filter using the same snapshot.
-	detail, err := monitor.GetSessionDetail(t.Context(), candidate.ID)
+	detail, err := monitor.GetSessionDetail(t.Context(), web.SessionQuery{
+		ID: candidate.ID,
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  50,
+		},
+	})
 	require.NoError(t, err)
 	page, err := monitor.ListProjectSessions(t.Context(), web.ProjectSessionsQuery{
 		ProjectKey: detail.ProjectKey,
@@ -378,9 +388,12 @@ func TestCurrentAttemptSelection(t *testing.T) {
 		task, taskErr := monitor.GetTask(
 			t.Context(),
 			web.TaskQuery{
-				ID:     "orch-1",
-				Limit:  1,
-				Before: mo.None[int64](),
+				ID: "orch-1",
+				Page: web.TimelinePage{
+					Before: mo.None[int64](),
+					After:  mo.None[int64](),
+					Limit:  1,
+				},
 			},
 		)
 		// Assert counts and filter membership agree with the domain decision before LIMIT.

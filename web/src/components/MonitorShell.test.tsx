@@ -12,6 +12,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSessionSummary } from '../api/types';
 import { browse, detail, PRIOR_DAY_ISO, page, StubEventSource, task } from '../test/shell';
+import { transcriptHistory } from '../test/transcript';
 import { formatFullDateTime } from '../utils/time';
 import { FeedbackProvider } from './FeedbackProvider';
 import { MonitorShell } from './MonitorShell';
@@ -19,6 +20,7 @@ import { MonitorShell } from './MonitorShell';
 const SAMPLE_SESSIONS: WebSessionSummary[] = [
   {
     id: 'sf-cached-1',
+    transcript_cursor: 0,
     local_id: 'sf-cached-1',
     orchestrator_id: 'orch-alpha',
     root_orchestrator_id: 'orch-alpha',
@@ -147,7 +149,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     cursor: detail.cursor,
     session: { ...SAMPLE_SESSIONS[0], last_event_seq: 1 },
     project_key: 'p_alpha',
-    entries: [],
+    history: [],
+    has_before: false,
+    has_after: false,
     last_event_seq: 1,
     subagent_roles: {},
   };
@@ -182,7 +186,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       return Response.json({
         ...snapshot,
         cursor,
-        entries: [
+        history: transcriptHistory([
           {
             ...entry('src'),
             kind: 'prompt',
@@ -204,7 +208,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
                 },
               ]
             : []),
-        ],
+        ]),
       });
     });
 
@@ -243,7 +247,12 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.includes('/file-availability?')) return availableResponse(url);
-        if (recovered) return Response.json({ ...snapshot, cursor: 10, entries: [entry('live')] });
+        if (recovered)
+          return Response.json({
+            ...snapshot,
+            cursor: 10,
+            history: transcriptHistory([entry('live')]),
+          });
         if (++requests === 1) return Response.json(snapshot);
         return Response.json({ error: 'refresh failed' }, { status });
       });
@@ -296,7 +305,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           ...snapshot,
           session: { ...snapshot.session, id: 'other', description: 'Alternate session' },
         });
-      if (++requests === 1) return Response.json({ ...snapshot, entries: [entry('old')] });
+      if (++requests === 1)
+        return Response.json({ ...snapshot, history: transcriptHistory([entry('old')]) });
       return pending;
     });
     renderSession();
@@ -318,7 +328,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       'href',
       '/files/old#L2',
     );
-    resolveRefresh(Response.json({ ...snapshot, entries: [entry('fresh')] }));
+    resolveRefresh(Response.json({ ...snapshot, history: transcriptHistory([entry('fresh')]) }));
     await waitFor(() =>
       expect(screen.getByRole('link', { name: 'src' })).toHaveAttribute('href', '/files/fresh#L2'),
     );
@@ -346,7 +356,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.includes('/file-availability?')) return availableResponse(url);
       if (url.includes('/api/v1/sessions/')) {
         snapshots++;
-        return Response.json({ ...snapshot, entries: [root] });
+        return Response.json({ ...snapshot, history: transcriptHistory([root]) });
       }
       if (url.endsWith('/root'))
         return Response.json({
@@ -425,11 +435,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = String(input);
       if (url.includes('/file-availability?')) return availableResponse(url);
       if (url.endsWith('/sessions/sf-cached-1') && !requests.length)
-        return Response.json({ ...snapshot, entries: [entry('old')] });
+        return Response.json({ ...snapshot, history: transcriptHistory([entry('old')]) });
       requests.push(`${init?.method ?? 'GET'} ${url}`);
       if (init?.method === 'HEAD') return new Response(null, { status: 404 });
       if (url.endsWith('/sessions/sf-cached-1'))
-        return Response.json({ ...snapshot, entries: [entry('new')] });
+        return Response.json({ ...snapshot, history: transcriptHistory([entry('new')]) });
       if (url.endsWith('/new')) return Response.json({ ...file, token: 'new' });
       if (requests.length === 1) return Response.json({ ...file, token: 'old' });
       return Response.json({ code: 'grant_invalid', error: 'expired grant' }, { status: 404 });
@@ -472,7 +482,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         if (url.includes('/api/v1/sessions/')) {
           if (requests.length === 1) return Response.json(snapshot);
           if (requests.length === 2)
-            return Response.json({ ...snapshot, cursor: 10, entries: [entry('old')] });
+            return Response.json({
+              ...snapshot,
+              cursor: 10,
+              history: transcriptHistory([entry('old')]),
+            });
           return pending;
         }
         if (result === 'internal_error' && url.endsWith('/fresh'))
@@ -504,11 +518,11 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       fireEvent.click(await screen.findByRole('link', { name: 'src' }));
       const dialog = await screen.findByRole('dialog');
       await waitFor(() =>
-        expect(requests.filter((u) => u.endsWith('/sessions/sf-cached-1'))).toHaveLength(3),
+        expect(requests.filter((u) => u.includes('/sessions/sf-cached-1'))).toHaveLength(3),
       );
       expect(within(dialog).queryByRole('alert')).toBeNull();
       expect(dialog.querySelector('.ant-spin')).not.toBeNull();
-      resolveRefresh(Response.json({ ...snapshot, entries: [entry('fresh')] }));
+      resolveRefresh(Response.json({ ...snapshot, history: transcriptHistory([entry('fresh')]) }));
       if (success) {
         const rows = await within(dialog).findAllByRole('row');
         expect(rows[1]).toHaveClass('sf-line-target');
@@ -524,7 +538,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         '/api/v1/web/files/old',
         '/api/v1/web/files/fresh',
       ]);
-      expect(requests.filter((u) => u.endsWith('/sessions/sf-cached-1'))).toHaveLength(3);
+      expect(requests.filter((u) => u.includes('/sessions/sf-cached-1'))).toHaveLength(3);
       expect(scroll.scrollTop).toBe(115);
       await waitFor(() =>
         expect(scroll.querySelector('a')).toHaveAttribute('href', '/files/fresh#L2'),
@@ -541,7 +555,10 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       Response.json({
         ...snapshot,
         session: { ...snapshot.session, id: String(input).split('/').at(-1) },
-        entries: [original, { ...original, index: 2, kind: 'thinking', text: 'analysis\nmore' }],
+        history: transcriptHistory([
+          original,
+          { ...original, index: 2, kind: 'thinking', text: 'analysis\nmore' },
+        ]),
       }),
     );
     renderSession();
@@ -832,7 +849,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = new URL(String(input), location.origin);
       if (url.pathname.endsWith('/outcomes')) return Response.json({ outcomes: [] });
       if (url.pathname.endsWith('/sf-cached-1'))
-        return Response.json({ ...snapshot, entries: [original] });
+        return Response.json({ ...snapshot, history: transcriptHistory([original]) });
       if (!url.pathname.endsWith('/orch-alpha')) return Response.json(page);
       const older = url.searchParams.get('before') === '7';
       return Response.json({
@@ -842,7 +859,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           ...SAMPLE_SESSIONS.map((s) => ({ ...s, local_id: 'compact-ref' })),
           { ...SAMPLE_SESSIONS[0], id: 'sf-other', local_id: 'other', description: 'Second' },
         ],
-        has_more: !older,
+        has_before: !older,
         timeline: older
           ? [
               {
@@ -1102,7 +1119,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.endsWith('/sf-cached-1'))
         return Response.json({
           ...snapshot,
-          entries: [
+          history: transcriptHistory([
             {
               ...original,
               kind: 'workflow',
@@ -1115,7 +1132,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
                 created_at: PRIOR_DAY_ISO,
               },
             },
-          ],
+          ]),
         });
       if (url.endsWith('/orch-alpha'))
         return Response.json({
@@ -1251,19 +1268,8 @@ describe('MonitorShell cached data preservation and timestamps', () => {
           ...snapshot,
           cursor,
           session: selectedSession(),
-          entries: [
-            { ...original, index: 10, text: 'First answer' },
-            { ...original, index: 11, turn_number: 2, kind: 'prompt', text: 'Second request' },
-            {
-              ...original,
-              index: 12,
-              turn_number: 2,
-              text:
-                cursor >= 18 ? 'Reset answer' : cursor >= 17 ? 'Recovered answer' : 'Second answer',
-            },
-          ],
           history: [
-            { cursor: 2, entry_index: 0, prompt_number: 1 },
+            ...transcriptHistory([{ ...original, index: 2, text: 'First answer' }]),
             {
               cursor: 3,
               prompt_number: 1,
@@ -1271,15 +1277,28 @@ describe('MonitorShell cached data preservation and timestamps', () => {
               outcome: 'completed',
               created_at: PRIOR_DAY_ISO,
             },
-            { cursor: 6, entry_index: 1, prompt_number: 2 },
+            ...transcriptHistory([
+              { ...original, index: 6, turn_number: 2, kind: 'prompt', text: 'Second request' },
+            ]),
             {
               cursor: 8,
+              slot: 0,
               action: cursor < 12 ? action : { ...action, returned: 12, timed_out: true },
             },
             {
-              cursor: 9,
-              entry_index: 2,
-              prompt_number: 2,
+              ...transcriptHistory([
+                {
+                  ...original,
+                  index: 9,
+                  turn_number: 2,
+                  text:
+                    cursor >= 18
+                      ? 'Reset answer'
+                      : cursor >= 17
+                        ? 'Recovered answer'
+                        : 'Second answer',
+                },
+              ])[0],
               outcome: 'stopped',
               stopped_by: 'parent',
               created_at: PRIOR_DAY_ISO,

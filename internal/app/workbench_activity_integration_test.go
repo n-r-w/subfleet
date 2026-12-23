@@ -225,13 +225,13 @@ func checkActionReplay(
 	require.Equal(t, *start.TargetId, *wait.Targets[0].SessionId)
 	require.Equal(t, operator.WebSessionOutcomeCompleted, *wait.Targets[0].Outcome)
 	var phases []operator.WebAction
-	var seq *int64
+	var childResult *operator.WebChildSettlement
 	for _, event := range events {
 		if event.Action != nil && event.Action.Id == wait.Id {
 			phases = append(phases, *event.Action)
 		}
-		if event.Outcome != nil {
-			seq = event.Seq
+		if event.ChildSettlement != nil {
+			childResult = event.ChildSettlement
 		}
 	}
 	require.Len(t, phases, 2)
@@ -243,23 +243,22 @@ func checkActionReplay(
 	require.Nil(t, phases[0].Targets[0].Outcome)
 	require.Equal(t, *wait, phases[1])
 	// Act by following the verified start into the session's transcript.
-	detail, err := client.GetSessionDetailWithResponse(ctx, *start.TargetId)
+	detail, err := client.GetSessionDetailWithResponse(ctx, *start.TargetId, nil)
 	require.NoError(t, err)
 	require.NotNil(t, detail.JSON200)
-	// Assert the same acceptance and settlement are addressable across all three views.
-	var accepted, settled bool
+	// Assert the prompt is addressable and the root records the child's settlement independently.
+	require.NotNil(t, childResult)
+	require.Equal(t, detail.JSON200.Session.Response, childResult.Response)
+	require.Equal(t, detail.JSON200.Session.Outcome, &childResult.Outcome)
+	var accepted bool
 	for _, h := range detail.JSON200.History {
 		if h.Seq == *start.TargetSeq {
 			require.Equal(t, start.TargetCursor, &h.Cursor)
-			require.Equal(t, "first prompt", *detail.JSON200.Entries[*h.EntryIndex].Text)
+			require.Equal(t, "first prompt", *h.Entry.Text)
 			accepted = true
 		}
-		if h.Outcome != nil {
-			require.Equal(t, &h.Seq, seq)
-			settled = true
-		}
 	}
-	require.True(t, accepted && settled)
+	require.True(t, accepted)
 }
 
 func assertPublicTool(t *testing.T, view *operator.WebTaskResponse, native execution.Progress) {
@@ -319,9 +318,12 @@ func assertUnassociatedWait(t *testing.T, ctx context.Context, db *sqlite.Servic
 	require.True(t, response.IsError)
 	monitor := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "")
 	rejected, e := monitor.GetTask(ctx, web.TaskQuery{
-		ID:     id,
-		Limit:  1,
-		Before: mo.None[int64](),
+		ID: id,
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  1,
+		},
 	})
 	// Assert the observation is diagnostic only and never fabricated a calling turn.
 	require.NoError(t, e)
@@ -356,9 +358,12 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 	require.NoError(t, e)
 	monitor := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "")
 	pending, e := monitor.GetTask(ctx, web.TaskQuery{
-		ID:     id,
-		Before: mo.None[int64](),
-		Limit:  1,
+		ID: id,
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  1,
+		},
 	})
 	// Assert current waiting is derived from the caller attempt even on a short page.
 	require.NoError(t, e)
@@ -367,9 +372,12 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 
 	// Act by following the verified start into the child's durable transcript.
 	task, e := monitor.GetTask(ctx, web.TaskQuery{
-		ID:     id,
-		Before: mo.None[int64](),
-		Limit:  100,
+		ID: id,
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  100,
+		},
 	})
 	require.NoError(t, e)
 	var starts []delegation.Action
@@ -380,7 +388,14 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 	}
 	// Assert the action is unique and the reference identifies an actual accepted instruction.
 	require.Len(t, starts, 1)
-	child, e := monitor.GetSessionDetail(ctx, starts[0].TargetID.MustGet())
+	child, e := monitor.GetSessionDetail(ctx, web.SessionQuery{
+		ID: starts[0].TargetID.MustGet(),
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  50,
+		},
+	})
 	require.NoError(t, e)
 	var matched bool
 	for i := range child.History {

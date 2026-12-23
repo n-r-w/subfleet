@@ -4,6 +4,7 @@ import { sessionRows } from './sessionTree';
 
 function makeSummary(overrides: Partial<WebSessionSummary> & { id: string }): WebSessionSummary {
   return {
+    transcript_cursor: 0,
     local_id: overrides.id,
     orchestrator_id: 'orch-1',
     root_orchestrator_id: 'orch-1',

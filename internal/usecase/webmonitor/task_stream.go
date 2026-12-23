@@ -55,10 +55,11 @@ func (s *transcriptStream) readTask(ctx context.Context) error {
 		s.pending = append(s.pending, taskSignal(web.StreamEventTaskReset))
 		return nil
 	}
-	rows, attempts := s.service.projectTaskPage(s.task, page)
+	rows, attempts := projectTaskPage(page)
 	s.queueToolCorrections(attempts)
 	for i := range rows {
 		row := &rows[i]
+		s.service.addTaskFileLinks(s.task, page.Rows[i].ManagedCWD, row)
 		s.observeTaskTool(row)
 		s.queueTaskActivity(row)
 		s.cursor = row.Cursor

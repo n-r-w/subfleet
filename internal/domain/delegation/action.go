@@ -1,6 +1,7 @@
 package delegation
 
 import (
+	"slices"
 	"time"
 
 	"github.com/samber/mo"
@@ -12,9 +13,16 @@ import (
 const (
 	Start                          = "subagent_start"
 	Send                           = "subagent_send"
+	Stop                           = "subagent_stop"
 	Wait                           = "subagent_wait"
 	ToolEffect execution.EventKind = "tool_effect"
 )
+
+// VerifiedTools lists operations with a durable verified call journal.
+func VerifiedTools() []string { return []string{Start, Send, Stop, Wait} }
+
+// IsVerifiedTool reports whether the operation is journaled for any verified owner.
+func IsVerifiedTool(tool string) bool { return slices.Contains(VerifiedTools(), tool) }
 
 // Action links an invocation to its own committed effect and observation.
 // The three positions are independent: an observer can leave before an effect commits.
@@ -33,7 +41,7 @@ type Action struct {
 	Effect, Returned mo.Option[int64]
 	// ReturnedAt is the timestamp of the tool return, when visible.
 	ReturnedAt mo.Option[time.Time]
-	// TargetID holds the global ID of the targeted session for start or send actions.
+	// TargetID holds the global ID of the targeted session for start, send, or stop actions.
 	TargetID mo.Option[string]
 	// TargetLocalID is the caller-visible ID of the resolved target.
 	TargetLocalID mo.Option[string]

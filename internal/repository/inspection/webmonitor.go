@@ -63,12 +63,6 @@ roots AS (
 ` + statusSource + `
 ` + activeProjectRoots
 
-	webSessionBaseColumns = viewrow.Columns + `, s.orchestrator_id, rt.root_orchestrator_id, so.parent_session_id,
- s.initiator, s.backend, s.driver,
- s.cwd, s.physical_cwd, rt.project_git_dir, rt.project_dir,
- s.created_at_ms, s.updated_at_ms, s.last_activity_at_ms, s.turn_started_at_ms, s.last_turn_at_ms,
- COALESCE(s.last_turn_at_ms, s.updated_at_ms)`
-
 	webSessionLaunchColumns = `, s.driver_launch_json, coalesce(s.managed_agent_json,'')<>'',
  EXISTS(SELECT 1 FROM managed_calls w WHERE w.caller_session=s.id AND w.caller_attempt=` + viewrow.PromptAttempt + `
  AND w.caller_prompt=s.prompt_number AND ` + outstandingWait + `)`
@@ -180,16 +174,18 @@ func (s *Service) GetWebSession(
 	ctx context.Context,
 	sessionID string,
 ) (_ webmonitor.SessionRecord, _ bool, err error) {
-	rows, err := s.reader.QueryContext(ctx, webSessionQuery, sessionID, sessionID)
+	rows, err := s.reader.QueryContext(ctx, webSessionQuery(), sessionID, sessionID)
 	return readWebSession(sessionID, rows, err)
 }
 
 // webSessionQuery loads one session row with its root project identity and launch state.
-const webSessionQuery = `WITH RECURSIVE ` + rootSessionSeededCTE + `
-SELECT ` + webSessionBaseColumns + `, 0, 1` + webSessionLaunchColumns + viewrow.CurrentResult + `
+func webSessionQuery() string {
+	return `WITH RECURSIVE ` + rootSessionSeededCTE + `
+SELECT ` + webSessionBaseColumns() + `, 0, 1` + webSessionLaunchColumns + viewrow.CurrentResult + `
 JOIN roots rt ON rt.session_id = s.id
 JOIN orchestrators so ON so.id = s.orchestrator_id
 WHERE s.id = ?`
+}
 
 // readWebSession closes rows and decodes the first session record if present.
 func readWebSession(sessionID string, rows *sql.Rows, queryErr error) (_ webmonitor.SessionRecord, _ bool, err error) {

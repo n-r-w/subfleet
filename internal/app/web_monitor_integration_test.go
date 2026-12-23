@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -635,29 +636,26 @@ agents:
 	_ = resp1.Body.Close()
 
 	// Act by reloading the session after the follow-up settled.
-	detail, err := client.GetSessionDetailWithResponse(ctx, sessionID)
+	detail, err := client.GetSessionDetailWithResponse(ctx, sessionID, nil)
 	require.NoError(t, err)
 	require.NotNil(t, detail.JSON200)
 	// Assert each prompt and result retain their order and original entry references.
 	var prompts []string
-	var finished []int64
 	var previous int64
 	for _, item := range detail.JSON200.History {
 		require.GreaterOrEqual(t, item.Cursor, previous)
 		previous = item.Cursor
-		if item.EntryIndex != nil {
-			entry := detail.JSON200.Entries[*item.EntryIndex]
+		if item.Entry != nil {
+			entry := item.Entry
 			if entry.Kind == operator.TranscriptEntryPrompt {
 				prompts = append(prompts, *entry.Text)
 			}
 		}
-		if item.Outcome != nil {
-			require.Equal(t, operator.WebSessionOutcomeCompleted, *item.Outcome)
-			finished = append(finished, item.PromptNumber)
+		if item.Entry == nil {
+			require.Nil(t, item.Outcome, "completed own markers are suppressed")
 		}
 	}
 	require.Equal(t, []string{"first prompt", "second prompt"}, prompts)
-	require.Equal(t, []int64{1, 2}, finished)
 	require.GreaterOrEqual(t, detail.JSON200.Cursor, previous)
 	// Act by reloading the parent after the same delegate completed twice.
 	second, err := client.GetTaskWithResponse(ctx, "orch-1", &operator.GetTaskParams{})
@@ -666,7 +664,12 @@ agents:
 	// Assert a send points to the new prompt, not the original start or a duplicate session.
 	require.Len(t, second.JSON200.Sessions, 1)
 	var sends int
+	var finished []int64
 	for _, item := range second.JSON200.Timeline {
+		if child := item.ChildSettlement; child != nil {
+			require.Equal(t, operator.WebSessionOutcomeCompleted, child.Outcome)
+			finished = append(finished, child.PromptNumber)
+		}
 		if item.Action != nil && item.Action.Tool == operator.SubagentSend {
 			sends++
 			require.Equal(t, sessionID, *item.Action.TargetId)
@@ -675,6 +678,7 @@ agents:
 		}
 	}
 	require.Equal(t, 1, sends)
+	require.Equal(t, []int64{1, 2}, finished)
 
 	// Act by committing turn 3 while disconnected, then reconnecting with Last-Event-ID.
 	_ = callMCPTool(t, ctx, mcpSession, "subagent_send", map[string]any{
@@ -720,38 +724,67 @@ agents:
 	require.Positive(t, reconnectPatches)
 
 	// Act by assigning a workflow in another session on the same task.
-	callMCPTool(t, ctx, mcpSession, "subagent_start", map[string]any{
+	auditor := callMCPTool(t, ctx, mcpSession, "subagent_start", map[string]any{
 		"orchestrator_token": token, "subagent": "auditor", "prompt": "review",
 		"cwd": workDir, "description": "Workflow history",
 	})
-	// Assert the live workflow event points to the exact entry in the reloaded session.
+	auditorID, ok := auditor["session_id"].(string)
+	require.True(t, ok)
+	_ = callMCPTool(t, ctx, mcpSession, "subagent_wait", map[string]any{
+		"orchestrator_token": token, "session_ids": []string{auditorID},
+	})
+	// Assert the root stream excludes the child's workflow through the known root wait return.
 	for {
-		frame := readSSEFrame(t, taskReader)
-		if frame.event != "task_activity" {
+		event := nextTaskActivity(t, taskReader)
+		if event.Workflow != nil {
+			require.Nil(t, event.SessionId)
+		}
+		if a := event.Action; a != nil && a.Tool == "subagent_wait" && a.Returned != nil &&
+			len(a.Targets) == 1 && a.Targets[0].SessionId != nil && *a.Targets[0].SessionId == auditorID {
+			break
+		}
+	}
+	// Assert the owner session emits and persists the workflow at its own position.
+	direct, directReader := openSSEStream(t, ctx, baseURL+"/api/v1/web/stream?session="+auditorID, "", nil)
+	defer func() { _ = direct.Body.Close() }()
+	requireSSEConnected(t, directReader)
+	var observed *operator.WorkflowEvent
+	for observed == nil {
+		frame := readSSEFrame(t, directReader)
+		if frame.event != "transcript_patches" {
 			continue
 		}
-		var event operator.WebTaskActivity
-		require.NoError(t, json.Unmarshal([]byte(frame.data), &event))
-		if event.Workflow == nil || event.SessionId == nil {
-			continue
-		}
-		require.Equal(t, "audit", event.Workflow.WorkflowId)
-		reloaded, e := client.GetSessionDetailWithResponse(ctx, *event.SessionId)
-		require.NoError(t, e)
-		require.NotNil(t, reloaded.JSON200)
-		var assigned bool
-		for _, h := range reloaded.JSON200.History {
-			if h.Cursor == event.Cursor {
-				require.Equal(t, event.Seq, &h.Seq)
-				entry := reloaded.JSON200.Entries[*h.EntryIndex]
-				require.Equal(t, event.Workflow.RunId, entry.Workflow.RunId)
-				require.Equal(t, event.Workflow.Revision, entry.Workflow.Revision)
-				assigned = true
+		var patch operator.WebStreamTranscriptPatches
+		require.NoError(t, json.Unmarshal([]byte(frame.data), &patch))
+		for _, item := range patch.Patches {
+			if item.Entry.Workflow != nil && item.Entry.Workflow.WorkflowId == "audit" {
+				observed = item.Entry.Workflow
+				break
 			}
 		}
-		require.True(t, assigned)
-		break
 	}
+	reloaded, err := client.GetSessionDetailWithResponse(ctx, auditorID, nil)
+	require.NoError(t, err)
+	require.NotNil(t, reloaded.JSON200)
+	var assigned bool
+	for _, row := range reloaded.JSON200.History {
+		if row.Entry != nil && row.Entry.Workflow != nil && row.Entry.Workflow.RunId == observed.RunId {
+			require.Equal(t, observed.Revision, row.Entry.Workflow.Revision)
+			assigned = true
+		}
+	}
+	require.True(t, assigned)
+	root, err := client.GetTaskWithResponse(ctx, "orch-1", &operator.GetTaskParams{})
+	require.NoError(t, err)
+	require.NotNil(t, root.JSON200)
+	for _, row := range root.JSON200.Timeline {
+		if row.Workflow != nil {
+			require.NotEqual(t, observed.RunId, row.Workflow.RunId)
+		}
+	}
+	require.True(t, slices.ContainsFunc(root.JSON200.Workflows, func(run operator.WebTaskWorkflow) bool {
+		return run.RunId == observed.RunId
+	}))
 }
 
 // TestWebMonitorConcurrentShutdownWithActiveSSEClients verifies dual listeners drain concurrently with SSE clients.

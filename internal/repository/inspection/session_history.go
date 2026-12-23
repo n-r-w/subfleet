@@ -29,7 +29,7 @@ func (s *Service) ReadSessionHistory(
 			err = errors.Join(err, rb)
 		}
 	}()
-	rows, err := tx.QueryContext(ctx, webSessionQuery, id, id)
+	rows, err := tx.QueryContext(ctx, webSessionQuery(), id, id)
 	history.Record, found, err = readWebSession(id, rows, err)
 	if err != nil || !found {
 		return history, false, err
@@ -44,43 +44,55 @@ func (s *Service) ReadSessionHistory(
 	if err != nil {
 		return history, false, err
 	}
-	history.WaitResponses, err = readWaitResponses(ctx, tx, id)
+	const sessionCalls = `c.caller_session=?`
+	history.WaitResponses, err = readWaitResponses(ctx, tx, sessionCalls, id)
 	if err != nil {
 		return history, false, err
 	}
+	history.Positions, err = readPositions(ctx, tx, id, 0, history.Record.View.LastSeq)
+	return history, err == nil, err
+}
+
+// readPositions loads cursor and settlement facts for the requested native sequence interval.
+func readPositions(
+	ctx context.Context,
+	tx dbtx,
+	id string,
+	after, upper int64,
+) (_ map[int64]webmonitor.SessionPosition, err error) {
 	const positions = `SELECT a.seq,a.cursor,` + settlementOutcome + `
  FROM session_activity a
  LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
- WHERE a.session_id=?`
-	rows, err = tx.QueryContext(ctx, positions, id)
+ WHERE a.session_id=? AND a.seq>? AND a.seq<=?`
+	rows, err := tx.QueryContext(ctx, positions, id, after, upper)
 	if err != nil {
-		return history, false, err
+		return nil, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	history.Positions = make(map[int64]webmonitor.SessionPosition)
+	positionsBySeq := make(map[int64]webmonitor.SessionPosition)
 	for rows.Next() {
 		var seq int64
 		var position webmonitor.SessionPosition
 		if scanErr := rows.Scan(&seq, &position.Cursor, &position.Settlement); scanErr != nil {
-			return history, false, scanErr
+			return nil, scanErr
 		}
-		history.Positions[seq] = position
+		positionsBySeq[seq] = position
 	}
-	return history, true, rows.Err()
+	return positionsBySeq, rows.Err()
 }
 
 // readWaitResponses resolves completed journal targets through the exact attempt that was observed.
 func readWaitResponses(
-	ctx context.Context, tx *sql.Tx, callerSession string,
+	ctx context.Context, tx dbtx, selected string, arg string,
 ) (_ map[webmonitor.WaitTargetKey]string, err error) {
 	const query = `SELECT DISTINCT a.session_id, a.attempt_id, r.response
  FROM managed_calls c
  JOIN call_targets g ON g.call_id=c.id
  JOIN execution_attempts a ON a.session_id=g.session_id AND a.attempt_id=g.attempt
  JOIN turn_results r ON r.session_id=a.session_id AND r.prompt_number=a.prompt_number
- WHERE c.caller_session=? AND c.tool=? AND g.outcome=? AND r.response IS NOT NULL
- AND EXISTS (SELECT 1 FROM session_activity i WHERE i.call_id=c.id AND i.phase='tool_call')`
-	rows, err := tx.QueryContext(ctx, query, callerSession, delegation.Wait, execution.Completed)
+ WHERE c.tool=? AND g.outcome=? AND r.response IS NOT NULL
+ AND EXISTS (SELECT 1 FROM session_activity i WHERE i.call_id=c.id AND i.phase='tool_call') AND `
+	rows, err := tx.QueryContext(ctx, query+selected, delegation.Wait, execution.Completed, arg)
 	if err != nil {
 		return nil, fmt.Errorf("query verified wait responses: %w", err)
 	}

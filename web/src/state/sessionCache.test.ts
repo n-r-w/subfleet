@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { TranscriptEntry, WebSessionDetail } from '../api/types';
+import { transcriptHistory } from '../test/transcript';
 import { createSessionDetailCache, mergeSessionDetailSnapshot } from './sessionCache';
 
 it('refreshes only unchanged references from a snapshot overtaken by SSE', () => {
@@ -22,18 +23,19 @@ it('refreshes only unchanged references from a snapshot overtaken by SSE', () =>
   };
   const snapshot = {
     cursor: 4,
-    history: [],
+    has_before: false,
+    has_after: false,
     session: { id: 's', status: 'running' } as WebSessionDetail,
     last_event_seq: 4,
     project_key: 'p',
     subagent_roles: { child: 'coder' },
-    entries: [
+    history: transcriptHistory([
       { ...base, file_links: old },
       { ...tool, result: 'new' },
       { ...base, index: 3, text: 'changed', file_links: old },
       { ...tool, index: 4 },
       { ...base, index: 5 },
-    ],
+    ]),
   };
   const existing = createSessionDetailCache(snapshot);
   const updated = mergeSessionDetailSnapshot(existing, {
@@ -41,20 +43,22 @@ it('refreshes only unchanged references from a snapshot overtaken by SSE', () =>
     last_event_seq: 3,
     subagent_roles: {},
     session: { ...snapshot.session, status: 'idle' },
-    entries: [
+    history: transcriptHistory([
       { ...base, file_links: fresh },
       { ...tool, tool_args: [{ key: 'path', value: 'x', file_links: fresh }] },
       { ...base, index: 3, file_links: fresh },
       { ...tool, index: 4, tool_args: [{ key: 'path', value: 'y', file_links: fresh }] },
-    ],
+    ]),
   });
   expect(updated).toEqual({
     ...existing,
-    entriesByIndex: {
-      ...existing.entriesByIndex,
-      1: { ...base, file_links: fresh },
-      2: { ...tool, result: 'new', tool_args: [{ key: 'path', value: 'x', file_links: fresh }] },
-    },
+    history: [
+      ...transcriptHistory([
+        { ...base, file_links: fresh },
+        { ...tool, result: 'new', tool_args: [{ key: 'path', value: 'x', file_links: fresh }] },
+      ]),
+      ...existing.history.slice(2),
+    ],
   });
-  expect(existing.entriesByIndex[1]?.file_links).toEqual(old);
+  expect(existing.history[0]?.entry?.file_links).toEqual(old);
 });

@@ -35,6 +35,7 @@ func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
 		contextOnly = new(true)
 	}
 	return webapi.WebSessionSummary{
+		TranscriptCursor:   s.TranscriptCursor,
 		Waiting:            s.Waiting,
 		StoppedBy:          s.StoppedBy.ToPointer(),
 		Id:                 s.ID,
@@ -65,6 +66,7 @@ func mapWebSessionSummary(s *SessionSummary) webapi.WebSessionSummary {
 func mapWebSessionDetail(d *SessionDetail) webapi.WebSessionDetail {
 	s := &d.Summary
 	return webapi.WebSessionDetail{
+		TranscriptCursor:   s.TranscriptCursor,
 		Waiting:            s.Waiting,
 		StoppedBy:          s.StoppedBy.ToPointer(),
 		Id:                 s.ID,
@@ -130,8 +132,51 @@ func mapFileLinks(links []TranscriptFileLink) *[]webapi.TranscriptFileLink {
 	return &result
 }
 
-// mapTranscriptEntry converts a projected transcript entry into its Web API model.
+// mapToolArgLinks keeps argument keys stable across display ordering.
+func mapToolArgLinks(links map[string][]TranscriptFileLink) map[string][]webapi.TranscriptFileLink {
+	if len(links) == 0 {
+		return nil
+	}
+	out := make(map[string][]webapi.TranscriptFileLink, len(links))
+	for key, group := range links {
+		if mapped := mapFileLinks(group); mapped != nil {
+			out[key] = *mapped
+		}
+	}
+	return out
+}
+
+// mapTranscriptEntry adds the standalone SSE index to the shared entry projection.
 func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
+	entry := mapSessionTranscriptEntry(e)
+	return webapi.TranscriptEntry{
+		Index:        e.Index,
+		CompletedAt:  entry.CompletedAt,
+		CreatedAt:    entry.CreatedAt,
+		Detail:       entry.Detail,
+		EventKind:    entry.EventKind,
+		FileLinks:    entry.FileLinks,
+		Hidden:       entry.Hidden,
+		Kind:         entry.Kind,
+		Outcome:      entry.Outcome,
+		Result:       entry.Result,
+		Settlement:   entry.Settlement,
+		Status:       entry.Status,
+		Subagent:     entry.Subagent,
+		Subject:      entry.Subject,
+		Text:         entry.Text,
+		ToolArgs:     entry.ToolArgs,
+		ToolName:     entry.ToolName,
+		ToolServer:   entry.ToolServer,
+		ToolState:    entry.ToolState,
+		TurnNumber:   entry.TurnNumber,
+		Workflow:     entry.Workflow,
+		WorkflowCall: entry.WorkflowCall,
+	}
+}
+
+// mapSessionTranscriptEntry maps the entry fields common to REST and standalone SSE.
+func mapSessionTranscriptEntry(e *TranscriptEntry) webapi.SessionTranscriptEntry {
 	var settlement *webapi.TranscriptSettlement
 	if e.Settlement != "" {
 		settlement = new(webapi.TranscriptSettlement(e.Settlement))
@@ -162,8 +207,7 @@ func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 		encoded := mapSubagentCall(&call)
 		sub = &encoded
 	}
-	return webapi.TranscriptEntry{
-		Index:        e.Index,
+	return webapi.SessionTranscriptEntry{
 		Kind:         webapi.TranscriptEntryKind(e.Kind),
 		Hidden:       e.Hidden,
 		TurnNumber:   e.TurnNumber,
@@ -178,6 +222,7 @@ func mapTranscriptEntry(e *TranscriptEntry) webapi.TranscriptEntry {
 		ToolState:    toolState,
 		Text:         optionalStringPtr(e.Text),
 		Detail:       optionalStringPtr(e.Detail),
+		Subject:      optionalStringPtr(e.Subject),
 		Result:       optionalStringPtr(e.Result),
 		ToolArgs:     toolArgs,
 		FileLinks:    mapFileLinks(e.FileLinks),

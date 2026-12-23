@@ -1,0 +1,210 @@
+package inspection
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"time"
+
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/usecase/operator"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+)
+
+// ReadSessionWindow loads the metadata and the lightweight replay positions without reading event bodies.
+func (s *readSnapshot) ReadSessionWindow(
+	ctx context.Context,
+	id string,
+) (window webmonitor.SessionWindow, found bool, err error) {
+	rows, err := s.tx.QueryContext(ctx, webSessionQuery(), id, id)
+	window.Record, found, err = readWebSession(id, rows, err)
+	if err != nil || !found {
+		return window, false, err
+	}
+	const boundary = `SELECT coalesce(max(cursor),0) FROM session_activity WHERE task_id=?`
+	if readErr := s.tx.QueryRowContext(ctx, boundary, window.Record.RootOrchestratorID).
+		Scan(&window.Cursor); readErr != nil {
+		return window, false, readErr
+	}
+	if window.Record.View.Status == execution.Running {
+		const active = `SELECT (SELECT a.prompt_number FROM session_events a
+ WHERE a.session_id=?1 AND a.kind='` + string(execution.TurnAccepted) + `'
+ AND NOT EXISTS (SELECT 1 FROM session_events f WHERE f.session_id=a.session_id
+ AND f.seq>a.seq AND f.kind='` + string(execution.TurnFinished) + `') ORDER BY a.seq DESC LIMIT 1)`
+		if readErr := s.tx.QueryRowContext(ctx, active, id).Scan(&window.ActiveTurn); readErr != nil {
+			return window, false, readErr
+		}
+	}
+	window.Roles, err = readChildRoles(ctx, s.tx, id)
+	if err != nil {
+		return window, false, err
+	}
+	window.Prompts, err = readPromptSpans(ctx, s.tx, id, window.Record.View.LastSeq)
+	if err != nil {
+		return window, false, err
+	}
+	window.Points, err = readSessionPoints(ctx, s.tx, id)
+	return window, err == nil, err
+}
+
+// readChildRoles omits caller-local IDs whose registrations disagree about the role.
+func readChildRoles(ctx context.Context, tx dbtx, id string) (_ map[string]string, err error) {
+	const statement = `SELECT child.local_session_id,min(child.agent)
+ FROM orchestrators o CROSS JOIN sessions child ON child.orchestrator_id=o.id
+ WHERE o.parent_session_id=? GROUP BY child.local_session_id HAVING min(child.agent)=max(child.agent)`
+	rows, err := tx.QueryContext(ctx, statement, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	roles := make(map[string]string)
+	for rows.Next() {
+		var local, role string
+		if scanErr := rows.Scan(&local, &role); scanErr != nil {
+			return nil, scanErr
+		}
+		roles[local] = role
+	}
+	return roles, rows.Err()
+}
+
+// readPromptSpans groups native event positions, including non-turn events at prompt zero.
+func readPromptSpans(ctx context.Context, tx dbtx, id string, upper int64) (_ []webmonitor.PromptSpan, err error) {
+	const statement = `SELECT coalesce(x.prompt_number,a.prompt_number,0),min(a.seq),max(a.seq),min(a.cursor),max(a.cursor)
+ FROM session_activity a LEFT JOIN session_events x ON x.session_id=a.session_id AND x.seq=a.execution_seq
+ WHERE a.session_id=? AND a.seq<=? GROUP BY 1 ORDER BY min(a.seq)`
+	rows, err := tx.QueryContext(ctx, statement, id, upper)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	var spans []webmonitor.PromptSpan
+	for rows.Next() {
+		var span webmonitor.PromptSpan
+		if scanErr := rows.Scan(
+			&span.Prompt,
+			&span.First,
+			&span.Last,
+			&span.Cursor.First,
+			&span.Cursor.Last,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		spans = append(spans, span)
+	}
+	return spans, rows.Err()
+}
+
+// readSessionPoints enumerates journal invocations and immediate child settlements without hydrating them.
+func readSessionPoints(ctx context.Context, tx dbtx, id string) (_ []webmonitor.SessionPoint, err error) {
+	statement := `SELECT i.cursor,c.id,0,i.created_at_ms,i.phase FROM managed_calls c
+ JOIN session_activity i ON i.call_id=c.id AND i.phase='tool_call'
+ WHERE c.caller_session=?1 AND c.tool IN ` + verifiedToolsSQL() + `
+ UNION ALL SELECT a.cursor,child.id,x.seq,x.created_at_ms,x.kind ` + directChildEvents + `
+ WHERE child_owner.parent_session_id=?1 ORDER BY 1`
+	rows, err := tx.QueryContext(ctx, statement, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	var points []webmonitor.SessionPoint
+	for rows.Next() {
+		var point webmonitor.SessionPoint
+		var ms int64
+		if scanErr := rows.Scan(&point.Cursor, &point.ID, &point.Seq, &ms, &point.Kind); scanErr != nil {
+			return nil, scanErr
+		}
+		point.CreatedAt = time.UnixMilli(ms).UTC()
+		points = append(points, point)
+	}
+	return points, rows.Err()
+}
+
+// ReadWebEventPage shares the immutable event decoder with standalone SSE and raw inspection.
+func (s *readSnapshot) ReadWebEventPage(
+	ctx context.Context,
+	q webmonitor.WebEventQuery,
+) ([]execution.HistoryEvent, error) {
+	return readEventPage(ctx, s.tx, operator.EventQuery(q))
+}
+
+// ReadPositions loads activity positions for exactly the replayed sequence range.
+func (s *readSnapshot) ReadPositions(
+	ctx context.Context,
+	id string,
+	after, upper int64,
+) (map[int64]webmonitor.SessionPosition, error) {
+	return readPositions(ctx, s.tx, id, after, upper)
+}
+
+// ReadCorrelationActions loads only target and operation identity needed for native echo matching.
+func (s *readSnapshot) ReadCorrelationActions(
+	ctx context.Context, id string, prompts []int64,
+) (_ []delegation.Action, err error) {
+	encoded, err := json.Marshal(prompts)
+	if err != nil {
+		return nil, err
+	}
+	//nolint:gosec // G202: The query adds only the closed list of delegation tools.
+	statement := `SELECT c.id,c.tool,c.caller_prompt,target.local_session_id,g.local_id
+ FROM managed_calls c JOIN session_activity i ON i.call_id=c.id AND i.phase='tool_call'
+ LEFT JOIN sessions target ON target.id=c.target_id LEFT JOIN call_targets g ON g.call_id=c.id
+ WHERE c.caller_session=? AND c.tool IN ` + verifiedToolsSQL() + `
+ AND c.caller_prompt IN (SELECT value FROM json_each(?))
+ ORDER BY i.cursor,g.ordinal`
+	rows, err := s.tx.QueryContext(ctx, statement, id, string(encoded))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	var actions []delegation.Action
+	for rows.Next() {
+		var action delegation.Action
+		var local mo.Option[string]
+		if scanErr := rows.Scan(
+			&action.ID,
+			&action.Tool,
+			&action.CallerPrompt,
+			&action.TargetLocalID,
+			&local,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		if len(actions) == 0 || actions[len(actions)-1].ID != action.ID {
+			actions = append(actions, action)
+		}
+		if localID, ok := local.Get(); ok {
+			var target delegation.Target
+			target.LocalID = localID
+			last := &actions[len(actions)-1]
+			last.Targets = append(last.Targets, target)
+		}
+	}
+	return actions, rows.Err()
+}
+
+// ReadSessionActions hydrates only emitted call IDs and the exact results returned by selected waits.
+func (s *readSnapshot) ReadSessionActions(
+	ctx context.Context,
+	ids []string,
+) ([]delegation.Action, map[webmonitor.WaitTargetKey]string, error) {
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	const selected = `SELECT value FROM json_each(?)`
+	actions, err := readActions(ctx, s.tx, selected, string(encoded))
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range actions {
+		if actions[i].Tool == delegation.Wait {
+			responses, readErr := readWaitResponses(ctx, s.tx, `c.id IN (`+selected+`)`, string(encoded))
+			return actions, responses, readErr
+		}
+	}
+	return actions, nil, nil
+}

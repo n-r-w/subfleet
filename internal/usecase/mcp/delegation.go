@@ -71,11 +71,20 @@ func (s *Service) StopSubagent(
 	ctx context.Context,
 	creds mcpcontroller.Caller,
 	localID string,
-) (execution.Outcome, error) {
+) (_ execution.Outcome, err error) {
 	actor, err := s.verifyOwner(ctx, creds)
 	if err != nil {
 		return "", err
 	}
+	call, err := s.beginCall(ctx, &actor, creds.Binding, Invocation{
+		Tool:     delegation.Stop,
+		LocalIDs: []string{localID},
+		Timeout:  0,
+	})
+	if err != nil {
+		return "", err
+	}
+	defer func() { s.finishCall(ctx, call, mo.None[WaitResult](), err) }()
 	return s.sessions.Stop(ctx, actor.OrchestratorID.OrEmpty(), localID)
 }
 

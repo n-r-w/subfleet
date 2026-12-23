@@ -17,6 +17,28 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
+// directChildEvents follows the parent registration, its sessions and their event positions in index order.
+const directChildEvents = `FROM orchestrators child_owner
+ CROSS JOIN sessions child ON child.orchestrator_id=child_owner.id
+ CROSS JOIN session_events x ON x.session_id=child.id AND x.kind IN ` + settlementKinds + `
+ CROSS JOIN session_activity a ON a.session_id=x.session_id AND a.seq=x.seq`
+
+// webSessionBaseColumns is the common summary layout for all session list and detail queries.
+func webSessionBaseColumns() string {
+	return viewrow.Columns + `, s.orchestrator_id, rt.root_orchestrator_id, so.parent_session_id,
+ s.initiator, s.backend, s.driver,
+ s.cwd, s.physical_cwd, rt.project_git_dir, rt.project_dir,
+ s.created_at_ms, s.updated_at_ms, s.last_activity_at_ms, s.turn_started_at_ms, s.last_turn_at_ms,
+ COALESCE(s.last_turn_at_ms, s.updated_at_ms),
+ max(
+   coalesce((SELECT max(a.cursor) FROM session_activity a WHERE a.session_id=s.id),0),
+   coalesce((SELECT max(a.cursor) FROM managed_calls c
+    JOIN session_activity a ON a.call_id=c.id AND a.phase IN ('tool_call','tool_effect','tool_result')
+    WHERE c.caller_session=s.id AND c.tool IN ` + verifiedToolsSQL() + `),0),
+   coalesce((SELECT max(a.cursor) ` + directChildEvents + ` WHERE child_owner.parent_session_id=s.id),0)
+ )`
+}
+
 // queryProjectSummaryTx loads aggregate session counters for one canonical project identity.
 func queryProjectSummaryTx(
 	ctx context.Context,
@@ -193,7 +215,7 @@ func queryProjectSessionPageTx(
 
 	//nolint:gosec // G202: SQL is assembled solely from fixed predicates and parameterized placeholders.
 	statement := `WITH RECURSIVE ` + rootSessionsAllCTE + `, ` + faultCTE + `
-SELECT ` + webSessionBaseColumns + `, (fo.session_id IS NOT NULL), ` + matchedExpr +
+SELECT ` + webSessionBaseColumns() + `, (fo.session_id IS NOT NULL), ` + matchedExpr +
 		webSessionLaunchColumns + viewrow.CurrentResult + activeProjectRoots + `
 JOIN orchestrators so ON so.id = s.orchestrator_id
 ` + faultOverrideJoin + `
@@ -342,6 +364,7 @@ func scanWebSession(rows *sql.Rows) (webmonitor.SessionRecord, bool, error) {
 		&turnStartedMS,
 		&lastTurnMS,
 		&latestMS,
+		&record.TranscriptCursor,
 		&record.HasWriteFault,
 		&matched,
 		&record.Launch.Snapshot,

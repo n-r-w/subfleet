@@ -30,7 +30,7 @@ func InvocationFields(op string, args map[string]any, payload string) MatchField
 
 // invocationTarget selects only the caller-local target identity associated with the operation.
 func invocationTarget(op string, args map[string]any, payload string) string {
-	const sessionID, targetID, sessionIDs = "session_id", "target_id", "session_ids"
+	const sessionID, targetID, localID, sessionIDs = "session_id", "target_id", "local_id", "session_ids"
 	switch op {
 	case delegation.Start:
 		if payload == "" {
@@ -43,10 +43,11 @@ func invocationTarget(op string, args map[string]any, payload string) string {
 		if json.Unmarshal([]byte(payload), &result) == nil {
 			return result.SessionID
 		}
-	case delegation.Send:
+	case delegation.Send, delegation.Stop:
 		target, _ := args[sessionID].(string)
+		local, _ := args[localID].(string)
 		alternate, _ := args[targetID].(string)
-		return cmp.Or(target, alternate)
+		return cmp.Or(target, local, alternate)
 	case delegation.Wait:
 		switch values := args[sessionIDs].(type) {
 		case []string:
@@ -122,7 +123,7 @@ func WorkflowCounterpart(event workflow.Event) CounterpartFact {
 func DelegationCounterpart(action *delegation.Action) CounterpartFact {
 	target := action.TargetLocalID.OrEmpty()
 	switch action.Tool {
-	case delegation.Send:
+	case delegation.Send, delegation.Stop:
 		if len(action.Targets) == 1 {
 			target = action.Targets[0].LocalID
 		}

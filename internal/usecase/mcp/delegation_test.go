@@ -61,13 +61,20 @@ func TestServiceDelegation(t *testing.T) {
 			Prompt:      "Do it",
 		}
 		m.orchestrators.EXPECT().VerifyOrchestrator(t.Context(), creds.Credentials).Return(actor, nil).Times(4)
-		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(2)
+		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Cond(func(call Invocation) bool {
+			return call.Tool == delegation.Start || call.Tool == delegation.Send
+		})).Times(2)
+		m.calls.EXPECT().BeginCall(gomock.Any(), gomock.Any(), gomock.Any(), Invocation{
+			Tool:     "subagent_stop",
+			LocalIDs: []string{"local-1"},
+			Timeout:  0,
+		})
 		m.calls.EXPECT().FinishCall(gomock.Any(), gomock.Any(), CallCompletion{
 			Wait:       mo.None[WaitResult](),
 			Canceled:   false,
 			Diagnostic: "",
-		}).Times(2)
-		m.signals.EXPECT().CallCommitted("orch-1").Times(4)
+		}).Times(3)
+		m.signals.EXPECT().CallCommitted("orch-1").Times(6)
 		verified := gomock.Cond(func(c SessionCall) bool { return c.Owner == "orch-1" && c.ID.OrEmpty() != "" })
 		m.sessions.EXPECT().Start(gomock.Any(), verified, actor, StartRequest(startReq)).Return("local-1", nil)
 		m.sessions.EXPECT().Send(gomock.Any(), verified, "local-1", "follow-up").Return(nil)

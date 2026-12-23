@@ -400,9 +400,12 @@ func TestFollowupAdmission(t *testing.T) {
 	observations := live.New()
 	monitor := webmonitor.New(queries, observations, nil, nil, "")
 	query := web.TaskQuery{
-		ID:     "orch-1",
-		Limit:  1,
-		Before: mo.None[int64](),
+		ID: "orch-1",
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  1,
+		},
 	}
 	page, err := monitor.GetTask(t.Context(), query)
 	// Assert the effect refers to the admitted attempt rather than the previous answer.
@@ -416,7 +419,14 @@ func TestFollowupAdmission(t *testing.T) {
 	require.True(t, action.TargetPrompt.IsNone())
 	require.Greater(t, action.Effect.MustGet(), action.Invoked)
 	require.Greater(t, action.Returned.MustGet(), action.Effect.MustGet())
-	detail, err := monitor.GetSessionDetail(t.Context(), view.ID)
+	detail, err := monitor.GetSessionDetail(t.Context(), web.SessionQuery{
+		ID: view.ID,
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  50,
+		},
+	})
 	require.NoError(t, err)
 	require.True(t, detail.Session.Response.IsNone())
 	last := detail.History[len(detail.History)-1]

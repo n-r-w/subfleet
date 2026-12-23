@@ -1,0 +1,36 @@
+{
+  "name": "Managed task pages keep an interleaved direct child settlement and tool pair atomic",
+  "steps": [
+    // Arrange a native tool call and result with a separately committed child settlement between them.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"catalog"}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"project","kind":"prepare","handler":"LinkReloadDirectory","request":{"target":"project","alias":"alias"}},
+    {"id":"source-file","kind":"prepare","handler":"WriteReloadFile","request":{"path":"project/notes.txt","content":"paged source"}},
+    {"id":"other-file","kind":"prepare","handler":"WriteReloadFile","request":{"path":"project/other.txt","content":"not a tool target"}},
+    {"id":"seed","kind":"prepare","handler":"ExecSQLite","request":{"sql":"BEGIN; INSERT INTO orchestrators(id,token_hash,initialized_at_ms,last_local_seq) VALUES('paged','owner',1000,1); INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('paged','Review'); INSERT INTO managed_conversations(owner,settings,revision,attempt_id,status) VALUES('paged','{}',1,1,'released'); INSERT INTO managed_attempts(owner,id,delivery) VALUES('paged',1,'acknowledged'); INSERT INTO managed_events(id,owner,attempt_id,kind,item_id,tool_id,tool,tool_args) VALUES(1,'paged',1,'tool_call','started','read','read','{\"path\":\"notes.txt\",\"command\":\"other.txt\"}'),(2,'paged',1,'tool_result','settled','read','read','{}'); INSERT INTO sessions(id,orchestrator_id,local_session_id,agent,backend,driver,initiator,cwd,physical_cwd,description,status,prompt_number,last_event_seq,handler_id,installed_version,created_at_ms,updated_at_ms,last_activity_at_ms,launch_settings_json,driver_launch_json) VALUES('child','paged','local','reviewer','good','pi_rpc','owner','/example','/example','Review','suspended',1,1,'known','1.8.0',1,2,2,'{}','{}'); INSERT INTO session_events VALUES('child',1,1,'turn_finished','{\"outcome\":\"completed\"}',2000); INSERT INTO turn_results(session_id,prompt_number,outcome,response,completed_at_ms,duration_ms) VALUES('child',1,'completed','',2000,1); UPDATE sessions SET outcome='completed' WHERE id='child'; INSERT INTO session_activity(cursor,task_id,created_at_ms,managed_event) VALUES(10,'paged',1000,1),(12,'paged',3000,2); INSERT INTO session_activity(cursor,task_id,caller_id,session_id,seq) VALUES (11,'paged','paged','child',1); COMMIT;"}},
+    {"id":"set-cwd","kind":"prepare","handler":"ExecSQLite","request":{"sql":"UPDATE orchestrators SET physical_cwd=? WHERE id='paged'","args":["{{steps.project.response.cwd}}"]}},
+    // Act at both ends of a cluster and intentionally request an interior boundary.
+    {"id":"head","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"after=0&limit=1"}},
+    {"id":"tail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"limit=1"}},
+    {"id":"interior","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"before=12&limit=1"}},
+    {"id":"stream","kind":"action","handler":"OpenHistory","request":{"name":"task","request":{"method":"GET","path":"/api/v1/web/stream","raw_query":"task=paged","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"activity","kind":"action","handler":"ReadHistory","request":{"name":"task","count":3,"event":"task_activity"}},
+    // Assert complete cursor order, strict bounds, and preservation of an explicitly empty result on both transports.
+    {"id":"same-tail","kind":"verify","handler":"Verify","request":{"actual":"{{steps.tail.response.body.timeline}}","expected":"{{steps.head.response.body.timeline}}"}},
+    {"id":"interior-page","kind":"verify","handler":"Verify","request":{"actual":"{{steps.interior.response.body}}","mode":"partial","expected":{"has_before":true,"has_after":true,"timeline":[{"cursor":11,"kind":"turn_finished","child_settlement":{"response":""}}]}}},
+    {"id":"stream-facts","kind":"verify","handler":"Verify","request":{"actual":"{{steps.activity.response}}","mode":"partial","expected":{"frames":[{"data":"{{steps.head.response.body.timeline.0}}"},{"data":"{{steps.head.response.body.timeline.1}}"},{"data":"{{steps.head.response.body.timeline.2}}"}]}}},
+    // Act by opening the allowlisted argument and restarting the daemon before renewing its grant.
+    {"id":"file","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}","token":"{{steps.head.response.body.timeline.0.chat.tool_arg_links.path.0.token}}"}},
+    {"id":"check-file","kind":"verify","handler":"Verify","request":{"actual":"{{steps.file.response}}","mode":"partial","expected":{"status":200,"body":{"name":"notes.txt","text":"paged source","origin":{"kind":"task","id":"paged"}}}}},
+    {"id":"stop","kind":"action","handler":"Stop","request":{}},
+    {"id":"restart","kind":"prepare","handler":"Start","request":{}},
+    {"id":"expired","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}","token":"{{steps.head.response.body.timeline.0.chat.tool_arg_links.path.0.token}}"}},
+    {"id":"check-expired","kind":"verify","handler":"Verify","request":{"actual":"{{steps.expired.response}}","mode":"partial","expected":{"status":404,"body":{"code":"grant_invalid"}}}},
+    {"id":"renew","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/paged","raw_query":"before=11&limit=5"}},
+    {"id":"renewed-file","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/files/{token}","token":"{{steps.renew.response.body.timeline.0.chat.tool_arg_links.path.0.token}}"}},
+    // Assert a bounded renewal resolves the same original cursor and file without granting the command argument.
+    {"id":"renewal-window","kind":"verify","handler":"Verify","request":{"actual":"{{steps.renew.response.body.timeline}}","mode":"partial","expected":[{"cursor":10,"chat":{"tool_arg_links":{"path":[{"raw_target":"notes.txt","token":{"$not_empty":true}}],"command":{"$absent":true}}}}]}},
+    {"id":"check-renewed-file","kind":"verify","handler":"Verify","request":{"actual":"{{steps.renewed-file.response}}","mode":"partial","expected":{"status":200,"body":{"name":"notes.txt","text":"paged source","origin":{"kind":"task","id":"paged"}}}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"head","response_mode":"partial","response":{"status":200,"body":{"has_before":false,"has_after":false,"timeline":[{"cursor":10,"kind":"tool_call"},{"cursor":11,"kind":"turn_finished","child_settlement":{"session_id":"child","agent":"reviewer","prompt_number":1,"outcome":"completed","response":""}},{"cursor":12,"kind":"tool_result"}]}}}
+}

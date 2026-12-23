@@ -271,6 +271,8 @@ func newEntry(
 		Text:         normalizeNewlines(text),
 		Detail:       normalizeNewlines(detail),
 		Result:       "",
+		Subject:      "",
+		SoleResult:   false,
 		ToolArgs:     nil,
 		Workflow:     mo.None[workflow.Event](),
 		WorkflowCall: mo.None[subfleetmcp.WorkflowCall](),

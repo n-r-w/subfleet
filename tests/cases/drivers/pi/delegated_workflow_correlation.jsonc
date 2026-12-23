@@ -39,16 +39,16 @@
     {"id":"check-watch","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Native failure from Pi.","Try a different stage."],"absent":["structuredContent","mcp__subfleet__workflow_transition"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}}
   ],
   // Assert the native echo is hidden while the visible lifecycle change and compact read rows are retained.
-  "assert":{"code":"OK","response_from_step":"detail","response_mode":"partial","response":{"status":200,"body":{"entries":[
-    {"kind":"session_started"},
-    {"kind":"workflow","workflow":{"kind":"initial_workflow","workflow_id":"sample"}},
-    {"kind":"prompt"},
-    {"kind":"thinking"},
-    {"kind":"workflow","hidden":false,"workflow":{"kind":"transition","workflow_id":"sample","to":{"id":"done"}}},
-    {"kind":"tool","hidden":true,"tool_name":"workflow_transition","tool_server":"subfleet"},
-    {"kind":"workflow","workflow_call":{"op":"workflow_find","state":"succeeded","runs":[]}},
-    {"kind":"workflow","workflow_call":{"op":"workflow_list","state":"succeeded","workflows":[{"id":"sample","description":"Delegated workflow"}]}},
-    {"kind":"tool","status":"failure","tool_name":"workflow_transition","result":"Native failure from Pi.\nTry a different stage."},
-    {"kind":"answer","text":"done"}
+  "assert":{"code":"OK","response_from_step":"detail","response_mode":"partial","response":{"status":200,"body":{"history":[
+    {"entry":{"kind":"session_started"}},
+    {"entry":{"kind":"workflow","workflow":{"kind":"initial_workflow","workflow_id":"sample"}}},
+    {"entry":{"kind":"prompt"}},
+    {"entry":{"kind":"thinking"}},
+    {"entry":{"kind":"workflow","hidden":false,"workflow":{"kind":"transition","workflow_id":"sample","to":{"id":"done"}}}},
+    {"entry":{"kind":"tool","hidden":true,"tool_name":"workflow_transition","tool_server":"subfleet"}},
+    {"entry":{"kind":"workflow","workflow_call":{"op":"workflow_find","state":"succeeded","runs":[]}}},
+    {"entry":{"kind":"workflow","workflow_call":{"op":"workflow_list","state":"succeeded","workflows":[{"id":"sample","description":"Delegated workflow"}]}}},
+    {"entry":{"kind":"tool","status":"failure","tool_name":"workflow_transition","result":"Native failure from Pi.\nTry a different stage."}},
+    {"entry":{"kind":"answer","text":"done"}}
   ]}}}
 }

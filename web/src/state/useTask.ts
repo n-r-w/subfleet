@@ -14,7 +14,7 @@ function prepend(snapshot: TaskSnapshot, earlier: TaskSnapshot) {
   return {
     ...snapshot,
     timeline: [...earlier.timeline, ...snapshot.timeline],
-    has_more: earlier.has_more,
+    has_before: earlier.has_before,
   };
 }
 
@@ -35,7 +35,7 @@ function merge(
     latest.cursor === previous.cursor &&
     (offset === 0 ||
       (offset > 0 &&
-        latest.has_more &&
+        latest.has_before &&
         (previous.timeline.get(offset - 1)?.cursor ?? Infinity) < first)) &&
     latest.timeline.every(
       (row, i) => replaceEqualDeep(row, previous.timeline.get(offset + i)) === row,
@@ -46,7 +46,7 @@ function merge(
       snapshotCursor: latest.cursor,
       timeline: previous.timeline,
       history: previous.history,
-      has_more: offset ? previous.has_more : latest.has_more,
+      has_before: offset ? previous.has_before : latest.has_before,
     };
   }
   const rows = previous.timeline.toArray();
@@ -55,7 +55,7 @@ function merge(
   const updates = new Map(
     rows.flatMap(({ action }) => (action ? [[action.id, action] as const] : [])),
   );
-  const prefix = latest.has_more
+  const prefix = latest.has_before
     ? rows
         .filter((row) => row.cursor < first)
         .map((row) =>
@@ -69,45 +69,24 @@ function merge(
     {
       ...latest,
       timeline: [...prefix, ...latest.timeline, ...tail],
-      has_more: prefix.length ? previous.has_more : latest.has_more,
+      has_before: prefix.length ? previous.has_before : latest.has_before,
     },
     previous,
   );
 }
 
-// Fill a gap to the retained timeline, or complete the first message of a new slice.
+// Fill a gap to the retained timeline. Each server page already closes its logical items.
 async function readPage(
   id: string,
   before: number | undefined,
   signal: AbortSignal,
   through?: number,
 ) {
-  let page = await fetchTask(id, before, signal);
+  let page = await fetchTask(id, { before }, signal);
   if (through !== undefined) {
-    while (page.has_more && page.timeline[0] && page.timeline[0].cursor > through) {
-      page = prepend(page, await fetchTask(id, page.timeline[0].cursor, signal));
+    while (page.has_before && page.timeline[0] && page.timeline[0].cursor > through) {
+      page = prepend(page, await fetchTask(id, { before: page.timeline[0].cursor }, signal));
     }
-    return page;
-  }
-
-  // Acceptance omits the reserved body and deltas can span several pages.
-  // Complete only this attempt, leaving any older prefix for the next click.
-  const attempt = page.timeline.find(
-    (row) => row.chat && (row.chat.delta || row.kind === 'turn_accepted'),
-  )?.chat?.attempt_id;
-  const startsAttempt = (row: Activity) =>
-    row.kind === 'input_sent' && row.chat?.attempt_id === attempt;
-  if (attempt === undefined || page.timeline.some(startsAttempt)) return page;
-  while (page.has_more && page.timeline[0]) {
-    const earlier = await fetchTask(id, page.timeline[0].cursor, signal);
-    const start = earlier.timeline.findIndex(startsAttempt);
-    if (start >= 0)
-      return prepend(page, {
-        ...earlier,
-        timeline: earlier.timeline.slice(start),
-        has_more: start > 0 || earlier.has_more,
-      });
-    page = prepend(page, earlier);
   }
   return page;
 }
@@ -124,7 +103,7 @@ async function renewLinks(
   let before = latest.timeline[0]?.cursor ?? Infinity;
   for (const row of previous.timeline.toSeq().reverse()) {
     if (row.cursor >= before || !row.chat?.file_links?.length) continue;
-    const page = await fetchTask(id, row.cursor + 1, signal);
+    const page = await fetchTask(id, { before: row.cursor + 1 }, signal);
     for (const item of page.timeline) {
       if (item.chat) renewed.set(item.cursor, item);
     }
@@ -144,7 +123,7 @@ export function useTaskFiles(id: string, row: Activity) {
     async (signal: AbortSignal) => {
       if (!links || initial.current !== links) return;
       initial.current = undefined;
-      const page = await fetchTask(id, cursor + 1, signal);
+      const page = await fetchTask(id, { before: cursor + 1 }, signal);
       const fresh = page.timeline.find((item) => item.cursor === cursor)?.chat?.file_links;
       if (signal.aborted || !fresh || replaceEqualDeep(links, fresh) === links) return;
       client.setQueryData<TaskState>(['task', id], (snapshot) => {
@@ -223,7 +202,7 @@ export function useTask(id?: string) {
       const previous = replace ? undefined : current();
       const latest = await readPage(id, undefined, signal, previous?.cursor);
       const renewed =
-        renew.current && previous && latest.has_more
+        renew.current && previous && latest.has_before
           ? await renewLinks(id, previous, latest, signal)
           : undefined;
       signal.throwIfAborted();
@@ -248,7 +227,7 @@ export function useTask(id?: string) {
       client.setQueryData<TaskState>(key, (snapshot) =>
         snapshot?.timeline.first()?.cursor === before
           ? replaceTimeline(
-              { ...snapshot, has_more: earlier.has_more },
+              { ...snapshot, has_before: earlier.has_before },
               snapshot.timeline.unshift(...earlier.timeline),
             )
           : snapshot,

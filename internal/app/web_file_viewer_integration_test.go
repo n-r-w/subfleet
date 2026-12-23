@@ -217,7 +217,7 @@ agents:
 			// Assert the old capability fails and a fresh snapshot restores access.
 			checkViewerError(t, endpoint, old, 404, "grant_invalid", "", "")
 			detail := viewerSnapshot(t, endpoint, id)
-			fresh := viewerLinks(t, detail.Entries, promptURI, targets)[viewerSource]
+			fresh := viewerLinks(t, sessionViewerEntries(detail.History), promptURI, targets)[viewerSource]
 			require.NotEqual(t, old, fresh)
 			checkViewerArtifact(t, endpoint, id, cwd, fresh, artifacts[0])
 		})
@@ -333,7 +333,7 @@ func liveViewerLinks(
 		},
 	)
 	wait()
-	var live []operator.TranscriptEntry
+	var live []operator.SessionTranscriptEntry
 	answered := false
 	for !answered {
 		frame := readSSEFrame(t, reader)
@@ -344,7 +344,7 @@ func liveViewerLinks(
 		var update operator.WebStreamTranscriptPatches
 		require.NoError(t, json.Unmarshal([]byte(frame.data), &update))
 		for _, patch := range update.Patches {
-			live = append(live, patch.Entry)
+			live = append(live, sessionViewerEntry(patch.Entry))
 			if patch.Entry.Kind == operator.TranscriptEntryAnswer {
 				answered = true
 			}
@@ -370,13 +370,32 @@ func liveViewerLinks(
 	// Act and assert the session snapshot exposes the same deduplicated capabilities.
 	detail := viewerSnapshot(t, e, id)
 	require.Equal(t, new(filepath.Clean(home)), detail.HomePath)
-	require.Equal(t, links, viewerLinks(t, detail.Entries, promptURI, targets))
+	require.Equal(t, links, viewerLinks(t, sessionViewerEntries(detail.History), promptURI, targets))
 	return id, links
+}
+
+// sessionViewerEntries collects embedded entries without changing history order.
+func sessionViewerEntries(rows []operator.WebSessionActivity) []operator.SessionTranscriptEntry {
+	var entries []operator.SessionTranscriptEntry
+	for _, row := range rows {
+		if row.Entry != nil {
+			entries = append(entries, *row.Entry)
+		}
+	}
+	return entries
+}
+
+// sessionViewerEntry adapts the fields compared by the file viewer parity check.
+func sessionViewerEntry(entry operator.TranscriptEntry) operator.SessionTranscriptEntry {
+	var result operator.SessionTranscriptEntry
+	result.TurnNumber, result.Kind = entry.TurnNumber, entry.Kind
+	result.FileLinks, result.ToolArgs = entry.FileLinks, entry.ToolArgs
+	return result
 }
 
 func viewerLinks(
 	t *testing.T,
-	entries []operator.TranscriptEntry,
+	entries []operator.SessionTranscriptEntry,
 	promptURI string,
 	targets []string,
 ) map[string]string {

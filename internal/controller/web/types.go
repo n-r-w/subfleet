@@ -72,6 +72,8 @@ type ProjectSessionsSummary struct {
 
 // SessionSummary holds one session row displayed in the selected project's session list.
 type SessionSummary struct {
+	// TranscriptCursor is the highest committed cursor affecting the transcript.
+	TranscriptCursor int64
 	// Waiting reports whether the session is awaiting input or settlement.
 	Waiting bool
 	// ID is the global durable session identifier.
@@ -409,6 +411,8 @@ type TranscriptEntry struct {
 	Text string
 	// Detail carries secondary detail text.
 	Detail string
+	// Subject carries the original tool subject when distinct from its arguments.
+	Subject string
 	// Result carries formatted tool result text.
 	Result string
 	// ToolArgs holds structured arguments for tool entries.
@@ -429,8 +433,19 @@ type SessionAction struct {
 	TargetResponses map[int]string    // Historical answers keyed by index in Action.Targets.
 }
 
+// ChildSettlement carries one terminal execution event from an immediate child.
+type ChildSettlement struct {
+	SessionID    string            // Global child session identifier.
+	Agent        string            // Child's role.
+	Description  string            // Child's task description.
+	PromptNumber int64             // Prompt that settled in the child session.
+	Outcome      execution.Outcome // Terminal execution outcome.
+	StoppedBy    mo.Option[string] // Stop attribution when known.
+	Response     mo.Option[string] // Final response, including explicit empty output.
+	Error        mo.Option[string] // Complete original diagnostic, when present.
+}
+
 // SessionActivity refers to an entry, an observed settlement or a verified action.
-// EntryIndex addresses Entries, while Seq identifies the durable session event.
 type SessionActivity struct {
 	// Cursor is the global timeline cursor.
 	Cursor int64
@@ -442,8 +457,12 @@ type SessionActivity struct {
 	CreatedAt time.Time
 	// Kind classifies the execution event type.
 	Kind execution.EventKind
-	// EntryIndex references the corresponding entry in Entries when present.
-	EntryIndex mo.Option[int]
+	// Slot distinguishes rows from the same cursor.
+	Slot int
+	// Entry carries the projected semantic entry at its original cursor.
+	Entry mo.Option[TranscriptEntry]
+	// ChildSettlement carries the terminal event of a direct child, not this session.
+	ChildSettlement mo.Option[ChildSettlement]
 	// Action carries delegation action metadata when applicable.
 	Action mo.Option[SessionAction]
 	// Outcome carries the settled execution outcome when present.
@@ -466,8 +485,12 @@ type SessionDetailView struct {
 	Session SessionDetail
 	// LastEventSeq is the highest durable event sequence number included.
 	LastEventSeq int64
-	// Entries holds the projected transcript entries.
-	Entries []TranscriptEntry
+	// HasBefore reports whether older visible items exist.
+	HasBefore bool
+	// HasAfter reports whether newer visible items exist.
+	HasAfter bool
+	// ActiveTurn is the starting prompt of the active unsettled run.
+	ActiveTurn mo.Option[int64]
 	// SubagentRoles maps local session IDs to their configured role names.
 	SubagentRoles map[string]string
 }

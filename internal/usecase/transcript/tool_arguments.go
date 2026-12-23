@@ -18,23 +18,9 @@ func readToolArgs(args map[string]any) []ToolArgument {
 	}
 	formatted := make([]ToolArgument, 0, len(args))
 	for _, key := range slices.Sorted(maps.Keys(args)) {
-		raw := args[key]
-		value, stringValue := raw.(string)
-		if !stringValue {
-			encoded, err := json.Marshal(
-				raw,
-				json.Deterministic(true),
-				jsontext.Multiline(true),
-				jsontext.WithIndent("  "),
-			)
-			if err != nil {
-				continue
-			}
-			value = string(encoded)
-		}
-		value = normalizeNewlines(value)
+		value := FormatToolArgument(args[key])
 		if value == "" {
-			value = emptyToolString
+			continue
 		}
 		formatted = append(formatted, ToolArgument{
 			Key:   collapseWhitespace(key),
@@ -42,6 +28,23 @@ func readToolArgs(args map[string]any) []ToolArgument {
 		})
 	}
 	return formatted
+}
+
+// FormatToolArgument preserves displayable scalars and structured values for argument projection and path grants.
+func FormatToolArgument(raw any) string {
+	value, stringValue := raw.(string)
+	if !stringValue {
+		encoded, err := json.Marshal(raw, json.Deterministic(true), jsontext.Multiline(true), jsontext.WithIndent("  "))
+		if err != nil {
+			return ""
+		}
+		value = string(encoded)
+	}
+	value = normalizeNewlines(value)
+	if value == "" {
+		return emptyToolString
+	}
+	return value
 }
 
 // summarizeToolArgs provides a compact preview when the adapter did not identify a subject.

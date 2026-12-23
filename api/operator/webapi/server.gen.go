@@ -422,6 +422,7 @@ func (e TranscriptToolState) Valid() bool {
 const (
 	SubagentSend  WebActionTool = "subagent_send"
 	SubagentStart WebActionTool = "subagent_start"
+	SubagentStop  WebActionTool = "subagent_stop"
 	SubagentWait  WebActionTool = "subagent_wait"
 )
 
@@ -431,6 +432,8 @@ func (e WebActionTool) Valid() bool {
 	case SubagentSend:
 		return true
 	case SubagentStart:
+		return true
+	case SubagentStop:
 		return true
 	case SubagentWait:
 		return true
@@ -1273,8 +1276,11 @@ type SessionStatus string
 
 // SessionDetailResponse Transcript at last_event_seq and ordered history at the enclosing task cursor.
 type SessionDetailResponse struct {
+	// ActiveTurn Starting prompt number of the active unsettled run.
+	ActiveTurn   *int64               `json:"active_turn,omitempty"`
 	Cursor       int64                `json:"cursor"`
-	Entries      []TranscriptEntry    `json:"entries"`
+	HasAfter     bool                 `json:"has_after"`
+	HasBefore    bool                 `json:"has_before"`
 	History      []WebSessionActivity `json:"history"`
 	HomePath     *string              `json:"home_path,omitempty"`
 	LastEventSeq int64                `json:"last_event_seq"`
@@ -1285,6 +1291,46 @@ type SessionDetailResponse struct {
 	SubagentRoles map[string]string `json:"subagent_roles"`
 }
 
+// SessionTranscriptEntry One projected semantic transcript entry, independent of its position in a stream or page.
+type SessionTranscriptEntry struct {
+	// CompletedAt When a tool result arrived, if its call start is known.
+	CompletedAt *time.Time            `json:"completed_at,omitempty"`
+	CreatedAt   time.Time             `json:"created_at"`
+	Detail      *string               `json:"detail,omitempty"`
+	EventKind   *string               `json:"event_kind,omitempty"`
+	FileLinks   *[]TranscriptFileLink `json:"file_links,omitempty"`
+	Hidden      bool                  `json:"hidden"`
+
+	// Kind Semantic category of a projected transcript entry.
+	Kind    TranscriptEntryKind `json:"kind"`
+	Outcome *string             `json:"outcome,omitempty"`
+	Result  *string             `json:"result,omitempty"`
+
+	// Settlement Prompt settlement annotation attached when a turn is stopped.
+	Settlement *TranscriptSettlement `json:"settlement,omitempty"`
+
+	// Status Semantic severity or actor role of a projected transcript entry.
+	Status TranscriptEntryStatus `json:"status"`
+
+	// Subagent Structured arguments and parsed results for one subagent_* or init MCP tool call.
+	Subagent   *TranscriptSubagentCall   `json:"subagent,omitempty"`
+	Subject    *string                   `json:"subject,omitempty"`
+	Text       *string                   `json:"text,omitempty"`
+	ToolArgs   *[]TranscriptToolArgument `json:"tool_args,omitempty"`
+	ToolName   *string                   `json:"tool_name,omitempty"`
+	ToolServer *string                   `json:"tool_server,omitempty"`
+
+	// ToolState Execution lifecycle state of a projected generic tool entry.
+	ToolState  *TranscriptToolState `json:"tool_state,omitempty"`
+	TurnNumber int64                `json:"turn_number"`
+
+	// Workflow Structured facts for one workflow lifecycle change.
+	Workflow *WorkflowEvent `json:"workflow,omitempty"`
+
+	// WorkflowCall Projection of a read-only Subfleet workflow invocation, not a lifecycle event.
+	WorkflowCall *WorkflowCall `json:"workflow_call,omitempty"`
+}
+
 // Sessions Sessions visible under the requested workspace and initiator filters.
 type Sessions struct {
 	// Agent Requested initiator, absent for an unfiltered listing.
@@ -1292,7 +1338,7 @@ type Sessions struct {
 	Sessions []Session `json:"sessions"`
 }
 
-// TranscriptEntry One projected semantic transcript entry.
+// TranscriptEntry One projected entry keyed by its index within a standalone session stream.
 type TranscriptEntry struct {
 	// CompletedAt When a tool result arrived, if its call start is known.
 	CompletedAt *time.Time            `json:"completed_at,omitempty"`
@@ -1316,6 +1362,7 @@ type TranscriptEntry struct {
 
 	// Subagent Structured arguments and parsed results for one subagent_* or init MCP tool call.
 	Subagent   *TranscriptSubagentCall   `json:"subagent,omitempty"`
+	Subject    *string                   `json:"subject,omitempty"`
 	Text       *string                   `json:"text,omitempty"`
 	ToolArgs   *[]TranscriptToolArgument `json:"tool_args,omitempty"`
 	ToolName   *string                   `json:"tool_name,omitempty"`
@@ -1355,7 +1402,7 @@ type TranscriptFileLink struct {
 
 // TranscriptPatch One atomic append or in-place update inside a transcript_patches SSE frame.
 type TranscriptPatch struct {
-	// Entry One projected semantic transcript entry.
+	// Entry One projected entry keyed by its index within a standalone session stream.
 	Entry TranscriptEntry `json:"entry"`
 
 	// Op Incremental transcript patch operation.
@@ -1575,15 +1622,34 @@ type WebChatItem struct {
 	ItemId              string  `json:"item_id"`
 
 	// MessageId Stable identity of the original direct or queued instruction.
-	MessageId   *int64         `json:"message_id,omitempty"`
-	TargetId    *string        `json:"target_id,omitempty"`
-	Text        *string        `json:"text,omitempty"`
-	Tool        *string        `json:"tool,omitempty"`
-	ToolArgs    map[string]any `json:"tool_args,omitzero"`
-	ToolFailed  *bool          `json:"tool_failed,omitempty"`
-	ToolId      *string        `json:"tool_id,omitempty"`
-	ToolServer  *string        `json:"tool_server,omitempty"`
-	ToolSubject *string        `json:"tool_subject,omitempty"`
+	MessageId    *int64                           `json:"message_id,omitempty"`
+	TargetId     *string                          `json:"target_id,omitempty"`
+	Text         *string                          `json:"text,omitempty"`
+	Tool         *string                          `json:"tool,omitempty"`
+	ToolArgLinks *map[string][]TranscriptFileLink `json:"tool_arg_links,omitempty"`
+	ToolArgs     map[string]any                   `json:"tool_args,omitzero"`
+	ToolFailed   *bool                            `json:"tool_failed,omitempty"`
+	ToolId       *string                          `json:"tool_id,omitempty"`
+	ToolServer   *string                          `json:"tool_server,omitempty"`
+	ToolSubject  *string                          `json:"tool_subject,omitempty"`
+}
+
+// WebChildSettlement Terminal execution facts for an immediate child of the timeline owner.
+type WebChildSettlement struct {
+	Agent       string `json:"agent"`
+	Description string `json:"description"`
+
+	// Error Original error or diagnostic when present.
+	Error *string `json:"error,omitempty"`
+
+	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
+	Outcome      WebSessionOutcome `json:"outcome"`
+	PromptNumber int64             `json:"prompt_number"`
+
+	// Response Final text response when present, including an explicit empty response.
+	Response  *string `json:"response,omitzero"`
+	SessionId string  `json:"session_id"`
+	StoppedBy *string `json:"stopped_by,omitempty"`
 }
 
 // WebCommandError defines model for WebCommandError.
@@ -1942,20 +2008,26 @@ type WebSelection struct {
 // WebSessionActivity Ordered event, action or settlement. Several entries may share a cursor.
 type WebSessionActivity struct {
 	// Action Verified invocation. Replace by id on later stream phases; order by invoked.
-	Action    *WebAction `json:"action,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
-	Cursor    int64      `json:"cursor"`
+	Action *WebAction `json:"action,omitempty"`
 
-	// EntryIndex Zero-based index in the same response's entries.
-	EntryIndex *int   `json:"entry_index,omitempty"`
-	Kind       string `json:"kind"`
+	// ChildSettlement Terminal execution facts for an immediate child of the timeline owner.
+	ChildSettlement *WebChildSettlement `json:"child_settlement,omitempty"`
+	CreatedAt       time.Time           `json:"created_at"`
+	Cursor          int64               `json:"cursor"`
+
+	// Entry One projected semantic transcript entry, independent of its position in a stream or page.
+	Entry *SessionTranscriptEntry `json:"entry,omitempty"`
+	Kind  string                  `json:"kind"`
 
 	// Outcome Terminal turn outcome exposed by the Web Monitoring API.
 	Outcome      *WebSessionOutcome `json:"outcome,omitempty"`
 	PromptNumber int64              `json:"prompt_number"`
 
 	// Seq Session event sequence; zero for an action without a transcript event.
-	Seq       int64   `json:"seq"`
+	Seq int64 `json:"seq"`
+
+	// Slot Stable ordinal for projected items sharing this cursor.
+	Slot      int     `json:"slot"`
 	StoppedBy *string `json:"stopped_by,omitempty"`
 }
 
@@ -1991,12 +2063,15 @@ type WebSessionDetail struct {
 	RootOrchestratorId string             `json:"root_orchestrator_id"`
 
 	// Status Session lifecycle status exposed by the Web Monitoring API.
-	Status        WebSessionStatus `json:"status"`
-	StoppedBy     *string          `json:"stopped_by,omitempty"`
-	Thinking      *string          `json:"thinking,omitempty"`
-	TurnStartedAt *time.Time       `json:"turn_started_at,omitempty"`
-	UpdatedAt     time.Time        `json:"updated_at"`
-	Waiting       bool             `json:"waiting"`
+	Status    WebSessionStatus `json:"status"`
+	StoppedBy *string          `json:"stopped_by,omitempty"`
+	Thinking  *string          `json:"thinking,omitempty"`
+
+	// TranscriptCursor Highest cursor affecting this session's transcript.
+	TranscriptCursor int64      `json:"transcript_cursor"`
+	TurnStartedAt    *time.Time `json:"turn_started_at,omitempty"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	Waiting          bool       `json:"waiting"`
 
 	// WriteFault The original failure and its delivery classification.
 	WriteFault *Failure `json:"write_fault,omitempty"`
@@ -2036,8 +2111,11 @@ type WebSessionSummary struct {
 	// Status Session lifecycle status exposed by the Web Monitoring API.
 	Status    WebSessionStatus `json:"status"`
 	StoppedBy *string          `json:"stopped_by,omitempty"`
-	UpdatedAt time.Time        `json:"updated_at"`
-	Waiting   bool             `json:"waiting"`
+
+	// TranscriptCursor Highest cursor affecting this session's transcript.
+	TranscriptCursor int64     `json:"transcript_cursor"`
+	UpdatedAt        time.Time `json:"updated_at"`
+	Waiting          bool      `json:"waiting"`
 
 	// WriteFault The original failure and its delivery classification.
 	WriteFault *Failure `json:"write_fault,omitempty"`
@@ -2154,6 +2232,9 @@ type WebTaskActivity struct {
 	// Chat Stable item coordinates within a managed attempt. A full update replaces prior deltas.
 	Chat *WebChatItem `json:"chat,omitempty"`
 
+	// ChildSettlement Terminal execution facts for an immediate child of the timeline owner.
+	ChildSettlement *WebChildSettlement `json:"child_settlement,omitempty"`
+
 	// CompletedAt When a tool result arrived, if its call start is known.
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
 
@@ -2237,14 +2318,15 @@ type WebTaskResponse struct {
 	Chat *WebChat `json:"chat,omitempty"`
 
 	// Cursor Committed high-water mark, independent of the requested timeline page.
-	Cursor   int64               `json:"cursor"`
-	HasMore  bool                `json:"has_more"`
-	Sessions []WebSessionSummary `json:"sessions"`
+	Cursor    int64               `json:"cursor"`
+	HasAfter  bool                `json:"has_after"`
+	HasBefore bool                `json:"has_before"`
+	Sessions  []WebSessionSummary `json:"sessions"`
 
 	// Task External means observation only, never a claim about the external client's availability or completion.
 	Task WebTask `json:"task"`
 
-	// Timeline Chronological slice ending before the requested cursor, newest page by default.
+	// Timeline Chronological slice of complete logical items, newest page by default.
 	Timeline  []WebTaskActivity `json:"timeline"`
 	Workflows []WebTaskWorkflow `json:"workflows"`
 }
@@ -2480,6 +2562,13 @@ type GetProjectSessionsParams struct {
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// GetSessionDetailParams defines parameters for GetSessionDetail.
+type GetSessionDetailParams struct {
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+	After  *int64 `form:"after,omitempty" json:"after,omitempty"`
+	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListDirectoriesParams defines parameters for ListDirectories.
 type ListDirectoriesParams struct {
 	// Path Absolute host directory. Omit or leave blank for the daemon user's home directory.
@@ -2522,6 +2611,7 @@ type DeleteTaskParams struct {
 // GetTaskParams defines parameters for GetTask.
 type GetTaskParams struct {
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+	After  *int64 `form:"after,omitempty" json:"after,omitempty"`
 	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
@@ -2616,7 +2706,7 @@ type ServerInterface interface {
 	PostReload(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/v1/sessions/{id})
-	GetSessionDetail(w http.ResponseWriter, r *http.Request, id string)
+	GetSessionDetail(w http.ResponseWriter, r *http.Request, id string, params GetSessionDetailParams)
 
 	// (DELETE /api/v1/web/archive)
 	EmptyArchive(w http.ResponseWriter, r *http.Request)
@@ -2870,8 +2960,50 @@ func (siw *ServerInterfaceWrapper) GetSessionDetail(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSessionDetailParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetSessionDetail(w, r, id)
+		siw.Handler.GetSessionDetail(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3408,6 +3540,19 @@ func (siw *ServerInterfaceWrapper) GetTask(w http.ResponseWriter, r *http.Reques
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
 		}
 		return
 	}
@@ -4404,7 +4549,8 @@ func (response PostReload503JSONResponse) VisitPostReloadResponse(w http.Respons
 }
 
 type GetSessionDetailRequestObject struct {
-	Id string `json:"id"`
+	Id     string `json:"id"`
+	Params GetSessionDetailParams
 }
 
 type GetSessionDetailResponseObject interface {
@@ -7007,10 +7153,11 @@ func (sh *strictHandler) PostReload(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetSessionDetail operation middleware
-func (sh *strictHandler) GetSessionDetail(w http.ResponseWriter, r *http.Request, id string) {
+func (sh *strictHandler) GetSessionDetail(w http.ResponseWriter, r *http.Request, id string, params GetSessionDetailParams) {
 	var request GetSessionDetailRequestObject
 
 	request.Id = id
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.GetSessionDetail(ctx, request.(GetSessionDetailRequestObject))

@@ -79,17 +79,19 @@ func TestManagedToolProjection(t *testing.T) {
 
 	// Act by paging back from the workflow card with a limit of one.
 	older, err := monitor.GetTask(ctx, web.TaskQuery{
-		ID:     "managed",
-		Limit:  1,
-		Before: mo.Some(card.Cursor),
+		ID: "managed",
+		Page: web.TimelinePage{
+			Before: mo.Some(card.Cursor),
+			After:  mo.None[int64](),
+			Limit:  1,
+		},
 	})
-	// Assert the hidden invocation keeps its cursor but does not force an empty visible page.
+	// Assert the hidden invocation is omitted without forcing an empty visible page.
 	require.NoError(t, err)
-	require.Len(t, older.Timeline, 2)
+	require.Len(t, older.Timeline, 1)
 	require.Equal(t, note.Cursor, older.Timeline[0].Cursor)
 	require.False(t, older.Timeline[0].Hidden)
-	require.True(t, older.Timeline[1].Hidden)
-	require.False(t, older.HasMore)
+	require.False(t, older.HasBefore)
 
 	// Act by recording two workflow journal failures, only one of which has a native echo.
 	const failures = `INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool)
@@ -113,17 +115,20 @@ func TestManagedToolProjection(t *testing.T) {
 	_, err = writer.ExecContext(ctx, failures)
 	require.NoError(t, err)
 	for _, limit := range []int{1, 2} {
-		// Act by fetching a page that excludes the failing invocation's start.
+		// Act by fetching a page containing the complete failing invocation.
 		snapshot, readErr := monitor.GetTask(ctx, web.TaskQuery{
-			ID:     "managed",
-			Limit:  limit,
-			Before: mo.None[int64](),
+			ID: "managed",
+			Page: web.TimelinePage{
+				Before: mo.None[int64](),
+				After:  mo.None[int64](),
+				Limit:  limit,
+			},
 		})
 		// Assert the failed echo retains its identity, redacted request and distinct original diagnostic.
 		require.NoError(t, readErr)
-		require.True(t, snapshot.HasMore)
-		require.Len(t, snapshot.Timeline, limit)
-		result := snapshot.Timeline[limit-1]
+		require.True(t, snapshot.HasBefore)
+		require.Len(t, snapshot.Timeline, limit+1)
+		result := snapshot.Timeline[len(snapshot.Timeline)-1]
 		echo := result.Chat.MustGet()
 		require.False(t, result.Hidden)
 		require.True(t, echo.ToolFailed)
@@ -132,30 +137,30 @@ func TestManagedToolProjection(t *testing.T) {
 		require.Equal(t, "advance", echo.ToolSubject)
 		require.Equal(t, map[string]any{"to": "done"}, echo.ToolArgs)
 		require.Equal(t, "operator rejection for opaque at revision 4", echo.Diagnostic)
-		if limit == 2 {
-			require.True(t, snapshot.Timeline[0].Hidden)
-		}
+		require.Equal(t, execution.EventKind(execution.ToolCall), snapshot.Timeline[len(snapshot.Timeline)-2].Kind)
 	}
 
 	// Act across the full snapshot and across a forward page with more than one visible row.
 	all, err := monitor.GetTask(ctx, web.TaskQuery{
-		ID:     "managed",
-		Limit:  30,
-		Before: mo.None[int64](),
+		ID: "managed",
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  30,
+		},
 	})
 	page, gap, pageErr := repo.ReadTaskActivity(ctx, "managed", 0, 1)
 	// Assert only meaningful rows and one unmatched operator diagnostic remain, with an accurate drain flag.
 	require.NoError(t, err)
-	require.Len(t, all.Timeline, 8)
-	require.Equal(t, "schema", all.Timeline[4].Chat.MustGet().ToolID)
-	require.Empty(t, all.Timeline[4].Chat.MustGet().Diagnostic)
-	require.Equal(t, time.UnixMilli(6).UTC(), all.Timeline[4].CreatedAt)
-	require.True(t, all.Timeline[4].CompletedAt.IsNone())
-	require.True(t, all.Timeline[1].Hidden)
-	require.Equal(t, "unobserved rejection", all.Timeline[3].Chat.MustGet().Diagnostic)
-	require.Equal(t, time.UnixMilli(5).UTC(), all.Timeline[3].CreatedAt)
-	require.Equal(t, mo.Some(time.UnixMilli(6).UTC()), all.Timeline[3].CompletedAt)
-	require.False(t, all.Timeline[3].Hidden)
+	require.Len(t, all.Timeline, 6)
+	require.Equal(t, "schema", all.Timeline[3].Chat.MustGet().ToolID)
+	require.Empty(t, all.Timeline[3].Chat.MustGet().Diagnostic)
+	require.Equal(t, time.UnixMilli(6).UTC(), all.Timeline[3].CreatedAt)
+	require.True(t, all.Timeline[3].CompletedAt.IsNone())
+	require.Equal(t, "unobserved rejection", all.Timeline[2].Chat.MustGet().Diagnostic)
+	require.Equal(t, time.UnixMilli(5).UTC(), all.Timeline[2].CreatedAt)
+	require.Equal(t, mo.Some(time.UnixMilli(6).UTC()), all.Timeline[2].CompletedAt)
+	require.False(t, all.Timeline[2].Hidden)
 	require.NoError(t, pageErr)
 	require.False(t, gap)
 	require.True(t, page.More)
@@ -178,8 +183,8 @@ func TestManagedToolProjection(t *testing.T) {
 	// Assert canonical identity, an explicit success flag, and a parsed empty list are present on the wire.
 	require.NoError(t, err)
 	require.NotNil(t, parsed.JSON200, string(parsed.Body))
-	require.Len(t, parsed.JSON200.Timeline, 1)
-	result := parsed.JSON200.Timeline[0]
+	require.Len(t, parsed.JSON200.Timeline, 2)
+	result := parsed.JSON200.Timeline[1]
 	require.NotNil(t, result.Chat)
 	require.Equal(t, time.UnixMilli(11).UTC(), result.CreatedAt)
 	require.Equal(t, new(time.UnixMilli(12).UTC()), result.CompletedAt)
@@ -192,7 +197,7 @@ func TestManagedToolProjection(t *testing.T) {
 	require.Equal(t, map[string]any{}, result.Chat.ToolArgs)
 	require.Nil(t, result.WorkflowCall.Cwd)
 
-	// Act by reading the same result alongside its pending call.
+	// Act by reading the same pair with another logical item.
 	request = httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/web/tasks/managed?limit=2", nil)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
@@ -200,10 +205,11 @@ func TestManagedToolProjection(t *testing.T) {
 	// Assert the pending scope is present only on the call; the settled view doesn't depend on paging.
 	require.NoError(t, err)
 	require.NotNil(t, full.JSON200, string(full.Body))
-	require.Len(t, full.JSON200.Timeline, 2)
-	require.Equal(t, new("/old"), full.JSON200.Timeline[0].Chat.ToolSubject)
-	require.Equal(t, new("/old"), full.JSON200.Timeline[0].WorkflowCall.Cwd)
-	require.Equal(t, result, full.JSON200.Timeline[1])
+	require.Greater(t, len(full.JSON200.Timeline), 2)
+	paired := full.JSON200.Timeline[len(full.JSON200.Timeline)-2:]
+	require.Equal(t, new("/old"), paired[0].Chat.ToolSubject)
+	require.Equal(t, new("/old"), paired[0].WorkflowCall.Cwd)
+	require.Equal(t, result, paired[1])
 
 	// Arrange another admitted call whose native failure reaches the stream first.
 	const late = `INSERT INTO managed_calls(id,owner,epoch,attempt_id,tool)
@@ -253,16 +259,69 @@ func TestManagedToolProjection(t *testing.T) {
 	require.Equal(t, time.UnixMilli(15).UTC(), settled.CreatedAt)
 	require.Equal(t, mo.Some(time.UnixMilli(16).UTC()), settled.CompletedAt)
 	for _, limit := range []int{1, 2} {
-		// Act by paging the result with and without its invocation row.
+		// Act by paging the result with its invocation at both logical limits.
 		page, pageErr := monitor.GetTask(ctx, web.TaskQuery{
-			ID:     "managed",
-			Limit:  limit,
-			Before: mo.None[int64](),
+			ID: "managed",
+			Page: web.TimelinePage{
+				Before: mo.None[int64](),
+				After:  mo.None[int64](),
+				Limit:  limit,
+			},
 		})
 		// Assert the snapshot is identical to the streamed result regardless of page size.
 		require.NoError(t, pageErr)
-		require.Len(t, page.Timeline, limit)
-		require.Equal(t, settled, page.Timeline[limit-1])
+		require.Len(t, page.Timeline, limit+1)
+		require.Equal(t, call, page.Timeline[len(page.Timeline)-2])
+		require.Equal(t, settled, page.Timeline[len(page.Timeline)-1])
+	}
+
+	// Act and assert both directions reproduce canonical REST replay across all logical limits.
+	assertTaskPageReplay(t, monitor, "managed")
+}
+
+// assertTaskPageReplay compares the complete raw rows, not just visible tool summaries.
+func assertTaskPageReplay(t *testing.T, monitor *webmonitor.Service, id string) {
+	t.Helper()
+	q := web.TaskQuery{
+		ID: id,
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.Some(int64(0)),
+			Limit:  200,
+		},
+	}
+	full, err := monitor.GetTask(t.Context(), q)
+	require.NoError(t, err)
+	require.False(t, full.HasAfter)
+	for _, limit := range []int{1, 2, 50} {
+		for _, forward := range []bool{true, false} {
+			q.Page = web.TimelinePage{
+				Before: mo.None[int64](),
+				After:  mo.TupleToOption(int64(0), forward),
+				Limit:  limit,
+			}
+			var all []web.TaskActivity
+			for {
+				page, err := monitor.GetTask(t.Context(), q)
+				require.NoError(t, err)
+				require.NotEmpty(t, page.Timeline)
+				if forward {
+					all = append(all, page.Timeline...)
+					if !page.HasAfter {
+						break
+					}
+					q.Page.After = mo.Some(page.Timeline[len(page.Timeline)-1].Cursor)
+				} else {
+					all = append(page.Timeline, all...)
+					if !page.HasBefore {
+						break
+					}
+					q.Page.Before = mo.Some(page.Timeline[0].Cursor)
+				}
+				require.Less(t, len(all), len(full.Timeline), "pagination did not progress")
+			}
+			require.Equal(t, full.Timeline, all, "limit=%d forward=%t", limit, forward)
+		}
 	}
 }
 

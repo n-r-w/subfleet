@@ -369,7 +369,7 @@ func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
 	c1.OutputKind = mo.Some(execution.ToolCall)
 	c1.ToolName = mo.Some("first")
 	c1.ToolCallID = mo.Some("shared-id")
-	c1.ToolSubject = mo.Some("cmd-1")
+	c1.ToolSubject = mo.Some("cmd-1\r\n  continued")
 	// Act by observing the first call before any result.
 	r1 := p.Apply(makeEvent(1, 1, execution.Output, ts, c1))
 	// Assert the pending entry has no completion time.
@@ -408,6 +408,7 @@ func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
 	require.Equal(t, ToolFailed, out1.Patches[0].Entry.ToolState)
 	require.Equal(t, StatusFailure, out1.Patches[0].Entry.Status)
 	require.Equal(t, "boom", out1.Patches[0].Entry.Result)
+	require.Equal(t, "cmd-1\n  continued", out1.Patches[0].Entry.Subject)
 	require.Equal(t, ts, out1.Patches[0].Entry.CreatedAt)
 	require.Equal(t, mo.Some(completed), out1.Patches[0].Entry.CompletedAt)
 
@@ -419,6 +420,7 @@ func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
 	require.Equal(t, StatusSuccess, out2.Patches[0].Entry.Status)
 	require.Equal(t, "ok output", out2.Patches[0].Entry.Detail)
 	require.Empty(t, out2.Patches[0].Entry.Result)
+	require.True(t, out2.Patches[0].Entry.SoleResult)
 
 	// Act by correcting the paired result and observing an orphan result with the same ID in a third turn.
 	corrected := completed.Add(time.Second)
@@ -428,6 +430,9 @@ func TestProjectorToolCorrelationAndResultDeduplication(t *testing.T) {
 	// Assert only the paired correction has a completion time; neither correction moves the entry start.
 	require.Equal(t, ts, pairedCorrection.Patches[0].Entry.CreatedAt)
 	require.Equal(t, mo.Some(corrected), pairedCorrection.Patches[0].Entry.CompletedAt)
+	require.Empty(t, pairedCorrection.Patches[0].Entry.Detail)
+	require.False(t, pairedCorrection.Patches[0].Entry.SoleResult)
+	require.Equal(t, "boom", pairedCorrection.Patches[0].Entry.Result)
 	require.True(t, orphan.Patches[0].Entry.CompletedAt.IsNone())
 	require.Equal(t, PatchUpdate, orphanCorrection.Patches[0].Op)
 	require.Equal(t, completed, orphanCorrection.Patches[0].Entry.CreatedAt)

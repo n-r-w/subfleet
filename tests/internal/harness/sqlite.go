@@ -26,16 +26,19 @@ func (h *Daemon) openCaseDB() (*sql.DB, error) {
 	return sql.Open("sqlite", dsn.String())
 }
 
+// SQLiteExec describes fixture SQL with optional bound values.
+type SQLiteExec struct {
+	SQL  string `json:"sql"`  // SQL statement or fixture script.
+	Args []any  `json:"args"` // Values supplied to statement placeholders.
+}
+
 // ExecSQLite installs or removes a fault on the test-owned database.
-func (h *Daemon) ExecSQLite(ctx context.Context, in struct {
-	SQL string `json:"sql"`
-},
-) (any, error) {
+func (h *Daemon) ExecSQLite(ctx context.Context, in SQLiteExec) (any, error) {
 	db, err := h.openCaseDB()
 	if err != nil {
 		return nil, err
 	}
-	_, err = db.ExecContext(ctx, in.SQL)
+	_, err = db.ExecContext(ctx, in.SQL, in.Args...)
 	return nil, errors.Join(err, db.Close())
 }
 

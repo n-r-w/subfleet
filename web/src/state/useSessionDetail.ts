@@ -25,7 +25,7 @@ export function useSessionDetail(sessionId?: string) {
       if (!sessionId) {
         throw new Error('session id is required');
       }
-      const raw = await fetchSessionDetail(sessionId, signal);
+      const raw = await fetchSessionDetail(sessionId, {}, signal);
       const existing = queryClient.getQueryData<SessionDetailCache>(
         sessionDetailQueryKey(sessionId),
       );
@@ -43,8 +43,7 @@ export function useSessionDetail(sessionId?: string) {
     const queryKey = sessionDetailQueryKey(sessionId);
     const cached = queryClient.getQueryData<SessionDetailCache>(queryKey);
     if (
-      cached?.entryIndices.some((index) => {
-        const entry = cached.entriesByIndex[index];
+      cached?.history.some(({ entry }) => {
         return entry?.file_links?.length || entry?.tool_args?.some((arg) => arg.file_links?.length);
       })
     ) {
@@ -71,7 +70,8 @@ export function useRefreshSessionDetail(
   const changed =
     summary &&
     selected &&
-    (summary.updated_at !== selected.updated_at ||
+    (summary.transcript_cursor !== selected.transcript_cursor ||
+      summary.updated_at !== selected.updated_at ||
       summary.last_activity_at !== selected.last_activity_at ||
       summary.status !== selected.status ||
       summary.waiting !== selected.waiting ||

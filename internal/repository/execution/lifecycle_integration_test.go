@@ -54,9 +54,12 @@ func verifyArchivedReaders(
 
 	// Act by opening the archived root directly and checking its Operator history boundary.
 	detail, err := monitor.GetTask(ctx, web.TaskQuery{
-		ID:     "orch-1",
-		Before: mo.None[int64](),
-		Limit:  10,
+		ID: "orch-1",
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  10,
+		},
 	})
 	require.NoError(t, err)
 	boundary, err := queries.FindHistoryBoundary(ctx, "parent", operator.Scope{})

@@ -3,6 +3,7 @@
 package webmonitor
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -263,7 +264,8 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 				HasMore:        false,
 				Sessions: []SessionRecord{
 					{
-						Waiting: false,
+						TranscriptCursor: 0,
+						Waiting:          false,
 						View: makeSessionView(
 							"sf-1", "loc-1", "coder", "task 1", execution.Running, 3, false,
 							mo.None[execution.Outcome](), mo.None[string](), mo.Some(committedErr),
@@ -289,7 +291,8 @@ func TestListProjectSessionsResolvesKeyAndOverlaysLiveFault(t *testing.T) {
 						Launch:             driver.SavedLaunch{},
 					},
 					{
-						Waiting: false,
+						TranscriptCursor: 0,
+						Waiting:          false,
 						View: makeSessionView(
 							"sf-2", "loc-2", "reviewer", "task 2", execution.Idle, 2, false,
 							mo.Some(execution.Completed), mo.None[string](), mo.None[execution.FailureError](),
@@ -371,18 +374,29 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	gitDir := "/repos/demo/.git"
 
-	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-missing").Return(SessionHistory{}, false, nil)
-	repo.EXPECT().ReadSessionHistory(gomock.Any(), "sf-1").Return(SessionHistory{
-		Cursor: 3,
-		Positions: map[int64]SessionPosition{
-			1: {Cursor: 1, Settlement: mo.None[execution.Outcome]()},
-			2: {Cursor: 2, Settlement: mo.None[execution.Outcome]()},
-			3: {Cursor: 3, Settlement: mo.None[execution.Outcome]()},
-		},
-		Actions:       nil,
-		WaitResponses: nil,
+	read := NewMockSessionReadSnapshot(ctrl)
+	repo.EXPECT().WithReadSnapshot(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, call func(SessionReadSnapshot) error) error { return call(read) },
+	).Times(2)
+	read.EXPECT().ReadSessionWindow(gomock.Any(), "sf-missing").Return(SessionWindow{}, false, nil)
+	read.EXPECT().ReadPositions(gomock.Any(), "sf-1", int64(0), int64(3)).Return(map[int64]SessionPosition{
+		1: {Cursor: 1, Settlement: mo.None[execution.Outcome]()},
+		2: {Cursor: 2, Settlement: mo.None[execution.Outcome]()},
+		3: {Cursor: 3, Settlement: mo.None[execution.Outcome]()},
+	}, nil)
+	read.EXPECT().ReadCorrelationActions(gomock.Any(), "sf-1", []int64{1}).Return(nil, nil)
+	read.EXPECT().ReadSessionWindow(gomock.Any(), "sf-1").Return(SessionWindow{
+		Cursor:     3,
+		ActiveTurn: mo.None[int64](),
+		Roles:      map[string]string{"sf-child-1": "investigator"},
+		Prompts: []PromptSpan{{Prompt: 1, First: 1, Last: 3, Cursor: CursorSpan{
+			First: 1,
+			Last:  3,
+		}}},
+		Points: nil,
 		Record: SessionRecord{
-			Waiting: false,
+			TranscriptCursor: 3,
+			Waiting:          false,
 			View: makeSessionView(
 				"sf-1", "loc-1", "coder", "implement feature", execution.Idle, 3, true,
 				mo.Some(execution.Completed), mo.Some(""), mo.None[execution.FailureError](),
@@ -418,7 +432,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 		),
 	})
 
-	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
+	read.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
 		ID:    "sf-1",
 		After: 0,
 		Upper: 3,
@@ -452,7 +466,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 			),
 		},
 	}, nil)
-	repo.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
+	read.EXPECT().ReadWebEventPage(gomock.Any(), WebEventQuery{
 		ID:    "sf-1",
 		After: 2,
 		Upper: 3,
@@ -487,8 +501,19 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	svc := New(repo, source, launches, grants, "/injected")
 
 	// Act on missing and valid session IDs.
-	_, missingErr := svc.GetSessionDetail(t.Context(), "sf-missing")
-	detail, err := svc.GetSessionDetail(t.Context(), "sf-1")
+	page := webcontroller.TimelinePage{
+		Before: mo.None[int64](),
+		After:  mo.None[int64](),
+		Limit:  50,
+	}
+	_, missingErr := svc.GetSessionDetail(t.Context(), webcontroller.SessionQuery{
+		ID:   "sf-missing",
+		Page: page,
+	})
+	detail, err := svc.GetSessionDetail(t.Context(), webcontroller.SessionQuery{
+		ID:   "sf-1",
+		Page: page,
+	})
 
 	// Assert unknown error, bounded snapshot projection, subagent role learning, and preserved empty response.
 	require.ErrorIs(t, missingErr, webcontroller.ErrUnknownSession)
@@ -504,15 +529,36 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	require.Equal(t, execution.Error, detail.Session.Summary.Status)
 	require.Equal(t, mo.Some(execution.Completed), detail.Session.Summary.Outcome)
 	require.Equal(t, map[string]string{"sf-child-1": "investigator"}, detail.SubagentRoles)
-	require.Len(t, detail.Entries, 2)
-	require.Equal(t, "prompt", detail.Entries[0].Kind)
-	require.Len(t, detail.Entries[0].FileLinks, 2)
-	require.Equal(t, "home", detail.Entries[0].FileLinks[1].Token)
-	require.Equal(t, "snapshot", detail.Entries[0].FileLinks[0].Token)
-	require.Equal(t, "hello world file:///notes.md ~/home.md", detail.Entries[0].Text)
-	require.Equal(t, "subagent", detail.Entries[1].Kind)
-	require.True(t, detail.Entries[1].Subagent.IsSome())
-	require.Equal(t, "sf-child-1", detail.Entries[1].Subagent.MustGet().Sessions[0].ID)
+	require.Len(t, detail.History, 2)
+	prompt := detail.History[0].Entry.MustGet()
+	require.Equal(t, "prompt", prompt.Kind)
+	require.Len(t, prompt.FileLinks, 2)
+	require.Equal(t, "home", prompt.FileLinks[1].Token)
+	require.Equal(t, "snapshot", prompt.FileLinks[0].Token)
+	require.Equal(t, "hello world file:///notes.md ~/home.md", prompt.Text)
+	call := detail.History[1].Entry.MustGet()
+	require.Equal(t, "subagent", call.Kind)
+	require.True(t, call.Subagent.IsSome())
+	require.Equal(t, "sf-child-1", call.Subagent.MustGet().Sessions[0].ID)
+}
+
+// TestWebTranscriptRestoresSoleToolOutput preserves Web result content without repurposing the collapsed preview.
+func TestWebTranscriptRestoresSoleToolOutput(t *testing.T) {
+	t.Parallel()
+	// Arrange the shared transcript shape also used by watch: sole output is stored as the preview.
+	entry := fileEntry(transcript.Tool, "", nil)
+	entry.Detail = "line one\n  line two"
+	entry.SoleResult = true
+	monitor := New(nil, nil, nil, nil, "")
+
+	// Act by mapping that entry for both Web transports.
+	mapped := monitor.mapTranscriptEntry(&entry, "session", "/app")
+
+	// Assert Web gets a lossless result and there is no fabricated subject.
+	require.Equal(t, "line one\n  line two", mapped.Result)
+	require.Equal(t, entry.Detail, mapped.Detail)
+	require.Empty(t, mapped.Subject)
+	require.Empty(t, entry.Result)
 }
 
 // TestMapTranscriptEntryPreservesAllSubagentAndToolFields verifies full mapping of tool args and 24 subagent fields.
@@ -536,6 +582,8 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 		ToolState:    transcript.ToolSucceeded,
 		Text:         "text",
 		Detail:       "detail",
+		Subject:      "first\n  second",
+		SoleResult:   false,
 		Result:       "result",
 		ToolArgs:     []transcript.ToolArgument{{Key: "mode", Value: "all"}},
 		Workflow:     mo.None[workflow.Event](),
@@ -580,6 +628,7 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 	// Assert all nested slices, options, and fields survived losslessly.
 	require.Equal(t, 4, mapped.Index)
 	require.Equal(t, src.CompletedAt, mapped.CompletedAt)
+	require.Equal(t, "first\n  second", mapped.Subject)
 	require.Equal(
 		t,
 		[]webcontroller.TranscriptToolArgument{{Key: "mode", Value: "all", FileLinks: nil}},
@@ -619,7 +668,8 @@ func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 
 	// Act by inspecting launch on a corrupted record and calling ListProjects on repo error.
 	sel := svc.inspectLaunch(t.Context(), &SessionRecord{
-		Waiting: false,
+		TranscriptCursor: 0,
+		Waiting:          false,
 		View: makeSessionView(
 			"sf-bad", "", "", "", execution.Idle, 0, false,
 			mo.None[execution.Outcome](), mo.None[string](), mo.None[execution.FailureError](),

@@ -116,7 +116,8 @@ export const detail = {
       },
     },
   ],
-  has_more: false,
+  has_before: false,
+  has_after: false,
 };
 
 // Renders the workbench with its production feedback and test-local routing and cache.

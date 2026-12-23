@@ -40,5 +40,5 @@ func WorkflowReadOp(server, tool string) WorkflowCallOp {
 
 // IsVerifiedDelegation reports whether a Subfleet tool can produce a verified delegation action.
 func IsVerifiedDelegation(server, tool string) bool {
-	return IsSubfleet(server) && (tool == delegation.Start || tool == delegation.Send || tool == delegation.Wait)
+	return IsSubfleet(server) && delegation.IsVerifiedTool(tool)
 }

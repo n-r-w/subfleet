@@ -1141,6 +1141,7 @@ model WebChat {
 /** Stable item coordinates within a managed attempt. A full update replaces prior deltas. */
 model WebChatItem {
   file_links?: TranscriptFileLink[];
+  tool_arg_links?: Record<TranscriptFileLink[]>;
   tool_id?: string;
   tool_subject?: string;
   @extension("x-go-type-skip-optional-pointer", true)
@@ -1351,7 +1352,7 @@ model WebActionTarget {
 model WebAction {
   id: string;
   owner: string;
-  tool: "subagent_start" | "subagent_send" | "subagent_wait";
+  tool: "subagent_start" | "subagent_send" | "subagent_stop" | "subagent_wait";
   caller_session_id?: string;
   caller_attempt?: int64;
   caller_prompt?: int64;
@@ -1374,8 +1375,25 @@ model WebAction {
   diagnostic?: string;
 }
 
+/** Terminal execution facts for an immediate child of the timeline owner. */
+model WebChildSettlement {
+  session_id: string;
+  agent: string;
+  description: string;
+  prompt_number: int64;
+  outcome: WebSessionOutcome;
+  stopped_by?: string;
+  /** Final text response when present, including an explicit empty response. */
+  @extension("x-omitempty", false)
+  @extension("x-omitzero", true)
+  response?: string;
+  /** Original error or diagnostic when present. */
+  error?: string;
+}
+
 model WebTaskActivity {
   action?: WebAction;
+  child_settlement?: WebChildSettlement;
   seq?: int64;
   stopped_by?: string;
   chat?: WebChatItem;
@@ -1402,9 +1420,10 @@ model WebTaskResponse {
   cursor: int64;
   sessions: WebSessionSummary[];
   workflows: WebTaskWorkflow[];
-  /** Chronological slice ending before the requested cursor, newest page by default. */
+  /** Chronological slice of complete logical items, newest page by default. */
   timeline: WebTaskActivity[];
-  has_more: boolean;
+  has_before: boolean;
+  has_after: boolean;
 }
 
 @get
@@ -1439,6 +1458,7 @@ op getTaskOutcomes(): WebTaskOutcomesResponse
 op getTask(
   @path id: string,
   @query @minValue(1) before?: int64,
+  @query @minValue(0) after?: int64,
   @query @minValue(1) @maxValue(200) limit?: integer,
 ): WebTaskResponse
   | { @statusCode status: 400; @body detail: ErrorDetail; }
@@ -1542,6 +1562,8 @@ op getDiff(
 
 /** Session summary row displayed in the selected project's session list. */
 model WebSessionSummary {
+  /** Highest cursor affecting this session's transcript. */
+  transcript_cursor: int64;
   waiting: boolean;
   stopped_by?: string;
   id: string;
@@ -1726,11 +1748,9 @@ model WorkflowCall {
   raw_result?: string;
 }
 
-/** One projected semantic transcript entry. */
-model TranscriptEntry {
+/** One projected semantic transcript entry, independent of its position in a stream or page. */
+model SessionTranscriptEntry {
   file_links?: TranscriptFileLink[];
-  @minValue(0)
-  index: integer;
   kind: TranscriptEntryKind;
   hidden: boolean;
   turn_number: int64;
@@ -1746,11 +1766,19 @@ model TranscriptEntry {
   tool_state?: TranscriptToolState;
   text?: string;
   detail?: string;
+  subject?: string;
   result?: string;
   tool_args?: TranscriptToolArgument[];
   workflow?: WorkflowEvent;
   workflow_call?: WorkflowCall;
   subagent?: TranscriptSubagentCall;
+}
+
+/** One projected entry keyed by its index within a standalone session stream. */
+model TranscriptEntry {
+  ...SessionTranscriptEntry;
+  @minValue(0)
+  index: integer;
 }
 
 /** Ordered event, action or settlement. Several entries may share a cursor. */
@@ -1761,9 +1789,12 @@ model WebSessionActivity {
   prompt_number: int64;
   created_at: utcDateTime;
   kind: string;
-  /** Zero-based index in the same response's entries. */
-  entry_index?: integer;
+  /** Stable ordinal for projected items sharing this cursor. */
+  @minValue(0)
+  slot: integer;
+  entry?: SessionTranscriptEntry;
   action?: WebAction;
+  child_settlement?: WebChildSettlement;
   outcome?: WebSessionOutcome;
   stopped_by?: string;
 }
@@ -1776,7 +1807,10 @@ model SessionDetailResponse {
   project_key: string;
   session: WebSessionDetail;
   last_event_seq: int64;
-  entries: TranscriptEntry[];
+  has_before: boolean;
+  has_after: boolean;
+  /** Starting prompt number of the active unsettled run. */
+  active_turn?: int64;
   subagent_roles: Record<string>;
 }
 
@@ -1842,9 +1876,12 @@ op getProjectSessions(
 @route("/api/v1/sessions/{id}")
 @operationId("GetSessionDetail")
 @tag("web")
-@doc("Return full session metadata and projected chronological transcript bounded at last_event_seq.")
+@doc("Return session metadata and a projected chronological transcript page.")
 op getSessionDetail(
   @path id: string,
+  @query @minValue(1) before?: int64,
+  @query @minValue(0) after?: int64,
+  @query @minValue(1) @maxValue(200) limit?: integer,
 ): SessionDetailResponse
   | { @statusCode status: 400; @body detail: ErrorDetail; }
   | { @statusCode status: 404; @body detail: ErrorDetail; }

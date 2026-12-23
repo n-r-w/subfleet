@@ -18,6 +18,9 @@
     // Act by stopping the idle session. Assert that the live frame keeps the answer and shows only the suspension.
     {"id":"idle-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     {"id":"idle-outcome","kind":"verify","handler":"Verify","request":{"actual":"{{steps.idle-stop.response}}","expected":{"is_error":false,"structured":{"outcome":"completed"}}}},
+    // Assert a cold external stop resolves its target without claiming a previously accepted attempt.
+    {"id":"cold-action","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/orch-1","raw_query":"limit=1"}},
+    {"id":"check-cold-action","kind":"verify","handler":"Verify","request":{"actual":"{{steps.cold-action.response.body.timeline}}","mode":"partial","expected":[{"action":{"tool":"subagent_stop","target_id":"sf-1","target_attempt":{"$absent":true},"target_seq":{"$absent":true},"effect":{"$absent":true},"returned":{"$present":true}}}]}},
     {"id":"idle-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Session suspended","ANSWER-FIRST_QUESTION"],"absent":["│   stop ","Turn 1 stopped","Turn 1 · interrupted"]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Act by continuing with a held turn and queuing a follow-up that the peer never delivers.
     {"id":"held","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_send","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1","message":"hold"}}},
@@ -26,6 +29,7 @@
     // Act by stopping the active turn. Assert that the observed answer and abort diagnostic survive, and both prompts have distinct outcomes.
     {"id":"active-stop","kind":"action","handler":"CallMCP","request":{"client":"conn","tool":"subagent_stop","arguments":{"orchestrator_token":"{{steps.owner.response.structured.orchestrator_token}}","session_id":"sf-1"}}},
     {"id":"active-outcome","kind":"verify","handler":"Verify","request":{"actual":"{{steps.active-stop.response}}","expected":{"is_error":false,"structured":{"outcome":"stopped"}}}},
+    {"id":"stored-stop-calls","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT c.target_id||':'||(c.target_attempt IS NULL)||':'||count(a.phase)||':'||sum(a.phase='tool_effect') FROM managed_calls c JOIN session_activity a ON a.call_id=c.id WHERE c.tool='subagent_stop' GROUP BY c.id ORDER BY min(a.cursor)","expected":{"values":["sf-1:1:2:0","sf-1:1:2:0"]}}},
     {"id":"active-frame","kind":"await","handler":"CheckWatchScreen","request":{"contains":["Prompt · Turn 2 · interrupted","drained","provider canceled.","Prompt · Turn 3 · canceled before start","queue-hold"],"absent":["Turn 1 · interrupted","Turn 2 stopped","Turn 3 stopped","│   stop "]},"retry":{"timeout_ms":3000,"interval_ms":20,"max_attempts":150}},
     // Assert that the public replay still distinguishes the two stopped outcomes by prompt number.
     {"id":"stopped-cursor","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT CAST(seq-1 AS TEXT) FROM session_events WHERE session_id='sf-1' AND prompt_number=2 AND kind='turn_finished'"}},

@@ -8,6 +8,7 @@ import type { CollapseProps } from 'antd';
 import { Button, Collapse, Empty, Space, Tag } from 'antd';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SessionDetailCache, TranscriptEntry, WebSessionSummary } from '../api/types';
+import { sessionEntryKey } from '../state/sessionCache';
 import { useLiveNow } from '../state/useLiveNow';
 import {
   attributed,
@@ -191,24 +192,27 @@ export function TranscriptView({
     [entries],
   );
   const panels = useMemo(() => {
-    const remaining = new Map(visible.map((entry) => [entry.index, entry]));
+    const entryKey = (entry: TranscriptEntry) =>
+      entry.slot === undefined
+        ? String(entry.index)
+        : sessionEntryKey({ cursor: entry.index, slot: entry.slot });
+    const remaining = new Map(visible.map((entry) => [entryKey(entry), entry]));
     const ordered: TranscriptPanel[] = [];
     function addEntry(entry: TranscriptEntry, row?: TranscriptPanel['row']) {
       ordered.push({
-        key: String(entry.index),
+        key: entryKey(entry),
         entry,
         row,
         expandable: hasExpandableTranscriptBody(entry),
       });
     }
     for (const row of history ?? []) {
-      if (row.entryKey !== undefined) {
-        const entry = remaining.get(row.entryKey);
-        if (entry) {
-          addEntry(entry, row);
-          remaining.delete(row.entryKey);
-          continue;
-        }
+      const key = sessionEntryKey(row);
+      const entry = remaining.get(key);
+      if (entry) {
+        addEntry(entry, row);
+        remaining.delete(key);
+        continue;
       }
       if (!row.action && (!row.outcome || row.outcome === 'completed')) continue;
       ordered.push({

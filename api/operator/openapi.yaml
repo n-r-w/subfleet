@@ -278,13 +278,37 @@ paths:
   /api/v1/sessions/{id}:
     get:
       operationId: GetSessionDetail
-      description: Return full session metadata and projected chronological transcript bounded at last_event_seq.
+      description: Return session metadata and a projected chronological transcript page.
       parameters:
         - name: id
           in: path
           required: true
           schema:
             type: string
+        - name: before
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          explode: false
+        - name: after
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+          explode: false
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -1144,6 +1168,14 @@ paths:
             type: integer
             format: int64
             minimum: 1
+          explode: false
+        - name: after
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
           explode: false
         - name: limit
           in: query
@@ -2798,7 +2830,8 @@ components:
         - project_key
         - session
         - last_event_seq
-        - entries
+        - has_before
+        - has_after
         - subagent_roles
       properties:
         home_path:
@@ -2817,32 +2850,22 @@ components:
         last_event_seq:
           type: integer
           format: int64
-        entries:
-          type: array
-          items:
-            $ref: '#/components/schemas/TranscriptEntry'
+        has_before:
+          type: boolean
+        has_after:
+          type: boolean
+        active_turn:
+          type: integer
+          format: int64
+          description: Starting prompt number of the active unsettled run.
         subagent_roles:
           type: object
           additionalProperties:
             type: string
       description: Transcript at last_event_seq and ordered history at the enclosing task cursor.
-    Sessions:
+    SessionTranscriptEntry:
       type: object
       required:
-        - sessions
-      properties:
-        agent:
-          type: string
-          description: Requested initiator, absent for an unfiltered listing.
-        sessions:
-          type: array
-          items:
-            $ref: '#/components/schemas/Session'
-      description: Sessions visible under the requested workspace and initiator filters.
-    TranscriptEntry:
-      type: object
-      required:
-        - index
         - kind
         - hidden
         - turn_number
@@ -2853,9 +2876,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TranscriptFileLink'
-        index:
-          type: integer
-          minimum: 0
         kind:
           $ref: '#/components/schemas/TranscriptEntryKind'
         hidden:
@@ -2888,6 +2908,8 @@ components:
           type: string
         detail:
           type: string
+        subject:
+          type: string
         result:
           type: string
         tool_args:
@@ -2900,7 +2922,84 @@ components:
           $ref: '#/components/schemas/WorkflowCall'
         subagent:
           $ref: '#/components/schemas/TranscriptSubagentCall'
-      description: One projected semantic transcript entry.
+      description: One projected semantic transcript entry, independent of its position in a stream or page.
+    Sessions:
+      type: object
+      required:
+        - sessions
+      properties:
+        agent:
+          type: string
+          description: Requested initiator, absent for an unfiltered listing.
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Session'
+      description: Sessions visible under the requested workspace and initiator filters.
+    TranscriptEntry:
+      type: object
+      required:
+        - kind
+        - hidden
+        - turn_number
+        - created_at
+        - status
+        - index
+      properties:
+        file_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptFileLink'
+        kind:
+          $ref: '#/components/schemas/TranscriptEntryKind'
+        hidden:
+          type: boolean
+        turn_number:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          description: When a tool result arrived, if its call start is known.
+        status:
+          $ref: '#/components/schemas/TranscriptEntryStatus'
+        settlement:
+          $ref: '#/components/schemas/TranscriptSettlement'
+        event_kind:
+          type: string
+        outcome:
+          type: string
+        tool_name:
+          type: string
+        tool_server:
+          type: string
+        tool_state:
+          $ref: '#/components/schemas/TranscriptToolState'
+        text:
+          type: string
+        detail:
+          type: string
+        subject:
+          type: string
+        result:
+          type: string
+        tool_args:
+          type: array
+          items:
+            $ref: '#/components/schemas/TranscriptToolArgument'
+        workflow:
+          $ref: '#/components/schemas/WorkflowEvent'
+        workflow_call:
+          $ref: '#/components/schemas/WorkflowCall'
+        subagent:
+          $ref: '#/components/schemas/TranscriptSubagentCall'
+        index:
+          type: integer
+          minimum: 0
+      description: One projected entry keyed by its index within a standalone session stream.
     TranscriptEntryKind:
       type: string
       enum:
@@ -3210,6 +3309,7 @@ components:
           enum:
             - subagent_start
             - subagent_send
+            - subagent_stop
             - subagent_wait
         caller_session_id:
           type: string
@@ -3422,6 +3522,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TranscriptFileLink'
+        tool_arg_links:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/TranscriptFileLink'
         tool_id:
           type: string
         tool_subject:
@@ -3467,6 +3573,37 @@ components:
         error:
           type: string
       description: Stable item coordinates within a managed attempt. A full update replaces prior deltas.
+    WebChildSettlement:
+      type: object
+      required:
+        - session_id
+        - agent
+        - description
+        - prompt_number
+        - outcome
+      properties:
+        session_id:
+          type: string
+        agent:
+          type: string
+        description:
+          type: string
+        prompt_number:
+          type: integer
+          format: int64
+        outcome:
+          $ref: '#/components/schemas/WebSessionOutcome'
+        stopped_by:
+          type: string
+        response:
+          type: string
+          description: Final text response when present, including an explicit empty response.
+          x-omitzero: true
+          x-omitempty: false
+        error:
+          type: string
+          description: Original error or diagnostic when present.
+      description: Terminal execution facts for an immediate child of the timeline owner.
     WebCommandError:
       type: object
       required:
@@ -4157,6 +4294,7 @@ components:
         - prompt_number
         - created_at
         - kind
+        - slot
       properties:
         cursor:
           type: integer
@@ -4173,11 +4311,16 @@ components:
           format: date-time
         kind:
           type: string
-        entry_index:
+        slot:
           type: integer
-          description: Zero-based index in the same response's entries.
+          minimum: 0
+          description: Stable ordinal for projected items sharing this cursor.
+        entry:
+          $ref: '#/components/schemas/SessionTranscriptEntry'
         action:
           $ref: '#/components/schemas/WebAction'
+        child_settlement:
+          $ref: '#/components/schemas/WebChildSettlement'
         outcome:
           $ref: '#/components/schemas/WebSessionOutcome'
         stopped_by:
@@ -4186,6 +4329,7 @@ components:
     WebSessionDetail:
       type: object
       required:
+        - transcript_cursor
         - waiting
         - id
         - local_id
@@ -4206,6 +4350,10 @@ components:
         - last_event_seq
         - has_runtime
       properties:
+        transcript_cursor:
+          type: integer
+          format: int64
+          description: Highest cursor affecting this session's transcript.
         waiting:
           type: boolean
         stopped_by:
@@ -4307,6 +4455,7 @@ components:
     WebSessionSummary:
       type: object
       required:
+        - transcript_cursor
         - waiting
         - id
         - local_id
@@ -4323,6 +4472,10 @@ components:
         - updated_at
         - latest_activity_at
       properties:
+        transcript_cursor:
+          type: integer
+          format: int64
+          description: Highest cursor affecting this session's transcript.
         waiting:
           type: boolean
         stopped_by:
@@ -4593,6 +4746,8 @@ components:
       properties:
         action:
           $ref: '#/components/schemas/WebAction'
+        child_settlement:
+          $ref: '#/components/schemas/WebChildSettlement'
         seq:
           type: integer
           format: int64
@@ -4725,7 +4880,8 @@ components:
         - sessions
         - workflows
         - timeline
-        - has_more
+        - has_before
+        - has_after
       properties:
         chat:
           $ref: '#/components/schemas/WebChat'
@@ -4747,8 +4903,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WebTaskActivity'
-          description: Chronological slice ending before the requested cursor, newest page by default.
-        has_more:
+          description: Chronological slice of complete logical items, newest page by default.
+        has_before:
+          type: boolean
+        has_after:
           type: boolean
     WebTaskWorkflow:
       type: object

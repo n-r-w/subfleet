@@ -14,6 +14,8 @@ import (
 // webSchema captures OpenAPI schema fields inspected by the Web Monitor contract test.
 type webSchema struct {
 	Type                 string               `yaml:"type"`
+	Minimum              *int                 `yaml:"minimum"`
+	Maximum              *int                 `yaml:"maximum"`
 	Format               string               `yaml:"format"`
 	Ref                  string               `yaml:"$ref"`
 	Required             []string             `yaml:"required"`
@@ -31,9 +33,10 @@ type webOperation struct {
 	OperationID string   `yaml:"operationId"`
 	Tags        []string `yaml:"tags"`
 	Parameters  []struct {
-		Name     string `yaml:"name"`
-		In       string `yaml:"in"`
-		Required bool   `yaml:"required"`
+		Name     string    `yaml:"name"`
+		In       string    `yaml:"in"`
+		Required bool      `yaml:"required"`
+		Schema   webSchema `yaml:"schema"`
 	} `yaml:"parameters"`
 	RequestBody struct {
 		Content map[string]struct {
@@ -217,6 +220,26 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	require.Contains(t, sessionDetailOp.Responses, "404")
 	require.Contains(t, sessionDetailOp.Responses, "500")
 
+	// Assert both detail endpoints expose the same optional directional paging bounds.
+	for _, op := range []*webOperation{sessionDetailOp, contract.Paths["/api/v1/web/tasks/{id}"].Get} {
+		queries := make(map[string]webSchema)
+		for _, param := range op.Parameters {
+			if param.In == "query" {
+				require.False(t, param.Required)
+				queries[param.Name] = param.Schema
+			}
+		}
+		require.Len(t, queries, 3)
+		for name, minValue := range map[string]int{"after": 0, "before": 1, "limit": 1} {
+			require.NotNil(t, queries[name].Minimum, name)
+			require.Equal(t, minValue, *queries[name].Minimum, name)
+		}
+		require.Equal(t, "int64", queries["after"].Format)
+		require.Equal(t, "int64", queries["before"].Format)
+		require.NotNil(t, queries["limit"].Maximum)
+		require.Equal(t, 200, *queries["limit"].Maximum)
+	}
+
 	streamOp := contract.Paths["/api/v1/web/stream"].Get
 	require.NotNil(t, streamOp)
 	require.Equal(t, "GetWebStream", streamOp.OperationID)
@@ -250,9 +273,40 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 	for _, name := range []string{"WebTask", "WebSessionDetail", "WebSessionSummary"} {
 		require.Contains(t, schemas[name].Required, "waiting")
 	}
-	require.Subset(t, schemas["SessionDetailResponse"].Required, []string{"cursor", "history"})
-	require.Contains(t, schemas["WebSessionActivity"].Properties, "entry_index")
-	for _, name := range []string{"tool_id", "tool_subject", "tool_args", "tool_failed", "file_links", "tool_server"} {
+	for _, name := range []string{"SessionDetailResponse", "WebTaskResponse"} {
+		require.Subset(t, schemas[name].Required, []string{"cursor", "has_before", "has_after"})
+		require.NotContains(t, schemas[name].Properties, "has_more")
+	}
+	for _, name := range []string{"ProjectSessionsResponse", "WebTasksResponse"} {
+		require.Contains(t, schemas[name].Required, "has_more")
+	}
+	require.Contains(t, schemas["SessionDetailResponse"].Required, "history")
+	require.NotContains(t, schemas["SessionDetailResponse"].Properties, "entries")
+	require.Equal(t, "int64", schemas["SessionDetailResponse"].Properties["active_turn"].Format)
+	require.Contains(t, schemas["WebSessionSummary"].Required, "transcript_cursor")
+	activity := schemas["WebSessionActivity"]
+	require.NotContains(t, activity.Properties, "entry_index")
+	require.Contains(t, activity.Required, "slot")
+	require.NotNil(t, activity.Properties["slot"].Minimum)
+	require.Zero(t, *activity.Properties["slot"].Minimum)
+	require.Equal(t, "#/components/schemas/SessionTranscriptEntry", activity.Properties["entry"].Ref)
+	require.NotContains(t, schemas["SessionTranscriptEntry"].Properties, "index")
+	require.Contains(t, schemas["TranscriptEntry"].Required, "index")
+	for _, name := range []string{"TranscriptEntry", "SessionTranscriptEntry"} {
+		require.Contains(t, schemas[name].Properties, "subject")
+	}
+	for _, name := range []string{"WebTaskActivity", "WebSessionActivity"} {
+		require.Equal(t, "#/components/schemas/WebChildSettlement", schemas[name].Properties["child_settlement"].Ref)
+	}
+	response := schemas["WebChildSettlement"].Properties["response"]
+	require.NotNil(t, response.XOmitEmpty)
+	require.False(t, *response.XOmitEmpty)
+	require.NotNil(t, response.XOmitZero)
+	require.True(t, *response.XOmitZero)
+	require.Contains(t, schemas["WebAction"].Properties["tool"].Enum, "subagent_stop")
+	for _, name := range []string{
+		"tool_id", "tool_subject", "tool_args", "tool_failed", "file_links", "tool_server", "tool_arg_links",
+	} {
 		require.Contains(t, schemas["WebChatItem"].Properties, name)
 	}
 	for _, name := range []string{"TranscriptEntry", "WebTaskActivity"} {

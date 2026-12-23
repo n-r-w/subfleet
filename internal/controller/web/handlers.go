@@ -81,7 +81,7 @@ func (s *Service) GetProjectSessions(
 	}, nil
 }
 
-// GetSessionDetail returns full session metadata and its projected transcript snapshot.
+// GetSessionDetail returns full session metadata and a projected transcript page.
 func (s *Service) GetSessionDetail(
 	ctx context.Context,
 	req webapi.GetSessionDetailRequestObject,
@@ -89,16 +89,19 @@ func (s *Service) GetSessionDetail(
 	if req.Id == "" {
 		return webapi.GetSessionDetail400JSONResponse{Error: "session id is required"}, nil
 	}
-	detail, err := s.monitor.GetSessionDetail(ctx, req.Id)
+	page, invalid := parseTimelinePage(req.Params.Before, req.Params.After, req.Params.Limit)
+	if invalid != "" {
+		return webapi.GetSessionDetail400JSONResponse{Error: invalid}, nil
+	}
+	detail, err := s.monitor.GetSessionDetail(ctx, SessionQuery{
+		ID:   req.Id,
+		Page: page,
+	})
 	if err != nil {
 		if errors.Is(err, ErrUnknownSession) {
 			return webapi.GetSessionDetail404JSONResponse{Error: err.Error()}, nil
 		}
 		return webapi.GetSessionDetail500JSONResponse{Error: err.Error()}, nil
-	}
-	entries := make([]webapi.TranscriptEntry, 0, len(detail.Entries))
-	for i := range detail.Entries {
-		entries = append(entries, mapTranscriptEntry(&detail.Entries[i]))
 	}
 	roles := detail.SubagentRoles
 	if roles == nil {
@@ -111,7 +114,9 @@ func (s *Service) GetSessionDetail(
 		ProjectKey:    detail.ProjectKey,
 		Session:       mapWebSessionDetail(&detail.Session),
 		LastEventSeq:  detail.LastEventSeq,
-		Entries:       entries,
+		HasBefore:     detail.HasBefore,
+		HasAfter:      detail.HasAfter,
+		ActiveTurn:    detail.ActiveTurn.ToPointer(),
 		SubagentRoles: roles,
 	}, nil
 }

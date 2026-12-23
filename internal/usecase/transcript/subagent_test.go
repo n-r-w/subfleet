@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/jsonopts"
 )
@@ -422,6 +423,34 @@ func TestUnmatchedMonitorWaitDropsMCPNotice(t *testing.T) {
 	for _, arg := range entry.ToolArgs {
 		require.NotEqual(t, "mode", arg.Key)
 	}
+}
+
+// TestVerifiedStopMatchesOnlyItsTarget keeps a second native stop visible even when both children share a role.
+func TestVerifiedStopMatchesOnlyItsTarget(t *testing.T) {
+	t.Parallel()
+	// Arrange a verified invocation and two native stop observations using caller-local identities.
+	var p Projector
+	var action delegation.Action
+	action.Tool = delegation.Stop
+	action.CallerPrompt = mo.Some(int64(1))
+	action.TargetLocalID = mo.Some("second")
+	p.SetVerifiedActions([]delegation.Action{action})
+
+	// Act by observing a successful unmatched stop and then the corroborated echo.
+	first := p.Apply(
+		makeToolEvent(1, 1, execution.ToolResult, delegation.Stop, "first-call", "", `{"outcome":"stopped"}`,
+			map[string]any{"session_id": "first", "subagent": "worker"}, mo.Some(false)),
+	)
+	second := p.Apply(
+		makeToolEvent(2, 1, execution.ToolResult, delegation.Stop, "second-call", "", `{"outcome":"stopped"}`,
+			map[string]any{"local_id": "second", "subagent": "worker"}, mo.Some(false)),
+	)
+
+	// Assert the unmatched native observation keeps its structured Stop details.
+	require.False(t, first.Patches[0].Entry.Hidden)
+	require.Equal(t, SubagentOpStop, first.Patches[0].Entry.Subagent.MustGet().Op)
+	require.Equal(t, "first", first.Patches[0].Entry.Subagent.MustGet().TargetSessionID)
+	require.True(t, second.Patches[0].Entry.Hidden)
 }
 
 // TestSubagentWaitTimeoutSecondsPreservedNumber verifies floatArg parses jsontext.Value numbers decoded

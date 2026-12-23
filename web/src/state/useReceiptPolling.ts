@@ -58,7 +58,7 @@ export function useReceiptPolling({
         if (owner !== undefined) {
           // A receipt can disappear with its owner; archived owners are still readable.
           try {
-            await fetchTask(owner, undefined, signal);
+            await fetchTask(owner, {}, signal);
             if (stale()) return false;
             report(key);
           } catch (taskError) {

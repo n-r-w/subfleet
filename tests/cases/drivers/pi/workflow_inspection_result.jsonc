@@ -17,7 +17,7 @@
     {"id":"persisted","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) || ':' || max(length(json_extract(json_extract(payload_json,'$.tool_output'),'$.stage.goal'))) || ':' || max(instr(json_extract(payload_json,'$.text'),'middle-sentinel') > 0) || ':' || max(instr(json_extract(payload_json,'$.text'),'\u0022role\u0022:\u0022toolResult\u0022') > 0) FROM session_events WHERE session_id='sf-1' AND json_extract(payload_json,'$.kind')='tool_result'","expected":{"values":["1:24015:1:1"]}}},
     // Act by reading the user-facing session detail after persistence.
     {"id":"detail","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/sessions/sf-1"}},
-    {"id":"inspection","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response.body.entries.3.workflow_call}}","mode":"partial","expected":{"state":"succeeded","stage_id":"plan","stage_summary":{"$matches":"^ *middle-sentinel *$"},"raw_result":{"$absent":true}}}}
+    {"id":"inspection","kind":"verify","handler":"Verify","request":{"actual":"{{steps.detail.response.body.history.3.entry.workflow_call}}","mode":"partial","expected":{"state":"succeeded","stage_id":"plan","stage_summary":{"$matches":"^ *middle-sentinel *$"},"raw_result":{"$absent":true}}}}
   ],
   // Assert the public request completed with the expected persisted result, not a second terminal tool row.
   "assert":{"code":"OK","response_from_step":"wait","response":{"is_error":false,"structured":{"results":[{"session_id":"sf-1","outcome":"completed","response":"done"}]}}}

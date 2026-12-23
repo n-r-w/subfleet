@@ -76,12 +76,21 @@ func TestDirectSessionStreamVerifiedAction(t *testing.T) {
 	require.Equal(t, "update", update.Patches[0].Op)
 	require.Equal(t, initial.Patches[0].Entry.Index, update.Patches[0].Entry.Index)
 	require.True(t, update.Patches[0].Entry.Hidden)
-	snapshot, err := monitor.GetSessionDetail(ctx, "sf-1")
+	snapshot, err := monitor.GetSessionDetail(ctx, web.SessionQuery{
+		ID: "sf-1",
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  50,
+		},
+	})
 	require.NoError(t, err)
-	require.True(t, snapshot.Entries[0].Hidden)
+	// The native echo lies outside the visible REST window but is retained as a live SSE correction.
+	require.Len(t, snapshot.History, 1)
+	require.True(t, snapshot.History[0].Entry.IsNone())
 	require.Len(t, update.Actions, 1)
 	require.Equal(t, "verified-send", update.Actions[0].Action.ID)
-	require.Equal(t, snapshot.History[1].Action.MustGet(), update.Actions[0])
+	require.Equal(t, snapshot.History[0].Action.MustGet(), update.Actions[0])
 
 	// Act by reconnecting a subscriber that disconnected before the journal committed.
 	resumed, err := monitor.OpenStream(ctx, web.StreamRequest{
@@ -109,9 +118,16 @@ func TestDirectSessionStreamVerifiedAction(t *testing.T) {
 	require.Len(t, finished.Actions, 1)
 	require.Equal(t, update.Actions[0].Action.ID, finished.Actions[0].Action.ID)
 	require.True(t, finished.Actions[0].Action.Returned.IsSome())
-	snapshot, err = monitor.GetSessionDetail(ctx, "sf-1")
+	snapshot, err = monitor.GetSessionDetail(ctx, web.SessionQuery{
+		ID: "sf-1",
+		Page: web.TimelinePage{
+			Before: mo.None[int64](),
+			After:  mo.None[int64](),
+			Limit:  50,
+		},
+	})
 	require.NoError(t, err)
-	require.Equal(t, snapshot.History[1].Action.MustGet(), finished.Actions[0])
+	require.Equal(t, snapshot.History[0].Action.MustGet(), finished.Actions[0])
 }
 
 // TestSessionStreamWaitResponses verifies that newly available answers update an already delivered action.
@@ -183,7 +199,7 @@ func TestSessionStreamWaitResponses(t *testing.T) {
 	resumed := openWaitSSE(t, ctx, client)
 	defer func() { require.NoError(t, resumed.Body.Close()) }()
 	replay := readWaitSSE(t, bufio.NewScanner(resumed.Body))
-	snapshot, err := client.GetSessionDetailWithResponse(ctx, "caller")
+	snapshot, err := client.GetSessionDetailWithResponse(ctx, "caller", nil)
 	require.NoError(t, err)
 
 	// Assert both replay and snapshot agree with the live action at the unchanged sequence.

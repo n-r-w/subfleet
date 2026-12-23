@@ -50,6 +50,7 @@ type ProjectSessionsQuery struct {
 
 // SessionRecord holds durable session metadata together with its resolved root project and hierarchy identity.
 type SessionRecord struct {
+	TranscriptCursor   int64                // Highest cursor influencing the projected transcript.
 	Waiting            bool                 // Reports whether the session is waiting on external input or tools.
 	View               delegation.View      // Durable execution and delegation view snapshot.
 	Owner              string               // Direct owning orchestrator identifier.
@@ -116,20 +117,21 @@ type RunRow struct {
 
 // ActivityRow describes one observed task event at its committed position.
 type ActivityRow struct {
-	ManagedCWD   string                       // Canonical working directory of the managed task.
-	AttemptID    int64                        // Managed attempt associated with native or journal activity.
-	Action       mo.Option[delegation.Action] // Optional delegation action recorded at this position.
-	Seq          mo.Option[int64]             // Optional underlying session history sequence number.
-	Chat         mo.Option[chat.Item]         // Optional managed chat item payload.
-	Cursor       int64                        // Monotonic task timeline cursor for this event.
-	CreatedAt    time.Time                    // Activity time, or start of a paired tool call.
-	CompletedAt  mo.Option[time.Time]         // Result time when the tool call start is known.
-	Kind         execution.EventKind          // Execution event kind for the activity.
-	SessionID    mo.Option[string]            // Associated session identifier, when present.
-	PromptNumber mo.Option[int64]             // Prompt turn number associated with the event.
-	Outcome      mo.Option[execution.Outcome] // Settlement outcome, when the event closes a turn.
-	StoppedBy    mo.Option[string]            // Identity that stopped the turn, when stopped.
-	Workflow     mo.Option[workflow.Event]    // Workflow lifecycle event payload, when present.
+	ChildSettlement mo.Option[ChildSettlement]   // Terminal facts for a direct child.
+	ManagedCWD      string                       // Canonical working directory of the managed task.
+	AttemptID       int64                        // Managed attempt associated with native or journal activity.
+	Action          mo.Option[delegation.Action] // Optional delegation action recorded at this position.
+	Seq             mo.Option[int64]             // Optional underlying session history sequence number.
+	Chat            mo.Option[chat.Item]         // Optional managed chat item payload.
+	Cursor          int64                        // Monotonic task timeline cursor for this event.
+	CreatedAt       time.Time                    // Activity time, or start of a paired tool call.
+	CompletedAt     mo.Option[time.Time]         // Result time when the tool call start is known.
+	Kind            execution.EventKind          // Execution event kind for the activity.
+	SessionID       mo.Option[string]            // Associated session identifier, when present.
+	PromptNumber    mo.Option[int64]             // Prompt turn number associated with the event.
+	Outcome         mo.Option[execution.Outcome] // Settlement outcome, when the event closes a turn.
+	StoppedBy       mo.Option[string]            // Identity that stopped the turn, when stopped.
+	Workflow        mo.Option[workflow.Event]    // Workflow lifecycle event payload, when present.
 }
 
 // AttemptNativeTool holds native observations for correlation across page boundaries.
@@ -162,20 +164,17 @@ type ActivityPage struct {
 	More     bool                      // Whether another page exists in the same direction.
 }
 
-// TaskRead selects the latest or a preceding timeline page.
+// TaskRead selects task metadata independently of the timeline window.
 type TaskRead struct {
-	ID     string           // Target task identifier.
-	Before mo.Option[int64] // Optional exclusive upper cursor for older timeline pages.
-	Limit  int              // Maximum number of timeline rows to return.
-	Faults []FaultOverride  // Live write-fault overrides applied during reading.
+	ID     string          // Target task identifier.
+	Faults []FaultOverride // Live write-fault overrides applied during reading.
 }
 
-// TaskRecord is a single committed snapshot including the timeline boundary.
+// TaskRecord holds task metadata at the read snapshot's high-water cursor.
 type TaskRecord struct {
 	Task      TaskRow         // Task navigation metadata row.
 	Sessions  []SessionRecord // Sessions associated with the task.
 	Workflows []RunRow        // Workflow runs associated with the task.
-	Timeline  ActivityPage    // Page of task timeline events and attempt evidence.
 }
 
 // OutcomeRow keeps the latest failure noticeable even when another child finishes later.
@@ -206,13 +205,89 @@ type SessionHistory struct {
 	WaitResponses map[WaitTargetKey]string  // Historical answers; presence distinguishes empty from missing.
 }
 
+// ScanDirection determines which end of a bounded window is read first.
+type ScanDirection uint8
+
+// Directions used by bounded cursor scans.
+const (
+	Backward ScanDirection = iota
+	Forward
+)
+
+// CursorSpan is an inclusive range of task activity cursors.
+type CursorSpan struct {
+	First int64 // Smallest cursor, inclusive.
+	Last  int64 // Largest cursor, inclusive.
+}
+
+// TaskBatch selects raw task activity on one side of an exclusive cursor.
+type TaskBatch struct {
+	ID        string                    // Target task.
+	Boundary  int64                     // Exclusive read edge.
+	Limit     int                       // Maximum raw rows to decode.
+	Direction ScanDirection             // Scan direction, not journal phase mode.
+	Evidence  map[int64]AttemptEvidence // Cache scoped to the current snapshot.
+}
+
+// PromptSpan identifies the event and activity bounds needed to replay one prompt.
+type PromptSpan struct {
+	Prompt int64      // Prompt number, including zero for non-turn events.
+	First  int64      // First event sequence, inclusive.
+	Last   int64      // Last event sequence, inclusive.
+	Cursor CursorSpan // First and last activity cursors.
+}
+
+// ChildSettlement contains durable terminal facts for a direct child.
+type ChildSettlement struct {
+	SessionID    string            // Global child session identifier.
+	Agent        string            // Child's role.
+	Description  string            // Child's task description.
+	PromptNumber int64             // Prompt that settled in the child session.
+	Outcome      execution.Outcome // Terminal execution outcome.
+	StoppedBy    mo.Option[string] // Stop attribution when known.
+	Response     mo.Option[string] // Final response, including explicit empty output.
+	Error        mo.Option[string] // Complete original diagnostic, when present.
+}
+
+// SessionPoint identifies a verified invocation or immediate child settlement without its body.
+type SessionPoint struct {
+	Cursor    int64               // Position in the session timeline.
+	ID        string              // Call ID or child session ID.
+	Seq       int64               // Child event sequence; zero for a call.
+	CreatedAt time.Time           // Time the invocation or child event was recorded.
+	Kind      execution.EventKind // Journal invocation or terminal execution event.
+}
+
+// SessionWindow contains only the metadata needed to locate and replay a bounded session window.
+type SessionWindow struct {
+	Record     SessionRecord     // Durable session metadata.
+	Cursor     int64             // High-water mark of the enclosing task.
+	ActiveTurn mo.Option[int64]  // Starting prompt of an active run.
+	Roles      map[string]string // Unambiguous caller-local child roles.
+	Prompts    []PromptSpan      // Native event bounds by prompt.
+	Points     []SessionPoint    // Independent verified invocations and settlements.
+}
+
+// SessionReadSnapshot exposes reads pinned to the same committed view for one REST page.
+type SessionReadSnapshot interface {
+	ReadTask(context.Context, TaskRead) (TaskRecord, bool, error)
+	ReadTaskBatch(context.Context, TaskBatch) (ActivityPage, error)
+	TaskItemSpan(ctx context.Context, task string, attempt int64, item string, tool bool) (CursorSpan, error)
+	ReadSessionWindow(context.Context, string) (SessionWindow, bool, error)
+	ReadWebEventPage(context.Context, WebEventQuery) ([]execution.HistoryEvent, error)
+	ReadPositions(ctx context.Context, id string, after, upper int64) (map[int64]SessionPosition, error)
+	ReadCorrelationActions(ctx context.Context, id string, prompts []int64) ([]delegation.Action, error)
+	ReadSessionActions(ctx context.Context, ids []string) ([]delegation.Action, map[WaitTargetKey]string, error)
+	ReadChildSettlement(ctx context.Context, id string, seq int64) (ChildSettlement, error)
+}
+
 // SessionQueryRepository queries canonical project summaries, paginated sessions, session detail, and history pages.
 type SessionQueryRepository interface {
 	ReadSessionHistory(context.Context, string) (SessionHistory, bool, error)
 	ReadTaskActivity(context.Context, string, int64, int) (ActivityPage, bool, error)
 	ListTaskRows(context.Context, []FaultOverride) ([]TaskRow, error)
 	ListOutcomeRows(context.Context) ([]OutcomeRow, error)
-	ReadTask(context.Context, TaskRead) (TaskRecord, bool, error)
+	WithReadSnapshot(context.Context, func(SessionReadSnapshot) error) error
 	ListProjects(ctx context.Context, faults []FaultOverride) ([]ProjectRow, error)
 	ListProjectSessions(ctx context.Context, query ProjectSessionsQuery) (ProjectSessionsResult, error)
 	ReadWebEventPage(ctx context.Context, query WebEventQuery) ([]execution.HistoryEvent, error)

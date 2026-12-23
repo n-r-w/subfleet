@@ -137,8 +137,8 @@ type ClientInterface interface {
 
 	// GetSessionDetail performs a GET /api/v1/sessions/{id} (the `GetSessionDetail` operationId) request.
 	//
-	// Return full session metadata and projected chronological transcript bounded at last_event_seq.
-	GetSessionDetail(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// Return session metadata and a projected chronological transcript page.
+	GetSessionDetail(ctx context.Context, id string, params *GetSessionDetailParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetSessionEvents performs a GET /api/v1/sessions/{id}/events (the `GetSessionEvents` operationId) request.
 	//
@@ -491,9 +491,9 @@ func (c *Client) GetSessions(ctx context.Context, params *GetSessionsParams, req
 
 // GetSessionDetail performs a GET /api/v1/sessions/{id} (the `GetSessionDetail` operationId) request.
 //
-// Return full session metadata and projected chronological transcript bounded at last_event_seq.
-func (c *Client) GetSessionDetail(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetSessionDetailRequest(c.Server, id)
+// Return session metadata and a projected chronological transcript page.
+func (c *Client) GetSessionDetail(ctx context.Context, id string, params *GetSessionDetailParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetSessionDetailRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1604,7 +1604,7 @@ func NewGetSessionsRequest(server string, params *GetSessionsParams) (*http.Requ
 }
 
 // NewGetSessionDetailRequest constructs an http.Request for the GetSessionDetail method
-func NewGetSessionDetailRequest(server string, id string) (*http.Request, error) {
+func NewGetSessionDetailRequest(server string, id string, params *GetSessionDetailParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -1627,6 +1627,57 @@ func NewGetSessionDetailRequest(server string, id string) (*http.Request, error)
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Before != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.After != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -2690,6 +2741,18 @@ func NewGetTaskRequest(server string, id string, params *GetTaskParams) (*http.R
 		if params.Before != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.After != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -3965,10 +4028,10 @@ type ClientWithResponsesInterface interface {
 
 	// GetSessionDetailWithResponse performs a GET /api/v1/sessions/{id} (the `GetSessionDetail` operationId) request.
 	//
-	// Return full session metadata and projected chronological transcript bounded at last_event_seq.
+	// Return session metadata and a projected chronological transcript page.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	GetSessionDetailWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetSessionDetailResponse, error)
+	GetSessionDetailWithResponse(ctx context.Context, id string, params *GetSessionDetailParams, reqEditors ...RequestEditorFn) (*GetSessionDetailResponse, error)
 
 	// GetSessionEventsWithResponse performs a GET /api/v1/sessions/{id}/events (the `GetSessionEvents` operationId) request.
 	//
@@ -7363,11 +7426,11 @@ func (c *ClientWithResponses) GetSessionsWithResponse(ctx context.Context, param
 
 // GetSessionDetailWithResponse performs a GET /api/v1/sessions/{id} (the `GetSessionDetail` operationId) request.
 //
-// Return full session metadata and projected chronological transcript bounded at last_event_seq.
+// Return session metadata and a projected chronological transcript page.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetSessionDetailWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetSessionDetailResponse, error) {
-	rsp, err := c.GetSessionDetail(ctx, id, reqEditors...)
+func (c *ClientWithResponses) GetSessionDetailWithResponse(ctx context.Context, id string, params *GetSessionDetailParams, reqEditors ...RequestEditorFn) (*GetSessionDetailResponse, error) {
+	rsp, err := c.GetSessionDetail(ctx, id, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}

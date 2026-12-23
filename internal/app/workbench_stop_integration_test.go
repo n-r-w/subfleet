@@ -403,7 +403,7 @@ func checkFollowupStop(
 	result = callMCPTool(t, ctx, session, "subagent_wait", args)
 	require.Equal(t, "user", result["results"].([]any)[0].(map[string]any)["stopped_by"])
 	require.Zero(t, snapshot().Task.ActiveCount)
-	detail, err := c.GetSessionDetailWithResponse(ctx, target)
+	detail, err := c.GetSessionDetailWithResponse(ctx, target, nil)
 	require.NoError(t, err)
 	require.NotNil(t, detail.JSON200)
 	require.Equal(t, new(operator.WebSessionOutcomeStopped), detail.JSON200.Session.Outcome)

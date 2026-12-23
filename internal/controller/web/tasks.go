@@ -89,16 +89,13 @@ func (s *Service) GetTaskOutcomes(
 
 // GetTask loads a direct link independently of the visible navigation page.
 func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) (webapi.GetTaskResponseObject, error) {
-	limit := lo.FromPtrOr(req.Params.Limit, defaultSessionsLimit)
-	if limit < minSessionsLimit || limit > maxSessionsLimit || lo.FromPtrOr(req.Params.Before, 1) < 1 {
-		return webapi.GetTask400JSONResponse{
-			Error: "expected limit between 1 and 200 and a positive before cursor",
-		}, nil
+	page, invalid := parseTimelinePage(req.Params.Before, req.Params.After, req.Params.Limit)
+	if invalid != "" {
+		return webapi.GetTask400JSONResponse{Error: invalid}, nil
 	}
 	view, err := s.monitor.GetTask(ctx, TaskQuery{
-		ID:     req.Id,
-		Before: mo.PointerToOption(req.Params.Before),
-		Limit:  limit,
+		ID:   req.Id,
+		Page: page,
 	})
 	if err != nil {
 		if errors.Is(err, ErrUnknownTask) {
@@ -107,10 +104,11 @@ func (s *Service) GetTask(ctx context.Context, req webapi.GetTaskRequestObject) 
 		return webapi.GetTask500JSONResponse{Error: err.Error()}, nil
 	}
 	return webapi.GetTask200JSONResponse{
-		Task:    mapTask(&view.Task),
-		Chat:    mapChat(view.Chat),
-		Cursor:  view.Cursor,
-		HasMore: view.HasMore,
+		Task:      mapTask(&view.Task),
+		Chat:      mapChat(view.Chat),
+		Cursor:    view.Cursor,
+		HasBefore: view.HasBefore,
+		HasAfter:  view.HasAfter,
 		Sessions: lo.Map(
 			view.Sessions,
 			func(session SessionSummary, _ int) webapi.WebSessionSummary { return mapWebSessionSummary(&session) },
@@ -196,6 +194,7 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 		toolFailed := mo.TupleToOption(c.ToolFailed, toolRow || c.ToolFailed)
 		entry = &webapi.WebChatItem{
 			FileLinks:           mapFileLinks(item.FileLinks),
+			ToolArgLinks:        lo.EmptyableToPtr(mapToolArgLinks(item.ToolArgLinks)),
 			ToolId:              optionalStringPtr(c.ToolID),
 			ToolSubject:         optionalStringPtr(c.ToolSubject),
 			ToolArgs:            c.ToolArgs,
@@ -216,20 +215,21 @@ func mapTaskActivity(item *TaskActivity) webapi.WebTaskActivity {
 		}
 	}
 	return webapi.WebTaskActivity{
-		Action:       mapAction(item.Action),
-		Seq:          item.Seq.ToPointer(),
-		Chat:         entry,
-		Cursor:       item.Cursor,
-		Kind:         string(item.Kind),
-		CreatedAt:    item.CreatedAt,
-		CompletedAt:  item.CompletedAt.ToPointer(),
-		SessionId:    item.SessionID.ToPointer(),
-		PromptNumber: item.PromptNumber.ToPointer(),
-		Outcome:      mapOutcome(item.Outcome),
-		StoppedBy:    item.StoppedBy.ToPointer(),
-		Workflow:     event,
-		WorkflowCall: mapWorkflowCall(item.WorkflowCall),
-		Subagent:     subagent,
-		Hidden:       mo.TupleToOption(item.Hidden, item.Hidden || item.Update).ToPointer(),
+		Action:          mapAction(item.Action),
+		ChildSettlement: mapChildSettlement(item.ChildSettlement),
+		Seq:             item.Seq.ToPointer(),
+		Chat:            entry,
+		Cursor:          item.Cursor,
+		Kind:            string(item.Kind),
+		CreatedAt:       item.CreatedAt,
+		CompletedAt:     item.CompletedAt.ToPointer(),
+		SessionId:       item.SessionID.ToPointer(),
+		PromptNumber:    item.PromptNumber.ToPointer(),
+		Outcome:         mapOutcome(item.Outcome),
+		StoppedBy:       item.StoppedBy.ToPointer(),
+		Workflow:        event,
+		WorkflowCall:    mapWorkflowCall(item.WorkflowCall),
+		Subagent:        subagent,
+		Hidden:          mo.TupleToOption(item.Hidden, item.Hidden || item.Update).ToPointer(),
 	}
 }

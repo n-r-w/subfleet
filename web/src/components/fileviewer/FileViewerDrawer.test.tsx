@@ -2,9 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
-import type { SessionDetailCache, WebSessionDetail } from '../../api/types';
+import type { SessionDetailCache, TranscriptEntry, WebSessionDetail } from '../../api/types';
 import { createSessionDetailCache } from '../../state/sessionCache';
 import { useReview } from '../../state/useReview';
+import { transcriptHistory } from '../../test/transcript';
 import { FileViewerDrawer } from './FileViewerDrawer';
 
 const moduleLoads = vi.hoisted(() => ({ count: 0 }));
@@ -45,12 +46,13 @@ it('defers viewer code and keeps Close available on failure', async () => {
   // Arrange a resolved file link on a transcript and a viewer module that cannot render.
   const session = createSessionDetailCache({
     cursor: 1,
-    history: [],
+    has_before: false,
+    has_after: false,
     session: { id: 's1', status: 'running' } as WebSessionDetail,
     last_event_seq: 1,
     project_key: 'p',
     subagent_roles: {},
-    entries: [
+    history: transcriptHistory<TranscriptEntry>([
       {
         index: 1,
         kind: 'answer',
@@ -61,7 +63,7 @@ it('defers viewer code and keeps Close available on failure', async () => {
         status: 'info',
         file_links: [{ raw_target: 'x', token: 'grant' }],
       },
-    ],
+    ]),
   });
   const client = new QueryClient();
   render(

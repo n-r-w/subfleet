@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/samber/mo"
@@ -17,8 +18,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
-// verifiedTools lists the delegation MCP tools projected into task action history.
-const verifiedTools = `('` + delegation.Start + `','` + delegation.Send + `','` + delegation.Wait + `')`
+// verifiedToolsSQL adapts the closed domain list to an SQL IN predicate.
+func verifiedToolsSQL() string {
+	return `('` + strings.Join(delegation.VerifiedTools(), `','`) + `')`
+}
 
 // outstandingWait matches a wait tool invocation that does not yet have a recorded tool_result row.
 const outstandingWait = `w.tool='` + delegation.Wait + `' AND NOT EXISTS (
@@ -26,7 +29,7 @@ const outstandingWait = `w.tool='` + delegation.Wait + `' AND NOT EXISTS (
 
 // Load each call once for the slice, including targets in request order.
 // A snapshot folds updates at invocation; a stream emits them at their own cursors.
-func projectActions(ctx context.Context, tx *sql.Tx, page []webmonitor.ActivityRow, forward bool) error {
+func projectActions(ctx context.Context, tx dbtx, page []webmonitor.ActivityRow, streamPhases bool) error {
 	var ids []string
 	for i := range page {
 		if id := page[i].Chat.OrEmpty().CallID; id != "" {
@@ -56,7 +59,7 @@ func projectActions(ctx context.Context, tx *sql.Tx, page []webmonitor.ActivityR
 		if !ok {
 			continue
 		}
-		if forward {
+		if streamPhases {
 			action = actionAt(action, item.Cursor)
 		}
 		item.Action = mo.Some(action)
@@ -107,8 +110,8 @@ func actionAt(action delegation.Action, cursor int64) delegation.Action {
 }
 
 // selected is a fixed ID lookup, either the current page or the acting session.
-func readActions(ctx context.Context, tx *sql.Tx, selected string, args ...any) (_ []delegation.Action, err error) {
-	const query = `SELECT t.id,t.owner,t.tool,t.caller_session,coalesce(t.caller_attempt,t.attempt_id),t.caller_prompt,
+func readActions(ctx context.Context, tx dbtx, selected string, args ...any) (_ []delegation.Action, err error) {
+	query := `SELECT t.id,t.owner,t.tool,t.caller_session,coalesce(t.caller_attempt,t.attempt_id),t.caller_prompt,
  i.cursor,i.created_at_ms,e.cursor,r.cursor,r.created_at_ms,t.target_id,s.local_session_id,t.target_attempt,
  x.prompt_number,x.seq,h.cursor,
  t.timeout_ns,t.timed_out,t.canceled,r.diagnostic,
@@ -122,7 +125,7 @@ func readActions(ctx context.Context, tx *sql.Tx, selected string, args ...any) 
  AND x.kind IN ('` + string(execution.TurnAccepted) + `','` + string(execution.TurnSteered) + `')
  LEFT JOIN session_activity h ON h.session_id=x.session_id AND h.seq=x.seq
  LEFT JOIN call_targets g ON g.call_id=t.id
- WHERE t.tool IN ` + verifiedTools + ` AND t.id IN (`
+ WHERE t.tool IN ` + verifiedToolsSQL() + ` AND t.id IN (`
 	const order = `) ORDER BY i.cursor,g.ordinal`
 	rows, err := tx.QueryContext(ctx, query+selected+order, args...)
 	if err != nil {

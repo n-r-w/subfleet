@@ -6,6 +6,7 @@ import { SessionHeader } from './SessionHeader';
 
 function makeDetail(overrides: Partial<WebSessionDetail> = {}): WebSessionDetail {
   return {
+    transcript_cursor: 0,
     id: 'sf-196',
     local_id: 'sf-1',
     orchestrator_id: 'orch-184',

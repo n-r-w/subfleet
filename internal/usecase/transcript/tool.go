@@ -5,6 +5,7 @@ import (
 
 	"github.com/samber/mo"
 
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/subfleetmcp"
 )
@@ -100,17 +101,20 @@ func (p *Projector) classifyTool(
 		entry.Kind = Workflow
 		entry.WorkflowCall = mo.Some(subfleetmcp.ParseWorkflowCall(op, state, meta.args, payload))
 		entry.Detail, entry.Result, entry.ToolArgs = "", "", nil
+		entry.Subject, entry.SoleResult = "", false
 		if state == subfleetmcp.Failed {
 			entry.Status = StatusFailure
 		}
 		return false
 	}
-	if p.verified.IsNone() || !subfleetmcp.IsVerifiedDelegation(entry.ToolServer, meta.name) {
+	if p.verified.IsNone() || meta.name == delegation.Stop ||
+		!subfleetmcp.IsVerifiedDelegation(entry.ToolServer, meta.name) {
 		call, ok := ParseSubagentCall(entry.ToolServer, meta.name, SubagentCallState(state), meta.args, payload)
 		if ok {
 			entry.Kind, entry.Status = Subagent, subagentEntryStatus(&call)
 			entry.Subagent = mo.Some(call)
 			entry.Detail, entry.Result, entry.ToolArgs = "", "", nil
+			entry.Subject, entry.SoleResult = "", false
 			return p.recordSubagentRoles(&call)
 		}
 	}
@@ -129,11 +133,23 @@ func (p *Projector) classifyTool(
 func setGenericTool(
 	entry *Entry, args map[string]any, facts *execution.HistoryFacts, state subfleetmcp.WorkflowCallState, text string,
 ) {
+	// A correction without input may replace the previous output, not treat it as a subject.
+	if entry.SoleResult && facts.ToolArgs == nil && facts.ToolSubject.IsNone() {
+		entry.Detail = ""
+	}
+	entry.SoleResult = false
 	subject := facts.ToolSubject.OrEmpty()
 	preview := collapseWhitespace(subject)
 	entry.ToolArgs = readToolArgs(args)
+	summary := summarizeToolArgs(entry.ToolArgs)
+	if facts.ToolArgs != nil || facts.ToolSubject.IsSome() {
+		entry.Subject = normalizeNewlines(subject)
+		if entry.Subject == normalizeNewlines(summary) {
+			entry.Subject = ""
+		}
+	}
 	if facts.ToolArgs != nil || entry.Detail == "" {
-		entry.Detail = normalizeNewlines(cmp.Or(preview, summarizeToolArgs(entry.ToolArgs)))
+		entry.Detail = normalizeNewlines(cmp.Or(preview, summary))
 	}
 	entry.Result = ""
 	if state == subfleetmcp.Pending {
@@ -147,6 +163,7 @@ func setGenericTool(
 	}
 	entry.Status = StatusSuccess
 	if entry.Detail == "" {
+		entry.SoleResult = entry.Result != ""
 		entry.Detail, entry.Result = entry.Result, ""
 	} else if text == subject && entry.Detail == preview {
 		entry.Result = ""

@@ -13,7 +13,7 @@
     {"id":"activity","kind":"action","handler":"ReadHistory","request":{"name":"task","count":3,"event":"task_activity"}},
     // Assert timestamps come from the persisted root and tool phases, not from response delivery.
     {"id":"check-snapshot","kind":"verify","handler":"Verify","request":{"actual":"{{steps.snapshot.response}}","mode":"partial","expected":{"status":200,"body":{"task":{"id":"timed","created_at":{"$same_instant":"1970-01-01T00:00:01Z"}},"timeline":[{"kind":"tool_result","created_at":{"$same_instant":"1970-01-01T00:00:02Z"},"completed_at":{"$absent":true}},{"kind":"tool_call","created_at":{"$same_instant":"1970-01-01T00:00:03Z"},"completed_at":{"$absent":true}},{"kind":"tool_result","created_at":{"$same_instant":"1970-01-01T00:00:03Z"},"completed_at":{"$same_instant":"1970-01-01T00:00:05Z"}}]}}}},
-    {"id":"check-page","kind":"verify","handler":"Verify","request":{"actual":"{{steps.isolated.response.body.timeline}}","expected":["{{steps.snapshot.response.body.timeline.2}}"]}},
+    {"id":"check-page","kind":"verify","handler":"Verify","request":{"actual":"{{steps.isolated.response.body.timeline}}","expected":["{{steps.snapshot.response.body.timeline.1}}","{{steps.snapshot.response.body.timeline.2}}"]}},
     // Assert the stream preserves the same activity facts as the snapshot.
     {"id":"check-activity","kind":"verify","handler":"Verify","request":{"actual":"{{steps.activity.response}}","mode":"partial","expected":{"frames":[{"data":"{{steps.snapshot.response.body.timeline.0}}"},{"data":"{{steps.snapshot.response.body.timeline.1}}"},{"data":"{{steps.snapshot.response.body.timeline.2}}"}]}}}
   ],

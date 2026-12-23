@@ -129,7 +129,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Return full session metadata and projected chronological transcript bounded at last_event_seq. */
+        /** @description Return session metadata and a projected chronological transcript page. */
         get: operations["GetSessionDetail"];
         put?: never;
         post?: never;
@@ -1045,21 +1045,20 @@ export interface components {
             session: components["schemas"]["WebSessionDetail"];
             /** Format: int64 */
             last_event_seq: number;
-            entries: components["schemas"]["TranscriptEntry"][];
+            has_before: boolean;
+            has_after: boolean;
+            /**
+             * Format: int64
+             * @description Starting prompt number of the active unsettled run.
+             */
+            active_turn?: number;
             subagent_roles: {
                 [key: string]: string;
             };
         };
-        /** @description Sessions visible under the requested workspace and initiator filters. */
-        Sessions: {
-            /** @description Requested initiator, absent for an unfiltered listing. */
-            agent?: string;
-            sessions: components["schemas"]["Session"][];
-        };
-        /** @description One projected semantic transcript entry. */
-        TranscriptEntry: {
+        /** @description One projected semantic transcript entry, independent of its position in a stream or page. */
+        SessionTranscriptEntry: {
             file_links?: components["schemas"]["TranscriptFileLink"][];
-            index: number;
             kind: components["schemas"]["TranscriptEntryKind"];
             hidden: boolean;
             /** Format: int64 */
@@ -1080,11 +1079,49 @@ export interface components {
             tool_state?: components["schemas"]["TranscriptToolState"];
             text?: string;
             detail?: string;
+            subject?: string;
             result?: string;
             tool_args?: components["schemas"]["TranscriptToolArgument"][];
             workflow?: components["schemas"]["WorkflowEvent"];
             workflow_call?: components["schemas"]["WorkflowCall"];
             subagent?: components["schemas"]["TranscriptSubagentCall"];
+        };
+        /** @description Sessions visible under the requested workspace and initiator filters. */
+        Sessions: {
+            /** @description Requested initiator, absent for an unfiltered listing. */
+            agent?: string;
+            sessions: components["schemas"]["Session"][];
+        };
+        /** @description One projected entry keyed by its index within a standalone session stream. */
+        TranscriptEntry: {
+            file_links?: components["schemas"]["TranscriptFileLink"][];
+            kind: components["schemas"]["TranscriptEntryKind"];
+            hidden: boolean;
+            /** Format: int64 */
+            turn_number: number;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When a tool result arrived, if its call start is known.
+             */
+            completed_at?: string;
+            status: components["schemas"]["TranscriptEntryStatus"];
+            settlement?: components["schemas"]["TranscriptSettlement"];
+            event_kind?: string;
+            outcome?: string;
+            tool_name?: string;
+            tool_server?: string;
+            tool_state?: components["schemas"]["TranscriptToolState"];
+            text?: string;
+            detail?: string;
+            subject?: string;
+            result?: string;
+            tool_args?: components["schemas"]["TranscriptToolArgument"][];
+            workflow?: components["schemas"]["WorkflowEvent"];
+            workflow_call?: components["schemas"]["WorkflowCall"];
+            subagent?: components["schemas"]["TranscriptSubagentCall"];
+            index: number;
         };
         /**
          * @description Semantic category of a projected transcript entry.
@@ -1202,7 +1239,7 @@ export interface components {
             id: string;
             owner: string;
             /** @enum {string} */
-            tool: "subagent_start" | "subagent_send" | "subagent_wait";
+            tool: "subagent_start" | "subagent_send" | "subagent_stop" | "subagent_wait";
             caller_session_id?: string;
             /** Format: int64 */
             caller_attempt?: number;
@@ -1304,6 +1341,9 @@ export interface components {
         /** @description Stable item coordinates within a managed attempt. A full update replaces prior deltas. */
         WebChatItem: {
             file_links?: components["schemas"]["TranscriptFileLink"][];
+            tool_arg_links?: {
+                [key: string]: components["schemas"]["TranscriptFileLink"][];
+            };
             tool_id?: string;
             tool_subject?: string;
             tool_args?: {
@@ -1328,6 +1368,20 @@ export interface components {
             tool?: string;
             tool_server?: string;
             target_id?: string;
+            error?: string;
+        };
+        /** @description Terminal execution facts for an immediate child of the timeline owner. */
+        WebChildSettlement: {
+            session_id: string;
+            agent: string;
+            description: string;
+            /** Format: int64 */
+            prompt_number: number;
+            outcome: components["schemas"]["WebSessionOutcome"];
+            stopped_by?: string;
+            /** @description Final text response when present, including an explicit empty response. */
+            response?: string;
+            /** @description Original error or diagnostic when present. */
             error?: string;
         };
         WebCommandError: {
@@ -1625,14 +1679,21 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             kind: string;
-            /** @description Zero-based index in the same response's entries. */
-            entry_index?: number;
+            /** @description Stable ordinal for projected items sharing this cursor. */
+            slot: number;
+            entry?: components["schemas"]["SessionTranscriptEntry"];
             action?: components["schemas"]["WebAction"];
+            child_settlement?: components["schemas"]["WebChildSettlement"];
             outcome?: components["schemas"]["WebSessionOutcome"];
             stopped_by?: string;
         };
         /** @description Full metadata for a selected session, including live storage fault overlay. */
         WebSessionDetail: {
+            /**
+             * Format: int64
+             * @description Highest cursor affecting this session's transcript.
+             */
+            transcript_cursor: number;
             waiting: boolean;
             stopped_by?: string;
             id: string;
@@ -1684,6 +1745,11 @@ export interface components {
         WebSessionStatus: "starting" | "running" | "idle" | "suspended" | "error";
         /** @description Session summary row displayed in the selected project's session list. */
         WebSessionSummary: {
+            /**
+             * Format: int64
+             * @description Highest cursor affecting this session's transcript.
+             */
+            transcript_cursor: number;
             waiting: boolean;
             stopped_by?: string;
             id: string;
@@ -1805,6 +1871,7 @@ export interface components {
         };
         WebTaskActivity: {
             action?: components["schemas"]["WebAction"];
+            child_settlement?: components["schemas"]["WebChildSettlement"];
             /** Format: int64 */
             seq?: number;
             stopped_by?: string;
@@ -1878,9 +1945,10 @@ export interface components {
             cursor: number;
             sessions: components["schemas"]["WebSessionSummary"][];
             workflows: components["schemas"]["WebTaskWorkflow"][];
-            /** @description Chronological slice ending before the requested cursor, newest page by default. */
+            /** @description Chronological slice of complete logical items, newest page by default. */
             timeline: components["schemas"]["WebTaskActivity"][];
-            has_more: boolean;
+            has_before: boolean;
+            has_after: boolean;
         };
         WebTaskWorkflow: {
             run_id: string;
@@ -2391,7 +2459,11 @@ export interface operations {
     };
     GetSessionDetail: {
         parameters: {
-            query?: never;
+            query?: {
+                before?: number;
+                after?: number;
+                limit?: number;
+            };
             header?: never;
             path: {
                 id: string;
@@ -3265,6 +3337,7 @@ export interface operations {
         parameters: {
             query?: {
                 before?: number;
+                after?: number;
                 limit?: number;
             };
             header?: never;

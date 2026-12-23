@@ -15,15 +15,15 @@
     // Act by reading the managed timeline through Workbench pagination.
     {"id":"cursors","kind":"verify","handler":"ReadSQLite","request":{"sql":"SELECT a.cursor+1 FROM session_activity a JOIN managed_events e ON e.id=a.managed_event WHERE e.kind='tool_result' ORDER BY a.cursor"}},
     {"id":"search-page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.cursors.response.values.0}}"]}}},
-    {"id":"empty-search","kind":"verify","handler":"Verify","request":{"actual":"{{steps.search-page.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"state":"succeeded","runs":[],"raw_result":{"$absent":true}}}},
+    {"id":"empty-search","kind":"verify","handler":"Verify","request":{"actual":"{{steps.search-page.response.body.timeline.1.workflow_call}}","mode":"partial","expected":{"state":"succeeded","runs":[],"raw_result":{"$absent":true}}}},
     {"id":"inspect-page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.cursors.response.values.1}}"]}}},
-    {"id":"failed-inspect","kind":"verify","handler":"Verify","request":{"actual":"{{steps.inspect-page.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"state":"failed","error_text":"Run unavailable."}}},
+    {"id":"failed-inspect","kind":"verify","handler":"Verify","request":{"actual":"{{steps.inspect-page.response.body.timeline.1.workflow_call}}","mode":"partial","expected":{"state":"failed","error_text":"Run unavailable."}}},
     // Act by reading the two successful but unparseable workflow results through the same endpoint.
     {"id":"truncated-page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.cursors.response.values.2}}"]}}},
     {"id":"prose-page","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["1"],"before":["{{steps.cursors.response.values.3}}"]}}},
     // Assert display data withholds the coordinates but retains useful fallback prose.
-    {"id":"truncated-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.truncated-page.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"state":"succeeded","raw_result":{"$absent":true}}}},
-    {"id":"prose-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.prose-page.response.body.timeline.0.workflow_call}}","mode":"partial","expected":{"state":"succeeded","raw_result":"See the revision notes."}}}
+    {"id":"truncated-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.truncated-page.response.body.timeline.1.workflow_call}}","mode":"partial","expected":{"state":"succeeded","raw_result":{"$absent":true}}}},
+    {"id":"prose-result","kind":"verify","handler":"Verify","request":{"actual":"{{steps.prose-page.response.body.timeline.1.workflow_call}}","mode":"partial","expected":{"state":"succeeded","raw_result":"See the revision notes."}}}
   ],
   // Assert the task is still readable after the tool outcomes and a successful turn.
   "assert":{"code":"OK","response_from_step":"inspect-page","response_mode":"partial","response":{"status":200,"body":{"chat":{"outcome":"completed"}}}}

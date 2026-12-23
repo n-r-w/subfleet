@@ -176,7 +176,7 @@ export function Timeline({
       {hasEvents ? (
         <History
           visible={visible}
-          hasMore={snapshot.has_more}
+          hasMore={snapshot.has_before}
           loadOlder={loadOlder}
           loadingOlder={busy || !work.live}
           list={list}

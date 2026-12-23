@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"time"
 
@@ -17,7 +16,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	sessionprojection "github.com/n-r-w/subfleet/internal/pkg/projection/session"
-	"github.com/n-r-w/subfleet/internal/usecase/transcript"
 )
 
 const (
@@ -133,67 +131,49 @@ func (s *Service) ListProjectSessions(
 	}, nil
 }
 
-// GetSessionDetail loads one session with live fault overlay and projects durable events bounded at LastSeq.
+// GetSessionDetail projects one bounded transcript window and overlays instantaneous session metadata.
 func (s *Service) GetSessionDetail(
 	ctx context.Context,
-	sessionID string,
+	query webcontroller.SessionQuery,
 ) (webcontroller.SessionDetailView, error) {
-	history, found, err := s.repo.ReadSessionHistory(ctx, sessionID)
+	var selected sessionPage
+	var window SessionWindow
+	err := s.repo.WithReadSnapshot(ctx, func(read SessionReadSnapshot) error {
+		var found bool
+		var err error
+		window, found, err = read.ReadSessionWindow(ctx, query.ID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("%w: %q", webcontroller.ErrUnknownSession, query.ID)
+		}
+		selected, err = readSessionPage(ctx, read, query, &window)
+		return err
+	})
 	if err != nil {
 		return webcontroller.SessionDetailView{}, err
 	}
-	if !found {
-		return webcontroller.SessionDetailView{}, fmt.Errorf(
-			"%w: %q", webcontroller.ErrUnknownSession, sessionID,
-		)
-	}
-
-	detail, key := s.sessionDetail(ctx, &history.Record)
-	var projector transcript.Projector
-	projector.SetVerifiedActions(history.Actions)
-	var timeline []webcontroller.SessionActivity
-	after := int64(0)
-	upper := detail.LastEventSeq
-	for after < upper {
-		page, pageErr := s.repo.ReadWebEventPage(ctx, WebEventQuery{
-			ID:    sessionID,
-			After: after,
-			Upper: upper,
-			Limit: historyPageSize,
-		})
-		if pageErr != nil {
-			return webcontroller.SessionDetailView{}, pageErr
+	detail, key := s.sessionDetail(ctx, &window.Record)
+	history := make([]webcontroller.SessionActivity, 0, len(selected.rows))
+	for i := range selected.rows {
+		row := &selected.rows[i]
+		if entry, ok := row.entry.Get(); ok {
+			row.activity.Entry = mo.Some(s.mapTranscriptEntry(&entry, query.ID, detail.Summary.PhysicalCWD))
 		}
-		if len(page) == 0 {
-			break
-		}
-		for i := range page {
-			changes := projector.Apply(page[i])
-			timeline = appendActivity(timeline, history.Positions[page[i].Seq], &page[i], changes.Patches)
-			after = page[i].Seq
-		}
+		history = append(history, row.activity)
 	}
-
-	sessionCWD := detail.Summary.PhysicalCWD
-	projected := projector.Entries()
-	entries := make([]webcontroller.TranscriptEntry, 0, len(projected))
-	for i := range projected {
-		entries = append(entries, s.mapTranscriptEntry(&projected[i], sessionID, sessionCWD))
-	}
-	roles := maps.Clone(projector.SubagentRoles())
-	if roles == nil {
-		roles = make(map[string]string)
-	}
-
 	return webcontroller.SessionDetailView{
 		HomePath:      mo.EmptyableToOption(s.homeDir),
-		Cursor:        history.Cursor,
-		History:       mergeActions(timeline, sessionActions(&history)),
+		Cursor:        window.Cursor,
+		History:       history,
 		ProjectKey:    key,
 		Session:       detail,
 		LastEventSeq:  detail.LastEventSeq,
-		Entries:       entries,
-		SubagentRoles: roles,
+		HasBefore:     selected.hasBefore,
+		HasAfter:      selected.hasAfter,
+		ActiveTurn:    window.ActiveTurn,
+		SubagentRoles: window.Roles,
 	}, nil
 }
 
@@ -263,6 +243,7 @@ func buildSessionSummary(record *SessionRecord, faults map[string]delegation.Vie
 	}
 
 	return webcontroller.SessionSummary{
+		TranscriptCursor:   record.TranscriptCursor,
 		Waiting:            record.Waiting && view.Status == execution.Running,
 		ID:                 view.ID,
 		LocalID:            view.LocalID,

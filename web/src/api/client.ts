@@ -345,11 +345,26 @@ export function emptyArchive() {
   return requestJson<TaskDeleteResult>('/api/v1/web/archive', { method: 'DELETE' });
 }
 
-export function fetchTask(id: string, before: number | undefined, signal: AbortSignal) {
-  return requestJson<TaskSnapshot>(
-    `${tasksUrl}/${encodeURIComponent(id)}${before ? `?before=${before}` : ''}`,
-    { signal },
-  );
+// TimelinePage carries the exclusive page boundary and visible-item target.
+interface TimelinePage {
+  before?: number;
+  after?: number;
+  limit?: number;
+}
+
+// timelineQuery preserves zero as an explicit forward boundary.
+function timelineQuery(page: TimelinePage) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(page)) {
+    if (value !== undefined) query.set(key, String(value));
+  }
+  return query.size ? `?${query}` : '';
+}
+
+export function fetchTask(id: string, page: TimelinePage, signal: AbortSignal) {
+  return requestJson<TaskSnapshot>(`${tasksUrl}/${encodeURIComponent(id)}${timelineQuery(page)}`, {
+    signal,
+  });
 }
 
 export function fetchOutcomes(signal: AbortSignal) {
@@ -374,11 +389,13 @@ export function buildWebStreamUrl(
 
 export function fetchSessionDetail(
   sessionId: string,
+  page: TimelinePage,
   signal?: AbortSignal,
 ): Promise<SessionDetailResponse> {
-  return requestJson<SessionDetailResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
-    signal,
-  });
+  return requestJson<SessionDetailResponse>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}${timelineQuery(page)}`,
+    { signal },
+  );
 }
 
 export class WebFileApiError extends ApiError {

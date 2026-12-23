@@ -13,7 +13,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
-	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
@@ -253,25 +252,36 @@ func (s *Service) ListTaskOutcomes(ctx context.Context) ([]web.TaskOutcome, erro
 // GetTask projects a consistent committed snapshot with the same version-checked fault overlay as Session.
 func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSnapshot, error) {
 	faults := s.source.InspectLiveFaults()
-	record, found, err := s.repo.ReadTask(ctx, TaskRead{
-		ID:     query.ID,
-		Limit:  query.Limit,
-		Before: query.Before,
-		Faults: buildFaultOverrides(faults),
+	var record TaskRecord
+	var page taskWindow
+	err := s.repo.WithReadSnapshot(ctx, func(read SessionReadSnapshot) error {
+		var found bool
+		var err error
+		record, found, err = read.ReadTask(ctx, TaskRead{
+			ID:     query.ID,
+			Faults: buildFaultOverrides(faults),
+		})
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("%w: %q", web.ErrUnknownTask, query.ID)
+		}
+		page, err = readTaskWindow(ctx, read, query)
+		return err
 	})
 	if err != nil {
 		return web.TaskSnapshot{}, err
-	}
-	if !found {
-		return web.TaskSnapshot{}, fmt.Errorf("%w: %q", web.ErrUnknownTask, query.ID)
 	}
 	sessions := make([]web.SessionSummary, len(record.Sessions))
 	for i := range record.Sessions {
 		sessions[i] = buildSessionSummary(&record.Sessions[i], faults)
 	}
-	timeline, more, err := s.visibleTaskPage(ctx, query, record.Timeline, faults)
-	if err != nil {
-		return web.TaskSnapshot{}, err
+	timeline := make([]web.TaskActivity, 0, len(page.rows))
+	for i := range page.rows {
+		row := &page.rows[i]
+		s.addTaskFileLinks(query.ID, row.cwd, &row.activity)
+		timeline = append(timeline, row.activity)
 	}
 	applyChatFault(&record.Task, s.source.ChatFaults())
 	return web.TaskSnapshot{
@@ -281,37 +291,7 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 		Sessions:  sessions,
 		Workflows: lo.Map(record.Workflows, func(r RunRow, _ int) web.TaskWorkflow { return taskWorkflow(&r) }),
 		Timeline:  timeline,
-		HasMore:   more,
+		HasBefore: page.hasBefore,
+		HasAfter:  page.hasAfter,
 	}, nil
 }
-
-// visibleTaskPage keeps older pages navigable even when native duplicates occupy the full requested page.
-func (s *Service) visibleTaskPage(
-	ctx context.Context, query web.TaskQuery, page ActivityPage, faults map[string]delegation.View,
-) ([]web.TaskActivity, bool, error) {
-	timeline, _ := s.projectTaskPage(query.ID, page)
-	for page.More && len(timeline) != 0 && !slices.ContainsFunc(timeline, visibleActivity) {
-		record, found, err := s.repo.ReadTask(ctx, TaskRead{
-			ID:     query.ID,
-			Limit:  query.Limit,
-			Before: mo.Some(timeline[0].Cursor),
-			Faults: buildFaultOverrides(faults),
-		})
-		if err != nil {
-			return nil, false, err
-		}
-		if !found {
-			return nil, false, fmt.Errorf("%w: %q", web.ErrUnknownTask, query.ID)
-		}
-		page = record.Timeline
-		older, _ := s.projectTaskPage(query.ID, page)
-		if len(older) == 0 {
-			break
-		}
-		timeline = append(older, timeline...)
-	}
-	return timeline, page.More, nil
-}
-
-// visibleActivity identifies rows not suppressed by correlation.
-func visibleActivity(row web.TaskActivity) bool { return !row.Hidden }

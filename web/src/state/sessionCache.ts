@@ -1,33 +1,16 @@
 import type { SessionDetailCache, SessionDetailResponse, TranscriptEntry } from '../api/types';
 
+// Keep the window in chronological wire order, with entries owned by their history rows.
 export function createSessionDetailCache(response: SessionDetailResponse): SessionDetailCache {
-  const entriesByIndex: Record<number, TranscriptEntry> = {};
-  const entryIndices: number[] = [];
-  for (const entry of response.entries) {
-    if (!(entry.index in entriesByIndex)) {
-      entryIndices.push(entry.index);
-    }
-    entriesByIndex[entry.index] = entry;
-  }
-  entryIndices.sort((a, b) => a - b);
-
-  return {
-    home_path: response.home_path,
-    cursor: response.cursor,
-    // Resolve response-local positions before sorting or hiding transcript entries.
-    history: (response.history ?? []).map(({ entry_index, ...row }) => ({
-      ...row,
-      entryKey: entry_index === undefined ? undefined : response.entries[entry_index]?.index,
-    })),
-    project_key: response.project_key,
-    session: response.session,
-    last_event_seq: response.last_event_seq,
-    entriesByIndex,
-    entryIndices,
-    subagent_roles: { ...response.subagent_roles },
-  };
+  return { ...response, subagent_roles: { ...response.subagent_roles } };
 }
 
+// Cursor and slot identify one entry independently of its placement in a response.
+export function sessionEntryKey(row: { cursor: number; slot: number }) {
+  return `${row.cursor}:${row.slot}`;
+}
+
+// Refresh grants from a stale response without replacing newer projected content.
 export function mergeSessionDetailSnapshot(
   existing: SessionDetailCache | undefined,
   incoming: SessionDetailResponse,
@@ -37,11 +20,13 @@ export function mergeSessionDetailSnapshot(
     existing.session.id === incoming.session.id &&
     (incoming.last_event_seq < existing.last_event_seq || incoming.cursor < existing.cursor)
   ) {
-    // Refresh grants without replacing newer entry contents.
-    let entries: SessionDetailCache['entriesByIndex'] | undefined;
-    for (const entry of incoming.entries) {
-      const current = existing.entriesByIndex[entry.index];
-      if (!current || current.kind !== entry.kind || current.text !== entry.text) continue;
+    const incomingByKey = new Map(incoming.history.map((row) => [sessionEntryKey(row), row.entry]));
+    let changed = false;
+    const history = existing.history.map((row) => {
+      const current = row.entry;
+      const entry = incomingByKey.get(sessionEntryKey(row));
+      if (!current || !entry || current.kind !== entry.kind || current.text !== entry.text)
+        return row;
       const args = current.tool_args;
       if (
         args?.length !== entry.tool_args?.length ||
@@ -50,38 +35,36 @@ export function mergeSessionDetailSnapshot(
           return arg.key !== candidate?.key || arg.value !== candidate.value;
         })
       )
-        continue;
+        return row;
       if (
         !current.file_links &&
         !entry.file_links &&
         !args?.some((arg, i) => arg.file_links || entry.tool_args?.[i]?.file_links)
       )
-        continue;
-      entries ??= { ...existing.entriesByIndex };
-      entries[entry.index] = {
-        ...current,
-        file_links: entry.file_links,
-        tool_args: args?.map((arg, i) => ({
-          ...arg,
-          file_links: entry.tool_args?.[i]?.file_links,
-        })),
+        return row;
+      changed = true;
+      return {
+        ...row,
+        entry: {
+          ...current,
+          file_links: entry.file_links,
+          tool_args: args?.map((arg, i) => ({
+            ...arg,
+            file_links: entry.tool_args?.[i]?.file_links,
+          })),
+        },
       };
-    }
-    return entries ? { ...existing, entriesByIndex: entries } : existing;
+    });
+    return changed ? { ...existing, history } : existing;
   }
   return createSessionDetailCache(incoming);
 }
 
+// Adapt the bounded REST window to the existing transcript renderer.
 export function visibleTranscriptEntries(cache: SessionDetailCache | undefined): TranscriptEntry[] {
-  if (!cache) {
-    return [];
-  }
-  const visible: TranscriptEntry[] = [];
-  for (const idx of cache.entryIndices) {
-    const entry = cache.entriesByIndex[idx];
-    if (entry && !entry.hidden) {
-      visible.push(entry);
-    }
-  }
-  return visible;
+  return (
+    cache?.history.flatMap(({ entry, cursor, slot }) =>
+      entry && !entry.hidden ? [{ ...entry, index: cursor, slot }] : [],
+    ) ?? []
+  );
 }

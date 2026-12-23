@@ -167,6 +167,8 @@ type Entry struct {
 	Text         string                              // Text holds primary prompt, answer, thinking, or diagnostic text.
 	Detail       string                              // Detail holds secondary summary or failure diagnostic text.
 	Result       string                              // Result holds the body of a generic tool result when not promoted.
+	Subject      string                              // Subject is the original subject distinct from argument summary.
+	SoleResult   bool                                // SoleResult marks output promoted to Detail for preview.
 	ToolArgs     []ToolArgument                      // ToolArgs holds formatted arguments for generic tool calls.
 	Workflow     mo.Option[workflow.Event]           // Workflow holds the structured lifecycle event.
 	WorkflowCall mo.Option[subfleetmcp.WorkflowCall] // Read-only workflow invocation.

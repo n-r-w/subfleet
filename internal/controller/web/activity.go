@@ -82,6 +82,24 @@ func mapSessionActionValue(action *SessionAction) webapi.WebAction {
 	return mapped
 }
 
+// mapChildSettlement preserves optional facts, including an explicit empty response.
+func mapChildSettlement(value mo.Option[ChildSettlement]) *webapi.WebChildSettlement {
+	child, ok := value.Get()
+	if !ok {
+		return nil
+	}
+	return &webapi.WebChildSettlement{
+		SessionId:    child.SessionID,
+		Agent:        child.Agent,
+		Description:  child.Description,
+		PromptNumber: child.PromptNumber,
+		Outcome:      webapi.WebSessionOutcome(child.Outcome),
+		StoppedBy:    child.StoppedBy.ToPointer(),
+		Response:     child.Response.ToPointer(),
+		Error:        child.Error.ToPointer(),
+	}
+}
+
 // mapSessionHistory maps durable session activity items into Web API responses.
 func mapSessionHistory(items []SessionActivity) []webapi.WebSessionActivity {
 	return lo.Map(items, func(item SessionActivity, _ int) webapi.WebSessionActivity {
@@ -89,16 +107,22 @@ func mapSessionHistory(items []SessionActivity) []webapi.WebSessionActivity {
 		if value, ok := item.Action.Get(); ok {
 			action = new(mapSessionActionValue(&value))
 		}
+		var entry *webapi.SessionTranscriptEntry
+		if value, ok := item.Entry.Get(); ok {
+			entry = new(mapSessionTranscriptEntry(&value))
+		}
 		return webapi.WebSessionActivity{
-			Cursor:       item.Cursor,
-			Seq:          item.Seq,
-			PromptNumber: item.PromptNumber,
-			CreatedAt:    item.CreatedAt,
-			Kind:         string(item.Kind),
-			EntryIndex:   item.EntryIndex.ToPointer(),
-			Action:       action,
-			Outcome:      mapOutcome(item.Outcome),
-			StoppedBy:    item.StoppedBy.ToPointer(),
+			Cursor:          item.Cursor,
+			Seq:             item.Seq,
+			PromptNumber:    item.PromptNumber,
+			CreatedAt:       item.CreatedAt,
+			Kind:            string(item.Kind),
+			Slot:            item.Slot,
+			Entry:           entry,
+			ChildSettlement: mapChildSettlement(item.ChildSettlement),
+			Action:          action,
+			Outcome:         mapOutcome(item.Outcome),
+			StoppedBy:       item.StoppedBy.ToPointer(),
 		}
 	})
 }
