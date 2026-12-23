@@ -91,21 +91,24 @@ export function rankCommands<T extends { name: string }>(commands: T[], query: s
   return scored.map((entry) => entry.cmd);
 }
 
-const firstWord = (text: string) => text.trimStart().split(/\s+/, 1)[0];
+// Extracts the slash token at offset 0; leading whitespace or non-slash text yields an empty string.
+export function leadingToken(text: string): string {
+  if (!text.startsWith('/')) return '';
+  return text.split(/\s+/, 1)[0] ?? '';
+}
 
-// Bind the leading token once. Editing arguments must not adopt a newer advertisement.
+// Bind the leading token at offset 0 once. Editing arguments must not adopt a newer advertisement.
 export function commandIntent(
   draft: Draft,
   text: string,
   chat: Chat,
   picked?: boolean,
 ): Draft['command'] {
-  const command = firstWord(text);
-  if (!picked && command === firstWord(draft.text)) return draft.command;
+  const command = leadingToken(text);
+  if (!command) return;
+  if (!picked && command === leadingToken(draft.text)) return draft.command;
   const entry = chat.controls?.commands.find((c) => c.name === command);
-  if (!command || !entry || !chat.controls) return;
-  // Prompt-bound skills only bind at literal offset 0; leading whitespace stays unbound prose.
-  if (entry.kind === 'prompt_bound' && !text.startsWith(command)) return;
+  if (!entry || !chat.controls) return;
   return {
     command,
     epoch: chat.epoch,
@@ -114,9 +117,9 @@ export function commandIntent(
   };
 }
 
-// Preserve the original session guards in the request, including for queue edits.
-export function promptBinding({ command }: Draft) {
-  if (command?.kind !== 'prompt_bound') return;
+// Preserve the original session guards in the request while the bound token still leads at offset 0.
+export function promptBinding({ text, command }: Draft) {
+  if (command?.kind !== 'prompt_bound' || leadingToken(text) !== command.command) return;
   return {
     token: command.command,
     kind: command.kind,
@@ -125,11 +128,10 @@ export function promptBinding({ command }: Draft) {
   };
 }
 
-// An invocation must remain at the start and refer to the originally selected catalog.
+// A leading skill invocation must still refer to the originally selected catalog.
 export function skillIssue(draft: Draft, chat: Chat) {
   const binding = promptBinding(draft);
   if (!binding) return;
-  if (!draft.text.startsWith(binding.token)) return 'Move the skill to the start of your message.';
   if (
     binding.epoch !== chat.epoch ||
     binding.capability_revision !== chat.controls?.capability_revision ||

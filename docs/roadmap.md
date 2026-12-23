@@ -60,6 +60,8 @@ Archive and restore managed chats, external sessions, or entire projects. The re
 
 Add end-to-end `itestkit` coverage in `tests/` for Web Workbench and managed chats (`/api/v1/web/...` endpoints, chat lifecycle, resume and provisional-session recovery, retained-handle `Stop`, steering, controls, and attachments across managed drivers), and close remaining end-to-end fixture gaps in `tests/cases/mcp/` (`ToolAnnotations` in `initialization.jsonc`) and `tests/cases/drivers/acp/` (Antigravity empty model-catalog retries on default-model launch and `session/resume`, and non-poisoning `MODEL_PLACEHOLDER_*` recovery).
 
+**Ordering:** Run after [`RM27`](#rm27planned-remove-subfleet-watch-sfw-terminal-monitor) so watch test suites and watch-only endpoints are removed before expanding E2E coverage.
+
 ## RM17[planned]: Web frontend structural and test refactoring
 
 **Problem:** While the web SPA foundation (strict TypeScript, generated OpenAPI client, TanStack Query + SSE state) is sound, the codebase (~20k handwritten lines) has outgrown its initial flat layout:
@@ -74,6 +76,8 @@ Add end-to-end `itestkit` coverage in `tests/` for Web Workbench and managed cha
 3. Move shared file-link target types out of `components/fileviewer/linkText.tsx` so `state/useReview.ts` does not import from `components/`.
 4. Incrementally migrate feature styles from monolithic `styles.css`/`workbench.css` to scoped CSS Modules (`*.module.css`) or per-feature stylesheets, and decompose `useWorkbench.ts` (persistence/tab isolation vs. submission/reconciliation) and `MonitorShell.tsx` as these areas are touched.
 
+**Overlap:** Do not run in parallel with [`RM20`](#rm20planned-web-workbench-launch-model-controls-starting-state-continuity-per-orchestrator-defaults-catalog-refresh-and-workflow-descriptions) (shared `web/src/components/` files and tests); sequence them explicitly.
+
 ## RM18[implemented]: Skill discovery and invocation in the Web Workbench slash menu
 
 Show skills advertised by the active assistant alongside slash commands in a unified `/` palette (`Skills` and `Commands` sections with descriptions). Preserve the assistant's native invocation semantics: selecting a skill inserts its driver-published invocation token (for example, Pi's `/skill:<name>`) into the draft as a prompt-bound turn supporting task text and images, isolated in strict FIFO queue order (never merged into ordinary groups) and preflight-checked for skill file availability and catalog freshness. See [ISS.32](specs/issues/web-slash-skill-discovery/solution.md).
@@ -85,6 +89,8 @@ Remove the `mode` (`all` / `any`) parameter from `subagent_wait` so callers alwa
 ## RM20[planned]: Web Workbench launch model controls, Starting-state continuity, per-orchestrator defaults, catalog refresh, and workflow descriptions
 
 Allow selecting initial `model` and `thinking` directly inside **New chat** beneath **Orchestrator** and adjusting them or submitting/queueing prompts immediately while a new chat is `Starting`, backed by a server-persisted per-orchestrator model catalog cache and remembered default `(model, thinking)` selection (updated on both new chat launch and in-chat changes, reset when static `config.yaml` defaults change or the backend binding changes, and falling back to static and native CLI defaults). Combine passive session-observed catalog updates with silent lazy background refreshes for future opens (freezing the open modal snapshot and reserving fixed row height on cold start to preserve spatial stability), non-failure paused-queue recovery if a cached selection or image limit is rejected before dispatch, and explicit **Refresh** buttons in **New chat** and eligible chat states for drivers supporting lightweight probing or live refresh (Codex, Pi, Antigravity). Expose workflow `{ id, description }` options so both the **New chat** dropdown (decoupled popup width) and the chat header **Choose workflow** modal (with a unified replacement confirmation view) display monospace workflow IDs on the left and muted truncated descriptions on the right. See [terms.md](specs/features/web-workbench-launch-controls-and-workflow-descriptions/terms.md), [problem.md](specs/features/web-workbench-launch-controls-and-workflow-descriptions/problem.md), [prd.md](specs/features/web-workbench-launch-controls-and-workflow-descriptions/prd.md), [solution.md](specs/features/web-workbench-launch-controls-and-workflow-descriptions/solution.md), and [mockup.html](specs/features/web-workbench-launch-controls-and-workflow-descriptions/mockup.html).
+
+**Overlap:** Do not run in parallel with [`RM26`](#rm26planned-post-rm12-managed-execution-stop-and-driver-lifecycle-refactoring) (shared managed execution and driver files: `chat_actor.go`, `chat_events.go`, `controls.go`, `pi/*`, `acp/*`) or [`RM17`](#rm17planned-web-frontend-structural-and-test-refactoring) (shared `web/src/components/` files and tests); sequence them explicitly.
 
 ## RM21[implemented]: Web Workbench unified visual interface rebuild
 
@@ -119,6 +125,8 @@ Consolidate and clarify internal boundaries left after `RM12` while preserving e
 9. **Consolidate repeated Pi identity and idle checks (`FND.41`):** deduplicate ID resolution and cold-qualification checks across [Pi launch](../internal/infra/driver/pi/launch/managed_bridge.go), [managed session](../internal/infra/driver/pi/submission/managed_session.go), and [native state](../internal/infra/driver/pi/submission/get_state.go), keeping the extra saved-history and directory checks.
 10. **Clarify ownership of instruction composition (`FND.43`):** unify where frozen instructions and current guidance are combined across [execution guidance](../internal/usecase/execution/chat_actor.go), [Pi refresh](../internal/infra/driver/pi/launch/managed_bridge.go), and [ACP delivery](../internal/infra/driver/acp/submission/managed.go), keeping native delivery adapter-specific.
 
+**Overlap:** Do not run in parallel with [`RM20`](#rm20planned-web-workbench-launch-model-controls-starting-state-continuity-per-orchestrator-defaults-catalog-refresh-and-workflow-descriptions) (shared managed execution and driver files); sequence them explicitly.
+
 ## RM27[planned]: Remove `subfleet watch` (`sfw`) terminal monitor
 
 Remove the standalone `subfleet watch` terminal monitor now that Web Workbench covers live session, transcript, workflow, and error monitoring:
@@ -127,6 +135,8 @@ Remove the standalone `subfleet watch` terminal monitor now that Web Workbench c
 3. Migrate affected driver and recovery end-to-end assertions in `tests/cases/drivers/` and `tests/cases/recovery/` to query the Operator HTTP API directly.
 4. Audit Operator HTTP endpoints and remove any watch-only endpoints no longer used by Web Workbench, CLI commands, or E2E tests.
 5. Update user and developer documentation to drop `subfleet watch` / `sfw` references and point monitoring instructions to Web Workbench. (Supersedes [ISS.44](specs/issues/watch-tui-icons-and-labels/problem.md) and Section 6 of [ISS.43](specs/issues/web-ui-time-and-metadata-consistency/solution.md#6-subfleet-watch-tui-unification-omitted).)
+
+**Ordering:** Recommended before [`RM16`](#rm16planned-end-to-end-integration-test-coverage-for-web-workbench-and-mcpacp-gaps) so watch tests and watch-only endpoints are removed first.
 
 ## RM29[planned]: History-wide consistent stream scrollbar and scrubber
 

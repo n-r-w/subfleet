@@ -10,8 +10,22 @@ import {
   startCompletion,
 } from '@codemirror/autocomplete';
 import { history, historyKeymap, insertNewline } from '@codemirror/commands';
-import { EditorState, Prec, Transaction } from '@codemirror/state';
-import { Decoration, EditorView, keymap, placeholder, tooltips } from '@codemirror/view';
+import {
+  EditorState,
+  Prec,
+  type Range,
+  StateEffect,
+  StateField,
+  Transaction,
+} from '@codemirror/state';
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  keymap,
+  placeholder,
+  tooltips,
+} from '@codemirror/view';
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { fetchMentions } from '../api/client';
 import type { Controls } from '../api/types';
@@ -149,28 +163,97 @@ export function insertTrigger(view: EditorView | null, trigger: '/' | '@') {
   startCompletion(view);
 }
 
-// Matches an active mention or slash trigger at pos, requiring whitespace or line boundaries around slash tokens.
+// Inserts completion.label with a trailing ASCII space, or advances past an existing space without duplicating it.
+function applyWithTrailingSpace(
+  view: EditorView,
+  completion: Completion,
+  from: number,
+  to: number,
+) {
+  const value = completion.label;
+  const hasSpace = view.state.sliceDoc(to, to + 1) === ' ';
+  view.dispatch({
+    changes: { from, to, insert: hasSpace ? value : `${value} ` },
+    selection: { anchor: from + value.length + 1 },
+    scrollIntoView: true,
+    userEvent: 'input.complete',
+    annotations: pickedCompletion.of(completion),
+  });
+}
+
+// Updates the active command catalog inside CodeMirror so token highlights refresh without document edits.
+const setCommands = StateEffect.define<Controls['commands']>();
+
+// Highlights prompt-bound skills at whitespace boundaries and standalone commands only at offset 0.
+function buildCommandDecorations(text: string, commands: Controls['commands']): DecorationSet {
+  if (!commands.length || !text) return Decoration.none;
+  const skills = new Set<string>();
+  const standalone = new Set<string>();
+  for (const cmd of commands) {
+    if (cmd.kind === 'prompt_bound') skills.add(cmd.name);
+    else standalone.add(cmd.name);
+  }
+  const mark = Decoration.mark({ class: 'sf-skill-token' });
+  const ranges: Range<Decoration>[] = [];
+  for (const match of text.matchAll(/\S+/g)) {
+    const token = match[0];
+    const start = match.index;
+    if (skills.has(token) || (start === 0 && standalone.has(token))) {
+      ranges.push(mark.range(start, start + token.length));
+    }
+  }
+  return ranges.length ? Decoration.set(ranges) : Decoration.none;
+}
+
+// Keeps command token highlights synchronized with both document edits and catalog refreshes.
+const commandDecorations = StateField.define<{
+  commands: Controls['commands'];
+  decorations: DecorationSet;
+}>({
+  create() {
+    return { commands: [], decorations: Decoration.none };
+  },
+  update(value, tr) {
+    let commands = value.commands;
+    let commandsChanged = false;
+    for (const effect of tr.effects) {
+      if (effect.is(setCommands)) {
+        commands = effect.value;
+        commandsChanged = true;
+      }
+    }
+    if (!tr.docChanged && !commandsChanged) return value;
+    return {
+      commands,
+      decorations: buildCommandDecorations(tr.state.doc.toString(), commands),
+    };
+  },
+  provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
+});
+
+// Matches an active mention or slash trigger at pos, requiring whitespace or line boundaries around both triggers.
 function matchTrigger(
   state: EditorState,
   pos: number,
   completionMode: 'all' | 'files-only' | 'none',
   hasCommands: boolean,
-): { kind: '@' | '/'; from: number; text: string; after: string } | null {
+): { kind: '@' | '/'; from: number; text: string } | null {
   if (completionMode === 'none') return null;
   const line = state.doc.lineAt(pos);
   const before = line.text.slice(0, pos - line.from);
   const after = pos < state.doc.length ? state.sliceDoc(pos, pos + 1) : '';
-  const mention = /@[^\s@]*$/.exec(before);
+  // Ignore triggers glued to following text (for example emails, paths, or mid-word edits).
+  if (after && !/\s/.test(after)) return null;
+  const mention = /(?:^|\s)(@[^\s@]*)$/.exec(before);
   if (mention) {
-    return { kind: '@', from: pos - mention[0].length, text: mention[0], after };
+    const token = mention[1] ?? '';
+    return { kind: '@', from: pos - token.length, text: token };
   }
   if (completionMode !== 'all' || !hasCommands) return null;
   const slash = /(?:^|\s)(\/[^\s/]*)$/.exec(before);
   if (!slash) return null;
-  // Ignore slash tokens glued to following text (for example paths or mid-word edits).
-  if (after && !/\s/.test(after)) return null;
   const token = slash[1] ?? '';
-  return { kind: '/', from: pos - token.length, text: token, after };
+  return { kind: '/', from: pos - token.length, text: token };
 }
 
 // Keeps CodeMirror synchronized with its owning draft without taking over submission.
@@ -231,7 +314,7 @@ export function DraftEditor(props: Props) {
             from: match.from,
             filter: false,
             options: result.paths.map((label) => {
-              const option: Completion = { label, section };
+              const option: Completion = { label, section, apply: applyWithTrailingSpace };
               mentionMeta.set(option, { path: label, query });
               return option;
             }),
@@ -258,21 +341,10 @@ export function DraftEditor(props: Props) {
         filter: false,
         options: ranked.map((c) => {
           const skill = c.kind === 'prompt_bound';
-          // Preserve a literal ASCII space for skills; advance past an existing space without duplicating it.
           const option: Completion = {
             label: c.name,
             section: skill ? { name: 'Skills', rank: 0 } : { name: 'Commands', rank: 1 },
-            apply: skill
-              ? match.after === ' '
-                ? (view, completion, from, to) => {
-                    view.dispatch({
-                      changes: { from, to, insert: c.name },
-                      selection: { anchor: from + c.name.length + 1 },
-                      annotations: pickedCompletion.of(completion),
-                    });
-                  }
-                : `${c.name} `
-              : c.name,
+            apply: applyWithTrailingSpace,
           };
           commandMeta.set(option, { name: c.name, query, hint: c.description });
           return option;
@@ -291,17 +363,13 @@ export function DraftEditor(props: Props) {
           'aria-multiline': 'true',
         }),
         EditorView.lineWrapping,
-        // Keep the invocation editable while distinguishing it from the task arguments.
-        EditorView.decorations.of((view) => {
-          const token = view.state.doc.line(1).text.split(/\s+/, 1)[0];
-          if (
-            !token ||
-            !latest.current.commands?.some((c) => c.kind === 'prompt_bound' && c.name === token)
-          )
-            return Decoration.none;
-          return Decoration.set([
-            Decoration.mark({ class: 'sf-skill-token' }).range(0, token.length),
-          ]);
+        // Keep recognized invocations editable while distinguishing them from surrounding text.
+        commandDecorations.init((state) => {
+          const initialCommands = latest.current.commands ?? [];
+          return {
+            commands: initialCommands,
+            decorations: buildCommandDecorations(state.doc.toString(), initialCommands),
+          };
         }),
         placeholder(
           cancel ? 'Add text or remove this message' : (placeholderText ?? 'Write a message…'),
@@ -401,7 +469,7 @@ export function DraftEditor(props: Props) {
               const option = tr.annotation(pickedCompletion);
               return (
                 option?.label.startsWith('/') &&
-                tr.state.sliceDoc(0, tr.state.selection.main.head).trim() === option.label
+                tr.state.sliceDoc(0, tr.state.selection.main.head).trimEnd() === option.label
               );
             });
             if (picked || text !== latest.current.text) latest.current.change(text, picked);
@@ -423,13 +491,18 @@ export function DraftEditor(props: Props) {
     const old = latest.current;
     latest.current = props;
     if (!cm) return;
-    if (cm.state.doc.toString() !== props.text) {
+    const docChanged = cm.state.doc.toString() !== props.text;
+    const commandsChanged = old.commands !== props.commands;
+    if (docChanged || commandsChanged) {
       cm.dispatch({
-        changes: { from: 0, to: cm.state.doc.length, insert: props.text },
+        ...(docChanged
+          ? { changes: { from: 0, to: cm.state.doc.length, insert: props.text } }
+          : {}),
+        ...(commandsChanged ? { effects: setCommands.of(props.commands ?? []) } : {}),
         annotations: Transaction.addToHistory.of(false),
       });
     }
-    if ((old.task !== props.task || old.commands !== props.commands) && completionStatus(cm.state))
+    if ((old.task !== props.task || commandsChanged) && completionStatus(cm.state))
       closeCompletion(cm);
   });
   return <div ref={node} className="sf-draft" />;

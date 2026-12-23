@@ -6,7 +6,7 @@ import type { Chat, Intent } from '../api/types';
 import type { TaskState } from '../state/taskHistory';
 import type { Draft, Workbench } from '../state/useWorkbench';
 import { uploads, useImages } from './Attachments';
-import { commandIntent, promptBinding, skillIssue } from './commands';
+import { commandIntent, leadingToken, promptBinding, skillIssue } from './commands';
 import { DraftEditor, insertTrigger } from './DraftEditor';
 import { IntentButton } from './IntentButton';
 import { OperationStatus } from './ManagedControls';
@@ -73,11 +73,13 @@ export function Composer({
   function primary(): Action {
     const binding = promptBinding(draft);
     const invalidSkill = skillIssue(draft, chat);
-    if (command && !binding) {
+    const standalone =
+      command && !binding && leadingToken(text) === command.command ? command : undefined;
+    if (standalone) {
       const stale =
-        command.epoch !== epoch ||
-        command.capability_revision !== controls?.capability_revision ||
-        !controls?.commands.some((c) => c.name === command.command && c.kind === 'standalone');
+        standalone.epoch !== epoch ||
+        standalone.capability_revision !== controls?.capability_revision ||
+        !controls?.commands.some((c) => c.name === standalone.command && c.kind === 'standalone');
       const issue = stale
         ? 'Command changed. Select the command again.'
         : draft.images.length
@@ -88,7 +90,7 @@ export function Composer({
         intent: `command:${version}`,
         issue,
         disabled: disabled || !can_send || chat.status !== 'ready' || !!issue,
-        run: () => submit('command', { text, ...command }),
+        run: () => submit('command', { text: text.trimEnd(), ...standalone }),
       };
     }
     if (working && controls?.steer && work.sending[0] === 'steer') {

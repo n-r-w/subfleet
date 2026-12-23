@@ -25,6 +25,7 @@ const resumeLabel = 'Resume queue';
 const addLabel = 'Add to queued message';
 const attachLabel = 'Attach images';
 const mentionLabel = 'Mention file';
+const skillsLabel = 'Skills';
 const editLabel = 'Edit';
 const removeLabel = 'Remove';
 
@@ -162,10 +163,11 @@ export function Queue({ id, controls, work, disabled, chat }: Props) {
             items: [
               ...(controls.images ? [{ key: 'image', label: attachLabel }] : []),
               { key: 'file', label: mentionLabel, disabled: !work.live },
+              ...(skills.length ? [{ key: 'skills', label: skillsLabel }] : []),
             ],
             onClick: ({ key }) => {
               if (key === 'image') picker.current?.click();
-              else insertTrigger(editor.current, '@');
+              else insertTrigger(editor.current, key === 'file' ? '@' : '/');
             },
           }}
         >
