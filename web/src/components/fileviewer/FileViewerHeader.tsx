@@ -1,4 +1,4 @@
-import { CopyOutlined, DownloadOutlined, ExportOutlined } from '@ant-design/icons';
+import { CopyOutlined, DownloadOutlined, ExpandOutlined, ExportOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Segmented } from 'antd';
 import { useId } from 'react';
 import { buildFileContentUrl, buildFileViewerRoute, type WebFileApiError } from '../../api/client';
@@ -181,7 +181,7 @@ export function FileViewerHeader({
                 <>
                   <Download compact token={file.token} onFailure={onDownloadFailure} />
                   <IconButton
-                    icon={<ExportOutlined />}
+                    icon={openRendered ? <ExpandOutlined /> : <ExportOutlined />}
                     label={openRendered ? openRenderedLabel : openLabel}
                     target="_blank"
                     rel="noopener noreferrer"
