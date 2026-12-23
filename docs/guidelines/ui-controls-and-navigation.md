@@ -87,5 +87,5 @@ All chronological streams â€” Main Chat, External Session, and Subagent Detail â
 
 ## 7. Relationship to Planned Features
 
-- [`RM21`](../roadmap.md#rm21planned-web-workbench-unified-visual-interface-rebuild) implements this guideline across all Web Workbench views together with unified stream pagination, virtualization, event taxonomy, collapsible intermediate step groups, compact bounded tool expansion, and self-contained queue editing (see [`docs/specs/features/web-workbench-visual-rebuild/`](../specs/features/web-workbench-visual-rebuild/prd.md)).
+- [`RM21`](../roadmap.md#rm21implemented-web-workbench-unified-visual-interface-rebuild) implements this guideline across all Web Workbench views together with unified stream pagination, virtualization, event taxonomy, collapsible intermediate step groups, compact bounded tool expansion, and self-contained queue editing (see [`docs/specs/features/web-workbench-visual-rebuild/`](../specs/features/web-workbench-visual-rebuild/prd.md)).
 - Upcoming panels (`RM13` bottom terminal, `RM14` project file browser) must follow the quiet-chrome header rules, right-aligned Top Bar toggle grouping, and floating stream navigation defined here without reintroducing stream sub-toolbars or header scroll buttons.
