@@ -26,7 +26,7 @@ See [solution.md — Proposed Solution](solution.md#proposed-solution) and [solu
 
 ## New Folders and Components
 
-See [solution.md — Proposed Solution](solution.md#proposed-solution) (no new Go packages or folders; adds `web/src/components/fileviewer/HtmlPreview.tsx` and `web/src/components/fileviewer/HtmlPreview.css`).
+See [solution.md — Proposed Solution](solution.md#proposed-solution) (no new Go packages or folders; adds `web/src/components/fileviewer/HtmlPreview.tsx`, `web/src/components/fileviewer/HtmlPreview.css`, and `web/src/components/fileviewer/FileViewerHeader.css`).
 
 ## Backward Compatibility
 
@@ -84,7 +84,7 @@ Deliver live sandboxed HTML preview across the File Viewer drawer, dedicated `/f
 - **Affected files:**
   - Contract & generated code: `api/operator/main.tsp`, `api/operator/{openapi.yaml,types.gen.go,client.gen.go}`, `api/operator/webapi/server.gen.go`, `api/operator/web_schema_test.go`, `web/src/api/schema.gen.ts`.
   - Backend: `internal/controller/web/{types.go,interfaces.go,interfaces_mock_test.go,service.go,files.go,files_test.go}`, `internal/usecase/webfile/{classify.go,service.go,service_test.go}`, `internal/app/web_file_viewer_integration_test.go`, `tests/cases/web/` (new or extended JSONC case).
-  - Frontend: `web/src/api/client.ts`, `web/src/api/client.test.ts`, `web/src/components/fileviewer/{HtmlPreview.tsx,HtmlPreview.css,FileViewerHeader.tsx,FileViewer.tsx,FileViewerBody.tsx,FileViewerPage.test.tsx,FileViewerDrawer.test.tsx}`.
+  - Frontend: `web/src/api/client.ts`, `web/src/api/client.test.ts`, `web/src/components/fileviewer/{HtmlPreview.tsx,HtmlPreview.css,FileViewerHeader.css,FileViewerHeader.tsx,FileViewer.tsx,FileViewerBody.tsx,FileViewerPage.test.tsx,FileViewerDrawer.test.tsx}`.
   - Docs: `docs/roadmap.md`, `docs/operation.md`.
 - **Settled decisions and constraints (must not be reopened during implementation):**
   - Extensions: `.html` and `.htm` (case-insensitive, with symlink-target fallback); `.xml` and `.xhtml` stay plain text.

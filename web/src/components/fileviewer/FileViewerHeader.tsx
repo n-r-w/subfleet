@@ -8,6 +8,7 @@ import { IconButton, ViewHeader } from '../ui/ViewHeader';
 import { useCopyText } from '../useCopyText';
 import { FileViewerReturn } from './FileViewerReturn';
 import { buildFilePreviewUrl } from './HtmlPreview';
+import './FileViewerHeader.css';
 import { isPlainClick } from './linkText';
 
 // Labels shared by file utilities and lightweight viewer states.

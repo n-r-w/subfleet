@@ -1,0 +1,36 @@
+.sf-viewer-size {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sf-viewer-header .sf-line-chip.ant-btn.ant-btn-sm.ant-btn-text {
+  flex-shrink: 0;
+  height: 22px;
+  min-height: 22px;
+  line-height: 20px;
+  padding-inline: 6px;
+  border: 1px solid var(--sf-border);
+  background: var(--sf-surface-hover);
+  color: var(--sf-hl-value);
+  font-family: var(--sf-font-mono);
+  font-size: 11px;
+}
+
+.sf-viewer-header .sf-line-chip.ant-btn.ant-btn-sm.ant-btn-text:is(:hover, :focus-visible) {
+  border-color: var(--sf-accent);
+  background: var(--sf-surface-hover);
+  color: var(--sf-hl-value);
+}
+
+@container (max-width: 640px) {
+  .sf-viewer-header .sf-line-chip.ant-btn.ant-btn-sm.ant-btn-text {
+    padding-inline: 4px;
+  }
+}
+
+/* Reclaim header space for the filename and mode toggle on narrow LAN viewports. */
+@container (max-width: 480px) {
+  .sf-viewer-size {
+    display: none;
+  }
+}

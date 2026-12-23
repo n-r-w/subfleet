@@ -2249,28 +2249,6 @@ button.sf-parent-chip:hover {
   font-size: 12px;
 }
 
-.sf-viewer-size {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.sf-line-chip.ant-btn {
-  flex-shrink: 0;
-  height: 22px;
-  padding-inline: 6px;
-  border: 1px solid var(--sf-border);
-  background: var(--sf-surface-hover);
-  color: var(--sf-hl-value);
-  font-family: var(--sf-font-mono);
-  font-size: 11px;
-}
-
-.sf-viewer-header .sf-line-chip.ant-btn.ant-btn-sm.ant-btn-text:is(:hover, :focus-visible) {
-  border-color: var(--sf-accent);
-  background: var(--sf-surface-hover);
-  color: var(--sf-hl-value);
-}
-
 .sf-viewer-return {
   font-size: 12px;
 }
@@ -2461,12 +2439,5 @@ button.sf-parent-chip:hover {
   .sf-viewer-name,
   .sf-viewer-size {
     font-size: 11px;
-  }
-}
-
-/* Reclaim header space for the filename and mode toggle on narrow LAN viewports. */
-@container (max-width: 480px) {
-  .sf-viewer-size {
-    display: none;
   }
 }

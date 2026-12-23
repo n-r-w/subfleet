@@ -234,7 +234,7 @@ type FileInspectView struct {
 	MediaType string
 	// PreviewKind selects how the UI renders the preview.
 	PreviewKind FilePreviewKind
-	// Language is the optional syntax-highlighting hint for text previews.
+	// Language is the optional syntax-highlighting hint for text and raw HTML previews.
 	Language mo.Option[string]
 	// Text carries the bounded source for text, Markdown, and HTML files.
 	Text mo.Option[string]

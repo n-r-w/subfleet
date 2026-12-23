@@ -75,6 +75,7 @@ All REST contract changes are defined in [api/operator/main.tsp](../../../../api
 #### Consumer Contracts and HTTP Handler (`internal/controller/web`)
 - **`types.go`:**
   - Add `PreviewHTML FilePreviewKind = "html"`.
+  - Add exported `HTMLPreviewMediaType = "text/html; charset=utf-8"` as the single media-type constant shared by HTML inspection and preview responses.
   - Keep `FileInlineKind` strictly `FileInlineNone`, `FileInlineRasterImage`, `FileInlineSVG`, `FileInlinePDF` so `/api/v1/web/files/{token}/content` can never serve HTML inline even when `download=false`.
   - Add consumer response aggregate `HTMLPreview` (`Name string`, `Content []byte`).
 - **`interfaces.go`:**
@@ -84,7 +85,7 @@ All REST contract changes are defined in [api/operator/main.tsp](../../../../api
   - Register `apiMux.HandleFunc(filePreviewPattern, s.serveWebFilePreview)` (`"GET /api/v1/web/files/{token}/preview"`).
   - Extend the empty-token guard on `/api/v1/web/files/` to include `tail == filePreviewSuffix` (`"/preview"`). Existing literal dot-segment interception (`"."`, `".."`) already rejects `/api/v1/web/files/./preview` and `/api/v1/web/files/../preview` with uniform `404 grant_invalid`, and `fileWriter` enforces `Cache-Control: no-store` and suppresses response bodies on `HEAD`.
 - **`files.go`:**
-  - Add named constants `filePreviewSuffix = "/preview"`, `filePreviewPattern`, `htmlMedia = "text/html; charset=utf-8"`, and `htmlPreviewCSP = "sandbox allow-scripts; frame-ancestors 'self'"`.
+  - Add named constants `filePreviewSuffix = "/preview"`, `filePreviewPattern`, and `htmlPreviewCSP = "sandbox allow-scripts; frame-ancestors 'self'"`, reusing `HTMLPreviewMediaType` from `types.go`.
   - Implement `serveWebFilePreview(w http.ResponseWriter, r *http.Request)`:
     - Calls `s.files.OpenHTMLPreview(r.Context(), r.PathValue(tokenParam))`.
     - Maps `ErrFilePreviewTooLarge` -> `413` (`writeWebError`), `ErrFilePreviewUnsupported` -> `415` (`writeWebError`), and all other errors -> `writeFileError` (preserving `grant_invalid`, `file_not_found`, `permission_denied`, `non_regular_file`, `internal_error`, and keeping default `frame-ancestors 'none'`).
@@ -98,8 +99,7 @@ All REST contract changes are defined in [api/operator/main.tsp](../../../../api
 
 #### Usecase Classification and Bounded Validation (`internal/usecase/webfile`)
 - **`classify.go`:**
-  - Add `htmlMedia = "text/html; charset=utf-8"`.
-  - In `classify(path, resolved)`: add `case ".html", ".htm":` setting `info.kind = web.PreviewHTML`, `info.media = htmlMedia`, `info.language = xmlLanguage`, while leaving `info.inline = web.FileInlineNone` (preserving symlink-target fallback when extensionless, and keeping `.xml`/`.xhtml` in `extensionLanguage` as `web.PreviewText`).
+  - In `classify(path, resolved)`: add `case ".html", ".htm":` setting `info.kind = web.PreviewHTML`, `info.media = web.HTMLPreviewMediaType`, `info.language = xmlLanguage`, while leaving `info.inline = web.FileInlineNone` (preserving symlink-target fallback when extensionless, and keeping `.xml`/`.xhtml` in `extensionLanguage` as `web.PreviewText`).
   - Share bounded UTF-8 text reading between `InspectFile` and `OpenHTMLPreview` via a private helper (`readBoundedText(file HostFile)`) reading at most `maxTextPreviewBytes + 1` bytes (2 MiB + 1), classifying `file.Size > maxTextPreviewBytes` or `len(data) > maxTextPreviewBytes` as oversized, and bytes with NUL (`0x00`) or `!utf8.Valid(data)` as binary.
   - In `preview(file, view)`: include `web.PreviewHTML` alongside `web.PreviewText` and `web.PreviewMarkdown`, downgrading oversized HTML to `web.PreviewOversized` (`PreviewLimitBytes = 2 MiB`) and binary/non-UTF-8 HTML to `web.PreviewBinary`.
 - **`service.go`:**
@@ -135,15 +135,17 @@ All HTML preview rendering logic, preview URL construction, and preview-specific
       referrerPolicy="no-referrer"
     />
     ```
+- **`web/src/components/fileviewer/FileViewerHeader.css`** (deferred stylesheet imported only by `FileViewerHeader.tsx`):
+  - Keeps `.sf-viewer-size` single-line (`white-space: nowrap; flex-shrink: 0;`) and hides it below `480px` container width (`@container (max-width: 480px)`), while styling `.sf-line-chip` as a distinct `22px` interactive chip across rest, hover, focus-visible, and narrow (`<= 640px`) states without modifying eager `web/src/styles.css`.
 - **`web/src/components/fileviewer/FileViewerHeader.tsx`:**
   - Rename `MarkdownMode` to `PreviewMode` (`'preview' | 'raw'`).
   - Accept `standalone: boolean` (derived from `!onClose` in `FileViewer.tsx`).
   - Show `Segmented` (`Preview | Raw`) when `preview_kind === 'markdown' || preview_kind === 'html'`.
   - Treat `text`, `markdown`, and `html` as `copyable` (enabling `Copy`, `L...` line-jump chip, and disabling `Copy` when `!file.text` for 0-byte files).
-  - For the `Open in new tab` (`ExportOutlined`) `IconButton` (`target="_blank" rel="noopener noreferrer"`):
-    - `pdf`: `href = buildFileContentUrl(file.token, false)`, `label = 'Open in new tab'` (unchanged).
-    - `html` in standalone tab (`standalone === true`): `href = buildFilePreviewUrl(file.token)`, `label = 'Open rendered page in new tab'` (direct sandboxed rendered tab, matching PDF's direct-tab pattern).
-    - All other cases (including `html` in the Drawer): `href = buildFileViewerRoute(file.token, lineStart, lineEnd)`, `label = 'Open in new tab'` (opens the dedicated full-width `/files/:token` File Viewer tab).
+  - For the `Open in new tab` `IconButton` (`target="_blank" rel="noopener noreferrer"`):
+    - `pdf`: `icon = <ExportOutlined />`, `href = buildFileContentUrl(file.token, false)`, `label = 'Open in new tab'` (unchanged).
+    - `html` in standalone tab (`standalone === true`): `icon = <ExpandOutlined />`, `href = buildFilePreviewUrl(file.token)`, `label = 'Open rendered page in new tab'` (direct sandboxed rendered tab, matching PDF's direct-tab pattern while differentiating the full-page icon from the Drawer tab-launch icon).
+    - All other cases (including `html` in the Drawer): `icon = <ExportOutlined />`, `href = buildFileViewerRoute(file.token, lineStart, lineEnd)`, `label = 'Open in new tab'` (opens the dedicated full-width `/files/:token` File Viewer tab).
 - **`web/src/components/fileviewer/FileViewer.tsx`:**
   - Reset `triedRecovery.current = false` when a `fetchWebFile` inspection succeeds or is cancelled (`signal.aborted`), while keeping it `true` on non-aborted replacement failures so recovery never loops.
   - Keep initial mode `lineStart ? 'raw' : 'preview'`.
@@ -160,7 +162,7 @@ All HTML preview rendering logic, preview URL construction, and preview-specific
 ## Performance and Resource Considerations
 
 - **Bounded daemon memory:** Both `InspectFile` and `OpenHTMLPreview` read at most `maxTextPreviewBytes + 1` bytes (2 MiB + 1) and hold zero long-lived in-memory caches.
-- **Cold-load startup bundle:** All HTML preview components, URL builders (`HtmlPreview.tsx`), and `HtmlPreview.css` stay inside the lazy-loaded `FileViewer` chunk with zero additions to eager startup styles or routing (`styles.css`, `linkText.tsx`, `App.tsx`); `client.ts` merely exports its existing `fileUrl` function. Exact compressed startup bundle sizes (both JS and CSS) will be verified against `web/vite.config.ts` budgets (`140 KiB` entry / `550 KiB` total Brotli).
+- **Cold-load startup bundle:** All HTML preview components, URL builders (`HtmlPreview.tsx`), `HtmlPreview.css`, and `FileViewerHeader.css` stay inside the lazy-loaded `FileViewer` chunk with zero additions to eager startup styles or routing (`styles.css`, `linkText.tsx`, `App.tsx`); `client.ts` merely exports its existing `fileUrl` function. Exact compressed startup bundle sizes (both JS and CSS) will be verified against `web/vite.config.ts` budgets (`140 KiB` entry / `550 KiB` total Brotli).
 
 ## Rollout and Data Migration
 
