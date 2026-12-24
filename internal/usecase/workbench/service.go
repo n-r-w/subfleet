@@ -16,43 +16,49 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 )
 
 // Reviewer performs read-only operations on managed and external tasks.
 type Reviewer struct {
-	origins ReviewOrigins
-	files   ReviewFiles
+	origins  ReviewOrigins
+	files    ReviewFiles
+	checkout RootCheckoutReader
 }
 
 var _ web.ReviewUsecase = (*Reviewer)(nil)
 
 // NewReviewer binds host reads to durable origins.
-func NewReviewer(origins ReviewOrigins, files ReviewFiles) *Reviewer {
+func NewReviewer(origins ReviewOrigins, files ReviewFiles, checkout RootCheckoutReader) *Reviewer {
 	return &Reviewer{
-		origins: origins,
-		files:   files,
+		origins:  origins,
+		files:    files,
+		checkout: checkout,
 	}
 }
 
 // Service coordinates reviewed choices and requests managed execution.
 type Service struct {
-	catalog  Catalog
-	dirs     Directories
-	reads    Inspection
-	executor Execution
-	fleet    Fleet
+	catalog    Catalog
+	dirs       Directories
+	reads      Inspection
+	executor   Execution
+	fleet      Fleet
+	workspaces Workspaces
 }
 
 var _ web.WorkbenchUsecase = (*Service)(nil)
 
 // New constructs the Workbench use case.
-func New(c Catalog, d Directories, r Inspection, e Execution, f Fleet) *Service {
+func New(c Catalog, d Directories, r Inspection, e Execution, f Fleet, w Workspaces) *Service {
 	return &Service{
-		catalog:  c,
-		dirs:     d,
-		reads:    r,
-		executor: e,
-		fleet:    f,
+		catalog:    c,
+		dirs:       d,
+		reads:      r,
+		executor:   e,
+		fleet:      f,
+		workspaces: w,
 	}
 }
 
@@ -84,7 +90,7 @@ func (s *Service) LaunchOptions(ctx context.Context) (web.LaunchOptions, error) 
 	return web.LaunchOptions{
 		Configurations: choices.Names,
 		Revision:       choices.Revision,
-		Directories:    dirs,
+		Directories:    s.dirs.FilterExistingDirectories(ctx, dirs),
 		Workflows:      choices.Workflows,
 	}, nil
 }
@@ -101,6 +107,20 @@ func (s *Service) ResolveWorkspace(ctx context.Context, w web.Workspace) (web.Re
 	physical, err := s.dirs.ResolveWorkingDirectory(w.CWD)
 	if err != nil {
 		return web.Resolution{}, reject("cwd", err, invalid)
+	}
+	if id, selected := w.WorktreeID.Get(); selected {
+		git, gitErr := s.dirs.ResolveGitCommonDir(ctx, physical)
+		if gitErr != nil {
+			return web.Resolution{}, gitErr
+		}
+		if _, worktreeErr := s.workspaces.ValidateWorktreeForLaunch(
+			ctx,
+			projectid.Key(git.OrEmpty(), physical),
+			id,
+			physical,
+		); worktreeErr != nil {
+			return web.Resolution{}, worktreeErr
+		}
 	}
 	return web.Resolution{
 		Workspace:   w,
@@ -167,6 +187,9 @@ func intent(c web.Command) chat.Intent {
 	} {
 		_, _ = fmt.Fprintf(h, "%d:%s", len(v), v)
 	}
+	if id, ok := c.Workspace.WorktreeID.Get(); ok {
+		_, _ = fmt.Fprintf(h, ":worktree:%d:%s", len(id), id)
+	}
 	if b, ok := c.Binding.Get(); ok {
 		_, _ = fmt.Fprintf(
 			h,
@@ -222,17 +245,7 @@ func (s *Service) Execute(ctx context.Context, c web.Command) (chat.Receipt, err
 	if c.Kind == chat.Create {
 		r, err = s.create(ctx, i, c)
 	} else {
-		text := strings.TrimSpace(c.Text)
-		if c.Kind == chat.Rename && text == "" {
-			return chat.Receipt{}, reject("title", errors.New("title required"), invalid)
-		}
-		switch c.Kind {
-		case chat.Queue, chat.Edit, chat.Send, chat.Native, chat.Steer:
-			if text == "" && len(c.Images) == 0 {
-				return chat.Receipt{}, reject("text", errors.New("enter an ordinary instruction"), invalid)
-			}
-		}
-		r, err = s.executor.CommandChat(ctx, i, c.Request)
+		r, err = s.command(ctx, i, c)
 	}
 	if errors.Is(err, chat.ErrUnknown) {
 		return chat.Receipt{}, reject("task", err, conflict)
@@ -252,6 +265,30 @@ func (s *Service) Execute(ctx context.Context, c web.Command) (chat.Receipt, err
 	return r, err
 }
 
+// command validates a new task intent after receipt reconciliation, before execution admission.
+func (s *Service) command(ctx context.Context, i chat.Intent, c web.Command) (chat.Receipt, error) {
+	if chat.MayExecute(c.Kind) {
+		removed, err := s.workspaces.WorktreeRemovedForTask(ctx, c.Target)
+		if err != nil {
+			return chat.Receipt{}, err
+		}
+		if removed {
+			return chat.Receipt{}, reject("task", workspace.ErrWorktreeRemoved, conflict)
+		}
+	}
+	text := strings.TrimSpace(c.Text)
+	if c.Kind == chat.Rename && text == "" {
+		return chat.Receipt{}, reject("title", errors.New("title required"), invalid)
+	}
+	switch c.Kind {
+	case chat.Queue, chat.Edit, chat.Send, chat.Native, chat.Steer:
+		if text == "" && len(c.Images) == 0 {
+			return chat.Receipt{}, reject("text", errors.New("enter an ordinary instruction"), invalid)
+		}
+	}
+	return s.executor.CommandChat(ctx, i, c.Request)
+}
+
 // create revalidates workspace resolution, optional workflow, and Git scope before creating a chat.
 func (s *Service) create(ctx context.Context, i chat.Intent, c web.Command) (chat.Receipt, error) {
 	w, err := s.ResolveWorkspace(ctx, c.Workspace)
@@ -264,22 +301,23 @@ func (s *Service) create(ctx context.Context, i chat.Intent, c web.Command) (cha
 	if c.Workflow != "" && !slices.Contains(w.Workflows, c.Workflow) {
 		return chat.Receipt{}, reject("workflow", errors.New("workflow is not permitted"), review)
 	}
-	git, gitErr := s.dirs.ResolveGitCommonDir(ctx, w.PhysicalCWD)
-	var diagnostic string
-	if gitErr != nil {
-		diagnostic = gitErr.Error()
+	project, err := s.workspaces.LaunchProject(ctx, w.PhysicalCWD)
+	if err != nil {
+		return chat.Receipt{}, err
 	}
 	return s.executor.CreateChat(ctx, i, Create{
+		Project:    project,
+		WorktreeID: w.WorktreeID,
 		Origin: delegation.Origin{
 			Initiator:    config.Orchestrator,
 			CWD:          w.CWD,
 			PhysicalCWD:  w.PhysicalCWD,
-			GitCommonDir: git,
+			GitCommonDir: project.GitCommonDir,
 		},
 		Configuration: w.Configuration,
 		Revision:      w.Revision,
 		Workflow:      c.Workflow,
-		GitError:      diagnostic,
+		GitError:      "",
 	})
 }
 

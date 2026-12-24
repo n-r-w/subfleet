@@ -11,9 +11,10 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	checkout "github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
-//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Directories
+//go:generate go tool mockgen -destination=interfaces_mock_test.go -package=workbench -build_constraint=!integration . Directories,Inspection,Workspaces
 
 // ErrInvalidDirectory identifies a host path that the operator can correct.
 var ErrInvalidDirectory = errors.New("invalid directory")
@@ -71,6 +72,11 @@ type ReviewOrigins interface {
 	ReviewDirectories(context.Context, string) ([]ReviewOrigin, error)
 }
 
+// RootCheckoutReader supplies live checkout labels without inspecting changed files.
+type RootCheckoutReader interface {
+	InspectCheckout(context.Context, string, mo.Option[string]) (workspace.CheckoutInfo, error)
+}
+
 // ReviewFiles reads the host checkout without using project identity as a path.
 type ReviewFiles interface {
 	Worktree(ctx context.Context, cwd string) (string, error)
@@ -79,8 +85,20 @@ type ReviewFiles interface {
 	Patch(ctx context.Context, root, path string) (checkout.Diff, error)
 }
 
+// Workspaces provides registry and checkout checks for directory browsing and managed launches.
+type Workspaces interface {
+	LaunchProject(context.Context, string) (workspace.Project, error)
+	ValidateWorktreeForLaunch(context.Context, string, string, string) (workspace.Worktree, error)
+	WorktreeRemovedForTask(context.Context, string) (bool, error)
+	ExplicitProjectKeys(context.Context) (map[string]struct{}, error)
+}
+
 // Create pins the reviewed host workspace for admission.
 type Create struct {
+	// Project identifies the canonical project to register with the launch.
+	Project workspace.Project
+	// WorktreeID is the checkout binding selected for the managed chat.
+	WorktreeID                                  mo.Option[string]
 	Origin                                      delegation.Origin // Verified host origin and Git common directory.
 	Configuration, Revision, Workflow, GitError string            // Launch config, revision, workflow, Git diagnostic.
 }

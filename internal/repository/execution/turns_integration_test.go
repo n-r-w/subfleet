@@ -398,7 +398,7 @@ func TestFollowupAdmission(t *testing.T) {
 	require.NoError(t, repo.AdmitAttempt(t.Context(), candidate, 2, mo.Some(callID)))
 	require.NoError(t, repo.FinishCall(t.Context(), callID, mcp.CallCompletion{}))
 	observations := live.New()
-	monitor := webmonitor.New(queries, observations, nil, nil, "")
+	monitor := newCheckoutMonitor(queries, observations, nil, nil, "")
 	query := web.TaskQuery{
 		ID: "orch-1",
 		Page: web.TimelinePage{

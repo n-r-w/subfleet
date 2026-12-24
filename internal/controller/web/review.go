@@ -57,7 +57,8 @@ func (s *Service) GetChanges(
 ) (webapi.GetChangesResponseObject, error) {
 	v, err := s.reviewer.Changes(ctx, reviewTarget(req.Id, req.Params.SessionId))
 	workspaces := make([]webapi.WebReviewWorkspace, len(v.Workspaces))
-	for i, w := range v.Workspaces {
+	for i := range v.Workspaces {
+		w := &v.Workspaces[i]
 		var problem *webapi.WebReviewProblem
 		if w.Err != nil {
 			code, _ := reviewCode(w.Err)

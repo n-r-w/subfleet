@@ -326,17 +326,17 @@ func (mr *MockStopRepositoryMockRecorder) Outstanding(arg0 any) *gomock.Call {
 }
 
 // ReserveLaunch mocks base method.
-func (m *MockStopRepository) ReserveLaunch(arg0 context.Context, arg1, arg2, arg3 string) error {
+func (m *MockStopRepository) ReserveLaunch(arg0 context.Context, arg1, arg2, arg3, arg4 string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ReserveLaunch", arg0, arg1, arg2, arg3)
+	ret := m.ctrl.Call(m, "ReserveLaunch", arg0, arg1, arg2, arg3, arg4)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // ReserveLaunch indicates an expected call of ReserveLaunch.
-func (mr *MockStopRepositoryMockRecorder) ReserveLaunch(arg0, arg1, arg2, arg3 any) *gomock.Call {
+func (mr *MockStopRepositoryMockRecorder) ReserveLaunch(arg0, arg1, arg2, arg3, arg4 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReserveLaunch", reflect.TypeOf((*MockStopRepository)(nil).ReserveLaunch), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReserveLaunch", reflect.TypeOf((*MockStopRepository)(nil).ReserveLaunch), arg0, arg1, arg2, arg3, arg4)
 }
 
 // MockManagedRepository is a mock of ManagedRepository interface.

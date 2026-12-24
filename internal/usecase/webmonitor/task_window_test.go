@@ -29,6 +29,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 	grants := NewMockFileGrantIssuer(ctrl)
 	record := TaskRecord{
 		Task: TaskRow{
+			WorktreeID:       mo.None[string](),
 			ArchivedAt:       mo.None[time.Time](),
 			Waiting:          false,
 			Chat:             mo.None[chat.State](),
@@ -54,6 +55,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 		func(_ context.Context, call func(SessionReadSnapshot) error) error { return call(read) },
 	)
 	read.EXPECT().ReadTask(gomock.Any(), gomock.Any()).Return(record, true, nil)
+	read.EXPECT().ReadCheckoutRegistry(gomock.Any(), gomock.Any()).Return(CheckoutRegistry{}, nil)
 	read.EXPECT().ReadTaskBatch(gomock.Any(), gomock.Any()).Return(ActivityPage{
 		Rows:     []ActivityRow{fileActivity(1, "[selected](selected.md)"), fileActivity(2, "[probe](probe.md)")},
 		Attempts: nil,
@@ -65,7 +67,7 @@ func TestTaskWindowGrantsOnlyEmittedItems(t *testing.T) {
 		Kind: web.FileOriginTask,
 		ID:   "task",
 	}, "/app/selected.md").Return("grant")
-	monitor := New(repo, source, nil, grants, "")
+	monitor := New(repo, source, nil, grants, "", nil, nil)
 
 	// Act by requesting only the first visible item.
 	snapshot, err := monitor.GetTask(t.Context(), web.TaskQuery{

@@ -22,21 +22,23 @@ func TestDirectoryResponses(t *testing.T) {
 	wb := NewMockWorkbenchUsecase(gomock.NewController(t))
 	svc := New(nil, nil, nil, wb, nil, nil)
 	const route = "/api/v1/web/directories"
-	wb.EXPECT().ListDirectories(gomock.Any(), "", false).Return(DirectoryListing{
+	wb.EXPECT().ListDirectories(gomock.Any(), "", false, false).Return(DirectoryListing{
 		Path:       "/",
 		HomePath:   "",
 		ParentPath: mo.None[string](),
 		IsRoot:     true,
 		Entries:    nil,
 	}, nil)
-	wb.EXPECT().ListDirectories(gomock.Any(), "/locked", true).Return(DirectoryListing{}, CommandError{
+	wb.EXPECT().ListDirectories(gomock.Any(), "/locked", true, false).Return(DirectoryListing{}, CommandError{
 		Cause:    errors.New("open /locked: permission denied"),
 		Field:    "path",
 		Recovery: "Choose another path.",
 		Conflict: false,
 		Current:  mo.None[chat.State](),
 	})
-	wb.EXPECT().ListDirectories(gomock.Any(), "/fault", false).Return(DirectoryListing{}, errors.New("device fault"))
+	wb.EXPECT().
+		ListDirectories(gomock.Any(), "/fault", false, false).
+		Return(DirectoryListing{}, errors.New("device fault"))
 
 	// Act through the generated route.
 	for _, tc := range []struct {

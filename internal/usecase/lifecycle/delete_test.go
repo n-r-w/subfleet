@@ -27,13 +27,16 @@ func TestDeleteTask(t *testing.T) {
 	workflows := NewMockWorkflows(ctrl)
 	svc := New(store, execution, live, files, workflows)
 	admitted := Admission{
-		IDs:     []string{"orch-1"},
-		Members: nil,
+		IDs:                 []string{"orch-1"},
+		Members:             nil,
+		ProjectKey:          mo.None[string](),
+		DeleteProjectRecord: false,
 	}
 	deleted := Deleted{
-		TaskIDs:    admitted.IDs,
-		SessionIDs: []string{"sf-1"},
-		RunIDs:     []string{"run-1"},
+		TaskIDs:        admitted.IDs,
+		SessionIDs:     []string{"sf-1"},
+		RunIDs:         []string{"run-1"},
+		ProjectDeleted: mo.None[string](),
 	}
 	selection := Selection{
 		Task:         "orch-1",
@@ -75,17 +78,27 @@ func TestDeleteBatchScope(t *testing.T) {
 			ctx := t.Context()
 			ctrl := gomock.NewController(t)
 			store, execution := NewMockStore(ctrl), NewMockExecution(ctrl)
-			svc := New(store, execution, NewMockLive(ctrl), NewMockFiles(ctrl), NewMockWorkflows(ctrl))
+			live := NewMockLive(ctrl)
+			svc := New(store, execution, live, NewMockFiles(ctrl), NewMockWorkflows(ctrl))
 			selection := Selection{
 				Task:         "",
 				Project:      tc.project,
 				RestoringIDs: mo.None[[]string](),
 			}
+			deleted := Deleted{
+				TaskIDs:        nil,
+				SessionIDs:     nil,
+				RunIDs:         nil,
+				ProjectDeleted: mo.TupleToOption(tc.project, !tc.archivedOnly),
+			}
 			gomock.InOrder(
 				store.EXPECT().AdmitDelete(ctx, selection, tc.archivedOnly, false).Return(Admission{}, nil),
 				execution.EXPECT().ReleaseTasks(gomock.Any(), nil).Return(nil),
-				store.EXPECT().FinalizeDelete(gomock.Any(), Admission{}, tc.archivedOnly).Return(Deleted{}, nil),
+				store.EXPECT().FinalizeDelete(gomock.Any(), Admission{}, tc.archivedOnly).Return(deleted, nil),
 			)
+			if deleted.ProjectDeleted.IsSome() {
+				live.EXPECT().NotifyWorkspaceChanged()
+			}
 
 			// Act by requesting only the intended batch.
 			var ids []string
@@ -96,7 +109,7 @@ func TestDeleteBatchScope(t *testing.T) {
 				ids, err = svc.DeleteProject(ctx, tc.project, tc.archivedOnly, false)
 			}
 
-			// Assert an empty successful result without post-commit notifications.
+			// Assert an empty successful result; only registry deletion notifies workspace listeners.
 			require.NoError(t, err)
 			require.Empty(t, ids)
 		})
@@ -122,8 +135,10 @@ func TestDeleteActiveTaskDoesNotCommitWhenReleaseFails(t *testing.T) {
 		ExternalActiveSessions: 0,
 	}
 	admitted := Admission{
-		IDs:     []string{"orch-1"},
-		Members: []branch.Node{{}},
+		IDs:                 []string{"orch-1"},
+		Members:             []branch.Node{{}},
+		ProjectKey:          mo.None[string](),
+		DeleteProjectRecord: false,
 	}
 	cause := errors.New("handle could not close")
 	gomock.InOrder(

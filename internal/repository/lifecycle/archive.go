@@ -13,6 +13,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
+	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
 	uc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 )
 
@@ -53,9 +54,10 @@ func roots(ctx context.Context, tx *sql.Tx, selection uc.Selection, allProjects 
 		}
 		identity := projectid.Identity(gitDir, dir)
 		r.project = uc.Project{
-			Key:  key,
-			Name: identity.Name,
-			Path: mo.EmptyableToOption(identity.Path),
+			Key:   key,
+			Name:  identity.Name,
+			Path:  mo.EmptyableToOption(identity.Path),
+			IsGit: gitDir != "",
 		}
 		selected = append(selected, r)
 	}
@@ -124,10 +126,26 @@ func (s *Service) admit(
 	txErr := s.db.Transact(ctx, func(tx *sql.Tx) error {
 		allProjects := filter == selectArchived && selection.Task == "" && selection.Project == ""
 		selected, err := roots(ctx, tx, selection, allProjects)
+		if errors.Is(err, uc.ErrUnknownProject) && selection.Project != "" && filter != selectActive {
+			if _, registryErr := registeredProject(ctx, tx, selection.Project); registryErr != nil {
+				return registryErr
+			}
+			err = nil
+		}
 		if err != nil {
 			return err
 		}
+		deletingProject := filter == selectAll && selection.Project != "" && selection.Task == ""
+		if deletingProject {
+			if guardErr := guardProjectDeletion(ctx, tx, selection.Project); guardErr != nil {
+				return guardErr
+			}
+		}
 		admission, admitErr := s.admitRoots(ctx, tx, selected, filter, stop)
+		if selection.Project != "" && filter != selectActive {
+			admission.ProjectKey = mo.Some(selection.Project)
+			admission.DeleteProjectRecord = deletingProject
+		}
 		admitted = admission
 		return admitErr
 	})
@@ -229,7 +247,7 @@ func (s *Service) ensureDrained(ctx context.Context, tx *sql.Tx, r root) error {
 // Abort drops transitional guards while preserving durable stop and recovery information.
 func (s *Service) Abort(ctx context.Context, admitted uc.Admission) error {
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
-		return releaseGuards(ctx, tx, admitted.IDs)
+		return releaseDeletionGuards(ctx, tx, admitted)
 	})
 }
 
@@ -285,15 +303,32 @@ func (s *Service) ProjectSummary(ctx context.Context, project string) (result uc
 		return result, err
 	}
 	defer func() { err = errors.Join(err, tx.Rollback()) }()
+	registration, registryErr := registeredProject(ctx, tx, project)
+	if registryErr != nil && !errors.Is(registryErr, uc.ErrUnknownProject) {
+		return result, registryErr
+	}
 	selected, err := roots(ctx, tx, uc.Selection{
 		Task:         "",
 		Project:      project,
 		RestoringIDs: mo.None[[]string](),
 	}, false)
-	if err != nil {
+	if err != nil && (registryErr != nil || !errors.Is(err, uc.ErrUnknownProject)) {
 		return result, err
 	}
-	result.Project = selected[0].project
+	if registryErr == nil {
+		result.Registered = true
+		result.Project = registration
+		result.ManagedWorktreesCount, result.ExternalWorktreesCount, err = workspacetx.CountProjectWorktreesTx(
+			ctx,
+			tx,
+			project,
+		)
+		if err != nil {
+			return result, err
+		}
+	} else {
+		result.Project = selected[0].project
+	}
 	for _, r := range selected {
 		if r.archived {
 			result.ArchivedCount++

@@ -29,6 +29,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/infra/driver/codex"
 	"github.com/n-r-w/subfleet/internal/infra/driver/pi"
 	"github.com/n-r-w/subfleet/internal/infra/driver/tmux"
+	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
@@ -37,6 +38,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/repository/registration"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	runstore "github.com/n-r-w/subfleet/internal/repository/workflow"
+	workspacerepo "github.com/n-r-w/subfleet/internal/repository/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/catalog"
 	"github.com/n-r-w/subfleet/internal/usecase/daemon"
 	executionuc "github.com/n-r-w/subfleet/internal/usecase/execution"
@@ -51,6 +53,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
+	workspaceuc "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
 const (
@@ -176,12 +179,15 @@ func New(
 		return slices.Concat(terminal.ProtectedPaths(active), acpDriver.ProtectedPaths(active))
 	})
 	hostFiles := hostfile.New(agDenier)
+	git := gitworktree.New(hostFiles, 0)
+	workspaceStore := workspacerepo.New(db, executionStore)
+	workspaces := workspaceuc.New(workspaceuc.Options{}, workspaceStore, git, dirs, agents, executor, observations)
 	homeDir := projectdir.HomePath().OrEmpty()
 	webFiles := webfile.New(hostFiles, time.Now, homeDir)
 	monitor := webmonitor.New(queries, observations, map[driver.Kind]webmonitor.LaunchReader{
 		driver.PiRPC: pi.SavedSelections, driver.CodexAppServer: codex.SavedSelections,
 		driver.TmuxSession: terminal.SavedSelections, driver.ACP: acpDriver.SavedSelections,
-	}, webFiles, homeDir)
+	}, webFiles, homeDir, git, workspaceStore)
 	registrations := registration.New(db)
 	if resetErr := registrations.ResetManaged(ctx); resetErr != nil {
 		return nil, errors.Join(fmt.Errorf("reset managed bindings: %w", resetErr), closeStartup())
@@ -219,8 +225,8 @@ func New(
 		monitor,
 		webFiles,
 		lifecycle,
-		workbench.New(agents, dirs, queries, executor, branches),
-		workbench.NewReviewer(queries, projectdir.NewReview(hostFiles)),
+		workbench.New(agents, dirs, queries, executor, branches, workspaces),
+		workbench.NewReviewer(queries, projectdir.NewReview(hostFiles), git),
 		lifecycleuc.New(lifecyclerepo.New(db, executionStore), executor, observations, webFiles, workflows),
 	)
 	var webHandler http.Handler

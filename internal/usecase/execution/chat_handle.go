@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // managedInstructions prefixes active workflow guidance for managed orchestrator launches.
@@ -29,16 +31,13 @@ func (a *chatActor) guidance(ctx context.Context) (string, error) {
 
 // open resolves the workspace and guidance and opens a fresh, provisional, or resumed managed handle.
 func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, error) {
-	d := a.manager.managed.drivers[r.Settings.Backend.Driver]
-	if d == nil {
-		return nil, fmt.Errorf("managed launch is not supported for backend %q", r.Settings.Choice.Backend)
-	}
-	physical, err := a.manager.dirs.ResolveWorkingDirectory(r.CWD)
+	physical, err := a.manager.chatCheckout(r)
 	if err != nil {
 		return nil, err
 	}
-	if physical != r.CWD {
-		return nil, errors.New("saved workspace target changed")
+	d := a.manager.managed.drivers[r.Settings.Backend.Driver]
+	if d == nil {
+		return nil, fmt.Errorf("managed launch is not supported for backend %q", r.Settings.Choice.Backend)
 	}
 	guidance, err := a.guidance(ctx)
 	if err != nil {
@@ -55,6 +54,24 @@ func (a *chatActor) open(ctx context.Context, r ManagedRecord) (AgentHandle, err
 		return a.openWithProvisional(ctx, d, r, epoch, physical, guidance, provisionalID)
 	}
 	return a.openAttempt(ctx, d, r, epoch, physical, guidance, "", a.proof.Proof)
+}
+
+// chatCheckout checks durable and physical availability without attempting driver recovery.
+func (s *Service) chatCheckout(r ManagedRecord) (string, error) {
+	if r.WorktreeRemoved {
+		return "", workspace.ErrWorktreeRemoved
+	}
+	physical, err := s.dirs.ResolveWorkingDirectory(r.CWD)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", workspace.ErrWorktreeRemoved
+	}
+	if err != nil {
+		return "", err
+	}
+	if physical != r.CWD {
+		return "", errors.New("saved workspace target changed")
+	}
+	return physical, nil
 }
 
 // openWithProvisional probes a provisional native session ID and falls back to a fresh open on failure.

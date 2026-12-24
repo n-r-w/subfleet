@@ -94,6 +94,9 @@ func (s *Service) CreateSession(ctx context.Context, data executionuc.NewSession
 		if fenceErr := ownerFence(ctx, tx, data.Owner); fenceErr != nil {
 			return fenceErr
 		}
+		if checkoutErr := checkOwnerCheckout(ctx, tx, data.Owner, data.PhysicalCWD); checkoutErr != nil {
+			return checkoutErr
+		}
 		if data.Reservation != "" {
 			const promote = "DELETE FROM launch_reservations WHERE id=? AND owner=?"
 			if _, promoteErr := tx.ExecContext(ctx, promote, data.Reservation, data.Owner); promoteErr != nil {

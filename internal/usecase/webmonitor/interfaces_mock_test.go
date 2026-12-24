@@ -19,6 +19,8 @@ import (
 	chat "github.com/n-r-w/subfleet/internal/domain/chat"
 	delegation "github.com/n-r-w/subfleet/internal/domain/delegation"
 	execution "github.com/n-r-w/subfleet/internal/domain/execution"
+	workspace "github.com/n-r-w/subfleet/internal/domain/workspace"
+	mo "github.com/samber/mo"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -44,6 +46,36 @@ func NewMockSessionReadSnapshot(ctrl *gomock.Controller) *MockSessionReadSnapsho
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockSessionReadSnapshot) EXPECT() *MockSessionReadSnapshotMockRecorder {
 	return m.recorder
+}
+
+// ReadCheckoutOrigins mocks base method.
+func (m *MockSessionReadSnapshot) ReadCheckoutOrigins(arg0 context.Context, arg1, arg2 string) ([]CheckoutOrigin, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadCheckoutOrigins", arg0, arg1, arg2)
+	ret0, _ := ret[0].([]CheckoutOrigin)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadCheckoutOrigins indicates an expected call of ReadCheckoutOrigins.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadCheckoutOrigins(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadCheckoutOrigins", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadCheckoutOrigins), arg0, arg1, arg2)
+}
+
+// ReadCheckoutRegistry mocks base method.
+func (m *MockSessionReadSnapshot) ReadCheckoutRegistry(arg0 context.Context, arg1 string) (CheckoutRegistry, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadCheckoutRegistry", arg0, arg1)
+	ret0, _ := ret[0].(CheckoutRegistry)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadCheckoutRegistry indicates an expected call of ReadCheckoutRegistry.
+func (mr *MockSessionReadSnapshotMockRecorder) ReadCheckoutRegistry(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadCheckoutRegistry", reflect.TypeOf((*MockSessionReadSnapshot)(nil).ReadCheckoutRegistry), arg0, arg1)
 }
 
 // ReadChildSettlement mocks base method.
@@ -224,10 +256,10 @@ func (mr *MockSessionQueryRepositoryMockRecorder) ListOutcomeRows(arg0 any) *gom
 }
 
 // ListTaskRows mocks base method.
-func (m *MockSessionQueryRepository) ListTaskRows(arg0 context.Context, arg1 []FaultOverride) ([]TaskRow, error) {
+func (m *MockSessionQueryRepository) ListTaskRows(arg0 context.Context, arg1 []FaultOverride) (TaskNavigation, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListTaskRows", arg0, arg1)
-	ret0, _ := ret[0].([]TaskRow)
+	ret0, _ := ret[0].(TaskNavigation)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -297,6 +329,113 @@ func (m *MockSessionQueryRepository) WithReadSnapshot(arg0 context.Context, arg1
 func (mr *MockSessionQueryRepositoryMockRecorder) WithReadSnapshot(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithReadSnapshot", reflect.TypeOf((*MockSessionQueryRepository)(nil).WithReadSnapshot), arg0, arg1)
+}
+
+// MockCheckoutInspector is a mock of CheckoutInspector interface.
+type MockCheckoutInspector struct {
+	ctrl     *gomock.Controller
+	recorder *MockCheckoutInspectorMockRecorder
+	isgomock struct{}
+}
+
+// MockCheckoutInspectorMockRecorder is the mock recorder for MockCheckoutInspector.
+type MockCheckoutInspectorMockRecorder struct {
+	mock *MockCheckoutInspector
+}
+
+// NewMockCheckoutInspector creates a new mock instance.
+func NewMockCheckoutInspector(ctrl *gomock.Controller) *MockCheckoutInspector {
+	mock := &MockCheckoutInspector{ctrl: ctrl}
+	mock.recorder = &MockCheckoutInspectorMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockCheckoutInspector) EXPECT() *MockCheckoutInspectorMockRecorder {
+	return m.recorder
+}
+
+// BranchAvailability mocks base method.
+func (m *MockCheckoutInspector) BranchAvailability(arg0 context.Context, arg1, arg2 string) (workspace.BranchAvailability, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BranchAvailability", arg0, arg1, arg2)
+	ret0, _ := ret[0].(workspace.BranchAvailability)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// BranchAvailability indicates an expected call of BranchAvailability.
+func (mr *MockCheckoutInspectorMockRecorder) BranchAvailability(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BranchAvailability", reflect.TypeOf((*MockCheckoutInspector)(nil).BranchAvailability), arg0, arg1, arg2)
+}
+
+// InspectCheckout mocks base method.
+func (m *MockCheckoutInspector) InspectCheckout(arg0 context.Context, arg1 string, arg2 mo.Option[string]) (workspace.CheckoutInfo, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InspectCheckout", arg0, arg1, arg2)
+	ret0, _ := ret[0].(workspace.CheckoutInfo)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InspectCheckout indicates an expected call of InspectCheckout.
+func (mr *MockCheckoutInspectorMockRecorder) InspectCheckout(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectCheckout", reflect.TypeOf((*MockCheckoutInspector)(nil).InspectCheckout), arg0, arg1, arg2)
+}
+
+// InspectCheckouts mocks base method.
+func (m *MockCheckoutInspector) InspectCheckouts(arg0 context.Context, arg1 []string) ([]workspace.CheckoutInfo, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InspectCheckouts", arg0, arg1)
+	ret0, _ := ret[0].([]workspace.CheckoutInfo)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InspectCheckouts indicates an expected call of InspectCheckouts.
+func (mr *MockCheckoutInspectorMockRecorder) InspectCheckouts(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InspectCheckouts", reflect.TypeOf((*MockCheckoutInspector)(nil).InspectCheckouts), arg0, arg1)
+}
+
+// MockBranchObservationStore is a mock of BranchObservationStore interface.
+type MockBranchObservationStore struct {
+	ctrl     *gomock.Controller
+	recorder *MockBranchObservationStoreMockRecorder
+	isgomock struct{}
+}
+
+// MockBranchObservationStoreMockRecorder is the mock recorder for MockBranchObservationStore.
+type MockBranchObservationStoreMockRecorder struct {
+	mock *MockBranchObservationStore
+}
+
+// NewMockBranchObservationStore creates a new mock instance.
+func NewMockBranchObservationStore(ctrl *gomock.Controller) *MockBranchObservationStore {
+	mock := &MockBranchObservationStore{ctrl: ctrl}
+	mock.recorder = &MockBranchObservationStoreMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockBranchObservationStore) EXPECT() *MockBranchObservationStoreMockRecorder {
+	return m.recorder
+}
+
+// UpdateLastKnownBranch mocks base method.
+func (m *MockBranchObservationStore) UpdateLastKnownBranch(arg0 context.Context, arg1, arg2 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateLastKnownBranch", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateLastKnownBranch indicates an expected call of UpdateLastKnownBranch.
+func (mr *MockBranchObservationStoreMockRecorder) UpdateLastKnownBranch(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateLastKnownBranch", reflect.TypeOf((*MockBranchObservationStore)(nil).UpdateLastKnownBranch), arg0, arg1, arg2)
 }
 
 // MockSessionSource is a mock of SessionSource interface.

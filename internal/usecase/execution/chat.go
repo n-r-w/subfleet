@@ -15,6 +15,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -81,6 +82,8 @@ func (s *Service) CreateChat(ctx context.Context, i chat.Intent, in workbench.Cr
 	receipt, replayed, err := services.Store.ReserveChat(ctx, i, Reservation{
 		Configuration: in.Configuration,
 		Origin:        in.Origin,
+		Project:       in.Project,
+		WorktreeID:    in.WorktreeID,
 		Settings:      settings,
 		Run:           run,
 		GitError:      in.GitError,
@@ -292,6 +295,13 @@ func (s *Service) restoreChats(ctx context.Context) error {
 		return err
 	}
 	for _, id := range ids {
+		removed, inspectErr := s.removedDuringRecovery(ctx, id)
+		if inspectErr != nil {
+			return inspectErr
+		}
+		if removed {
+			continue
+		}
 		_, _, err = m.services.Store.ChangeChat(
 			ctx,
 			id,
@@ -315,6 +325,22 @@ func (s *Service) restoreChats(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// removedDuringRecovery checks filesystem liveness outside the writer transaction.
+func (s *Service) removedDuringRecovery(ctx context.Context, id string) (bool, error) {
+	var record ManagedRecord
+	_, _, err := s.managed.services.Store.ChangeChat(ctx, id, mo.None[chat.Intent](),
+		func(r ManagedRecord) (ManagedChange, error) {
+			record = r
+			return ManagedChange{}, nil
+		})
+	if err != nil {
+		return false, err
+	}
+	_, err = s.chatCheckout(record)
+	// Preserve existing recovery behavior for non-removal filesystem errors.
+	return errors.Is(err, workspace.ErrWorktreeRemoved), nil
 }
 
 // ResumeChats runs after the primary MCP listener is serving, never during Restore.

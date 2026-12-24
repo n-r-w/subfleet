@@ -27,6 +27,7 @@ func (s *Service) GetTasks(
 		return webapi.GetTasks400JSONResponse{Error: "expected limit between 1 and 200 and non-negative offset"}, nil
 	}
 	page, err := s.monitor.ListTasks(ctx, TasksQuery{
+		Checkout:       mo.None[string](),
 		Archived:       lo.FromPtr(p.Archived),
 		Grouping:       Grouping(grouping),
 		Project:        mo.EmptyableToOption(lo.FromPtr(p.Project)),

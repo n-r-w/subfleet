@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
+	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 	workspace "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
 
@@ -15,8 +17,12 @@ type Service struct {
 	setupTimeout time.Duration
 }
 
-// Service implements the workspace Git operation port.
-var _ workspace.GitAdapter = (*Service)(nil)
+// Service implements the workspace and monitoring Git ports.
+var (
+	_ workspace.GitAdapter         = (*Service)(nil)
+	_ webmonitor.CheckoutInspector = (*Service)(nil)
+	_ workbench.RootCheckoutReader = (*Service)(nil)
+)
 
 // New creates the adapter with the shared host-file policy and a setup timeout override.
 // A non-positive timeout selects the production default.

@@ -196,28 +196,30 @@ func (s *Service) countProjectCheckouts(ctx context.Context, p workspace.Project
 	if err != nil {
 		return err
 	}
-	byID, byPath := make(map[string]*WorktreeView), make(map[string]*WorktreeView)
-	byPath[p.RootPath] = &result.Main
+	views := make(map[string]*WorktreeView, len(result.Worktrees))
+	trees := make([]workspace.Worktree, 0, len(result.Worktrees))
 	for i := range result.Worktrees {
 		view := &result.Worktrees[i]
-		byID[view.ID] = view
-		if view.Status == workspace.WorktreeStatusReady && !view.Checkout.MissingOnDisk {
-			byPath[view.Path] = view
-		}
+		views[view.ID] = view
+		trees = append(trees, view.Worktree)
 	}
-	checked := make(map[string]string)
+	index := workspace.NewCheckoutIndex(trees)
+	checked := make(map[string]workspace.CheckoutInfo)
 	for _, chat := range chats {
-		var view *WorktreeView
-		if id, ok := chat.WorktreeID.Get(); ok {
-			view = byID[id]
-		} else {
-			root, inspectErr := s.chatCheckout(ctx, p, chat.PhysicalCWD, checked)
+		var info workspace.CheckoutInfo
+		if chat.WorktreeID.IsNone() && p.IsGit() {
+			var inspectErr error
+			info, inspectErr = s.chatCheckout(ctx, p, chat.PhysicalCWD, checked)
 			if inspectErr != nil {
 				return inspectErr
 			}
-			view = byPath[root]
 		}
-		if view == nil {
+		association := index.Associate(p, chat.PhysicalCWD, chat.WorktreeID, info)
+		view := views[association.Tree.OrEmpty().ID]
+		if association.Main {
+			view = &result.Main
+		}
+		if view == nil || (chat.WorktreeID.IsNone() && !association.Main && view.Checkout.MissingOnDisk) {
 			continue
 		}
 		view.ChatCount++
@@ -233,24 +235,17 @@ func (s *Service) chatCheckout(
 	ctx context.Context,
 	p workspace.Project,
 	path string,
-	checked map[string]string,
-) (string, error) {
-	if !p.IsGit() {
-		return path, nil
-	}
-	if root, ok := checked[path]; ok {
-		return root, nil
+	checked map[string]workspace.CheckoutInfo,
+) (workspace.CheckoutInfo, error) {
+	if info, ok := checked[path]; ok {
+		return info, nil
 	}
 	info, err := s.git.InspectCheckout(ctx, path, p.GitCommonDir)
 	if err != nil {
-		return "", err
+		return workspace.CheckoutInfo{}, err
 	}
-	root := info.Root
-	if info.MissingOnDisk && workspace.IsStrictlyInside(path, p.RootPath) {
-		root = p.RootPath
-	}
-	checked[path] = root
-	return root, nil
+	checked[path] = info
+	return info, nil
 }
 
 // ValidateWorktreeForLaunch verifies project association, ready status, and a live physical working directory.

@@ -28,7 +28,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/mcp"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
-	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
 // TestTaskBrowsing upgrades mixed history and browses across repeated registrations, local IDs and worktrees.
@@ -91,8 +90,9 @@ func TestTaskBrowsing(t *testing.T) {
 	require.NoError(t, err)
 	queries := inspection.New(state.Reader)
 	observations := live.New()
-	monitor := webmonitor.New(queries, observations, nil, nil, "")
+	monitor := newCheckoutMonitor(queries, observations, nil, nil, "")
 	query := web.TasksQuery{
+		Checkout:       mo.None[string](),
 		Archived:       false,
 		Grouping:       web.GroupFeed,
 		Project:        mo.None[string](),
@@ -421,7 +421,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	)
 	require.NoError(t, err)
 	reader := inspection.New(db.Reader)
-	monitor := webmonitor.New(reader, source, nil, nil, "")
+	monitor := newCheckoutMonitor(reader, source, nil, nil, "")
 	server := httptest.NewServer(web.New(monitor, nil, nil, nil, nil, nil))
 	defer server.Close()
 	client, err := operator.NewClientWithResponses(server.URL)
@@ -549,7 +549,7 @@ func TestNestedWaitHistory(t *testing.T) {
 		}
 	}
 	cancelDrain()
-	reloaded := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "")
+	reloaded := newCheckoutMonitor(inspection.New(db.Reader), live.New(), nil, nil, "")
 	after, err := reloaded.GetTask(ctx, query)
 	require.NoError(t, err)
 	require.Equal(t, 3, after.Task.ActiveCount)

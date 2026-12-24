@@ -84,8 +84,9 @@ func TestProjectArchiveBatch(t *testing.T) {
 	})
 	require.NoError(t, err)
 	repo := lifecycle.New(db, store.New(db, nil))
-	monitor := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "")
+	monitor := newCheckoutMonitor(inspection.New(db.Reader), live.New(), nil, nil, "")
 	query := web.TasksQuery{
+		Checkout:       mo.None[string](),
 		Archived:       false,
 		Grouping:       web.GroupProject,
 		Project:        mo.None[string](),

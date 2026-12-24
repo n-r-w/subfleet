@@ -20,7 +20,7 @@ type StopRepository interface {
 	Fence(context.Context, chat.Intent, branch.Scope) (chat.Receipt, branch.Scope, error)
 	Outstanding(context.Context) ([]branch.Node, error)
 	FinishMember(context.Context, branch.Node, branch.Result) error
-	ReserveLaunch(context.Context, string, string, string) error
+	ReserveLaunch(context.Context, string, string, string, string) error
 	ForgetLaunch(context.Context, string) error
 	Fenced(context.Context, string) error
 }

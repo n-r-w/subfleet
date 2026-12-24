@@ -32,6 +32,12 @@ type ReviewWorkspace struct {
 	Root mo.Option[string]
 	// Shared reports whether multiple task members share this workspace.
 	Shared bool
+	// Branch is the observed branch when the checkout is live and not detached.
+	Branch mo.Option[string]
+	// SessionCount counts member sessions represented by this row.
+	SessionCount int
+	// Removed marks a missing physical directory.
+	Removed bool
 	// Err records any failure encountered while discovering this workspace.
 	Err error
 }
@@ -41,6 +47,10 @@ type Changes struct {
 	checkout.Status
 	// Workspaces lists all member workspaces available for review switching.
 	Workspaces []ReviewWorkspace
+	// RootBranch identifies the task root checkout's current branch when available.
+	RootBranch mo.Option[string]
+	// RootPath locates the task root checkout, independent of the selected origin.
+	RootPath string
 	// InitialGitError records an error encountered while reading the initial repository state.
 	InitialGitError mo.Option[string]
 }

@@ -70,7 +70,17 @@
     // Act by restarting against the same SQLite database. Assert history and archival state both survived.
     {"id":"stop","kind":"action","handler":"Stop","request":{}},
     {"id":"restart","kind":"prepare","handler":"Start","request":{}},
-    {"id":"after-restart","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["3"]}}}
+    {"id":"after-restart","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}","query":{"limit":["3"]}}},
+    // Act by deleting only archived chats. Assert managed launch registered a project that survives zero chats.
+    {"id":"delete-history","kind":"action","handler":"HTTP","request":{"method":"DELETE","path":"/api/v1/web/projects/{project}","project":"{{steps.after-restart.response.body.task.project.key}}","query":{"scope":["archived"]}}},
+    {"id":"check-history-deleted","kind":"verify","handler":"Verify","request":{"actual":"{{steps.delete-history.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"deleted_ids":["orch-1"]}}}},
+    {"id":"persisted-project","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT explicit FROM projects","expected":{"values":["1"]}}},
+    {"id":"empty-summary","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/summary","project":"{{steps.after-restart.response.body.task.project.key}}"}},
+    {"id":"check-empty-summary","kind":"verify","handler":"Verify","request":{"actual":"{{steps.empty-summary.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"project":"{{steps.after-restart.response.body.task.project}}","active_count":0,"archived_count":0,"running_chats":0,"active_subagents":0,"external_active_sessions":0}}}},
+    // Act by deleting the empty project. Assert the project record is gone even though no task needed deletion.
+    {"id":"delete-empty-project","kind":"action","handler":"HTTP","request":{"method":"DELETE","path":"/api/v1/web/projects/{project}","project":"{{steps.after-restart.response.body.task.project.key}}","query":{"scope":["all"]}}},
+    {"id":"check-project-deleted","kind":"verify","handler":"Verify","request":{"actual":"{{steps.delete-empty-project.response}}","expected":{"status":200,"media_type":"application/json","session_id":"","body":{"deleted_ids":[]}}}},
+    {"id":"registry-empty","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT count(*) FROM projects","expected":{"values":["0"]}}}
   ],
   "assert": {"code":"OK","response_from_step":"after-restart","response_mode":"partial","response":{"status":200,"media_type":"application/json","session_id":"","body":{"task":{"id":"orch-1","archived":true,"archived_at":{"$rfc3339":true}},"chat":{"status":"released","outcome":"stopped"},"timeline":[{"kind":"input_sent"},{"kind":"turn_accepted"},{"kind":"text","chat":{"text":"draft"}},{"kind":"turn_finished","outcome":"stopped"}]}}}
 }

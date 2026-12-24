@@ -315,7 +315,7 @@ func checkStopFence(
 	}
 	// Assert every new effect is denied, independent of timer and worker cancellation.
 	repo := executionrepo.New(daemon.db, nil)
-	require.ErrorIs(t, repo.ReserveLaunch(ctx, "new", id, "late child"), branch.ErrFenced)
+	require.ErrorIs(t, repo.ReserveLaunch(ctx, "new", id, "late child", dir), branch.ErrFenced)
 	require.ErrorIs(
 		t,
 		repo.AdmitAttempt(ctx, execution.Reserve(target).Admit(), 2, mo.None[string]()),

@@ -1,0 +1,52 @@
+//go:build !integration
+
+package workbench
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/n-r-w/subfleet/internal/controller/web"
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+)
+
+// TestRemovedCheckoutReceiptReplay preserves prior receipts while rejecting new execution.
+func TestRemovedCheckoutReceiptReplay(t *testing.T) {
+	t.Parallel()
+	// Arrange a previously admitted open and a checkout that has since been removed.
+	ctx := t.Context()
+	ctrl := gomock.NewController(t)
+	reads := NewMockInspection(ctrl)
+	workspaces := NewMockWorkspaces(ctrl)
+	svc := New(nil, nil, reads, nil, nil, workspaces)
+	command := web.Command{
+		ID:          "previous",
+		Kind:        chat.Open,
+		Target:      "task",
+		Workspace:   web.Workspace{},
+		PhysicalCWD: "",
+		Request:     chat.Request{},
+	}
+	var receipt chat.Receipt
+	receipt.OperationID, receipt.TaskID = command.ID, command.Target
+	reads.EXPECT().ReadReceipt(ctx, command.ID).Return(intent(command), receipt, nil)
+
+	// Act and assert that replay does not query worktree availability.
+	got, err := svc.Execute(ctx, command)
+	require.NoError(t, err)
+	require.Equal(t, receipt, got)
+
+	// Arrange a new operation rather than a replay.
+	command.ID = "fresh"
+	gomock.InOrder(
+		reads.EXPECT().ReadReceipt(ctx, command.ID).Return(chat.Intent{}, chat.Receipt{}, nil),
+		workspaces.EXPECT().WorktreeRemovedForTask(ctx, command.Target).Return(true, nil),
+	)
+
+	// Act and assert the checkout rejects new execution before admission.
+	_, err = svc.Execute(ctx, command)
+	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
+}

@@ -2,6 +2,18 @@ package workspace
 
 import "errors"
 
+// ProjectHasManagedWorktreesError reports how many managed worktrees prevent deletion.
+type ProjectHasManagedWorktreesError struct {
+	// ManagedWorktreesCount counts managed worktrees that still need cleanup.
+	ManagedWorktreesCount int
+}
+
+// Error reports the deletion conflict.
+func (ProjectHasManagedWorktreesError) Error() string { return ErrProjectHasManagedWorktrees.Error() }
+
+// Unwrap classifies the conflict as a project with managed worktrees.
+func (ProjectHasManagedWorktreesError) Unwrap() error { return ErrProjectHasManagedWorktrees }
+
 // Workspace errors classify project, checkout, and provisioning outcomes.
 var (
 	// ErrProjectNotFound indicates that project not found.

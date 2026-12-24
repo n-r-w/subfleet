@@ -23,6 +23,14 @@ func (s *Service) AdmitAttempt(
 		if err := sessionFence(ctx, tx, state.ID); err != nil {
 			return err
 		}
+		const checkout = "SELECT orchestrator_id, physical_cwd FROM sessions WHERE id=?"
+		var owner, physicalCWD string
+		if err := tx.QueryRowContext(ctx, checkout, state.ID).Scan(&owner, &physicalCWD); err != nil {
+			return err
+		}
+		if err := checkOwnerCheckout(ctx, tx, owner, physicalCWD); err != nil {
+			return err
+		}
 		const current = "SELECT " + viewrow.Columns + viewrow.CurrentResult + " WHERE s.id=?"
 		view, err := viewrow.Scan(tx.QueryRowContext(ctx, current, state.ID))
 		if err != nil {
@@ -56,11 +64,6 @@ func (s *Service) AdmitAttempt(
 			)
 		}
 		if callID.IsSome() {
-			const lookup = `SELECT orchestrator_id FROM sessions WHERE id=?`
-			var owner string
-			if effectErr := tx.QueryRowContext(ctx, lookup, state.ID).Scan(&owner); effectErr != nil {
-				return effectErr
-			}
 			if effectErr := activity.Effect(ctx, tx, callID, owner, state.ID); effectErr != nil {
 				return effectErr
 			}

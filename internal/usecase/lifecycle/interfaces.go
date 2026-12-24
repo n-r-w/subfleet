@@ -27,6 +27,10 @@ type Admission struct {
 	IDs []string
 	// Members are teardown candidates, including idle members that might own a live handle.
 	Members []branch.Node
+	// ProjectKey identifies a project-scoped deletion.
+	ProjectKey mo.Option[string]
+	// DeleteProjectRecord admits removal of the registry and its retained worktrees.
+	DeleteProjectRecord bool
 }
 
 // Deleted contains the exact IDs removed by a committed deletion.
@@ -37,6 +41,8 @@ type Deleted struct {
 	SessionIDs []string
 	// RunIDs lists deleted workflow runs.
 	RunIDs []string
+	// ProjectDeleted identifies the registry record removed by this commit.
+	ProjectDeleted mo.Option[string]
 }
 
 // Project identifies the canonical navigation group of a set of roots.
@@ -47,6 +53,8 @@ type Project struct {
 	Name string
 	// Path is the canonical workspace path, when known.
 	Path mo.Option[string]
+	// IsGit reports whether the project has Git metadata.
+	IsGit bool
 }
 
 // WorkCounts reports work that needs stop confirmation, excluding idle resources.
@@ -78,12 +86,20 @@ type ProjectSummary struct {
 	ArchivedCount int
 	// Work counts active execution under the project's active roots.
 	Work WorkCounts
+	// Registered reports whether the project exists in the registry.
+	Registered bool
+	// ManagedWorktreesCount counts managed worktrees that still need cleanup.
+	ManagedWorktreesCount int
+	// ExternalWorktreesCount counts registered external worktrees.
+	ExternalWorktreesCount int
 }
 
 // Missing lifecycle targets are distinct from an existing scope with no eligible roots.
 var (
 	ErrUnknownTask    = errors.New("unknown task")
 	ErrUnknownProject = errors.New("unknown project")
+	// ErrProjectMembershipChanged means new roots appeared during project drain.
+	ErrProjectMembershipChanged = errors.New("project membership changed during deletion")
 )
 
 // Store owns the short writer phases and authoritative project summaries.
@@ -106,6 +122,7 @@ type Execution interface {
 // Live notifies observers of committed lifecycle transitions.
 type Live interface {
 	NotifyTasksChanged([]string)
+	NotifyWorkspaceChanged()
 	ForgetTasks([]string, []string)
 }
 

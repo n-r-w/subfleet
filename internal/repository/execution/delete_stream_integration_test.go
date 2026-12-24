@@ -21,7 +21,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/webfile"
-	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
@@ -35,7 +34,7 @@ func TestDeletionInvalidatesOpenStreams(t *testing.T) {
 	executor := uc.New(repo, views, nil, nil, nil, signals, nil)
 	files := webfile.New(nil, time.Now, "")
 	service := tasklifecycle.New(lifecycle.New(db, repo), executor, signals, files, &workflow.Service{})
-	browser := webmonitor.New(views, signals, nil, files, "")
+	browser := newCheckoutMonitor(views, signals, nil, files, "")
 	inspect := operator.New(views, signals, nil, nil, nil, nil)
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()

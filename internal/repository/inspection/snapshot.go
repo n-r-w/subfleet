@@ -20,7 +20,12 @@ type readSnapshot struct {
 }
 
 // WithReadSnapshot guarantees all callback reads share one pool checkout and one committed snapshot.
-func (s *Service) WithReadSnapshot(ctx context.Context, read func(webmonitor.SessionReadSnapshot) error) (err error) {
+func (s *Service) WithReadSnapshot(ctx context.Context, read func(webmonitor.SessionReadSnapshot) error) error {
+	return s.withReadSnapshot(ctx, func(snapshot *readSnapshot) error { return read(snapshot) })
+}
+
+// withReadSnapshot shares the same transaction mechanics with internal query projections.
+func (s *Service) withReadSnapshot(ctx context.Context, read func(*readSnapshot) error) (err error) {
 	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{
 		Isolation: sql.LevelDefault,
 		ReadOnly:  true,

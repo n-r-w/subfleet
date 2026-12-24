@@ -10,6 +10,7 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/chat"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // stopRequest asks the actor to interrupt work and retire its handle.
@@ -195,7 +196,7 @@ func (a *chatActor) pumpStep(
 	case <-a.nextInput():
 		a.dispatch(lifetime)
 	case job := <-a.jobs:
-		a.finishJob(ctx, job)
+		return listing, a.finishJob(ctx, job)
 	case <-wake:
 		a.observeEvidence(ctx)
 	case event := <-a.events:
@@ -327,12 +328,15 @@ func (a *chatActor) dispatchIdleSettings(ctx context.Context) {
 	}(setter, choice, rev)
 }
 
-// finishJob installs completed job results and settles any action, open, or submission failure.
-func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
+// finishJob settles a completed job and reports whether the actor should continue running.
+func (a *chatActor) finishJob(ctx context.Context, job chatJob) bool {
 	a.busy = false
 	if a.cancelWork != nil {
 		a.cancelWork()
 		a.cancelWork = nil
+	}
+	if job.attempt == 0 && job.action == "" && errors.Is(job.err, workspace.ErrWorktreeRemoved) {
+		return false
 	}
 	if job.handle != nil {
 		a.handle = job.handle
@@ -342,26 +346,27 @@ func (a *chatActor) finishJob(ctx context.Context, job chatJob) {
 			slog.WarnContext(ctx, "apply idle managed settings", "task", a.id, "error", job.err)
 		}
 		a.wake()
-		return
+		return true
 	}
 	if job.err == nil && job.action == "" {
-		return
+		return true
 	}
 	if a.flush(ctx) != nil {
-		return
+		return true
 	}
 	if job.action != "" {
 		a.settleAction(ctx, job.action, job.err)
-		return
+		return true
 	}
 	if err := a.apply(ctx, observeChat); err != nil || a.record.State.Stopping {
-		return
+		return true
 	}
 	if job.attempt == 0 {
 		a.fail(ctx, job.err)
-		return
+		return true
 	}
 	_ = a.apply(ctx, job.failedSubmission)
+	return true
 }
 
 // shutdown flushes pending deltas and persists the shutdown transition for this conversation.

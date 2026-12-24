@@ -176,6 +176,27 @@ func (s *Service) resolveProject(ctx context.Context, key string) (workspace.Pro
 	return p, false, err
 }
 
+// LaunchProject resolves the canonical project to register atomically with a managed chat.
+func (s *Service) LaunchProject(ctx context.Context, path string) (workspace.Project, error) {
+	return s.resolvePath(ctx, path)
+}
+
+// ExplicitProjectKeys indexes explicitly registered projects by both repository and directory identity.
+func (s *Service) ExplicitProjectKeys(ctx context.Context) (map[string]struct{}, error) {
+	projects, err := s.repo.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keys := make(map[string]struct{})
+	for _, p := range projects {
+		if p.Explicit {
+			keys[p.Key] = struct{}{}
+			keys[projectid.Key("", p.RootPath)] = struct{}{}
+		}
+	}
+	return keys, nil
+}
+
 // resolvePath canonicalizes project identity and rejects bare repositories.
 func (s *Service) resolvePath(ctx context.Context, path string) (workspace.Project, error) {
 	dir, err := s.dirs.ResolveWorkingDirectory(path)

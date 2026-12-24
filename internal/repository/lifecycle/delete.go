@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/samber/mo"
+
+	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
 	uc "github.com/n-r-w/subfleet/internal/usecase/lifecycle"
 )
 
@@ -27,6 +30,11 @@ func (s *Service) AdmitDelete(
 func (s *Service) FinalizeDelete(ctx context.Context, admitted uc.Admission, archivedOnly bool) (uc.Deleted, error) {
 	var deleted uc.Deleted
 	err := s.db.Transact(ctx, func(tx *sql.Tx) error {
+		if admitted.DeleteProjectRecord {
+			if err := revalidateProjectDeletion(ctx, tx, admitted); err != nil {
+				return err
+			}
+		}
 		ids, validateErr := s.deletableRoots(ctx, tx, admitted.IDs, archivedOnly)
 		if validateErr != nil {
 			return validateErr
@@ -43,7 +51,15 @@ func (s *Service) FinalizeDelete(ctx context.Context, admitted uc.Admission, arc
 				return deleteErr
 			}
 		}
-		return releaseGuards(ctx, tx, admitted.IDs)
+		if admitted.DeleteProjectRecord {
+			key := admitted.ProjectKey.OrEmpty()
+			removed, err := workspacetx.DeleteProjectRegistryTx(ctx, tx, key)
+			if err != nil {
+				return err
+			}
+			deleted.ProjectDeleted = mo.TupleToOption(key, removed)
+		}
+		return releaseDeletionGuards(ctx, tx, admitted)
 	})
 	if err != nil {
 		return uc.Deleted{}, err

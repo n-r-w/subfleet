@@ -35,8 +35,10 @@ func TestArchiveProject(t *testing.T) {
 		ExternalActiveSessions: 1,
 	}
 	admitted := Admission{
-		IDs:     []string{"orch-1"},
-		Members: []branch.Node{{}},
+		ProjectKey:          mo.None[string](),
+		DeleteProjectRecord: false,
+		IDs:                 []string{"orch-1"},
+		Members:             []branch.Node{{}},
 	}
 	failed := errors.New("handle close failed")
 	rollbackFailure := errors.New("injected rollback failure")

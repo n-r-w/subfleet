@@ -13,6 +13,8 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
 	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
@@ -67,7 +69,7 @@ func TestSessionWindowReadsBoundedAtomicGroups(t *testing.T) {
 		decoded: 0,
 	}
 	source := live.New()
-	monitor := webmonitor.New(repo, source, nil, nil, "")
+	monitor := webmonitor.New(repo, source, nil, nil, "", gitworktree.New(hostfile.New(), 0), nil)
 	query := web.SessionQuery{
 		ID: "parent",
 		Page: web.TimelinePage{

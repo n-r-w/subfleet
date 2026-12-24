@@ -131,9 +131,10 @@ func TestDeleteManagedGraph(t *testing.T) {
 	// Assert exact nested identities, all dependent tables empty, valid constraints, and unchanged sequences.
 	require.NoError(t, err)
 	require.Equal(t, uc.Deleted{
-		TaskIDs:    []string{"orch-1"},
-		SessionIDs: []string{"sf-1", "sf-2"},
-		RunIDs:     []string{"run-1", "run-2"},
+		TaskIDs:        []string{"orch-1"},
+		SessionIDs:     []string{"sf-1", "sf-2"},
+		RunIDs:         []string{"run-1", "run-2"},
+		ProjectDeleted: mo.None[string](),
 	}, result)
 	verifyDeletedGraph(t, ctx, db.Reader)
 }

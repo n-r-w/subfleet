@@ -90,7 +90,7 @@ func TestRetainedStop(t *testing.T) {
 		require.False(t, current.Stopping)
 		require.Equal(t, []string{mode}, current.Operations)
 		require.Equal(t, []branch.Node{member}, current.Members)
-		require.ErrorIs(t, repo.ReserveLaunch(ctx, "blocked", target.Task, "late"), branch.ErrFenced)
+		require.ErrorIs(t, repo.ReserveLaunch(ctx, "blocked", target.Task, "late", "/work"), branch.ErrFenced)
 		require.ErrorIs(t, repo.AdmitAttempt(ctx, stopped.View.Admit(), 2, mo.None[string]()), branch.ErrFenced)
 		_, progress, e := reads.ReadReceipt(ctx, mode)
 		require.NoError(t, e)

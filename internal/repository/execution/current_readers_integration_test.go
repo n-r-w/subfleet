@@ -32,7 +32,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/usecase/operator"
 	"github.com/n-r-w/subfleet/internal/usecase/orchestrator"
 	"github.com/n-r-w/subfleet/internal/usecase/status"
-	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 	"github.com/n-r-w/subfleet/internal/usecase/workflow"
 )
 
@@ -153,7 +152,7 @@ func TestWaitAfterRefusedSteer(t *testing.T) {
 	assert.Equal(t, failed.Outcome, current[0].Outcome)
 
 	// Act by reloading the verified wait without the live fault.
-	task, err := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "").GetTask(ctx, web.TaskQuery{
+	task, err := newCheckoutMonitor(inspection.New(db.Reader), live.New(), nil, nil, "").GetTask(ctx, web.TaskQuery{
 		ID: call.Owner,
 		Page: web.TimelinePage{
 			Before: mo.None[int64](),
@@ -193,7 +192,7 @@ func TestFollowupWriteFault(t *testing.T) {
 	queries := inspection.New(db.Reader)
 	observations := live.New()
 	parent := status.New(queries, repo, observations, nil, time.Now)
-	monitor := webmonitor.New(queries, observations, nil, nil, "")
+	monitor := newCheckoutMonitor(queries, observations, nil, nil, "")
 	ops := operator.New(queries, observations, nil, nil, nil, nil)
 	handler := controller.New("80", "/mcp", http.NotFoundHandler(), nil, ops, nil, nil, nil)
 	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), mo.None[string]())
@@ -283,7 +282,7 @@ func TestCurrentAttemptSelection(t *testing.T) {
 	repo := store.New(db, nil)
 	queries := inspection.New(db.Reader)
 	observations := live.New()
-	monitor := webmonitor.New(queries, observations, nil, nil, "")
+	monitor := newCheckoutMonitor(queries, observations, nil, nil, "")
 	ops := operator.New(queries, observations, nil, nil, nil, nil)
 	done, _ := answerFirstPrompt(t, repo, reserveSession(t, repo), mo.Some("retained"))
 	require.NoError(t, repo.ConsumeDelivery(t.Context(), done.View.ID, 1, time.Now()))

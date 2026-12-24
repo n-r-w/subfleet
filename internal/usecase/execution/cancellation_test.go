@@ -98,8 +98,9 @@ func TestStopDuringPreparation(t *testing.T) {
 			catalog.EXPECT().SelectLaunch(testActor(), req.Agent).Return(settings, mo.None[workflow.Definition](), nil)
 			entered := make(chan string, 1)
 			release := make(chan struct{})
-			stops.EXPECT().ReserveLaunch(gomock.Any(), gomock.Any(), "owner", "work").DoAndReturn(
-				func(_ context.Context, id, _, _ string) error {
+			dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return(req.CWD, nil)
+			stops.EXPECT().ReserveLaunch(gomock.Any(), gomock.Any(), "owner", "work", req.CWD).DoAndReturn(
+				func(_ context.Context, id, _, _, _ string) error {
 					entered <- id
 					<-release
 					if denied {
@@ -133,7 +134,6 @@ func TestStopDuringPreparation(t *testing.T) {
 				require.NoError(t, <-swept)
 				return
 			}
-			dirs.EXPECT().ResolveWorkingDirectory(req.CWD).Return(req.CWD, nil)
 			adapter.EXPECT().PrepareLaunch(gomock.Any(), settings, req.CWD).DoAndReturn(
 				func(ctx context.Context, _ LaunchSettings, _ string) (PreparedLaunch, error) {
 					<-ctx.Done()

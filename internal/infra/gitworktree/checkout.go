@@ -125,6 +125,34 @@ func (*Service) InspectCheckout(
 	physicalCWD string,
 	projectGitCommonDir mo.Option[string],
 ) (workspace.CheckoutInfo, error) {
+	info, err := inspectCheckout(ctx, physicalCWD, nil)
+	info.IsLinked = info.IsLinked && projectGitCommonDir == info.GitCommonDir
+	return info, err
+}
+
+// InspectCheckouts returns observations aligned with paths, sharing checkout metadata reads within the call.
+func (*Service) InspectCheckouts(
+	ctx context.Context,
+	paths []string,
+) ([]workspace.CheckoutInfo, error) {
+	observations := make([]workspace.CheckoutInfo, 0, len(paths))
+	roots := make(map[string]workspace.CheckoutInfo)
+	for _, path := range paths {
+		info, err := inspectCheckout(ctx, path, roots)
+		if err != nil {
+			return nil, fmt.Errorf("inspect checkout at %q: %w", path, err)
+		}
+		observations = append(observations, info)
+	}
+	return observations, nil
+}
+
+// inspectCheckout verifies the exact working directory before discovering its nearest checkout marker.
+func inspectCheckout(
+	ctx context.Context,
+	physicalCWD string,
+	roots map[string]workspace.CheckoutInfo,
+) (workspace.CheckoutInfo, error) {
 	info, err := os.Stat(physicalCWD)
 	if errors.Is(err, os.ErrNotExist) {
 		return workspace.CheckoutInfo{
@@ -155,7 +183,7 @@ func (*Service) InspectCheckout(
 		marker := filepath.Join(dir, dotGit)
 		entry, statErr := os.Lstat(marker)
 		if statErr == nil {
-			checkout, inspectErr := markedCheckout(ctx, dir, entry, projectGitCommonDir)
+			checkout, inspectErr := markedCheckout(ctx, dir, entry, roots)
 			// An empty or unrelated .git directory is not a checkout if Git rejects discovery too.
 			if outsideGit(inspectErr) && !errors.Is(inspectErr, os.ErrPermission) {
 				return workspace.CheckoutInfo{}, nil
@@ -179,16 +207,19 @@ func outsideGit(err error) bool {
 	return gitExit(err, gitFatalExit) && strings.Contains(err.Error(), discoveryFailure)
 }
 
-// markedCheckout recognizes the nearest marker and classifies only links into the specified repository.
+// markedCheckout observes the nearest marker and identifies links by Git's distinct metadata directories.
 func markedCheckout(
 	ctx context.Context,
 	dir string,
 	entry os.FileInfo,
-	projectCommon mo.Option[string],
+	roots map[string]workspace.CheckoutInfo,
 ) (workspace.CheckoutInfo, error) {
 	root, err := physicalDirectory(dir)
 	if err != nil {
 		return workspace.CheckoutInfo{}, err
+	}
+	if observation, ok := roots[root]; ok {
+		return observation, nil
 	}
 	gitDir, common, err := metadataFromMarker(root, entry)
 	if err != nil {
@@ -201,17 +232,20 @@ func markedCheckout(
 	if err != nil {
 		return workspace.CheckoutInfo{}, err
 	}
-	linked := gitDir != common && projectCommon.OrEmpty() == common
-	return workspace.CheckoutInfo{
+	observation := workspace.CheckoutInfo{
 		Root:          root,
 		GitCommonDir:  mo.Some(common),
 		Branch:        branch,
 		HeadOID:       oid,
-		IsLinked:      linked,
+		IsLinked:      gitDir != common,
 		Detached:      detached,
 		Bare:          false,
 		MissingOnDisk: false,
-	}, nil
+	}
+	if roots != nil {
+		roots[root] = observation
+	}
+	return observation, nil
 }
 
 // metadataFromMarker reads a standard directory or gitfile and its optional commondir pointer.

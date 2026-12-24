@@ -31,7 +31,13 @@ const (
 
 // ListTasks filters the unified navigation projection before grouping and paging.
 func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.TasksPage, error) {
-	rows, err := s.repo.ListTaskRows(ctx, buildFaultOverrides(s.source.InspectLiveFaults()))
+	navigation, err := s.repo.ListTaskRows(ctx, buildFaultOverrides(s.source.InspectLiveFaults()))
+	if err != nil {
+		return web.TasksPage{}, err
+	}
+	rows := navigation.Tasks
+	paths := lo.Map(rows, func(row TaskRow, _ int) string { return row.PhysicalCWD })
+	checkouts, err := s.inspectCheckouts(ctx, navigation.Registry, paths)
 	if err != nil {
 		return web.TasksPage{}, err
 	}
@@ -42,32 +48,36 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 		}
 		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(b.ID, a.ID))
 	})
-	chatFaults := s.source.ChatFaults()
+	cards, keys := navigationCards(rows, s.source.ChatFaults(), checkouts)
 	projects := make(map[string]web.TaskProject)
+	active := make(map[string]bool)
 	matches := make([]web.Task, 0, len(rows))
 	search := strings.ToLower(strings.TrimSpace(query.Search.OrEmpty()))
 	var total int
 	var archivedCount, archiveMatches int32
-	for i := range rows {
-		applyChatFault(&rows[i], chatFaults)
-		card := taskCard(&rows[i])
+	for i := range cards {
+		card := &cards[i]
 		isArchived := card.ArchivedAt.IsSome()
+		if !isArchived {
+			active[card.Project.Key] = true
+		}
 		if isArchived {
 			archivedCount++
 		}
 		if query.Archived != isArchived {
 			// The Archive hint is text-only; list filters apply only to the current view.
-			if !query.Archived && search != "" && matchesTask(&card, search) {
+			if !query.Archived && search != "" && matchesTask(card, search) {
 				archiveMatches++
 			}
 			continue
 		}
 		total++
 		projects[card.Project.Key] = card.Project
-		if matchesTaskQuery(&card, query, search) {
-			matches = append(matches, card)
+		if matchesTaskQuery(card, query, search, keys[i].main) {
+			matches = append(matches, *card)
 		}
 	}
+	empties := emptyProjects(checkouts, query, search, active, projects)
 	choices := lo.Values(projects)
 	slices.SortFunc(choices, func(a, b web.TaskProject) int {
 		if a.Path.IsNone() != b.Path.IsNone() {
@@ -77,9 +87,9 @@ func (s *Service) ListTasks(ctx context.Context, query web.TasksQuery) (web.Task
 			return -1
 		}
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
-			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Key, b.Key))
+			cmp.Compare(a.Key, b.Key))
 	})
-	ordered, groups := groupTasks(matches, query.Grouping, choices)
+	ordered, groups := groupTasks(matches, query.Grouping, choices, empties)
 	start := min(query.Offset, len(ordered))
 	end := start + min(query.Limit, len(ordered)-start)
 	return web.TasksPage{
@@ -100,6 +110,7 @@ func groupTasks(
 	matches []web.Task,
 	grouping web.Grouping,
 	projects []web.TaskProject,
+	empties map[string]bool,
 ) ([]web.TaskCard, []web.TaskGroup) {
 	byGroup := make(map[string][]web.TaskCard)
 	keys := []string{string(web.GroupFeed)}
@@ -127,7 +138,7 @@ func groupTasks(
 	groups := make([]web.TaskGroup, 0, len(keys))
 	ordered := make([]web.TaskCard, 0, len(matches))
 	for _, key := range keys {
-		if len(byGroup[key]) == 0 {
+		if len(byGroup[key]) == 0 && !empties[key] {
 			continue
 		}
 		groups = append(groups, web.TaskGroup{
@@ -140,10 +151,17 @@ func groupTasks(
 }
 
 // matchesTaskQuery applies the filters for the current navigation view.
-func matchesTaskQuery(card *web.Task, query web.TasksQuery, search string) bool {
+func matchesTaskQuery(card *web.Task, query web.TasksQuery, search string, main bool) bool {
 	if query.HideExternal && card.Kind == web.TaskExternal ||
 		query.Project.IsSome() && query.Project.OrEmpty() != card.Project.Key {
 		return false
+	}
+	if checkout, ok := query.Checkout.Get(); ok {
+		tree, present := card.Worktree.Get()
+		if !present || (checkout == mainCheckoutFilter && !main) ||
+			(checkout != mainCheckoutFilter && tree.ID.OrEmpty() != checkout) {
+			return false
+		}
 	}
 	if query.ActiveWorkflow && card.Workflow.OrEmpty().Status != workflow.Active {
 		return false
@@ -157,7 +175,7 @@ func matchesTask(card *web.Task, search string) bool {
 	for _, value := range []string{
 		card.Title, card.Configuration.OrEmpty(), card.Initiator.OrEmpty(),
 		card.Project.Name, card.Project.Path.OrEmpty(), card.CWD.OrEmpty(), card.PhysicalCWD.OrEmpty(),
-		run.WorkflowID, run.StageID, run.Description.OrEmpty(),
+		run.WorkflowID, run.StageID, run.Description.OrEmpty(), card.Worktree.OrEmpty().Branch.OrEmpty(),
 	} {
 		if strings.Contains(strings.ToLower(value), search) {
 			return true
@@ -183,9 +201,11 @@ func taskCard(row *TaskRow) web.Task {
 		origin = unknownOrigin
 	}
 	project := web.TaskProject{
-		Key:  projectid.Key(row.GitCommonDir, row.PhysicalCWD),
-		Name: identity.Name,
-		Path: mo.EmptyableToOption(identity.Path),
+		Key:        projectid.Key(row.GitCommonDir, row.PhysicalCWD),
+		Name:       identity.Name,
+		Path:       mo.EmptyableToOption(identity.Path),
+		IsGit:      row.GitCommonDir != "",
+		Registered: false,
 	}
 	current, ok := row.Workflow.Get()
 	kind, status := web.TaskExternal, string(web.TaskExternal)
@@ -219,6 +239,7 @@ func taskCard(row *TaskRow) web.Task {
 		CWD:              mo.EmptyableToOption(row.CWD),
 		PhysicalCWD:      mo.EmptyableToOption(row.PhysicalCWD),
 		Project:          project,
+		Worktree:         mo.None[web.TaskWorktree](),
 		ActiveCount:      row.ActiveCount,
 		CreatedAt:        row.CreatedAt,
 		LatestActivityAt: row.LatestActivityAt,
@@ -257,6 +278,8 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 	faults := s.source.InspectLiveFaults()
 	var record TaskRecord
 	var page taskWindow
+	var registry CheckoutRegistry
+	var origins []CheckoutOrigin
 	err := s.repo.WithReadSnapshot(ctx, func(read SessionReadSnapshot) error {
 		var found bool
 		var err error
@@ -271,6 +294,14 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 			return fmt.Errorf("%w: %q", web.ErrUnknownTask, query.ID)
 		}
 		page, err = readTaskWindow(ctx, read, query)
+		if err != nil {
+			return err
+		}
+		registry, err = read.ReadCheckoutRegistry(ctx, projectid.Key(record.Task.GitCommonDir, record.Task.PhysicalCWD))
+		if err != nil || record.Task.PhysicalCWD == "" {
+			return err
+		}
+		origins, err = read.ReadCheckoutOrigins(ctx, record.Task.GitCommonDir, record.Task.PhysicalCWD)
 		return err
 	})
 	if err != nil {
@@ -287,9 +318,13 @@ func (s *Service) GetTask(ctx context.Context, query web.TaskQuery) (web.TaskSna
 		timeline = append(timeline, row.activity)
 	}
 	applyChatFault(&record.Task, s.source.ChatFaults())
+	card, err := s.detailCheckout(ctx, &record.Task, registry, origins)
+	if err != nil {
+		return web.TaskSnapshot{}, err
+	}
 	return web.TaskSnapshot{
 		Chat:      record.Task.Chat,
-		Task:      taskCard(&record.Task),
+		Task:      card,
 		Cursor:    record.Task.Cursor,
 		Sessions:  sessions,
 		Workflows: lo.Map(record.Workflows, func(r RunRow, _ int) web.TaskWorkflow { return taskWorkflow(&r) }),

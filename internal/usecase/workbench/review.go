@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -54,41 +55,91 @@ func (s *Reviewer) Changes(ctx context.Context, target web.ReviewTarget) (web.Ch
 	if err != nil {
 		return web.Changes{}, err
 	}
-	var result web.Changes
-	result.InitialGitError = origins[i].InitialGitError
+	selectedOrigin := origins[i]
 	known := make(map[string]web.ReviewWorkspace)
-	counts := make(map[string]int)
-	for _, origin := range origins {
-		if ctx.Err() != nil {
-			return web.Changes{}, ctx.Err()
-		}
-		w, ok := known[origin.PhysicalCWD]
-		if !ok {
-			root, lookupErr := s.files.Worktree(ctx, origin.PhysicalCWD)
-			w = web.ReviewWorkspace{
-				SessionID:   origin.SessionID,
-				PhysicalCWD: origin.PhysicalCWD,
-				Root:        mo.EmptyableToOption(root),
-				Shared:      false,
-				Err:         lookupErr,
-			}
-			known[origin.PhysicalCWD] = w
-		}
-		w.SessionID = origin.SessionID
-		if root, found := w.Root.Get(); found {
-			counts[root]++
-		}
-		result.Workspaces = append(result.Workspaces, w)
+	selected := s.reviewWorkspace(ctx, selectedOrigin, known)
+	root := s.reviewWorkspace(ctx, origins[0], known)
+	result := web.Changes{
+		Status:          checkout.Status{},
+		Workspaces:      nil,
+		InitialGitError: selectedOrigin.InitialGitError,
+		RootBranch:      root.Branch,
+		RootPath:        root.Root.OrElse(root.PhysicalCWD),
 	}
-	for j, w := range result.Workspaces {
-		result.Workspaces[j].Shared = counts[w.Root.OrEmpty()] > 1
-	}
-	selected := result.Workspaces[i]
+	result.Workspaces = s.displayWorkspaces(ctx, origins, i, root, known)
 	if selected.Err != nil {
 		return result, selected.Err
 	}
 	result.Status, err = s.files.Status(ctx, selected.Root.OrEmpty())
 	return result, err
+}
+
+// reviewWorkspace observes the review root under the same authorization used by Diff.
+func (s *Reviewer) reviewWorkspace(
+	ctx context.Context,
+	origin ReviewOrigin,
+	known map[string]web.ReviewWorkspace,
+) web.ReviewWorkspace {
+	w, found := known[origin.PhysicalCWD]
+	if !found {
+		root, err := s.files.Worktree(ctx, origin.PhysicalCWD)
+		w = web.ReviewWorkspace{
+			SessionID:    origin.SessionID,
+			PhysicalCWD:  origin.PhysicalCWD,
+			Root:         mo.EmptyableToOption(root),
+			Branch:       mo.None[string](),
+			Shared:       false,
+			SessionCount: 0,
+			Removed:      errors.Is(err, checkout.ErrMissingDirectory),
+			Err:          err,
+		}
+		if err == nil {
+			if info, inspectErr := s.checkout.InspectCheckout(ctx, root, mo.None[string]()); inspectErr == nil {
+				w.Branch = info.Branch
+			}
+		}
+		known[origin.PhysicalCWD] = w
+	}
+	w.SessionID = origin.SessionID
+	return w
+}
+
+// displayWorkspaces collapses navigation rows, not the authorized origins or their selection.
+func (s *Reviewer) displayWorkspaces(
+	ctx context.Context,
+	origins []ReviewOrigin,
+	selected int,
+	root web.ReviewWorkspace,
+	known map[string]web.ReviewWorkspace,
+) []web.ReviewWorkspace {
+	rows := []web.ReviewWorkspace{root}
+	live, removed := make(map[string]int), make(map[string]int)
+	for i := 1; i < len(origins) && ctx.Err() == nil; i++ {
+		w := s.reviewWorkspace(ctx, origins[i], known)
+		path, valid := w.Root.Get()
+		group := live
+		switch {
+		case valid && w.Root == root.Root:
+			continue
+		case w.Removed:
+			path, valid, group = w.PhysicalCWD, true, removed
+		}
+		w.SessionCount = 1
+		if valid {
+			if index, found := group[path]; found {
+				count := rows[index].SessionCount + 1
+				if i == selected {
+					rows[index] = w
+				}
+				rows[index].SessionCount = count
+				rows[index].Shared = true
+				continue
+			}
+			group[path] = len(rows)
+		}
+		rows = append(rows, w)
+	}
+	return rows
 }
 
 // Diff treats the supplied checkout as a precondition, never as authority to read a path.

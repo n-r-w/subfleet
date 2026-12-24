@@ -82,8 +82,19 @@ func (s *Service) reserveStart(
 		s.actors.Done()
 	}()
 
+	physical, err := s.dirs.ResolveWorkingDirectory(req.CWD)
+	if err != nil {
+		close(pending.ready)
+		return "", delegation.InvalidWorkingDirectory.WithCause(err)
+	}
 	if store := s.managed.services.Stops; store != nil {
-		if reserveErr := store.ReserveLaunch(ctx, pending.id, call.Owner, req.Description); reserveErr != nil {
+		if reserveErr := store.ReserveLaunch(
+			ctx,
+			pending.id,
+			call.Owner,
+			req.Description,
+			physical,
+		); reserveErr != nil {
 			close(pending.ready)
 			return "", reserveErr
 		}
@@ -93,7 +104,7 @@ func (s *Service) reserveStart(
 			}
 		}()
 	}
-	reservation, err := s.prepareStart(ctx, req, call, settings, initial, pending)
+	reservation, err := s.prepareStart(ctx, req, call, settings, initial, pending, physical)
 	if err != nil {
 		return "", err
 	}
@@ -169,7 +180,7 @@ func (s *Service) managedNotify(id string) {
 // prepareStart resolves the opaque binding without blocking unrelated admissions.
 func (s *Service) prepareStart(
 	ctx context.Context, req mcp.StartRequest, call mcp.SessionCall, settings LaunchSettings,
-	initial mo.Option[workflow.Definition], pending *pendingStart,
+	initial mo.Option[workflow.Definition], pending *pendingStart, physical string,
 ) (NewSession, error) {
 	defer close(pending.ready)
 	adapter, ok := s.drivers[settings.Backend.Driver]
@@ -178,10 +189,6 @@ func (s *Service) prepareStart(
 			"start is not implemented for driver %q",
 			settings.Backend.Driver,
 		)
-	}
-	physical, err := s.dirs.ResolveWorkingDirectory(req.CWD)
-	if err != nil {
-		return NewSession{}, delegation.InvalidWorkingDirectory.WithCause(err)
 	}
 	prepared, err := adapter.PrepareLaunch(ctx, settings, physical)
 	if err != nil {

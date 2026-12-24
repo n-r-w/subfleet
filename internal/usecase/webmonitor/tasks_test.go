@@ -3,6 +3,7 @@
 package webmonitor
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // TestTaskOrdering keeps navigation grouping independent of recorded chat outcomes.
@@ -25,7 +27,9 @@ func TestTaskOrdering(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
+	probes := NewMockCheckoutInspector(ctrl)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", probes, nil)
+	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations).Times(3)
 	outcomes := map[string]mo.Option[execution.Outcome]{
 		"e": mo.Some(execution.Stopped),
 		"g": mo.Some(execution.Failed),
@@ -61,13 +65,17 @@ func TestTaskOrdering(t *testing.T) {
 			groups:   []string{"feed"},
 		},
 	} {
-		repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(slices.Clone(rows), nil)
+		repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{
+			Tasks:    slices.Clone(rows),
+			Registry: CheckoutRegistry{},
+		}, nil)
 		source.EXPECT().InspectLiveFaults().Return(nil)
 		source.EXPECT().ChatFaults().Return(nil)
 		// Act before pagination so both section and row order are observable.
 		page, err := svc.ListTasks(t.Context(), web.TasksQuery{
 			Archived:       false,
 			Grouping:       tc.grouping,
+			Checkout:       mo.None[string](),
 			Project:        mo.None[string](),
 			Search:         mo.None[string](),
 			HideExternal:   false,
@@ -107,6 +115,11 @@ func TestTaskOrdering(t *testing.T) {
 	}
 }
 
+// blankCheckoutObservations supplies one plain-directory result per requested path.
+func blankCheckoutObservations(_ context.Context, paths []string) ([]workspace.CheckoutInfo, error) {
+	return make([]workspace.CheckoutInfo, len(paths)), nil
+}
+
 // TestArchiveSearchHint counts matching archived cards even when no active cards match.
 func TestArchiveSearchHint(t *testing.T) {
 	t.Parallel()
@@ -114,7 +127,9 @@ func TestArchiveSearchHint(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := NewMockSessionQueryRepository(ctrl)
 	source := NewMockSessionSource(ctrl)
-	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "")
+	probes := NewMockCheckoutInspector(ctrl)
+	svc := New(repo, source, nil, NewMockFileGrantIssuer(ctrl), "", probes, nil)
+	probes.EXPECT().InspectCheckouts(t.Context(), gomock.Any()).DoAndReturn(blankCheckoutObservations)
 	noOutcome := mo.None[execution.Outcome]()
 	rows := []TaskRow{
 		navigationRow("a", "/active", chat.Ready, 3, 5, noOutcome),
@@ -122,7 +137,10 @@ func TestArchiveSearchHint(t *testing.T) {
 		navigationRow("c", "/older", chat.Ready, 1, 3, noOutcome),
 	}
 	rows[1].ArchivedAt, rows[2].ArchivedAt = mo.Some(time.UnixMilli(7)), mo.Some(time.UnixMilli(6))
-	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(slices.Clone(rows), nil)
+	repo.EXPECT().ListTaskRows(t.Context(), gomock.Any()).Return(TaskNavigation{
+		Tasks:    slices.Clone(rows),
+		Registry: CheckoutRegistry{},
+	}, nil)
 	source.EXPECT().InspectLiveFaults().Return(nil)
 	source.EXPECT().ChatFaults().Return(nil)
 	// Act through active search with external cards hidden and a term only found in Archive.
@@ -131,6 +149,7 @@ func TestArchiveSearchHint(t *testing.T) {
 		Grouping:       web.GroupProject,
 		Project:        mo.None[string](),
 		Search:         mo.Some("ARCHIVE"),
+		Checkout:       mo.None[string](),
 		HideExternal:   true,
 		ActiveWorkflow: false,
 		Limit:          1,
@@ -230,6 +249,7 @@ func navigationRow(
 		Active:     mo.None[chat.Action](),
 	}
 	return TaskRow{
+		WorktreeID:       mo.None[string](),
 		ArchivedAt:       mo.None[time.Time](),
 		Waiting:          false,
 		Chat:             mo.TupleToOption(state, managed),

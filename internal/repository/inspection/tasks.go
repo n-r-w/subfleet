@@ -43,7 +43,7 @@ const taskNavigation = `, ` + taskroot.NavigationCTE + `,
         coalesce(p.description,''),coalesce(p.cwd,''),coalesce(p.physical_cwd,''),p.stage_summary,p.session_id,p.reason,
         coalesce(p.revision,0),coalesce(c.status,''),coalesce(c.revision,0),coalesce(c.attempt_id,0),
  coalesce(c.diagnostic,''),coalesce(a1.delivery,''),a1.outcome,
- coalesce(o.managed_epoch,0),EXISTS(SELECT 1 FROM managed_calls w
+ coalesce(o.managed_epoch,0),o.worktree_id,EXISTS(SELECT 1 FROM managed_calls w
  WHERE w.owner=t.id AND w.attempt_id=c.attempt_id AND ` + outstandingWait + `)
  FROM navigation_roots t LEFT JOIN members m ON m.task_id=t.id
  LEFT JOIN orchestrators o ON o.id=t.id
@@ -54,16 +54,25 @@ const taskNavigation = `, ` + taskroot.NavigationCTE + `,
  LEFT JOIN progress p ON p.task_id=t.id AND p.pos=1`
 
 // ListTaskRows reads only the metadata needed to search, group and slice the navigation list.
-func (s *Service) ListTaskRows(ctx context.Context, faults []webmonitor.FaultOverride) ([]webmonitor.TaskRow, error) {
-	cte, args := buildFaultOverridesCTE(faults)
-	rows, err := s.reader.QueryContext(
-		ctx,
-		`WITH `+cte+taskNavigation,
-		args...)
-	if err != nil {
-		return nil, fmt.Errorf("query tasks: %w", err)
-	}
-	return scanTasks(rows)
+func (s *Service) ListTaskRows(
+	ctx context.Context,
+	faults []webmonitor.FaultOverride,
+) (webmonitor.TaskNavigation, error) {
+	var navigation webmonitor.TaskNavigation
+	err := s.withReadSnapshot(ctx, func(read *readSnapshot) error {
+		cte, args := buildFaultOverridesCTE(faults)
+		rows, err := read.tx.QueryContext(ctx, `WITH `+cte+taskNavigation, args...)
+		if err != nil {
+			return fmt.Errorf("query tasks: %w", err)
+		}
+		navigation.Tasks, err = scanTasks(rows)
+		if err != nil {
+			return err
+		}
+		navigation.Registry, err = read.ReadCheckoutRegistry(ctx, "")
+		return err
+	})
+	return navigation, err
 }
 
 // scanTasks decodes navigation rows returned by taskNavigation queries.
@@ -109,7 +118,7 @@ func scanTasks(rows *sql.Rows) (_ []webmonitor.TaskRow, err error) {
 			&state.Diagnostic,
 			&state.Delivery,
 			&state.Outcome,
-			&state.Epoch, &row.Waiting,
+			&state.Epoch, &row.WorktreeID, &row.Waiting,
 		); err != nil {
 			return nil, fmt.Errorf("scan task: %w", err)
 		}

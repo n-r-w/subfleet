@@ -73,7 +73,7 @@ func TestAnswerLinks(t *testing.T) {
 	}
 	grants.EXPECT().IssueGrant(sessionOrigin("s"), "/private").Return("")
 	// Act through the same mapper used for snapshots and patches.
-	got := New(nil, nil, nil, grants, "").mapTranscriptEntry(&entry, "s", "/cwd")
+	got := New(nil, nil, nil, grants, "", nil, nil).mapTranscriptEntry(&entry, "s", "/cwd")
 	// Assert locator parsing never changes copyable Markdown.
 	require.Equal(t, entry.Text, got.Text)
 	require.Equal(t, []webcontroller.TranscriptFileLink{
@@ -127,7 +127,7 @@ func TestPlainFileLinks(t *testing.T) {
 			}
 			grants.EXPECT().IssueGrant(sessionOrigin("s"), "/cwd/denied.md").Return("")
 			// Act through the snapshot and live patch mapper.
-			got := New(nil, nil, nil, grants, "").mapTranscriptEntry(&entry, "s", "/cwd")
+			got := New(nil, nil, nil, grants, "", nil, nil).mapTranscriptEntry(&entry, "s", "/cwd")
 			// Assert original tokens, resolved paths and ranges stay paired in encounter order.
 			require.Equal(t, body, got.Text)
 			require.Len(t, got.FileLinks, len(want))
@@ -161,7 +161,7 @@ func TestPromptLinks(t *testing.T) {
 		nil,
 	)
 	// Act on the plain prompt.
-	got := New(nil, nil, nil, grants, "").mapTranscriptEntry(&entry, "s", "/cwd")
+	got := New(nil, nil, nil, grants, "", nil, nil).mapTranscriptEntry(&entry, "s", "/cwd")
 	// Assert only distinct explicit references are linked.
 	require.Equal(t, entry.Text, got.Text)
 	require.Equal(t, []webcontroller.TranscriptFileLink{
@@ -208,7 +208,7 @@ func TestToolLinks(t *testing.T) {
 		grants.EXPECT().IssueGrant(sessionOrigin("s"), path).Return(path)
 	}
 	// Act on the projected tool call.
-	got := New(nil, nil, nil, grants, "").mapTranscriptEntry(&entry, "s", "/cwd")
+	got := New(nil, nil, nil, grants, "", nil, nil).mapTranscriptEntry(&entry, "s", "/cwd")
 	// Assert the original argument text and individual link scope are preserved.
 	require.Empty(t, got.FileLinks)
 	require.Len(t, got.ToolArgs, len(entry.ToolArgs))
@@ -249,7 +249,7 @@ func TestTildeHomeExpansion(t *testing.T) {
 		[]transcript.ToolArgument{{Key: "path", Value: "~/.config/subfleet/config.yaml"}},
 	)
 
-	svc := New(nil, nil, nil, grants, home)
+	svc := New(nil, nil, nil, grants, home, nil, nil)
 
 	// Act by mapping each entry kind.
 	gotAnswer := svc.mapTranscriptEntry(&answer, "s", "/cwd")
@@ -274,7 +274,7 @@ func TestTildeHomeExpansion(t *testing.T) {
 	grants.EXPECT().IssueGrant(sessionOrigin("s"), "/cwd/b.md").Return("b").Times(2)
 	for _, homeDir := range []string{"", "relative"} {
 		// Act with a missing or relative home.
-		got := New(nil, nil, nil, grants, homeDir).mapTranscriptEntry(&mixed, "s", "/cwd")
+		got := New(nil, nil, nil, grants, homeDir, nil, nil).mapTranscriptEntry(&mixed, "s", "/cwd")
 
 		// Assert only the home-relative target is omitted.
 		require.Len(t, got.FileLinks, 2)

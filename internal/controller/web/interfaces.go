@@ -53,6 +53,12 @@ type LifecycleSummary struct {
 	ActiveCount int
 	// ArchivedCount counts tasks in Archive.
 	ArchivedCount int
+	// Registered reports whether the project exists in the registry.
+	Registered bool
+	// ManagedWorktreesCount counts managed worktrees that still need cleanup.
+	ManagedWorktreesCount int
+	// ExternalWorktreesCount counts registered external worktrees.
+	ExternalWorktreesCount int
 }
 
 // WorkbenchUsecase provides managed-only commands and receipt reconciliation.
@@ -61,7 +67,7 @@ type WorkbenchUsecase interface {
 	Stop(context.Context, string, branch.Scope, string) (chat.Receipt, branch.Scope, error)
 	// LaunchOptions combines the current catalog and known host locations.
 	LaunchOptions(context.Context) (LaunchOptions, error)
-	ListDirectories(context.Context, string, bool) (DirectoryListing, error)
+	ListDirectories(context.Context, string, bool, bool) (DirectoryListing, error)
 	ResolveWorkspace(context.Context, Workspace) (Resolution, error)
 	Execute(context.Context, Command) (chat.Receipt, error)
 	Operation(context.Context, string) (chat.Receipt, error)
@@ -76,6 +82,8 @@ type DirectoryEntry struct {
 	Path string
 	// IsGit reports whether the directory directly contains a Git marker.
 	IsGit bool
+	// AlreadyAdded marks a folder matching an explicitly registered project.
+	AlreadyAdded bool
 }
 
 // DirectoryListing contains one level of host navigation.
@@ -113,6 +121,8 @@ type (
 		Configuration string
 		// Revision is the launch-options catalog revision.
 		Revision string
+		// WorktreeID is the registered checkout explicitly selected for this launch.
+		WorktreeID mo.Option[string]
 	}
 
 	// Resolution is a reviewed physical target and its permitted workflows.

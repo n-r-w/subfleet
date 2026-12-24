@@ -16,6 +16,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/review"
+	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
 	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/projectdir"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
@@ -66,7 +67,7 @@ func TestReviewScope(t *testing.T) {
 	require.NoError(t, err)
 	denied := false
 	files := hostfile.New(func(path string) bool { return denied && strings.HasSuffix(path, "/file") })
-	svc := workbench.NewReviewer(inspection.New(state.Reader), projectdir.NewReview(files))
+	svc := workbench.NewReviewer(inspection.New(state.Reader), projectdir.NewReview(files), gitworktree.New(files, 0))
 	task := web.ReviewTarget{
 		TaskID:    "orch-1",
 		SessionID: mo.None[string](),
@@ -87,10 +88,12 @@ func TestReviewScope(t *testing.T) {
 	require.Equal(t, mainDir, changes.Root)
 	require.Equal(t, mo.Some("initial discovery failed"), changes.InitialGitError)
 	require.Equal(t, mo.Some("main"), changes.Branch)
-	require.Len(t, changes.Workspaces, 3)
-	for _, w := range changes.Workspaces {
-		require.Equal(t, w.SessionID != member.SessionID, w.Shared)
-	}
+	require.Equal(t, mainDir, changes.RootPath)
+	require.Equal(t, mo.Some("main"), changes.RootBranch)
+	require.Len(t, changes.Workspaces, 2)
+	require.Equal(t, member.SessionID, changes.Workspaces[1].SessionID)
+	require.Equal(t, mo.Some("second"), changes.Workspaces[1].Branch)
+	require.Equal(t, 1, changes.Workspaces[1].SessionCount)
 	// Act on a delegated checkout after Git recovered on the root.
 	child, err := svc.Changes(ctx, member)
 	// Assert the launch diagnostic belongs to the root, not every checkout in this task.

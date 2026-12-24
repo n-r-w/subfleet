@@ -10,6 +10,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 // Grouping chooses the order and keys of task groups.
@@ -30,6 +31,8 @@ type TasksQuery struct {
 	Grouping Grouping
 	// Project optionally filters tasks by canonical project key.
 	Project mo.Option[string]
+	// Checkout limits results to the main checkout or a registered worktree ID.
+	Checkout mo.Option[string]
 	// Search optionally filters tasks by a text query.
 	Search mo.Option[string]
 	// HideExternal excludes external tasks when true.
@@ -67,6 +70,23 @@ type TaskProject struct {
 	Name string
 	// Path is the representative host path when known.
 	Path mo.Option[string]
+	// IsGit reports whether the project has Git metadata.
+	IsGit bool
+	// Registered reports whether the project has a registry record.
+	Registered bool
+}
+
+// TaskWorktree describes the checkout associated with a task's original directory.
+type TaskWorktree struct {
+	ID             mo.Option[string]              // Durable or observed registration identifier.
+	Path           string                         // Checkout root, or original path if the root cannot be observed.
+	Branch         mo.Option[string]              // Live or last known branch.
+	IsLinked       bool                           // Whether this is a linked checkout.
+	Ownership      mo.Option[workspace.Ownership] // Registration ownership, when associated.
+	ChatCount      int                            // Number of task roots associated with this checkout.
+	Removed        bool                           // Whether the directory or checkout is gone.
+	BranchExists   bool                           // Whether the local recovery branch still exists.
+	BranchOccupied bool                           // Whether the branch is checked out elsewhere.
 }
 
 // TaskWorkflow describes known progress, not the state of the calling client.
@@ -123,6 +143,8 @@ type Task struct {
 	PhysicalCWD mo.Option[string]
 	// Project is the grouping metadata for navigation.
 	Project TaskProject
+	// Worktree records the associated checkout when the task has a known directory.
+	Worktree mo.Option[TaskWorktree]
 	// ActiveCount is the number of currently active sessions in the task.
 	ActiveCount int
 	// CreatedAt is when the chat or standalone workflow run was created.

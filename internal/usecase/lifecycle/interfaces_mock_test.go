@@ -245,6 +245,18 @@ func (mr *MockLiveMockRecorder) NotifyTasksChanged(arg0 any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NotifyTasksChanged", reflect.TypeOf((*MockLive)(nil).NotifyTasksChanged), arg0)
 }
 
+// NotifyWorkspaceChanged mocks base method.
+func (m *MockLive) NotifyWorkspaceChanged() {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "NotifyWorkspaceChanged")
+}
+
+// NotifyWorkspaceChanged indicates an expected call of NotifyWorkspaceChanged.
+func (mr *MockLiveMockRecorder) NotifyWorkspaceChanged() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NotifyWorkspaceChanged", reflect.TypeOf((*MockLive)(nil).NotifyWorkspaceChanged))
+}
+
 // MockFiles is a mock of Files interface.
 type MockFiles struct {
 	ctrl     *gomock.Controller

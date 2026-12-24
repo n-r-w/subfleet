@@ -117,6 +117,7 @@ func (s *Service) ResolveWorkspace(
 		CWD:           b.Cwd,
 		Configuration: b.Configuration,
 		Revision:      b.Revision,
+		WorktreeID:    mo.None[string](),
 	})
 	if err == nil {
 		return webapi.ResolveWorkspace200JSONResponse{
@@ -174,6 +175,7 @@ func (s *Service) CreateTask(
 		CWD:           b.Cwd,
 		Configuration: b.Configuration,
 		Revision:      b.Revision,
+		WorktreeID:    mo.None[string](),
 	}
 	cmd.PhysicalCWD = b.PhysicalCwd
 	cmd.Workflow = lo.FromPtr(b.Workflow)

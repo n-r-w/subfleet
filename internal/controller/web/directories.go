@@ -14,7 +14,12 @@ func (s *Service) ListDirectories(
 	ctx context.Context,
 	req webapi.ListDirectoriesRequestObject,
 ) (webapi.ListDirectoriesResponseObject, error) {
-	listing, err := s.workbench.ListDirectories(ctx, lo.FromPtr(req.Params.Path), lo.FromPtr(req.Params.ShowHidden))
+	listing, err := s.workbench.ListDirectories(
+		ctx,
+		lo.FromPtr(req.Params.Path),
+		lo.FromPtr(req.Params.ShowHidden),
+		false,
+	)
 	if err != nil {
 		detail, status := commandError(err)
 		if status == http.StatusBadRequest {

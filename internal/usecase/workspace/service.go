@@ -9,6 +9,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
 // defaultOperationTTL is the retention period for completed provisioning operations and output.
@@ -51,6 +52,9 @@ type Service struct {
 	// closed is closed once startup-bound workspace operations have drained.
 	closed chan struct{}
 }
+
+// Service supplies the workspace operations needed by Workbench.
+var _ workbench.Workspaces = (*Service)(nil)
 
 // New supplies the workspace ports and immutable daemon settings.
 func New(

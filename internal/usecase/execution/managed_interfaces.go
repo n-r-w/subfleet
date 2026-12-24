@@ -12,6 +12,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/usecase/workbench"
 )
 
@@ -72,17 +73,19 @@ type ManagedWorkflow interface {
 
 // ManagedRecord is read on the writer at decision time, including tool effects.
 type ManagedRecord struct {
-	State         chat.State              // Current durable chat state snapshot.
-	CWD, NativeID string                  // Canonical workspace directory and bound native conversation ID.
-	ProvisionalID mo.Option[string]       // Input target, not a resume target until execution is proven.
-	Messages      []chat.Message          // Ordered, frozen attempt membership.
-	Queued        bool                    // True when the attempt was claimed from the pending queue.
-	Selection     NextSettings            // Settings override frozen when the attempt began.
-	Run           mo.Option[workflow.Run] // Active workflow run attached to the conversation.
-	GitCommonDir  mo.Option[string]       // Shared Git common directory, if inside a repository.
-	Settings      ManagedSettings         // Frozen managed launch settings.
-	Prepared      PreparedLaunch          // Saved driver preparation binding.
-	Evidence      bool                    // True when a committed tool effect proves input execution.
+	State           chat.State              // Current durable chat state snapshot.
+	CWD, NativeID   string                  // Canonical workspace directory and bound native conversation ID.
+	ProvisionalID   mo.Option[string]       // Input target, not a resume target until execution is proven.
+	Messages        []chat.Message          // Ordered, frozen attempt membership.
+	Queued          bool                    // True when the attempt was claimed from the pending queue.
+	Selection       NextSettings            // Settings override frozen when the attempt began.
+	Run             mo.Option[workflow.Run] // Active workflow run attached to the conversation.
+	GitCommonDir    mo.Option[string]       // Shared Git common directory, if inside a repository.
+	Settings        ManagedSettings         // Frozen managed launch settings.
+	Prepared        PreparedLaunch          // Saved driver preparation binding.
+	WorktreeID      mo.Option[string]       // Durable checkout binding, when selected at creation.
+	WorktreeRemoved bool                    // Durable removal marker for the bound checkout.
+	Evidence        bool                    // True when a committed tool effect proves input execution.
 }
 
 // NextSettings freezes the desired pair at the claim boundary.
@@ -95,6 +98,8 @@ type NextSettings struct {
 type Reservation struct {
 	Configuration, GitError string                  // Selected configuration name and optional Git resolution error.
 	Origin                  delegation.Origin       // Initiator and workspace recorded for the conversation.
+	Project                 workspace.Project       // Canonical project registry metadata.
+	WorktreeID              mo.Option[string]       // Optional durable checkout binding.
 	Settings                ManagedSettings         // Frozen managed launch settings.
 	Run                     mo.Option[workflow.Run] // Initial workflow run assigned at creation.
 }

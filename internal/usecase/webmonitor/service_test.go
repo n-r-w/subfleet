@@ -230,7 +230,7 @@ func TestGetSessionDetailBoundsHistoryProjectsTranscriptAndReadsLaunch(t *testin
 	grants := NewMockFileGrantIssuer(ctrl)
 	grants.EXPECT().IssueGrant(sessionOrigin("sf-1"), "/notes.md").Return("snapshot")
 	grants.EXPECT().IssueGrant(sessionOrigin("sf-1"), "/injected/home.md").Return("home")
-	svc := New(repo, source, launches, grants, "/injected")
+	svc := New(repo, source, launches, grants, "/injected", nil, nil)
 
 	// Act on missing and valid session IDs.
 	page := webcontroller.TimelinePage{
@@ -281,7 +281,7 @@ func TestWebTranscriptRestoresSoleToolOutput(t *testing.T) {
 	entry := fileEntry(transcript.Tool, "", nil)
 	entry.Detail = "line one\n  line two"
 	entry.SoleResult = true
-	monitor := New(nil, nil, nil, nil, "")
+	monitor := New(nil, nil, nil, nil, "", nil, nil)
 
 	// Act by mapping that entry for both Web transports.
 	mapped := monitor.mapTranscriptEntry(&entry, "session", "/app")
@@ -354,7 +354,7 @@ func TestMapTranscriptEntryPreservesAllSubagentAndToolFields(t *testing.T) {
 	}
 
 	// Act by mapping to controller contract entry.
-	svc := New(nil, nil, nil, NewMockFileGrantIssuer(gomock.NewController(t)), "")
+	svc := New(nil, nil, nil, NewMockFileGrantIssuer(gomock.NewController(t)), "", nil, nil)
 	mapped := svc.mapTranscriptEntry(&src, "sf-1", "/repo")
 
 	// Assert all nested slices, options, and fields survived losslessly.
@@ -391,7 +391,7 @@ func TestInspectLaunchToleratesReaderErrors(t *testing.T) {
 		driver.PiRPC: func(_ driver.SavedLaunch) (driver.LaunchSelection, error) {
 			return driver.LaunchSelection{}, errors.New("corrupt snapshot")
 		},
-	}, NewMockFileGrantIssuer(ctrl), "")
+	}, NewMockFileGrantIssuer(ctrl), "", nil, nil)
 
 	// Act by inspecting launch on a corrupted record.
 	sel := svc.inspectLaunch(t.Context(), &SessionRecord{

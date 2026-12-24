@@ -19,7 +19,6 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/usecase/live"
-	"github.com/n-r-w/subfleet/internal/usecase/webmonitor"
 )
 
 // TestDirectSessionStreamVerifiedAction verifies an action without a session event still updates a direct stream.
@@ -39,7 +38,7 @@ func TestDirectSessionStreamVerifiedAction(t *testing.T) {
 	_, err := writer.ExecContext(ctx, observed)
 	require.NoError(t, err)
 	source := live.New()
-	monitor := webmonitor.New(repo, source, nil, nil, "")
+	monitor := newCheckoutMonitor(repo, source, nil, nil, "")
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
 		TaskID:    mo.None[string](),
 		SessionID: mo.Some("sf-1"),
@@ -159,7 +158,7 @@ func TestSessionStreamWaitResponses(t *testing.T) {
 	_, err := writer.ExecContext(ctx, journal)
 	require.NoError(t, err)
 	source := live.New()
-	monitor := webmonitor.New(repo, source, nil, nil, "")
+	monitor := newCheckoutMonitor(repo, source, nil, nil, "")
 	server := httptest.NewServer(web.New(monitor, nil, nil, nil, nil, nil))
 	defer server.Close()
 	client, err := operator.NewClientWithResponses(server.URL)

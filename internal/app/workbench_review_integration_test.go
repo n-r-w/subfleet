@@ -125,13 +125,13 @@ func checkReview(
 	changes, err := client.GetChangesWithResponse(ctx, id, &operator.GetChangesParams{})
 	require.NoError(t, err)
 	require.NotNil(t, changes.JSON200, string(changes.Body))
-	// Assert separate baselines, one shared checkout and no access outside the task.
+	// Assert separate baselines and no duplicate navigation row for the member in the root checkout.
 	status := changes.JSON200
 	require.Equal(t, dir, status.Root)
 	require.True(t, status.Unborn)
 	require.Equal(t, "main", *status.Branch)
-	require.Len(t, status.Workspaces, 2)
-	require.True(t, status.Workspaces[0].Shared && status.Workspaces[1].Shared)
+	require.Len(t, status.Workspaces, 1)
+	require.Nil(t, status.Workspaces[0].SessionId)
 	require.Len(t, status.Files, 1)
 	require.Equal(t, 1, status.Files[0].Index.Lines.Added)
 	require.Equal(t, 1, status.Files[0].Worktree.Lines.Removed)

@@ -101,16 +101,38 @@ func ValidateReadyWorktreeTx(
 	}
 }
 
+// CountProjectWorktreesTx reports the worktree counts relevant to project lifecycle operations.
+func CountProjectWorktreesTx(ctx context.Context, tx *sql.Tx, projectKey string) (managed, external int, err error) {
+	const query = `SELECT count(*) FILTER (WHERE ownership = ?2 AND status IN (?3, ?4)),
+ count(*) FILTER (WHERE ownership = ?5) FROM worktrees WHERE project_key = ?1`
+	err = tx.QueryRowContext(
+		ctx,
+		query,
+		projectKey,
+		workspace.OwnershipManaged,
+		workspace.WorktreeStatusCreating,
+		workspace.WorktreeStatusReady,
+		workspace.OwnershipExternal,
+	).Scan(&managed, &external)
+	return managed, external, err
+}
+
+// CheckProjectWorktreesTx rejects project deletion while managed worktrees are still present.
+func CheckProjectWorktreesTx(ctx context.Context, tx *sql.Tx, projectKey string) error {
+	managed, _, err := CountProjectWorktreesTx(ctx, tx, projectKey)
+	if err != nil {
+		return fmt.Errorf("count active managed worktrees for project %q: %w", projectKey, err)
+	}
+	if managed > 0 {
+		return workspace.ProjectHasManagedWorktreesError{ManagedWorktreesCount: managed}
+	}
+	return nil
+}
+
 // DeleteProjectRegistryTx deletes a project and its worktree registry when no active managed worktree remains.
 func DeleteProjectRegistryTx(ctx context.Context, tx *sql.Tx, projectKey string) (bool, error) {
-	const active = `SELECT COUNT(*) FROM worktrees WHERE project_key = ? AND ownership = ? AND status IN (?, ?)`
-	var count int
-	if err := tx.QueryRowContext(ctx, active, projectKey, workspace.OwnershipManaged,
-		workspace.WorktreeStatusCreating, workspace.WorktreeStatusReady).Scan(&count); err != nil {
-		return false, fmt.Errorf("count active managed worktrees for project %q: %w", projectKey, err)
-	}
-	if count > 0 {
-		return false, workspace.ErrProjectHasManagedWorktrees
+	if err := CheckProjectWorktreesTx(ctx, tx, projectKey); err != nil {
+		return false, err
 	}
 
 	const deleteWorktrees = `DELETE FROM worktrees WHERE project_key = ?`

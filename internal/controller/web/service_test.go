@@ -317,6 +317,7 @@ func TestTaskWireOutcome(t *testing.T) {
 			CWD:              mo.None[string](),
 			PhysicalCWD:      mo.None[string](),
 			Project:          TaskProject{},
+			Worktree:         mo.None[TaskWorktree](),
 			ActiveCount:      0,
 			CreatedAt:        time.Time{},
 			LatestActivityAt: time.Time{},

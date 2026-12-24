@@ -110,6 +110,35 @@ func TestCheckouts(t *testing.T) {
 	require.True(t, missing.MissingOnDisk)
 }
 
+// TestInspectCheckouts keeps nested repositories and missing subdirectories distinct within a batch.
+func TestInspectCheckouts(t *testing.T) {
+	t.Parallel()
+	// Arrange two working directories in one checkout and a nested repository.
+	s := New(hostfile.New(), 0)
+	root := repo(t)
+	child := filepath.Join(root, "child")
+	nested := filepath.Join(root, "nested")
+	missing := filepath.Join(root, "missing")
+	require.NoError(t, os.Mkdir(child, 0o700))
+	require.NoError(t, os.Mkdir(nested, 0o700))
+	fixtureGit(t, nested, "init", "-q", "-b", "nested")
+
+	// Act on the batch in working-directory order.
+	observed, err := s.InspectCheckouts(
+		t.Context(),
+		[]string{root, child, nested, missing},
+	)
+
+	// Assert shared checkout identity, nested identity, and per-directory liveness.
+	require.NoError(t, err)
+	require.Len(t, observed, 4)
+	require.Equal(t, observed[0], observed[1])
+	require.Equal(t, root, observed[0].Root)
+	require.Equal(t, nested, observed[2].Root)
+	require.Equal(t, "nested", observed[2].Branch.OrEmpty())
+	require.True(t, observed[3].MissingOnDisk)
+}
+
 // TestSpecialCheckoutLayouts verifies separate metadata, submodules, bare Git, and reftable.
 func TestSpecialCheckoutLayouts(t *testing.T) {
 	t.Parallel()

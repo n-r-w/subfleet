@@ -32,6 +32,8 @@ type Service struct {
 	homeDir          string // User home directory used when resolving tilde-prefixed file references.
 	repo             SessionQueryRepository
 	source           SessionSource
+	checkouts        CheckoutInspector
+	branches         BranchObservationStore
 	launches         map[driver.Kind]LaunchReader
 	throttleInterval time.Duration // Coalescing delay before emitting throttled fleet updates on SSE streams.
 }
@@ -45,10 +47,14 @@ func New(
 	launches map[driver.Kind]LaunchReader,
 	grants FileGrantIssuer,
 	homeDir string,
+	checkouts CheckoutInspector,
+	branches BranchObservationStore,
 ) *Service {
 	return &Service{
 		repo:             repo,
 		source:           source,
+		checkouts:        checkouts,
+		branches:         branches,
 		launches:         launches,
 		grants:           grants,
 		homeDir:          homeDir,

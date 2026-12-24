@@ -11,6 +11,11 @@ import (
 
 	"github.com/n-r-w/subfleet/internal/domain/branch"
 	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
+	"github.com/n-r-w/subfleet/internal/pkg/projectid"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
 	"github.com/n-r-w/subfleet/internal/repository/sqlite"
@@ -49,7 +54,30 @@ func TestStopBufferedCommand(t *testing.T) {
 				Target: "",
 				Digest: "create",
 			}
-			opened, _, err := repo.ReserveChat(ctx, create, uc.Reservation{}, "verifier")
+			cwd := t.TempDir()
+			opened, _, err := repo.ReserveChat(ctx, create, uc.Reservation{
+				Configuration: "Review",
+				GitError:      "",
+				Settings:      uc.ManagedSettings{},
+				Run:           mo.None[workflow.Run](),
+				Origin: delegation.Origin{
+					Initiator:    config.Orchestrator,
+					CWD:          cwd,
+					PhysicalCWD:  cwd,
+					GitCommonDir: mo.None[string](),
+				},
+				Project: workspace.Project{
+					Key:          projectid.Key("", cwd),
+					Name:         "Review",
+					RootPath:     cwd,
+					GitCommonDir: mo.None[string](),
+					Explicit:     true,
+					SetupScript:  mo.None[string](),
+					CreatedAtMs:  0,
+					UpdatedAtMs:  0,
+				},
+				WorktreeID: mo.None[string](),
+			}, "verifier")
 			require.NoError(t, err)
 			command := chat.Intent{
 				ID:     "command",

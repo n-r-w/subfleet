@@ -18,6 +18,8 @@ import (
 	"github.com/n-r-w/subfleet/internal/controller/web"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/infra/gitworktree"
+	"github.com/n-r-w/subfleet/internal/infra/hostfile"
 	"github.com/n-r-w/subfleet/internal/infra/mcpwire"
 	executionrepo "github.com/n-r-w/subfleet/internal/repository/execution"
 	"github.com/n-r-w/subfleet/internal/repository/inspection"
@@ -316,7 +318,15 @@ func assertUnassociatedWait(t *testing.T, ctx context.Context, db *sqlite.Servic
 	}})
 	require.NoError(t, e)
 	require.True(t, response.IsError)
-	monitor := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "")
+	monitor := webmonitor.New(
+		inspection.New(db.Reader),
+		live.New(),
+		nil,
+		nil,
+		"",
+		gitworktree.New(hostfile.New(), 0),
+		nil,
+	)
 	rejected, e := monitor.GetTask(ctx, web.TaskQuery{
 		ID: id,
 		Page: web.TimelinePage{
@@ -356,7 +366,15 @@ func checkManagedActions(t *testing.T, ctx context.Context, db *sqlite.Service, 
 			Timeout:  time.Minute,
 		})
 	require.NoError(t, e)
-	monitor := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "")
+	monitor := webmonitor.New(
+		inspection.New(db.Reader),
+		live.New(),
+		nil,
+		nil,
+		"",
+		gitworktree.New(hostfile.New(), 0),
+		nil,
+	)
 	pending, e := monitor.GetTask(ctx, web.TaskQuery{
 		ID: id,
 		Page: web.TimelinePage{

@@ -59,5 +59,8 @@ func (s *Service) delete(ctx context.Context, selection Selection, archivedOnly,
 		// Publish last so listeners cannot observe a committed deletion with stale overlays.
 		s.live.ForgetTasks(deleted.TaskIDs, deleted.SessionIDs)
 	}
+	if deleted.ProjectDeleted.IsSome() {
+		s.live.NotifyWorkspaceChanged()
+	}
 	return deleted.TaskIDs, nil
 }

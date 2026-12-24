@@ -14,10 +14,12 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/config"
 	"github.com/n-r-w/subfleet/internal/domain/delegation"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	"github.com/n-r-w/subfleet/internal/repository/activity"
 	"github.com/n-r-w/subfleet/internal/repository/execution/viewrow"
 	"github.com/n-r-w/subfleet/internal/repository/registration"
 	"github.com/n-r-w/subfleet/internal/repository/taskroot"
+	"github.com/n-r-w/subfleet/internal/repository/workspace/workspacetx"
 	uc "github.com/n-r-w/subfleet/internal/usecase/execution"
 )
 
@@ -33,11 +35,11 @@ func (s *Service) ReserveChat(
 		return chat.Receipt{}, false, encodeErr
 	}
 	return s.change(ctx, mo.Some(i), func(tx *sql.Tx, receipt *chat.Receipt) (chat.State, error) {
-		origin := r.Origin
-		id, err := registration.CreateManaged(ctx, tx, origin.CWD, origin.PhysicalCWD, origin.GitCommonDir, time.Now())
+		id, err := reserveManagedOwner(ctx, tx, r)
 		if err != nil {
 			return chat.State{}, err
 		}
+		origin := r.Origin
 		const create = `INSERT INTO managed_chats(orchestrator_id,configuration) VALUES(?,?)`
 		if _, err = tx.ExecContext(ctx, create, id, r.Configuration); err != nil {
 			return chat.State{}, err
@@ -76,6 +78,47 @@ func (s *Service) ReserveChat(
 	})
 }
 
+// reserveManagedOwner verifies and persists the project and checkout in the same writer transaction.
+func reserveManagedOwner(ctx context.Context, tx *sql.Tx, r uc.Reservation) (string, error) {
+	origin := r.Origin
+	now := time.Now()
+	if r.Project.Key == "" {
+		return "", workspace.ErrProjectNotFound
+	}
+	if err := workspacetx.UpsertManagedProjectTx(ctx, tx, workspacetx.UpsertProjectParams{
+		Key:          r.Project.Key,
+		Name:         r.Project.Name,
+		RootPath:     r.Project.RootPath,
+		GitCommonDir: r.Project.GitCommonDir.OrEmpty(),
+		NowMs:        now.UnixMilli(),
+	}); err != nil {
+		return "", err
+	}
+	if worktreeID, bound := r.WorktreeID.Get(); bound {
+		tree, err := workspacetx.ValidateReadyWorktreeTx(ctx, tx, r.Project.Key, worktreeID)
+		if err != nil {
+			return "", err
+		}
+		if origin.PhysicalCWD != tree.Path && !workspace.IsStrictlyInside(origin.PhysicalCWD, tree.Path) {
+			return "", workspace.ErrWorktreeNotFound
+		}
+	}
+	if err := checkExecutionCheckout(ctx, tx, origin.PhysicalCWD, r.WorktreeID); err != nil {
+		return "", err
+	}
+	id, err := registration.CreateManaged(ctx, tx, origin.CWD, origin.PhysicalCWD, origin.GitCommonDir, now)
+	if err != nil {
+		return "", err
+	}
+	if r.WorktreeID.IsSome() {
+		const bind = "UPDATE orchestrators SET worktree_id=? WHERE id=?"
+		if _, bindErr := tx.ExecContext(ctx, bind, r.WorktreeID, id); bindErr != nil {
+			return "", bindErr
+		}
+	}
+	return id, nil
+}
+
 // ChangeChat makes evidence and admission decisions on the writer. Independent
 // workflow and action appends never invalidate the execution revision.
 func (s *Service) ChangeChat(
@@ -94,7 +137,13 @@ func (s *Service) ChangeChat(
 				return chat.State{}, guardErr
 			}
 		}
-		if i.OrEmpty().Kind == chat.Workflow {
+		kind := i.OrEmpty().Kind
+		if chat.MayExecute(kind) && kind != chat.Edit {
+			if checkoutErr := checkExecutionCheckout(ctx, tx, r.CWD, r.WorktreeID); checkoutErr != nil {
+				return chat.State{}, checkoutErr
+			}
+		}
+		if kind == chat.Workflow {
 			r.Run, err = s.assignments.ActiveStandalone(ctx, tx, id)
 			if err != nil {
 				return chat.State{}, err
@@ -107,23 +156,11 @@ func (s *Service) ChangeChat(
 		if c.Record.State.ID == "" {
 			return r.State, nil
 		}
-		if next, ok := c.Workflow.Get(); ok {
-			origin := delegation.Origin{
-				Initiator:    config.Orchestrator,
-				CWD:          r.CWD,
-				PhysicalCWD:  r.CWD,
-				GitCommonDir: r.GitCommonDir,
-			}
-			if prior, replacing := c.Record.Run.Get(); replacing {
-				err = s.assignments.ReplaceStandalone(ctx, tx, id, origin, prior, next)
-			} else {
-				err = s.assignments.CreateStandalone(ctx, tx, id, origin, next)
-			}
-			if err != nil {
-				return chat.State{}, err
-			}
-			receipt.RunID = next.ID
-			receipt.Revision = next.Revision
+		if checkoutErr := checkManagedEffectCheckout(ctx, tx, kind, r, c); checkoutErr != nil {
+			return chat.State{}, checkoutErr
+		}
+		if workflowErr := s.writeChatWorkflow(ctx, tx, r, c, receipt); workflowErr != nil {
+			return chat.State{}, workflowErr
 		}
 		if c.Record.State.Version.AttemptID > r.State.Version.AttemptID {
 			receipt.ItemID = c.Record.Messages[0].ID
@@ -136,6 +173,48 @@ func (s *Service) ChangeChat(
 	})
 }
 
+// checkManagedEffectCheckout catches internal claims and edits that release an input hold.
+func checkManagedEffectCheckout(
+	ctx context.Context, tx *sql.Tx, kind string, prev uc.ManagedRecord, change uc.ManagedChange,
+) error {
+	if chat.MayExecute(kind) && kind != chat.Edit {
+		return nil // These commands were checked before the writer decision.
+	}
+	next := change.Record.State
+	if change.Bind != "" || change.Following.IsSome() || next.Version.AttemptID > prev.State.Version.AttemptID ||
+		(prev.State.Controls.EditOwner != "" && next.Controls.EditOwner == "" && change.Pending.IsSome() && !change.Remove) {
+		return checkExecutionCheckout(ctx, tx, prev.CWD, prev.WorktreeID)
+	}
+	return nil
+}
+
+// writeChatWorkflow applies an admitted workflow choice and records the resulting revision.
+func (s *Service) writeChatWorkflow(
+	ctx context.Context, tx *sql.Tx, r uc.ManagedRecord, c uc.ManagedChange, receipt *chat.Receipt,
+) error {
+	next, changed := c.Workflow.Get()
+	if !changed {
+		return nil
+	}
+	origin := delegation.Origin{
+		Initiator:    config.Orchestrator,
+		CWD:          r.CWD,
+		PhysicalCWD:  r.CWD,
+		GitCommonDir: r.GitCommonDir,
+	}
+	var err error
+	if prior, replacing := c.Record.Run.Get(); replacing {
+		err = s.assignments.ReplaceStandalone(ctx, tx, r.State.ID, origin, prior, next)
+	} else {
+		err = s.assignments.CreateStandalone(ctx, tx, r.State.ID, origin, next)
+	}
+	if err != nil {
+		return err
+	}
+	receipt.RunID, receipt.Revision = next.ID, next.Revision
+	return nil
+}
+
 // readChat loads the current managed conversation for ordinary execution, excluding archived chats.
 func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, error) {
 	return readChatRecord(ctx, tx, id, false)
@@ -145,22 +224,24 @@ func readChat(ctx context.Context, tx *sql.Tx, id string) (uc.ManagedRecord, err
 func readChatRecord(ctx context.Context, tx *sql.Tx, id string, inspectArchived bool) (uc.ManagedRecord, error) {
 	const query = `SELECT o.archived_at_ms IS NOT NULL,o.physical_cwd,o.managed_epoch,c.settings,coalesce(c.prepared,''),
  coalesce(c.native_id,''),c.provisional_id,
- c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),o.git_common_dir,
+ c.revision,c.attempt_id,c.status,coalesce(c.diagnostic,''),o.git_common_dir,o.worktree_id,coalesce(w.status=?,0),
  coalesce(a.queued,0),coalesce(a.selection,'{}'),
  coalesce(a.delivery,''),a.outcome,
  EXISTS(SELECT 1 FROM managed_calls t JOIN session_activity e ON e.call_id=t.id AND e.phase='` +
 		string(delegation.ToolEffect) + `' WHERE t.owner=c.owner AND t.attempt_id=c.attempt_id)
  FROM managed_conversations c JOIN orchestrators o ON o.id=c.owner
  LEFT JOIN managed_attempts a ON a.owner=c.owner AND a.id=c.attempt_id
+ LEFT JOIN worktrees w ON w.id=o.worktree_id
  WHERE c.owner=?`
 	var r uc.ManagedRecord
 	var settings, prepared, selection []byte
 	var archived bool
 	v := &r.State
 	v.ID = id
-	err := tx.QueryRowContext(ctx, query, id).
+	err := tx.QueryRowContext(ctx, query, workspace.WorktreeStatusRemoved, id).
 		Scan(&archived, &r.CWD, &v.Epoch, &settings, &prepared, &r.NativeID, &r.ProvisionalID,
-			&v.Version.Revision, &v.Version.AttemptID, &v.Status, &v.Diagnostic, &r.GitCommonDir,
+			&v.Version.Revision, &v.Version.AttemptID, &v.Status, &v.Diagnostic, &r.GitCommonDir, &r.WorktreeID,
+			&r.WorktreeRemoved,
 			&r.Queued, &selection, &v.Delivery, &v.Outcome, &r.Evidence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, chat.ErrUnknown

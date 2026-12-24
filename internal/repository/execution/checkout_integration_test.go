@@ -6,7 +6,14 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
+
+	"github.com/n-r-w/subfleet/internal/domain/chat"
+	"github.com/n-r-w/subfleet/internal/domain/config"
+	"github.com/n-r-w/subfleet/internal/domain/delegation"
+	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	execuc "github.com/n-r-w/subfleet/internal/usecase/execution"
 
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	store "github.com/n-r-w/subfleet/internal/repository/execution"
@@ -72,6 +79,173 @@ func TestCheckoutWork(t *testing.T) {
 		require.Equal(t, view.ID, drain.Sessions[0].ID)
 		return nil
 	}))
+}
+
+// TestReserveLaunchCheckout admits subagents by their target checkout, not just their owning task.
+func TestReserveLaunchCheckout(t *testing.T) {
+	t.Parallel()
+	// Arrange a root outside the checkout and a checkout still being provisioned.
+	ctx := t.Context()
+	db, writer := openStores(t)
+	repo := store.New(db, nil)
+	_, err := writer.ExecContext(ctx, `INSERT INTO projects(key,name,root_path,created_at_ms,updated_at_ms)
+ VALUES('project','project','/main',0,0);
+ INSERT INTO worktrees(id,project_key,path,ownership,status,created_at_ms,updated_at_ms)
+ VALUES('wt','project','/wt','managed','creating',0,0)`)
+	require.NoError(t, err)
+
+	// Act and assert that the writer rejects the guarded descendant.
+	err = repo.ReserveLaunch(ctx, "new", "orch-1", "child", "/wt/subdirectory")
+	require.ErrorIs(t, err, workspace.ErrWorktreeBusy)
+
+	// Arrange for provisioning to complete.
+	_, err = writer.ExecContext(ctx, "UPDATE worktrees SET status='ready' WHERE id='wt'")
+	require.NoError(t, err)
+
+	// Act and assert that the durable pending launch counts as checkout work.
+	require.NoError(t, repo.ReserveLaunch(ctx, "new", "orch-1", "child", "/wt/subdirectory"))
+	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+		work, readErr := repo.InspectCheckoutWork(ctx, tx, "/wt", "wt")
+		require.NoError(t, readErr)
+		require.Equal(t, 1, work.ActiveSubagents)
+		return nil
+	}))
+}
+
+// TestManagedCheckoutAdmission checks reservation, held-queue edits, and durable binding after removal.
+func TestManagedCheckoutAdmission(t *testing.T) {
+	t.Parallel()
+	// Arrange a worktree and a managed launch targeting a working subdirectory.
+	ctx := t.Context()
+	db, writer := openStores(t)
+	repo := store.New(db, nil)
+	_, err := writer.ExecContext(ctx, `DELETE FROM orchestrators WHERE id='orch-1';
+ INSERT INTO projects(key,name,root_path,created_at_ms,updated_at_ms) VALUES('project','Project','/main',0,0);
+ INSERT INTO worktrees(id,project_key,path,ownership,status,created_at_ms,updated_at_ms)
+ VALUES('wt','project','/wt','managed','creating',0,0)`)
+	require.NoError(t, err)
+	creation := chat.Intent{
+		ID:     "create",
+		Kind:   chat.Create,
+		Target: "",
+		Digest: "launch",
+	}
+	reservation := execuc.Reservation{
+		Configuration: "Review",
+		GitError:      "",
+		Settings:      execuc.ManagedSettings{},
+		Run:           mo.None[workflow.Run](),
+		Origin: delegation.Origin{
+			Initiator:    config.Orchestrator,
+			CWD:          "/wt/sub",
+			PhysicalCWD:  "/wt/sub",
+			GitCommonDir: mo.None[string](),
+		},
+		Project: workspace.Project{
+			Key:          "project",
+			Name:         "Project",
+			RootPath:     "/main",
+			GitCommonDir: mo.None[string](),
+			Explicit:     true,
+			SetupScript:  mo.None[string](),
+			CreatedAtMs:  0,
+			UpdatedAtMs:  0,
+		},
+		WorktreeID: mo.Some("wt"),
+	}
+
+	// Act and assert that creating is rejected before the explicit-project promotion commits.
+	_, _, err = repo.ReserveChat(ctx, creation, reservation, "verifier")
+	require.ErrorIs(t, err, workspace.ErrWorktreeBusy)
+	var explicit bool
+	require.NoError(
+		t,
+		db.Reader.QueryRowContext(ctx, "SELECT explicit FROM projects WHERE key='project'").Scan(&explicit),
+	)
+	require.False(t, explicit)
+
+	// Arrange a ready checkout, then admit the launch and verify its persisted binding.
+	_, err = writer.ExecContext(ctx, "UPDATE worktrees SET status='ready' WHERE id='wt'")
+	require.NoError(t, err)
+	created, replay, err := repo.ReserveChat(ctx, creation, reservation, "verifier")
+	require.NoError(t, err)
+	require.False(t, replay)
+	var binding string
+	require.NoError(
+		t,
+		db.Reader.QueryRowContext(ctx, "SELECT worktree_id FROM orchestrators WHERE id=?", created.TaskID).
+			Scan(&binding),
+	)
+	require.Equal(t, "wt", binding)
+
+	// Arrange a concurrent removal guard and commands that can dispatch an input.
+	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO worktree_removal_guards(worktree_id,path) VALUES('wt','/wt')")
+		return err
+	}))
+	decide := func(r execuc.ManagedRecord) (execuc.ManagedChange, error) {
+		r.State.Version.AttemptID++
+		return execuc.ManagedChange{
+			Record:       r,
+			Uploads:      nil,
+			Bind:         "",
+			Title:        "",
+			Revoke:       false,
+			Event:        "",
+			Item:         chat.Item{},
+			FinishOpen:   "",
+			FinishInput:  "",
+			Following:    mo.None[execuc.ManagedRecord](),
+			Pending:      mo.None[chat.Message](),
+			Restored:     nil,
+			Remove:       false,
+			ActionResult: "",
+			ActionError:  "",
+			Workflow:     mo.None[workflow.Run](),
+		}, nil
+	}
+
+	// Act and assert that resume and queue edits cannot initiate work while removal is admitted.
+	for _, kind := range []string{chat.Resume, chat.Edit, chat.CancelEdit} {
+		request := chat.Intent{
+			ID:     kind,
+			Kind:   kind,
+			Target: created.TaskID,
+			Digest: kind,
+		}
+		_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(request), decide)
+		require.ErrorIs(t, err, workspace.ErrWorktreeBusy)
+	}
+
+	// Arrange an aborted removal, then verify the same cancel-edit ID can still be admitted.
+	require.NoError(t, db.Transact(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM worktree_removal_guards WHERE worktree_id='wt'")
+		return err
+	}))
+	noChange := func(execuc.ManagedRecord) (execuc.ManagedChange, error) { return execuc.ManagedChange{}, nil }
+	cancel := chat.Intent{
+		ID:     chat.CancelEdit,
+		Kind:   chat.CancelEdit,
+		Target: created.TaskID,
+		Digest: chat.CancelEdit,
+	}
+	_, replay, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(cancel), noChange)
+	require.NoError(t, err)
+	require.False(t, replay)
+
+	// Arrange durable removal without a temporary guard, then assert execution is rejected but reads remain possible.
+	_, err = writer.ExecContext(ctx, "UPDATE worktrees SET status='removed',removed_at_ms=1 WHERE id='wt'")
+	require.NoError(t, err)
+	open := chat.Intent{
+		ID:     "open",
+		Kind:   chat.Open,
+		Target: created.TaskID,
+		Digest: "open",
+	}
+	_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.Some(open), noChange)
+	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
+	_, _, err = repo.ChangeChat(ctx, created.TaskID, mo.None[chat.Intent](), noChange)
+	require.NoError(t, err)
 }
 
 // TestCheckoutManagedWork distinguishes a starting chat, an idle open chat, and a lifecycle guard.

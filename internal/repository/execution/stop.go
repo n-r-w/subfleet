@@ -370,13 +370,16 @@ func sessionFence(ctx context.Context, tx *sql.Tx, id string) error {
 }
 
 // ReserveLaunch registers a cancellable eligibility probe before external work.
-func (s *Service) ReserveLaunch(ctx context.Context, id, owner, name string) error {
+func (s *Service) ReserveLaunch(ctx context.Context, id, owner, name, physicalCWD string) error {
 	return s.db.Transact(ctx, func(tx *sql.Tx) error {
 		if err := ownerFence(ctx, tx, owner); err != nil {
 			return err
 		}
-		const reserve = "INSERT INTO launch_reservations(id,owner,name) VALUES(?,?,?)"
-		_, err := tx.ExecContext(ctx, reserve, id, owner, name)
+		if err := checkOwnerCheckout(ctx, tx, owner, physicalCWD); err != nil {
+			return err
+		}
+		const reserve = "INSERT INTO launch_reservations(id,owner,name,physical_cwd) VALUES(?,?,?,?)"
+		_, err := tx.ExecContext(ctx, reserve, id, owner, name, physicalCWD)
 		return err
 	})
 }

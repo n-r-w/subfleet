@@ -4,6 +4,7 @@ package execution
 
 import (
 	"context"
+	"io/fs"
 	"testing"
 	"time"
 
@@ -18,6 +19,31 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/workspace"
 	ws "github.com/n-r-w/subfleet/internal/usecase/workspace"
 )
+
+// TestOpenRemovedCheckout leaves a missing workspace readable without consulting a driver.
+func TestOpenRemovedCheckout(t *testing.T) {
+	t.Parallel()
+	// Arrange an actor without a driver and a directory that disappeared.
+	ctx := t.Context()
+	dirs := NewMockProjectDirResolver(gomock.NewController(t))
+	svc := New(nil, nil, dirs, nil, nil, nil, nil)
+	svc.managed.handles = make(map[string]*chatActor)
+	actor := checkoutChatActor(svc, "target", nil)
+	record := actor.record
+	record.CWD = "/missing"
+	dirs.EXPECT().ResolveWorkingDirectory(record.CWD).Return("", fs.ErrNotExist)
+
+	// Act and assert the failure is a workspace transition, not driver startup failure.
+	handle, err := actor.open(ctx, record)
+	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
+	require.Nil(t, handle)
+
+	// Act on a durable removal. Assert it wins even when the path need not be inspected.
+	record.WorktreeRemoved = true
+	handle, err = actor.open(ctx, record)
+	require.ErrorIs(t, err, workspace.ErrWorktreeRemoved)
+	require.Nil(t, handle)
+}
 
 // TestReleaseCheckoutClosesOnlyAdmittedHandle preserves an idle sibling in another checkout.
 func TestReleaseCheckoutClosesOnlyAdmittedHandle(t *testing.T) {

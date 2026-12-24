@@ -14,6 +14,7 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/driver"
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 	"github.com/n-r-w/subfleet/internal/domain/workflow"
+	"github.com/n-r-w/subfleet/internal/domain/workspace"
 )
 
 //go:generate go tool mockgen -source=interfaces.go -destination=interfaces_mock_test.go -package=webmonitor -build_constraint=!integration
@@ -59,6 +60,8 @@ type WebEventQuery struct {
 
 // TaskRow contains navigation facts, not transcript bodies or launch credentials.
 type TaskRow struct {
+	// WorktreeID is the checkout binding selected by the operator.
+	WorktreeID                                             mo.Option[string]
 	ArchivedAt                                             mo.Option[time.Time]  // Archive timestamp, if archived.
 	Waiting                                                bool                  // Active wait flag on the task.
 	Chat                                                   mo.Option[chat.State] // Optional managed chat state.
@@ -232,6 +235,24 @@ type SessionWindow struct {
 	Points     []SessionPoint    // Independent verified invocations and settlements.
 }
 
+// TaskNavigation groups the task and registry facts read in one SQLite snapshot.
+type TaskNavigation struct {
+	Tasks    []TaskRow        // Full navigation metadata before filtering and pagination.
+	Registry CheckoutRegistry // Project and checkout metadata.
+}
+
+// CheckoutRegistry carries durable checkout facts without filesystem observations.
+type CheckoutRegistry struct {
+	Projects  []workspace.Project  // Registered projects, including projects with no tasks.
+	Worktrees []workspace.Worktree // Worktrees of the selected projects, including durable removals.
+}
+
+// CheckoutOrigin holds the task facts needed to associate a checkout without reading activity.
+type CheckoutOrigin struct {
+	PhysicalCWD string            // Canonical working directory.
+	WorktreeID  mo.Option[string] // Durable association when explicitly selected.
+}
+
 // SessionReadSnapshot exposes reads pinned to the same committed view for one REST page.
 type SessionReadSnapshot interface {
 	ReadTask(context.Context, TaskRead) (TaskRecord, bool, error)
@@ -239,6 +260,8 @@ type SessionReadSnapshot interface {
 	TaskItemSpan(ctx context.Context, task string, attempt int64, item string, tool bool) (CursorSpan, error)
 	ReadSessionWindow(context.Context, string) (SessionWindow, bool, error)
 	ReadWebEventPage(context.Context, WebEventQuery) ([]execution.HistoryEvent, error)
+	ReadCheckoutRegistry(context.Context, string) (CheckoutRegistry, error)
+	ReadCheckoutOrigins(context.Context, string, string) ([]CheckoutOrigin, error)
 	ReadPositions(ctx context.Context, id string, after, upper int64) (map[int64]SessionPosition, error)
 	ReadCorrelationActions(ctx context.Context, id string, prompts []int64) ([]delegation.Action, error)
 	ReadSessionActions(ctx context.Context, ids []string) ([]delegation.Action, map[WaitTargetKey]string, error)
@@ -249,10 +272,17 @@ type SessionReadSnapshot interface {
 type SessionQueryRepository interface {
 	ReadSessionHistory(context.Context, string) (SessionHistory, bool, error)
 	ReadTaskActivity(context.Context, string, int64, int) (ActivityPage, bool, error)
-	ListTaskRows(context.Context, []FaultOverride) ([]TaskRow, error)
+	ListTaskRows(context.Context, []FaultOverride) (TaskNavigation, error)
 	ListOutcomeRows(context.Context) ([]OutcomeRow, error)
 	WithReadSnapshot(context.Context, func(SessionReadSnapshot) error) error
 	ReadWebEventPage(ctx context.Context, query WebEventQuery) ([]execution.HistoryEvent, error)
+}
+
+// CheckoutInspector observes original working directories and the branches of their checkouts.
+type CheckoutInspector interface {
+	InspectCheckout(context.Context, string, mo.Option[string]) (workspace.CheckoutInfo, error)
+	InspectCheckouts(context.Context, []string) ([]workspace.CheckoutInfo, error)
+	BranchAvailability(context.Context, string, string) (workspace.BranchAvailability, error)
 }
 
 // BranchObservationStore persists a changed live branch after the read snapshot closes.
