@@ -214,32 +214,18 @@ func (s *Service) actionDisposition(ctx context.Context, id string, r *branch.Re
 	return nil
 }
 
-// signalStop sends a stop request to a chat actor and waits for its reply or exit.
+// signalStop waits for the actor to retire its binding and close the handle before returning.
 func signalStop(a *chatActor, forceClose bool) error {
-	reply := make(chan error, 1)
 	select {
-	case a.stop <- (stopRequest{
-		reply:      reply,
-		forceClose: forceClose,
-	}):
-		if forceClose {
-			<-a.done
-			return errors.Join(a.stopErr, a.fault)
-		}
-		select {
-		case err := <-reply:
-			return err
-		case <-a.done:
-			return errors.Join(a.stopErr, a.fault)
-		}
+	case a.stop <- (stopRequest{forceClose: forceClose}):
+		<-a.done
 	case <-a.done:
-		return errors.Join(a.stopErr, a.fault)
 	}
+	return errors.Join(a.stopErr, a.fault)
 }
 
 // interrupt keeps the event pump available while native cancellation drains.
-// It returns true when a healthy retainable handle stays alive for follow-up turns.
-func (a *chatActor) interrupt(ctx context.Context, request stopRequest) bool {
+func (a *chatActor) interrupt(ctx context.Context) {
 	// Stop may win the pump select even though the command already replied.
 	// Settle that reply normally, but never wait for an outstanding command.
 	if a.record.State.Active.OrEmpty().Kind == chat.Native {
@@ -247,27 +233,24 @@ func (a *chatActor) interrupt(ctx context.Context, request stopRequest) bool {
 		case job := <-a.jobs:
 			a.finishJob(ctx, job)
 			if a.fault != nil {
-				return false
+				return
 			}
 		default:
 		}
 	}
-	canRetain := !request.forceClose && a.canRetainAfterStop()
 	if a.cancelWork != nil {
 		a.cancelWork()
 		a.cancelWork = nil
 	}
 	if err := a.apply(ctx, observeChat); err != nil {
-		return false
+		return
 	}
 	if a.handle != nil && a.record.State.InFlight() && a.record.State.Delivery != execution.Preparing {
 		a.stopErr = a.drain(ctx)
 	}
-	if canRetain && a.retainAfterStop(ctx, request.reply) {
-		return true
-	}
-	if request.forceClose {
-		return false
+	// Archive/Delete must verify close before final lifecycle settlement.
+	if a.forceClosing {
+		return
 	}
 	if a.fault == nil {
 		_ = a.apply(
@@ -275,7 +258,6 @@ func (a *chatActor) interrupt(ctx context.Context, request stopRequest) bool {
 			func(r ManagedRecord) (ManagedChange, error) { return stopChat(r, a.stopErr, mo.None[string]()), nil },
 		)
 	}
-	return false
 }
 
 // release retires the bridge and driver. Lifecycle release distinguishes a failed close from a failed drain.
@@ -321,60 +303,6 @@ func (a *chatActor) release(ctx context.Context) {
 		})
 		a.stopErr = joinDistinct(a.stopErr, err)
 	}
-}
-
-// canRetainAfterStop reports whether the active handle may stay open after interrupting a live turn.
-func (a *chatActor) canRetainAfterStop() bool {
-	retainer, ok := a.handle.(ManagedRetainable)
-	return ok && retainer.RetainAfterStop() &&
-		a.record.State.InFlight() &&
-		a.record.State.Delivery != execution.Preparing &&
-		a.record.NativeID != ""
-}
-
-// retainAfterStop settles the interrupted turn without closing the healthy handle.
-func (a *chatActor) retainAfterStop(ctx context.Context, reply chan error) bool {
-	if a.stopErr != nil || a.fault != nil || a.record.State.Status == chat.Failed {
-		return false
-	}
-	if a.busy {
-		if last := <-a.jobs; last.handle != nil {
-			a.handle = last.handle
-		}
-		a.busy = false
-	}
-	err := a.apply(ctx, stopChatRetained)
-	if err == nil && a.fault == nil {
-		reply <- nil
-		return true
-	}
-	a.stopErr = errors.Join(a.stopErr, err)
-	return false
-}
-
-// stopChatRetained settles an interrupted turn as stopped while keeping the live handle ready.
-func stopChatRetained(r ManagedRecord) (ManagedChange, error) {
-	if !r.State.HasWork() {
-		return ManagedChange{}, nil
-	}
-	input := r.resolveTerminalInput()
-	c := change(r)
-	v := &c.Record.State
-	v.Status = chat.Ready
-	v.Blocked = false
-	abandonAction(&c)
-	c.Revoke = false
-	if input {
-		c.holdQueue()
-		if v.Delivery != execution.Acknowledged {
-			v.Delivery = execution.Canceled
-		}
-		v.Outcome = mo.Some(execution.Stopped)
-		c.Event = execution.TurnFinished
-		c.Item.AttemptID = v.Version.AttemptID
-		c.FinishInput = branch.Stopped
-	}
-	return c, nil
 }
 
 // drain runs native interruption while keeping the event stream serviced until completion.

@@ -70,11 +70,6 @@ type ManagedWorkflow interface {
 	ManagedGuidance(context.Context, string) (string, error)
 }
 
-// ManagedRetainable reports whether a managed handle remains reusable after a clean Interrupt.
-type ManagedRetainable interface {
-	RetainAfterStop() bool
-}
-
 // ManagedRecord is read on the writer at decision time, including tool effects.
 type ManagedRecord struct {
 	State         chat.State              // Current durable chat state snapshot.

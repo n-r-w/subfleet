@@ -43,6 +43,10 @@ const (
 	agyPlaceholderNotice   = "⚠ failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not found"
 	agyPlaceholderAnswer   = "recovered after placeholder"
 
+	// Stop scenarios hold a turn until the peer receives session/cancel.
+	agyHoldAndCancel     = "hold-and-cancel"
+	agyManagedStopResume = "managed-stop-resume"
+
 	// Fixture session IDs and ACP assistant update kind.
 	agySessionID           = "agy-sess-1"
 	agyAssistantChunk      = "agent_message_chunk"
@@ -126,7 +130,7 @@ func RunAntigravityPeer(t *testing.T) {
 				continue
 			}
 			handleAgySessionNew(send, env.ID, env.Params)
-			if scenario == agyManagedToolScenario && bridge == nil {
+			if (scenario == agyManagedToolScenario || scenario == agyManagedStopResume) && bridge == nil {
 				bridge = connectAgyBridge(t, env.Params)
 			}
 		case framing.MethodSessionResume:
@@ -140,6 +144,9 @@ func RunAntigravityPeer(t *testing.T) {
 				options = options[1:]
 			}
 			handleAgySessionResume(send, env.ID, env.Params, options)
+			if scenario == agyManagedStopResume && bridge == nil {
+				bridge = connectAgyBridge(t, env.Params)
+			}
 		case framing.MethodSessionSetConfigOpt:
 			handleSetConfigOpt(send, env.ID, env.Params)
 		case framing.MethodSessionPrompt:
@@ -157,12 +164,16 @@ func RunAntigravityPeer(t *testing.T) {
 			}
 			activePrompt = true
 			activePromptMu.Unlock()
-			if bridge != nil {
+			if scenario == agyManagedToolScenario && bridge != nil {
 				runAgyManagedTools(t, send, req.id, bridge)
 				activePromptMu.Lock()
 				activePrompt = false
 				activePromptMu.Unlock()
 				continue
+			}
+			promptScenario := scenario
+			if scenario == agyManagedStopResume && resumeAttempts == 0 {
+				promptScenario = agyHoldAndCancel
 			}
 			go func(r agyPromptReq) {
 				defer func() {
@@ -170,7 +181,7 @@ func RunAntigravityPeer(t *testing.T) {
 					activePrompt = false
 					activePromptMu.Unlock()
 				}()
-				handleAgyPrompt(t.Context(), send, r, scenario, logPath, cancelCh, permReplyCh, steerCh)
+				handleAgyPrompt(t.Context(), send, r, promptScenario, logPath, cancelCh, permReplyCh, steerCh)
 			}(req)
 		}
 	}
@@ -299,7 +310,7 @@ func handleAgyPrompt(
 ) {
 	promptText := extractPromptText(req.params)
 	switch scenario {
-	case "hold-and-cancel", "stall-cancel":
+	case agyHoldAndCancel, "stall-cancel":
 		sendAgyChunk(send, "agy-sess-1", "agent_message_chunk", "working")
 		select {
 		case <-cancelCh:

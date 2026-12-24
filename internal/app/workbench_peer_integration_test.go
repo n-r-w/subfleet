@@ -93,17 +93,6 @@ func managedPeer(
 	peer = NewMockManagedDriver(ctrl)
 	handle := NewMockAgentHandle(ctrl)
 	var live uc.AgentHandle = handle
-	if strings.HasPrefix(scenario, "archive-") {
-		retention := NewMockManagedRetainable(ctrl)
-		retention.EXPECT().RetainAfterStop().Return(true).AnyTimes()
-		live = struct {
-			*MockAgentHandle
-			*MockManagedRetainable
-		}{
-			MockAgentHandle:       handle,
-			MockManagedRetainable: retention,
-		}
-	}
 	if scenario == "stop-images" || scenario == "auto-resume" {
 		selector := NewMockManagedSelector(ctrl)
 		if scenario == "auto-resume" {

@@ -12,11 +12,9 @@ import (
 	"github.com/n-r-w/subfleet/internal/domain/execution"
 )
 
-// stopRequest asks the actor to settle a stop and optionally close a retainable handle.
+// stopRequest asks the actor to interrupt work and retire its handle.
 type stopRequest struct {
-	// reply receives the outcome if the actor can answer before exiting.
-	reply chan error
-	// forceClose disables retention even if the driver can reuse the handle.
+	// forceClose requires a successful close before final lifecycle settlement.
 	forceClose bool
 }
 
@@ -172,7 +170,8 @@ func (a *chatActor) pumpStep(
 ) (<-chan struct{}, bool) {
 	select {
 	case request := <-a.stop:
-		return listing, a.handleStop(ctx, request)
+		a.handleStop(ctx, request)
+		return listing, false
 	case <-a.manager.shutdown:
 		a.shutdown(ctx)
 		return listing, false
@@ -197,14 +196,13 @@ func (a *chatActor) pumpStep(
 }
 
 // handleStop flushes buffered output before interrupting the active turn or closing the handle.
-func (a *chatActor) handleStop(ctx context.Context, request stopRequest) bool {
+func (a *chatActor) handleStop(ctx context.Context, request stopRequest) {
 	a.forceClosing = request.forceClose
 	if err := a.flush(ctx); err != nil {
 		a.stopErr = err
-		request.reply <- err
-		return false
+		return
 	}
-	return a.interrupt(ctx, request)
+	a.interrupt(ctx)
 }
 
 // checkReady transitions a starting chat to Ready or Working once open and tool listing complete.

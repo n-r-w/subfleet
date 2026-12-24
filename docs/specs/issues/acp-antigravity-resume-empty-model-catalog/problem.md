@@ -42,7 +42,7 @@ Resumed Antigravity ACP sessions and default-model launches bypass model-catalog
 
 ## Desired State
 
-Both fresh and resumed Antigravity ACP sessions (with or without an explicit configured model) verify model-catalog readiness with appropriate retry handling before sending prompts, and a transient empty-catalog / unresolved-model failure does not misclassify an intact native conversation as permanently poisoned. Stopping a managed ACP turn keeps a healthy `agy acp` subprocess alive after `session/cancel` (until idle timeout or error) instead of terminating the subprocess on every Stop, avoiding unnecessary cold resumes.
+Both fresh and resumed Antigravity ACP sessions (with or without an explicit configured model) verify model-catalog readiness with appropriate retry handling before sending prompts, and a transient empty-catalog / unresolved-model failure does not misclassify an intact native conversation as permanently poisoned. Stopping an active managed turn releases its handle across all drivers. The next message opens the saved session again, using the same Antigravity catalog checks on `session/resume`.
 
 ## Problem Boundary
 
@@ -54,4 +54,4 @@ This issue covers Antigravity ACP startup and resume model-catalog readiness and
 
 ## Open Questions
 
-No open questions. Empty model catalogs are now retried and rejected before sending prompts on both fresh (including default-model) and resumed launches regardless of log cause, and healthy managed ACP handles stay alive after a clean `Stop`.
+No open questions. Empty model catalogs are now retried and rejected before sending prompts on both fresh (including default-model) and resumed launches regardless of log cause. A `MODEL_PLACEHOLDER_*` executor error does not by itself mark the session as non-resumable.

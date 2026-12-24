@@ -32,15 +32,9 @@ type handle struct {
 	scanDone chan struct{}
 	// done is closed after the protocol-owner goroutine exits.
 	done chan struct{}
-	// handleCtx governs the lifetime of the subprocess and its goroutines.
-	handleCtx context.Context
-	// cancel terminates handleCtx during Close.
+	// cancel terminates the protocol and scanner during Close.
 	cancel context.CancelFunc
-	// effectsMu guards replacement of effectsCtx and cancelEffects across Interrupt.
-	effectsMu sync.Mutex
-	// effectsCtx bounds in-flight permission grants and retries for the current turn.
-	effectsCtx context.Context
-	// cancelEffects revokes the current turn's effectsCtx on Interrupt.
+	// cancelEffects stops pending grants and retries without ending observation during Interrupt.
 	cancelEffects context.CancelFunc
 	// request holds the immutable launch metadata for this handle.
 	request executionuc.LaunchRequest
@@ -57,12 +51,12 @@ type handle struct {
 	session Session
 }
 
+// Managed handle capabilities implemented by the ACP protocol loop.
 var (
-	_ executionuc.AgentHandle       = (*handle)(nil)
-	_ executionuc.ManagedCommander  = (*handle)(nil)
-	_ executionuc.ManagedSelector   = (*handle)(nil)
-	_ executionuc.ManagedSteerer    = (*handle)(nil)
-	_ executionuc.ManagedRetainable = (*handle)(nil)
+	_ executionuc.AgentHandle      = (*handle)(nil)
+	_ executionuc.ManagedCommander = (*handle)(nil)
+	_ executionuc.ManagedSelector  = (*handle)(nil)
+	_ executionuc.ManagedSteerer   = (*handle)(nil)
 )
 
 // commandKind identifies one serialized worker operation handled by the protocol loop.
@@ -136,10 +130,7 @@ func startHandle(
 		frames:        make(chan framing.Envelope),
 		scanDone:      make(chan struct{}),
 		done:          make(chan struct{}),
-		handleCtx:     handleCtx,
 		cancel:        cancel,
-		effectsMu:     sync.Mutex{},
-		effectsCtx:    effectsCtx,
 		cancelEffects: cancelEffects,
 		request:       req,
 		events:        events,
@@ -150,7 +141,7 @@ func startHandle(
 		endErr:        nil,
 	}
 	go h.scan(handleCtx)
-	go h.run(handleCtx, snapshot, profile, sess, thinking, limits, clientVersion)
+	go h.run(handleCtx, effectsCtx, snapshot, profile, sess, thinking, limits, clientVersion)
 	return h
 }
 
@@ -193,41 +184,9 @@ func (h *handle) Steer(ctx context.Context, action chat.Action, images []chat.Im
 // Interrupt sends session/cancel and drains frames up to deadline without closing the subprocess.
 func (h *handle) Interrupt(ctx context.Context) ([]executionuc.DriverEvent, error) {
 	// Unblock pending authorizations and writes without stopping observation of the retiring handle.
-	h.cancelCurrentEffects()
+	h.cancelEffects()
 	result := h.execute(newCommand(ctx, interruptCommand))
-	if result.err == nil && h.handleCtx.Err() == nil {
-		h.resetEffects()
-	}
 	return result.drained, result.err
-}
-
-// RetainAfterStop reports whether this managed handle can safely continue after a clean Interrupt.
-func (h *handle) RetainAfterStop() bool {
-	return h.proof.IsSome() && h.handleCtx.Err() == nil
-}
-
-// currentEffectsCtx returns the effects context for the currently active turn.
-func (h *handle) currentEffectsCtx() context.Context {
-	h.effectsMu.Lock()
-	defer h.effectsMu.Unlock()
-	return h.effectsCtx
-}
-
-// cancelCurrentEffects cancels the active turn's effects context without stopping the handle.
-func (h *handle) cancelCurrentEffects() {
-	h.effectsMu.Lock()
-	cancel := h.cancelEffects
-	h.effectsMu.Unlock()
-	cancel()
-}
-
-// resetEffects installs a fresh effects context after a clean interrupt.
-func (h *handle) resetEffects() {
-	next, cancel := context.WithCancel(h.handleCtx)
-	h.effectsMu.Lock()
-	h.effectsCtx = next
-	h.cancelEffects = cancel
-	h.effectsMu.Unlock()
 }
 
 // Close is the single idempotent owner of subprocess teardown and profile handle-close cleanup.

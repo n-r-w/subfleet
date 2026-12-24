@@ -60,7 +60,7 @@ func StopWithBufferedCommand(t *testing.T, s *Service, opened chat.Receipt, comm
 	}
 	s.InterruptMember(ctx, admitted.Members[0])
 	request := <-a.stop
-	a.interrupt(ctx, request)
+	a.handleStop(ctx, request)
 	a.release(ctx)
 	close(a.done)
 	s.actors.Wait()

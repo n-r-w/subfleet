@@ -3,6 +3,7 @@
 package execution
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -329,34 +330,43 @@ func TestBackendSessionBoundIdempotentClearsProvisional(t *testing.T) {
 	require.Empty(t, repeat.Event)
 }
 
-// TestStopChatRetained keeps a live handle ready when stopping an active turn
-// and returns no change when the turn already finished.
-func TestStopChatRetained(t *testing.T) {
+// TestStoppedSettlementReleasesChat verifies a canceled result during Stop revokes the handle
+// without forgetting the native session or emitting a duplicate turn result.
+func TestStoppedSettlementReleasesChat(t *testing.T) {
 	t.Parallel()
 
-	// Arrange an acknowledged in-flight turn on a native conversation.
+	// Arrange an acknowledged turn with a stop fence and a canceled driver result.
 	r := begin(ManagedRecord{}, []chat.Message{{}}, false)
 	sent, err := inputBarrier(r, mo.Some("native-1"))
 	require.NoError(t, err)
 	sent.Record.acknowledge()
+	sent.Record.State.Stopping = true
+	event := NewSettlementEvent(1, execution.Settlement{
+		Failure:      context.Canceled,
+		Response:     "",
+		Stopped:      true,
+		NonResumable: false,
+	}).ForAttempt(sent.Record.State.Version.AttemptID)
+	event.InterruptedAnswerID = mo.Some("partial-answer")
 
-	// Act by settling the stop while retaining the handle.
-	retained, err := stopChatRetained(sent.Record)
+	// Act by observing the provider's cancellation during the drain.
+	stopped, err := settlementChange(sent.Record, event)
 
-	// Assert the handle stays ready without revocation and reports stopped.
+	// Assert the binding is revoked and the saved session and partial answer are preserved.
 	require.NoError(t, err)
-	require.False(t, retained.Revoke)
-	require.Equal(t, chat.Ready, retained.Record.State.Status)
-	require.False(t, retained.Record.State.Blocked)
-	require.Equal(t, mo.Some(execution.Stopped), retained.Record.State.Outcome)
-	require.Equal(t, execution.TurnFinished, retained.Event)
+	require.True(t, stopped.Revoke)
+	require.Equal(t, chat.Released, stopped.Record.State.Status)
+	require.Equal(t, "native-1", stopped.Record.NativeID)
+	require.Equal(t, mo.Some(execution.Stopped), stopped.Record.State.Outcome)
+	require.Equal(t, execution.TurnFinished, stopped.Event)
+	require.Equal(t, event.InterruptedAnswerID, stopped.Item.InterruptedAnswerID)
 
-	// Act again after work has settled.
-	noop, err := stopChatRetained(retained.Record)
+	// Act by finishing Stop after the result has already settled.
+	finished := stopChat(stopped.Record, nil, mo.None[string]())
 
-	// Assert no redundant change is emitted.
-	require.NoError(t, err)
-	require.Empty(t, noop.Event)
+	// Assert finishing Stop does not emit a second turn result or change the outcome.
+	require.Empty(t, finished.Event)
+	require.Equal(t, mo.Some(execution.Stopped), finished.Record.State.Outcome)
 }
 
 // TestShutdownAfterStopAdmission preserves the user outcome if shutdown reaches the actor before the stop request.

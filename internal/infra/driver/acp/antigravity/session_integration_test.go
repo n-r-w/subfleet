@@ -817,17 +817,15 @@ done
 	}
 }
 
-// TestManagedHandleRetainedAfterInterrupt verifies a healthy managed ACP handle stays usable
-// for a follow-up prompt after Interrupt cancels an active turn.
-func TestManagedHandleRetainedAfterInterrupt(t *testing.T) {
+// TestManagedHandleInterruptDrainsSettlement verifies session/cancel returns the stopped result
+// before the owner closes the managed handle.
+func TestManagedHandleInterruptDrainsSettlement(t *testing.T) {
 	t.Parallel()
 
-	// Arrange a fake managed Antigravity ACP peer that waits for session/cancel on prompt 1
-	// and answers prompt 2 normally on the same process.
+	// Arrange a fake managed Antigravity ACP peer that waits for session/cancel.
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "fake-agy-retain")
+	bin := filepath.Join(dir, "fake-agy-cancel")
 	const script = `#!/bin/sh
-prompt_count=0
 pending_id=""
 while IFS= read -r line; do
   id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -837,22 +835,14 @@ while IFS= read -r line; do
       ;;
     *'"method":"session/new"'*)
       printf '%s%s\n' \
-        '{"jsonrpc":"2.0","id":'"$id"',"result":{"sessionId":"s-retain",' \
+        '{"jsonrpc":"2.0","id":'"$id"',"result":{"sessionId":"s-cancel",' \
         '"configOptions":[{"id":"model","category":"model","currentValue":"m1"}]}}'
       ;;
     *'"method":"session/prompt"'*)
-      prompt_count=$((prompt_count + 1))
-      if [ "$prompt_count" -eq 1 ]; then
-        pending_id="$id"
-        printf '%s%s\n' \
-          '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-retain",' \
-          '"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"working"}}}}'
-      else
-        printf '%s%s\n' \
-          '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-retain",' \
-          '"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"follow-up ok"}}}}'
-        printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
-      fi
+      pending_id="$id"
+      printf '%s%s\n' \
+        '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-cancel",' \
+        '"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"working"}}}}'
       ;;
     *'"method":"session/cancel"'*)
       if [ -n "$pending_id" ]; then
@@ -899,7 +889,6 @@ done
 	}
 	events := make(chan executionuc.DriverEvent, 16)
 	turnSent := make(chan struct{}, 1)
-	turnDone := make(chan string, 1)
 	ctx := t.Context()
 	go func() {
 		for {
@@ -916,9 +905,6 @@ done
 					default:
 					}
 				}
-				if ev.Kind == executionuc.TurnSettled && ev.AttemptID == 2 {
-					turnDone <- ev.Result.MustGet().Response
-				}
 			}
 		}
 	}()
@@ -926,7 +912,7 @@ done
 	h, err := svc.OpenManaged(ctx, prepared, executionuc.ManagedOpen{
 		Request: executionuc.LaunchRequest{
 			AttemptID:   1,
-			ID:          "managed-retain",
+			ID:          "managed-cancel",
 			PhysicalCWD: dir,
 			Agent:       "",
 			Depth:       0,
@@ -947,12 +933,7 @@ done
 	require.NoError(t, err)
 	defer func() { _ = h.Close() }()
 
-	// Assert the managed handle advertises retention support.
-	retainer, ok := h.(executionuc.ManagedRetainable)
-	require.True(t, ok)
-	require.True(t, retainer.RetainAfterStop())
-
-	// Act 1: start turn 1 and interrupt it cleanly.
+	// Act by interrupting after the peer starts producing output.
 	require.NoError(t, h.Submit(ctx, executionuc.Input{
 		Trailing:  nil,
 		AttemptID: 1,
@@ -965,24 +946,15 @@ done
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for first prompt dispatch")
 	}
-	_, intErr := h.Interrupt(ctx)
-	require.NoError(t, intErr)
-	require.True(t, retainer.RetainAfterStop())
+	drained, err := h.Interrupt(ctx)
 
-	// Act 2: submit turn 2 on the exact same handle.
-	require.NoError(t, h.Submit(ctx, executionuc.Input{
-		Trailing:  nil,
-		AttemptID: 2,
-		Images:    nil,
-		Text:      "second",
-		Context:   "",
-	}, false))
-
-	// Assert turn 2 completed on the retained process.
-	select {
-	case got := <-turnDone:
-		require.Equal(t, "follow-up ok", got)
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for follow-up turn completion")
-	}
+	// Assert the active attempt's stopped result arrives before handle teardown.
+	require.NoError(t, err)
+	require.Len(t, drained, 1)
+	require.Equal(t, executionuc.TurnSettled, drained[0].Kind)
+	require.EqualValues(t, 1, drained[0].AttemptID)
+	result, ok := drained[0].Result.Get()
+	require.True(t, ok)
+	require.True(t, result.Stopped)
+	require.NoError(t, h.Close())
 }

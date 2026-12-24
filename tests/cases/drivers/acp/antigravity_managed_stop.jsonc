@@ -1,0 +1,37 @@
+{
+  "name": "Managed ACP Stop releases the process and resumes the native session",
+  "steps": [
+    // Arrange a managed Antigravity chat with a real Subfleet bridge and a peer that waits for cancel.
+    {"id":"prepare","kind":"prepare","handler":"Prepare","request":{"fixture":"acp_antigravity"}},
+    {"id":"peer","kind":"prepare","handler":"PrepareAntigravityACP","request":{"version":"1.5.25"}},
+    {"id":"workdir","kind":"prepare","handler":"ACPWorkdir","request":{"scenario":"managed-stop-resume"}},
+    {"id":"configure","kind":"prepare","handler":"RewriteReloadConfig","request":{"from":"orchestrator: {agents: [instructed, restricted, native_agent, override_env]}","to":"orchestrator:\n  agents: [instructed]\n  managed: {coding: {backend: agy_acp_override}}"}},
+    {"id":"bridge","kind":"prepare","handler":"PrepareManagedACPBridge","request":{}},
+    {"id":"daemon","kind":"prepare","handler":"Start","request":{}},
+    {"id":"fleet","kind":"prepare","handler":"OpenHistory","request":{"name":"fleet","request":{"method":"GET","path":"/api/v1/web/stream","headers":{"Accept":"text/event-stream"}}}},
+    {"id":"options","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/launch-options"}},
+    {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks","body":{"operation_id":"launch","configuration":"coding","cwd":"{{steps.workdir.response.cwd}}","physical_cwd":"{{steps.workdir.response.cwd}}","revision":"{{steps.options.response.body.revision}}"},"headers":{"Content-Type":"application/json"}}},
+    {"id":"ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready"}}}}},
+    {"id":"send","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"first","text":"hold this turn"},"headers":{"Content-Type":"application/json"},"images":[]}},
+    {"id":"working","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"working","delivery":"acknowledged"}}}}},
+    {"id":"scope","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","task":"{{steps.create.response.body.task_id}}"}},
+
+    // Act by stopping the active turn; the peer returns a canceled prompt result.
+    {"id":"stop","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/stops","body":{"operation_id":"stop","task_id":"{{steps.create.response.body.task_id}}","scope_token":"{{steps.scope.response.body.scope_token}}"},"headers":{"Content-Type":"application/json"}}},
+    // Assert a user-attributed stop, process exit, and durable binding revocation before sending again.
+    {"id":"accepted","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","mode":"partial","expected":{"status":202}}},
+    {"id":"stopped","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"outcome":"stopped","stopped_by":"user"}}}}},
+    {"id":"stop-completed","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/operations/stop"},"expected":{"status":200,"body":{"disposition":"completed","members":[{"id":"{{steps.create.response.body.task_id}}","disposition":"stopped","stopped_by":"user","retained":false}]}}}},
+    {"id":"released","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.workdir.response.cwd}}","await_release":true}},
+    {"id":"canceled","kind":"verify","handler":"Verify","request":{"actual":"{{steps.released.response}}","mode":"partial","expected":{"requests":["initialize","session/new","session/prompt","session/cancel"],"gone":true}}},
+    {"id":"stored-stop","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT c.status || ':' || a.outcome || ':' || a.delivery || ':' || (o.token_hash IS NULL) || ':' || c.native_id FROM managed_conversations c JOIN orchestrators o ON o.id = c.owner JOIN managed_attempts a ON a.owner = c.owner WHERE a.id = 1","expected":{"values":["released:stopped:acknowledged:1:agy-sess-1"]}}},
+
+    // Act by sending the next message without restarting Subfleet or explicitly reopening the chat.
+    {"id":"follow-up","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"second","text":"finish after resume"},"headers":{"Content-Type":"application/json"},"images":[]}},
+    // Assert the replacement peer resumes the saved session and completes a different attempt.
+    {"id":"completed","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready","outcome":"completed"}}}}},
+    {"id":"observe-resume","kind":"verify","handler":"ObserveAntigravityACP","request":{"cwd":"{{steps.workdir.response.cwd}}","await_method":"session/resume"}},
+    {"id":"stored-resume","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT c.native_id || ':' || a.id || ':' || a.outcome FROM managed_conversations c JOIN managed_attempts a ON a.owner = c.owner ORDER BY a.id","expected":{"values":["agy-sess-1:1:stopped","agy-sess-1:2:completed"]}}}
+  ],
+  "assert":{"code":"OK","response_from_step":"completed","response_mode":"partial","response":{"status":200,"body":{"chat":{"status":"ready","outcome":"completed"}}}}
+}
