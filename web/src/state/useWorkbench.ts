@@ -42,6 +42,7 @@ export interface LaunchPreset {
   /** Registered checkout to reuse. */
   worktreeId?: string;
   /** Initial qualified ref or local branch name. */
+  /** Fully qualified Git base ref from the originating checkout, when known. */
   baseRef?: string;
   /** Prefer checking out that branch without creating another branch. */
   checkoutDirectly?: boolean;

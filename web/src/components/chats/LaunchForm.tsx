@@ -154,6 +154,7 @@ export function LaunchForm({
       branch_name: workspace.directly ? undefined : workspace.branchName.trim() || undefined,
       checkout_directly: workspace.directly,
       run_setup_script: project.has_setup_script ? workspace.runSetup : undefined,
+      // Fetch only when Git reported an owner; the ref namespace is not a remote name.
       fetch_before_create: !!workspace.ref.remote && !cached,
     });
   }

@@ -2,7 +2,7 @@ import { ReloadOutlined } from '@ant-design/icons';
 import { Button, Input } from 'antd';
 import type { Project, Worktree } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
-import { abbreviateHomePath } from '../../utils/format';
+import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
 import { SearchSelect } from '../ui/SearchSelect';
 import { IconButton } from '../ui/ViewHeader';
 import type { LaunchProvision } from './useLaunchProvision';
@@ -16,16 +16,15 @@ const existingLabel = (count: number) => (count ? `Existing (${count})` : 'Exist
 const baseLabel = 'Base branch';
 const branchNameLabel = 'New branch name';
 const branchNamePlaceholder = 'Generated automatically if blank';
-const directBranchPlaceholder = (branch?: string) => `Using ${branch} directly`;
+const directBranchPlaceholder = (branch?: string) => `Using ${branch ?? 'base branch'} directly`;
 const searchRefs = 'Search remote and local branches';
 const refreshRefs = 'Refresh remote branches';
 const searchWorktrees = 'Search worktrees';
 const externalLabel = 'External';
-const detached = 'Detached HEAD';
 const remoteLabel = 'Remote';
 const localLabel = 'Local';
 const runSetupLabel = 'Run project setup script';
-const directLabel = (branch?: string) => `Check out ${branch} directly`;
+const directLabel = (branch?: string) => `Check out ${branch ?? 'base branch'} directly`;
 const staleWarning = (count: number) =>
   `Local branch is ${count} ${count === 1 ? 'commit' : 'commits'} behind its upstream.`;
 const switchUpstream = (name: string) => `Switch to ${name}`;
@@ -38,7 +37,7 @@ const lostOperation =
   'Worktree creation status is no longer available. Check Existing for the checkout before trying again.';
 const importGuidance = 'To reuse this checkout, import it in Project settings → Worktrees.';
 const localExistsGuidance = (name?: string) =>
-  `Local branch ${name} already exists. Select it under Local or create a new branch instead.`;
+  `Local branch${name ? ` ${name}` : ''} already exists. Select it under Local or create a new branch instead.`;
 const canceledLabel = 'Worktree creation canceled.';
 const cancelLabel = 'Cancel';
 const retryLabel = 'Retry';
@@ -114,7 +113,7 @@ function ExistingPicker({
                   onClick={() => workspace.selectWorktree(id)}
                 >
                   <span className="sf-checkout-label">
-                    <strong title={branch}>{branch || detached}</strong>
+                    <strong title={branch}>{branch || detachedCheckoutLabel}</strong>
                     {ownership === 'external' && <small className="sf-pill">{externalLabel}</small>}
                     <small>{chatCount(chat_count)}</small>
                     <small>{runningCount(running_count)}</small>
@@ -173,7 +172,7 @@ function ProvisionStatus({
     );
   if (!operation || operation.status === 'succeeded') return null;
   return (
-    <div className="sf-launch-operation">
+    <div>
       {operation.status === 'canceled' ? (
         <small role="status">{canceledLabel}</small>
       ) : (
@@ -261,7 +260,7 @@ export function LaunchWorkspace({
       <div className="sf-launch-space">
         {!project && <small>{chooseProjectHint}</small>}
         {project && mode === 'main' && (
-          <div className="sf-checkout-label sf-launch-main">
+          <div className="sf-checkout-label">
             {workspace.mainBranch && (
               <strong title={workspace.mainBranch}>{workspace.mainBranch}</strong>
             )}

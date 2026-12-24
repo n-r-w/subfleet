@@ -6,14 +6,16 @@ import { activity, chooseOption, connect, managed, peer, ready, typeText } from 
 describe('Managed workbench', () => {
   // Browsing chooses a project without registering it or starting a chat.
   it('inspects a recent folder without writing when New chat is canceled', async () => {
-    // Arrange a recent folder and a read-only project inspection.
+    // Arrange recent folders sharing a long parent path and an ordinary directory entry.
+    const parent = `/work/${'shared-parent/'.repeat(10).slice(0, -1)}`;
+    const recent = `${parent}/plain`;
     const requests: string[] = [];
     peer((path) => {
       requests.push(path);
       if (path === 'projects') return Response.json([]);
       if (path === 'launch-options')
         return Response.json({
-          directories: ['/work/plain'],
+          directories: [recent, `${parent}/other`],
           configurations: ['Plan'],
           workflows: [],
           revision: 'r',
@@ -22,12 +24,16 @@ describe('Managed workbench', () => {
         return Response.json({
           key: 'plain',
           name: 'plain',
-          root_path: '/work/plain',
+          root_path: recent,
           is_git: false,
           registered: false,
           has_setup_script: false,
         });
-      if (path.startsWith('directories')) return Response.json({ path: '/work', entries: [] });
+      if (path.startsWith('directories'))
+        return Response.json({
+          path: '/work',
+          entries: [{ path: '/work/nested', name: 'nested' }],
+        });
     });
     browse();
     await connect();
@@ -35,7 +41,14 @@ describe('Managed workbench', () => {
     fireEvent.click(screen.getByLabelText('New chat'));
     fireEvent.click(await screen.findByRole('button', { name: 'Switch project' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Browse folder…' }));
-    fireEvent.click(await screen.findByRole('button', { name: '/work/plain' }));
+    // Assert the recent paths lead with distinct basenames and child folders have their own section.
+    const folder = await screen.findByRole('button', { name: /^plain / });
+    expect(folder).toHaveAttribute('title', recent);
+    expect(screen.getByRole('button', { name: /^other / })).toBeVisible();
+    expect(await screen.findByText('Folders', { exact: true })).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Show hidden' })).toBeVisible();
+    // Act by selecting the recent folder.
+    fireEvent.click(folder);
     // Assert a plain directory has no worktree modes and Cancel sends no mutation.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start chat' })).toBeEnabled());
     expect(screen.queryByRole('group', { name: 'Workspace' })).toBeNull();

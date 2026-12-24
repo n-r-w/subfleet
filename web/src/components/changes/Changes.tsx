@@ -7,7 +7,7 @@ import type { Changes, Diff } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
 import { type Review, rootCheckoutLabel } from '../../state/useReview';
-import { abbreviateHomePath } from '../../utils/format';
+import { abbreviateHomePath, detachedCheckoutLabel } from '../../utils/format';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { DisclosureSummary } from '../ui/Disclosure';
 import { IconButton, ViewHeader } from '../ui/ViewHeader';
@@ -18,7 +18,6 @@ const nextFileLabel = 'Next file';
 const refreshDiffLabel = 'Refresh diff';
 
 // Branch label for a checkout with no named branch.
-const detachedBranchLabel = 'Detached HEAD';
 
 // Review navigation labels for the root and delegated checkouts.
 const changesLabel = 'Changes';
@@ -218,7 +217,7 @@ export function ChangeList({
     files.push(file);
     dirs.set(dir, files);
   }
-  const heading = `${activeBranch || (data ? detachedBranchLabel : changesLabel)}${data?.unborn ? ' · No commits yet' : ''}`;
+  const heading = `${activeBranch || (data ? detachedCheckoutLabel : changesLabel)}${data?.unborn ? ' · No commits yet' : ''}`;
   const backLabel = returnCheckoutLabel(rootCheckoutLabel(rootBranch, rootPath));
   return (
     <div className="sf-scroll sf-changes">
@@ -366,7 +365,7 @@ export function DiffView({
   const files = data?.files ?? [];
   const index = files.findIndex((file) => file.path === path);
   const valid = !error && !!data && root === data.root && index >= 0;
-  const branch = valid ? data.branch || detachedBranchLabel : undefined;
+  const branch = valid ? data.branch || detachedCheckoutLabel : undefined;
   const query = useQuery({
     queryKey: ['diff', task, session, root, path, checkout.dataUpdatedAt],
     queryFn: ({ signal }) => fetchDiff(task, session, root as string, path as string, signal),

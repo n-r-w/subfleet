@@ -6,7 +6,7 @@ import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
 import { useLiveNow } from '../../state/useLiveNow';
 import { taskPath } from '../../state/useReview';
 import type { LaunchPreset } from '../../state/useWorkbench';
-import { stoppedLabel } from '../../utils/format';
+import { detachedCheckoutLabel, stoppedLabel } from '../../utils/format';
 import type { ProjectSettingsTab } from '../projects/ProjectSettingsModal';
 import { Chevron } from '../ui/Disclosure';
 import { ActiveSubagentCount, chatCallState, EntityIcon } from '../ui/EntityIcon';
@@ -45,7 +45,7 @@ function Card({
   const label = callState === 'stopped' ? stoppedLabel : iconStatus;
   const context = grouped ? undefined : task.project.name;
   const checkout = task.worktree?.is_linked ? task.worktree : undefined;
-  const checkoutLabel = checkout?.branch ?? (checkout ? 'Detached HEAD' : undefined);
+  const checkoutLabel = checkout?.branch ?? (checkout ? detachedCheckoutLabel : undefined);
   return (
     <>
       <div className="sf-row">

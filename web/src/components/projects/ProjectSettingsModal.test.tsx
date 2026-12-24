@@ -271,75 +271,83 @@ it('retries removal after an active-work conflict without reopening the dialog',
   }
 });
 
-// The deletion consent is bound to the reviewed branch tip; dirty and CAS outcomes stay distinct.
-it('blocks active removal, obtains discard consent, and reports partial branch deletion', async () => {
-  // Arrange a merged checkout with ignored files, then simulate dirt appearing before removal.
-  let running = 1;
-  const removals: URL[] = [];
-  const settings = mount((url, init) => {
-    if (init?.method === 'DELETE') {
-      removals.push(url);
-      if (removals.length === 1)
-        return Response.json(
-          {
-            code: 'worktree_dirty',
-            error: 'Recently modified',
-            modified_count: 1,
-            untracked_count: 2,
-            dirty_submodules: true,
-          },
-          { status: 409 },
-        );
-      return Response.json({
-        removed: true,
-        branch_deleted: false,
-        branch_delete_error: 'Branch tip no longer matches',
-        affected_task_ids: [],
-      });
-    }
-    return Response.json(
-      worktrees(url.searchParams.get('include_status') === 'true' ? clean : undefined, running),
-    );
-  });
-  try {
-    // Act on an active checkout and verify stop-first guidance.
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove feat/26' }));
-    let dialog = await removalDialog();
-    expect(within(dialog).getByRole('button', { name: 'Remove worktree' })).toBeDisabled();
-    await waitFor(() => expect(within(dialog).getByText(/stop active work/i)).toBeVisible());
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    // Act after activity ends, and confirm ignored files don't demand discard consent.
-    running = 0;
-    await act(() => settings.client.invalidateQueries({ queryKey: ['worktreeCounts'] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove feat/26' }));
-    dialog = await removalDialog();
-    await waitFor(() => expect(within(dialog).getByText(/ignored files/i)).toBeVisible());
-    expect(
-      within(dialog).queryByRole('checkbox', { name: 'Discard uncommitted files' }),
-    ).toBeNull();
-    expect(
-      within(dialog).getByRole('checkbox', { name: 'Delete local branch feat/26' }),
-    ).not.toBeChecked();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove worktree' }));
-    // Assert the new dirty preview requires consent, then choose optional branch deletion.
-    expect(await within(dialog).findByText('Recently modified')).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Remove worktree' })).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Discard uncommitted files' }));
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Delete local branch feat/26' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove worktree' }));
-    // Assert consent reaches the server and partial success preserves the disk outcome.
-    expect(await within(dialog).findByText('Branch tip no longer matches')).toBeVisible();
-    expect(within(dialog).getByText(/worktree was removed/i)).toBeVisible();
-    expect(removals[0]?.searchParams.has('delete_branch_name')).toBe(false);
-    expect(Object.fromEntries(removals[1]?.searchParams ?? [])).toEqual({
-      force_discard_uncommitted: 'true',
-      delete_branch_name: 'feat/26',
-      expected_branch_oid: 'abc',
+// A deletion diagnostic does not determine whether the branch ref was deleted.
+it.each([
+  { deleted: false, diagnostic: 'Branch tip no longer matches', outcome: /branch was kept/i },
+  { deleted: true, diagnostic: 'Could not clean tracking config', outcome: /branch was deleted/i },
+])(
+  'preserves discard consent and reports the branch outcome (deleted=$deleted)',
+  async ({ deleted, diagnostic, outcome }) => {
+    // Arrange a merged checkout with ignored files, then simulate dirt appearing before removal.
+    let running = 1;
+    const removals: URL[] = [];
+    const settings = mount((url, init) => {
+      if (init?.method === 'DELETE') {
+        removals.push(url);
+        if (removals.length === 1)
+          return Response.json(
+            {
+              code: 'worktree_dirty',
+              error: 'Recently modified',
+              modified_count: 1,
+              untracked_count: 2,
+              dirty_submodules: true,
+            },
+            { status: 409 },
+          );
+        return Response.json({
+          removed: true,
+          branch_deleted: deleted,
+          branch_delete_error: diagnostic,
+          affected_task_ids: [],
+        });
+      }
+      return Response.json(
+        worktrees(url.searchParams.get('include_status') === 'true' ? clean : undefined, running),
+      );
     });
-  } finally {
-    settings.close();
-  }
-});
+    try {
+      // Act on an active checkout and verify stop-first guidance.
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove feat/26' }));
+      let dialog = await removalDialog();
+      expect(within(dialog).getByRole('button', { name: 'Remove worktree' })).toBeDisabled();
+      await waitFor(() => expect(within(dialog).getByText(/\b1 running chat\b/)).toBeVisible());
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      // Act after activity ends, and confirm ignored files don't demand discard consent.
+      running = 0;
+      await act(() => settings.client.invalidateQueries({ queryKey: ['worktreeCounts'] }));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove feat/26' }));
+      dialog = await removalDialog();
+      await waitFor(() => expect(within(dialog).getByText(/ignored files/i)).toBeVisible());
+      expect(
+        within(dialog).queryByRole('checkbox', { name: 'Discard uncommitted files' }),
+      ).toBeNull();
+      expect(
+        within(dialog).getByRole('checkbox', { name: 'Delete local branch feat/26' }),
+      ).not.toBeChecked();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Remove worktree' }));
+      // Assert the new dirty preview requires consent, then choose optional branch deletion.
+      expect(await within(dialog).findByText('Recently modified')).toBeVisible();
+      expect(within(dialog).getByRole('button', { name: 'Remove worktree' })).toBeDisabled();
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Discard uncommitted files' }));
+      fireEvent.click(
+        within(dialog).getByRole('checkbox', { name: 'Delete local branch feat/26' }),
+      );
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Remove worktree' }));
+      // Assert consent reaches the server and partial success preserves the disk outcome.
+      expect(await within(dialog).findByText(diagnostic)).toBeVisible();
+      expect(within(dialog).getByText(outcome)).toBeVisible();
+      expect(removals[0]?.searchParams.has('delete_branch_name')).toBe(false);
+      expect(Object.fromEntries(removals[1]?.searchParams ?? [])).toEqual({
+        force_discard_uncommitted: 'true',
+        delete_branch_name: 'feat/26',
+        expected_branch_oid: 'abc',
+      });
+    } finally {
+      settings.close();
+    }
+  },
+);
 
 // Import discovery is on demand; Forget unregisters rather than removing the checkout from disk.
 it('imports and forgets an external worktree while Git status is unavailable', async () => {

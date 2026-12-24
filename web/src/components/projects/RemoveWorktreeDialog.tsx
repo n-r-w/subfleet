@@ -5,7 +5,7 @@ import { forgetExternalWorktree, removeManagedWorktree, WorkspaceApiError } from
 import type { Worktree, WorktreeRemoveOptions } from '../../api/types';
 import { abbreviateHomePath } from '../../utils/format';
 import { ProjectDialog } from './ProjectDialog';
-import { detachedCheckout, uncommittedChanges } from './worktreeLabels';
+import { checkoutBranchLabel, hasDirtyChanges, uncommittedChanges } from './worktreeLabels';
 
 /** A branch-deletion opt-in binds to the branch and exact reviewed tip. */
 interface BranchConsent {
@@ -20,6 +20,12 @@ const checkingGit = 'Checking Git status…';
 const unverifiedRisks =
   'Could not verify local risks, including ignored files and unpushed or unreferenced commits. Check the directory before removing it.';
 const retryLabel = 'Retry';
+
+/** Worktree removal succeeded; the branch outcome and Git diagnostic are separate. */
+const branchCleanupWarning =
+  'The worktree was removed and the local branch was deleted, but its tracking configuration could not be cleaned up.';
+const branchDeleteWarning =
+  'The worktree was removed, but the local branch was kept because deletion failed.';
 const unpushedWarning = (count: number) =>
   count === 1
     ? '1 unpushed commit. Push the branch if you need it remotely.'
@@ -58,7 +64,7 @@ export function RemoveWorktreeDialog({
   const inspecting = !external && !tree.missing_on_disk;
   const waitingForStatus = inspecting && checkingStatus;
   const status = inspecting && !checkingStatus ? tree.status : undefined;
-  const branch = tree.branch ?? detachedCheckout;
+  const branch = checkoutBranchLabel(tree.branch);
   const action = external ? 'Forget worktree' : 'Remove worktree';
   const forget = useMutation({
     mutationFn: () => forgetExternalWorktree(projectKey, tree.id),
@@ -88,21 +94,22 @@ export function RemoveWorktreeDialog({
   const conflict = error instanceof WorkspaceApiError ? error.workspace : undefined;
   const activeConflict = conflict?.code === 'worktree_active_work';
   const active = !external && (tree.running_count > 0 || activeConflict);
-  const dirty = uncommittedChanges(
-    dirtyConflict
-      ? {
-          modified_count: dirtyConflict.modified_count ?? 0,
-          untracked_count: dirtyConflict.untracked_count ?? 0,
-          dirty_submodules: dirtyConflict.dirty_submodules ?? false,
-        }
-      : status,
-  );
-  const needsDiscard = !external && (!!dirty || !!dirtyConflict);
+  const runningChats = `${tree.running_count} running ${tree.running_count === 1 ? 'chat' : 'chats'}`;
+  const dirtyStatus = dirtyConflict
+    ? {
+        modified_count: dirtyConflict.modified_count ?? 0,
+        untracked_count: dirtyConflict.untracked_count ?? 0,
+        dirty_submodules: dirtyConflict.dirty_submodules ?? false,
+      }
+    : status;
+  const dirty = uncommittedChanges(dirtyStatus);
+  const needsDiscard = !external && (hasDirtyChanges(dirtyStatus) || !!dirtyConflict);
   const oid =
     status?.can_delete_branch && status.head_oid && tree.branch ? status.head_oid : undefined;
   const deleteBranch = !!oid && branchConsent?.branch === branch && branchConsent.oid === oid;
   const busy = remove.isPending || forget.isPending;
-  const partial = remove.data?.removed && remove.data.branch_delete_error;
+  const result = remove.data;
+  const branchWarning = result?.removed ? result.branch_delete_error : undefined;
 
   function confirm() {
     if (external) forget.mutate();
@@ -122,9 +129,9 @@ export function RemoveWorktreeDialog({
       footer={
         <div className="sf-project-footer">
           <Button size="small" onClick={onClose} disabled={busy}>
-            {partial ? 'Close' : 'Cancel'}
+            {branchWarning ? 'Close' : 'Cancel'}
           </Button>
-          {!partial && (
+          {!branchWarning && (
             <Button
               size="small"
               type="primary"
@@ -146,17 +153,17 @@ export function RemoveWorktreeDialog({
         <small className="sf-checkout-path-wrap" title={tree.path}>
           {abbreviateHomePath(tree.path, homePath)}
         </small>
-        {partial ? (
+        {branchWarning ? (
           <div role="status">
-            <p>The worktree was removed, but the local branch was kept.</p>
-            <p className="sf-project-diagnostic">{partial}</p>
+            <p>{result?.branch_deleted ? branchCleanupWarning : branchDeleteWarning}</p>
+            <p className="sf-project-diagnostic">{branchWarning}</p>
           </div>
         ) : external ? (
           <p>Forget this worktree in Subfleet only. Its files and Git branch stay on disk.</p>
         ) : active ? (
           <>
             <p>
-              Stop active work before removing this checkout. {tree.running_count} running chats
+              Stop active work before removing this checkout. {runningChats}
               {conflict?.active_subagents !== undefined
                 ? ` · ${conflict.active_subagents} active subagents at last attempt`
                 : ''}

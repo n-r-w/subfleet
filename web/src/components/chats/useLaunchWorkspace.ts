@@ -18,9 +18,23 @@ type LaunchRef = ProjectGitRefs['local_branches'][number];
 /** A workspace mode available for Git projects. */
 export type LaunchMode = NonNullable<LaunchPreset['mode']>;
 
-/** Gets the short local branch name used in the daemon's occupancy map. */
+/** Git namespaces used to classify refs and resolve Git's abbreviated upstream names. */
+const localRefPrefix = 'refs/heads/';
+const remoteRefPrefix = 'refs/remotes/';
+
+/** Previews a local branch name only when the remote destination uses conventional spelling. */
 function shortBranch(ref: LaunchRef) {
-  return ref.remote ? ref.name.slice(ref.remote.length + 1) : ref.name;
+  if (ref.ref.startsWith(localRefPrefix)) return ref.name;
+  const prefix = ref.remote && `${ref.remote}/`;
+  return prefix && ref.name.startsWith(prefix) ? ref.name.slice(prefix.length) : undefined;
+}
+
+/** Resolves the upstream the daemon reports, including Git's disambiguated remotes/... spelling. */
+function findUpstream(remote: LaunchRef[], upstream: string) {
+  return (
+    remote.find((candidate) => candidate.ref === upstream) ??
+    remote.find((candidate) => candidate.name === upstream || candidate.ref === `refs/${upstream}`)
+  );
 }
 
 /** Matches the branch or full path shown in Existing. */
@@ -74,31 +88,35 @@ export function useLaunchWorkspace(
   const all = [...remote, ...local];
   const requested = pickedRef ?? preset.baseRef;
   const ref = requested
-    ? (all.find((candidate) => candidate.ref === requested) ??
-      local.find((candidate) => candidate.name === requested))
+    ? all.find((candidate) => candidate.ref === requested)
     : (all.find((candidate) => candidate.ref === data?.default_ref) ?? all[0]);
+  const localRef = ref?.ref.startsWith(localRefPrefix);
+  const remoteRef = ref?.ref.startsWith(remoteRefPrefix);
   const short = ref ? shortBranch(ref) : undefined;
-  const allowDirect = !!ref && short !== data?.default_branch;
+  // Custom destinations with known owners can be checked by the daemon without a local preview.
+  const allowDirect =
+    !!ref &&
+    (localRef || (remoteRef && !!ref.remote)) &&
+    (!data?.default_branch || (ref.ref !== data.default_ref && short !== data.default_branch));
   const directly = allowDirect && wantsDirect;
   const rejection =
     provisionRejection instanceof WorkspaceApiError ? provisionRejection : undefined;
   // Synchronous admission can report a conflict that appeared after the picker loaded.
-  const occupied =
-    directly && short ? (rejection?.workspace.occupancy ?? data?.occupancy[short]) : undefined;
+  const occupied = directly
+    ? (rejection?.workspace.occupancy ?? (short ? data?.occupancy[short] : undefined))
+    : undefined;
   const localExists =
     directly &&
     !occupied &&
-    (rejection?.code === 'local_branch_exists' || (!!ref?.remote && ref.has_local));
+    (rejection?.code === 'local_branch_exists' || (remoteRef && !!ref?.has_local));
   const useCachedRefs =
     refresh.error instanceof GitFetchApiError &&
     (refresh.variables?.remote
       ? refresh.variables.remote === ref?.remote
       : refresh.variables?.ref === ref?.ref);
   const upstream =
-    ref && !ref.remote && (ref.behind_count ?? 0) > 0
-      ? remote.find(
-          (candidate) => candidate.name === ref.upstream || candidate.ref === ref.upstream,
-        )
+    localRef && ref?.upstream && (ref.behind_count ?? 0) > 0
+      ? findUpstream(remote, ref.upstream)
       : undefined;
   const worktrees = (counts.data?.worktrees ?? []).filter(
     (entry) => !!entry.id && !entry.missing_on_disk && !entry.cleanup_diagnostic,

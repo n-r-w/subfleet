@@ -1,12 +1,27 @@
 import type { WorktreeGitStatus } from '../../api/types';
 
-/** Current branch label for both registered and candidate worktrees. */
-export const detachedCheckout = 'Detached HEAD';
+import { detachedCheckoutLabel } from '../../utils/format';
 
-/** Uncommitted changes that require explicit discard consent. */
-export function uncommittedChanges(
-  status?: Pick<WorktreeGitStatus, 'modified_count' | 'untracked_count' | 'dirty_submodules'>,
-) {
+/** Branch label for a registered worktree, including detached checkouts. */
+export function checkoutBranchLabel(branch?: string) {
+  return branch ?? detachedCheckoutLabel;
+}
+
+/** Git status fields relevant to discarding uncommitted files. */
+type DirtyStatus = Pick<
+  WorktreeGitStatus,
+  'modified_count' | 'untracked_count' | 'dirty_submodules'
+>;
+
+/** Whether the observed status requires discard consent. */
+export function hasDirtyChanges(status?: DirtyStatus): boolean {
+  return (
+    !!status && (status.modified_count > 0 || status.untracked_count > 0 || status.dirty_submodules)
+  );
+}
+
+/** Formats uncommitted changes independently of discard consent. */
+export function uncommittedChanges(status?: DirtyStatus) {
   return [
     status?.modified_count ? `${status.modified_count} modified` : undefined,
     status?.untracked_count ? `${status.untracked_count} untracked` : undefined,

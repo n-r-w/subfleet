@@ -1293,6 +1293,9 @@ body .ant-message .ant-message-notice-title {
 .sf-inline-action.ant-btn.ant-btn-sm.ant-btn-text:enabled {
   color: var(--sf-link);
 }
+.sf-launch-feedback .sf-inline-action.ant-btn.ant-btn-sm.ant-btn-text {
+  padding-inline: 0;
+}
 .sf-inline-action.ant-btn.ant-btn-sm.ant-btn-text:enabled:is(:hover, :focus-visible) {
   color: var(--sf-link);
   text-decoration: underline;
@@ -1315,6 +1318,13 @@ body .ant-message .ant-message-notice-title {
   padding: 4px 8px;
   background: var(--sf-surface);
   border-radius: 6px;
+}
+.sf-removed-worktrees .sf-checkout-label > code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sf-removed-worktrees .sf-checkout-label > strong {
+  max-width: 40%;
 }
 .sf-removed-checkout {
   display: flex;
@@ -1484,6 +1494,15 @@ body .ant-message .ant-message-notice-title {
 .sf-project-pick > .sf-project-ellipsis {
   flex: 1;
   text-align: start;
+}
+.sf-recent-folder {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  text-align: start;
+}
+.sf-recent-folder > small.sf-project-ellipsis {
+  color: var(--sf-text-muted);
 }
 .sf-project-merged {
   color: var(--sf-hl-addition);

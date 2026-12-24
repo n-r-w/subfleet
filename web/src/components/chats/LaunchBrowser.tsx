@@ -4,11 +4,12 @@ import { Button } from 'antd';
 import { inspectProjectPath } from '../../api/client';
 import type { ProjectInspection } from '../../api/types';
 import { useDelayedValue } from '../../state/useDelayedValue';
-import { abbreviateHomePath } from '../../utils/format';
 import {
   DirectoryPathInput,
   EmptyFolders,
   FolderFilter,
+  HiddenFoldersToggle,
+  RecentFolderLabel,
   useDirectoryBrowser,
 } from '../ui/DirectoryBrowser';
 import { EntityIcon } from '../ui/EntityIcon';
@@ -18,10 +19,10 @@ import { IconButton } from '../ui/ViewHeader';
 const projectBack = 'Back to project';
 const browseUp = 'Up one folder';
 const browseFolder = (name: string) => `Browse ${name}`;
-const hiddenFolders = 'Show hidden';
 const hostFolders = 'Host folders';
 const selectFolder = 'Select current folder';
 const recentFolders = 'Recent folders';
+const folders = 'Folders';
 const loadingFolders = 'Loading folders…';
 
 /** A bounded directory browser that inspects the chosen path without registering it. */
@@ -72,14 +73,7 @@ export function LaunchBrowser({
           onClick={() => browse(directory?.parent_path)}
         />
         <DirectoryPathInput browser={browser} homePath={homePath} onBrowse={browse} />
-        <label>
-          <input
-            type="checkbox"
-            checked={browser.hidden}
-            onChange={(event) => browser.setHidden(event.target.checked)}
-          />{' '}
-          {hiddenFolders}
-        </label>
+        <HiddenFoldersToggle browser={browser} />
       </div>
       <FolderFilter browser={browser} />
       <section className="sf-project-list" aria-label={hostFolders}>
@@ -94,11 +88,13 @@ export function LaunchBrowser({
               disabled={inspected.isPending}
               onClick={() => select(item)}
             >
-              <EntityIcon kind="project" />{' '}
-              <span className="sf-project-ellipsis">{abbreviateHomePath(item, home)}</span>
+              <EntityIcon kind="project" /> <RecentFolderLabel path={item} homePath={home} />
             </button>
           </div>
         ))}
+        {recent.length > 0 && browser.matches.visible.length > 0 && (
+          <div className="sf-picker-group">{folders}</div>
+        )}
         {browser.matches.visible.map((entry) => (
           <div className="sf-project-browser-row" key={entry.path}>
             <button

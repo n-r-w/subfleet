@@ -40,7 +40,7 @@ export function RemovedWorktreeBar({
             onLaunch?.({
               projectKey: task.project.key,
               mode: 'new_worktree',
-              baseRef: branch,
+              baseRef: `refs/heads/${branch}`,
               checkoutDirectly: !checkout?.branch_occupied,
             })
           }

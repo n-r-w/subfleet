@@ -18,7 +18,7 @@ import { abbreviateHomePath } from '../../utils/format';
 import { EntityIcon } from '../ui/EntityIcon';
 import { IconButton } from '../ui/ViewHeader';
 import { RemoveWorktreeDialog } from './RemoveWorktreeDialog';
-import { detachedCheckout, uncommittedChanges } from './worktreeLabels';
+import { checkoutBranchLabel, uncommittedChanges } from './worktreeLabels';
 
 /** A worktree row only offers actions for registered checkouts. */
 function CheckoutRow({
@@ -36,7 +36,7 @@ function CheckoutRow({
   /** Opens a separate disk removal or external forget confirmation. */
   onRemove?: () => void;
 }) {
-  const branch = tree.branch ?? detachedCheckout;
+  const branch = checkoutBranchLabel(tree.branch);
   const external = tree.ownership === 'external';
   const status = tree.status;
   const cleanliness =

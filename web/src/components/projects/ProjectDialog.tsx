@@ -39,11 +39,7 @@ export function ProjectDialog({
       keyboard={!busy}
       mask={{ closable: !busy }}
       onCancel={onClose}
-      className={
-        fixed
-          ? 'sf-project-dialog sf-project-dialog-fixed'
-          : 'sf-project-dialog sf-project-confirmation'
-      }
+      className="sf-project-dialog"
       footer={footer ?? null}
       width={fixed ? 620 : 460}
     >

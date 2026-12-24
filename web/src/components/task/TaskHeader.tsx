@@ -4,7 +4,12 @@ import { type ReactNode, type RefObject, useState } from 'react';
 import type { Chat } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import type { Workbench } from '../../state/useWorkbench';
-import { abbreviateHomePath, stoppedChat, stoppedLabel } from '../../utils/format';
+import {
+  abbreviateHomePath,
+  detachedCheckoutLabel,
+  stoppedChat,
+  stoppedLabel,
+} from '../../utils/format';
 import { checkoutLaunchPreset } from '../chats/checkoutLaunchPreset';
 import { ConfirmItemDelete, deletePermanently } from '../chats/TaskLifecycleMenu';
 import { itemHasActiveWork, type TaskLifecycle } from '../chats/useTaskLifecycle';
@@ -32,7 +37,6 @@ const resumeLabel = 'Resume chat';
 const retryLaunchLabel = 'Retry launch';
 const newCheckoutChat = 'New chat in this checkout';
 const newProjectChat = 'New chat in this project';
-const detachedCheckoutLabel = 'Detached HEAD';
 
 // Resolves the terminal display once for metadata and the chat icon.
 function terminalState({ chat, task }: TaskState) {

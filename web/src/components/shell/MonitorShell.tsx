@@ -1,16 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Spin } from 'antd';
-import {
-  lazy,
-  type ReactNode,
-  Suspense,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router';
 import { ApiError, postReload } from '../../api/client';
 import type { Chat, SessionDetailCache, TasksDeleted } from '../../api/types';
@@ -33,49 +23,14 @@ import { LifecycleModal } from '../chats/TaskLifecycleMenu';
 import { useChatList } from '../chats/useChatList';
 import { type SidebarView, useTaskLifecycle } from '../chats/useTaskLifecycle';
 import { FileViewerDrawer } from '../fileviewer/FileViewerDrawer';
-import { ProjectDialog } from '../projects/ProjectDialog';
-import type { ProjectSettingsTab } from '../projects/ProjectSettingsModal';
+import { type OpenProjectDialog, ProjectDialogs } from '../projects/ProjectDialogs';
 import { SessionHeader } from '../sessions/SessionHeader';
 import { useStop } from '../task/Stop';
 import { Inspector, Timeline } from '../task/TaskActivity';
 import type { HistoryPositions } from '../transcript/History';
 import { type TranscriptPosition, TranscriptView } from '../transcript/TranscriptView';
-import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { Panel } from './Panel';
 import { TopBar } from './TopBar';
-
-/** Project dialogs load on demand and share independent modal recovery. */
-const AddProjectModal = lazy(() => import('../projects/AddProjectModal'));
-const ProjectSettingsModal = lazy(() => import('../projects/ProjectSettingsModal'));
-
-/** One project dialog at a time; the settings tab can be supplied by its opening surface. */
-type OpenProjectDialog =
-  { kind: 'add' } | { kind: 'settings'; projectKey: string; initialTab?: ProjectSettingsTab };
-
-/** Keeps the normal close affordance during loading and chunk failure. */
-function ProjectDialogBoundary({
-  title,
-  onClose,
-  children,
-}: {
-  /** Title shared by the fallback and loaded dialog. */
-  title: string;
-  /** Closes this project dialog independently of its import. */
-  onClose: () => void;
-  /** Lazy project dialog. */
-  children: ReactNode;
-}) {
-  const wrap = (content: ReactNode) => (
-    <ProjectDialog title={title} fixed onClose={onClose}>
-      {content}
-    </ProjectDialog>
-  );
-  return (
-    <ChunkErrorBoundary errorTitle={`${title} could not be loaded.`} wrapFallback={wrap}>
-      <Suspense fallback={wrap(<ChunkLoading />)}>{children}</Suspense>
-    </ChunkErrorBoundary>
-  );
-}
 
 // Owns scope review and receipt state for a single session route.
 function BranchHeader({
@@ -424,37 +379,22 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const shell = (
     <div className="sf-app-shell">
       <LifecycleModal lifecycle={lifecycle} />
-      {projectDialog?.kind === 'add' && (
-        <ProjectDialogBoundary title="Add project" onClose={() => setProjectDialog(undefined)}>
-          <AddProjectModal
-            onClose={() => setProjectDialog(undefined)}
-            onAdded={(project) => {
-              chatList.revealProject(project.key);
-              refreshWorkspace();
-              setProjectDialog(undefined);
-            }}
-          />
-        </ProjectDialogBoundary>
-      )}
-      {projectDialog?.kind === 'settings' && (
-        <ProjectDialogBoundary
-          key={projectDialog.projectKey}
-          title="Project settings"
-          onClose={() => setProjectDialog(undefined)}
-        >
-          <ProjectSettingsModal
-            projectKey={projectDialog.projectKey}
-            initialTab={projectDialog.initialTab}
-            name={
-              chatList.first?.projects.find((project) => project.key === projectDialog.projectKey)
-                ?.name
-            }
-            homePath={homePath}
-            onClose={() => setProjectDialog(undefined)}
-            onWorkspaceChanged={refreshWorkspace}
-          />
-        </ProjectDialogBoundary>
-      )}
+      <ProjectDialogs
+        dialog={projectDialog}
+        projectName={
+          projectDialog?.kind === 'settings'
+            ? chatList.first?.projects.find(({ key }) => key === projectDialog.projectKey)?.name
+            : undefined
+        }
+        homePath={homePath}
+        onClose={() => setProjectDialog(undefined)}
+        onAdded={(project) => {
+          chatList.revealProject(project.key);
+          refreshWorkspace();
+          setProjectDialog(undefined);
+        }}
+        onWorkspaceChanged={refreshWorkspace}
+      />
       <TopBar
         connectionState={connectionState}
         themeMode={themeMode}

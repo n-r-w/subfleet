@@ -10,6 +10,7 @@ import {
   DirectoryPathInput,
   EmptyFolders,
   FolderFilter,
+  HiddenFoldersToggle,
   useDirectoryBrowser,
 } from '../ui/DirectoryBrowser';
 import { EntityIcon } from '../ui/EntityIcon';
@@ -103,15 +104,7 @@ export default function AddProjectModal({
             onClick={() => browse(directory?.parent_path)}
           />
           <DirectoryPathInput browser={browser} disabled={create.isPending} onBrowse={browse} />
-          <label>
-            <input
-              type="checkbox"
-              checked={browser.hidden}
-              disabled={create.isPending}
-              onChange={(event) => browser.setHidden(event.target.checked)}
-            />{' '}
-            Hidden
-          </label>
+          <HiddenFoldersToggle browser={browser} disabled={create.isPending} />
         </div>
         <FolderFilter browser={browser} />
         <section className="sf-project-list" aria-label="Host folders">

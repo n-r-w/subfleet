@@ -187,6 +187,64 @@ it('searches remote and local refs, and resolves direct-checkout conflicts befor
   expect(dialog.getByRole('button', { name: 'Start chat' })).toBeDisabled();
 });
 
+// Identically labelled refs remain distinct, and fetch uses only reported ownership.
+it.each([undefined, 'upstream'])(
+  'launches a custom-destination ref with remote %s',
+  async (remote) => {
+    // Arrange two equal display names with distinct full refs and a custom remote destination.
+    const name = 'team/main';
+    const baseRef = 'refs/remotes/team/main';
+    const requests: unknown[] = [];
+    fixture((path, body) => {
+      if (path === 'projects/demo/git-refs')
+        return Response.json({
+          ...refs,
+          remote_branches: [{ name, ref: baseRef, remote, oid: 'remote', has_local: false }],
+          local_branches: [branch(name)],
+          default_ref: 'refs/heads/team/main',
+          default_branch: undefined,
+        });
+      if (path === 'worktrees') {
+        requests.push(body);
+        return Response.json(
+          {
+            status: 'failed',
+            phase: 'failed',
+            operation_id: body.operation_id,
+            error: 'Test stop',
+          },
+          { status: 202 },
+        );
+      }
+    });
+    const dialog = await openLaunch();
+    await dialog.findByTitle(name);
+    // Act by picking the remote row instead of the selected, same-spelled local row.
+    fireEvent.mouseDown(dialog.getByRole('combobox', { name: 'Base branch' }));
+    const options = await screen.findAllByRole('option', { name });
+    expect(options.map((option) => option.getAttribute('aria-selected'))).toEqual([
+      'false',
+      'true',
+    ]);
+    const [remoteOption] = options;
+    if (!remoteOption) throw new Error('Remote option is missing');
+    fireEvent.click(remoteOption);
+    // Assert that only a ref with a reported owner supports direct checkout, without naming a guessed branch.
+    const direct = dialog.queryByRole('checkbox', { name: /Check out .* directly/ });
+    if (remote) expect(direct).toHaveAccessibleName('Check out base branch directly');
+    else expect(direct).toBeNull();
+
+    // Act by launching a new branch from the selected remote ref.
+    fireEvent.click(dialog.getByRole('button', { name: 'Start chat' }));
+    // Assert the full ref and reported ownership determine the request.
+    await waitFor(() =>
+      expect(requests).toEqual([
+        expect.objectContaining({ base_ref: baseRef, fetch_before_create: !!remote }),
+      ]),
+    );
+  },
+);
+
 // Switching back to Main checkout never carries along the last Existing selection.
 it('searches ready checkouts and launches Main checkout without the previous worktree id', async () => {
   // Arrange ready, missing and cleanup-failed checkouts; capture the eventual task body.

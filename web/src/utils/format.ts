@@ -39,6 +39,9 @@ export function stoppedChat(chat?: Chat) {
 // Neutral stop copy shared by status and settlement surfaces.
 export const stoppedLabel = 'Stopped';
 
+/** Shared label for a Git checkout not on a branch. */
+export const detachedCheckoutLabel = 'Detached HEAD';
+
 // Presents a normal stop without exposing actor attribution; other outcomes retain their wording.
 export function outcomeLabel(outcome: string): string {
   return outcome === 'stopped' ? stoppedLabel : outcome;
