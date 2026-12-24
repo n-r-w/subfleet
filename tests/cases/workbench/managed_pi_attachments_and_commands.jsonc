@@ -66,15 +66,21 @@
     {"id":"command-ready","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready","can_send":true}}}}},
     {"id":"command-receipt","kind":"verify","handler":"CheckSQLite","request":{"sql":"SELECT disposition FROM managed_operations WHERE id='command'","expected":{"values":["completed"]}}},
     {"id":"writes","kind":"verify","handler":"QueueWrites","request":{}},
-    {"id":"native-writes","kind":"verify","handler":"Verify","request":{"actual":"{{steps.writes.response}}","expected":[{"text":"start","images":0},{"text":"edited","images":2},{"text":"/fixture","images":0}],"mode":"partial"}},
+    {"id":"native-writes","kind":"verify","handler":"Verify","request":{"actual":"{{steps.writes.response}}","expected":[{"text":"start","images":0},{"text":"edited","images":2,"image_digests":[{"media_type":"image/jpeg","sha256_digest":"d267998c3594ce7f02341a5a8ef2b2705627f2552960e332d73747022406a30b"},{"media_type":"image/png","sha256_digest":"ce8424942b8b514b59983923d32d1d71c51aead23a0183dbb675d4fc8361df61"}]},{"text":"/fixture","images":0}],"mode":"partial"}},
     {"id":"hold","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/messages","images":[],"task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"hold","text":"hold"},"headers":{"Content-Type":"application/json"}}},
     {"id":"hold-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.hold.response}}","expected":{"status":202},"mode":"partial"}},
     {"id":"holding","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"working","attempt_id":3,"delivery":"acknowledged"}}}}},
+    // Assert the active writer, not the idle foreign peer, is alive before Stop.
+    {"id":"writer-live","kind":"verify","handler":"ObserveQueueWriter","request":{}},
+    {"id":"check-writer-live","kind":"verify","handler":"Verify","request":{"actual":"{{steps.writer-live.response}}","expected":{"gone":false,"pid":{"$not_empty":true}}}},
     {"id":"stop-scope","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/tasks/{task}/stop-scope","task":"{{steps.create.response.body.task_id}}"}},
     {"id":"stop-scope-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop-scope.response}}","expected":{"status":200,"body":{"available":true}},"mode":"partial"}},
     {"id":"stop","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/stops","body":{"operation_id":"stop","task_id":"{{steps.create.response.body.task_id}}","scope_token":"{{steps.stop-scope.response.body.scope_token}}"},"headers":{"Content-Type":"application/json"}}},
     {"id":"stop-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.stop.response}}","expected":{"status":202},"mode":"partial"}},
     {"id":"released","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"released","stopping":false,"outcome":"stopped"}}}}},
+    // Assert the same writer has exited before reopening.
+    {"id":"writer-exited","kind":"verify","handler":"ObserveQueueWriter","request":{}},
+    {"id":"check-writer-exited","kind":"verify","handler":"Verify","request":{"actual":"{{steps.writer-exited.response}}","expected":{"gone":true,"pid":"{{steps.writer-live.response.pid}}"}}},
     {"id":"open","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/tasks/{task}/open","task":"{{steps.create.response.body.task_id}}","body":{"operation_id":"open"},"headers":{"Content-Type":"application/json"}}},
     {"id":"open-status","kind":"verify","handler":"Verify","request":{"actual":"{{steps.open.response}}","expected":{"status":202},"mode":"partial"}},
     {"id":"reopened","kind":"verify","handler":"WaitForWebState","request":{"stream":"fleet","request":{"method":"GET","path":"/api/v1/web/tasks/{task}","task":"{{steps.create.response.body.task_id}}"},"expected":{"status":200,"body":{"chat":{"status":"ready","epoch":"{{steps.open.response.body.epoch}}"}}}}}

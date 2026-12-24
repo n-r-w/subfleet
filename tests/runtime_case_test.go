@@ -207,6 +207,11 @@ func queueWrites(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return pi.QueueWrites(h.dir)
 }
 
+// observeQueueWriter checks the last Pi peer to receive a prompt in this case.
+func observeQueueWriter(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
+	return pi.ObserveQueueWriter(h.dir)
+}
+
 // preparePi supplies the embedded RPC script to the Pi fixture.
 func preparePi(_ context.Context, h *runtimeCase, _ struct{}) (any, error) {
 	return nil, h.pi.Install(piFixture)

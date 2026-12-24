@@ -35,6 +35,19 @@ orchestrator:
 	return map[string]string{"cwd": dir}, harness.WriteConfig(dir, fmt.Sprintf(config, dir, client))
 }
 
+// queueWriterPIDFile belongs to the peer that last received a Workbench prompt.
+const queueWriterPIDFile = "queue-writer.pid"
+
+// ObserveQueueWriter checks the PID of the last peer that received a Workbench prompt.
+func ObserveQueueWriter(dir string) (any, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, queueWriterPIDFile))
+	if err != nil {
+		return nil, err
+	}
+	gone, err := harness.ProcessesGone(string(raw))
+	return map[string]any{"pid": string(raw), "gone": gone}, err
+}
+
 // QueueWrites reads the ordered wire observations from the external peer.
 func QueueWrites(dir string) (any, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "writes.json"))

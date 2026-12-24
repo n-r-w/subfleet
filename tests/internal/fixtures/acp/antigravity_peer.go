@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
 
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/framing"
 	"github.com/n-r-w/subfleet/internal/infra/driver/acp/submission"
@@ -76,7 +77,8 @@ func RunAntigravityPeer(t *testing.T) {
 	steerCh := make(chan agyPromptReq, 2)
 	var activePromptMu sync.Mutex
 	activePrompt := false
-	openAttempts, resumeAttempts, prompts := 0, 0, 0
+	openAttempts, resumeAttempts := 0, 0
+	placeholderPending := false
 	var bridge *mcp.ClientSession
 	workbench := agyWorkbench{
 		proof:    "",
@@ -144,6 +146,7 @@ func RunAntigravityPeer(t *testing.T) {
 				sendAgySession(send, env.ID, agyIncompleteSessionID, agyConfigOptions(scenario)[1:])
 				continue
 			}
+			placeholderPending = scenario == agyPlaceholderRecovers && openAttempts == 1
 			handleAgySessionNew(send, env.ID, env.Params, agyConfigOptions(scenario))
 			if (scenario == agyManagedToolScenario || scenario == agyManagedStopResume) && bridge == nil {
 				bridge = connectAgyBridge(t, env.Params)
@@ -162,6 +165,15 @@ func RunAntigravityPeer(t *testing.T) {
 			if scenario == agyResumeCatalogDown || (scenario == agyResumeCatalogRecovers && resumeAttempts == 1) {
 				options = options[1:]
 			}
+			placeholderPending = false
+			if scenario == agyPlaceholderRecovers {
+				var params struct {
+					SessionID string `json:"sessionId"`
+				}
+				require.NoError(t, json.Unmarshal(env.Params, &params))
+				require.NotEmpty(t, params.SessionID)
+				recordLine(metaFile, params.SessionID)
+			}
 			handleAgySessionResume(send, env.ID, env.Params, options)
 			if scenario == agyManagedStopResume && bridge == nil {
 				bridge = connectAgyBridge(t, env.Params)
@@ -177,12 +189,12 @@ func RunAntigravityPeer(t *testing.T) {
 				workbench.prompt(t, send, env)
 				continue
 			}
-			prompts++
 			req := agyPromptReq{
-				id:     env.ID,
-				params: env.Params,
-				first:  prompts == 1,
+				id:          env.ID,
+				params:      env.Params,
+				placeholder: placeholderPending,
 			}
+			placeholderPending = false
 			activePromptMu.Lock()
 			if activePrompt && scenario == "steer" {
 				activePromptMu.Unlock()
@@ -220,8 +232,8 @@ type agyPromptReq struct {
 	id jsontext.Value
 	// params holds the raw session/prompt parameters from the daemon.
 	params jsontext.Value
-	// first distinguishes the initial session/prompt on this peer from subsequent submissions.
-	first bool
+	// placeholder marks the first prompt of a newly created session, never a resumed session.
+	placeholder bool
 }
 
 // handleAgyInitialize checks headless clientCapabilities and advertises Antigravity systemPrompt.append.
@@ -392,7 +404,7 @@ func handleAgyPrompt(
 		sendEndTurn(send, req.id, submission.StopReasonEndTurn)
 	case agyPlaceholderRecovers:
 		text := agyPlaceholderAnswer
-		if req.first {
+		if req.placeholder {
 			text = agyPlaceholderNotice
 		}
 		sendAgyChunk(send, agySessionID, agyAssistantChunk, text)

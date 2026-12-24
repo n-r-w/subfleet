@@ -6,6 +6,8 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -88,6 +90,59 @@ func (h *Fixture) ObserveManagedProcess(_ context.Context, _ struct{}) (any, err
 	return map[string]bool{"gone": gone}, err
 }
 
+// managedWireFile records requests received by the opted-in lifecycle peer.
+const managedWireFile = "managed-codex-wire.jsonl"
+
+// ObserveManagedWire returns the ordered native requests recorded by the lifecycle peer.
+func (h *Fixture) ObserveManagedWire(_ context.Context, _ struct{}) (any, error) {
+	raw, err := os.ReadFile(filepath.Join(h.dir, managedWireFile))
+	if err != nil {
+		return nil, err
+	}
+	var events []jsontext.Value
+	for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
+		if line != "" {
+			events = append(events, jsontext.Value(line))
+		}
+	}
+	return map[string]any{"requests": events}, nil
+}
+
+// recordManagedWire appends one complete request observation before acknowledging it.
+func recordManagedWire(t *testing.T, home string, observation any) {
+	t.Helper()
+	raw, err := json.Marshal(observation)
+	require.NoError(t, err)
+	f, err := os.OpenFile(filepath.Join(home, managedWireFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = f.Write(append(raw, '\n'))
+	require.NoError(t, errors.Join(err, f.Close()))
+}
+
+// managedInput records the wire text and ordered digests of the decoded data URLs.
+func managedInput(t *testing.T, method string, p map[string]any) map[string]any {
+	t.Helper()
+	const imageKind, textKind = "image", "text"
+	images := []harness.ImageDigest{}
+	var texts []string
+	for _, raw := range p["input"].([]any) {
+		part := raw.(map[string]any)
+		switch part["type"] {
+		case textKind:
+			texts = append(texts, part["text"].(string))
+		case imageKind:
+			const prefix, separator = "data:", ";base64,"
+			dataURL, hasPrefix := strings.CutPrefix(part["url"].(string), prefix)
+			mediaType, encoded, hasSeparator := strings.Cut(dataURL, separator)
+			require.True(t, hasPrefix && hasSeparator, "image input did not contain a base64 data URL")
+			data, err := base64.StdEncoding.DecodeString(encoded)
+			require.NoError(t, err)
+			images = append(images, harness.DigestImage(mediaType, data))
+		}
+	}
+	return map[string]any{"method": method, "text": strings.Join(texts, "\n"), "images": images}
+}
+
 // RunManagedPeer replays a managed item lifecycle selected by the submitted prompt.
 func RunManagedPeer(t *testing.T) {
 	t.Helper()
@@ -109,6 +164,10 @@ func RunManagedPeer(t *testing.T) {
 	var client *mcp.ClientSession
 	scanner := bufio.NewScanner(os.Stdin)
 	thread := managedNativeThread
+	home := os.Getenv("CODEX_HOME")
+	_, traceErr := os.Stat(filepath.Join(home, managedLifecycleFile))
+	trace := traceErr == nil
+	require.True(t, trace || errors.Is(traceErr, os.ErrNotExist), "inspect lifecycle marker: %v", traceErr)
 	var turn, prompt, answer string
 	turns := 0
 	// Act on each ordered request using the actual bound tool inventory.
@@ -128,6 +187,10 @@ func RunManagedPeer(t *testing.T) {
 		case "config/read":
 			reply(map[string]any{"config": config})
 		case framing.ThreadStart, framing.ThreadResume:
+			if trace {
+				requested, _ := p[framing.NativeThreadKey].(string)
+				recordManagedWire(t, home, map[string]string{"method": req.Method, "thread_id": requested})
+			}
 			if req.Method == framing.ThreadResume {
 				thread = p[framing.NativeThreadKey].(string)
 				if rejectManagedResume(t, thread) {
@@ -171,6 +234,9 @@ func RunManagedPeer(t *testing.T) {
 				"serverInfo": client.InitializeResult().ServerInfo, "tools": tools,
 			}}})
 		case framing.TurnStart:
+			if trace {
+				recordManagedWire(t, home, managedInput(t, req.Method, p))
+			}
 			turns++
 			const turnID = "turn-%d"
 			turn = fmt.Sprintf(turnID, turns)
@@ -189,6 +255,9 @@ func RunManagedPeer(t *testing.T) {
 				managedAnswer(t, thread, turn, prompt)
 			}
 		case framing.TurnSteer:
+			if trace {
+				recordManagedWire(t, home, managedInput(t, req.Method, p))
+			}
 			require.Equal(t, turn, p["expectedTurnId"])
 			reply(map[string]string{"turnId": turn})
 			managedUserItem(t, thread, turn, p)

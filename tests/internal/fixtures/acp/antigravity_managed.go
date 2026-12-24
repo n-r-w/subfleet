@@ -147,15 +147,14 @@ func (w *agyWorkbench) prompt(t *testing.T, send func(any), req framing.Envelope
 	}
 	require.NoError(t, json.Unmarshal(req.Params, &params))
 	var text string
-	images := 0
+	images := []harness.ImageDigest{}
 	for _, block := range params.Prompt {
 		switch block.Type {
 		case "text":
 			text = harness.Task(block.Text)
 		case "image":
-			require.Equal(t, "image/png", block.MIME)
 			require.NotEmpty(t, block.Data)
-			images++
+			images = append(images, harness.DigestImage(block.MIME, block.Data))
 		}
 	}
 	if len(w.active) != 0 {
@@ -170,8 +169,13 @@ func (w *agyWorkbench) prompt(t *testing.T, send func(any), req framing.Envelope
 	switch text {
 	case agyWorkbenchImage, agyWorkbenchHold:
 		w.active = req.ID.Clone()
-		const imageAnswer = "images: %d"
-		sendAgyChunk(send, agySessionID, agyAssistantChunk, fmt.Sprintf(imageAnswer, images))
+		const imageAnswer, imageTrace = "images: %d", "image-digests:"
+		if text == agyWorkbenchImage {
+			raw, err := json.Marshal(images)
+			require.NoError(t, err)
+			recordLine(metaFile, imageTrace+string(raw))
+		}
+		sendAgyChunk(send, agySessionID, agyAssistantChunk, fmt.Sprintf(imageAnswer, len(images)))
 	case agyWorkbenchQueued:
 		require.True(t, w.resumed, "queued follow-up did not use a resumed peer")
 		const resumedAnswer = "resumed peer completed queued follow-up"

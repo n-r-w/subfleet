@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A managed RPC peer with separate raw and encoded budgets and a gated first reply.
 import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {existsSync, readFileSync, writeFileSync, watch} from 'node:fs';
 import {createInterface} from 'node:readline';
 
@@ -113,12 +114,21 @@ for await (const input of createInterface({input:process.stdin})) {
       line({type:'message_start',message:{role:'user',content:[{type:'text',text},...req.images]}});
       break;
     }
-    case 'prompt':
+    case 'prompt': {
       // Persist the native session header for a later content-free or direct reopen.
       if (!resumed && !writes.length) writeFileSync('history', JSON.stringify({
         type:'session',id:sessionId,cwd:process.cwd(),timestamp:new Date().toISOString()
       }));
-      writes.push({text:req.message,images:req.images?.length??0});
+      const write = {text:req.message,images:req.images?.length??0};
+      if (attachments) {
+        write.image_digests = (req.images ?? []).map(image => ({
+          media_type:image.mimeType,
+          sha256_digest:createHash('sha256').update(Buffer.from(image.data,'base64')).digest('hex')
+        }));
+        // A ready foreign peer must not overwrite the PID of the peer receiving prompts.
+        writeFileSync('queue-writer.pid',String(process.pid));
+      }
+      writes.push(write);
       writeFileSync('writes.json',JSON.stringify(writes));
       if (req.message === '/fixture') {
         reply({disposition:'handled'});
@@ -144,6 +154,7 @@ for await (const input of createInterface({input:process.stdin})) {
       }
       if (attachments && req.message === 'edited' || writes.length > 1 && writes[0].text.startsWith('/skill:')) settle();
       break;
+    }
     case 'clear_queue': reply({steering:[],followUp:[]}); break;
     case 'abort': line({type:'agent_settled',aborted:true}); reply(); break;
     default: throw Error(req.type);
