@@ -4,11 +4,12 @@ import { Link } from 'react-router';
 import { buildFileContentUrl, WebFileApiError } from '../../api/client';
 import type { WebFileErrorCode, WebFileResponse } from '../../api/types';
 import { renderSafeMarkdown } from '../../markdown/render';
+import type { FileTarget } from '../../state/sourceFiles';
 import { useAvailableFiles } from '../../state/useAvailableFiles';
 import { CodeViewer } from './CodeViewer';
 import { Download, formatSize, type PreviewMode } from './FileViewerHeader';
 import { HtmlPreviewFrame } from './HtmlPreview';
-import { type FileTarget, isPlainClick, parseFileViewerRoute } from './linkText';
+import { isPlainClick, parseFileViewerRoute } from './linkText';
 
 const errorTitles: Record<WebFileErrorCode | 'unreachable', string> = {
   grant_invalid: 'Expired or invalid file link',

@@ -1,8 +1,8 @@
 import { singleLine } from '../../utils/format';
-import { DisclosureSummary } from '../Disclosure';
-import { EntityIcon } from '../EntityIcon';
-import { OperationTiming } from '../Timing';
 import { BoundedPayloadBlock } from '../ui/BoundedPayloadBlock';
+import { DisclosureSummary } from '../ui/Disclosure';
+import { EntityIcon } from '../ui/EntityIcon';
+import { OperationTiming } from '../ui/Timing';
 
 // Diagnostics in each stream preserve the full message behind a compact system row.
 export function DiagnosticRow({

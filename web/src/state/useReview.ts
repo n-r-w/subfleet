@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router';
-import type { FileRequest, FileTarget } from '../components/fileviewer/linkText';
+import type { FileRequest, FileTarget } from './sourceFiles';
 
 export function taskPath(id: string) {
   return `/tasks/${encodeURIComponent(id)}`;

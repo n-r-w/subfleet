@@ -1,23 +1,8 @@
 import type { ReactNode } from 'react';
 import { buildFileViewerRoute } from '../../api/client';
 import type { TranscriptFileLink } from '../../api/types';
-import type { FileSource } from '../../state/sourceFiles';
+import type { FileRequest, FileSource, FileTarget, OpenFile } from '../../state/sourceFiles';
 import { promptFileTokens } from '../../utils/fileTokens';
-
-export interface FileTarget {
-  rawTarget?: string;
-  token: string;
-  lineStart?: number;
-  lineEnd?: number;
-}
-
-// A clicked file target keeps its source separately from the transient grant.
-export interface FileRequest extends FileTarget {
-  /** Original location and raw spelling required to resolve the target again. */
-  sourceRef: FileSource & { rawTarget: string };
-}
-
-export type OpenFile = (request: FileRequest) => void;
 
 export function parseFileViewerRoute(href: string): FileTarget | undefined {
   const match = /^\/files\/([^/#?]+)(?:#L([1-9]\d*)(?:(?:[-–—]|%E2%80%9[34])L([1-9]\d*))?)?$/.exec(

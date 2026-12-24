@@ -17,6 +17,27 @@ export type FileSource = (
   | { kind: 'task'; cursor: number; item: string }
 ) & { argKey?: string };
 
+// A file-viewer destination uses a grant token and may select a line range.
+export interface FileTarget {
+  /** Raw destination as written in the source, when known. */
+  rawTarget?: string;
+  /** Grant token for the destination file. */
+  token: string;
+  /** First selected line, when present. */
+  lineStart?: number;
+  /** Last selected line of a range, when present. */
+  lineEnd?: number;
+}
+
+// A clicked file target keeps its source separately from the transient grant.
+export interface FileRequest extends FileTarget {
+  /** Original location and raw spelling required to resolve the target again. */
+  sourceRef: FileSource & { rawTarget: string };
+}
+
+// Opens a file using the clicked target and its source reference.
+export type OpenFile = (request: FileRequest) => void;
+
 // A grant owner is scoped to one task or session, not to the selected viewport.
 export type FileOrigin = {
   /** ID of the owning task or session. */

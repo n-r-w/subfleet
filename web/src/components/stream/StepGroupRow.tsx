@@ -1,8 +1,8 @@
 import type { Step } from '../../state/stepGroups';
 import { singleLine } from '../../utils/format';
 import { formatDuration, formatFullDateTime, formatTime } from '../../utils/time';
-import { Chevron } from '../Disclosure';
-import { EntityIcon } from '../EntityIcon';
+import { Chevron } from '../ui/Disclosure';
+import { EntityIcon } from '../ui/EntityIcon';
 import './StepGroupRow.css';
 
 // Accessible name of the group icon when it carries a running badge.

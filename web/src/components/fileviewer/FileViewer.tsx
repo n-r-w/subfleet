@@ -3,9 +3,9 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { buildFileContentUrl, fetchWebFile, WebFileApiError } from '../../api/client';
 import type { WebFileResponse } from '../../api/types';
+import type { FileTarget } from '../../state/sourceFiles';
 import { FileViewerBody } from './FileViewerBody';
 import { FileViewerHeader, type PreviewMode, startNativeDownload } from './FileViewerHeader';
-import type { FileTarget } from './linkText';
 
 interface ViewerProps extends FileTarget {
   positions: Map<string, number>;

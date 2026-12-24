@@ -4,7 +4,7 @@ import { lazy, Suspense, useState } from 'react';
 import { fetchWebFile, WebFileApiError } from '../../api/client';
 import { cachedFileGrant, type FileOrigin, renewFileGrant } from '../../state/sourceFiles';
 import type { Review } from '../../state/useReview';
-import { ChunkErrorBoundary, ChunkLoading } from '../ChunkErrorBoundary';
+import { ChunkErrorBoundary, ChunkLoading } from '../ui/ChunkErrorBoundary';
 import { ViewHeader } from '../ui/ViewHeader';
 
 // Defer viewer code until the open drawer has a resolved file grant.

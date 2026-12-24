@@ -23,8 +23,8 @@ import {
 import { transcriptHistory } from '../test/transcript';
 import { MeasuredStream } from '../test/virtual';
 import { formatFullDateTime } from '../utils/time';
-import { FeedbackProvider } from './FeedbackProvider';
-import { MonitorShell } from './MonitorShell';
+import { MonitorShell } from './shell/MonitorShell';
+import { FeedbackProvider } from './ui/FeedbackProvider';
 
 const SAMPLE_SESSIONS: WebSessionSummary[] = [
   {

@@ -1,0 +1,177 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { WebSessionDetail } from '../../api/types';
+import { formatFullDateTime } from '../../utils/time';
+import { SessionHeader } from './SessionHeader';
+
+function makeDetail(overrides: Partial<WebSessionDetail> = {}): WebSessionDetail {
+  return {
+    transcript_cursor: 0,
+    id: 'sf-196',
+    local_id: 'sf-1',
+    orchestrator_id: 'orch-184',
+    root_orchestrator_id: 'orch-170',
+    parent_session_id: 'sf-179',
+    agent: 'analyst',
+    initiator: 'coder',
+    cwd: '/home/user/subfleet-go',
+    physical_cwd: '/home/user/subfleet-go',
+    status: 'suspended',
+    outcome: 'completed',
+    description: 'Compact header verification',
+    waiting: false,
+    has_write_fault: false,
+    created_at: '2026-12-17T13:09:06Z',
+    updated_at: '2026-12-17T13:38:06Z',
+    latest_activity_at: '2026-12-17T13:19:55Z',
+    last_turn_at: '2026-12-17T13:19:55Z',
+    backend: 'antigravity',
+    driver: 'acp',
+    model: 'gemini-4-neon-xhigh',
+    thinking: 'high',
+    last_event_seq: 12,
+    has_runtime: false,
+    ...overrides,
+  };
+}
+
+describe('SessionHeader compact layout', () => {
+  // A settled or resumed subagent reflects baseline state on its icon and shows only non-baseline text qualifiers.
+  it.each([
+    ['completed', 'succeeded'],
+    ['failed', 'failed'],
+    ['stopped', 'stopped'],
+  ] as const)(
+    'reflects %s on the icon without idle clutter and prioritizes a resumed turn',
+    (outcome, expectedState) => {
+      // Arrange a settled session.
+      const { container, rerender } = render(
+        <SessionHeader session={makeDetail({ status: 'idle', outcome })} />,
+      );
+      // Assert icon state reflects outcome and baseline text tags are omitted.
+      const icon = () => container.querySelector('svg[data-entity="subagent"]');
+      const metadata = screen.getByText('analyst').closest('.sf-detail-meta-strip') as HTMLElement;
+      expect(icon()).toHaveAttribute('data-call-state', expectedState);
+      expect(screen.queryByText(new RegExp(`^${outcome}(?:\\s+by.*)?$`, 'i'))).toBeNull();
+      expect(screen.queryByText('idle')).toBeNull();
+      expect(metadata).toContainElement(screen.getByText('analyst'));
+      // Act by resuming the session while waiting on a child subagent.
+      rerender(
+        <SessionHeader session={makeDetail({ status: 'running', outcome, waiting: true })} />,
+      );
+      // Assert running status switches icon to pending and omits both prior outcome and Waiting tags.
+      expect(icon()).toHaveAttribute('data-call-state', 'pending');
+      expect(icon()).toHaveAttribute('aria-label', 'Subagent: running');
+      expect(screen.queryByText('running')).toBeNull();
+      expect(screen.queryByText('Waiting')).toBeNull();
+      expect(screen.queryByText(outcome)).toBeNull();
+      // Act by returning to idle with no outcome.
+      rerender(<SessionHeader session={makeDetail({ status: 'idle', outcome: undefined })} />);
+      // Assert clean base icon without idle text clutter.
+      expect(icon()).toHaveAttribute('data-call-state', 'succeeded');
+      expect(screen.queryByText('idle')).toBeNull();
+    },
+  );
+  // Verifies compact header shows only creation time and duration, omits removed fields, and links Parent.
+  it('shows only creation time and duration and lets the user navigate to Parent', () => {
+    // Arrange session detail with parent session and selection callback.
+    const onSelectSession = vi.fn();
+    render(
+      <SessionHeader
+        homePath="/home/user"
+        session={makeDetail({ initiator: 'coder' })}
+        parentAgent="coder"
+        parentDescription="Review the changes and verify the state of all open issues"
+        onSelectSession={onSelectSession}
+      />,
+    );
+    expect(screen.getByText('Compact header verification', { selector: 'strong' })).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/sf-|orch-|Initiator|Orchestrator/);
+
+    // Assert compact dates and metadata chips are shown without removed noisy fields.
+    const facts = document.querySelector('.sf-detail-facts');
+    const stamp = facts?.querySelector('time');
+    const createdAt = makeDetail().created_at;
+    expect(stamp).toHaveAttribute('datetime', createdAt);
+    expect(stamp).toHaveAttribute('title', formatFullDateTime(createdAt));
+    expect(facts).toHaveTextContent(
+      /antigravity · gemini-4-neon-xhigh · high · ~\/subfleet-go · Dec 17, \d{2}:\d{2}, 10m/,
+    );
+    expect(screen.queryByText(/^(Backend|Model|Dir|Created|Duration|Parent)$/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'coder' })).toHaveAttribute(
+      'title',
+      'Review the changes and verify the state of all open issues',
+    );
+    expect(facts).not.toHaveTextContent('coder');
+    expect(screen.queryByText('suspended')).toBeNull();
+    expect(screen.getByTitle('/home/user/subfleet-go')).toHaveTextContent('· ~/subfleet-go');
+    expect(screen.queryByText(/Local ID/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Updated:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Last turn:/i)).not.toBeInTheDocument();
+    expect(facts).toHaveTextContent('antigravity · gemini-4-neon-xhigh · high');
+
+    // Act click the Parent session link.
+    fireEvent.click(screen.getByRole('button', { name: 'coder' }));
+
+    // Assert parent session selection callback fired.
+    expect(onSelectSession).toHaveBeenCalledWith('sf-179');
+  });
+
+  // Pending durations tick until the session becomes inactive.
+  it('ticks only while active and freezes at the final activity', () => {
+    // Arrange a live session and a controlled wall clock.
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-17T13:09:10Z'));
+      const { rerender } = render(<SessionHeader session={makeDetail({ status: 'running' })} />);
+      const duration = () => document.querySelector('.sf-detail-facts');
+      // Assert the initial duration.
+      expect(duration()).toHaveTextContent('4s');
+      // Act by advancing time and assert the live display.
+      act(() => vi.advanceTimersByTime(1000));
+      expect(duration()).toHaveTextContent('5s');
+      // Act by settling the session and assert time no longer changes the duration.
+      rerender(<SessionHeader session={makeDetail()} />);
+      act(() => vi.advanceTimersByTime(60000));
+      expect(duration()).toHaveTextContent('10m');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('shows workflow progress only while the session is active', () => {
+    const activeWorkflow = {
+      run_id: 'wf-1',
+      workflow_id: 'subagent-arch-assessment',
+      revision: 1,
+      stage_id: 'business_model',
+      stage_summary: 'Build independent domain model',
+      status: 'active',
+      cwd: '/work',
+      physical_cwd: '/work',
+    } as const;
+    const { rerender } = render(
+      <SessionHeader session={makeDetail({ status: 'running' })} activeWorkflow={activeWorkflow} />,
+    );
+
+    // Assert active workflow tag shows composite workflow ID and stage ID with stage summary tooltip.
+    expect(document.querySelector('[data-entity="subagent"]')).toBeVisible();
+    expect(document.querySelector('[data-entity="workflow"]')).toBeVisible();
+    const wfBadge = screen.getByTitle(
+      'Workflow subagent-arch-assessment · stage business_model: Build independent domain model',
+    );
+    expect(wfBadge).toHaveTextContent('subagent-arch-assessment · business_model');
+    expect(wfBadge.querySelector('.sf-wf-label-prefix')).toHaveTextContent(
+      'subagent-arch-assessment',
+    );
+    expect(wfBadge.querySelector('.sf-wf-label-detail')).toHaveTextContent('business_model');
+
+    // A suspended session can still have an active workflow.
+    rerender(<SessionHeader session={makeDetail()} activeWorkflow={activeWorkflow} />);
+
+    expect(document.querySelector('.sf-detail-workflow-tag')).toBeNull();
+
+    // A resumed session without a workflow also has no stage badge.
+    rerender(<SessionHeader session={makeDetail({ status: 'running' })} />);
+    expect(document.querySelector('.sf-detail-workflow-tag')).toBeNull();
+  });
+});

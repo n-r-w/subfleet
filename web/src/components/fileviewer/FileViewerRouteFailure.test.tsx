@@ -7,7 +7,7 @@ vi.mock('./FileViewerPage', () => ({
     throw new Error('viewer unavailable');
   },
 }));
-vi.mock('../MonitorShell', () => ({ MonitorShell: () => <main>Workbench</main> }));
+vi.mock('../shell/MonitorShell', () => ({ MonitorShell: () => <main>Workbench</main> }));
 
 afterEach(() => window.history.replaceState({}, '', '/'));
 

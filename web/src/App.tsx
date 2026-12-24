@@ -2,10 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { theme as antdTheme, ConfigProvider } from 'antd';
 import { lazy, Suspense, useMemo } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
-import { ChunkErrorBoundary, ChunkLoading } from './components/ChunkErrorBoundary';
-import { FeedbackProvider } from './components/FeedbackProvider';
 import { FileViewerReturn } from './components/fileviewer/FileViewerReturn';
-import { MonitorShell } from './components/MonitorShell';
+import { MonitorShell } from './components/shell/MonitorShell';
+import { ChunkErrorBoundary, ChunkLoading } from './components/ui/ChunkErrorBoundary';
+import { FeedbackProvider } from './components/ui/FeedbackProvider';
 import { useThemeMode } from './state/theme';
 
 const SYSTEM_FONT_STACK =

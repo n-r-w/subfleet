@@ -1,0 +1,406 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { App as AntApp, Button } from 'antd';
+import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import {
+  ApiError,
+  archiveProject,
+  archiveTask,
+  deleteProject,
+  deleteTask,
+  emptyArchive,
+  fetchProjectSummary,
+  restoreProject,
+  restoreTask,
+} from '../../api/client';
+import type {
+  ActiveWorkConflict,
+  ProjectDeleteScope,
+  ProjectSummary,
+  TaskCard,
+} from '../../api/types';
+import { taskPath } from '../../state/useReview';
+import type { useChatList } from './useChatList';
+
+// The project shape shared by sidebar rows and authoritative project summaries.
+export type LifecycleProject = TaskCard['project'];
+
+// Work counts shared by the authoritative preview and the conflict response.
+type WorkCounts = Omit<ActiveWorkConflict, 'error'>;
+
+// What a confirmation authorizes and what its preview can say about the scope.
+type LifecycleConfirmation =
+  | { kind: 'archiveTask' | 'deleteTask'; task: TaskCard; counts?: WorkCounts }
+  | {
+      kind: 'archiveProject' | 'deleteProject';
+      summary: ProjectSummary;
+      scope: ProjectDeleteScope;
+      counts: WorkCounts;
+    }
+  | { kind: 'empty'; count: number };
+
+// The shell's lifecycle controls, shared by menus that can unmount on refresh.
+export type TaskLifecycle = ReturnType<typeof useTaskLifecycle>;
+
+// A rendered sidebar and selection at the moment before mutation invalidation.
+export type SidebarView = {
+  /** Selected root task, including while inspecting a descendant. */
+  selected?: string;
+  /** Project of a selected task that may be filtered out or collapsed. */
+  project?: string;
+  /** Only rows actually rendered, in visual order. */
+  rows: TaskCard[];
+};
+
+// Prefer the closest surviving row in the same project, breaking ties forward.
+function neighbor(view: SidebarView, available: (id: string) => boolean) {
+  const index = view.rows.findIndex(({ id }) => id === view.selected);
+  const project = view.rows[index]?.project.key ?? view.project;
+  let nearest: TaskCard | undefined;
+  let sameProject: TaskCard | undefined;
+  for (let distance = index < 0 ? 1 : 0; distance <= view.rows.length; distance++) {
+    for (const candidate of [view.rows[index + distance], view.rows[index - distance]]) {
+      if (!candidate || candidate.id === view.selected || !available(candidate.id)) continue;
+      nearest ??= candidate;
+      if (candidate.project.key === project) sameProject ??= candidate;
+    }
+    if (sameProject) break;
+  }
+  return sameProject ?? nearest;
+}
+
+// A card signals activity, but its working status cannot distinguish chat execution from subagents.
+export function itemHasActiveWork(task: TaskCard) {
+  return !task.archived && (task.status === 'working' || task.waiting || task.active_count > 0);
+}
+
+// Exclusion conflicts can carry zero counters without requiring a stop.
+function hasWork(counts: WorkCounts) {
+  return (
+    counts.running_chats > 0 || counts.active_subagents > 0 || counts.external_active_sessions > 0
+  );
+}
+
+// A live conflict supersedes the earlier item or project preview.
+export function requiresStop(action: LifecycleConfirmation) {
+  if (action.kind === 'empty') return false;
+  if (action.counts) return hasWork(action.counts);
+  return 'task' in action && itemHasActiveWork(action.task);
+}
+
+// Owns lifecycle operation state and activation; storage and cache eviction stay at the shell.
+export function useTaskLifecycle({
+  chatList,
+  selected,
+  project,
+  archived,
+  dismiss,
+  reconcileDeleted,
+}: {
+  chatList: ReturnType<typeof useChatList>;
+  selected?: string;
+  project?: string;
+  archived?: boolean;
+  dismiss: () => void;
+  reconcileDeleted: (ids: string[], previous?: SidebarView) => void;
+}) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { notification: notice } = AntApp.useApp();
+  const [confirmation, setConfirmation] = useState<LifecycleConfirmation>();
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const view = useRef<SidebarView>({ rows: [] });
+  const latest = useRef({ chatList, reconcileDeleted, dismiss, locationKey: location.key });
+  const requestId = useRef(0);
+  const [request, setRequest] = useState<{
+    token: number;
+    task: string;
+    kind: 'focus' | 'rename';
+    from: string;
+  }>();
+  const requestMatches =
+    request && location.state?.lifecycleRequest === request.token && selected === request.task;
+  useEffect(() => {
+    if (request && location.key !== request.from && !requestMatches) setRequest(undefined);
+  }, [location.key, request, requestMatches]);
+
+  const sidebar = useRef<{
+    /** Last committed view of the selected root. */
+    view: SidebarView;
+    /** Active filter identity, distinct from list data refreshes. */
+    filters: typeof chatList.filters;
+    /** List pages before the latest render. */
+    pages: typeof chatList.list.data;
+    /** Last confirmed state for the selected root. */
+    archived?: boolean;
+    /** Visible order before a list refresh removed the selected row. */
+    beforeRemoval?: SidebarView;
+  }>(undefined);
+  const archiveRedirect = useRef<string>(undefined);
+  const pendingArchive = useRef<{
+    /** The navigation entry that was showing an active task. */
+    key: string;
+    /** Rows to rank before the active refresh changed their order or membership. */
+    before: SidebarView;
+  }>(undefined);
+  useLayoutEffect(() => {
+    const current = {
+      selected,
+      project,
+      rows: chatList.sections.flatMap(({ visible }) => visible),
+    };
+    view.current = current;
+    latest.current = { chatList, reconcileDeleted, dismiss, locationKey: location.key };
+    const previous = sidebar.current?.view.selected === selected ? sidebar.current : undefined;
+    const sameFilters = previous?.filters === chatList.filters;
+    const visible = current.rows.some(({ id }) => id === selected);
+    // The list can finish refreshing before the snapshot proves why the row vanished.
+    const beforeRemoval =
+      sameFilters && !visible
+        ? (previous.beforeRemoval ??
+          (previous.pages !== chatList.list.data &&
+          previous.view.rows.some(({ id }) => id === selected)
+            ? previous.view
+            : undefined))
+        : undefined;
+    sidebar.current = {
+      view: current,
+      filters: chatList.filters,
+      pages: chatList.list.data,
+      archived: archived ?? previous?.archived,
+      beforeRemoval,
+    };
+    if (archiveRedirect.current !== location.key) archiveRedirect.current = undefined;
+    if (pendingArchive.current?.key !== location.key || chatList.archived || archived === false)
+      pendingArchive.current = undefined;
+    if (
+      selected &&
+      !chatList.archived &&
+      !previous?.filters.archived &&
+      archived &&
+      previous?.archived === false &&
+      archiveRedirect.current !== location.key
+    ) {
+      pendingArchive.current = { key: location.key, before: beforeRemoval ?? previous.view };
+      // A detail-only notification can confirm the archive before a list refresh starts.
+      if (!chatList.list.isFetching && !beforeRemoval && previous.pages === chatList.list.data) {
+        void chatList.list.refetch({ cancelRefetch: false });
+        return;
+      }
+    }
+    const pending = pendingArchive.current;
+    if (!pending || chatList.list.isFetching || !selected) return;
+    pendingArchive.current = undefined;
+    // Rank from the old order, but use only rows actually visible in the settled active list.
+    const survivors = new Set(chatList.list.isSuccess ? current.rows.map(({ id }) => id) : []);
+    redirectArchived(pending.before, (id) => survivors.has(id));
+  });
+
+  function requestActivation(task: string, kind: 'focus' | 'rename') {
+    const token = ++requestId.current;
+    setRequest({ token, task, kind, from: latest.current.locationKey });
+    latest.current.dismiss();
+    void navigate(taskPath(task), { state: { lifecycleRequest: token } });
+  }
+
+  function clearRequest() {
+    setRequest((current) => (current === request ? undefined : current));
+  }
+
+  function refresh(ids: string[] = []) {
+    void client.invalidateQueries({ queryKey: ['tasks'] });
+    void client.invalidateQueries({ queryKey: ['outcomes'] });
+    for (const id of ids) void client.invalidateQueries({ queryKey: ['task', id] });
+  }
+
+  function redirectRemoved(ids: string[], previous = view.current) {
+    const removed = new Set(ids);
+    const current = view.current;
+    if (!current.selected || !removed.has(current.selected)) return;
+    redirectNeighbor(previous, (id) => !removed.has(id));
+  }
+
+  function redirectNeighbor(previous: SidebarView, available: (id: string) => boolean) {
+    const current = view.current;
+    const list = previous.selected === current.selected ? previous : current;
+    const next = neighbor(list, available);
+    void navigate(next ? taskPath(next.id) : '/', { replace: true });
+  }
+
+  function redirectArchived(previous: SidebarView, available: (id: string) => boolean) {
+    const key = latest.current.locationKey;
+    if (archiveRedirect.current === key) return;
+    archiveRedirect.current = key;
+    redirectNeighbor(previous, available);
+  }
+
+  async function restore(target: TaskCard | LifecycleProject, batch?: string[]) {
+    try {
+      const single = 'project' in target;
+      const result = await (single ? restoreTask(target.id) : restoreProject(target.key, batch));
+      const current = view.current.selected;
+      const id = current && result.task_ids.includes(current) ? current : result.task_ids[0];
+      if (id) {
+        latest.current.chatList.activeWorkspace(single ? target.project.key : target.key);
+        requestActivation(id, 'focus');
+      }
+      refresh(result.task_ids);
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  function report(error: unknown) {
+    notice.error({
+      title: 'Could not update lifecycle',
+      description: String(error instanceof Error ? error.message : error),
+    });
+  }
+
+  function undo(target: TaskCard | LifecycleProject, ids: string[]) {
+    if (!ids.length) return;
+    const key = `archive-${++requestId.current}`;
+    const title = 'project' in target ? target.title : target.name;
+    const label = `Archived “${title}”`;
+    notice.success({
+      key,
+      title: createElement('span', { className: 'sf-notice-title-clamp', title: label }, label),
+      duration: 8,
+      actions: createElement(
+        Button,
+        {
+          size: 'small',
+          onClick: () => {
+            notice.destroy(key);
+            void restore(target, ids);
+          },
+        },
+        'Undo',
+      ),
+    });
+  }
+
+  function reportMutationFailure(error: unknown) {
+    setConfirmation(undefined);
+    report(error);
+    // Stopping can have completed before a later step failed.
+    refresh();
+  }
+
+  async function run(action: LifecycleConfirmation, stopActive: boolean) {
+    if (busyRef.current) return;
+    const previous = view.current;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      switch (action.kind) {
+        case 'archiveTask':
+        case 'archiveProject': {
+          const single = 'task' in action;
+          const result = await (single
+            ? archiveTask(action.task.id, stopActive)
+            : archiveProject(action.summary.project.key, stopActive));
+          const removed = new Set(result.task_ids);
+          const current = view.current.selected;
+          if (current && removed.has(current)) redirectArchived(previous, (id) => !removed.has(id));
+          refresh(result.task_ids);
+          if (!stopActive) undo(single ? action.task : action.summary.project, result.task_ids);
+          break;
+        }
+        case 'deleteTask':
+        case 'deleteProject':
+        case 'empty': {
+          const result = await (action.kind === 'deleteTask'
+            ? deleteTask(action.task.id, stopActive)
+            : action.kind === 'deleteProject'
+              ? deleteProject(action.summary.project.key, action.scope, stopActive)
+              : emptyArchive());
+          latest.current.reconcileDeleted(result.deleted_ids, previous);
+          break;
+        }
+      }
+      setConfirmation(undefined);
+    } catch (error) {
+      const counts = error instanceof ApiError ? error.activeWork : undefined;
+      if (action.kind !== 'empty' && counts && hasWork(counts) && !stopActive) {
+        try {
+          // A project retry may act on a different set of histories than the initial preview.
+          if ('summary' in action) {
+            const summary = await fetchProjectSummary(action.summary.project.key);
+            setConfirmation({
+              ...action,
+              summary,
+              counts: {
+                ...(hasWork(summary) ? summary : counts),
+                // Preserve both the original stop requirement and any external CLI warning.
+                external_active_sessions:
+                  summary.external_active_sessions || counts.external_active_sessions,
+              },
+            });
+          } else setConfirmation({ ...action, counts });
+          return;
+        } catch (summaryError) {
+          reportMutationFailure(summaryError);
+          return;
+        }
+      }
+      reportMutationFailure(error);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function item(kind: 'archiveTask' | 'deleteTask', task: TaskCard) {
+    const action = { kind, task } as const;
+    if (requiresStop(action)) setConfirmation(action);
+    else await run(action, false);
+  }
+
+  async function projectAction(
+    kind: 'archiveProject' | 'deleteProject',
+    project: LifecycleProject,
+    scope: ProjectDeleteScope = 'all',
+  ) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    let summary: ProjectSummary;
+    try {
+      summary = await fetchProjectSummary(project.key);
+    } catch (error) {
+      report(error);
+      return;
+    } finally {
+      busyRef.current = false;
+    }
+    const counts =
+      scope === 'all'
+        ? summary
+        : { running_chats: 0, active_subagents: 0, external_active_sessions: 0 };
+    const action = { kind, summary, scope, counts } as const;
+    if (kind === 'archiveProject' && !requiresStop(action)) await run(action, false);
+    else setConfirmation(action);
+  }
+
+  return {
+    confirmation,
+    busy,
+    item,
+    projectAction,
+    restore,
+    redirectRemoved,
+    refresh,
+    focus: requestMatches && request.kind === 'focus' ? clearRequest : undefined,
+    rename: requestMatches && request.kind === 'rename' ? clearRequest : undefined,
+    requestRename: (id: string) => requestActivation(id, 'rename'),
+    empty: (count: number) => setConfirmation({ kind: 'empty', count }),
+    cancel: () => {
+      if (!busyRef.current) setConfirmation(undefined);
+    },
+    confirm: () => {
+      if (confirmation) void run(confirmation, requiresStop(confirmation));
+    },
+  };
+}

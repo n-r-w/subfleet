@@ -1,0 +1,304 @@
+import { MoonOutlined, ReloadOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons';
+import { useMutation } from '@tanstack/react-query';
+import { Alert, Button, Popover, Tag } from 'antd';
+import { useEffect, useRef, useState } from 'react';
+import { ApiError } from '../../api/client';
+import type { ReloadResult } from '../../api/types';
+import type { ThemeMode } from '../../state/theme';
+import type { usePanels } from '../../state/usePanels';
+import type { StreamConnectionState } from '../../state/useWebStream';
+import type { Workbench } from '../../state/useWorkbench';
+import { IconButton } from '../ui/ViewHeader';
+
+// Utility actions and accessible theme hints.
+const reloadLabel = 'Reload config';
+const settingsLabel = 'Settings';
+const themeLabel = 'Toggle theme';
+
+// Feedback for the last explicit configuration reload.
+interface ReloadBannerState {
+  /** Severity presented by the alert. */
+  type: 'success' | 'warning' | 'error';
+  /** Short reload result. */
+  title: string;
+  /** Actionable detail when the result needs explanation. */
+  description?: string;
+}
+
+// Sidebar actions are owned by the responsive panel model.
+type Panel = ReturnType<typeof usePanels>['chats'];
+
+// A pane's outline and closed-only count show what is available off-screen.
+function SidebarToggle({
+  panel,
+  count,
+  failures = 0,
+  toggleRef,
+}: {
+  panel: Panel;
+  count: number;
+  failures?: number;
+  toggleRef?: React.Ref<HTMLButtonElement>;
+}) {
+  const left = panel.side === 'Chats';
+  const notice =
+    !panel.visible && count
+      ? ` · ${count} ${left ? 'new' : 'active'}${failures ? ` · ${failures} failure${failures === 1 ? '' : 's'}` : ''}`
+      : '';
+  return (
+    <IconButton
+      ref={toggleRef}
+      className="sf-sidebar-toggle"
+      aria-expanded={panel.visible}
+      icon={
+        <svg
+          aria-hidden="true"
+          width="17"
+          height="17"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        >
+          {panel.visible && (
+            <rect
+              x={left ? 2.4 : 12.6}
+              y="3.6"
+              width="5"
+              height="12.8"
+              rx="1.2"
+              fill="currentColor"
+              stroke="none"
+              opacity="0.85"
+            />
+          )}
+          <rect x="1.8" y="3" width="16.4" height="14" rx="2.2" />
+          <path d={left ? 'M7.4 3v14' : 'M12.6 3v14'} />
+        </svg>
+      }
+      label={panel.side + notice}
+      title={
+        (panel.visible ? 'Hide ' : 'Show ') + (left ? 'chats' : 'activity and changes') + notice
+      }
+      onClick={panel.toggle}
+    >
+      {!panel.visible && count > 0 && (
+        <b aria-hidden="true" data-state={failures ? 'failed' : left ? 'finished' : 'active'}>
+          {count}
+        </b>
+      )}
+    </IconButton>
+  );
+}
+
+// Opens the sending preference without leaving the toolbar.
+function SendingSettings({ sending: [mode, update] }: Pick<TopBarProps, 'sending'>) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function close(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      setOpen(false);
+      trigger.current?.focus();
+    }
+    window.addEventListener('keydown', close, true);
+    return () => window.removeEventListener('keydown', close, true);
+  }, [open]);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      trigger="click"
+      placement="bottomRight"
+      content={
+        <fieldset className="sf-sending">
+          <legend>Sending while working</legend>
+          {(['queue', 'steer'] as const).map((value) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="sending"
+                checked={mode === value}
+                onChange={() => update(value)}
+              />
+              {value === 'queue' ? 'Queue' : 'Steer'}
+            </label>
+          ))}
+          <small>Steer guides the current reply when supported. Otherwise, messages queue.</small>
+        </fieldset>
+      }
+    >
+      <IconButton
+        ref={trigger}
+        label={settingsLabel}
+        aria-expanded={open}
+        icon={<SettingOutlined />}
+      />
+    </Popover>
+  );
+}
+
+// Connection feedback, workspace navigation and global actions.
+export interface TopBarProps {
+  /** Live connection state controlling reconnect and reload availability. */
+  connectionState: StreamConnectionState;
+  /** Workspace side panes, absent on routes without docked navigation. */
+  navigation: {
+    /** Chat list visibility and toggle state. */
+    chats: Panel;
+    /** Inspector visibility and toggle state. */
+    activity: Panel;
+    /** Focus return target when dismissing the inspector. */
+    inspectorButton: React.Ref<HTMLButtonElement>;
+    /** Chats with unseen outcomes. */
+    unseen: number;
+    /** Failed sessions in the inspector. */
+    failures: number;
+    /** Active sessions in the inspector. */
+    active: number;
+  } | null;
+  /** Current submit operation, if any. */
+  sending: Workbench['sending'];
+  /** Active color theme. */
+  themeMode: ThemeMode;
+  /** Switches between light and dark themes. */
+  onToggleTheme: () => void;
+  /** Reloads the daemon configuration and supplies feedback. */
+  onReloadConfig: () => Promise<ReloadResult>;
+  /** Reopens the live connection. */
+  onReconnect: () => void;
+}
+
+// Keeps global controls and connection feedback in stable positions.
+export function TopBar({
+  connectionState,
+  navigation,
+  sending,
+  themeMode,
+  onToggleTheme,
+  onReloadConfig,
+  onReconnect,
+}: TopBarProps) {
+  const [reloadBanner, setReloadBanner] = useState<ReloadBannerState | null>(null);
+  const reloadInFlightRef = useRef(false);
+
+  const reloadMutation = useMutation({
+    mutationFn: onReloadConfig,
+    onSuccess: (result) => {
+      if (result.warning) {
+        setReloadBanner({
+          type: 'warning',
+          title: 'Configuration reloaded with warning',
+          description: result.warning,
+        });
+      } else {
+        setReloadBanner({
+          type: 'success',
+          title: 'Configuration reloaded.',
+        });
+      }
+    },
+    onError: (err) => {
+      const detail =
+        err instanceof ApiError
+          ? err.detail
+          : err instanceof Error
+            ? err.message
+            : 'Unknown reload error';
+      setReloadBanner({
+        type: 'error',
+        title: 'Configuration reload failed',
+        description: detail,
+      });
+    },
+    onSettled: () => {
+      reloadInFlightRef.current = false;
+    },
+  });
+
+  const handleReloadClick = () => {
+    if (reloadInFlightRef.current || reloadMutation.isPending) {
+      return;
+    }
+    reloadInFlightRef.current = true;
+    reloadMutation.mutate();
+  };
+
+  return (
+    <div className="sf-topbar-wrap">
+      <header className="sf-topbar">
+        <div className="sf-topbar-left">
+          <span className="sf-brand">
+            <img src="/favicon.svg" alt="Subfleet" width="21" height="21" />
+            <span aria-hidden="true">Subfleet</span>
+          </span>
+          <div className="sf-connection">
+            {connectionState === 'disconnected' ? (
+              <Button
+                size="small"
+                danger
+                onClick={onReconnect}
+                title="Connection lost. Showing cached data."
+              >
+                Reconnect
+              </Button>
+            ) : (
+              <Tag
+                color={connectionState === 'live' ? 'success' : 'processing'}
+                className="sf-status-pill"
+              >
+                {connectionState === 'live' ? 'Live' : 'Connecting…'}
+              </Tag>
+            )}
+          </div>
+        </div>
+
+        <div className="sf-topbar-right">
+          <IconButton
+            icon={<ReloadOutlined />}
+            label={reloadLabel}
+            loading={reloadMutation.isPending}
+            disabled={reloadMutation.isPending || connectionState !== 'live'}
+            onClick={handleReloadClick}
+          />
+          <SendingSettings sending={sending} />
+          <IconButton
+            icon={themeMode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+            onClick={onToggleTheme}
+            label={themeLabel}
+            title={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          />
+          {navigation && (
+            <>
+              <span className="sf-view-header-divider" aria-hidden="true" />
+              <SidebarToggle
+                panel={navigation.chats}
+                count={navigation.unseen}
+                failures={navigation.failures}
+              />
+              <SidebarToggle
+                toggleRef={navigation.inspectorButton}
+                panel={navigation.activity}
+                count={navigation.active}
+              />
+            </>
+          )}
+        </div>
+      </header>
+
+      {reloadBanner ? (
+        <Alert
+          type={reloadBanner.type}
+          banner
+          showIcon
+          closable
+          onClose={() => setReloadBanner(null)}
+          title={reloadBanner.title}
+          description={reloadBanner.description}
+        />
+      ) : null}
+    </div>
+  );
+}

@@ -4,8 +4,8 @@ import { ConfigProvider } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { vi } from 'vitest';
-import { FeedbackProvider } from '../components/FeedbackProvider';
-import { MonitorShell } from '../components/MonitorShell';
+import { MonitorShell } from '../components/shell/MonitorShell';
+import { FeedbackProvider } from '../components/ui/FeedbackProvider';
 
 export class StubEventSource {
   static readonly CONNECTING = 0;

@@ -1,5 +1,5 @@
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CopyButton } from '../CopyButton';
+import { CopyButton } from './CopyButton';
 import './BoundedPayloadBlock.css';
 
 // Preview height and its approximate line equivalent in a layout-free environment.
