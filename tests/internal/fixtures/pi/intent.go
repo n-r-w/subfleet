@@ -22,7 +22,7 @@ const (
 	intentReply       = "intent-ready"         // intentReply acknowledges readiness to drain stdin.
 	intentSQLFunction = "fixture_arm_pi_input" // intentSQLFunction belongs only to the fixture database connection.
 	intentReady       = "ready\n"              // intentReady is the complete acknowledgment from the test peer.
-	fixtureTimeout    = 2 * time.Second        // fixtureTimeout bounds FIFO handshakes if the peer fails to start.
+	fixtureTimeout    = 10 * time.Second       // fixtureTimeout bounds FIFO handshakes if the peer fails to start.
 )
 
 // RegisterChecks installs the fixture functions before any in-process daemon opens SQLite.

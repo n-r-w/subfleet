@@ -160,7 +160,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
 	// Act by listing tools across all roles concurrently to verify no shared slice mutation.
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	t.Cleanup(cancel)
 	const iterations = 4
 	var wg sync.WaitGroup
@@ -270,7 +270,7 @@ func TestListToolsFilteredByCallerAccess(t *testing.T) {
 			t.Cleanup(subSrv.Close)
 			t.Cleanup(func() { require.NoError(t, subSvc.CloseSessions()) })
 
-			subCtx, subCancel := context.WithTimeout(t.Context(), 5*time.Second)
+			subCtx, subCancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer subCancel()
 			headers := initTestMCPSession(t, subCtx, subSrv, tc.boundID, false)
 			const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
@@ -446,7 +446,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 			t.Cleanup(server.Close)
 			t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 
 			// Act: initialize session and list tools with ManagedByHooksHeader enabled.
@@ -491,7 +491,7 @@ func TestListToolsManagedByHooks(t *testing.T) {
 		t.Cleanup(server.Close)
 		t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
 		headers := make(http.Header)
 		headers.Set(mcpwire.AuthorizationHeader, mcpwire.BridgeMarker)
@@ -525,7 +525,7 @@ func TestListToolsIdentityFailures(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
 
@@ -586,7 +586,7 @@ func TestListToolsAnnotationsAndWaitSchema(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	const listTools = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
 

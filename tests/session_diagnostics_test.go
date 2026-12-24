@@ -42,7 +42,7 @@ func TestLiveSessionViewKeepsSQLiteRollbackCause(t *testing.T) {
 		WHEN NEW.kind = 'turn_accepted' BEGIN SELECT RAISE(ABORT, 'fixture rejected acceptance'); END`
 	const codexTrigger = `CREATE TRIGGER reject_binding BEFORE INSERT ON session_events
 		WHEN NEW.kind = 'backend_session_bound' BEGIN SELECT RAISE(ABORT, 'fixture rejected Codex binding!'); END`
-	const setupTimeout = 12 * time.Second
+	const setupTimeout = 30 * time.Second
 	// Migrate once and close both pools before copying the seed to the isolated cases.
 	seed := t.TempDir()
 	seedCtx, cancelSeed := context.WithTimeout(t.Context(), setupTimeout)

@@ -39,7 +39,7 @@ func TestWebMonitorDefaultLocalOnlyMode(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a daemon started without server.web so it reuses the primary loopback socket.
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	daemon, stop := startWebMonitorDaemon(t, ctx, "server: {port: 0, state_dir: state}\n")
 	defer stop()
@@ -95,7 +95,7 @@ func TestWebMonitorDedicatedLoopbackListeners(t *testing.T) {
 		t.Parallel()
 
 		// Arrange a daemon with a dedicated ephemeral IPv4 loopback web listener.
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
 		const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: 127.0.0.1\n    port: 0\n"
 		daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
@@ -152,7 +152,7 @@ func TestWebMonitorDedicatedLoopbackListeners(t *testing.T) {
 		require.NoError(t, probe.Close())
 
 		// Arrange a daemon with a dedicated ephemeral IPv6 loopback web listener.
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
 		const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: \"::1\"\n    port: 0\n"
 		daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
@@ -203,7 +203,7 @@ func TestWebMonitorOptInLANListenerIsolation(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a daemon in LAN mode with one durable project and session seeded in SQLite.
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: 0.0.0.0\n    port: 0\n"
 	daemon, stop := startWebMonitorDaemon(t, ctx, yaml)
@@ -397,7 +397,7 @@ func TestWebMonitorLiveSSEUpdatesAndReconnect(t *testing.T) {
 	t.Parallel()
 
 	// Arrange a live daemon configured with a fast fake pi_rpc CLI and a real MCP client.
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	bin := writeFakePiCLI(t, t.TempDir())
 	workDir := t.TempDir()
@@ -766,7 +766,7 @@ func TestWebMonitorConcurrentShutdownWithActiveSSEClients(t *testing.T) {
 		t.Parallel()
 
 		// Arrange a dual-listener daemon with active SSE streams open on both primary and dedicated web listeners.
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
 		const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: 127.0.0.1\n    port: 0\n"
 		daemon, serveDone, cancelServe := serveWebMonitorDaemon(t, ctx, prepareWebMonitorConfig(t, yaml))
@@ -810,7 +810,7 @@ func TestWebMonitorConcurrentShutdownWithActiveSSEClients(t *testing.T) {
 		t.Parallel()
 
 		// Arrange a running dual-listener daemon.
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
 		const yaml = "server:\n  port: 0\n  state_dir: state\n  web:\n    host: 127.0.0.1\n    port: 0\n"
 		daemon, serveDone, cancelServe := serveWebMonitorDaemon(t, ctx, prepareWebMonitorConfig(t, yaml))
@@ -846,7 +846,7 @@ func newTestHTTPClient(t *testing.T) *http.Client {
 		Transport:     nil,
 		CheckRedirect: nil,
 		Jar:           nil,
-		Timeout:       5 * time.Second,
+		Timeout:       15 * time.Second,
 	}
 	t.Cleanup(client.CloseIdleConnections)
 	return client

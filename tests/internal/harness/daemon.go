@@ -20,7 +20,7 @@ import (
 )
 
 // Timeout bounds test-owned calls and shutdown.
-const Timeout = 3 * time.Second
+const Timeout = 10 * time.Second
 
 // configFile is the YAML entry point in each case directory.
 const configFile = "subfleet.yaml"

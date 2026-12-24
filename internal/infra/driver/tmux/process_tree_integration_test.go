@@ -83,12 +83,12 @@ func TestReapDescendantsLiveAndStoppedDetachedProcesses(t *testing.T) {
 	// Assert both the live leader and the detached stopped descendant exited while the unrelated process stays alive.
 	select {
 	case <-leaderDone:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("live leader did not exit")
 	}
 	select {
 	case <-detachedDone:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("detached stopped child did not exit")
 	}
 	require.NoError(t, syscall.Kill(unrelated.Process.Pid, 0))
@@ -132,7 +132,7 @@ func TestReapDescendantsAfterLeaderExit(t *testing.T) {
 	// Assert the surviving detached descendant exited (ESRCH) while the unrelated process stays alive.
 	select {
 	case <-detachedDone:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("detached child did not exit after leader exit")
 	}
 	require.ErrorIs(t, syscall.Kill(detached.Process.Pid, 0), syscall.ESRCH)

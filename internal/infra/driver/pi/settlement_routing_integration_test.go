@@ -165,7 +165,7 @@ func TestTwoRouteSettlementIsolation(t *testing.T) {
 			Text:      "hi",
 			Context:   "",
 		}, false))
-		require.Eventually(t, done.Load, 2*time.Second, 10*time.Millisecond)
+		require.Eventually(t, done.Load, 15*time.Second, 10*time.Millisecond)
 		mu.Lock()
 		defer mu.Unlock()
 		require.Equal(t, []int64{71, 71, 71, 71}, attempts)

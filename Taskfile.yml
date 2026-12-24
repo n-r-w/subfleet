@@ -156,6 +156,8 @@ tasks:
     desc: "Run unit and integration tests with race detection and check combined coverage"
     vars:
       COVERAGE_MIN: '{{default "90" .COVERAGE_MIN}}'
+      # INTEGRATION_TEST_FLAGS lets constrained runners (such as CI) pass extra go test flags like "-p 2 -parallel 2".
+      INTEGRATION_TEST_FLAGS: '{{default "" .INTEGRATION_TEST_FLAGS}}'
     cmds:
       - task: ensure-web-dist
       - |
@@ -171,7 +173,7 @@ tasks:
 
         go test -race -count=1 -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
         SUBFLEET_TEST_CLIENT_COVERDIR="$client_coverage_dir" SUBFLEET_TEST_CLIENT_COVERPKG="$cover_packages" \
-          go test -race -count=1 -tags=integration -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
+          go test -race -count=1 -tags=integration {{.INTEGRATION_TEST_FLAGS}} -coverpkg="$cover_packages" ./... -args -test.gocoverdir="$coverage_dir"
 
         # Report combined test and client coverage without generated mock and OpenAPI files.
         go tool covdata textfmt -i="$coverage_dir,$client_coverage_dir" -o="$work_dir/coverage.out"

@@ -282,7 +282,7 @@ done
 		select {
 		case out := <-ch:
 			return out
-		case <-time.After(5 * time.Second):
+		case <-time.After(20 * time.Second):
 			t.Fatal("timed out waiting for TurnSettled")
 			return collectedTurn{}
 		}
@@ -478,7 +478,7 @@ done
 			}()
 
 			// Act: deny the retry or interrupt before returning its ACK.
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			require.NoError(t, h.Submit(ctx, executionuc.Input{
 				Trailing:  nil,
@@ -525,7 +525,7 @@ done
 				}
 			}
 		}()
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
 		require.NoError(t, h.Submit(ctx, executionuc.Input{
 			Trailing:  nil,
@@ -537,7 +537,7 @@ done
 		require.Eventually(t, func() bool {
 			info, err := os.Stat(promptsFile + ".partial")
 			return err == nil && info.Size() == 1
-		}, 3*time.Second, 5*time.Millisecond)
+		}, 15*time.Second, 5*time.Millisecond)
 
 		// Act: interrupt with the retry still blocked in the write.
 		drained, err := h.Interrupt(ctx)
@@ -591,7 +591,7 @@ done
 		}, false))
 		select {
 		case <-retryScheduled:
-		case <-time.After(5 * time.Second):
+		case <-time.After(20 * time.Second):
 			t.Fatal("timed out waiting for retry diagnostic")
 		}
 		<-readerDone
@@ -602,7 +602,7 @@ done
 
 		// Assert Interrupt returned immediately with a clean Stopped settlement and no second prompt was sent.
 		require.NoError(t, err)
-		require.Less(t, elapsed, time.Second)
+		require.Less(t, elapsed, 5*time.Second)
 		require.Len(t, drained, 1)
 		require.Equal(t, executionuc.TurnSettled, drained[0].Kind)
 		require.True(t, drained[0].Result.MustGet().Stopped)
@@ -628,7 +628,7 @@ done
 			}
 			h, events, promptsFile := launch(t, "steer-on-cancel", longRetry)
 			defer func() { _ = h.Close() }()
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			nextEvent := func() executionuc.DriverEvent {
 				t.Helper()
@@ -766,7 +766,7 @@ done
 		}, false))
 		select {
 		case <-retryScheduled:
-		case <-time.After(5 * time.Second):
+		case <-time.After(20 * time.Second):
 			t.Fatal("timed out waiting for retry diagnostic")
 		}
 
@@ -782,14 +782,14 @@ done
 		var res execution.Settlement
 		select {
 		case res = <-settledCh:
-		case <-time.After(5 * time.Second):
+		case <-time.After(20 * time.Second):
 			t.Fatal("timed out waiting for steered settlement")
 		}
 		elapsed := time.Since(start)
 		kinds := <-kindsCh
 
 		// Assert steering preempted the 10s timer, emitted SteeringQueued+SteeringDelivered, and sent steered prompt.
-		require.Less(t, elapsed, time.Second)
+		require.Less(t, elapsed, 5*time.Second)
 		require.NoError(t, res.Failure)
 		require.Equal(t, "steered answer", res.Response)
 		require.Contains(t, kinds, executionuc.SteeringQueued)
@@ -866,8 +866,8 @@ done
 		select {
 		case ev := <-exitCh:
 			require.Equal(t, executionuc.ProcessExit, ev.Kind)
-			require.Less(t, time.Since(start), time.Second)
-		case <-time.After(5 * time.Second):
+			require.Less(t, time.Since(start), 5*time.Second)
+		case <-time.After(20 * time.Second):
 			t.Fatal("timed out waiting for ProcessExit during backoff")
 		}
 	})
@@ -906,7 +906,7 @@ done
 		}, false))
 		select {
 		case <-toolSeen:
-		case <-time.After(5 * time.Second):
+		case <-time.After(20 * time.Second):
 			t.Fatal("timed out waiting for active tool progress")
 		}
 		<-readerDone

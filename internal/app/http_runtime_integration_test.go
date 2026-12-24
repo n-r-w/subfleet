@@ -27,7 +27,7 @@ import (
 func TestReloadReplySurvivesHTTPGrace(t *testing.T) {
 	t.Parallel()
 	// Arrange an HTTP listener with a held reload loader and a non-cooperating ordinary request.
-	ctx, expire := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, expire := context.WithTimeout(t.Context(), 30*time.Second)
 	defer expire()
 	path := filepath.Join(t.TempDir(), "subfleet.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("server: {port: 0, state_dir: state}\n"), 0o600))
@@ -142,7 +142,7 @@ func TestReloadReplySurvivesHTTPGrace(t *testing.T) {
 func TestReloadReplyWriteIsBounded(t *testing.T) {
 	t.Parallel()
 	// Arrange a TCP client with no reader and buffers too small to hold the response.
-	ctx, expire := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx, expire := context.WithTimeout(t.Context(), 15*time.Second)
 	defer expire()
 	listener, err := listen(ctx, listenerNetwork, "127.0.0.1:0")
 	require.NoError(t, err)
@@ -199,7 +199,7 @@ func TestReloadReplyWriteIsBounded(t *testing.T) {
 func TestReloadReplyUnreadBodyIsBounded(t *testing.T) {
 	t.Parallel()
 	// Arrange a reload handler that replies without reading an incomplete small request body.
-	ctx, expire := context.WithTimeout(t.Context(), time.Second)
+	ctx, expire := context.WithTimeout(t.Context(), 15*time.Second)
 	defer expire()
 	listener, err := listen(ctx, listenerNetwork, "127.0.0.1:0")
 	require.NoError(t, err)

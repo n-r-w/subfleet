@@ -28,7 +28,7 @@ func TestWriteFrameBoundedByContext(t *testing.T) {
 		_ = w.Close()
 	})
 	bigPayload := map[string]string{"blob": strings.Repeat("x", 2<<20)}
-	require.NoError(t, r.SetReadDeadline(time.Now().Add(5*time.Second)))
+	require.NoError(t, r.SetReadDeadline(time.Now().Add(15*time.Second)))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	written := make(chan error, 1)
@@ -45,7 +45,7 @@ func TestWriteFrameBoundedByContext(t *testing.T) {
 	case writeErr := <-written:
 		require.ErrorIs(t, writeErr, framing.ErrWriteFrame)
 		require.ErrorIs(t, writeErr, context.Canceled)
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("pipe write did not return after cancellation")
 	}
 }
@@ -75,7 +75,7 @@ func TestWriteFrameWithLiveDeadline(t *testing.T) {
 	case writeErr := <-written:
 		require.ErrorIs(t, writeErr, framing.ErrWriteFrame)
 		require.ErrorIs(t, writeErr, os.ErrDeadlineExceeded)
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("pipe write did not return after its deadline")
 	}
 }

@@ -125,7 +125,7 @@ func TestParentStopDelivery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			// Arrange a restored conversation with a controllable interrupt drain.
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			db, writer := openStores(t)
 			repo := store.New(db, nil)
@@ -330,7 +330,7 @@ func TestParentStopDeliveryPendingSend(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			// Arrange a follow-up that has crossed its input barrier but has not been accepted.
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			f := newStopDeliveryFixture(t)
 			inputSent := make(chan struct{})
@@ -445,7 +445,7 @@ func TestParentStopDeliveryQueuedConflict(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			// Arrange a running continuation and an acknowledged queued steer on the same handle.
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			f := newStopDeliveryFixture(t)
 			f.handle.EXPECT().Submit(gomock.Any(), gomock.Any(), gomock.Any()).Times(2).DoAndReturn(

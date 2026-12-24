@@ -370,7 +370,7 @@ orchestrator:
 	}
 	if scenario == "startup-cancel" {
 		// Act when the peer has returned a transient catalog failure, before the next attempt.
-		require.NoError(t, signal.SetReadDeadline(time.Now().Add(5*time.Second)))
+		require.NoError(t, signal.SetReadDeadline(time.Now().Add(20*time.Second)))
 		_, err = signal.Read(make([]byte, 1))
 		require.NoError(t, err)
 		scope, e := client.GetStopScopeWithResponse(ctx, id, &operator.GetStopScopeParams{})
@@ -388,7 +388,7 @@ orchestrator:
 	if scenario == "ignored" || scenario == "startup-late" {
 		// Assert capabilities alone remain unpublished before bound tool listing completes,
 		// even after an abandoned bridge tried to list.
-		require.NoError(t, peerReady.SetReadDeadline(time.Now().Add(10*time.Second)))
+		require.NoError(t, peerReady.SetReadDeadline(time.Now().Add(20*time.Second)))
 		_, err = peerReady.Read(make([]byte, 1))
 		require.NoError(t, err)
 		current, getErr := client.GetTaskWithResponse(ctx, id, &operator.GetTaskParams{})

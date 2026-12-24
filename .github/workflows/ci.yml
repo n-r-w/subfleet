@@ -53,4 +53,5 @@ jobs:
         run: npm --prefix web test
 
       - name: Run tests and coverage check
-        run: task check
+        # Bound integration package/test concurrency to prevent 4-vCPU runner oversubscription under -race.
+        run: task check INTEGRATION_TEST_FLAGS="-p 2 -parallel 2"

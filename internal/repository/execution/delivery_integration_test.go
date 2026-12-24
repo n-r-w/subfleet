@@ -34,7 +34,7 @@ func TestOverlappingWaitsRollBackPartialBatch(t *testing.T) {
 	for _, view := range []delegation.View{a, b, c} {
 		answerFirstPrompt(t, repo, view, mo.None[string]())
 	}
-	const timeout = 5 * time.Second
+	const timeout = 20 * time.Second
 	var winner mcp.WaitResult
 	var winnerErr error
 

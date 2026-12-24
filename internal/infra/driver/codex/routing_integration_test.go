@@ -280,7 +280,7 @@ done
 				require.Equal(t, kind, ev.Kind)
 				require.Equal(t, id, ev.AttemptID)
 				require.Equal(t, uint64(1), ev.HandleEpoch)
-			case <-time.After(2 * time.Second):
+			case <-time.After(15 * time.Second):
 				t.Fatalf("missing barrier %v", kind)
 			}
 		}
@@ -352,7 +352,7 @@ done
 		defer mu.Unlock()
 		return slices.Contains(observedMethods, framing.ItemStarted) &&
 			slices.Contains(observedMethods, framing.TurnCompleted)
-	}, 2*time.Second, 10*time.Millisecond)
+	}, 15*time.Second, 10*time.Millisecond)
 
 	_, err = h.Interrupt(t.Context())
 	require.NoError(t, err)

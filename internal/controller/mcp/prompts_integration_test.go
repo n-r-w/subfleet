@@ -71,7 +71,7 @@ func TestFilteredPromptPages(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	headers := initTestMCPSession(t, ctx, server, boundID, false)
 
@@ -204,7 +204,7 @@ func TestManagedPromptPreview(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	headers := initManagedTestMCPSession(t, ctx, server, proof)
 

@@ -74,7 +74,7 @@ func TestStopDuringPaneCreation(t *testing.T) {
 		Depth:          0,
 		Origin:         delegation.Origin{},
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	id, err := sessions.Start(ctx, mcp.SessionCall{
 		Owner: owner,
@@ -174,7 +174,7 @@ func receiptServer(t *testing.T, f *fakeTmuxFixture) func(...string) string {
 	require.NoError(t, err)
 	control := func(args ...string) string {
 		t.Helper()
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 4*time.Second)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 15*time.Second)
 		defer cancel()
 		args = append([]string{"-L", socket, "-f", "/dev/null"}, args...)
 		output, runErr := exec.CommandContext(ctx, bin, args...).CombinedOutput()

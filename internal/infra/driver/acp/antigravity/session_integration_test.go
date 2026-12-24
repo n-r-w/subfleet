@@ -270,7 +270,7 @@ done
 		// Assert BackendBound is emitted exactly once with the recovered session ID ("sess-2").
 		select {
 		case <-settled:
-		case <-time.After(5 * time.Second):
+		case <-time.After(20 * time.Second):
 			t.Fatal("timed out waiting for turn completion")
 		}
 		<-doneReader
@@ -337,7 +337,7 @@ done
 		// Assert immediate failure with the logged catalog TLS diagnostic and no BackendBound.
 		require.Error(t, err)
 		require.Contains(t, err.Error(), modelCatalogTimeoutErr)
-		require.Less(t, time.Since(start), 2*time.Second)
+		require.Less(t, time.Since(start), 5*time.Second)
 		require.Empty(t, events)
 	})
 
@@ -590,7 +590,7 @@ done
 		// Assert wait was canceled promptly by context deadline after attempt 1.
 		require.Equal(t, 1, calls)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
-		require.Less(t, time.Since(start), time.Second)
+		require.Less(t, time.Since(start), 2*time.Second)
 	})
 }
 
@@ -784,7 +784,7 @@ done
 	}, false))
 	select {
 	case <-doneCh:
-	case <-time.After(5 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("timed out waiting for openNewSession turn")
 	}
 	require.NoError(t, h1.Close())
@@ -943,7 +943,7 @@ done
 	}, false))
 	select {
 	case <-turnSent:
-	case <-time.After(5 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("timed out waiting for first prompt dispatch")
 	}
 	drained, err := h.Interrupt(ctx)

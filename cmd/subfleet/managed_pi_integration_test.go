@@ -51,7 +51,7 @@ exec node %q "$@"
 func TestManagedPiInterrupt(t *testing.T) {
 	t.Parallel()
 	// Arrange a real binding and observe barriers at the driver boundary, independently of Fleet admission.
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), managedScenarioTimeout)
 	t.Cleanup(cancel)
 	dir := t.TempDir()
 	cfg := managedConfig(t, dir)
@@ -221,7 +221,7 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 		require.NoError(check, err)
 		view = current.JSON200
 		require.True(check, view.Chat.Controls.CanSteer)
-	}, 5*time.Second, 10*time.Millisecond)
+	}, 20*time.Second, 10*time.Millisecond)
 	small := [][]byte{screenshot(t, "png")}
 	for _, step := range []struct {
 		op, text, want string
@@ -256,7 +256,7 @@ func checkPiSteering(t *testing.T, ctx context.Context, client *operator.ClientW
 			require.NoError(check, e)
 			require.NotNil(check, result.JSON200)
 			require.Equal(check, step.want, result.JSON200.Disposition)
-		}, 5*time.Second, 10*time.Millisecond)
+		}, 20*time.Second, 10*time.Millisecond)
 	}
 	// Act with a stale attempt after settlement and before the next ordinary turn.
 	stale, err := upload.SendMessage(ctx, t, client, id, operator.WebMessage{
@@ -546,7 +546,7 @@ orchestrator:
 			require.NoError(check, e)
 			require.NotNil(check, current.JSON200.Chat.Delivery)
 			require.Equal(check, "acknowledged", *current.JSON200.Chat.Delivery)
-		}, 5*time.Second, 10*time.Millisecond)
+		}, 20*time.Second, 10*time.Millisecond)
 		// Act on the LAN while the first turn is active, then review the stop scope.
 		image := screenshot(t, "png")
 		follow := operator.WebQueuedMessage{

@@ -318,7 +318,7 @@ const cancelMethod = "notifications/cancelled" //nolint:misspell // MCP defines 
 // startBridge connects a test-owned stdio host without filesystem or process dependencies.
 func startBridge(t *testing.T, options Options) bridgePeer {
 	t.Helper()
-	return startBridgeWithBudget(t, options, 0, 5*time.Second)
+	return startBridgeWithBudget(t, options, 0, 20*time.Second)
 }
 
 // startBridgeWithBudget keeps the host failure deadline independent of the bridge control budget.

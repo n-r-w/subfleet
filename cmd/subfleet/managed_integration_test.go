@@ -48,7 +48,7 @@ import (
 func TestManagedBridge(t *testing.T) {
 	t.Parallel()
 	// Arrange an actual stdio client and daemon services. Only the native assistant is a fixture.
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), managedScenarioTimeout)
 	t.Cleanup(cancel)
 	dir := t.TempDir()
 	cfg := managedConfig(t, dir)

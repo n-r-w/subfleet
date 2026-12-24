@@ -91,7 +91,7 @@ func TestClientSessionStartAndRestoreRoundTrip(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	client := New(srv.URL, 2*time.Second)
+	client := New(srv.URL, 10*time.Second)
 
 	// Act & Assert SessionStart round-trips and maps all fields.
 	startResp, err := client.SessionStart(t.Context(), clienthook.SessionStartRequest{
@@ -135,7 +135,7 @@ func TestClientSessionStartAndRestoreRoundTrip(t *testing.T) {
 	}))
 	t.Cleanup(errSrv.Close)
 
-	errClient := New(errSrv.URL, time.Second)
+	errClient := New(errSrv.URL, 10*time.Second)
 	_, err = errClient.SessionStart(t.Context(), clienthook.SessionStartRequest{})
 	require.Error(t, err)
 	_, err = errClient.Restore(t.Context(), clienthook.RestoreRequest{})

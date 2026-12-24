@@ -37,7 +37,7 @@ func TestDeletionInvalidatesOpenStreams(t *testing.T) {
 	service := tasklifecycle.New(lifecycle.New(db, repo), executor, signals, files, &workflow.Service{})
 	browser := webmonitor.New(views, signals, nil, files, "")
 	inspect := operator.New(views, signals, nil, nil, nil, nil)
-	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
 	watched, err := browser.OpenStream(ctx, web.StreamRequest{
 		TaskID:    mo.Some("orch-1"),

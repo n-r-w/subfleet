@@ -24,7 +24,7 @@ func TestManagedToolProjection(t *testing.T) {
 	t.Parallel()
 	// Arrange a task with one pending workflow call and its server-side admission.
 	repo, writer := openOperatorRepo(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	seedOrchestrator(t, writer, "managed", mo.None[string]())
 	const pending = `INSERT INTO managed_chats(orchestrator_id,configuration) VALUES('managed','Review');

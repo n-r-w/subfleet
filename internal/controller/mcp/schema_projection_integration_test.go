@@ -53,7 +53,7 @@ func TestListToolsProjectsCallerSchemas(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
 	// Act by listing tools for managed first, delegated second, and external third on the same server.

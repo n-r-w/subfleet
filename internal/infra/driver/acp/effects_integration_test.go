@@ -64,7 +64,7 @@ done
 	})
 	require.NoError(t, err)
 	svc := acp.New(map[driver.ProfileKind]acp.ProfileRegistration{driver.Generic: generic.Registration()}, "test")
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	events := make(chan executionuc.DriverEvent)
 	settled := make(chan struct{}, 1)

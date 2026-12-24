@@ -734,7 +734,7 @@ func TestWorkbenchUploadMiddlewareOnBothMounts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			// Arrange a daemon with either the shared or dedicated web listener and one valid PNG attachment.
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			daemon, stop := startWebMonitorDaemon(t, ctx, "server:\n  port: 0\n  state_dir: state\n"+web)
 			defer stop()

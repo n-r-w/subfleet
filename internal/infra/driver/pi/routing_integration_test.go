@@ -257,7 +257,7 @@ done
 				require.Equal(t, kind, ev.Kind)
 				require.Equal(t, id, ev.AttemptID)
 				require.Equal(t, uint64(1), ev.HandleEpoch)
-			case <-time.After(2 * time.Second):
+			case <-time.After(15 * time.Second):
 				t.Fatalf("missing barrier %v", kind)
 			}
 		}
@@ -330,7 +330,7 @@ done
 	require.Eventually(t, func() bool {
 		got, ok := settledResponse.Load().(string)
 		return observeCalls.Load() >= 2 && ok && got == "ok"
-	}, 2*time.Second, 10*time.Millisecond)
+	}, 15*time.Second, 10*time.Millisecond)
 	require.Equal(t, int32(1), launchCalls.Load())
 	require.Equal(t, int32(1), confirmCalls.Load())
 	require.Equal(t, int32(1), submitCalls.Load())
@@ -343,7 +343,7 @@ done
 		}
 		recordedArgv = data
 		return strings.Contains(string(data), "--v2-route")
-	}, 2*time.Second, 10*time.Millisecond)
+	}, 15*time.Second, 10*time.Millisecond)
 	lines := strings.Split(strings.TrimSpace(string(recordedArgv)), "\n")
 	require.Contains(t, lines, "--v2-route")
 	require.Contains(t, lines, "gpt-4o")
@@ -537,7 +537,7 @@ done
 		boundMu.Lock()
 		defer boundMu.Unlock()
 		return len(boundIDs) == 1 && boundIDs[0] == "custom-non-uuid-id"
-	}, 2*time.Second, 10*time.Millisecond)
+	}, 15*time.Second, 10*time.Millisecond)
 	require.NoError(t, altHandle.Close())
 
 	// Act and Assert cold Launch with the same non-UUID BackendID reaches launch and child argv.
@@ -562,7 +562,7 @@ done
 		}
 		tokens := strings.Split(strings.TrimSpace(string(data)), "\n")
 		return len(tokens) >= 2 && tokens[0] == launch.ArgSessionID && tokens[1] == "custom-non-uuid-id"
-	}, 2*time.Second, 10*time.Millisecond)
+	}, 15*time.Second, 10*time.Millisecond)
 	boundMu.Lock()
 	require.Equal(t, []string{"custom-non-uuid-id"}, boundIDs)
 	boundMu.Unlock()

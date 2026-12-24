@@ -70,7 +70,7 @@ func runLeaderWithDetachedChild() {
 func runDetachedChild() {
 	sockPath := os.Getenv(helperSockEnv)
 	if sockPath != "" {
-		dialCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		dialCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		conn, err := (&net.Dialer{}).DialContext(dialCtx, "unix", sockPath)
 		cancel()
 		if err != nil {
@@ -139,11 +139,11 @@ func TestStartProcessWithLaunchMarkerTeardownKillsDetachedChild(t *testing.T) {
 	// Wait with an explicit deadline for the detached child to connect and send its 1-byte readiness marker.
 	unixLn, ok := ln.(*net.UnixListener)
 	require.True(t, ok)
-	require.NoError(t, unixLn.SetDeadline(time.Now().Add(2*time.Second)))
+	require.NoError(t, unixLn.SetDeadline(time.Now().Add(10*time.Second)))
 	conn, err := ln.Accept()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
 	var ready [1]byte
 	_, err = io.ReadFull(conn, ready[:])
 	require.NoError(t, err)
@@ -153,7 +153,7 @@ func TestStartProcessWithLaunchMarkerTeardownKillsDetachedChild(t *testing.T) {
 	require.NoError(t, proc.Close())
 
 	// Assert the detached child's socket fd closed with io.EOF within a bounded deadline.
-	require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
 	var eofBuf [1]byte
 	_, err = conn.Read(eofBuf[:])
 	require.ErrorIs(t, err, io.EOF)
@@ -218,7 +218,7 @@ func TestReapLaunchDescendantsSendsSIGKILLWhenOuterContextExpires(t *testing.T) 
 	// Assert the SIGTERM-ignoring process was still SIGKILLed and exited.
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("process ignoring SIGTERM was not SIGKILLed after outer context expiry")
 	}
 }

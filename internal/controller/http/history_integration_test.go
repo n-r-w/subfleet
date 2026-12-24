@@ -37,7 +37,7 @@ func TestHistoryReportsTruncation(t *testing.T) {
 		stream.EXPECT().Close(),
 	)
 	server := startHistoryServer(t, t.Context(), inspection)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+testHistoryPath, nil)
 	require.NoError(t, err)
@@ -93,7 +93,7 @@ func TestGeneratedHistorySnapshotsReadZeroOrManyRecords(t *testing.T) {
 			)
 			gomock.InOrder(calls...)
 			client := generatedHistoryClient(t, startHistoryServer(t, t.Context(), inspection))
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 
 			// Act through the generated raw method and decode physical lines with the generated record DTO.
@@ -195,7 +195,7 @@ func TestHistoryClosesWhenPeerDisconnects(t *testing.T) {
 		stream.EXPECT().Close().Do(func() { close(closed) }),
 	)
 	client := generatedHistoryClient(t, startHistoryServer(t, t.Context(), inspection))
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
 	// Act with both cursors, publish after admission, and read one frame without waiting for EOF.
@@ -255,7 +255,7 @@ func TestHistorySlowPeerReleasesWithoutReadingAhead(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, conn.Close()) }()
 	require.NoError(t, conn.SetReadBuffer(4096))
-	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+	require.NoError(t, conn.SetDeadline(time.Now().Add(20*time.Second)))
 
 	// Act by reading the initial headers but leaving the response body completely unread.
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+testHistoryPath, nil)
@@ -363,7 +363,7 @@ func waitHistorySignal(t *testing.T, signal <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-signal:
-	case <-time.After(5 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("history did not reach expected state")
 	}
 }

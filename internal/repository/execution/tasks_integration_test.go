@@ -538,8 +538,7 @@ func TestNestedWaitHistory(t *testing.T) {
 	source.CallCommitted("orch-1")
 
 	// Assert the root stream contains no nested wait phase before the committed marker.
-	drain, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
+	drain, cancelDrain := context.WithTimeout(ctx, 20*time.Second)
 	for {
 		event, e := stream.ReadNext(drain)
 		require.NoError(t, e)
@@ -549,6 +548,7 @@ func TestNestedWaitHistory(t *testing.T) {
 			break
 		}
 	}
+	cancelDrain()
 	reloaded := webmonitor.New(inspection.New(db.Reader), live.New(), nil, nil, "")
 	after, err := reloaded.GetTask(ctx, query)
 	require.NoError(t, err)
@@ -628,8 +628,10 @@ func TestNestedWaitHistory(t *testing.T) {
 	// Wait for the owner's snapshot to publish a particular completed invocation.
 	readReturn := func(local string) delegation.Action {
 		t.Helper()
+		waitCtx, cancelWait := context.WithTimeout(ctx, 20*time.Second)
+		defer cancelWait()
 		for {
-			patch := nextSessionPatch(t, drain, callerStream)
+			patch := nextSessionPatch(t, waitCtx, callerStream)
 			for i := range patch.Actions {
 				call := &patch.Actions[i].Action
 				if call.Returned.IsSome() && len(call.Targets) == 1 && call.Targets[0].LocalID == local {

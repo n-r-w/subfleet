@@ -56,7 +56,7 @@ func TestWebFileViewer(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			// Arrange real artifacts, a synthetic protected tree and a durable state directory shared across starts.
-			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			cwd, data, outside := t.TempDir(), t.TempDir(), t.TempDir()
 			report := filepath.Join(data, "brain", "report.md")

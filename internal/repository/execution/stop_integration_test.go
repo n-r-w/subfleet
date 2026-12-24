@@ -234,7 +234,7 @@ func checkInterruptedCandidate(
 	require.NoError(t, fleet.New(svc).Restore(ctx))
 	select {
 	case <-wake:
-	case <-time.After(3 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("stop did not finish")
 	}
 	// Assert a steer leaves cancellation on A, whereas a follow-up shadows A's completed answer.

@@ -27,7 +27,7 @@ func TestDirectSessionStreamVerifiedAction(t *testing.T) {
 	t.Parallel()
 	// Arrange a session with an unmatched Subfleet delegation invocation.
 	repo, writer := openOperatorRepo(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	seedOperatorSession(t, writer, "sf-1", "orchestrator", "/project", execution.Running, time.UnixMilli(1))
 	seedOrchestrator(t, writer, "nested", mo.Some("sf-1"))
@@ -135,7 +135,7 @@ func TestSessionStreamWaitResponses(t *testing.T) {
 	t.Parallel()
 	// Arrange a verified wait after the subscriber has already seen the native tool call.
 	repo, writer := openOperatorRepo(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	for _, id := range []string{"caller", "empty", "stopped", "failed"} {
 		seedOperatorSession(t, writer, id, "orchestrator", "/project", execution.Running, time.UnixMilli(1))

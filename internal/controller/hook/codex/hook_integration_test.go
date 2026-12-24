@@ -292,7 +292,7 @@ func newHookHarness(t *testing.T) *hookHarness {
 		server:        srv,
 		requests:      &reqCount,
 		store:         hookstate.New(filepath.Join(stateDir, "client-hooks")),
-		daemon:        hookclient.New(srv.URL, 2*time.Second),
+		daemon:        hookclient.New(srv.URL, 10*time.Second),
 		orchestrators: orchestrators,
 		workflows:     workflows,
 		repo:          repo,

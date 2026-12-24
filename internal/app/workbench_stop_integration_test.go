@@ -51,7 +51,7 @@ func reviewBeforeResume(
 		require.Eventually(t, func() bool {
 			current, readErr := restored.executor.InspectBranch(ctx, review.Target)
 			return readErr == nil && !current.Stopping
-		}, 3*time.Second, time.Millisecond)
+		}, 15*time.Second, time.Millisecond)
 	}
 	return review
 }
@@ -107,7 +107,7 @@ func interruptCommand(
 			if result != nil {
 				require.Equal(check, new(commandRefusal), r.JSON200.Error)
 			}
-		}, 3*time.Second, time.Millisecond)
+		}, 15*time.Second, time.Millisecond)
 		// Act by draining the fenced member after settlement.
 		daemon.executor.InterruptMember(ctx, admitted.Members[0])
 	}
@@ -388,7 +388,7 @@ func checkFollowupStop(
 		require.NoError(check, e)
 		require.True(check, scope.JSON200.Available)
 		token = scope.JSON200.ScopeToken
-	}, 3*time.Second, 10*time.Millisecond)
+	}, 15*time.Second, 10*time.Millisecond)
 	pending := snapshot()
 	require.Nil(t, pending.Sessions[0].Outcome)
 	require.Equal(t, 1, pending.Task.ActiveCount)
@@ -450,6 +450,6 @@ func awaitStop(
 			require.Equal(check, "completed", progress.JSON200.Disposition)
 		}
 		members = *progress.JSON200.Members
-	}, 3*time.Second, 10*time.Millisecond)
+	}, 15*time.Second, 10*time.Millisecond)
 	return members
 }

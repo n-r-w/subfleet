@@ -21,14 +21,14 @@ func TestRunCapturedUsesBackendPath(t *testing.T) {
 	emptyDir := t.TempDir()
 
 	// Act by capturing a bare executable with a configured PATH.
-	out, err := RunCaptured(t.Context(), bin, nil, "", map[string]string{"PATH": backendDir}, time.Second)
+	out, err := RunCaptured(t.Context(), bin, nil, "", map[string]string{"PATH": backendDir}, 10*time.Second)
 
 	// Assert the executable and its inherited PATH both come from the backend.
 	require.NoError(t, err)
 	require.Equal(t, "backend "+backendDir+"\n", out.Stdout)
 
 	// Act with a configured PATH that cannot find the executable.
-	out, err = RunCaptured(t.Context(), bin, nil, "", map[string]string{"PATH": emptyDir}, time.Second)
+	out, err = RunCaptured(t.Context(), bin, nil, "", map[string]string{"PATH": emptyDir}, 10*time.Second)
 
 	// Assert that the executable on the daemon PATH did not run.
 	require.Error(t, err)

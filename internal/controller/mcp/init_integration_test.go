@@ -104,7 +104,7 @@ func TestInitFormatsEmbeddedCatalogsAndEmptyArrays(t *testing.T) {
 			t.Cleanup(server.Close)
 			t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			headers := initTestMCPSession(t, ctx, server, tc.boundID, false)
 
@@ -147,7 +147,7 @@ func TestInitSurfacesOrchestratorError(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	headers := initTestMCPSession(t, ctx, server, mo.None[string](), false)
 
@@ -184,7 +184,7 @@ func TestInitForwardsOptionalCWD(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { require.NoError(t, service.CloseSessions()) })
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	headers := initTestMCPSession(t, ctx, server, mo.None[string](), false)
 

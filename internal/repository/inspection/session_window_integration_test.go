@@ -152,7 +152,7 @@ func TestSessionWindowReadsBoundedAtomicGroups(t *testing.T) {
 func assertChildOnlySessionUpdate(t *testing.T, db *sqlite.Service, monitor *webmonitor.Service, source *live.Service) {
 	t.Helper()
 	// Arrange a subscriber that has already consumed the parent's native events and initial summary.
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	stream, err := monitor.OpenStream(ctx, web.StreamRequest{
 		TaskID:    mo.None[string](),
