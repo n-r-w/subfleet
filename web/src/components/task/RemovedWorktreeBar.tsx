@@ -1,0 +1,52 @@
+import { Button } from 'antd';
+import type { TaskCard } from '../../api/types';
+import type { LaunchPreset } from '../../state/useWorkbench';
+
+// Read-only context distinguishes a linked checkout from an ordinary working directory.
+const worktreeRemoved = 'Worktree removed from disk';
+const directoryRemoved = 'Working directory removed from disk';
+const readOnly = 'read-only';
+const newChatOn = (branch: string) => `New chat on ${branch}`;
+
+/** Describes the reason a checkout's history is read-only. */
+export function removedCheckoutContext(task: TaskCard) {
+  return task.worktree?.is_linked ? worktreeRemoved : directoryRemoved;
+}
+
+/** Replaces the composer for a removed checkout without losing the chat history. */
+export function RemovedWorktreeBar({
+  task,
+  onLaunch,
+}: {
+  /** Historical chat whose checkout is gone. */
+  task: TaskCard;
+  /** Opens a fresh launch rather than recreating the historical directory. */
+  onLaunch?: (preset: LaunchPreset) => void;
+}) {
+  const checkout = task.worktree;
+  const branch = checkout?.branch_exists ? checkout.branch : undefined;
+  return (
+    <div className="sf-archived-bar sf-removed-checkout">
+      <span>
+        {removedCheckoutContext(task)} · {readOnly}
+      </span>
+      {branch && (
+        <Button
+          type="text"
+          size="small"
+          disabled={!onLaunch}
+          onClick={() =>
+            onLaunch?.({
+              projectKey: task.project.key,
+              mode: 'new_worktree',
+              baseRef: branch,
+              checkoutDirectly: !checkout?.branch_occupied,
+            })
+          }
+        >
+          {newChatOn(branch)}
+        </Button>
+      )}
+    </div>
+  );
+}

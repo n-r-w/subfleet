@@ -1,12 +1,12 @@
 import { LeftOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Spin } from 'antd';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 import { ApiError, fetchChanges, fetchDiff } from '../../api/client';
 import type { Changes, Diff } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import type { ThemeMode } from '../../state/theme';
-import type { Review } from '../../state/useReview';
+import { type Review, rootCheckoutLabel } from '../../state/useReview';
 import { abbreviateHomePath } from '../../utils/format';
 import { ChunkErrorBoundary } from '../ui/ChunkErrorBoundary';
 import { DisclosureSummary } from '../ui/Disclosure';
@@ -20,6 +20,14 @@ const refreshDiffLabel = 'Refresh diff';
 // Branch label for a checkout with no named branch.
 const detachedBranchLabel = 'Detached HEAD';
 
+// Review navigation labels for the root and delegated checkouts.
+const changesLabel = 'Changes';
+const unknownDirectory = 'Unknown directory';
+const subagentCheckoutsLabel = 'Subagent checkouts';
+const removedCheckoutsLabel = 'Removed subagent checkouts';
+const sessionCountLabel = (count: number) => `${count} sessions`;
+const returnCheckoutLabel = (label: string) => `Back to ${label}`;
+
 // Recovery copy for a failed deferred diff renderer.
 const diffLoadError = 'The diff preview could not be loaded.';
 
@@ -28,48 +36,18 @@ const PatchDiff = lazy(() =>
   import('@pierre/diffs/react').then(({ PatchDiff }) => ({ default: PatchDiff })),
 );
 
-// A project may span several checkouts, and a checkout may contain several chat directories.
-export function useBranches() {
-  const [{ roots, branches }, update] = useState(() => ({
-    roots: new Map<string, string>(),
-    branches: new Map<string, string>(),
-  }));
-  const remember = useCallback((data: Changes) => {
-    update((previous) => {
-      const roots = new Map(previous.roots);
-      const branches = new Map(previous.branches);
-      for (const space of data.workspaces) {
-        if (space.root) roots.set(space.physical_cwd, space.root);
-        else roots.delete(space.physical_cwd);
-      }
-      if (data.branch) branches.set(data.root, data.branch);
-      else branches.delete(data.root);
-      return { roots, branches };
-    });
-  }, []);
-  return {
-    remember,
-    branch: (cwd?: string) => (cwd ? branches.get(roots.get(cwd) ?? cwd) : undefined),
-  };
-}
-
 // Loads checkout status and refreshes it when the task subtree records a new outcome.
 export function useCheckout(
   snapshot: TaskState | undefined,
   session: string | undefined,
   enabled: boolean,
-  remember: (data: Changes) => void,
   outcomeCursor: number | undefined,
 ) {
   const task = snapshot?.task.id;
   const query = useQuery({
     queryKey: ['changes', task, session, snapshot?.sessions.map((member) => member.id)],
     enabled: enabled && !!task,
-    queryFn: async ({ signal }) => {
-      const data = await fetchChanges(task as string, session, signal);
-      if (!signal.aborted) remember(data);
-      return data;
-    },
+    queryFn: ({ signal }) => fetchChanges(task as string, session, signal),
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: true,
@@ -178,12 +156,10 @@ export function ChangeList({
   checkout,
   review,
   session,
-  visiblePath,
   open,
   select,
 }: {
   homePath?: string;
-  visiblePath?: string;
   open: (root: string, path: string) => void;
   select: (session?: string) => void;
 } & Props) {
@@ -192,21 +168,33 @@ export function ChangeList({
   const detail = error instanceof ApiError ? error.review : undefined;
   const spaces = data?.workspaces ?? detail?.workspaces ?? [];
   const selected = spaces.find((s) => s.session_id === session);
-  const cwd = selected?.physical_cwd ?? data?.root;
+  const rootBranch = data?.root_branch ?? detail?.root_branch;
+  const rootPath = data?.root_path ?? detail?.root_path;
+  const activeBranch = session
+    ? data
+      ? data.branch
+      : selected?.branch
+    : (rootBranch ?? data?.branch);
+  const activePath = session
+    ? (data?.root ?? selected?.root ?? selected?.physical_cwd)
+    : (rootPath ?? data?.root);
   const other = [];
   const removed = [];
   for (const space of spaces) {
     const id = space.session_id;
-    if (!id || id === session || (space.physical_cwd === cwd && !space.problem)) continue;
-    const label = space.physical_cwd
-      ? abbreviateHomePath(space.physical_cwd, homePath)
-      : 'Unknown directory';
+    if (!id || id === session) continue;
+    const path = space.root ?? space.physical_cwd;
+    const identity = (
+      <span className="sf-checkout-label">
+        {space.branch && <strong title={space.branch}>{space.branch}</strong>}
+        <code title={path}>{path ? abbreviateHomePath(path, homePath) : unknownDirectory}</code>
+        {(space.session_count ?? 0) > 1 && (
+          <small title={sessionCountLabel(space.session_count ?? 0)}>×{space.session_count}</small>
+        )}
+      </span>
+    );
     if (space.problem?.code === 'missing_directory') {
-      removed.push(
-        <div key={id} title={space.physical_cwd}>
-          {label}
-        </div>,
-      );
+      removed.push(<div key={id}>{identity}</div>);
     } else {
       other.push(
         <button
@@ -216,7 +204,7 @@ export function ChangeList({
           className="sf-card"
           onClick={() => select(id)}
         >
-          {label}
+          {identity}
           {space.problem && <small data-state="failed">{space.problem.error}</small>}
         </button>,
       );
@@ -234,12 +222,12 @@ export function ChangeList({
     <div className="sf-scroll sf-changes">
       <div className="sf-row">
         <strong>
-          {data ? data.branch || detachedBranchLabel : 'Changes'}
+          {activeBranch || (data ? detachedBranchLabel : changesLabel)}
           {data?.unborn ? ' · No commits yet' : ''}
         </strong>
         {session && (
-          <Button size="small" onClick={() => select(undefined)}>
-            Main repo
+          <Button type="text" size="small" onClick={() => select(undefined)}>
+            {returnCheckoutLabel(rootCheckoutLabel(rootBranch, rootPath))}
           </Button>
         )}
         <IconButton
@@ -249,20 +237,11 @@ export function ChangeList({
           onClick={() => checkout.refetch()}
         />
       </div>
-      {selected?.physical_cwd &&
-        selected.physical_cwd !== visiblePath &&
-        selected.physical_cwd !== data?.root && (
-          <code title={selected.physical_cwd}>
-            {abbreviateHomePath(selected.physical_cwd, homePath)}
-          </code>
-        )}
+      {activePath && <code title={activePath}>{abbreviateHomePath(activePath, homePath)}</code>}
       {error && <Problem error={error} />}
       {initial && <div role="alert">{initial}</div>}
       {data && (
         <>
-          {data.root !== visiblePath && (
-            <code title={data.root}>{abbreviateHomePath(data.root, homePath)}</code>
-          )}
           {selected?.shared && <div>Shared worktree · Includes changes by others.</div>}
           {data.restricted && <div>Restricted paths omitted by host policy.</div>}
           {!data.files.length && !data.restricted && <div>No local changes.</div>}
@@ -292,14 +271,14 @@ export function ChangeList({
       )}
       {other.length > 0 && (
         <>
-          <h4>Other worktrees</h4>
+          <h4>{subagentCheckoutsLabel}</h4>
           {other}
         </>
       )}
       {removed.length > 0 && (
         <details className="sf-removed-worktrees">
           <DisclosureSummary>
-            Removed worktrees
+            {removedCheckoutsLabel}
             {removed.length > 1 && <span className="sf-count">{removed.length}</span>}
           </DisclosureSummary>
           {removed}

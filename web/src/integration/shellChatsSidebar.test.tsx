@@ -89,7 +89,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.getByRole('button', { name: /^(?!Actions for).*Plan migration/ })).toBeVisible();
   });
 
+  // A capped project retains its selected chat and can launch at the project root.
   it('keeps the selected chat in capped projects and starts chats at the project path', async () => {
+    // Arrange a registered project with more chats than its initial visible limit.
     localStorage.clear();
     const tasks = Array.from({ length: 8 }, (_, i) => ({
       group_key: 'a',
@@ -106,6 +108,15 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       const url = String(input);
       if (url.endsWith('/outcomes')) return Response.json({ outcomes: [] });
       if (url.endsWith('/orch-alpha')) return Response.json(detail);
+      if (url.endsWith('/projects'))
+        return Response.json([
+          {
+            key: task.project.key,
+            name: task.project.name,
+            root_path: task.project.path,
+            is_git: false,
+          },
+        ]);
       if (url.endsWith('/launch-options'))
         return Response.json({
           configurations: ['pi'],
@@ -155,7 +166,9 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     act(() => StubEventSource.instances.at(-1)?.emitOpen());
     await screen.findByText('Live');
     fireEvent.click(screen.getByLabelText('New chat in alpha-repo'));
-    expect(await screen.findByLabelText('Workspace path')).toHaveValue(task.project.path);
+    expect(
+      await within(screen.getByRole('dialog')).findByText(task.project.path),
+    ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Start chat').closest('button')).toBeEnabled());
   });
 

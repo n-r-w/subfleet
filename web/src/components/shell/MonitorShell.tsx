@@ -26,7 +26,7 @@ import { useTask } from '../../state/useTask';
 import { useWebStream } from '../../state/useWebStream';
 import type { Workbench } from '../../state/useWorkbench';
 import { useWorkbench } from '../../state/useWorkbench';
-import { ChangeList, DiffView, useBranches, useCheckout } from '../changes/Changes';
+import { ChangeList, DiffView, useCheckout } from '../changes/Changes';
 import { Chats } from '../chats/Chats';
 import { Launch } from '../chats/Launch';
 import { LifecycleModal } from '../chats/TaskLifecycleMenu';
@@ -278,12 +278,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
   const failures = [...unseen.values()].filter((label) => label === 'Failed').length;
   const route = useReview(id, sessionId);
   const reviewing = !!sessionId || !!route.path;
-  const { branch, remember } = useBranches();
   const checkout = useCheckout(
     snapshot,
     route.worktree,
     (activity.visible && route.panel) || !!route.path,
-    remember,
     outcomeCursor,
   );
   const handleSelectSession = (target: string) => {
@@ -489,12 +487,10 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             visible={chats.visible}
             chatList={chatList}
             lifecycle={lifecycle}
-            branch={branch}
             launch={<Launch homePath={homePath} work={work} dismiss={dismiss} />}
             selected={id}
             onSelect={dismiss}
-            onNewInProject={work.live ? work.setLaunchIn : undefined}
-            onNewInCheckout={work.live ? work.setLaunchIn : undefined}
+            onNewChat={work.live ? work.setLaunchPreset : undefined}
             onOpenAddProject={() => setProjectDialog({ kind: 'add' })}
             onOpenProjectSettings={(projectKey, initialTab) =>
               setProjectDialog({ kind: 'settings', projectKey, initialTab })
@@ -527,6 +523,9 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
                   snapshot={snapshot}
                   work={work}
                   lifecycle={lifecycle}
+                  onOpenWorktrees={(projectKey) =>
+                    setProjectDialog({ kind: 'settings', projectKey, initialTab: 'worktrees' })
+                  }
                   positions={historyPositions}
                   expandedMembers={taskGroupMembers}
                   onFile={route.openFile}
@@ -615,11 +614,6 @@ export function MonitorShell({ themeMode, onToggleTheme }: MonitorShellProps) {
             <ChangeList
               homePath={homePath}
               checkout={checkout}
-              visiblePath={
-                reviewing
-                  ? (route.root ?? undefined)
-                  : snapshot.task.physical_cwd || snapshot.task.cwd
-              }
               review={route}
               session={route.worktree}
               open={(targetRoot, path) => {

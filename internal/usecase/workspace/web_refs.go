@@ -43,11 +43,12 @@ func webRefs(refs ProjectGitRefs, err error) (web.ProjectRefs, error) {
 // projectRefView maps the values needed by the branch picker.
 func projectRefView(refs ProjectGitRefs) web.ProjectRefs {
 	return web.ProjectRefs{
-		Remote:     refs.Refs.Remote,
-		Local:      refs.Refs.Local,
-		Default:    refs.Refs.PickerDefault,
-		HasRemote:  len(refs.Refs.Remotes) > 0,
-		MainBranch: refs.MainBranch,
-		Occupancy:  refs.Occupancy,
+		Remote:        refs.Refs.Remote,
+		Local:         refs.Refs.Local,
+		Default:       refs.Refs.PickerDefault,
+		DefaultBranch: refs.Refs.DefaultBranch,
+		HasRemote:     len(refs.Refs.Remotes) > 0,
+		MainBranch:    refs.MainBranch,
+		Occupancy:     refs.Occupancy,
 	}
 }

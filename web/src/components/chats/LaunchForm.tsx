@@ -1,0 +1,199 @@
+import { Button } from 'antd';
+import { useEffect, useEffectEvent, useRef } from 'react';
+import { type launchOptions, resolveWorkspace } from '../../api/client';
+import type { Project } from '../../api/types';
+import type { LaunchPreset, Workbench } from '../../state/useWorkbench';
+import { LaunchWorkspace } from './LaunchWorkspace';
+import type { LaunchProvision } from './useLaunchProvision';
+import { useLaunchWorkspace } from './useLaunchWorkspace';
+
+// The modal footer changes its primary action only after the checkout is ready.
+const cancelLabel = 'Cancel';
+const startLabel = 'Start chat';
+const retryLabel = 'Retry';
+
+/** Launch-options response used to admit a chat against the displayed revision. */
+type LaunchCatalog = Awaited<ReturnType<typeof launchOptions>>;
+
+/** Owns per-project launch inputs and submits a chat only after any required checkout is ready. */
+export function LaunchForm({
+  work,
+  project,
+  registered,
+  preset,
+  homePath,
+  provision,
+  catalog,
+  setChecking,
+  configuration,
+  workflow,
+  busy,
+  onAdmitted,
+  close,
+  browsing,
+  children,
+}: {
+  work: Workbench;
+  /** Selected or inspected project. */
+  project?: Project;
+  /** The project can be addressed by its key instead of by a host path. */
+  registered: boolean;
+  /** Initial choices for this project. */
+  preset: LaunchPreset;
+  /** Home directory used for display paths. */
+  homePath?: string;
+  /** Provisioning retained even if chat admission fails. */
+  provision: LaunchProvision;
+  /** Current orchestrator and workflow catalog. */
+  catalog?: LaunchCatalog;
+  /** Locks the surrounding modal while admitting the chat. */
+  setChecking: (value: boolean) => void;
+  /** Configured orchestrator choice. */
+  configuration?: string;
+  /** Optional workflow choice. */
+  workflow: string;
+  /** Prevents modifying workspace controls during submission. */
+  busy: boolean;
+  /** Navigates to the admitted chat. */
+  onAdmitted: (id: string) => void;
+  /** Dismisses New chat. */
+  close: () => void;
+  /** Shows the fixed-size inline browser. */
+  browsing: boolean;
+  /** Upper and footer controls owned by the modal. */
+  children: [React.ReactNode, React.ReactNode, React.ReactNode];
+}) {
+  const workspace = useLaunchWorkspace(project, registered, preset, provision.rejection);
+  const request = useRef<AbortController | null>(null);
+  const submitted = useRef<string>(undefined);
+  useEffect(() => () => request.current?.abort(), []);
+  const provisionedWorktree =
+    provision.operation?.status === 'succeeded' ? provision.operation.worktree : undefined;
+  const directConflict = workspace.occupied || workspace.localExists;
+  const checkout =
+    provisionedWorktree ?? (workspace.mode === 'existing' ? workspace.existing : undefined);
+  const cwd = workspace.mode === 'main' ? project?.root_path : checkout?.path;
+  const canLaunch =
+    !!catalog &&
+    !!configuration &&
+    catalog.configurations.includes(configuration) &&
+    (!workflow || catalog.workflows.includes(workflow));
+  const canProvision = workspace.mode === 'new_worktree' && !!workspace.ref && !directConflict;
+  const blocked =
+    !work.enabled ||
+    !!work.pending('create') ||
+    busy ||
+    browsing ||
+    !canLaunch ||
+    !project ||
+    !(cwd || canProvision);
+
+  async function submitChat(path: string, worktreeId?: string, alreadyResolved = false) {
+    if (!catalog || !configuration || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    work.report('create');
+    setChecking(true);
+    try {
+      const selected = {
+        cwd: path,
+        configuration,
+        revision: catalog.revision,
+        worktree_id: worktreeId,
+      };
+      const resolved = alreadyResolved
+        ? { ...selected, physical_cwd: path }
+        : await resolveWorkspace(selected, controller.signal);
+      if (controller.signal.aborted) return;
+      const receipt = await work.run({
+        kind: 'create',
+        body: {
+          ...selected,
+          cwd: resolved.cwd,
+          physical_cwd: resolved.physical_cwd,
+          configuration: resolved.configuration,
+          revision: resolved.revision,
+          workflow: workflow || undefined,
+        },
+      });
+      if (receipt && !controller.signal.aborted) onAdmitted(receipt.task_id);
+    } catch (error) {
+      if (!controller.signal.aborted) work.report('create', error as Error);
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setChecking(false);
+    }
+  }
+
+  // Provisioning success advances once; later clicks can only retry the chat request.
+  const ready = provisionedWorktree;
+  const operationId = provision.operation?.operation_id;
+  const canAdvance = canLaunch && work.enabled && !provision.cancelRequested;
+  const openProvisioned = useEffectEvent(
+    (path: string, id: string) => void submitChat(path, id, true),
+  );
+  useEffect(() => {
+    if (!ready?.id || !operationId || submitted.current === operationId || !canAdvance) return;
+    submitted.current = operationId;
+    openProvisioned(ready.path, ready.id);
+  }, [ready, operationId, canAdvance]);
+
+  function start() {
+    if (blocked || !project) return;
+    if (cwd) {
+      void submitChat(cwd, checkout?.id, !!provisionedWorktree);
+      return;
+    }
+    if (!workspace.ref) return;
+    work.report('create');
+    const cached =
+      workspace.useCachedRefs || provision.operation?.error_code === 'git_fetch_failed';
+    provision.begin({
+      ...(registered ? { project_key: project.key } : { project_path: project.root_path }),
+      base_ref: workspace.ref.ref,
+      branch_name: workspace.directly ? undefined : workspace.branchName.trim() || undefined,
+      checkout_directly: workspace.directly,
+      run_setup_script: project.has_setup_script ? workspace.runSetup : undefined,
+      fetch_before_create: !!workspace.ref.remote && !cached,
+    });
+  }
+
+  const [upper, workflowControl, refreshControl] = children;
+  return (
+    <>
+      <div className="sf-launch-body">
+        {browsing ? (
+          upper
+        ) : (
+          <div className="sf-launch-form">
+            {upper}
+            <LaunchWorkspace
+              workspace={workspace}
+              project={project}
+              homePath={homePath}
+              provision={provision}
+              disabled={busy || !!work.pending('create')}
+            />
+          </div>
+        )}
+      </div>
+      <div className="sf-project-footer sf-launch-actions">
+        {!browsing && (
+          <>
+            {workflowControl}
+            {refreshControl}
+          </>
+        )}
+        <span className="sf-launch-spacer" />
+        <Button size="small" onClick={close} disabled={busy}>
+          {cancelLabel}
+        </Button>
+        {!browsing && (
+          <Button size="small" type="primary" disabled={blocked} onClick={start}>
+            {ready ? retryLabel : startLabel}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}

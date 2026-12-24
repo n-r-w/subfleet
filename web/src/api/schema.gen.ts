@@ -1827,6 +1827,8 @@ export interface components {
             remote_branches: components["schemas"]["WebGitRef"][];
             local_branches: components["schemas"]["WebGitRef"][];
             default_ref?: string;
+            /** @description Short name of the protected default branch, if known. */
+            default_branch?: string;
             has_remote: boolean;
             main_checkout_branch?: string;
             occupancy: {

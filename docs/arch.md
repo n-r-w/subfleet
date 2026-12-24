@@ -56,7 +56,7 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: split into YAML-free `internal/config/env` (process environment variables `SUBFLEET_CONFIG`/`SUBFLEET_SESSION_ID`, default paths/ports/URLs, `ResolvePath`), reusable `internal/config/fields` (YAML `Fields` map decoder and `ReadFile`), and daemon YAML loader `internal/config` (loads and validates reloadable YAML daemon configuration and the shared `orchestrator:` section, owns the two-level mapping from authored YAML backend `type`/`profile` to `(driver.Kind, driver.ProfileKind)`, uses `ServerConfigDecoder`, `DriverConfigDecoder`, and `OrchestratorClientConfigDecoder` with `fields.Fields`, resolves YAML-relative `instructions_file` paths, and supplies the validated `internal/domain/config` snapshot on startup and reload). Driver and orchestrator-client settings are carried as opaque JSON bytes.
   - Contracts: YAML config file, process environment variables (`SUBFLEET_CONFIG`, `SUBFLEET_SESSION_ID`).
 - `internal/domain`:
-  - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`client`, `config`, `execution`, `delegation`, `catalog`, `driver`, `workflow`); `domain/client` defines shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/execution`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
+  - Purpose: pure business models and rules with zero I/O or framework coupling and no serialization tags (`client`, `config`, `execution`, `delegation`, `catalog`, `driver`, `workflow`, `workspace`); `domain/client` defines shared orchestrator client names (`Antigravity`, `Claude`, `Codex`, `Pi`), `SubfleetServerKey`, and hook event constants (`EventSessionStart`, `EventCompact`, `EventPostTool`, `EventPreInvocation`); allows pure value-type `mo.Option` (per `AGENTS.md`) and plain `[]byte` for opaque driver JSON payloads. Adapters (`repository/execution`, `internal/config`, `controller/mcp`) own package-local tagged DTOs for serialization under `musttag`.
 - `internal/usecase/daemon`:
   - Purpose: orchestrates serialized configuration reload (preserving startup `port`, `web`, `state_dir`, and log rotation limits), atomic managed-agent materialization and guarded pruning across registered `ManagedAgentManager` drivers, dynamic log-level updates via `*slog.LevelVar`, and daemon-side shutdown phases (`BeginShutdown`, `Close`).
   - Consumes: `SessionLifecycle`, `CatalogLifecycle`, `ManagedAgentManager`, `ConfigLoader`, plus concrete `*slog.LevelVar` from `log/slog`.
@@ -111,6 +111,8 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: pure in-memory transcript projection (`*Projector`) used by `usecase/webmonitor`, handling tool call/result pairing, 24-field subagent call decoding, subagent role learning, bidirectional workflow tool deduplication, multi-patch `Apply` deltas, and UI-readability `orchestrator_token` omission without transport or storage dependencies.
 - `internal/usecase/workbench`:
   - Coordinates launch choices, physical workspace resolution and managed commands through Catalog and Execution. Its reviewer resolves task and session origins before requesting read-only file and Git data for one checkout.
+- `internal/usecase/workspace`:
+  - Owns project registration, checkout inventory, worktree provisioning and guarded removal.
 - `internal/usecase/fleet`:
   - Coordinates Stop across an admitted set of active attempts under a managed root or delegated branch. Execution owns per-target cancellation, settlement and recovery. Stop progress survives restart.
 - `internal/usecase/webmonitor`:
@@ -139,6 +141,8 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: read-only session, monitoring and ordered history queries.
 - `internal/repository/workflow`:
   - Purpose: owner-scoped run lookup, operator summaries, unique starts and atomic revision changes including replacement.
+- `internal/repository/workspace`:
+  - Persists projects, worktree identities and checkout lifecycle state.
 - `internal/repository/sqlite`:
   - Purpose: generic SQLite WAL pool initialization, Goose migrations, and transaction execution with zero use-case or domain imports.
 - `internal/repository/visibility`:
@@ -151,6 +155,8 @@ See `docs/terms.md` for the full domain glossary. Key terms used in this documen
   - Purpose: shared bridge-daemon wire constants (`Path`, `AuthorizationHeader`, `BridgeMarker`, `DelegatedSessionHeader`, `ManagedByHooksHeader`, `ManagedByHooksValue`, `ProtocolAdvice`) consumed by `controller/{mcp,bridge}`, `infra/mcpbridge`, and `internal/app`.
 - `internal/infra/projectdir`:
   - Purpose: OS infrastructure adapter validating working directories, resolving physical paths, and discovering the Git common directory for daemon use cases (`execution`, `workflow`, `orchestrator`, `operator`).
+- `internal/infra/gitworktree`:
+  - Observes Git refs and checkouts, performs worktree operations, and runs project setup scripts.
 - `internal/infra/antigravity`:
   - Purpose: stateless Antigravity `.md` agent YAML frontmatter codec (`DefinitionExtension`, `AgentDefinition`, `RenderAgentDefinition`, `EffectiveTools`), with `antigravity/config` (`orchestrator.clients.antigravity` YAML decoder) and `antigravity/checkpoint` (JSONL checkpoint reader for `usecase/clienthook`).
 - `internal/infra/claude`:

@@ -10,14 +10,15 @@ import { browse, detail, page, StubEventSource, task } from '../test/shell';
 describe('MonitorShell cached data preservation and timestamps', () => {
   registerMonitorShellHooks();
 
+  // Reviews the selected checkout while retaining navigation back to the chat checkout.
   it('scopes changes and diff paging to the selected physical checkout and keeps review open independently', async () => {
+    // Arrange server-deduplicated checkouts, including one unavailable checkout.
     localStorage.clear();
     const root = '/other tree';
     let joined = false;
     let branch: string | undefined = 'fix/tax';
     const workspaces = [
       { physical_cwd: '/main', root: '/main', shared: true },
-      { physical_cwd: '/main', session_id: 'sf-same', shared: true },
       {
         physical_cwd: '/gone',
         session_id: 'sf-old',
@@ -28,8 +29,14 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         session_id: 'sf-bad',
         problem: { code: 'read_error', error: 'Permission denied' },
       },
-      { physical_cwd: '/main/sub', root: '/main', session_id: 'sf-shared', shared: true },
-      { physical_cwd: root, root, session_id: 'sf-cached-1', shared: false },
+      {
+        physical_cwd: root,
+        root,
+        session_id: 'sf-cached-1',
+        branch: 'fix/tax',
+        session_count: 2,
+        shared: true,
+      },
     ];
     const files = ['src/a.ts', 'src/b.ts'].map((path) => ({
       path,
@@ -56,17 +63,19 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         });
       if (url.pathname.endsWith('/changes') && revoked)
         return Response.json(
-          { code: 'protected', error: 'Checkout unavailable', workspaces },
+          { code: 'protected', error: 'Checkout unavailable', workspaces, root_path: '/main' },
           { status: 403 },
         );
       if (url.pathname.endsWith('/changes'))
         return Response.json(
           url.searchParams.get('session_id') === 'sf-cached-1'
-            ? { workspaces, root, branch, files }
+            ? { workspaces, root, branch, files, root_branch: 'trunk', root_path: '/main' }
             : {
                 workspaces: joined ? workspaces : [],
                 root: '/main',
                 branch: 'trunk',
+                root_branch: 'trunk',
+                root_path: '/main',
                 restricted: true,
                 files: [],
               },
@@ -89,47 +98,43 @@ describe('MonitorShell cached data preservation and timestamps', () => {
         ],
       });
     });
+    // Act by opening Changes for the root chat.
     browse('/tasks/orch-alpha');
-    const mainCard = await screen.findByRole('button', {
-      name: /^(?!Actions for).*Plan migration/,
-    });
-    const otherCard = screen.getByRole('button', { name: /^(?!Actions for).*Other checkout/ });
     fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
+    // Assert the initial checkout metadata and diff state.
     expect(await screen.findByText(/restricted/i)).toBeVisible();
     expect(screen.queryByText(/clean|no local changes/i)).toBeNull();
-    expect(screen.getAllByText('/main')).toHaveLength(1);
+    expect(
+      within(screen.getByRole('complementary', { name: 'Activity' })).getByText('/main'),
+    ).toBeVisible();
     expect(screen.queryByRole('button', { name: /other tree/ })).toBeNull();
     joined = true;
     act(() => StubEventSource.instances.at(-1)?.emitEvent('task_changed', {}));
-    expect(await screen.findByRole('button', { name: /^\/main\/sub$/ })).toBeVisible();
-    expect(screen.queryByText(/sf-same/)).toBeNull();
-    expect(screen.getByText('Other worktrees')).toBeVisible();
+    expect(await screen.findByText('Subagent checkouts')).toBeVisible();
+    expect(screen.getAllByRole('button', { name: /other tree/ })).toHaveLength(1);
+    expect(screen.getByText('×2')).toBeVisible();
     expect(screen.getByText('Permission denied')).toBeVisible();
     const removed = screen.getByText('/gone');
     expect(removed).not.toBeVisible();
-    const summary = screen.getByText('Removed worktrees');
+    const summary = screen.getByText('Removed subagent checkouts');
     expect(summary.querySelector('svg[aria-hidden="true"][width="12"][height="12"]')).toBeVisible();
     fireEvent.click(summary);
     expect(removed).toBeVisible();
     expect(removed).toHaveTextContent(/^\/gone$/);
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(mainCard).not.toHaveTextContent('trunk');
-    expect(within(mainCard).getByTitle(/trunk/)).toBeVisible();
-    expect(otherCard).not.toHaveTextContent('trunk');
+    // Act by entering the deduplicated subagent checkout.
     fireEvent.click(screen.getByRole('button', { name: /other tree/ }));
     const inspector = screen.getByRole('complementary', { name: 'Activity' });
     expect(screen.queryByLabelText('Session detail')).toBeNull();
     expect(within(inspector).queryByText(/view only/i)).toBeNull();
     await within(inspector).findByText(/fix\/tax/);
-    expect(within(inspector).getByRole('button', { name: 'Main repo' })).toBeVisible();
-    expect(otherCard).not.toHaveTextContent('fix/tax');
-    expect(within(otherCard).getByTitle(/fix\/tax/)).toBeVisible();
+    // Assert the return control names the chat's actual branch.
+    expect(within(inspector).getByRole('button', { name: 'Back to trunk' })).toBeVisible();
     const file = within(within(inspector).getByRole('button', { name: /a\.ts/ }));
     expect(file.getByTitle('Staged · Modified')).toHaveTextContent('M');
     expect(file.getByTitle('Unstaged · Modified')).toHaveTextContent('M');
     expect(file.queryByText('−0')).toBeNull();
     expect(within(inspector).getByTitle('Untracked')).toHaveTextContent('U');
-    expect(mainCard).not.toHaveTextContent('fix/tax');
     fireEvent.click(within(inspector).getByRole('button', { name: /a\.ts/ }));
     await waitFor(() => expect(paths).toEqual(['src/a.ts']));
     const diffPane = within(await screen.findByLabelText('Diff'));
@@ -145,9 +150,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(within(inspector).getByText(/fix\/tax/)).toBeVisible();
     branch = undefined;
     fireEvent.click(within(inspector).getByLabelText('Refresh changes'));
-    await waitFor(() => expect(within(otherCard).queryByTitle(/fix\/tax/)).toBeNull());
-    expect(mainCard).not.toHaveTextContent('trunk');
-    expect(within(mainCard).getByTitle(/trunk/)).toBeVisible();
+    expect(await within(inspector).findByText('Detached HEAD')).toBeVisible();
     fireEvent.click(within(inspector).getByRole('button', { name: /a\.ts/ }));
     const binaryDiff = within(await screen.findByLabelText('Diff'));
     await binaryDiff.findByText('Preview unavailable: binary');
@@ -157,6 +160,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
     expect(screen.getAllByText('Checkout unavailable').length).toBeGreaterThan(0);
     expect(within(inspector).queryByRole('button', { name: /a\.ts/ })).toBeNull();
     expect(binaryDiff.getByLabelText('Next file')).toBeDisabled();
+    expect(within(inspector).getByRole('button', { name: 'Back to main' })).toBeVisible();
   });
 
   it('only acknowledges a visible snapshot, keeping subsequent outcomes distinct from viewed failures', async () => {
@@ -273,6 +277,7 @@ describe('MonitorShell cached data preservation and timestamps', () => {
       if (url.endsWith('/launch-options'))
         return Response.json({ configurations: [], workflows: [], directories: [] });
       if (url.includes('/directories')) return Response.json({ path: '/home', entries: [] });
+      if (url.endsWith('/projects')) return Response.json([]);
       return Response.json(url.endsWith('/outcomes') ? { outcomes: [] } : page);
     });
     browse();

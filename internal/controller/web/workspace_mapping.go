@@ -103,6 +103,7 @@ func mapProjectRefs(refs ProjectRefs) webapi.WebProjectGitRefs {
 		LocalBranches:      local,
 		RemoteBranches:     remote,
 		DefaultRef:         refs.Default.ToPointer(),
+		DefaultBranch:      refs.DefaultBranch.ToPointer(),
 		HasRemote:          refs.HasRemote,
 		MainCheckoutBranch: refs.MainBranch.ToPointer(),
 		Occupancy: lo.MapValues(

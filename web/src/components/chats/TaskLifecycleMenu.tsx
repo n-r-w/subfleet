@@ -3,8 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Dropdown, type MenuProps, Modal, Popconfirm } from 'antd';
 import { type ReactElement, useRef, useState } from 'react';
 import type { TaskCard } from '../../api/types';
+import type { LaunchPreset } from '../../state/useWorkbench';
 import { usePopconfirmEscape } from '../ui/usePopconfirmEscape';
 import { IconButton } from '../ui/ViewHeader';
+import { checkoutLaunchPreset } from './checkoutLaunchPreset';
 import {
   itemHasActiveWork,
   type LifecycleProject,
@@ -95,17 +97,14 @@ export function TaskLifecycleMenu({
   /** Existing chat actions. */
   lifecycle: TaskLifecycle;
   /** Opens the launcher at the current checkout. */
-  onNewInCheckout?: (path: string) => void;
+  onNewInCheckout?: (preset: LaunchPreset) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const items: MenuProps['items'] = [];
   const linked = task.worktree?.is_linked;
-  const checkout = linked
-    ? task.worktree?.id && !task.worktree.removed
-      ? task.worktree.path
-      : undefined
-    : (task.project.path ?? task.physical_cwd);
+  const checkout =
+    task.project.is_git && (!linked || task.worktree?.id) ? checkoutLaunchPreset(task) : undefined;
   if (checkout && onNewInCheckout)
     items.push({ key: 'launch', label: linked ? NEW_LINKED : NEW_MAIN });
   if (!task.archived && task.kind === 'managed') items.push({ key: 'rename', label: 'Rename' });

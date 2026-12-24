@@ -147,6 +147,13 @@ func TestWebMonitorOpenAPIContract(t *testing.T) {
 		}
 	}
 
+	// Assert the protected branch is optional and separate from the suggested picker ref.
+	refs := contract.Components.Schemas["WebProjectGitRefs"]
+	for _, field := range []string{"default_ref", "default_branch"} {
+		require.Equal(t, "string", refs.Properties[field].Type)
+		require.NotContains(t, refs.Required, field)
+	}
+
 	// Assert a task's optional outcome does not change its required grouping status.
 	task := contract.Components.Schemas["WebTask"]
 	require.NotContains(t, task.Required, "outcome")

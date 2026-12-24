@@ -1,0 +1,144 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import {
+  fetchGitRefsByPath,
+  fetchProjectGitRefs,
+  GitFetchApiError,
+  getProjectGitRefs,
+  getProjectWorktrees,
+  inspectGitRefsByPath,
+  WorkspaceApiError,
+} from '../../api/client';
+import type { Project, ProjectGitRefs } from '../../api/types';
+import type { LaunchPreset } from '../../state/useWorkbench';
+
+/** A branch returned by the daemon's Git picker. */
+type LaunchRef = ProjectGitRefs['local_branches'][number];
+
+/** A workspace mode available for Git projects. */
+export type LaunchMode = NonNullable<LaunchPreset['mode']>;
+
+/** Gets the short local branch name used in the daemon's occupancy map. */
+function shortBranch(ref: LaunchRef) {
+  return ref.remote ? ref.name.slice(ref.remote.length + 1) : ref.name;
+}
+
+/** Keeps launcher inputs and live checkout choices together for the selected project. */
+export function useLaunchWorkspace(
+  project: Project | undefined,
+  registered: boolean,
+  preset: LaunchPreset,
+  provisionRejection: Error | null,
+) {
+  const client = useQueryClient();
+  const [pickedMode, setMode] = useState<LaunchMode>();
+  const [pickedRef, setRef] = useState<string>();
+  const [worktreeId, setWorktreeId] = useState(preset.worktreeId);
+  const [branchName, setBranchName] = useState('');
+  const [wantsDirect, setDirect] = useState(preset.checkoutDirectly ?? false);
+  const [runSetup, setRunSetup] = useState(true);
+  const mode = project?.is_git ? (pickedMode ?? preset.mode ?? 'main') : 'main';
+  const key = registered ? project?.key : undefined;
+  const path = project?.root_path;
+  const refsKey = key ? ['gitRefs', key] : ['gitRefs', 'path', path];
+  const refs = useQuery({
+    queryKey: refsKey,
+    queryFn: ({ signal }) =>
+      key ? getProjectGitRefs(key, signal) : inspectGitRefsByPath(path ?? '', signal),
+    enabled: !!project?.is_git && (mode === 'new_worktree' || (mode === 'main' && !key)),
+    retry: false,
+  });
+  const counts = useQuery({
+    queryKey: ['worktreeCounts', key],
+    queryFn: ({ signal }) => getProjectWorktrees(key ?? '', false, signal),
+    enabled: !!project?.is_git && !!key,
+    retry: false,
+  });
+  const refresh = useMutation({
+    mutationFn: (remote?: string) =>
+      key ? fetchProjectGitRefs(key, remote) : fetchGitRefsByPath(path ?? '', remote),
+    onSuccess: (next) => client.setQueryData(refsKey, next),
+    onError: (error) => {
+      if (error instanceof GitFetchApiError) client.setQueryData(refsKey, error.cached_refs);
+    },
+  });
+  const data = refs.data;
+  const local = data?.local_branches ?? [];
+  const remote = data?.has_remote ? data.remote_branches : [];
+  const all = [...remote, ...local];
+  const requested = pickedRef ?? preset.baseRef;
+  const ref = requested
+    ? (all.find((candidate) => candidate.ref === requested) ??
+      local.find((candidate) => candidate.name === requested))
+    : (all.find((candidate) => candidate.ref === data?.default_ref) ?? all[0]);
+  const short = ref ? shortBranch(ref) : undefined;
+  const allowDirect = !!ref && short !== data?.default_branch;
+  const directly = allowDirect && wantsDirect;
+  const rejection =
+    provisionRejection instanceof WorkspaceApiError ? provisionRejection : undefined;
+  // Synchronous admission can report a conflict that appeared after the picker loaded.
+  const occupied =
+    directly && short ? (rejection?.workspace.occupancy ?? data?.occupancy[short]) : undefined;
+  const localExists =
+    directly &&
+    !occupied &&
+    (rejection?.code === 'local_branch_exists' || (!!ref?.remote && ref.has_local));
+  const useCachedRefs =
+    refresh.error instanceof GitFetchApiError &&
+    (!refresh.variables || refresh.variables === ref?.remote);
+  const upstream =
+    ref && !ref.remote && (ref.behind_count ?? 0) > 0
+      ? remote.find(
+          (candidate) => candidate.name === ref.upstream || candidate.ref === ref.upstream,
+        )
+      : undefined;
+  const worktrees = (counts.data?.worktrees ?? []).filter(
+    (entry) => !!entry.id && !entry.missing_on_disk && !entry.cleanup_diagnostic,
+  );
+
+  function selectRef(value: string) {
+    setRef(value);
+    setDirect(false);
+  }
+
+  function selectWorktree(id: string) {
+    setWorktreeId(id);
+    setMode('existing');
+  }
+
+  function fetchRefs() {
+    refresh.mutate(ref?.remote);
+  }
+
+  return {
+    mode,
+    setMode,
+    local,
+    remote,
+    ref,
+    selectRef,
+    refs,
+    counts,
+    worktrees,
+    selectWorktree,
+    existing: worktrees.find(({ id }) => id === worktreeId),
+    mainBranch: counts.data?.main_checkout?.branch ?? data?.main_checkout_branch,
+    short,
+    allowDirect,
+    directly,
+    setDirect,
+    occupied,
+    localExists,
+    upstream,
+    runSetup,
+    setRunSetup,
+    branchName,
+    setBranchName,
+    refresh,
+    fetchRefs,
+    useCachedRefs,
+  };
+}
+
+/** Workspace controls and the latest server-projected choices. */
+export type LaunchWorkspaceState = ReturnType<typeof useLaunchWorkspace>;

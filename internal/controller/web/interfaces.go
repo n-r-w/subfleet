@@ -45,6 +45,8 @@ type ProjectRefs struct {
 	Local []workspace.GitRef
 	// Default is the ref selected by default for a new checkout.
 	Default mo.Option[string]
+	// DefaultBranch is the protected short branch name, if known.
+	DefaultBranch mo.Option[string]
 	// HasRemote reports whether a remote can be refreshed.
 	HasRemote bool
 	// MainBranch is the branch currently checked out at the project root.

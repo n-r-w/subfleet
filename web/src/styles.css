@@ -290,9 +290,6 @@ details[open] > summary > .sf-chevron,
   order: 1;
 }
 
-.sf-launch [role="alert"] {
-  color: var(--sf-hl-keyword);
-}
 .sf-chat-tools .sf-row .ant-select {
   min-width: 0;
   flex: 1;
@@ -550,16 +547,11 @@ details[open] > summary > .sf-chevron,
 [data-state="working"] {
   color: var(--sf-hl-value);
 }
-.sf-launch,
 .sf-composer {
   display: grid;
   gap: 8px;
   overflow-wrap: anywhere;
 }
-.sf-launch [aria-invalid="true"] {
-  border-color: var(--sf-err-border);
-}
-.sf-launch .sf-row,
 .sf-composer .sf-row {
   justify-content: space-between;
 }
@@ -807,10 +799,10 @@ details[open] > summary > .sf-chevron,
   text-overflow: ellipsis;
   min-width: 0;
 }
-.sf-launch input.ant-input::placeholder,
+.sf-launch-dialog input.ant-input::placeholder,
 .sf-chat-tools input.ant-input::placeholder,
 .sf-chat-tools .ant-select-placeholder,
-.sf-launch .ant-select-placeholder,
+.sf-launch-dialog .ant-select-placeholder,
 .sf-settings .ant-select-placeholder {
   color: var(--sf-text-secondary);
 }

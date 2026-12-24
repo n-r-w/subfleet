@@ -5,6 +5,7 @@ import type { TaskCard } from '../../api/types';
 import { useFrozenWhilePressed } from '../../state/useFrozenWhilePressed';
 import { useLiveNow } from '../../state/useLiveNow';
 import { taskPath } from '../../state/useReview';
+import type { LaunchPreset } from '../../state/useWorkbench';
 import { stoppedLabel } from '../../utils/format';
 import type { ProjectSettingsTab } from '../projects/ProjectSettingsModal';
 import { Chevron } from '../ui/Disclosure';
@@ -25,15 +26,12 @@ function cardTitle(task: TaskCard) {
 // Renders the chat title, supporting metadata and always-visible entity timing.
 function Card({
   task,
-  mainBranch,
   grouped,
   active,
   now,
   outcome,
 }: {
   task: TaskCard;
-  /** Optional branch context from the current Changes panel for main checkout titles. */
-  mainBranch?: string;
   active: boolean;
   now: number;
   grouped: boolean;
@@ -56,13 +54,7 @@ function Card({
         ) : (
           <EntityIcon kind="external" title="External session" />
         )}
-        <strong
-          title={[title || 'New chat', checkout ? undefined : mainBranch]
-            .filter(Boolean)
-            .join(' · ')}
-        >
-          {title || <em>New chat</em>}
-        </strong>
+        <strong title={title || 'New chat'}>{title || <em>New chat</em>}</strong>
         {outcome && (
           <span
             className="sf-chat-dot"
@@ -137,13 +129,11 @@ function summarizeHiddenActivity(items: TaskCard[], unseen: Map<string, string>)
 export function Chats({
   chatList,
   lifecycle,
-  branch,
   selected,
   launch,
   unseen,
   onSelect,
-  onNewInProject,
-  onNewInCheckout,
+  onNewChat,
   onOpenAddProject,
   onOpenProjectSettings,
   error,
@@ -152,15 +142,12 @@ export function Chats({
   visible?: boolean;
   chatList: ReturnType<typeof useChatList>;
   lifecycle: TaskLifecycle;
-  /** Legacy Changes context used only in main-checkout title tooltips. */
-  branch: (cwd?: string) => string | undefined;
   selected?: string;
   launch: React.ReactNode;
   unseen: Map<string, string>;
   onSelect: () => void;
-  onNewInProject?: (path: string) => void;
-  /** Opens the launcher with a specific existing checkout path. */
-  onNewInCheckout?: (path: string) => void;
+  /** Opens the launcher at the project or checkout represented by a sidebar row. */
+  onNewChat?: (preset: LaunchPreset) => void;
   /** Opens the explicit project-registration dialog. */
   onOpenAddProject?: () => void;
   /** Opens settings for the chosen Git project. */
@@ -282,9 +269,9 @@ export function Chats({
                     {!archived && project.path && (
                       <IconButton
                         icon={<PlusOutlined />}
-                        disabled={!onNewInProject}
+                        disabled={!onNewChat}
                         label={`New chat in ${project.name}`}
-                        onClick={() => project.path && onNewInProject?.(project.path)}
+                        onClick={() => onNewChat?.({ projectKey: project.key, cwd: project.path })}
                       />
                     )}
                     <ProjectLifecycleMenu
@@ -325,14 +312,13 @@ export function Chats({
                         now={now}
                         outcome={outcome}
                         task={task}
-                        mainBranch={branch(task.physical_cwd)}
                         grouped={grouped}
                       />
                     </button>
                     <TaskLifecycleMenu
                       task={task}
                       lifecycle={lifecycle}
-                      onNewInCheckout={onNewInCheckout}
+                      onNewInCheckout={onNewChat}
                     />
                   </div>
                 );

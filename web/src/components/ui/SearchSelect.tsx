@@ -2,6 +2,7 @@ import { CheckOutlined, SearchOutlined } from '@ant-design/icons';
 import { Input, type InputRef, Select, type SelectProps } from 'antd';
 import {
   type ComponentRef,
+  Fragment,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
@@ -11,9 +12,14 @@ import {
 } from 'react';
 import { Chevron } from './Disclosure';
 
+/** Searchable row with an optional heading for consecutive options in the same group. */
 export interface SearchSelectOption {
+  /** Submitted choice. */
   value: string;
+  /** Visible and searchable name. */
   label: string;
+  /** Heading shown before the first matching row in a group. */
+  group?: string;
 }
 
 export type SearchSelectProps = Omit<
@@ -89,7 +95,7 @@ export function SearchSelect({
 
   useEffect(() => {
     if (!open) return;
-    const active = listRef.current?.children.item(highlighted) as HTMLElement | null;
+    const active = listRef.current?.querySelectorAll('[role="option"]').item(highlighted);
     active?.scrollIntoView?.({ block: 'nearest' });
   }, [open, highlighted]);
 
@@ -185,24 +191,30 @@ export function SearchSelect({
               filtered.map((opt, idx) => {
                 const selected = opt.value === value;
                 return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={selected}
-                    className="sf-select-option"
-                    data-selected={selected}
-                    data-highlighted={idx === highlighted}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setHighlighted(idx)}
-                    onClick={() => choose(opt)}
-                  >
-                    <span className="ant-select-item-option-content">
-                      {renderOption ? renderOption(opt) : opt.label}
-                    </span>
-                    {selected && <CheckOutlined className="sf-select-check" aria-hidden="true" />}
-                  </button>
+                  <Fragment key={opt.value}>
+                    {opt.group && opt.group !== filtered[idx - 1]?.group && (
+                      <div role="presentation" className="sf-picker-group">
+                        {opt.group}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={selected}
+                      className="sf-select-option"
+                      data-selected={selected}
+                      data-highlighted={idx === highlighted}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseEnter={() => setHighlighted(idx)}
+                      onClick={() => choose(opt)}
+                    >
+                      <span className="ant-select-item-option-content">
+                        {renderOption ? renderOption(opt) : opt.label}
+                      </span>
+                      {selected && <CheckOutlined className="sf-select-check" aria-hidden="true" />}
+                    </button>
+                  </Fragment>
                 );
               })
             ) : (

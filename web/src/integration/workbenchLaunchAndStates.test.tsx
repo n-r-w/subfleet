@@ -4,166 +4,200 @@ import { browse, page, StubEventSource, task } from '../test/shell';
 import { activity, chooseOption, connect, managed, peer, ready, typeText } from '../test/workbench';
 
 describe('Managed workbench', () => {
-  it('filters recent paths, selects in place and browses from the selected project', async () => {
-    const directories = Array.from({ length: 100 }, (_, i) => `/work/${i}/project`);
+  // Browsing chooses a project without registering it or starting a chat.
+  it('inspects a recent folder without writing when New chat is canceled', async () => {
+    // Arrange a recent folder and a read-only project inspection.
+    const requests: string[] = [];
     peer((path) => {
+      requests.push(path);
+      if (path === 'projects') return Response.json([]);
       if (path === 'launch-options')
         return Response.json({
-          directories,
-          configurations: ['One', 'Two', 'Three', 'Four', 'Five'],
+          directories: ['/work/plain'],
+          configurations: ['Plan'],
           workflows: [],
           revision: 'r',
         });
-      if (path.startsWith('tasks?')) return Response.json({ ...page, home_path: '/work' });
-      if (path.startsWith('directories'))
+      if (path === 'projects/inspect')
         return Response.json({
-          path: new URLSearchParams(path.split('?')[1]).get('path'),
-          home_path: '/work',
-          entries: [],
+          key: 'plain',
+          name: 'plain',
+          root_path: '/work/plain',
+          is_git: false,
+          registered: false,
+          has_setup_script: false,
         });
+      if (path.startsWith('directories')) return Response.json({ path: '/work', entries: [] });
     });
-    localStorage.setItem('subfleet:last-orchestrator', 'Five');
     browse();
     await connect();
+    // Act by choosing a folder and closing the launcher without starting.
     fireEvent.click(screen.getByLabelText('New chat'));
-    const filter = await screen.findByLabelText('Filter recent projects');
-    expect(screen.getByRole('combobox', { name: 'Orchestrator' })).toBeEnabled();
-    await waitFor(() => expect(screen.getByTitle('Five')).toBeVisible());
-    expect(screen.queryByLabelText('Show hidden')).toBeNull();
-    expect(screen.queryByLabelText('Workflow')).toBeNull();
-    fireEvent.change(filter, { target: { value: 'WORK/78/' } });
-    expect(screen.getAllByRole('button', { name: /^\/work/ })).toHaveLength(1);
-    const recent = screen.getByRole('button', { name: '/work/78/project' });
-    expect(recent.querySelector('[data-entity="project"]')).toBeVisible();
-    fireEvent.click(recent);
-    expect(filter).toBeVisible();
-    expect(screen.getByText('Selected: ~/78/project')).toBeVisible();
-    expect(screen.getByText('Start chat').closest('button')).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Browse' }));
-    const input = screen.getByLabelText('Workspace path');
-    expect(input).toHaveValue('~/78/project');
-    expect(screen.queryByText(/^Selected:/)).toBeNull();
-    expect(await screen.findByText('No subfolders')).toBeVisible();
-    fireEvent.change(input, { target: { value: '~/78/other' } });
-    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
-    await waitFor(() => expect(input).toHaveAttribute('title', '/work/78/other'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch project' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Browse folder…' }));
+    fireEvent.click(await screen.findByRole('button', { name: '/work/plain' }));
+    // Assert a plain directory has no worktree modes and Cancel sends no mutation.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start chat' })).toBeEnabled());
+    expect(screen.queryByRole('group', { name: 'Workspace' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      requests.filter(
+        (path) => path.startsWith('projects/') || path === 'worktrees' || path === 'tasks',
+      ),
+    ).toEqual(['projects/inspect']);
   });
 
-  it('browses host folders and resolves once per click, retaining choices on rejection', async () => {
-    const launches: Record<string, string>[] = [];
-    const resolved: string[] = [];
-    let revision = 'r';
+  // A task-creation failure after setup does not provision the checkout twice.
+  it('retries chat creation with the same provisioned worktree', async () => {
+    // Arrange a registered project, default remote branch, and task rejection.
+    const provisions: unknown[] = [];
+    const tasks: unknown[] = [];
+    const checkout = {
+      id: 'wt',
+      project_key: 'demo',
+      path: '/scratch/wt',
+      branch: 'wt/demo',
+      missing_on_disk: false,
+      chat_count: 0,
+      running_count: 0,
+    };
     peer((path, body) => {
+      if (path === 'projects')
+        return Response.json([
+          {
+            key: 'demo',
+            name: 'Demo',
+            root_path: '/work/demo',
+            is_git: true,
+            has_setup_script: true,
+          },
+        ]);
       if (path === 'launch-options')
         return Response.json({
-          configurations: ['Review', 'Plan'],
-          workflows: ['audit'],
-          directories: ['/alias'],
-          revision,
+          directories: [],
+          configurations: ['Plan'],
+          workflows: [],
+          revision: 'r',
         });
-      if (path.startsWith('directories')) {
-        const query = new URLSearchParams(path.split('?')[1]);
-        const cwd = query.get('path') ?? '/home';
+      if (path === 'projects/demo/git-refs')
         return Response.json({
-          path: cwd === '/left/alias/..' ? '/right' : cwd,
-          parent_path: '/home',
-          entries: [
-            { name: 'Project', path: '/home/Project', is_git: true },
-            ...(query.get('show_hidden') === 'true'
-              ? [{ name: '.hidden', path: '/home/.hidden' }]
-              : []),
+          remote_branches: [
+            {
+              ref: 'refs/remotes/origin/main',
+              name: 'origin/main',
+              remote: 'origin',
+              has_local: true,
+            },
           ],
+          local_branches: [],
+          default_ref: 'refs/remotes/origin/main',
+          default_branch: 'main',
+          has_remote: true,
+          occupancy: {},
         });
-      }
-      if (path === 'workspace-resolution') {
-        resolved.push(body.cwd ?? '');
-        if (body.cwd === '/stale') {
-          revision = 'next';
-          return Response.json({ field: 'revision', error: 'Catalog changed' }, { status: 409 });
-        }
-        if (body.cwd === '/bad')
-          return Response.json(
-            { field: 'cwd', error: 'missing directory', recovery: 'Choose another directory' },
-            { status: 400 },
-          );
-        return Response.json({ ...body, physical_cwd: '/actual', workflows: ['audit'] });
-      }
-      if (path === 'tasks') {
-        launches.push(body);
+      if (path.startsWith('projects/demo/worktrees')) return Response.json({ worktrees: [] });
+      if (path === 'worktrees') {
+        provisions.push(body);
         return Response.json(
-          {
-            operation_id: body.operation_id,
-            task_id: task.id,
-            disposition: 'admitted',
-            kind: 'create',
-            epoch: 1,
-          },
+          { operation_id: body.operation_id, status: 'running', phase: 'setup' },
           { status: 202 },
         );
       }
+      if (path.startsWith('worktree-operations/'))
+        return Response.json({
+          operation_id: path.split('/').at(-1),
+          status: 'succeeded',
+          phase: 'ready',
+          worktree: checkout,
+        });
+      if (path === 'tasks') {
+        tasks.push(body);
+        return tasks.length === 1
+          ? Response.json({ error: 'Could not start chat' }, { status: 400 })
+          : Response.json(
+              {
+                operation_id: body.operation_id,
+                task_id: task.id,
+                disposition: 'admitted',
+                kind: 'create',
+                epoch: 1,
+              },
+              { status: 202 },
+            );
+      }
     });
     browse();
     await connect();
-    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
-    expect(await screen.findByRole('button', { name: 'Review' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Browse' }));
-    const input = screen.getByLabelText('Workspace path');
-    await waitFor(() => expect(input).toHaveValue('/home'));
-    expect(screen.queryByText('.hidden')).toBeNull();
-    fireEvent.click(screen.getByLabelText('Show hidden'));
-    await screen.findByText('.hidden');
-    fireEvent.click(screen.getByRole('button', { name: /Project.*git/ }));
-    expect(input).toHaveValue('/home/Project');
-    await waitFor(() => expect(screen.getByLabelText('Up one folder')).toBeEnabled());
-    fireEvent.click(screen.getByLabelText('Up one folder'));
-    expect(input).toHaveValue('/home');
-    await chooseOption('Workflow', 'audit');
-    fireEvent.click(screen.getByText('Cancel'));
-    fireEvent.click(await screen.findByRole('button', { name: 'New chat' }));
-    await waitFor(() => expect(screen.getByText('Workflow: None')).toBeVisible());
-    fireEvent.click(screen.getByRole('button', { name: 'Plan' }));
-    await chooseOption('Workflow', 'audit');
-    fireEvent.click(screen.getByRole('button', { name: 'Browse' }));
-    for (const [value, message] of [
-      ['/bad', 'missing directory'],
-      ['/stale', 'Catalog changed'],
-    ] as const) {
-      fireEvent.change(screen.getByLabelText('Workspace path'), { target: { value } });
-      fireEvent.click(screen.getByText('Start chat'));
-      await screen.findByText(new RegExp(message));
-      expect(screen.getByLabelText('Workspace path')).toHaveValue(value);
-      expect(screen.getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByText('audit', { selector: '.ant-select-content' })).toBeVisible();
-      expect(launches).toHaveLength(0);
-    }
-    fireEvent.click(screen.getByRole('button', { name: /Recent/ }));
-    fireEvent.click(screen.getByRole('button', { name: /alias/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Browse' }));
-    const path = screen.getByLabelText('Workspace path');
-    await waitFor(() => expect(path).toHaveValue('/alias'));
-    fireEvent.change(path, { target: { value: '/left/alias/..' } });
-    fireEvent.keyDown(path, { key: 'Enter', keyCode: 13 });
+    fireEvent.click(screen.getByLabelText('New chat'));
+    fireEvent.click(await screen.findByRole('button', { name: 'New worktree' }));
+    // Act by starting a chat from the remote default without running the setup script.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Run project setup script' }));
     const start = screen.getByRole('button', { name: 'Start chat' });
-    expect(start).toBeDisabled();
-    await waitFor(() => expect(path).toHaveValue('/right'));
+    await waitFor(() => expect(start).toBeEnabled());
     fireEvent.click(start);
-    expect(await screen.findByLabelText('Instruction')).toBeVisible();
-    expect(resolved).toEqual(['/bad', '/stale', '/right']);
-    expect(localStorage.getItem('subfleet:last-orchestrator')).toBe('Plan');
-    expect(launches).toEqual([
-      {
-        operation_id: expect.any(String),
-        cwd: '/right',
-        physical_cwd: '/actual',
-        revision: 'next',
-        configuration: 'Plan',
-        workflow: 'audit',
-      },
+    await screen.findByText('Running setup script…');
+    await screen.findByText('Could not start chat');
+    // Act on the in-place retry and assert only the task request is repeated.
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(tasks).toHaveLength(2));
+    expect(provisions).toEqual([
+      expect.objectContaining({
+        project_key: 'demo',
+        base_ref: 'refs/remotes/origin/main',
+        run_setup_script: false,
+        fetch_before_create: true,
+      }),
     ]);
+    expect(tasks).toEqual(
+      Array.from({ length: 2 }, () =>
+        expect.objectContaining({
+          cwd: '/scratch/wt',
+          physical_cwd: '/scratch/wt',
+          worktree_id: 'wt',
+        }),
+      ),
+    );
   });
+
+  // Removed checkouts remain readable without exposing an input box.
+  it.each(['managed', 'external', 'archived'])(
+    'keeps %s removed checkout history read-only',
+    async (kind) => {
+      // Arrange a removed linked checkout whose branch still exists.
+      peer((path) => {
+        if (path === 'tasks/orch-alpha')
+          return Response.json({
+            ...managed,
+            task: {
+              ...managed.task,
+              kind: kind === 'external' ? 'external' : 'managed',
+              archived: kind === 'archived',
+              worktree: {
+                id: 'wt',
+                path: '/gone',
+                branch: 'old',
+                is_linked: true,
+                removed: true,
+                branch_exists: true,
+                branch_occupied: false,
+                chat_count: 2,
+              },
+            },
+            chat: kind === 'external' ? undefined : ready,
+          });
+      });
+      // Act by opening the historical chat.
+      browse('/tasks/orch-alpha');
+      await connect();
+      // Assert checkout identity and the appropriate read-only footer.
+      expect(await within(screen.getByRole('main')).findByTitle('old · /gone')).toHaveTextContent(
+        'old · 2 chats',
+      );
+      expect(screen.queryByLabelText('Instruction')).toBeNull();
+      if (kind === 'archived') expect(screen.getByText('Archived chat · read-only')).toBeVisible();
+      else expect(screen.getByRole('button', { name: 'New chat on old' })).toBeVisible();
+    },
+  );
 
   it('gates send on current controls, retries launch without text and renames without sending', async () => {
     let chat = { ...ready, status: 'starting', can_send: false };

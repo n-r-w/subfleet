@@ -179,7 +179,7 @@ See [problem.md](specs/features/web-workbench-configuration/problem.md).
 
 Collect and display remaining subscription quota for configured Codex and Antigravity backends in Web Workbench, surfacing quota data through backend-specific driver/profile capabilities and the Operator API. Keep quota retrieval within each backend's standard CLI/protocol surface (in particular, never accessing Antigravity authentication tokens outside standard `agy` invocations).
 
-## RM35[planned]: First-class projects and project-scoped Git worktrees in Web Workbench
+## RM35[implemented]: First-class projects and project-scoped Git worktrees in Web Workbench
 
 Promote projects to lightweight persisted entities and add project-scoped Git worktree management so operators can run parallel isolated tasks and reviews in the same repository without manual Git setup or workspace clutter:
 1. **First-class persisted projects:** store registered projects in SQLite (backfilled from pre-existing chats on upgrade), support explicit **Add project** and automatic registration on new-folder chat launch, keep explicitly added or worktree-bearing projects visible in the sidebar at zero active chats (while ad-hoc external CLI folders disappear once inactive), and separate project administration into **Project settings** (`Worktrees` and `Setup script` tabs) without touching repository files on **Remove project** (blocking project removal while managed worktrees remain on disk).

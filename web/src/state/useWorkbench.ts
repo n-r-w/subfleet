@@ -31,7 +31,24 @@ export {
   stopKey,
 } from './workbenchJournal';
 
-function randomId() {
+/** Initial project, checkout and branch choices for New chat. */
+export interface LaunchPreset {
+  /** Project identity. */
+  projectKey?: string;
+  /** Initial folder when no project entry is available. */
+  cwd?: string;
+  /** Initial workspace mode. */
+  mode?: 'main' | 'new_worktree' | 'existing';
+  /** Registered checkout to reuse. */
+  worktreeId?: string;
+  /** Initial qualified ref or local branch name. */
+  baseRef?: string;
+  /** Prefer checking out that branch without creating another branch. */
+  checkoutDirectly?: boolean;
+}
+
+/** Creates an identifier for a client-owned operation. */
+export function randomId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
     b.toString(16).padStart(2, '0'),
   ).join('');
@@ -53,7 +70,7 @@ export function useWorkbench(
   const [storageError, setStorageError] = useState<string>();
   const [ready, setReady] = useState(false);
   const [errors, setErrors] = useState<Record<string, Error | undefined>>({});
-  const [launchIn, setLaunchIn] = useState<string>();
+  const [launchPreset, setLaunchPreset] = useState<LaunchPreset>();
   const sendingMode = usePreference('subfleet:sending', 'queue', 'steer');
   const [local, setLocal] = useState<Local>({ drafts: {}, edits: {}, pending: {} });
   const current = useRef(local);
@@ -442,8 +459,8 @@ export function useWorkbench(
     errors,
     draft,
     edit,
-    launchIn,
-    setLaunchIn,
+    launchPreset,
+    setLaunchPreset,
     sending: sendingMode,
     run,
     acknowledgeCreation,

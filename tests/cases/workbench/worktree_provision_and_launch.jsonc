@@ -59,7 +59,7 @@
     {"id":"uncache-feature","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["update-ref","-d","refs/remotes/origin/feature"],"allow_failure":false}},
     // Act by listing the registered project refs and explicitly fetching origin.
     {"id":"registered-refs","kind":"action","handler":"HTTP","request":{"method":"GET","path":"/api/v1/web/projects/{project}/git-refs","project":"{{steps.add.response.body.key}}"}},
-    {"id":"check-registered-refs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.registered-refs.response}}","mode":"partial","expected":{"status":200,"body":{"remote_branches":[{"ref":"refs/remotes/origin/master"}],"default_ref":"refs/remotes/origin/master"}}}},
+    {"id":"check-registered-refs","kind":"verify","handler":"Verify","request":{"actual":"{{steps.registered-refs.response}}","mode":"partial","expected":{"status":200,"body":{"remote_branches":[{"ref":"refs/remotes/origin/master"}],"default_ref":"refs/remotes/origin/master","default_branch":"master"}}}},
     {"id":"registered-fetch","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects/{project}/git-fetch","project":"{{steps.add.response.body.key}}","body":{"remote":"origin"},"headers":{"Content-Type":"application/json"}}},
     // Assert the fetch returned and persisted the renewed remote branch.
     {"id":"check-registered-fetch","kind":"verify","handler":"Verify","request":{"actual":"{{steps.registered-fetch.response}}","mode":"partial","expected":{"status":200,"body":{"remote_branches":[{"ref":"refs/remotes/origin/feature"},{"ref":"refs/remotes/origin/master"}]}}}},
@@ -77,7 +77,7 @@
     // Act with offline fetch and asynchronous cached-remote creation. Assert ahead commit, no upstream and setup environment.
     {"id":"offline-origin","kind":"prepare","handler":"WorktreeGit","request":{"cwd":"{{steps.repo.response.cwd}}","args":["remote","set-url","origin","{{steps.parent.response.cwd}}"],"allow_failure":false}},
     {"id":"offline","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/projects/{project}/git-fetch","project":"{{steps.add.response.body.key}}","body":{"remote":"origin"},"headers":{"Content-Type":"application/json"}}},
-    {"id":"check-offline","kind":"verify","handler":"Verify","request":{"actual":"{{steps.offline.response}}","mode":"partial","expected":{"status":502,"body":{"code":"git_fetch_failed","cached_refs":{"default_ref":"refs/remotes/origin/master"},"error":{"$not_empty":true}}}}},
+    {"id":"check-offline","kind":"verify","handler":"Verify","request":{"actual":"{{steps.offline.response}}","mode":"partial","expected":{"status":502,"body":{"code":"git_fetch_failed","cached_refs":{"default_ref":"refs/remotes/origin/master","default_branch":"master"},"error":{"$not_empty":true}}}}},
     {"id":"create","kind":"action","handler":"HTTP","request":{"method":"POST","path":"/api/v1/web/worktrees","body":{"project_key":"{{steps.add.response.body.key}}","base_ref":"refs/remotes/origin/master","operation_id":"create","branch_name":"wt/topic"},"headers":{"Content-Type":"application/json"}}},
     {"id":"check-create","kind":"verify","handler":"Verify","request":{"actual":"{{steps.create.response}}","mode":"partial","expected":{"status":202,"body":{"operation_id":"create"}}}},
     {"id":"ready-a","kind":"action","handler":"ReadHistory","request":{"name":"tab-a","event":"workspace_changed","count":1}},

@@ -127,11 +127,12 @@ func TestGitRefsRoutes(t *testing.T) {
 	remote := workspace.GitRef{}
 	remote.Name, remote.Remote = "origin/topic", mo.Some("origin")
 	refs := ProjectRefs{
-		Remote:     []workspace.GitRef{remote},
-		Local:      []workspace.GitRef{local},
-		HasRemote:  true,
-		Default:    mo.Some("refs/remotes/origin/topic"),
-		MainBranch: mo.Some("main"),
+		Remote:        []workspace.GitRef{remote},
+		Local:         []workspace.GitRef{local},
+		HasRemote:     true,
+		Default:       mo.Some("refs/remotes/origin/topic"),
+		DefaultBranch: mo.Some("topic"),
+		MainBranch:    mo.Some("main"),
 		Occupancy: map[string]workspace.BranchOccupancy{
 			"main": {
 				Kind:       workspace.OccupancyMainCheckout,
@@ -161,6 +162,7 @@ func TestGitRefsRoutes(t *testing.T) {
 		var result webapi.WebProjectGitRefs
 		require.NoError(t, json.Unmarshal(got.Body.Bytes(), &result))
 		require.Equal(t, "refs/remotes/origin/topic", *result.DefaultRef)
+		require.Equal(t, new("topic"), result.DefaultBranch)
 		require.Equal(t, int32(2), *result.LocalBranches[0].BehindCount)
 		require.False(t, result.RemoteBranches[0].HasLocal)
 		require.Equal(t, p.RootPath, result.Occupancy["main"].Path)
@@ -173,6 +175,7 @@ func TestGitRefsRoutes(t *testing.T) {
 	require.Equal(t, webapi.GitFetchFailed, result.Code)
 	require.Equal(t, failure.Error(), result.Error)
 	require.Len(t, result.CachedRefs.RemoteBranches, 1)
+	require.Equal(t, new("topic"), result.CachedRefs.DefaultBranch)
 }
 
 // TestWorkspaceErrorDetails checks machine-readable status and typed details independently of error prose.

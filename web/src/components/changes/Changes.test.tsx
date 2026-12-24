@@ -22,7 +22,6 @@ it('refreshes checkout from the outcome cursor, independently of the timeline', 
     history: { settlement: 3 },
   } as unknown as TaskState;
   vi.mocked(fetchOutcomes).mockResolvedValue({ outcomes: [{ id: 'detached', cursor: 120 }] });
-  const remember = vi.fn();
   vi.mocked(fetchChanges).mockImplementation(async () => {
     throw new Error('test checkout');
   });
@@ -32,7 +31,7 @@ it('refreshes checkout from the outcome cursor, independently of the timeline', 
   const { result } = renderHook(
     () => {
       const outcomes = useOutcomes(snapshot);
-      useCheckout(snapshot, undefined, true, remember, outcomes.outcomeCursor);
+      useCheckout(snapshot, undefined, true, outcomes.outcomeCursor);
       return outcomes.outcomeCursor;
     },
     { wrapper },

@@ -15,6 +15,7 @@ import {
   type PendingMessage,
 } from '../transcript/History';
 import { ArchivedBar } from './ArchivedBar';
+import { RemovedWorktreeBar } from './RemovedWorktreeBar';
 import { useStop } from './Stop';
 import { ChatNotice, TaskHeader } from './TaskHeader';
 
@@ -122,6 +123,7 @@ export function Timeline({
   onSelect,
   work,
   lifecycle,
+  onOpenWorktrees,
   positions,
   expandedMembers,
   current,
@@ -136,6 +138,8 @@ export function Timeline({
 }: ActivityProps & {
   work: Workbench;
   lifecycle: TaskLifecycle;
+  /** Opens the project's Worktrees tab. */
+  onOpenWorktrees?: (key: string) => void;
   positions: HistoryPositions;
   /** Persisted step-group membership for this task stream. */
   expandedMembers?: Set<string>;
@@ -152,7 +156,8 @@ export function Timeline({
 }) {
   const { task } = snapshot;
   const chat = task.kind === 'managed' ? snapshot.chat : undefined;
-  const activeChat = mounted && !task.archived ? chat : undefined;
+  const removed = task.worktree?.removed;
+  const activeChat = mounted && !task.archived && !removed ? chat : undefined;
   const stop = useStop(work, task.id, onSelect, current ? activeChat : undefined);
   const writable = current && !task.archived && !stop.stopping;
   const recovery = useRef<HTMLButtonElement>(null);
@@ -190,6 +195,7 @@ export function Timeline({
         current={writable}
         confirmed={mounted}
         lifecycle={lifecycle}
+        onOpenWorktrees={onOpenWorktrees}
         recovery={recovery}
         stop={mounted ? stop.button : undefined}
       />
@@ -239,16 +245,23 @@ export function Timeline({
       )}
       {task.archived
         ? mounted && <ArchivedBar task={task} />
-        : activeChat && (
-            <Composer
-              snapshot={snapshot}
-              work={work}
-              chat={activeChat}
-              current={writable}
-              focusRestored={focus}
-              focusRecovery={() => recovery.current?.focus()}
-            />
-          )}
+        : removed
+          ? mounted && (
+              <RemovedWorktreeBar
+                task={task}
+                onLaunch={work.live ? work.setLaunchPreset : undefined}
+              />
+            )
+          : activeChat && (
+              <Composer
+                snapshot={snapshot}
+                work={work}
+                chat={activeChat}
+                current={writable}
+                focusRestored={focus}
+                focusRecovery={() => recovery.current?.focus()}
+              />
+            )}
     </>
   );
 }

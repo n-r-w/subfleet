@@ -2012,6 +2012,8 @@ type WebProjectDetail struct {
 
 // WebProjectGitRefs defines model for WebProjectGitRefs.
 type WebProjectGitRefs struct {
+	// DefaultBranch Short name of the protected default branch, if known.
+	DefaultBranch      *string                       `json:"default_branch,omitempty"`
 	DefaultRef         *string                       `json:"default_ref,omitempty"`
 	HasRemote          bool                          `json:"has_remote"`
 	LocalBranches      []WebGitRef                   `json:"local_branches"`

@@ -1,4 +1,5 @@
 import type { TaskCard } from '../../api/types';
+import { removedCheckoutContext } from './RemovedWorktreeBar';
 
 // Read-only notices distinguish the two archived item types.
 const archivedChat = 'Archived chat · read-only';
@@ -8,7 +9,8 @@ const archivedSession = 'Archived session · read-only';
 export function ArchivedBar({ task }: { task: TaskCard }) {
   return (
     <div className="sf-archived-bar">
-      {task.kind === 'managed' ? archivedChat : archivedSession}
+      <span>{task.kind === 'managed' ? archivedChat : archivedSession}</span>
+      {task.worktree?.removed && <span> · {removedCheckoutContext(task)}</span>}
     </div>
   );
 }

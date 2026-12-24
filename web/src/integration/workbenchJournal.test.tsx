@@ -321,9 +321,13 @@ describe('Managed workbench', () => {
     expect(screen.getByText('first draft')).toBeInTheDocument();
   });
 
+  // Recover the durable chat after the initial create reply is lost.
   it('shows the recovered task in the launch dialog after losing a create reply', async () => {
+    // Arrange a registered project and a server that loses the original reply.
     let operation: string | undefined;
     peer((path, body) => {
+      if (path === 'projects')
+        return Response.json([{ key: 'demo', name: 'Demo', root_path: '/alias', is_git: false }]);
       if (path === 'workspace-resolution')
         return Response.json({ ...body, physical_cwd: '/actual', workflows: [] });
       if (path === 'tasks') {
@@ -342,9 +346,10 @@ describe('Managed workbench', () => {
     await connect();
     fireEvent.click(screen.getByLabelText('New chat'));
     await screen.findByRole('button', { name: 'Plan' });
-    fireEvent.click(screen.getByRole('button', { name: /alias/ }));
+    // Act by starting a chat in the selected project.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start chat' })).toBeEnabled());
     fireEvent.click(screen.getByText('Start chat'));
+    // Assert the recovered receipt can open the same chat.
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.click(await dialog.findByRole('link', { name: 'Open new chat' }));
     expect(await screen.findByLabelText('Instruction')).toBeVisible();

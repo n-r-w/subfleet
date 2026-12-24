@@ -1,6 +1,14 @@
 import { useLocation, useNavigate } from 'react-router';
 import type { FileRequest, FileTarget } from './sourceFiles';
 
+// Generic return target when a response cannot identify the original checkout.
+const unknownRootLabel = 'chat checkout';
+
+/** Names the root checkout for return navigation, including detached and non-Git roots. */
+export function rootCheckoutLabel(branch?: string, path?: string) {
+  return branch || path?.split('/').filter(Boolean).at(-1) || path || unknownRootLabel;
+}
+
 export function taskPath(id: string) {
   return `/tasks/${encodeURIComponent(id)}`;
 }

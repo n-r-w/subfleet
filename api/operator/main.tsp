@@ -697,6 +697,8 @@ model WebProjectGitRefs {
   remote_branches: WebGitRef[];
   local_branches: WebGitRef[];
   default_ref?: string;
+  @doc("Short name of the protected default branch, if known.")
+  default_branch?: string;
   has_remote: boolean;
   main_checkout_branch?: string;
   occupancy: Record<WebBranchOccupancy>;

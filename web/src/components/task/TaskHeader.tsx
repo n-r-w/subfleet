@@ -1,10 +1,11 @@
-import { DeleteOutlined, RollbackOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined, RollbackOutlined } from '@ant-design/icons';
 import { Button, Popover } from 'antd';
 import { type ReactNode, type RefObject, useState } from 'react';
 import type { Chat } from '../../api/types';
 import type { TaskState } from '../../state/taskHistory';
 import type { Workbench } from '../../state/useWorkbench';
 import { abbreviateHomePath, stoppedChat, stoppedLabel } from '../../utils/format';
+import { checkoutLaunchPreset } from '../chats/checkoutLaunchPreset';
 import { ConfirmItemDelete, deletePermanently } from '../chats/TaskLifecycleMenu';
 import { itemHasActiveWork, type TaskLifecycle } from '../chats/useTaskLifecycle';
 import { RenameChat } from '../composer/ManagedControls';
@@ -29,6 +30,9 @@ const restoreChatLabel = 'Restore chat';
 const restoreSessionLabel = 'Restore session';
 const resumeLabel = 'Resume chat';
 const retryLaunchLabel = 'Retry launch';
+const newCheckoutChat = 'New chat in this checkout';
+const newProjectChat = 'New chat in this project';
+const detachedCheckoutLabel = 'Detached HEAD';
 
 // Resolves the terminal display once for metadata and the chat icon.
 function terminalState({ chat, task }: TaskState) {
@@ -135,6 +139,7 @@ export function TaskHeader({
   stop,
   lifecycle,
   recovery,
+  onOpenWorktrees,
 }: {
   homePath?: string;
   snapshot: TaskState;
@@ -144,6 +149,8 @@ export function TaskHeader({
   stop: ReactNode;
   lifecycle: TaskLifecycle;
   recovery: RefObject<HTMLButtonElement | null>;
+  /** Opens the project's Worktrees tab. */
+  onOpenWorktrees?: (key: string) => void;
 }) {
   const { task, chat } = snapshot;
   const [workflowOpen, setWorkflowOpen] = useState(false);
@@ -155,7 +162,12 @@ export function TaskHeader({
   const terminal = terminalState(snapshot);
   const state = iconState(snapshot, terminal);
   const canRecover =
-    confirmed && !task.archived && chat?.status === 'failed' && chat.can_open && !chat.can_send;
+    confirmed &&
+    !task.archived &&
+    !task.worktree?.removed &&
+    chat?.status === 'failed' &&
+    chat.can_open &&
+    !chat.can_send;
   const stopAction = !task.archived && chat && stop;
   const workflowAvailable = confirmed && !task.archived && !!chat?.controls;
   const workflowDisabled =
@@ -171,6 +183,9 @@ export function TaskHeader({
   const name = title(snapshot);
   const untitled = task.kind === 'managed' && task.title === task.configuration;
   const workspace = task.physical_cwd || task.cwd;
+  const linked = task.worktree?.is_linked ? task.worktree : undefined;
+  const branchLabel = linked?.branch || detachedCheckoutLabel;
+  const preset = checkoutLaunchPreset(task);
   const root = snapshot.workflows.find((run) => !run.session_id && run.status === 'active');
   const directory = root?.physical_cwd || root?.cwd;
   const facts = [
@@ -232,7 +247,17 @@ export function TaskHeader({
       }
       lifecycle={
         confirmed ? (
-          <HeaderLifecycle task={task} lifecycle={lifecycle} workflowButton={workflowButton} />
+          <>
+            {preset && (
+              <IconButton
+                icon={<PlusOutlined />}
+                label={preset.mode ? newCheckoutChat : newProjectChat}
+                disabled={!work.live}
+                onClick={() => work.setLaunchPreset(preset)}
+              />
+            )}
+            <HeaderLifecycle task={task} lifecycle={lifecycle} workflowButton={workflowButton} />
+          </>
         ) : undefined
       }
       metadata={
@@ -270,6 +295,20 @@ export function TaskHeader({
                   <WorkflowLabel workflow={root.workflow_id} detail={root.stage_id} />
                 </button>
               </Popover>
+            )}
+            {linked && (
+              <button
+                type="button"
+                className="sf-checkout-chip"
+                title={`${branchLabel} · ${linked.path}`}
+                disabled={!onOpenWorktrees}
+                onClick={() => onOpenWorktrees?.(task.project.key)}
+              >
+                <span className="sf-checkout-chip-branch">
+                  {linked.removed ? <del>{branchLabel}</del> : branchLabel}
+                </span>
+                {linked.chat_count > 1 && <small> · {linked.chat_count} chats</small>}
+              </button>
             )}
             {facts && (
               <span className="sf-task-facts" title={facts}>
